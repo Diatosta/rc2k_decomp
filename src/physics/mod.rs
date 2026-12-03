@@ -180,7 +180,7 @@ mod rank_split_time;
 mod rate_damage;
 mod record_face_contacts;
 pub(crate) mod reset_car;
-mod reset_car_grades;
+pub(crate) mod reset_car_grades;
 mod reset_car_on_line;
 mod reset_point_blocked;
 mod reset_when_stuck;

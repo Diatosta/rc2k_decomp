@@ -148,6 +148,22 @@ and checks exist; the game calls no interface program yet.** Nothing about versi
 - **Unlock conditions** for a mod without code are a closed grammar in the manifest (`all`, `any`, `not`,
   `rally_finished`, `stage_time_under`, `flag`, `mod_installed`), read by `rc2k_core::content::conditions`.
 
+What the queries are answered from is in place, still unused by any program:
+
+- **The registry** (`rc2k_core::content::registry`) is the game's own rallies, stages, cars and modes with the mods' rows
+  after them, one list each, in the order the menus show them. A game row is `game:N` (its place in the game's table,
+  from 0); a mod's is `modid:name`. A stage's `place` is the game's course number, or 1000 and up for a mod's stage. With no
+  mod it is exactly the game's tables. Lengths are metres, power bhp, mass kilograms; a car's class is `class0` to
+  `class3`; the modes' bounds are the interface's outer ones until a race can be started by a program.
+- **The race snapshot** (`rc2k_core::race::snapshot`, version 1) is what a HUD piece may see of a race, per car: place,
+  checkpoint, the speed digits and the dial the game's own HUD shows, gear, steering and pedals (0 to 1), the stage time
+  and splits in milliseconds (0 before the start), and the 51 damage gauges as whole numbers with a table naming each
+  one's part and wheel. A program is given only the parts it asked for. A game started with `RC2K_SNAPSHOT_CHECK` set
+  compares the snapshot with the numbers the HUD's panel holds every frame and logs a difference.
+- **The answers** (`rc2k_core::programs::answers`) turn a query into its records from the registry, the mod's own
+  settings, the menus' place and the progress, charged against the call's budget (8 queries and 256 KB a call, 64 and
+  4 MB at start-up). A topic the game does not keep (the progress topics, today) is refused, never answered empty.
+
 Every check lives in `rc2k_core::programs::interface` (one decoder per reply) with the fuzz targets
 `program_registration`, `program_entries`, `program_action`, `program_page`, `program_draw`, `program_query` and
 `program_conditions`; the types, limits and encoders are in `rc2k_program`.

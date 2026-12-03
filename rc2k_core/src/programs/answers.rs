@@ -1,0 +1,692 @@
+//! The answers to a program's `query` calls: for each topic, the records of what the game has
+//! (`content::registry`), what it keeps of the player's progress and where its menus are.
+//!
+//! Read-only snapshots, copied at once. Each answer is a block whose records carry the topic's tag
+//! and the version the program asked for (or the game's newest, when that is older); a call's
+//! queries and bytes are counted against the interface's limits (`Budget`). Nothing is
+//! invented: a topic the game does not keep, or has no data for now, is refused, not answered
+//! empty.
+
+use super::interface::query::Query;
+use crate::content::registry::Registry;
+use crate::mods::setting_def::{Def, Kind, Value};
+use crate::mods::setting_values::Resolved;
+use rc2k_program::action::Mode;
+use rc2k_program::block::{BlockError, BlockWriter};
+use rc2k_program::limits::{
+    MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
+    MAX_QUERY_BYTES_PER_INIT,
+};
+use rc2k_program::query::{
+    MenuState, ProfileRecord, QueryArgs, RallyProgress, RecordRecord, SettingRecord, Standing,
+    Stats, Topic,
+};
+use rc2k_program::tags::course_builder::{SETTING_BOOL, SETTING_CHOICE, SETTING_INT};
+use rc2k_program::wire::Out;
+use std::fmt;
+
+/// What the game keeps of the player's progress, each part `None` while it keeps none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub rallies: Option<Vec<RallyProgress>>,
+    pub records: Option<Vec<RecordRecord>>,
+    pub standings: Option<Vec<Standing>>,
+    pub profile: Option<ProfileRecord>,
+    pub stats: Option<Stats>,
+}
+
+/// A mod's own settings as the `settings` topic holds them: each declared setting with the value
+/// the player has chosen (`values`, in the order of `defs`). Refused: a name longer than the
+/// interface allows, or a value that is not one the setting can have.
+pub fn own_setting_records(defs: &[Def], values: &Resolved) -> Result<Vec<SettingRecord>, String> {
+    defs.iter()
+        .zip(values)
+        .map(|(def, (_, value))| {
+            if def.id.len() > MAX_NAME_BYTES {
+                return Err(format!(
+                    "the setting {} has a name of {} bytes, more than the {MAX_NAME_BYTES} a program is told of",
+                    def.id,
+                    def.id.len()
+                ));
+            }
+            let (kind, number) = match (&def.kind, value) {
+                (Kind::Switch, Value::Switch(on)) => (SETTING_BOOL, i64::from(*on)),
+                (Kind::Slider { .. }, Value::Number(n)) => (SETTING_INT, *n),
+                (Kind::Choice(choices), Value::Choice(id)) => (
+                    SETTING_CHOICE,
+                    choices
+                        .iter()
+                        .position(|(c, _)| c == id)
+                        .map(|n| n as i64)
+                        .ok_or_else(|| format!("the setting {} has the value {id}, which is none of its choices", def.id))?,
+                ),
+                _ => return Err(format!("the setting {} has a value of another kind", def.id)),
+            };
+            Ok(SettingRecord {
+                own: true,
+                name: def.id.clone(),
+                kind,
+                value: number,
+            })
+        })
+        .collect()
+}
+
+/// Everything a query is answered from.
+#[derive(Clone, Copy)]
+pub struct Content<'a> {
+    pub registry: &'a Registry,
+    /// The mod's own settings and the game's gameplay options a start may name.
+    pub settings: &'a [SettingRecord],
+    /// Where the menus are; none outside the menus.
+    pub menu_state: Option<&'a MenuState>,
+    pub progress: &'a Progress,
+}
+
+/// Why a query is not answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnswerError {
+    /// The call has made all the queries it may.
+    TooManyQueries(u32),
+    /// The answers of the call would be more bytes than it may take.
+    TooManyBytes(usize),
+    /// An argument the topic does not take.
+    BadArguments(Topic, &'static str),
+    /// An id the game has none of.
+    UnknownId(Topic, String),
+    /// A mode number the game has none of.
+    UnknownMode(i64),
+    /// The game does not keep this now.
+    NotKept(Topic),
+    /// A record that does not fit its fields.
+    Encoding(BlockError),
+}
+
+impl fmt::Display for AnswerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AnswerError::TooManyQueries(most) => {
+                write!(f, "makes more than the {most} queries a call may")
+            }
+            AnswerError::TooManyBytes(most) => {
+                write!(
+                    f,
+                    "asks for more than the {most} bytes a call's answers may be"
+                )
+            }
+            AnswerError::BadArguments(topic, why) => {
+                write!(f, "asks {topic:?} with arguments that {why}")
+            }
+            AnswerError::UnknownId(topic, id) => {
+                write!(f, "asks {topic:?} for {id}, which is none")
+            }
+            AnswerError::UnknownMode(code) => write!(f, "asks for mode {code}, which is none"),
+            AnswerError::NotKept(topic) => {
+                write!(f, "asks {topic:?}, which the game does not keep now")
+            }
+            AnswerError::Encoding(e) => write!(f, "has an answer that does not fit: {e}"),
+        }
+    }
+}
+
+/// What a call may still ask: how many queries and how many bytes of answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget {
+    queries: u32,
+    bytes: usize,
+    most_queries: u32,
+    most_bytes: usize,
+}
+
+impl Budget {
+    /// A handler's call.
+    pub fn per_call() -> Budget {
+        Budget::new(MAX_QUERIES_PER_CALL, MAX_QUERY_BYTES_PER_CALL)
+    }
+
+    /// The start-up call.
+    pub fn per_init() -> Budget {
+        Budget::new(MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_INIT)
+    }
+
+    fn new(queries: u32, bytes: usize) -> Budget {
+        Budget {
+            queries,
+            bytes,
+            most_queries: queries,
+            most_bytes: bytes,
+        }
+    }
+
+    fn start(&mut self) -> Result<(), AnswerError> {
+        self.queries = self
+            .queries
+            .checked_sub(1)
+            .ok_or(AnswerError::TooManyQueries(self.most_queries))?;
+        Ok(())
+    }
+
+    fn take(&mut self, bytes: usize) -> Result<(), AnswerError> {
+        self.bytes = self
+            .bytes
+            .checked_sub(bytes)
+            .ok_or(AnswerError::TooManyBytes(self.most_bytes))?;
+        Ok(())
+    }
+
+    /// The queries left.
+    pub fn queries_left(&self) -> u32 {
+        self.queries
+    }
+
+    /// The bytes left.
+    pub fn bytes_left(&self) -> usize {
+        self.bytes
+    }
+}
+
+/// The items of `all` the arguments pick: all with no id, else those named, in the order named.
+fn picked<'a, T>(
+    topic: Topic,
+    args: &QueryArgs,
+    all: &'a [T],
+    id_of: impl Fn(&T) -> &str,
+) -> Result<Vec<&'a T>, AnswerError> {
+    if !args.ints.is_empty() {
+        return Err(AnswerError::BadArguments(
+            topic,
+            "name numbers; it takes ids",
+        ));
+    }
+    if args.ids.is_empty() {
+        return Ok(all.iter().collect());
+    }
+    args.ids
+        .iter()
+        .map(|id| {
+            all.iter()
+                .find(|item| id_of(item) == id)
+                .ok_or_else(|| AnswerError::UnknownId(topic, id.clone()))
+        })
+        .collect()
+}
+
+fn no_arguments(topic: Topic, args: &QueryArgs) -> Result<(), AnswerError> {
+    if args.ids.is_empty() && args.ints.is_empty() {
+        Ok(())
+    } else {
+        Err(AnswerError::BadArguments(
+            topic,
+            "name something; it takes none",
+        ))
+    }
+}
+
+fn block(
+    topic: Topic,
+    version: u16,
+    records: usize,
+    mut write: impl FnMut(usize, &mut Out),
+) -> Result<Vec<u8>, AnswerError> {
+    let mut writer = BlockWriter::new();
+    for n in 0..records {
+        let mut out = Out::new(version);
+        write(n, &mut out);
+        writer
+            .record_out(topic.answer_tag(), out)
+            .map_err(AnswerError::Encoding)?;
+    }
+    Ok(writer.finish())
+}
+
+/// Answers `query` from `content`, charging `budget`; the block of its records.
+pub fn answer(
+    query: &Query,
+    content: &Content<'_>,
+    budget: &mut Budget,
+) -> Result<Vec<u8>, AnswerError> {
+    budget.start()?;
+    let (topic, version, args) = (query.topic, query.version, &query.args);
+    let registry = content.registry;
+    let bytes = match topic {
+        Topic::Rallies => {
+            let items = picked(topic, args, registry.rallies(), |r| &r.id)?;
+            block(topic, version, items.len(), |n, out| items[n].write(out))?
+        }
+        Topic::Stages => {
+            let items = picked(topic, args, registry.stages(), |s| &s.id)?;
+            block(topic, version, items.len(), |n, out| {
+                items[n].record.write(out);
+            })?
+        }
+        Topic::Cars => {
+            let items = picked(topic, args, registry.cars(), |c| &c.id)?;
+            block(topic, version, items.len(), |n, out| {
+                items[n].record.write(out);
+            })?
+        }
+        Topic::Modes => {
+            if !args.ids.is_empty() {
+                return Err(AnswerError::BadArguments(
+                    topic,
+                    "name ids; it takes mode numbers",
+                ));
+            }
+            let modes: Vec<_> = if args.ints.is_empty() {
+                registry.modes().iter().collect()
+            } else {
+                args.ints
+                    .iter()
+                    .map(|&code| {
+                        u32::try_from(code)
+                            .ok()
+                            .and_then(Mode::from_code)
+                            .and_then(|mode| registry.mode(mode))
+                            .ok_or(AnswerError::UnknownMode(code))
+                    })
+                    .collect::<Result<_, _>>()?
+            };
+            block(topic, version, modes.len(), |n, out| modes[n].write(out))?
+        }
+        Topic::Settings => {
+            let items = picked(topic, args, content.settings, |s| &s.name)?;
+            block(topic, version, items.len(), |n, out| items[n].write(out))?
+        }
+        Topic::MenuState => {
+            no_arguments(topic, args)?;
+            let state = content.menu_state.ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, 1, |_, out| state.write(out))?
+        }
+        Topic::ProgressRallies => {
+            let all = content
+                .progress
+                .rallies
+                .as_deref()
+                .ok_or(AnswerError::NotKept(topic))?;
+            let mode = match args.ints.as_slice() {
+                [] => None,
+                [code] => Some(
+                    u32::try_from(*code)
+                        .ok()
+                        .and_then(Mode::from_code)
+                        .ok_or(AnswerError::UnknownMode(*code))?,
+                ),
+                _ => return Err(AnswerError::BadArguments(topic, "name more than one mode")),
+            };
+            let wanted = |p: &&RallyProgress| {
+                (args.ids.is_empty() || args.ids.contains(&p.rally))
+                    && mode.is_none_or(|m| p.mode == m)
+            };
+            let items: Vec<_> = all.iter().filter(wanted).collect();
+            block(topic, version, items.len(), |n, out| items[n].write(out))?
+        }
+        Topic::ProgressRecords => {
+            let all = content
+                .progress
+                .records
+                .as_deref()
+                .ok_or(AnswerError::NotKept(topic))?;
+            if !args.ints.is_empty() {
+                return Err(AnswerError::BadArguments(
+                    topic,
+                    "name numbers; it takes scopes",
+                ));
+            }
+            let items: Vec<_> = all
+                .iter()
+                .filter(|r| args.ids.is_empty() || args.ids.contains(&r.scope))
+                .collect();
+            block(topic, version, items.len(), |n, out| items[n].write(out))?
+        }
+        Topic::ProgressChampionship => {
+            no_arguments(topic, args)?;
+            let all = content
+                .progress
+                .standings
+                .as_deref()
+                .ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, all.len(), |n, out| all[n].write(out))?
+        }
+        Topic::Profile => {
+            no_arguments(topic, args)?;
+            let profile = content
+                .progress
+                .profile
+                .as_ref()
+                .ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, 1, |_, out| profile.write(out))?
+        }
+        Topic::Stats => {
+            no_arguments(topic, args)?;
+            let stats = content
+                .progress
+                .stats
+                .as_ref()
+                .ok_or(AnswerError::NotKept(topic))?;
+            block(topic, version, 1, |_, out| stats.write(out))?
+        }
+    };
+    budget.take(bytes.len())?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::registry::{GameCar, GameContent, GameStage, ModRows};
+    use rc2k_program::block::Block;
+    use rc2k_program::event::Class;
+    use rc2k_program::query::{CarRecord, RallyRecord, StageRecord};
+    use rc2k_program::wire::Rec;
+
+    fn registry() -> Registry {
+        let game = GameContent {
+            rally_names: (0..6).map(|n| format!("Rally {n}")).collect(),
+            stages: (0..36)
+                .map(|n| GameStage {
+                    name: format!("Stage {n}"),
+                    length_hundredth_miles: 500,
+                })
+                .collect(),
+            cars: (0..34)
+                .map(|n| GameCar {
+                    name: format!("Car {n}"),
+                    class: 1,
+                    drive_kind: 0,
+                    power_tenths_bhp: 3000,
+                    weight_tenths_lb: 22_000,
+                })
+                .collect(),
+        };
+        Registry::build(&game, &ModRows::default()).unwrap()
+    }
+
+    fn query(topic: Topic, ids: &[&str], ints: &[i64]) -> Query {
+        Query {
+            topic,
+            version: 1,
+            args: QueryArgs {
+                ids: ids.iter().map(|s| (*s).to_owned()).collect(),
+                ints: ints.to_vec(),
+            },
+        }
+    }
+
+    fn records(bytes: &[u8]) -> Vec<Vec<u8>> {
+        Block::parse(bytes)
+            .unwrap()
+            .records()
+            .map(|r| r.data.to_vec())
+            .collect()
+    }
+
+    fn content<'a>(registry: &'a Registry, progress: &'a Progress) -> Content<'a> {
+        Content {
+            registry,
+            settings: &[],
+            menu_state: None,
+            progress,
+        }
+    }
+
+    #[test]
+    fn the_content_topics_answer_with_the_registrys_records() {
+        let registry = registry();
+        let progress = Progress::default();
+        let content = content(&registry, &progress);
+        let mut budget = Budget::per_call();
+        let rallies = answer(&query(Topic::Rallies, &[], &[]), &content, &mut budget).unwrap();
+        let read: Vec<RallyRecord> = records(&rallies)
+            .iter()
+            .map(|r| RallyRecord::read(&mut Rec::open(r).unwrap().fields).unwrap())
+            .collect();
+        assert_eq!(read, registry.rallies());
+        let stages = answer(
+            &query(Topic::Stages, &["game:7"], &[]),
+            &content,
+            &mut budget,
+        )
+        .unwrap();
+        let read: Vec<StageRecord> = records(&stages)
+            .iter()
+            .map(|r| StageRecord::read(&mut Rec::open(r).unwrap().fields).unwrap())
+            .collect();
+        assert_eq!(read, vec![registry.stage("game:7").unwrap().record.clone()]);
+        let cars = answer(
+            &query(Topic::Cars, &["game:2", "game:0"], &[]),
+            &content,
+            &mut budget,
+        )
+        .unwrap();
+        let read: Vec<CarRecord> = records(&cars)
+            .iter()
+            .map(|r| CarRecord::read(&mut Rec::open(r).unwrap().fields).unwrap())
+            .collect();
+        assert_eq!(
+            read.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["game:2", "game:0"]
+        );
+        let modes = answer(&query(Topic::Modes, &[], &[2]), &content, &mut budget).unwrap();
+        assert_eq!(records(&modes).len(), 1);
+    }
+
+    #[test]
+    fn what_the_game_does_not_have_or_keep_is_refused() {
+        let registry = registry();
+        let progress = Progress::default();
+        let content = content(&registry, &progress);
+        let mut budget = Budget::per_call();
+        let asked = |q: Query, budget: &mut Budget| answer(&q, &content, budget).unwrap_err();
+        assert_eq!(
+            asked(query(Topic::Rallies, &["game:9"], &[]), &mut budget),
+            AnswerError::UnknownId(Topic::Rallies, "game:9".into())
+        );
+        assert_eq!(
+            asked(query(Topic::Modes, &[], &[9]), &mut budget),
+            AnswerError::UnknownMode(9)
+        );
+        assert_eq!(
+            asked(query(Topic::Stats, &[], &[]), &mut budget),
+            AnswerError::NotKept(Topic::Stats)
+        );
+        assert_eq!(
+            asked(query(Topic::MenuState, &[], &[]), &mut budget),
+            AnswerError::NotKept(Topic::MenuState)
+        );
+        assert!(matches!(
+            asked(query(Topic::Profile, &["x"], &[]), &mut budget),
+            AnswerError::BadArguments(..)
+        ));
+        assert!(matches!(
+            asked(query(Topic::Cars, &[], &[1]), &mut budget),
+            AnswerError::BadArguments(..)
+        ));
+    }
+
+    #[test]
+    fn progress_and_menu_topics_answer_from_what_is_given() {
+        let registry = registry();
+        let progress = Progress {
+            rallies: Some(vec![
+                RallyProgress {
+                    rally: "game:1".into(),
+                    mode: Mode::SingleRally,
+                    finished: true,
+                    best_position: 2,
+                    points: 30,
+                    best_time_ms: 600_000,
+                    count: 3,
+                },
+                RallyProgress {
+                    rally: "game:1".into(),
+                    mode: Mode::Arcade,
+                    finished: false,
+                    best_position: 0,
+                    points: 0,
+                    best_time_ms: 0,
+                    count: 1,
+                },
+            ]),
+            records: Some(vec![RecordRecord {
+                scope: "game:4".into(),
+                class: "class1".into(),
+                car: "game:0".into(),
+                time_ms: 91_000,
+                own: false,
+            }]),
+            standings: Some(vec![Standing {
+                driver: "Ann".into(),
+                points: 12,
+                position: 1,
+            }]),
+            profile: Some(ProfileRecord {
+                id: 1,
+                name: "Ann".into(),
+                play_count: 4,
+                unlocked_cars: vec![],
+                unlocked_stages: vec![],
+            }),
+            stats: Some(Stats {
+                races: 4,
+                wins: 1,
+                distance_m: 100,
+                time_ms: 200,
+            }),
+        };
+        let state = MenuState {
+            page: 0,
+            entry: "main.modes".into(),
+            players: 1,
+            cars: vec![],
+        };
+        let settings = [SettingRecord {
+            own: false,
+            name: "damage".into(),
+            kind: 0,
+            value: 2,
+        }];
+        let content = Content {
+            registry: &registry,
+            settings: &settings,
+            menu_state: Some(&state),
+            progress: &progress,
+        };
+        let mut budget = Budget::per_init();
+        let n = |topic, ids: &[&str], ints: &[i64], budget: &mut Budget| {
+            records(&answer(&query(topic, ids, ints), &content, budget).unwrap()).len()
+        };
+        assert_eq!(n(Topic::ProgressRallies, &[], &[], &mut budget), 2);
+        assert_eq!(n(Topic::ProgressRallies, &[], &[3], &mut budget), 1);
+        assert_eq!(n(Topic::ProgressRallies, &["game:2"], &[], &mut budget), 0);
+        assert_eq!(n(Topic::ProgressRecords, &["game:4"], &[], &mut budget), 1);
+        assert_eq!(n(Topic::ProgressChampionship, &[], &[], &mut budget), 1);
+        assert_eq!(n(Topic::Profile, &[], &[], &mut budget), 1);
+        assert_eq!(n(Topic::Stats, &[], &[], &mut budget), 1);
+        assert_eq!(n(Topic::MenuState, &[], &[], &mut budget), 1);
+        assert_eq!(n(Topic::Settings, &["damage"], &[], &mut budget), 1);
+    }
+
+    #[test]
+    fn a_call_is_held_to_its_queries_and_bytes() {
+        let registry = registry();
+        let progress = Progress::default();
+        let content = content(&registry, &progress);
+        let q = query(Topic::Modes, &[], &[]);
+        let mut budget = Budget::per_call();
+        for _ in 0..MAX_QUERIES_PER_CALL {
+            answer(&q, &content, &mut budget).unwrap();
+        }
+        assert_eq!(budget.queries_left(), 0);
+        assert_eq!(
+            answer(&q, &content, &mut budget),
+            Err(AnswerError::TooManyQueries(MAX_QUERIES_PER_CALL))
+        );
+        // The stages are 36 records: 256 KB of them is not reached, a budget of a few bytes is.
+        let mut small = Budget::new(8, 10);
+        assert_eq!(
+            answer(&query(Topic::Stages, &[], &[]), &content, &mut small),
+            Err(AnswerError::TooManyBytes(10))
+        );
+        assert!(Budget::per_init().queries_left() > Budget::per_call().queries_left());
+    }
+
+    #[test]
+    fn a_mods_settings_are_told_with_their_kinds() {
+        let defs = vec![
+            Def {
+                id: "night".into(),
+                label: "Night".into(),
+                kind: Kind::Switch,
+                default: Value::Switch(false),
+                changes_play: false,
+            },
+            Def {
+                id: "length".into(),
+                label: "Length".into(),
+                kind: Kind::Slider {
+                    min: 1,
+                    max: 9,
+                    step: 2,
+                },
+                default: Value::Number(1),
+                changes_play: false,
+            },
+            Def {
+                id: "season".into(),
+                label: "Season".into(),
+                kind: Kind::Choice(vec![
+                    ("dry".into(), "Dry".into()),
+                    ("wet".into(), "Wet".into()),
+                ]),
+                default: Value::Choice("dry".into()),
+                changes_play: false,
+            },
+        ];
+        let values: Resolved = vec![
+            ("night".into(), Value::Switch(true)),
+            ("length".into(), Value::Number(5)),
+            ("season".into(), Value::Choice("wet".into())),
+        ];
+        let told = own_setting_records(&defs, &values).unwrap();
+        let held: Vec<_> = told
+            .iter()
+            .map(|s| (s.name.as_str(), s.kind, s.value, s.own))
+            .collect();
+        assert_eq!(
+            held,
+            [
+                ("night", SETTING_BOOL, 1, true),
+                ("length", SETTING_INT, 5, true),
+                ("season", SETTING_CHOICE, 1, true)
+            ]
+        );
+        let wrong: Resolved = vec![
+            ("night".into(), Value::Number(1)),
+            ("length".into(), Value::Number(5)),
+            ("season".into(), Value::Choice("wet".into())),
+        ];
+        assert!(own_setting_records(&defs, &wrong).is_err());
+        let missing: Resolved = vec![
+            ("night".into(), Value::Switch(true)),
+            ("length".into(), Value::Number(5)),
+            ("season".into(), Value::Choice("snow".into())),
+        ];
+        assert!(own_setting_records(&defs, &missing).is_err());
+    }
+
+    #[test]
+    fn a_static_topic_is_the_same_whenever_it_is_asked() {
+        // The topics a play handler may ask are a function of the content alone.
+        for topic in Topic::ALL {
+            if topic.allowed_in(Class::Play) {
+                let registry = registry();
+                let progress = Progress::default();
+                let content = content(&registry, &progress);
+                let q = query(topic, &[], &[]);
+                let a = answer(&q, &content, &mut Budget::per_call());
+                let b = answer(&q, &content, &mut Budget::per_call());
+                assert_eq!(a, b);
+            }
+        }
+    }
+}

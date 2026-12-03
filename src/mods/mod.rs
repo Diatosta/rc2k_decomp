@@ -810,6 +810,15 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
         .collect()
 }
 
+/// The stages of the mods in force in the menus, in the mods' order and each mod's by name.
+pub fn menu_stages() -> Vec<ModStage> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    stages_in(&s.folders, &s.menus, &s.menu_values)
+}
+
 /// The stage of a mod in force that `id` names.
 pub fn stage(id: &ContentId) -> Option<ModStage> {
     stages().into_iter().find(|s| s.content_id == *id)
@@ -1182,6 +1191,20 @@ pub fn settings_of(place: usize) -> Vec<SettingRow> {
             },
         })
         .collect()
+}
+
+/// The settings of the mod `id` as a program's `settings` query tells them: each with the value
+/// the player chose. Refused, in words, when the mod's settings are not ones a program is told of.
+pub fn setting_records(id: &str) -> Result<Vec<rc2k_program::query::SettingRecord>, String> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let Some(m) = accepted_of(&s.folders, id) else {
+        return Ok(Vec::new());
+    };
+    let (resolved, _) = s.saved.resolve(id, &m.manifest.settings);
+    rc2k_core::programs::answers::own_setting_records(&m.manifest.settings, &resolved)
 }
 
 /// The setting `index` of the mod at `place` of the list one step up (`up`) or down, kept at

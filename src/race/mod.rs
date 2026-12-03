@@ -123,6 +123,7 @@ pub(crate) mod single_rally;
 pub(crate) mod single_rally_race;
 mod skid_laying;
 mod skidmarks;
+pub(crate) mod snapshot;
 mod sorting;
 mod sound_spots;
 pub(crate) mod sound_spots_store;

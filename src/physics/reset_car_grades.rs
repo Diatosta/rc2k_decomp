@@ -15,7 +15,7 @@ use rc2k_core::physics::grades::{Field, percentage, reset_writes};
 
 /// The damage gauges in the order they lie in the block, `damage_failed` first and `tyre_wear`
 /// last.
-fn gauges(car: &Car) -> Vec<WordRef<'_>> {
+pub(crate) fn gauges(car: &Car) -> Vec<WordRef<'_>> {
     fn run<'a, C: Cell32>(list: &mut Vec<WordRef<'a>>, cells: &'a [C]) {
         list.extend(cells.iter().map(|c| WordRef::Cell(c)));
     }

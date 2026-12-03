@@ -180,7 +180,8 @@ pub struct CarRecord {
     pub id: String,
     pub name: String,
     pub class: String,
-    /// 0 front, 1 rear, 2 all wheels.
+    /// 0 two driven wheels (the front, in every such car of the game), 1 any other drive, 2 all
+    /// four wheels.
     pub drive: u8,
     pub image: String,
     pub power_hp: u32,

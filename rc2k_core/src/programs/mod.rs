@@ -4,6 +4,7 @@
 //! module; nothing it returns is trusted. Running one is the program's (`rc2k_decomp::programs`);
 //! what the two sides say to each other is `rc2k_program`.
 
+pub mod answers;
 pub mod control;
 pub mod course;
 pub mod host;

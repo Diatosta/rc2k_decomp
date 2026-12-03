@@ -33,6 +33,7 @@ pub mod results;
 pub mod seal;
 pub mod shadow;
 pub mod skids;
+pub mod snapshot;
 pub mod sound_objects;
 pub mod sound_tables;
 pub mod stage;

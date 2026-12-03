@@ -491,6 +491,7 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
             car_distances(race, players.min(4), unit, miles, from)?;
         }
     }
+    crate::race::snapshot::check_against_panel(race);
     Ok(())
 }
 

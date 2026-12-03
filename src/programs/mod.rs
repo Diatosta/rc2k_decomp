@@ -12,6 +12,8 @@
 
 #![allow(dead_code, reason = "the program host is not wired into the game yet")]
 
+pub(crate) mod answers;
+pub(crate) mod content;
 pub(crate) mod game_files;
 pub(crate) mod interpreter;
 pub(crate) mod runtime;
