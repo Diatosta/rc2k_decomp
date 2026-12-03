@@ -21,10 +21,12 @@ const RALLIES: &str = "rallies/";
 /// Whether a mod holding the files `keys` (mod-relative, as the overlay keys them) changes how the
 /// game's own stages and cars play: it has a file that decides play and is neither a rally file
 /// nor a file of a stage the mod adds (that stage is the mod's own, and the game's stages play as
-/// they did).
+/// they did). A program builds a rally's course and nothing of the game's own, so it does not make a
+/// mod one.
 pub fn alters_game_play<'a>(keys: impl IntoIterator<Item = &'a str>) -> bool {
     keys.into_iter().any(|key| {
         super::fingerprint::Area::of(key).changes_play()
+            && super::fingerprint::Area::of(key) != super::fingerprint::Area::Programs
             && !key.starts_with(RALLIES)
             && !key.starts_with(super::stage::FOLDER)
     })

@@ -10,6 +10,8 @@ use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{Place, Rally, id_of_key};
 use super::stage::{self, StageDef};
+use crate::programs::key::{Digest, ModuleHash};
+use crate::programs::limits::MAX_MODULE_BYTES;
 use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
 use crate::stage_edit::image::CourseImage;
 
@@ -38,6 +40,65 @@ pub struct Accepted {
     pub cars: Vec<CarPatch>,
     /// The cars the mod adds (`cars/<id>.toml`), in the order of their file names.
     pub new_cars: Vec<NewCar>,
+    /// The programs the mod brings (`[[programs]]`), in the manifest's order.
+    pub programs: Vec<Program>,
+}
+
+/// A program of a mod, found in its files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    /// The module's file, as the overlay keys it.
+    pub file: String,
+    /// The API version it was built for.
+    pub api: u32,
+    /// The SHA-256 of the module: what replays and the cache know it by, and what the player is shown.
+    pub hash: ModuleHash,
+    /// The module's size in bytes.
+    pub len: usize,
+}
+
+impl Program {
+    /// "build.wasm 4a1b2c3d (120 KB, api 1)": a line for the mods page and the log.
+    pub fn describe(&self) -> String {
+        format!(
+            "{} {} ({} KB, api {})",
+            self.file,
+            self.hash.prefix(8),
+            self.len.div_ceil(1024),
+            self.api
+        )
+    }
+}
+
+/// The programs `manifest` lists, with the module's hash from `behaviour` (the files that decide
+/// play): each must be a file of the mod and no larger than the game loads.
+fn programs_of(
+    manifest: &Manifest,
+    behaviour: &[(String, Vec<u8>)],
+) -> Result<Vec<Program>, String> {
+    manifest
+        .programs
+        .iter()
+        .map(|def| {
+            let (_, bytes) = behaviour
+                .iter()
+                .find(|(key, _)| *key == def.file)
+                .ok_or_else(|| format!("the program {} is not a file of the mod", def.file))?;
+            if bytes.len() > MAX_MODULE_BYTES {
+                return Err(format!(
+                    "the program {} is {} bytes, more than the {MAX_MODULE_BYTES} the game loads",
+                    def.file,
+                    bytes.len()
+                ));
+            }
+            Ok(Program {
+                file: def.file.clone(),
+                api: def.api,
+                hash: Digest::of(bytes),
+                len: bytes.len(),
+            })
+        })
+        .collect()
 }
 
 /// A file in the folder of a variant: the variant (its place in the manifest's) and the key of
@@ -186,6 +247,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
     let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
+    let programs = programs_of(&manifest, &behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
@@ -207,6 +269,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         stages,
         cars,
         new_cars,
+        programs,
     })
 }
 
@@ -461,6 +524,39 @@ mod tests {
         );
         assert_eq!(holds_text(&m.holds), "1 course files, 2 pictures");
         assert_eq!(m.manifest.name, "Night");
+    }
+
+    const WITH_PROGRAM: &str = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+         [[programs]]\nfile = \"programs/build.wasm\"\napi = 1\n";
+
+    #[test]
+    fn a_program_is_found_hashed_and_counted_as_play() {
+        let with = run(
+            "night",
+            WITH_PROGRAM,
+            &["Programs/Build.wasm", "files/a/tx1.pcx"],
+        )
+        .unwrap();
+        assert_eq!(with.programs.len(), 1);
+        let program = &with.programs[0];
+        assert_eq!(program.file, "programs/build.wasm");
+        assert_eq!(program.hash, Digest::of(b"bytes"));
+        assert_eq!(program.len, 5);
+        assert!(program.describe().starts_with("programs/build.wasm "));
+        assert_eq!(holds_text(&with.holds), "1 pictures, 1 programs");
+        // It is play data: a mod without the module has another fingerprint.
+        let none = run("night", MANIFEST, &["files/a/tx1.pcx"]).unwrap();
+        assert_ne!(with.fingerprint, none.fingerprint);
+        assert!(none.programs.is_empty());
+    }
+
+    #[test]
+    fn a_program_the_mod_does_not_hold_refuses_it_naming_the_file() {
+        let e = run("night", WITH_PROGRAM, &["files/a/tx1.pcx"]).unwrap_err();
+        assert!(
+            e.contains("programs/build.wasm") && e.contains("not a file"),
+            "{e}"
+        );
     }
 
     #[test]

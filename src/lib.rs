@@ -32,6 +32,7 @@ mod owners;
 mod physics;
 mod platform;
 mod program_log;
+mod programs;
 mod race;
 mod records;
 mod remote;

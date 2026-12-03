@@ -10,14 +10,17 @@
 //! depends = { wales = ">= 1.0" }  # mods that must be in force, loaded before this one (optional)
 //! ```
 //!
-//! Every field is needed except `description`, `game`, `depends`, `settings` and `files_if`.
+//! Every field is needed except `description`, `game`, `depends`, `settings`, `files_if` and `programs`.
 //! The options a mod offers and the files that depend on them are `[[settings]]` and `[[files_if]]`
-//! (`setting_def`). A field this program does not know is refused, so a manifest written for a later
-//! program is not half understood; `wasm` is named because a later program will use it (a mod's
-//! code): a mod that sets it is refused now, for what it needs is not here.
+//! (`setting_def`). A mod's programs (WebAssembly modules the game runs in a sandbox) are
+//! `[[programs]]`: `file` (the module's place in the mod) and `api` (the version of the program API it
+//! was built for). A field this program does not know is refused, so a manifest written for a
+//! later program is not half understood.
 
 use super::id::ModId;
+use super::overlay::checked_key;
 use super::setting_def::{self, Def, RawSetting, RawVariant, Variant};
+use rc2k_program::api::SUPPORTED_VERSIONS;
 use serde::Deserialize;
 use std::fmt;
 
@@ -103,6 +106,44 @@ impl std::str::FromStr for Requirement {
     }
 }
 
+/// A `[[programs]]` entry as the file has it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawProgram {
+    file: String,
+    api: u32,
+}
+
+/// A program of a mod: a WebAssembly module in the mod and the version of the API it was built for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramDef {
+    /// The module's file, as the overlay keys it (lower case, `/`).
+    pub file: String,
+    pub api: u32,
+}
+
+impl RawProgram {
+    fn checked(self) -> Result<ProgramDef, String> {
+        let bad = |why: &str| format!("mod.toml: programs: `{}`: {why}", self.file);
+        let file = checked_key(&self.file).map_err(|e| bad(&e.to_string()))?;
+        if !file.ends_with(".wasm") {
+            return Err(bad("a program's file ends with .wasm"));
+        }
+        if !SUPPORTED_VERSIONS.contains(&self.api) {
+            return Err(bad(&format!(
+                "api {} is not one this game runs (it runs {}..={})",
+                self.api,
+                SUPPORTED_VERSIONS.start(),
+                SUPPORTED_VERSIONS.end()
+            )));
+        }
+        Ok(ProgramDef {
+            file,
+            api: self.api,
+        })
+    }
+}
+
 /// The text fields as the file has them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,8 +159,9 @@ struct Raw {
     /// The other mods this one needs, by id, with the version each must have.
     #[serde(default)]
     depends: std::collections::BTreeMap<String, String>,
-    /// Reserved: a mod's code.
-    wasm: Option<toml::Value>,
+    /// The mod's programs.
+    #[serde(default)]
+    programs: Vec<RawProgram>,
     /// The options the mod offers.
     #[serde(default)]
     settings: Vec<RawSetting>,
@@ -146,6 +188,8 @@ pub struct Manifest {
     /// The folders of files that stand in for the mod's own, with the setting and value each
     /// goes with.
     pub variants: Vec<Variant>,
+    /// The mod's programs, in the manifest's order.
+    pub programs: Vec<ProgramDef>,
 }
 
 impl Manifest {
@@ -180,9 +224,6 @@ impl Manifest {
     /// The manifest `text` holds; the reason in words when it is not one this program accepts.
     pub fn parse(text: &str) -> Result<Manifest, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| format!("mod.toml: {}", one_line(&e)))?;
-        if raw.wasm.is_some() {
-            return Err("mod.toml: `wasm` is not supported by this program yet".into());
-        }
         let id = ModId::new(&raw.id).map_err(|e| format!("mod.toml: id `{}`: {e}", raw.id))?;
         plain(&raw.name, "name")?;
         plain(&raw.author, "author")?;
@@ -212,6 +253,17 @@ impl Manifest {
         let variants = setting_def::variants_of(raw.files_if, &settings)
             .map_err(|e| format!("mod.toml: {e}"))?;
         setting_def::mark_unused_as_play(&mut settings, &variants);
+        let mut programs: Vec<ProgramDef> = Vec::new();
+        for program in raw.programs {
+            let program = program.checked()?;
+            if programs.iter().any(|p| p.file == program.file) {
+                return Err(format!(
+                    "mod.toml: programs: `{}` is listed twice",
+                    program.file
+                ));
+            }
+            programs.push(program);
+        }
         Ok(Manifest {
             id,
             name: raw.name,
@@ -222,6 +274,7 @@ impl Manifest {
             depends,
             settings,
             variants,
+            programs,
         })
     }
 }
@@ -265,9 +318,46 @@ mod tests {
     }
 
     #[test]
-    fn the_reserved_field_is_refused_with_its_name() {
-        let e = Manifest::parse(&format!("wasm = \"x\"\n{GOOD}")).unwrap_err();
-        assert!(e.contains("wasm") && e.contains("yet"), "{e}");
+    fn programs_are_a_file_and_an_api() {
+        let m = Manifest::parse(&format!(
+            "{GOOD}[[programs]]\nfile = \"Programs/Build.wasm\"\napi = 1\n\
+             [[programs]]\nfile = \"programs/other.wasm\"\napi = 1\n"
+        ))
+        .unwrap();
+        let files: Vec<_> = m
+            .programs
+            .iter()
+            .map(|p| (p.file.as_str(), p.api))
+            .collect();
+        assert_eq!(
+            files,
+            [("programs/build.wasm", 1), ("programs/other.wasm", 1)]
+        );
+        assert!(Manifest::parse(GOOD).unwrap().programs.is_empty());
+    }
+
+    #[test]
+    fn a_program_that_is_not_one_this_game_runs_is_refused_with_its_file() {
+        let program = |lines: &str| format!("{GOOD}[[programs]]\n{lines}\n");
+        for (lines, word) in [
+            ("file = \"p.wasm\"\napi = 2", "api 2"),
+            ("file = \"p.wasm\"\napi = 0", "api 0"),
+            ("file = \"p.wasm\"", "api"),
+            ("api = 1", "file"),
+            ("file = \"p.bin\"\napi = 1", "p.bin"),
+            ("file = \"../p.wasm\"\napi = 1", "../p.wasm"),
+            ("file = \"/p.wasm\"\napi = 1", "/p.wasm"),
+            ("file = \"var/p.wasm\"\napi = 1", "var/p.wasm"),
+            ("file = \"p.wasm\"\napi = 1\nkind = \"x\"", "kind"),
+        ] {
+            let e = Manifest::parse(&program(lines)).unwrap_err();
+            assert!(e.contains(word), "{lines:?}: {e}");
+        }
+        let twice = format!(
+            "{}[[programs]]\nfile = \"P.wasm\"\napi = 1\n",
+            program("file = \"p.wasm\"\napi = 1")
+        );
+        assert!(Manifest::parse(&twice).unwrap_err().contains("twice"));
     }
 
     #[test]

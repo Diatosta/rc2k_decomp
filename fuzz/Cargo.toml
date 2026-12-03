@@ -125,3 +125,10 @@ path = "fuzz_targets/program_result.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program_host"
+path = "fuzz_targets/program_host.rs"
+test = false
+doc = false
+bench = false

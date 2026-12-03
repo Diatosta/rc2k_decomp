@@ -456,6 +456,7 @@ pub fn start() {
         ));
     }
     log_settings(&chosen.ids, &chosen.values);
+    log_programs(&folders);
     crate::files::mod_overlay::set(chosen.overlay);
     set_archives(&folders, &chosen.ids);
     crate::race::active_cars::put_in_force(
@@ -536,6 +537,18 @@ fn scan_folders() -> Result<Vec<scan::Folder>, String> {
     let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| known("mods folder", e))?;
     scan::scan(&crate::files::host_path(&root), base.len())
+}
+
+/// A line in the log for each program an accepted mod holds: its file, the start of its hash, its
+/// size and the API it was built for. Nothing runs a program yet.
+fn log_programs(folders: &[Folder]) {
+    for folder in folders {
+        if let Ok(accepted) = &folder.result {
+            for program in &accepted.programs {
+                log(&format!("{} program {}", folder.id, program.describe()));
+            }
+        }
+    }
 }
 
 /// The log line of a mod's result.

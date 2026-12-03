@@ -1,0 +1,566 @@
+//! The interpreter that runs a mod's program: wasmi, a pure-Rust interpreter with no JIT, no
+//! machine code made at run time and no signal handlers, so it is the same on every platform.
+//!
+//! The sandbox is set here, in this order:
+//! - the feature set is the core WebAssembly plus sign extension, saturating float-to-int, multi-value,
+//!   bulk memory and the default reference types; SIMD, threads, memory64, tail calls, extended
+//!   constants, a second memory and a start function are refused when the module is read;
+//! - the module's size, functions, globals, tables and segments are bounded before it is compiled;
+//! - the game gives nothing but its five functions (`rc2k_program::api`): a module that imports
+//!   anything else is refused naming the import, and there is no WASI, clock, random or thread;
+//! - memory and tables are bounded by the store's limiter, the stack and the depth of calls by the
+//!   engine's own limits, and the instructions of each call by fuel, which is given in slices so
+//!   the clock and the player's cancel are looked at between them.
+
+use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime, Stats};
+use rc2k_core::programs::host::{Host, OutputError, guest_range, output_at};
+use rc2k_core::programs::key::ReadFile;
+use rc2k_core::programs::limits::{
+    FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_INPUT_BYTES, MAX_MEMORIES,
+    MAX_MODULE_BYTES, MAX_OUTPUT_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
+};
+use rc2k_program::api::{
+    self, EXPORT_ALLOC, EXPORT_API, EXPORT_CALL, EXPORT_FREE, EXPORT_INIT, EXPORT_MEMORY,
+    IMPORT_MODULE, Import, STATUS_OK, Value,
+};
+use rc2k_program::block::{Block, Fields};
+use rc2k_program::kind::Kind;
+use rc2k_program::tags::general::OUT_HANDLER;
+use std::time::Instant;
+use wasmi::{
+    Caller, Config, EnforcedLimits, Engine, Error, ExternType, FuncType, Linker, Memory, Module,
+    Store, StoreLimits, StoreLimitsBuilder, TrapCode, TypedFunc, TypedResumableCall, ValType,
+};
+
+/// A WebAssembly page.
+const PAGE: u64 = 1 << 16;
+
+/// The interpreter, set up once: its engine holds the compiled modules' shared parts.
+pub struct Interpreter {
+    engine: Engine,
+}
+
+impl Interpreter {
+    pub fn new() -> Self {
+        let mut config = Config::default();
+        config
+            .consume_fuel(true)
+            .allow_start_fn(false)
+            .ignore_custom_sections(true)
+            .wasm_mutable_global(true)
+            .wasm_sign_extension(true)
+            .wasm_saturating_float_to_int(true)
+            .wasm_multi_value(true)
+            .wasm_bulk_memory(true)
+            .wasm_reference_types(true)
+            .wasm_multi_memory(false)
+            .wasm_tail_call(false)
+            .wasm_extended_const(false)
+            .wasm_custom_page_sizes(false)
+            .wasm_wide_arithmetic(false)
+            .enforced_limits(EnforcedLimits::strict())
+            .set_max_recursion_depth(MAX_CALL_DEPTH);
+        config.set_max_stack_height(MAX_VALUE_STACK_BYTES);
+        Self {
+            engine: Engine::new(&config),
+        }
+    }
+}
+
+impl Default for Interpreter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What the host functions find in the store.
+struct State {
+    host: Host,
+    limits: StoreLimits,
+    memory: Option<Memory>,
+}
+
+impl ProgramRuntime for Interpreter {
+    fn instantiate(
+        &self,
+        module: &[u8],
+        api: u32,
+        host: Host,
+        limits: Limits,
+    ) -> Result<Box<dyn ProgramInstance>, ProgramError> {
+        if module.len() > MAX_MODULE_BYTES {
+            return Err(ProgramError::InvalidModule(format!(
+                "{} bytes, more than the {MAX_MODULE_BYTES} the game loads",
+                module.len()
+            )));
+        }
+        let wanted = api::imports_of(api).ok_or(ProgramError::WrongApi {
+            module: api,
+            manifest: api,
+        })?;
+        let module = Module::new(&self.engine, module)
+            .map_err(|e| ProgramError::InvalidModule(e.to_string()))?;
+        check_imports(&module, wanted)?;
+        check_memory(&module, limits)?;
+        let mut store = Store::new(
+            &self.engine,
+            State {
+                host,
+                limits: StoreLimitsBuilder::new()
+                    .memory_size(usize::try_from(limits.memory).unwrap_or(usize::MAX))
+                    .table_elements(MAX_TABLE_ELEMENTS as usize)
+                    .instances(1)
+                    .tables(MAX_TABLES)
+                    .memories(MAX_MEMORIES)
+                    .trap_on_grow_failure(false)
+                    .build(),
+                memory: None,
+            },
+        );
+        store.limiter(|state| &mut state.limits);
+        // Making the instance copies the module's data into its memory: that is counted too.
+        store.set_fuel(FUEL_SLICE).map_err(internal)?;
+        let mut linker = Linker::new(&self.engine);
+        define_imports(&mut linker)?;
+        let instance = linker
+            .instantiate_and_start(&mut store, &module)
+            .map_err(|e| ProgramError::InvalidModule(e.to_string()))?;
+        let memory = instance
+            .get_memory(&store, EXPORT_MEMORY)
+            .ok_or_else(|| ProgramError::BadExport(EXPORT_MEMORY.into()))?;
+        store.data_mut().memory = Some(memory);
+        let export = |name: &str| ProgramError::BadExport(name.to_owned());
+        let mut running = Running {
+            api_fn: instance
+                .get_typed_func(&store, EXPORT_API)
+                .map_err(|_| export(EXPORT_API))?,
+            alloc: instance
+                .get_typed_func(&store, EXPORT_ALLOC)
+                .map_err(|_| export(EXPORT_ALLOC))?,
+            free: instance
+                .get_typed_func(&store, EXPORT_FREE)
+                .map_err(|_| export(EXPORT_FREE))?,
+            init: instance
+                .get_typed_func(&store, EXPORT_INIT)
+                .map_err(|_| export(EXPORT_INIT))?,
+            call: instance
+                .get_typed_func(&store, EXPORT_CALL)
+                .map_err(|_| export(EXPORT_CALL))?,
+            store,
+            memory,
+            limits,
+            budget: Budget::default(),
+            handlers: Vec::new(),
+        };
+        running.begin();
+        let built_for = running.invoke_api()?;
+        if built_for != api {
+            return Err(ProgramError::WrongApi {
+                module: built_for,
+                manifest: api,
+            });
+        }
+        Ok(Box::new(running))
+    }
+}
+
+fn internal(e: Error) -> ProgramError {
+    ProgramError::Internal(e.to_string())
+}
+
+fn value_type(v: Value) -> ValType {
+    match v {
+        Value::I32 => ValType::I32,
+        Value::I64 => ValType::I64,
+    }
+}
+
+/// Whether the function type is the import's signature.
+fn is_signature(ty: &FuncType, import: &Import) -> bool {
+    ty.params().len() == import.params.len()
+        && ty
+            .params()
+            .iter()
+            .zip(import.params)
+            .all(|(have, want)| *have == value_type(*want))
+        && ty.results() == [value_type(import.result)]
+}
+
+/// Every import of the module is one of the game's functions of this API, with its signature.
+fn check_imports(module: &Module, wanted: &[Import]) -> Result<(), ProgramError> {
+    for import in module.imports() {
+        let name = format!("{}::{}", import.module(), import.name());
+        let known = (import.module() == IMPORT_MODULE)
+            .then(|| wanted.iter().find(|w| w.name == import.name()))
+            .flatten();
+        let Some(known) = known else {
+            return Err(ProgramError::UnknownImport(name));
+        };
+        match import.ty() {
+            ExternType::Func(ty) if is_signature(ty, known) => {}
+            _ => {
+                return Err(ProgramError::UnknownImport(format!(
+                    "{name} (not with the signature the API gives it)"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The module's memory, as it declares it: one, exported, at most what a module may declare.
+fn check_memory(module: &Module, limits: Limits) -> Result<(), ProgramError> {
+    let Some(ExternType::Memory(memory)) = module.get_export(EXPORT_MEMORY) else {
+        return Err(ProgramError::BadExport(EXPORT_MEMORY.into()));
+    };
+    if memory.minimum().saturating_mul(PAGE) > limits.memory {
+        return Err(ProgramError::OutOfMemory(limits.memory));
+    }
+    if memory
+        .maximum()
+        .is_some_and(|max| max.saturating_mul(PAGE) > MAX_DECLARED_MEMORY)
+    {
+        return Err(ProgramError::InvalidModule(format!(
+            "declares memory of more than {} MB",
+            MAX_DECLARED_MEMORY >> 20
+        )));
+    }
+    Ok(())
+}
+
+/// The program's memory and the host together, from inside a host function.
+fn with_host<T>(
+    caller: &mut Caller<'_, State>,
+    fallback: T,
+    f: impl FnOnce(&mut Host, &mut [u8]) -> T,
+) -> T {
+    let Some(memory) = caller.data().memory else {
+        return fallback;
+    };
+    let (bytes, state) = memory.data_and_store_mut(&mut *caller);
+    f(&mut state.host, bytes)
+}
+
+fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
+    let bad = |e: wasmi::errors::LinkerError| ProgramError::Internal(e.to_string());
+    let no_memory = rc2k_program::api::HostError::BadRange.code();
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::READ,
+            move |mut caller: Caller<'_, State>,
+                  path: u32,
+                  path_len: u32,
+                  offset: u64,
+                  dst: u32,
+                  dst_len: u32|
+                  -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.read(memory, (path, path_len), offset, (dst, dst_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::SIZE,
+            move |mut caller: Caller<'_, State>, path: u32, path_len: u32| -> i64 {
+                with_host(&mut caller, i64::from(no_memory), |host, memory| {
+                    host.size(memory, (path, path_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::LOG,
+            move |mut caller: Caller<'_, State>, level: u32, ptr: u32, len: u32| -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.log(memory, level, (ptr, len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::PROGRESS,
+            move |mut caller: Caller<'_, State>, done: u32, total: u32| -> i32 {
+                caller.data_mut().host.progress(done, total)
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
+            api::FAIL,
+            move |mut caller: Caller<'_, State>, ptr: u32, len: u32| -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.fail(memory, (ptr, len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    Ok(())
+}
+
+/// What one call of the program has left to spend.
+#[derive(Default)]
+struct Budget {
+    started: Option<Instant>,
+    /// Instructions not yet put into the store.
+    left: u64,
+    /// Instructions put into the store for the slice that runs.
+    slice: u64,
+    used: u64,
+}
+
+/// A made instance of a program.
+struct Running {
+    store: Store<State>,
+    memory: Memory,
+    api_fn: TypedFunc<(), u32>,
+    alloc: TypedFunc<u32, u32>,
+    free: TypedFunc<(u32, u32), ()>,
+    init: TypedFunc<(u32, u32, u32), i32>,
+    call: TypedFunc<(u32, u32, u32, u32), i32>,
+    limits: Limits,
+    budget: Budget,
+    /// The handlers `init` registered.
+    handlers: Vec<Kind>,
+}
+
+fn map_error(e: &Error) -> ProgramError {
+    match e.as_trap_code() {
+        Some(TrapCode::OutOfFuel) => ProgramError::OutOfFuel,
+        Some(code) => ProgramError::Trap(code.to_string()),
+        None => ProgramError::Trap(e.to_string()),
+    }
+}
+
+impl Running {
+    /// A call starts: its fuel and its clock are the limits'.
+    fn begin(&mut self) {
+        self.budget = Budget {
+            started: Some(Instant::now()),
+            left: self.limits.fuel,
+            slice: 0,
+            used: 0,
+        };
+    }
+
+    fn elapsed(&self) -> std::time::Duration {
+        self.budget
+            .started
+            .map_or(std::time::Duration::ZERO, |s| s.elapsed())
+    }
+
+    /// Puts the next slice of fuel into the store; `need` is what the instruction that stopped needs
+    /// at least. Looks at the cancel and the clock first.
+    fn refuel(&mut self, need: u64) -> Result<(), ProgramError> {
+        if self.store.data().host.control().is_cancelled() {
+            return Err(ProgramError::Cancelled);
+        }
+        if self.elapsed() > self.limits.time {
+            return Err(ProgramError::TookTooLong(self.limits.time));
+        }
+        let slice = FUEL_SLICE.max(need).min(self.budget.left);
+        if slice == 0 || slice < need {
+            return Err(ProgramError::OutOfFuel);
+        }
+        self.store.set_fuel(slice).map_err(internal)?;
+        self.budget.left -= slice;
+        self.budget.slice = slice;
+        Ok(())
+    }
+
+    /// The slice ended with `remaining` of it unspent: what was spent is counted and the rest goes
+    /// back to the call's fuel.
+    fn settle(&mut self, remaining: u64) {
+        self.budget.used += self.budget.slice.saturating_sub(remaining);
+        self.budget.left += remaining;
+        self.budget.slice = 0;
+    }
+
+    /// Runs `func` to its end within the call's budget.
+    fn invoke<P, R>(&mut self, func: &TypedFunc<P, R>, params: P) -> Result<R, ProgramError>
+    where
+        P: wasmi::WasmParams,
+        R: wasmi::WasmResults,
+    {
+        self.refuel(0)?;
+        let mut call = func
+            .call_resumable(&mut self.store, params)
+            .map_err(|e| map_error(&e))?;
+        loop {
+            match call {
+                TypedResumableCall::Finished(result) => {
+                    let remaining = self.store.get_fuel().map_err(internal)?;
+                    self.settle(remaining);
+                    return Ok(result);
+                }
+                TypedResumableCall::OutOfFuel(paused) => {
+                    self.settle(0);
+                    self.refuel(paused.required_fuel())?;
+                    call = paused.resume(&mut self.store).map_err(|e| map_error(&e))?;
+                }
+                TypedResumableCall::HostTrap(_) => {
+                    return Err(ProgramError::Internal(
+                        "a host function trapped, which none does".into(),
+                    ));
+                }
+            }
+        }
+    }
+
+    fn invoke_api(&mut self) -> Result<u32, ProgramError> {
+        let f = self.api_fn;
+        self.invoke(&f, ())
+    }
+
+    fn alloc(&mut self, len: u32) -> Result<u32, ProgramError> {
+        let f = self.alloc;
+        let ptr = self.invoke(&f, len)?;
+        if ptr == 0 {
+            return Err(ProgramError::Misbehaved(
+                "could not make room for what the game gave it".into(),
+            ));
+        }
+        guest_range(self.memory.data_size(&self.store), ptr, len)
+            .map_err(|_| ProgramError::Misbehaved("made room outside its own memory".into()))?;
+        Ok(ptr)
+    }
+
+    fn free(&mut self, ptr: u32, len: u32) -> Result<(), ProgramError> {
+        if ptr == 0 || len == 0 {
+            return Ok(());
+        }
+        let f = self.free;
+        self.invoke(&f, (ptr, len))
+    }
+
+    /// The input in the program's memory: its place and length (none: nothing).
+    fn put(&mut self, input: &[u8]) -> Result<(u32, u32), ProgramError> {
+        let Ok(len) = u32::try_from(input.len()) else {
+            return Err(ProgramError::Internal("input too long".into()));
+        };
+        if len == 0 {
+            return Ok((0, 0));
+        }
+        let ptr = self.alloc(len)?;
+        self.memory
+            .write(&mut self.store, ptr as usize, input)
+            .map_err(|e| ProgramError::Misbehaved(e.to_string()))?;
+        Ok((ptr, len))
+    }
+
+    /// The output the call left at `slot`: copied out and given back to the program.
+    fn take_output(&mut self, slot: u32) -> Result<Vec<u8>, ProgramError> {
+        let memory = self.memory.data(&self.store);
+        let (range, (ptr, len)) = output_at(memory, slot, MAX_OUTPUT_BYTES).map_err(|e| {
+            ProgramError::Misbehaved(match e {
+                OutputError::NoAnswer => "did not say where its output is".into(),
+                OutputError::OutsideMemory => "gave an output outside its own memory".into(),
+                OutputError::TooLong(len) => {
+                    format!("gave an output of {len} bytes, more than {MAX_OUTPUT_BYTES}")
+                }
+            })
+        })?;
+        let bytes = memory[range].to_vec();
+        self.free(ptr, len)?;
+        Ok(bytes)
+    }
+
+    /// The status of a call: a failure is the program's with the reason it gave.
+    fn check_status(&mut self, status: i32) -> Result<(), ProgramError> {
+        if status == STATUS_OK {
+            return Ok(());
+        }
+        Err(ProgramError::Failed {
+            status,
+            reason: self.store.data_mut().host.take_failure(),
+        })
+    }
+
+    fn stats(&self) -> Stats {
+        let (reads, bytes_read) = self.store.data().host.read_counts();
+        Stats {
+            fuel: self.budget.used,
+            memory: self.memory.data_size(&self.store) as u64,
+            millis: u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX),
+            reads,
+            bytes_read,
+        }
+    }
+}
+
+impl ProgramInstance for Running {
+    fn init(&mut self) -> Result<Vec<Kind>, ProgramError> {
+        self.store.data_mut().host.begin_call(None);
+        self.begin();
+        let slot = self.alloc(8)?;
+        let f = self.init;
+        let status = self.invoke(&f, (0, 0, slot))?;
+        self.check_status(status)?;
+        let bytes = self.take_output(slot)?;
+        self.free(slot, 8)?;
+        let bad = |why: &str| ProgramError::Misbehaved(format!("registered handlers {why}"));
+        let block = Block::parse(&bytes).map_err(|_| bad("in something that is not a block"))?;
+        let mut handlers = Vec::new();
+        for record in block.all(OUT_HANDLER) {
+            let mut fields = Fields::new(record);
+            let code = fields
+                .u32()
+                .filter(|_| fields.is_done())
+                .ok_or_else(|| bad("with a record that is not one number"))?;
+            let kind = Kind::from_code(code)
+                .ok_or_else(|| bad(&format!("including {code}, which the game has not")))?;
+            if handlers.contains(&kind) {
+                return Err(bad(&format!("twice for {}", kind.name())));
+            }
+            handlers.push(kind);
+        }
+        self.handlers.clone_from(&handlers);
+        Ok(handlers)
+    }
+
+    fn call(&mut self, handler: Kind, input: &[u8]) -> Result<CallOutput, ProgramError> {
+        if !self.handlers.contains(&handler) {
+            return Err(ProgramError::Internal(format!(
+                "asked for the handler {}, which the program did not register",
+                handler.name()
+            )));
+        }
+        if input.len() > MAX_INPUT_BYTES {
+            return Err(ProgramError::Internal(format!(
+                "an input of {} bytes, more than {MAX_INPUT_BYTES}",
+                input.len()
+            )));
+        }
+        self.store.data_mut().host.begin_call(Some(handler));
+        self.begin();
+        let (in_ptr, in_len) = self.put(input)?;
+        let slot = self.alloc(8)?;
+        let f = self.call;
+        let status = self.invoke(&f, (handler.code(), in_ptr, in_len, slot))?;
+        self.check_status(status)?;
+        let bytes = self.take_output(slot)?;
+        self.free(slot, 8)?;
+        self.free(in_ptr, in_len)?;
+        let host = &mut self.store.data_mut().host;
+        let reads: Vec<ReadFile> = host.reads().to_vec();
+        let log = host.take_log();
+        Ok(CallOutput {
+            bytes,
+            reads,
+            log,
+            stats: self.stats(),
+        })
+    }
+
+    fn host(&mut self) -> &mut Host {
+        &mut self.store.data_mut().host
+    }
+}

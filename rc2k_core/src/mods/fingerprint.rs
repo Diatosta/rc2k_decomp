@@ -32,12 +32,14 @@ pub enum Area {
     Language,
     /// Record tables, car and stage data, times, effects: anything else.
     Tables,
+    /// A mod's programs (WebAssembly modules): what they build is play, so they are hashed.
+    Programs,
 }
 
 impl Area {
     /// Every area, in the order that numbers them (`bit`): never reordered, replays and saved games
     /// keep the numbers.
-    pub const ALL: [Area; 12] = [
+    pub const ALL: [Area; 13] = [
         Area::Courses,
         Area::CarModels,
         Area::SceneryModels,
@@ -50,6 +52,7 @@ impl Area {
         Area::Maps,
         Area::Language,
         Area::Tables,
+        Area::Programs,
     ];
 
     /// The area's bit in a set of areas kept in a file.
@@ -81,6 +84,7 @@ impl Area {
                 "pcx" | "png" | "bun" => Area::Pictures,
                 "wav" => Area::Sounds,
                 "mpg" | "avi" => Area::Films,
+                "wasm" => Area::Programs,
                 _ => Area::Tables,
             }
         }
@@ -90,7 +94,7 @@ impl Area {
     pub fn changes_play(self) -> bool {
         matches!(
             self,
-            Area::Courses | Area::CarModels | Area::SceneryModels | Area::Tables
+            Area::Courses | Area::CarModels | Area::SceneryModels | Area::Tables | Area::Programs
         )
     }
 
@@ -109,6 +113,7 @@ impl Area {
             Area::Maps => "maps",
             Area::Language => "language files",
             Area::Tables => "data files",
+            Area::Programs => "programs",
         }
     }
 }

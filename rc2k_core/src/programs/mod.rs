@@ -1,13 +1,16 @@
 //! Mods' programs, the game's side that is pure rules: the limits a run is held to (`limits`), the
-//! keys a built result is cached by (`key`), and the checks every byte a program returns passes
+//! keys a built result is cached by (`key`), the answers to a program's calls (`host`) with the files it may read (`reads`) and what it shares with the game (`control`), and the checks every byte a program returns passes
 //! before any other code sees it (`course`, `output`). A program is a sandboxed WebAssembly
 //! module; nothing it returns is trusted. Running one is the program's (`rc2k_decomp::programs`);
 //! what the two sides say to each other is `rc2k_program`.
 
+pub mod control;
 pub mod course;
+pub mod host;
 pub mod key;
 pub mod limits;
 pub mod output;
+pub mod reads;
 
 use std::fmt;
 

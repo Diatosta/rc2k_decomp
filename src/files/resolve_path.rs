@@ -75,6 +75,20 @@ pub fn resolve(path: &[u8]) -> Result<Vec<u8>, BadInput> {
     resolve_with(path, crate::files::mod_overlay::get().as_deref())
 }
 
+/// The path as the game would open it to read, for a reader that is not the game's (a mod's program
+/// by way of its host): the mods' files in force are looked in first, as for the game's own reads;
+/// the thread's path buffer is not written and no stage's redirect applies. Without a NUL.
+pub fn resolve_for_read(path: &[u8]) -> Result<Vec<u8>, BadInput> {
+    let g = globals()?;
+    let mods = crate::files::mod_overlay::get();
+    Ok(
+        match resolve_path(path, g.mode, &g.a, &g.b, &g.pct, mods.as_deref())? {
+            Some(resolved) => resolved[..resolved.len() - 1].to_vec(),
+            None => path.to_vec(),
+        },
+    )
+}
+
 /// `resolve` for a path that is written or changed: the game's own place, never a mod's.
 pub fn resolve_unmodded(path: &[u8]) -> Result<Vec<u8>, BadInput> {
     resolve_with(path, None)

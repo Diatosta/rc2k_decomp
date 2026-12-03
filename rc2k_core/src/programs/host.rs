@@ -1,0 +1,626 @@
+//! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`
+//! and `fail`. The program's memory is a byte slice the runtime lends; every pointer and length the
+//! program gives is checked against it (no sum wraps), every path against the overlay's rules and the
+//! kind of job's folders, every count against the limits. A call never panics and never
+//! touches anything but the slice it is lent, the files by the allow-list, and these counters; what
+//! it cannot do it answers with an error code (`HostError`).
+//!
+//! The counts of a call (reads, bytes copied, log lines) start again at each call of the program
+//! (`begin_call`); the host's small cache of files lasts as long as the instance does.
+
+use super::control::Control;
+use super::key::{Digest, ReadFile};
+use super::limits::{
+    MAX_FILE_BYTES, MAX_HELD_FILE_BYTES, MAX_LOG_LINE_BYTES, MAX_LOG_LINES, MAX_PATH_BYTES,
+    MAX_READ_BYTES, MAX_READ_CALLS, MAX_TOTAL_READ_BYTES,
+};
+use super::reads::may_read;
+use crate::mods::overlay::checked_key;
+use rc2k_program::api::{HostError, log_level};
+use rc2k_program::kind::Kind;
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Why a game file could not be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileError {
+    /// No file answers to the path.
+    NotFound,
+    /// The file is longer than the most the host loads.
+    TooBig,
+}
+
+/// Where the game's files come from (the overlay: a mod's file first, then the game's own). The
+/// key is a checked overlay key, lower case with `/`.
+pub trait Files: Send {
+    /// The whole file, at most `most` bytes.
+    fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError>;
+}
+
+/// A line the program wrote to the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogLine {
+    pub level: u32,
+    pub text: String,
+}
+
+/// A file the host holds.
+struct Held {
+    bytes: Arc<[u8]>,
+    hash: Digest,
+}
+
+/// The state behind the calls of one instance of a program.
+pub struct Host {
+    files: Box<dyn Files>,
+    control: Arc<Control>,
+    /// The job the current call is for: what its reads may reach (none: nothing).
+    kind: Option<Kind>,
+    held: HashMap<String, Held>,
+    held_bytes: u64,
+    read_calls: u32,
+    copied: u64,
+    log_lines: u32,
+    log: Vec<LogLine>,
+    failure: Option<String>,
+    reads: Vec<ReadFile>,
+}
+
+/// The place `range` names in a memory of `memory_len` bytes: the start and the length are checked
+/// as 64-bit numbers, so their sum cannot wrap.
+pub fn guest_range(memory_len: usize, ptr: u32, len: u32) -> Result<Range<usize>, HostError> {
+    let end = u64::from(ptr) + u64::from(len);
+    if end > memory_len as u64 {
+        return Err(HostError::BadRange);
+    }
+    Ok(ptr as usize..end as usize)
+}
+
+/// The text a program gave for the log or as a reason: lossy UTF-8, control characters turned into
+/// `?`, at most `MAX_LOG_LINE_BYTES` (cut at a character).
+pub fn printable(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len().min(MAX_LOG_LINE_BYTES));
+    for c in String::from_utf8_lossy(bytes).chars() {
+        let c = if c.is_control() { '?' } else { c };
+        if text.len() + c.len_utf8() > MAX_LOG_LINE_BYTES {
+            break;
+        }
+        text.push(c);
+    }
+    text
+}
+
+impl Host {
+    pub fn new(files: Box<dyn Files>, control: Arc<Control>) -> Self {
+        Self {
+            files,
+            control,
+            kind: None,
+            held: HashMap::new(),
+            held_bytes: 0,
+            read_calls: 0,
+            copied: 0,
+            log_lines: 0,
+            log: Vec::new(),
+            failure: None,
+            reads: Vec::new(),
+        }
+    }
+
+    pub fn control(&self) -> &Control {
+        &self.control
+    }
+
+    /// A call of the program starts, for the job `kind` (none for the program's set-up): the counts
+    /// start again, the failure text and the list of files read are cleared.
+    pub fn begin_call(&mut self, kind: Option<Kind>) {
+        self.kind = kind;
+        self.read_calls = 0;
+        self.copied = 0;
+        self.log_lines = 0;
+        self.failure = None;
+        self.reads.clear();
+    }
+
+    /// The reason the program gave with `fail` in this call, if it did.
+    pub fn take_failure(&mut self) -> Option<String> {
+        self.failure.take()
+    }
+
+    /// The lines written since the last time, oldest first.
+    pub fn take_log(&mut self) -> Vec<LogLine> {
+        std::mem::take(&mut self.log)
+    }
+
+    /// The files read in this call, each once with the hash of what was read, in the order first
+    /// read.
+    pub fn reads(&self) -> &[ReadFile] {
+        &self.reads
+    }
+
+    /// How many `read` and `size` calls this call made, and how many bytes the reads copied.
+    pub fn read_counts(&self) -> (u32, u64) {
+        (self.read_calls, self.copied)
+    }
+
+    /// The key of the path at `range` of the memory, when it is one the call may read.
+    fn key_at(&self, memory: &[u8], ptr: u32, len: u32) -> Result<String, HostError> {
+        let range = guest_range(memory.len(), ptr, len)?;
+        if range.len() > MAX_PATH_BYTES {
+            return Err(HostError::BadPath);
+        }
+        let text = std::str::from_utf8(&memory[range]).map_err(|_| HostError::BadPath)?;
+        let key = checked_key(text).map_err(|_| HostError::BadPath)?;
+        match self.kind {
+            Some(kind) if may_read(kind, &key) => Ok(key),
+            _ => Err(HostError::NotAllowed),
+        }
+    }
+
+    /// Counts one more `read` or `size` call.
+    fn count_call(&mut self) -> Result<(), HostError> {
+        if self.read_calls >= MAX_READ_CALLS {
+            return Err(HostError::Quota);
+        }
+        self.read_calls += 1;
+        Ok(())
+    }
+
+    /// The file `key`, from the host's own hold or loaded; noted in the call's reads.
+    fn file(&mut self, key: &str) -> Result<Arc<[u8]>, HostError> {
+        if let Some(held) = self.held.get(key) {
+            let (bytes, hash) = (held.bytes.clone(), held.hash);
+            self.note_read(key, hash);
+            return Ok(bytes);
+        }
+        let loaded = self.files.load(key, MAX_FILE_BYTES).map_err(|e| match e {
+            FileError::NotFound => HostError::NotFound,
+            FileError::TooBig => HostError::TooBig,
+        })?;
+        if loaded.len() as u64 > MAX_FILE_BYTES {
+            return Err(HostError::TooBig);
+        }
+        let hash = Digest::of(&loaded);
+        let bytes: Arc<[u8]> = loaded.into();
+        let len = bytes.len() as u64;
+        if len <= MAX_HELD_FILE_BYTES {
+            if self.held_bytes + len > MAX_HELD_FILE_BYTES {
+                self.held.clear();
+                self.held_bytes = 0;
+            }
+            self.held_bytes += len;
+            self.held.insert(
+                key.to_owned(),
+                Held {
+                    bytes: bytes.clone(),
+                    hash,
+                },
+            );
+        }
+        self.note_read(key, hash);
+        Ok(bytes)
+    }
+
+    fn note_read(&mut self, key: &str, hash: Digest) {
+        if !self.reads.iter().any(|r| r.path == key) {
+            self.reads.push(ReadFile {
+                path: key.to_owned(),
+                hash,
+            });
+        }
+    }
+
+    /// `read(path_ptr, path_len, offset, dst_ptr, dst_len)`: the bytes copied, or an error's code.
+    pub fn read(
+        &mut self,
+        memory: &mut [u8],
+        path: (u32, u32),
+        offset: u64,
+        dst: (u32, u32),
+    ) -> i32 {
+        match self.try_read(memory, path, offset, dst) {
+            Ok(copied) => i32::try_from(copied).unwrap_or(HostError::TooBig.code()),
+            Err(e) => e.code(),
+        }
+    }
+
+    fn try_read(
+        &mut self,
+        memory: &mut [u8],
+        path: (u32, u32),
+        offset: u64,
+        dst: (u32, u32),
+    ) -> Result<usize, HostError> {
+        self.count_call()?;
+        let dst = guest_range(memory.len(), dst.0, dst.1)?;
+        let key = self.key_at(memory, path.0, path.1)?;
+        if dst.len() as u64 > MAX_READ_BYTES {
+            return Err(HostError::TooBig);
+        }
+        let file = self.file(&key)?;
+        let from = usize::try_from(offset).map_or(file.len(), |o| o.min(file.len()));
+        let n = dst.len().min(file.len() - from);
+        if self.copied + n as u64 > MAX_TOTAL_READ_BYTES {
+            return Err(HostError::TooBig);
+        }
+        memory[dst.start..dst.start + n].copy_from_slice(&file[from..from + n]);
+        self.copied += n as u64;
+        Ok(n)
+    }
+
+    /// `size(path_ptr, path_len)`: the file's size, or an error's code.
+    pub fn size(&mut self, memory: &[u8], path: (u32, u32)) -> i64 {
+        let answer = self
+            .count_call()
+            .and_then(|()| self.key_at(memory, path.0, path.1))
+            .and_then(|key| self.file(&key));
+        match answer {
+            Ok(file) => file.len() as i64,
+            Err(e) => i64::from(e.code()),
+        }
+    }
+
+    /// `log(level, ptr, len)`: 0, or an error's code. A line past the call's limit is not kept.
+    pub fn log(&mut self, memory: &[u8], level: u32, text: (u32, u32)) -> i32 {
+        let answer = (|| {
+            if level > log_level::DEBUG {
+                return Err(HostError::BadArgument);
+            }
+            let range = guest_range(memory.len(), text.0, text.1)?;
+            if self.log_lines >= MAX_LOG_LINES {
+                return Err(HostError::Quota);
+            }
+            self.log_lines += 1;
+            // Only the start of a long line is looked at.
+            let shown = &memory[range.start..range.end.min(range.start + 4 * MAX_LOG_LINE_BYTES)];
+            self.log.push(LogLine {
+                level,
+                text: printable(shown),
+            });
+            Ok(())
+        })();
+        answer.map_or_else(HostError::code, |()| 0)
+    }
+
+    /// `progress(done, total)`: 1 when the player cancelled, else 0, or an error's code.
+    pub fn progress(&mut self, done: u32, total: u32) -> i32 {
+        if done > total {
+            return HostError::BadArgument.code();
+        }
+        self.control.set_progress(done, total);
+        i32::from(self.control.is_cancelled())
+    }
+
+    /// `fail(ptr, len)`: 0, or an error's code. The reason is kept for the call's end.
+    pub fn fail(&mut self, memory: &[u8], text: (u32, u32)) -> i32 {
+        match guest_range(memory.len(), text.0, text.1) {
+            Ok(range) => {
+                let shown =
+                    &memory[range.start..range.end.min(range.start + 4 * MAX_LOG_LINE_BYTES)];
+                self.failure = Some(printable(shown));
+                0
+            }
+            Err(e) => e.code(),
+        }
+    }
+}
+
+/// Why the output a program gave cannot be taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputError {
+    /// The place the pointer and length were written is not inside the memory.
+    NoAnswer,
+    /// The output's range is not inside the memory.
+    OutsideMemory,
+    /// The output is longer than the most a call may give.
+    TooLong(u64),
+}
+
+/// The output a call gave: the pointer and length (two little-endian `u32`) written at `at`, checked
+/// against the memory and `most`. The range is of the output's bytes and the pair is what to give
+/// back to the program to free.
+pub fn output_at(
+    memory: &[u8],
+    at: u32,
+    most: usize,
+) -> Result<(Range<usize>, (u32, u32)), OutputError> {
+    let place = guest_range(memory.len(), at, 8).map_err(|_| OutputError::NoAnswer)?;
+    let (ptr, len) = {
+        let pair = &memory[place];
+        let word = |i: usize| u32::from_le_bytes([pair[i], pair[i + 1], pair[i + 2], pair[i + 3]]);
+        (word(0), word(4))
+    };
+    if len as usize > most || (len as u64) > most as u64 {
+        return Err(OutputError::TooLong(u64::from(len)));
+    }
+    let range = guest_range(memory.len(), ptr, len).map_err(|_| OutputError::OutsideMemory)?;
+    Ok((range, (ptr, len)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Files in a table.
+    struct Table(Vec<(&'static str, Vec<u8>)>, u32);
+
+    impl Files for Table {
+        fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+            self.1 += 1;
+            let (_, bytes) = self
+                .0
+                .iter()
+                .find(|(k, _)| *k == key)
+                .ok_or(FileError::NotFound)?;
+            if bytes.len() as u64 > most {
+                return Err(FileError::TooBig);
+            }
+            Ok(bytes.clone())
+        }
+    }
+
+    const LEVEL: &str = "files/levels/level41/localdat";
+
+    fn host(kind: Option<Kind>) -> Host {
+        let files = Table(vec![(LEVEL, (0..=255u8).collect())], 0);
+        let mut host = Host::new(Box::new(files), Arc::new(Control::new()));
+        host.begin_call(kind);
+        host
+    }
+
+    fn memory_with(path: &str) -> Vec<u8> {
+        let mut m = vec![0u8; 4096];
+        m[..path.len()].copy_from_slice(path.as_bytes());
+        m
+    }
+
+    fn read(h: &mut Host, m: &mut [u8], path_len: usize, offset: u64, dst_len: u32) -> i32 {
+        h.read(m, (0, path_len as u32), offset, (1024, dst_len))
+    }
+
+    #[test]
+    fn a_file_of_the_game_is_read_through_the_path_and_the_allow_list() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        let mut m = memory_with("files\\LEVELS\\level41\\localdat");
+        let n = "files\\LEVELS\\level41\\localdat".len();
+        assert_eq!(read(&mut h, &mut m, n, 10, 4), 4);
+        assert_eq!(&m[1024..1028], &[10, 11, 12, 13]);
+        assert_eq!(h.size(&m, (0, n as u32)), 256);
+        // Past the end: nothing, not an error.
+        assert_eq!(read(&mut h, &mut m, n, 300, 4), 0);
+        assert_eq!(read(&mut h, &mut m, n, u64::MAX, 4), 0);
+        assert_eq!(read(&mut h, &mut m, n, 250, 100), 6);
+        assert_eq!(h.reads().len(), 1);
+        assert_eq!(h.reads()[0].path, LEVEL);
+        assert_eq!(
+            h.reads()[0].hash,
+            Digest::of(&(0..=255u8).collect::<Vec<_>>())
+        );
+    }
+
+    #[test]
+    fn a_file_is_loaded_once_however_often_it_is_read() {
+        let files = Table(vec![(LEVEL, vec![1, 2, 3])], 0);
+        let mut h = Host::new(Box::new(files), Arc::new(Control::new()));
+        h.begin_call(Some(Kind::CourseBuilder));
+        let mut m = memory_with(LEVEL);
+        for _ in 0..5 {
+            assert_eq!(read(&mut h, &mut m, LEVEL.len(), 0, 3), 3);
+        }
+        h.begin_call(Some(Kind::CourseBuilder));
+        assert_eq!(read(&mut h, &mut m, LEVEL.len(), 0, 3), 3);
+        // The new call lists the file again though the host still holds it.
+        assert_eq!(h.reads().len(), 1);
+    }
+
+    #[test]
+    fn paths_that_are_not_game_paths_are_bad_paths() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        for path in [
+            "",
+            "..\\var\\rc2k.toml",
+            "files/levels/../../var/rc2k.toml",
+            "/etc/passwd",
+            "C:\\windows\\win.ini",
+            "files//levels",
+            "files/levels/level41/localdat\0",
+            "files/levels/%/x",
+            ";3files/x",
+        ] {
+            let mut m = memory_with(path);
+            assert_eq!(
+                read(&mut h, &mut m, path.len(), 0, 4),
+                HostError::BadPath.code(),
+                "{path:?}"
+            );
+        }
+        let long = "a/".repeat(200);
+        let mut m = memory_with(&long);
+        assert_eq!(
+            read(&mut h, &mut m, long.len(), 0, 4),
+            HostError::BadPath.code()
+        );
+        // Not text.
+        let mut m = vec![0xFFu8; 64];
+        assert_eq!(h.read(&mut m, (0, 4), 0, (8, 4)), HostError::BadPath.code());
+    }
+
+    #[test]
+    fn a_path_outside_the_allow_list_is_not_allowed() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        for path in ["files\\music\\a.wav", "rc2k.toml", "mods\\other\\mod.toml"] {
+            let mut m = memory_with(path);
+            assert_eq!(
+                read(&mut h, &mut m, path.len(), 0, 4),
+                HostError::NotAllowed.code(),
+                "{path}"
+            );
+        }
+        // The player's own folders are not even game paths.
+        for path in ["var\\rc2k.toml", "savedata\\slot1.sav"] {
+            let mut m = memory_with(path);
+            assert_eq!(
+                read(&mut h, &mut m, path.len(), 0, 4),
+                HostError::BadPath.code(),
+                "{path}"
+            );
+        }
+        // Outside any call's job (the set-up): nothing is allowed.
+        let mut h = host(None);
+        let mut m = memory_with(LEVEL);
+        assert_eq!(
+            read(&mut h, &mut m, LEVEL.len(), 0, 4),
+            HostError::NotAllowed.code()
+        );
+    }
+
+    #[test]
+    fn a_missing_file_is_not_found() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        let path = "files/levels/level99/localdat";
+        let mut m = memory_with(path);
+        assert_eq!(
+            read(&mut h, &mut m, path.len(), 0, 4),
+            HostError::NotFound.code()
+        );
+        assert_eq!(
+            h.size(&m, (0, path.len() as u32)),
+            i64::from(HostError::NotFound.code())
+        );
+    }
+
+    #[test]
+    fn pointers_and_lengths_outside_the_memory_are_refused_without_wrapping() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        let mut m = memory_with(LEVEL);
+        let n = LEVEL.len() as u32;
+        let bad = HostError::BadRange.code();
+        assert_eq!(h.read(&mut m, (u32::MAX, 2), 0, (1024, 4)), bad);
+        assert_eq!(h.read(&mut m, (0, n), 0, (u32::MAX, 2)), bad);
+        assert_eq!(h.read(&mut m, (0, n), 0, (u32::MAX - 1, 4)), bad);
+        assert_eq!(h.read(&mut m, (4000, 200), 0, (1024, 4)), bad);
+        assert_eq!(h.read(&mut m, (0, n), 0, (4000, 200)), bad);
+        assert_eq!(h.size(&m, (u32::MAX, u32::MAX)), i64::from(bad));
+        assert_eq!(h.log(&m, 2, (u32::MAX, 1)), bad);
+        assert_eq!(h.fail(&m, (4096, 1)), bad);
+        // A range that ends exactly at the end is inside.
+        assert_eq!(h.log(&m, 2, (4090, 6)), 0);
+        assert_eq!(h.log(&m, 2, (4096, 0)), 0);
+    }
+
+    #[test]
+    fn a_read_is_bounded_by_the_calls_quotas() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        let mut m = memory_with(LEVEL);
+        for _ in 0..MAX_READ_CALLS {
+            assert!(read(&mut h, &mut m, LEVEL.len(), 0, 1) >= 0);
+        }
+        assert_eq!(
+            read(&mut h, &mut m, LEVEL.len(), 0, 1),
+            HostError::Quota.code()
+        );
+        assert_eq!(
+            h.size(&m, (0, LEVEL.len() as u32)),
+            i64::from(HostError::Quota.code())
+        );
+        // The next call starts again.
+        h.begin_call(Some(Kind::CourseBuilder));
+        assert_eq!(read(&mut h, &mut m, LEVEL.len(), 0, 1), 1);
+        assert_eq!(h.read_counts(), (1, 1));
+    }
+
+    #[test]
+    fn the_bytes_a_call_may_copy_are_bounded() {
+        let big = vec![7u8; (MAX_READ_BYTES / 2) as usize];
+        let files = Table(vec![(LEVEL, big)], 0);
+        let mut h = Host::new(Box::new(files), Arc::new(Control::new()));
+        h.begin_call(Some(Kind::CourseBuilder));
+        let mut m = vec![0u8; 1 << 20];
+        m[..LEVEL.len()].copy_from_slice(LEVEL.as_bytes());
+        // Past the memory (and over the most one read may take).
+        let over = (MAX_READ_BYTES + 1) as u32;
+        assert_eq!(
+            h.read(&mut m, (0, LEVEL.len() as u32), 0, (0, over)),
+            HostError::BadRange.code()
+        );
+        // Reads up to the file's size, many times: the total runs out.
+        let mut total = 0u64;
+        let mut last = 0;
+        for _ in 0..4096 {
+            last = h.read(&mut m, (0, LEVEL.len() as u32), 0, (4096, 1 << 19));
+            if last < 0 {
+                break;
+            }
+            total += last as u64;
+        }
+        assert_eq!(last, HostError::TooBig.code());
+        assert!(total <= MAX_TOTAL_READ_BYTES && total + (1 << 19) > MAX_TOTAL_READ_BYTES);
+    }
+
+    #[test]
+    fn log_lines_are_made_printable_and_limited() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        let mut m = vec![0u8; 8192];
+        let text = b"hi\x1b[31m\nthere \xFF";
+        m[..text.len()].copy_from_slice(text);
+        assert_eq!(h.log(&m, 1, (0, text.len() as u32)), 0);
+        assert_eq!(h.log(&m, 4, (0, 1)), HostError::BadArgument.code());
+        let lines = h.take_log();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].level, 1);
+        assert_eq!(lines[0].text, "hi?[31m?there \u{FFFD}");
+        // A long line is cut.
+        let long = vec![b'x'; 6000];
+        let mut m = long.clone();
+        m.resize(8192, 0);
+        assert_eq!(h.log(&m, 2, (0, 6000)), 0);
+        assert_eq!(h.take_log()[0].text.len(), MAX_LOG_LINE_BYTES);
+        // Too many.
+        let mut last = 0;
+        for _ in 0..=MAX_LOG_LINES {
+            last = h.log(&m, 2, (0, 1));
+        }
+        assert_eq!(last, HostError::Quota.code());
+        assert_eq!(h.take_log().len(), MAX_LOG_LINES as usize - 2);
+    }
+
+    #[test]
+    fn progress_tells_the_bar_and_the_cancel() {
+        let control = Arc::new(Control::new());
+        let mut h = Host::new(Box::new(Table(vec![], 0)), control.clone());
+        assert_eq!(h.progress(1, 4), 0);
+        assert_eq!(control.progress(), (1, 4));
+        assert_eq!(h.progress(5, 4), HostError::BadArgument.code());
+        control.cancel();
+        assert_eq!(h.progress(2, 4), 1);
+    }
+
+    #[test]
+    fn fail_keeps_a_printable_reason_for_the_call() {
+        let mut h = host(None);
+        let m = b"no \x07 way".to_vec();
+        assert_eq!(h.fail(&m, (0, m.len() as u32)), 0);
+        assert_eq!(h.take_failure().as_deref(), Some("no ? way"));
+        assert_eq!(h.take_failure(), None);
+    }
+
+    #[test]
+    fn the_output_is_found_where_the_program_says_and_nowhere_else() {
+        let mut m = vec![0u8; 64];
+        m[0..4].copy_from_slice(&16u32.to_le_bytes());
+        m[4..8].copy_from_slice(&8u32.to_le_bytes());
+        assert_eq!(output_at(&m, 0, 100), Ok((16..24, (16, 8))));
+        assert_eq!(output_at(&m, 0, 4), Err(OutputError::TooLong(8)));
+        assert_eq!(output_at(&m, 60, 100), Err(OutputError::NoAnswer));
+        assert_eq!(output_at(&m, u32::MAX, 100), Err(OutputError::NoAnswer));
+        m[0..4].copy_from_slice(&60u32.to_le_bytes());
+        assert_eq!(output_at(&m, 0, 100), Err(OutputError::OutsideMemory));
+        m[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(output_at(&m, 0, 100), Err(OutputError::OutsideMemory));
+        // An empty output is an empty range.
+        m[4..8].copy_from_slice(&0u32.to_le_bytes());
+        m[0..4].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(output_at(&m, 0, 100), Ok((0..0, (0, 0))));
+    }
+}

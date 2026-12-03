@@ -5,6 +5,13 @@
 //! in the order given here. This is the first version of the course builder's records: a later
 //! version of the kind adds records, it does not change these.
 
+/// The records every program has, whatever its handlers.
+pub mod general {
+    /// Output of `rc2k_init`, once per handler the program registers: `u32` the handler's number
+    /// (a `Kind`'s code: the handler of that job).
+    pub const OUT_HANDLER: u16 = 0x0081;
+}
+
 /// The course builder's records (`Kind::CourseBuilder`).
 pub mod course_builder {
     /// Input, once: `u32` the build revision the game asks for (a program that was written for an

@@ -65,6 +65,7 @@ depends = { wales = ">= 1.0" }                        # optional: mods it needs,
 | `game` | `">= 0.1"` or `">= 0.1.2"`: the least version of this program (the number in its `Cargo.toml`) the mod needs. A mod that asks for more than the running program is refused, with both versions. Optional. |
 | `depends` | A table of mod ids and what each must be: `{ wales = ">= 1.0" }`: that mod, at that version or later, must be in force for this one to be. Optional; see below. |
 | `settings`, `files_if` | The options the mod offers and the files that go with a value of one: see [A mod's settings](#a-mods-settings). Optional. |
+| `programs` | `[[programs]]` tables, each a `file` (a WebAssembly module in the mod) and the `api` version it was built for: see [Mod programs](Mod-programs). Optional. The game checks the module and shows "1 programs" on the mods page; nothing runs it yet. |
 | `wasm` | Reserved for a later version (a mod's code). A mod that sets it is refused. |
 
 A key the program does not know is refused, so a manifest written for a later version is never half

@@ -98,13 +98,20 @@ pub const EXPORT_API: &str = "rc2k_api";
 pub const EXPORT_ALLOC: &str = "rc2k_alloc";
 /// `rc2k_free(ptr, len)`: gives back room the game was handed (the input, the output).
 pub const EXPORT_FREE: &str = "rc2k_free";
-/// `rc2k_run(kind, in_ptr, in_len, out_ptr_ptr) -> status`: the game reads the output block's
-/// pointer and length (two little-endian u32) at `out_ptr_ptr`, copies it at once, and frees it.
-pub const EXPORT_RUN: &str = "rc2k_run";
+/// `rc2k_init(in_ptr, in_len, out_ptr_ptr) -> status`: called once, when the instance is made; the
+/// module sets itself up and answers with the handlers it registers (an output block of
+/// `tags::general::OUT_HANDLER` records). The game reads the output block's pointer and length (two
+/// little-endian u32) at `out_ptr_ptr`, copies it at once, and frees it.
+pub const EXPORT_INIT: &str = "rc2k_init";
+/// `rc2k_call(handler, in_ptr, in_len, out_ptr_ptr) -> status`: runs one of the registered
+/// handlers, as often as the game has a moment for it. The instance lives for the session: what the
+/// module keeps in its memory stays between calls. Output as `rc2k_init`'s.
+pub const EXPORT_CALL: &str = "rc2k_call";
 
-/// The module's status from `rc2k_run`: 0 means it built its output; a negative number is a
-/// failure the module reports (the game shows it with the module's own `fail` text, if any).
-pub const RUN_OK: i32 = 0;
+/// The module's status from `rc2k_init` and `rc2k_call`: 0 means it built its output; a negative
+/// number is a failure the module reports (the game shows it with the module's own `fail` text, if
+/// any).
+pub const STATUS_OK: i32 = 0;
 
 /// The levels `log` takes.
 pub mod log_level {

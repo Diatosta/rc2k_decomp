@@ -26,22 +26,41 @@ pub const MAX_MEMORY: u64 = 768 << 20;
 pub const MAX_TABLE_ELEMENTS: u32 = 10_000;
 /// The largest module the game loads.
 pub const MAX_MODULE_BYTES: usize = 64 << 20;
-/// The most functions a module may define.
-pub const MAX_FUNCTIONS: u32 = 100_000;
+/// The most functions a module may define (the interpreter's strict set of limits holds the module's
+/// other counts: globals, tables, segments, parameters).
+pub const MAX_FUNCTIONS: u32 = 10_000;
+/// The most memories a module may have.
+pub const MAX_MEMORIES: usize = 1;
+/// The most tables a module may have.
+pub const MAX_TABLES: usize = 4;
+/// How deep a module's calls may nest before the call stops: a runaway recursion traps.
+pub const MAX_CALL_DEPTH: usize = 4096;
+/// The most bytes the module's value stack may take.
+pub const MAX_VALUE_STACK_BYTES: usize = 8 << 20;
 
-/// A run's instructions are counted in slices of this many; between slices the game checks the clock,
-/// the player's cancel and the progress.
+/// The most instructions one call (`rc2k_init` or `rc2k_call`) may run: at about a thousand million a
+/// second this is past the time limit, so the clock is the limit that is met first and the count
+/// is what keeps a call the same on every machine.
+pub const MAX_FUEL_PER_CALL: u64 = 200_000_000_000;
+
+/// A call's instructions are counted in slices of this many; between slices the game checks the
+/// clock and the player's cancel.
 pub const FUEL_SLICE: u64 = 50_000_000;
-/// A run that takes longer than this many seconds is stopped and refused.
-pub const MAX_RUN_SECONDS: u64 = 120;
+/// A call that takes longer than this many seconds is stopped and refused.
+pub const MAX_CALL_SECONDS: u64 = 120;
 
+/// The largest game file the host loads whole to answer reads of it.
+pub const MAX_FILE_BYTES: u64 = 256 << 20;
+/// The most bytes of files the host keeps between reads (the module's repeated reads of one file
+/// are cheap); past it the host forgets them all.
+pub const MAX_HELD_FILE_BYTES: u64 = 256 << 20;
 /// The most bytes one `read` call may copy.
 pub const MAX_READ_BYTES: u64 = 64 << 20;
-/// The most bytes all of a run's reads may copy.
+/// The most bytes all of one call's reads may copy.
 pub const MAX_TOTAL_READ_BYTES: u64 = 512 << 20;
-/// The most `read` and `size` calls a run may make.
+/// The most `read` and `size` calls one call of the module may make.
 pub const MAX_READ_CALLS: u32 = 4096;
-/// The most log lines a run may write, and the most bytes of each.
+/// The most log lines one call may write, and the most bytes of each.
 pub const MAX_LOG_LINES: u32 = 1000;
 pub const MAX_LOG_LINE_BYTES: usize = 512;
 

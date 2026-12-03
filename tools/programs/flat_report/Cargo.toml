@@ -1,0 +1,23 @@
+[package]
+name = "flat_report"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The smallest program written in Rust: the example of `rc2k_program::guest` (wiki: Mod-programs) and
+# the program the host's tests build and run (`src/programs/tests.rs`). Build it with
+# `cargo build --release --target wasm32-unknown-unknown`.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Not a member of the game's workspace.
+[workspace]

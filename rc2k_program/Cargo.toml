@@ -6,6 +6,14 @@ edition = "2024"
 # What a mod's program (a WebAssembly module the game runs in a sandbox) and the game say to each other:
 # the block format, the kinds of program, the versioned API's names, signatures and codes. No
 # dependencies and no std (only alloc), so a program's own crate can use it too.
+#
+# With the `guest` feature the crate is the program's side: typed wrappers over the game's
+# functions and the `program!` macro that exports what the game calls (`guest`). That side
+# takes std (the target `wasm32-unknown-unknown` has it) and, for the raw imports and exports,
+# the one `unsafe` the crate has.
+
+[features]
+guest = []
 
 [dependencies]
 
