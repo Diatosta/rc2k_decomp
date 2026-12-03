@@ -25,14 +25,15 @@ The same steps are in the panel under "How to use the editor".
 1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift faster, `[` `]` the speed; hold the right mouse button and move the mouse to turn.
-3. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
-4. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
-5. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
-6. **Add a face or a wall.** Choose the tool, click the corners on the ground, choose a texture, make it. Undo takes it away whole.
-7. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
-8. **Save.** Name the mod and press Save (Ctrl+S).
-9. **New stage.** Choose "new stage" in the list, name it in the form and create it.
-10. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
+3. **The whole stage.** M (or the button) shows every face of the stage at once from above; M again goes back to the camera.
+4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
+5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
+6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
+7. **Add a face or a wall.** Choose the tool, click the corners on the ground, choose a texture, make it. Undo takes it away whole.
+8. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
+9. **Save.** Name the mod and press Save (Ctrl+S).
+10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
+11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
 
 ## Opening it
 
@@ -63,6 +64,30 @@ button saves. The car stands still with its engine idling: the keys that fly the
 | R, or the panel's button | Load the stage again now, when the panel says the scene shows edits late |
 
 A unit is a metre of the stage.
+
+## The whole stage
+
+M, or the panel's "The whole stage" button, swaps the scene for a view of every face of the stage at once, from
+straight above and fitted to the stage's bounding box; M again (or "Back to the camera") returns to the fly camera
+where it was. The game's own scene draws only the cells round the camera (its draw distance), which is far less than a
+stage, so the editor draws the faces it holds itself in this view: each face a flat colour for what it is (the road
+grey, the ground green, walls and fences warm, scenery dark green), lighter the higher it is, with dots for the
+route's checkpoints, objects, replay cameras, lamps and sound spots, the picked and selected faces outlined in yellow
+and the fly camera as a red dot with a line the way it looks. Faces taken away are not drawn. Past 70 000 faces in a frame
+the scenery and then the ground are left out, and the caption at the bottom says how many were drawn.
+
+| Input | Does |
+| --- | --- |
+| Left mouse button held, mouse moved | Pan |
+| Wheel | Zoom about the cursor |
+| Right mouse button held, mouse moved | Turn and tilt (from straight above to a high slant) |
+| W A S D | Pan (Shift: faster) |
+| E, Q | Zoom in, out |
+| Arrow keys | Turn (left, right) and tilt (up, down) |
+| R | Fit the whole stage again |
+| M | Back to the camera |
+
+Picking, moving and the other editing wait for the camera.
 
 ### Gamepad
 

@@ -1335,10 +1335,14 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 
 /// The window.
 /// The steps of "How to": each a short heading and what to do (the wiki's "How to" says the same).
-const HOW_TO: [(&str, &str); 9] = [
+const HOW_TO: [(&str, &str); 10] = [
     (
         "Fly",
         "W A S D fly, E up, Q down, Shift faster, [ ] the speed; hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
+    ),
+    (
+        "The whole stage",
+        "M (or the button) shows every face of the stage at once from above, with no draw distance: drag to pan, the wheel zooms, the right button turns and tilts, R fits the stage again, M goes back to the camera. Editing waits for the camera.",
     ),
     (
         "Pick",
@@ -1465,6 +1469,14 @@ fn window(ui: &Ui, editor: &mut Editor) {
             if ui.button("Camera behind the car (C)") {
                 editor.behind_car = true;
             }
+            ui.same_line();
+            if ui.button(if editor.map.is_some() {
+                "Back to the camera (M)"
+            } else {
+                "The whole stage (M)"
+            }) {
+                editor.toggle_map();
+            }
             if editor.pad_seen {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(
@@ -1478,6 +1490,10 @@ fn window(ui: &Ui, editor: &mut Editor) {
                     "Fly: W A S D, Q down, E up, Shift faster; the right mouse button turns. Speed {} units/s ([ ]).",
                     SPEEDS[editor.speed]
                 ));
+                ui.text(
+                    "Whole stage: M. Left button pans, wheel zooms, right button turns and tilts; W A S D pan, \
+                     Q E zoom, the arrows turn and tilt, R fits the stage again.",
+                );
                 ui.text(
                     "Move: drag a handle axis, or nudge by the step with the arrow keys (x, z) and Page Up / Down (y), \
                      Shift for ten steps. Shift+click adds a face to the selection.",
@@ -1522,7 +1538,11 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     let Some(editor) = guard.as_mut() else {
         return;
     };
-    if let Some(screen) = Screen::of(o, ui) {
+    if editor.map.is_some() {
+        super::overview::draw(ui, editor, &mut |face| {
+            super::run::first_surface(o.race, face)
+        });
+    } else if let Some(screen) = Screen::of(o, ui) {
         mouse(ui, &screen, editor);
         overlay(ui, &screen, editor);
     }

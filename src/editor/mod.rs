@@ -7,6 +7,8 @@
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
+mod overview;
+#[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]
 mod run;

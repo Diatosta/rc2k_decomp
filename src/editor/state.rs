@@ -286,6 +286,8 @@ pub struct Editor {
     pub add_texture: Option<(u32, u32)>,
     /// The camera is to be put before this face.
     pub look_at: Option<u32>,
+    /// The whole-stage view, while it is open.
+    pub map: Option<super::overview::Map>,
 }
 
 /// A texture the stage's faces use.

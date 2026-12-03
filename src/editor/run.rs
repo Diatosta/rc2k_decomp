@@ -58,7 +58,7 @@ const FIRST_STAGE: u32 = 0x15;
 const HIDDEN: u8 = 0x80;
 
 /// The scan codes of the keys (the game's key tables).
-mod key {
+pub(super) mod key {
     pub const ESCAPE: usize = 0x01;
     pub const CONTROL: usize = 0x1D;
     pub const SHIFT: usize = 0x2A;
@@ -69,6 +69,7 @@ mod key {
     pub const Q: usize = 0x10;
     pub const E: usize = 0x12;
     pub const C: usize = 0x2E;
+    pub const M: usize = 0x32;
     pub const R: usize = 0x13;
     pub const Z: usize = 0x2C;
     pub const Y: usize = 0x15;
@@ -367,6 +368,7 @@ fn begin(
         add_from: (41, 1),
         add_texture: None,
         look_at: None,
+        map: None,
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -499,6 +501,16 @@ fn surfaces(race: &Race, kind: u8, texture: u16) -> Vec<u8> {
         }
     }
     kinds
+}
+
+/// The first surface kind of a drawn face's texture, or none (a marker, a texture the tables lack).
+pub(super) fn first_surface(
+    race: &Race,
+    face: &rc2k_core::stage_edit::image::FaceBytes,
+) -> Option<u8> {
+    (face[0] < 0x10)
+        .then(|| surfaces(race, face[0], texture_of(face)))
+        .and_then(|kinds| kinds.first().copied())
 }
 
 /// What the panel says about a face, in words.
@@ -915,6 +927,16 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.close = true;
         }
     }
+    if !control && pressed(key::M) {
+        editor.toggle_map();
+    }
+    if editor.map.is_some() {
+        // The whole-stage view has its own keys; the editing ones wait for the camera.
+        let (width, height) = crate::shell::frame::screen_size(o.system);
+        let size = [f64::from(width), f64::from(height)];
+        super::overview::keys(editor, seconds, &down, &pressed, size);
+        return;
+    }
     if !control {
         let speed = SPEEDS[editor.speed] * if down(key::SHIFT) { SHIFT_FACTOR } else { 1.0 };
         let ahead = forward(&editor.camera);
@@ -986,7 +1008,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
 /// race's own "no place" state, which its panel and mirror are not drawn in, is set for the loop.
 fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     race.replay.finish_mut().no_place = 1;
+    // The race is frozen while the editor is open, so the engine's sound has no new revs to follow:
+    // held (as a replay's are), it stays at what the frozen car has instead of going on rising by
+    // the last change for as long as the editor is open.
+    race.shared.replay_file().hold_car_revs.set(1);
     let result = frames(race, o);
+    race.shared.replay_file().hold_car_revs.set(0);
     race.replay.finish_mut().no_place = 0;
     result
 }
@@ -1209,7 +1236,9 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 return Ok(());
             };
             take_keys(o, editor, seconds);
-            take_pad(o, editor, seconds);
+            if editor.map.is_none() {
+                take_pad(o, editor, seconds);
+            }
             editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);
             if editor.close {
                 return Ok(());

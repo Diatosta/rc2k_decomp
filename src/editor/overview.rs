@@ -1,0 +1,385 @@
+//! The whole-stage view: every face of the stage drawn from above (or high and slanted) in the
+//! window's background, fitted to the stage's bounding box, with no draw distance. The game's own
+//! scene cannot show a whole stage (it draws the grid of cells round the camera, a few thousand
+//! faces at most), so the editor draws the faces it holds itself, one flat colour for what each is.
+//! Mouse: the left button pans, the wheel zooms about the cursor, the right button turns and
+//! tilts; keys: W A S D pan, Q E zoom, the arrows turn and tilt, R fits the stage again, M leaves.
+
+use super::run::key;
+use super::state::Editor;
+use dear_imgui_rs::{DrawFlags, MouseButton, Ui};
+use rc2k_core::math::portable;
+use rc2k_core::stage_edit::describe::{Class, classify};
+use rc2k_core::stage_edit::image::{FaceBytes, MARKER, Point, is_drawn};
+use rc2k_core::stage_edit::overview::{Bounds, Overview};
+
+/// The most faces drawn in a frame: the window's draw list is rebuilt every frame, and a stage's
+/// ground can hold far more faces than the frame has time for. Past it the faces that say least
+/// (the scenery, then the ground) are left out, and the caption says so.
+pub const MOST_FACES: usize = 70_000;
+
+/// How far above the ground a road is taken to lie when what hides what is worked out, in units:
+/// the road is laid on the ground, and from above the two are as high as each other.
+const ROAD_LIFT: f64 = 1.5;
+
+/// How far the mouse turns the view, in radians for a pixel.
+const TURN: f64 = 0.006;
+/// How much a notch of the wheel zooms, in octaves (a factor of two each).
+const WHEEL_OCTAVES: f64 = 0.25;
+/// How fast the keys pan (the share of the window's short side a second) and zoom (octaves a
+/// second).
+const KEY_PAN: f64 = 0.7;
+const KEY_ZOOM_OCTAVES: f64 = 1.3;
+/// How fast the arrows turn the view, in radians a second.
+const KEY_TURN: f64 = 1.2;
+
+const BACKGROUND: [f32; 4] = [0.055, 0.065, 0.085, 1.0];
+const PICKED: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
+const CAMERA: [f32; 4] = [1.0, 0.25, 0.2, 1.0];
+const TEXT: [f32; 4] = [0.9, 0.92, 0.95, 1.0];
+
+/// The whole-stage view's state while it is open.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Map {
+    /// The view; none until the first frame fits the stage to the window.
+    pub view: Option<Overview>,
+    /// The box round the stage, once worked out.
+    bounds: Option<Bounds>,
+    /// The view is to fit the stage again.
+    pub refit: bool,
+}
+
+/// What a face is drawn as: the colour, and how early it goes in (the faces that say most go last
+/// and are the ones kept when there are too many).
+fn paint(class: Class) -> Option<([f32; 3], u8)> {
+    Some(match class {
+        Class::Road => ([0.62, 0.62, 0.66], 0),
+        Class::Wall => ([0.85, 0.5, 0.35], 1),
+        Class::Fence => ([0.9, 0.8, 0.45], 2),
+        Class::Ground => ([0.45, 0.68, 0.36], 3),
+        Class::Scenery => ([0.3, 0.52, 0.42], 4),
+        _ => return None,
+    })
+}
+
+/// What a marker is drawn as, in a dot, and from how many pixels a unit it shows (the route's
+/// checkpoints are too many to tell apart from far off, and the road already says where it goes).
+fn dot(class: Class) -> Option<([f32; 4], f64)> {
+    Some(match class {
+        Class::Checkpoint { forwards: true } => ([0.3, 0.9, 1.0, 1.0], 1.5),
+        Class::Checkpoint { forwards: false } => ([0.2, 0.5, 0.9, 1.0], 1.5),
+        Class::Object(_) => ([1.0, 0.6, 0.15, 1.0], 0.35),
+        Class::Camera => ([0.8, 0.5, 1.0, 1.0], 0.1),
+        Class::Lamp => ([1.0, 1.0, 0.6, 1.0], 1.5),
+        Class::Sound => ([0.9, 0.4, 0.8, 1.0], 1.5),
+        _ => return None,
+    })
+}
+
+impl Editor {
+    /// The whole-stage view opened, or closed again.
+    pub fn toggle_map(&mut self) {
+        self.map = match self.map {
+            Some(_) => None,
+            None => Some(Map::default()),
+        };
+        self.message = if self.map.is_some() {
+            "the whole stage (M for the camera again)".to_owned()
+        } else {
+            "the camera".to_owned()
+        };
+    }
+}
+
+/// The view's keys for a frame of `seconds`: `down` and `pressed` say which keys are.
+pub(super) fn keys(
+    editor: &mut Editor,
+    seconds: f64,
+    down: &dyn Fn(usize) -> bool,
+    pressed: &dyn Fn(usize) -> bool,
+    size: [f64; 2],
+) {
+    let Some(map) = editor.map.as_mut() else {
+        return;
+    };
+    if pressed(key::R) {
+        map.refit = true;
+    }
+    let Some(view) = map.view.as_mut() else {
+        return;
+    };
+    let axis =
+        |plus: usize, minus: usize| f64::from(i32::from(down(plus)) - i32::from(down(minus)));
+    let shift = if down(key::SHIFT) { 3.0 } else { 1.0 };
+    let step = KEY_PAN * size[0].min(size[1]) * seconds * shift;
+    // The stage follows the keys as a camera over it would: W moves the view up the screen.
+    view.pan([-axis(key::D, key::A) * step, axis(key::W, key::S) * step]);
+    let zoom = axis(key::E, key::Q);
+    if zoom != 0.0 {
+        view.zoom_about(
+            portable::exp2(KEY_ZOOM_OCTAVES * zoom * seconds),
+            [0.0, 0.0],
+        );
+    }
+    view.yaw += axis(key::RIGHT, key::LEFT) * KEY_TURN * seconds;
+    view.tilt_by(axis(key::UP, key::DOWN) * KEY_TURN * seconds);
+}
+
+/// The mouse's part: pan, zoom and turn.
+fn mouse(ui: &Ui, map: &mut Map, size: [f64; 2]) {
+    let Some(view) = map.view.as_mut() else {
+        return;
+    };
+    if ui.io().want_capture_mouse() {
+        return;
+    }
+    let [dx, dy] = ui.io().mouse_delta().map(f64::from);
+    if ui.is_mouse_down(MouseButton::Left) {
+        view.pan([dx, dy]);
+    }
+    if ui.is_mouse_down(MouseButton::Right) {
+        view.yaw += dx * TURN;
+        view.tilt_by(dy * TURN);
+    }
+    let wheel = f64::from(ui.io().mouse_wheel());
+    if wheel != 0.0 {
+        let [x, y] = ui.mouse_pos().map(f64::from);
+        view.zoom_about(
+            portable::exp2(WHEEL_OCTAVES * wheel),
+            [x - size[0] / 2.0, y - size[1] / 2.0],
+        );
+    }
+}
+
+/// A face's colour from its class, its height in the stage (higher is lighter) and how upright
+/// it is.
+fn shade(base: [f32; 3], height: f64) -> [f32; 4] {
+    let k = (0.62 + 0.5 * height.clamp(0.0, 1.0)) as f32;
+    [base[0] * k, base[1] * k, base[2] * k, 1.0]
+}
+
+/// One face to draw.
+struct Piece {
+    depth: f64,
+    rank: u8,
+    colour: [f32; 4],
+    corners: [[f32; 2]; 4],
+    count: usize,
+}
+
+/// The faces' corners in the window's pixels, the quad's in the order that goes round it.
+fn pixels(view: &Overview, middle: [f64; 2], corners: &[Point]) -> ([[f32; 2]; 4], f64) {
+    let mut out = [[0.0f32; 2]; 4];
+    let mut depth = 0.0;
+    for (k, &p) in corners.iter().take(4).enumerate() {
+        let placed = view.place(p);
+        out[k] = [
+            (middle[0] + placed.at[0]) as f32,
+            (middle[1] + placed.at[1]) as f32,
+        ];
+        depth += placed.depth;
+    }
+    // A quad's corners are 0, 1, 2, 3 across (a Z): going round it is 0, 1, 3, 2.
+    if corners.len() == 4 {
+        out.swap(2, 3);
+    }
+    (out, depth / corners.len().max(1) as f64)
+}
+
+/// Draws the view (the window's background) and takes the mouse. `surface_of` is a face's first
+/// surface kind, which tells a road from the ground.
+pub(super) fn draw(
+    ui: &Ui,
+    editor: &mut Editor,
+    surface_of: &mut dyn FnMut(&FaceBytes) -> Option<u8>,
+) {
+    let display = ui.io().display_size();
+    let size = [f64::from(display[0]), f64::from(display[1])];
+    let middle = [size[0] / 2.0, size[1] / 2.0];
+    let list = ui.get_background_draw_list();
+    list.add_rect([0.0, 0.0], display, BACKGROUND)
+        .filled(true)
+        .build();
+    let bounds = match editor.map.as_ref().and_then(|m| m.bounds) {
+        Some(b) => Some(b),
+        None => Bounds::of(editor.image.points.iter().copied()),
+    };
+    let Some(bounds) = bounds else {
+        list.add_text(
+            [12.0, display[1] - 26.0],
+            TEXT,
+            "The stage has no points to show.",
+        );
+        return;
+    };
+    let Some(map) = editor.map.as_mut() else {
+        return;
+    };
+    map.bounds = Some(bounds);
+    match map.view.as_mut() {
+        Some(view) if map.refit => {
+            view.fit(&bounds, size);
+            map.refit = false;
+        }
+        Some(_) => {}
+        None => {
+            map.view = Some(Overview::fitting(&bounds, size));
+            map.refit = false;
+        }
+    }
+    mouse(ui, map, size);
+    let Some(view) = map.view else {
+        return;
+    };
+    let editor = &*editor;
+    let height_of = |y: f64| (y - bounds.least[1]) / (bounds.most[1] - bounds.least[1]).max(1.0);
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut dots: Vec<([f32; 2], [f32; 4])> = Vec::new();
+    let mut total = 0;
+    for (n, face) in editor.image.faces.iter().enumerate() {
+        if editor.session.is_removed(n as u32) {
+            continue;
+        }
+        if face[0] == MARKER {
+            let Some(place) = editor.shown_place(face) else {
+                continue;
+            };
+            if let Some((colour, from)) = dot(classify(&editor.image, face, None))
+                && view.zoom >= from
+            {
+                let at = view.place(place).at;
+                dots.push((
+                    [(middle[0] + at[0]) as f32, (middle[1] + at[1]) as f32],
+                    colour,
+                ));
+            }
+            continue;
+        }
+        if !is_drawn(face) {
+            continue;
+        }
+        let corners = editor.shown_corners(face);
+        if corners.len() < 3 {
+            continue;
+        }
+        let surface = surface_of(face);
+        let class = classify(&editor.image, face, surface);
+        let Some((base, rank)) = paint(class) else {
+            continue;
+        };
+        total += 1;
+        let (at, depth) = pixels(&view, middle, &corners);
+        let used = &at[..corners.len().min(4)];
+        let (mut least, mut most) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for p in used {
+            for k in 0..2 {
+                least[k] = least[k].min(p[k]);
+                most[k] = most[k].max(p[k]);
+            }
+        }
+        if most[0] < 0.0 || most[1] < 0.0 || least[0] > display[0] || least[1] > display[1] {
+            continue;
+        }
+        let up = corners.iter().map(|p| f64::from(p[1])).sum::<f64>()
+            / corners.len() as f64
+            / f64::from(rc2k_core::stage_edit::image::UNIT);
+        pieces.push(Piece {
+            depth: if class == Class::Road {
+                depth + ROAD_LIFT
+            } else {
+                depth
+            },
+            rank,
+            colour: shade(base, height_of(up)),
+            corners: at,
+            count: corners.len().min(4),
+        });
+    }
+    if pieces.len() > MOST_FACES {
+        pieces.sort_by_key(|p| p.rank);
+        pieces.truncate(MOST_FACES);
+    }
+    // Farther first: what is nearer the eye covers it.
+    pieces.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+    let drawn = pieces.len();
+    list.with_draw_flags(DrawFlags::AA_FILL, false, || {
+        for p in &pieces {
+            if p.count == 3 {
+                list.add_triangle(p.corners[0], p.corners[1], p.corners[2], p.colour)
+                    .filled(true)
+                    .build();
+            } else {
+                list.add_quad_filled(
+                    p.corners[0],
+                    p.corners[1],
+                    p.corners[2],
+                    p.corners[3],
+                    p.colour,
+                );
+            }
+        }
+    });
+    for (at, colour) in dots {
+        list.add_circle(at, 2.0, colour).filled(true).build();
+    }
+    let outline = |face: u32| {
+        let Some(bytes) = editor.image.faces.get(face as usize) else {
+            return;
+        };
+        if bytes[0] >= 0x10 {
+            return;
+        }
+        let corners = editor.shown_corners(bytes);
+        let (at, _) = pixels(&view, middle, &corners);
+        let n = corners.len().min(4);
+        for k in 0..n {
+            list.add_line(at[k], at[(k + 1) % n], PICKED)
+                .thickness(2.0)
+                .build();
+        }
+    };
+    for &face in &editor.selected {
+        outline(face);
+    }
+    if let Some(face) = editor.picked_face() {
+        outline(face);
+    }
+    // The camera's place and the way it looks.
+    let place = editor.camera.place;
+    let (sin, cos) = portable::sin_cos(editor.camera.yaw);
+    let ahead = [sin, cos];
+    let reach = 24.0 / view.zoom;
+    let screen_of = |x: f64, y: f64, z: f64| {
+        let at = view
+            .place([x, y, z].map(|v| (v * f64::from(rc2k_core::stage_edit::image::UNIT)) as i32))
+            .at;
+        [(middle[0] + at[0]) as f32, (middle[1] + at[1]) as f32]
+    };
+    let (here, there) = (
+        screen_of(place[0], place[1], place[2]),
+        screen_of(
+            place[0] + ahead[0] * reach,
+            place[1],
+            place[2] + ahead[1] * reach,
+        ),
+    );
+    list.add_line(here, there, CAMERA).thickness(2.0).build();
+    list.add_circle(here, 4.0, CAMERA).filled(true).build();
+    let note = if drawn < total {
+        format!(" ({drawn} of {total} faces drawn)")
+    } else {
+        format!(" ({total} faces)")
+    };
+    list.add_text(
+        [12.0, display[1] - 44.0],
+        TEXT,
+        format!(
+            "The whole stage{note}. The red dot is the camera. R fits the stage, M returns to the camera."
+        ),
+    );
+    list.add_text(
+        [12.0, display[1] - 26.0],
+        TEXT,
+        "Left button pans, wheel zooms, right button turns and tilts (W A S D, Q E and the arrows too).",
+    );
+}
