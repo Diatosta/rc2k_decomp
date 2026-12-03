@@ -22,6 +22,7 @@ pub mod mods;
 pub mod net;
 pub mod options;
 pub mod physics;
+pub mod programs;
 pub mod race;
 pub mod saves;
 pub mod scene;

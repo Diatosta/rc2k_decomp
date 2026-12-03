@@ -12,7 +12,8 @@ the same table as this page (`LAYERS`), so the two cannot drift apart: change bo
 
 | Crate | Holds | May use |
 | --- | --- | --- |
-| `rc2k_core` | The game's logic as pure functions over values and slices: formats, rules, arithmetic, film decoding. No unsafe (forbidden), no files, clock, threads, sockets, environment, process. | std's pure parts, `rc2k_derive` |
+| `rc2k_core` | The game's logic as pure functions over values and slices: formats, rules, arithmetic, film decoding. No unsafe (forbidden), no files, clock, threads, sockets, environment, process. | std's pure parts, `rc2k_derive`, `rc2k_program`, `sha2` (a pure hash) |
+| `rc2k_program` | What a mod's program and the game say to each other (block format, kinds, API codes). No std beyond alloc, no dependencies, no unsafe. | alloc only |
 | `rc2k_derive` | Derive macros for typed cells and byte views. | proc-macro crates |
 | `rc2k_decomp` (`src/`) | The program: state (the owners), the platform, drawing, the flow. | `rc2k_core`, `rc2k_derive`, the system crates through `src/platform/` only |
 

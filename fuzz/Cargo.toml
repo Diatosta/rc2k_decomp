@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 rc2k_core = { path = "../rc2k_core" }
+rc2k_program = { path = "../rc2k_program" }
 
 [workspace]
 
@@ -100,6 +101,27 @@ bench = false
 [[bin]]
 name = "tailscale"
 path = "fuzz_targets/tailscale.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_block"
+path = "fuzz_targets/program_block.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_course"
+path = "fuzz_targets/program_course.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_result"
+path = "fuzz_targets/program_result.rs"
 test = false
 doc = false
 bench = false

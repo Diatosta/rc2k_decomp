@@ -37,6 +37,7 @@ so on.
 | `menu`, `screens`, `service` | The event flows, championship points, list menus, the launch switches (`menu/launch.rs`), screen layouts, repair and set-up rules. |
 | `net` | Message layouts, the inbox, the lobby's lists. |
 | `options`, `saves` | The options model and its two file forms (`options/toml_file.rs`, `options/old_file.rs`); best times, scores and the saved game's layout. |
+| `programs` | What a mod's sandboxed program returns, checked (`course.rs`, `output.rs`), the limits of a run (`limits.rs`) and the cache key (`key.rs`); see [Mod programs](Mod-programs). |
 | `strings` | Text handling, the language file and lexicon. |
 | `system`, `threading`, `memory`, `fatal` | Command line, time packing, machine facts, and small rules of those areas. |
 
@@ -52,6 +53,12 @@ records in `src/`:
 | `ZeroCells` | A way to make it with every cell zero. |
 
 The traits they implement are in `src/memory/cells.rs`.
+
+## rc2k_program
+
+`rc2k_program/` holds what a mod's program and the game say to each other: the block format, the kinds of
+program, the API's names and codes. It has no dependencies and no std beyond alloc, so a program's own crate uses
+it too; `rc2k_core::programs` is the game's side. See [Mod programs](Mod-programs).
 
 ## Running its tests
 

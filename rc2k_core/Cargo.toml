@@ -6,6 +6,11 @@ edition = "2024"
 # The game's logic as plain Rust: no platform, no hooks; builds and tests on Linux and
 # Windows (`notes/conversion.md`).
 [dependencies]
+# What a mod's program and the game say to each other (`programs`).
+rc2k_program = { path = "../rc2k_program" }
+# SHA-256 for a program module's hash and the cache key (`programs::key`): a real hash, since the module may be hostile
+# (pure Rust, MIT / Apache-2.0).
+sha2 = { version = "0.10", default-features = false }
 # Maths functions that give the same bits on every machine (`math::portable`).
 libm = { version = "0.2", default-features = false }
 miniz_oxide = "0.8"
