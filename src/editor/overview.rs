@@ -47,6 +47,8 @@ pub struct Map {
     bounds: Option<Bounds>,
     /// The view is to fit the stage again.
     pub refit: bool,
+    /// Where the left button went down, while it is down (a release near it is a click).
+    press: Option<[f32; 2]>,
 }
 
 /// What a face is drawn as: the colour, and how early it goes in (the faces that say most go last
@@ -125,13 +127,31 @@ pub(super) fn keys(
     view.tilt_by(axis(key::UP, key::DOWN) * KEY_TURN * seconds);
 }
 
-/// The mouse's part: pan, zoom and turn.
-fn mouse(ui: &Ui, map: &mut Map, size: [f64; 2]) {
-    let Some(view) = map.view.as_mut() else {
-        return;
-    };
+/// How far, in pixels, the mouse may move between the button going down and up for a click.
+const CLICK_SLOP: f32 = 4.0;
+
+/// The mouse's part: pan, zoom and turn. A click of the left button gives the place of the screen
+/// (pixels from the middle) the camera is to jump to.
+fn mouse(ui: &Ui, map: &mut Map, size: [f64; 2]) -> Option<[f64; 2]> {
+    let view = map.view.as_mut()?;
     if ui.io().want_capture_mouse() {
-        return;
+        map.press = None;
+        return None;
+    }
+    let mut click = None;
+    if ui.is_mouse_clicked(MouseButton::Left) {
+        map.press = Some(ui.mouse_pos());
+    }
+    if ui.is_mouse_released(MouseButton::Left)
+        && let Some(down) = map.press.take()
+    {
+        let up = ui.mouse_pos();
+        if (up[0] - down[0]).powi(2) + (up[1] - down[1]).powi(2) <= CLICK_SLOP * CLICK_SLOP {
+            click = Some([
+                f64::from(up[0]) - size[0] / 2.0,
+                f64::from(up[1]) - size[1] / 2.0,
+            ]);
+        }
     }
     let [dx, dy] = ui.io().mouse_delta().map(f64::from);
     if ui.is_mouse_down(MouseButton::Left) {
@@ -149,6 +169,7 @@ fn mouse(ui: &Ui, map: &mut Map, size: [f64; 2]) {
             [x - size[0] / 2.0, y - size[1] / 2.0],
         );
     }
+    click
 }
 
 /// A face's colour from its class, its height in the stage (higher is lighter) and how upright
@@ -188,11 +209,14 @@ fn pixels(view: &Overview, middle: [f64; 2], corners: &[Point]) -> ([[f32; 2]; 4
 
 /// Draws the view (the window's background) and takes the mouse. `surface_of` is a face's first
 /// surface kind, which tells a road from the ground.
+///
+/// A click on the map gives the place the fly camera is to go to (over the ground there), or why
+/// it cannot (no ground of the stage there).
 pub(super) fn draw(
     ui: &Ui,
     editor: &mut Editor,
     surface_of: &mut dyn FnMut(&FaceBytes) -> Option<u8>,
-) {
+) -> Option<Result<[f64; 3], &'static str>> {
     let display = ui.io().display_size();
     let size = [f64::from(display[0]), f64::from(display[1])];
     let middle = [size[0] / 2.0, size[1] / 2.0];
@@ -210,11 +234,9 @@ pub(super) fn draw(
             TEXT,
             "The stage has no points to show.",
         );
-        return;
+        return None;
     };
-    let Some(map) = editor.map.as_mut() else {
-        return;
-    };
+    let map = editor.map.as_mut()?;
     map.bounds = Some(bounds);
     match map.view.as_mut() {
         Some(view) if map.refit => {
@@ -227,10 +249,8 @@ pub(super) fn draw(
             map.refit = false;
         }
     }
-    mouse(ui, map, size);
-    let Some(view) = map.view else {
-        return;
-    };
+    let jump = mouse(ui, map, size);
+    let view = map.view?;
     let editor = &*editor;
     let height_of = |y: f64| (y - bounds.least[1]) / (bounds.most[1] - bounds.least[1]).max(1.0);
     let mut pieces: Vec<Piece> = Vec::new();
@@ -380,6 +400,66 @@ pub(super) fn draw(
     list.add_text(
         [12.0, display[1] - 26.0],
         TEXT,
-        "Left button pans, wheel zooms, right button turns and tilts (W A S D, Q E and the arrows too).",
+        "Left button pans (a click puts the camera there, over the ground), wheel zooms, right button turns and tilts (W A S D, Q E and the arrows too).",
     );
+    let at = jump?;
+    let xz = view.ground_at(at);
+    Some(
+        ground_under(editor, &bounds, xz)
+            .map(|ground| view.jump_place(at, ground))
+            .ok_or("no ground of the stage there: click on the stage"),
+    )
+}
+
+/// The rings of places round a click, in units, a jump looks at when no face is right under it, and
+/// how many places a ring has.
+const RINGS: [f64; 4] = [3.0, 8.0, 16.0, 32.0];
+const RING_PLACES: usize = 8;
+
+/// The height of the stage's ground at the place `xz` (units): the highest face under it, else under
+/// the nearest ring of places round it (the road is a thin line between the grounds), else the
+/// nearest corner of a face.
+fn ground_under(editor: &Editor, bounds: &Bounds, xz: [f64; 2]) -> Option<f64> {
+    use rc2k_core::stage_edit::overview::{JUMP_RAY_START, JUMP_REACH, height_near};
+    use rc2k_core::stage_edit::pick::{Ray, pick};
+    let top = bounds.most[1] + JUMP_RAY_START;
+    let wanted = |f: u32| {
+        !editor.session.is_removed(f) && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+    };
+    let height_at = |x: f64, z: f64| {
+        let ray = Ray {
+            origin: [x, top, z],
+            direction: [0.0, -1.0, 0.0],
+        };
+        pick(&editor.image, &ray, wanted)
+            .first()
+            .map(|hit| top - hit.distance)
+    };
+    if let Some(height) = height_at(xz[0], xz[1]) {
+        return Some(height);
+    }
+    for radius in RINGS {
+        let highest = (0..RING_PLACES)
+            .filter_map(|k| {
+                let turn = std::f64::consts::TAU * k as f64 / RING_PLACES as f64;
+                let (sin, cos) = portable::sin_cos(turn);
+                height_at(xz[0] + radius * cos, xz[1] + radius * sin)
+            })
+            .max_by(f64::total_cmp);
+        if highest.is_some() {
+            return highest;
+        }
+    }
+    height_near(
+        // The corners of the faces drawn (a marker's point may lie anywhere).
+        editor
+            .image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(n, face)| is_drawn(face) && !editor.session.is_removed(*n as u32))
+            .flat_map(|(_, face)| editor.image.corners(face)),
+        xz,
+        JUMP_REACH,
+    )
 }

@@ -4,8 +4,6 @@
 //! builds); the rest needs the debug UI's window.
 
 #[cfg(debug_ui)]
-mod far;
-#[cfg(debug_ui)]
 mod list;
 pub mod load;
 #[cfg(debug_ui)]

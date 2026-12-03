@@ -25,7 +25,7 @@ The same steps are in the panel under "How to use the editor".
 1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the mouse wheel or the keypad + and - change the speed (shown in the panel); hold the right mouse button and move the mouse to turn.
-3. **The whole stage.** M (or the button) shows every face of the stage at once from above; M again goes back to the camera.
+3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
 4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
@@ -72,16 +72,6 @@ while it is held.
 
 A unit is a metre of the stage.
 
-### The whole stage in the camera's view
-
-The panel's "Draw the whole stage in this view" draws the faces past the game's own draw distance in the
-camera's view. The game's scene reaches at most 16 cells (512 units) each side of the camera (a grid of 32 by 32
-cells, a few thousand faces in its sorting tables), as far as the player's draw distance setting says. Past
-that the editor draws every face of the stage itself, flat in the colour of what it is (road, wall, fence, ground,
-scenery), back to front and fading into haze, over the scene. It costs: no textures or lights on the far faces,
-a near hill or tree does not hide them, up to 40,000 of the nearest faces are drawn a frame, and a little time. The
-panel says how many are drawn. The whole-stage view (M) is the other way to see all of it, with no draw distance.
-
 ## The whole stage
 
 M, or the panel's "The whole stage" button, swaps the scene for a view of every face of the stage at once, from
@@ -96,6 +86,7 @@ the scenery and then the ground are left out, and the caption at the bottom says
 | Input | Does |
 | --- | --- |
 | Left mouse button held, mouse moved | Pan |
+| Left mouse click (no move) | Put the fly camera there, 8 units over the stage's ground (the heading is kept, looking down a little), and go back to the camera view; a place with no ground of the stage is refused, with the reason in the panel |
 | Wheel | Zoom about the cursor |
 | Right mouse button held, mouse moved | Turn and tilt (from straight above to a high slant) |
 | W A S D | Pan (Shift: faster) |

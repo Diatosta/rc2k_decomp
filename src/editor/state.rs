@@ -114,6 +114,9 @@ pub struct Drag {
 /// The camera's flying speeds, in units a second (the keys step through them).
 pub const SPEEDS: [f64; 5] = [5.0, 15.0, 40.0, 100.0, 300.0];
 
+/// How far the camera looks down after a jump from the whole-stage view, in radians.
+const JUMP_PITCH: f64 = -0.55;
+
 /// The first of them.
 pub const FIRST_SPEED: usize = 2;
 
@@ -288,13 +291,8 @@ pub struct Editor {
     pub look_at: Option<u32>,
     /// The whole-stage view, while it is open.
     pub map: Option<super::overview::Map>,
-    /// The stage is drawn in the camera's view as far as it goes: the faces past the game's draw
-    /// distance are drawn by the editor (`far`), and the game's own distance is its longest.
-    pub far_view: bool,
-    /// The faces the far view draws, made when it is first wanted and again after an edit.
-    pub far_faces: Option<Vec<super::far::Far>>,
-    /// What the last frame of the far view drew.
-    pub far_drawn: super::far::Drawn,
+    /// The mouse wheel's values not yet taken for a step of the flying speed.
+    pub wheel_sum: f32,
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
     /// beside the buttons until something else is done.
     pub refusal: Option<String>,
@@ -313,16 +311,25 @@ pub struct TextureEntry {
 }
 
 impl Editor {
-    /// The flying speed one step faster or slower (`by` is 1 or -1), said in the panel.
+    /// The flying speed `by` steps faster (slower when negative), said in the panel.
     pub fn step_speed(&mut self, by: i32) {
-        let next = self
+        self.speed = self
             .speed
             .saturating_add_signed(by as isize)
             .min(SPEEDS.len() - 1);
-        if next != self.speed {
-            self.speed = next;
-        }
         self.message = format!("flying speed {} units/s", SPEEDS[self.speed]);
+    }
+
+    /// The fly camera put at `place` (units), the whole-stage view left for it: the heading is
+    /// kept and the camera looks a little down.
+    pub fn jump_to(&mut self, place: [f64; 3]) {
+        self.camera.place = place;
+        self.camera.pitch = JUMP_PITCH;
+        self.map = None;
+        self.message = format!(
+            "the camera is at {:.1}, {:.1}, {:.1} (M for the whole stage again)",
+            place[0], place[1], place[2]
+        );
     }
 
     /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.

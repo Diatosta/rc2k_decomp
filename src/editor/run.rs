@@ -371,10 +371,8 @@ fn begin(
         add_texture: None,
         look_at: None,
         map: None,
-        far_view: false,
-        far_faces: None,
-        far_drawn: super::far::Drawn::default(),
         refusal: None,
+        wheel_sum: 0.0,
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();

@@ -16,6 +16,36 @@ const MOST_ZOOM: f64 = 400.0;
 pub const STRAIGHT_DOWN: f64 = std::f64::consts::FRAC_PI_2;
 pub const LEAST_TILT: f64 = 0.35;
 
+/// How far above the ground, in units, a jump from the overview puts the camera.
+pub const JUMP_HEIGHT: f64 = 8.0;
+
+/// How far above the highest face at a place a ray from above starts, in units.
+pub const JUMP_RAY_START: f64 = 200.0;
+
+/// How far, in units, a jump looks for the stage's ground when no face lies under the click.
+pub const JUMP_REACH: f64 = 60.0;
+
+/// The height (units) of the point nearest to the ground place `at` (x, z), if one is within `reach`.
+pub fn height_near(
+    points: impl IntoIterator<Item = Point>,
+    at: [f64; 2],
+    reach: f64,
+) -> Option<f64> {
+    let unit = f64::from(UNIT);
+    points
+        .into_iter()
+        .map(|p| {
+            let (dx, dz) = (
+                f64::from(p[0]) / unit - at[0],
+                f64::from(p[2]) / unit - at[1],
+            );
+            (dx * dx + dz * dz, f64::from(p[1]) / unit)
+        })
+        .filter(|(square, _)| *square <= reach * reach)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, height)| height)
+}
+
 /// The box round a stage, in units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bounds {
@@ -142,6 +172,13 @@ impl Overview {
         ]
     }
 
+    /// Where the fly camera goes for a click at `at` (pixels from the middle of the screen): over
+    /// the ground place there (x, z), `JUMP_HEIGHT` above the ground's height `ground`.
+    pub fn jump_place(&self, at: [f64; 2], ground: f64) -> [f64; 3] {
+        let [x, z] = self.ground_at(at);
+        [x, ground + JUMP_HEIGHT, z]
+    }
+
     /// The view moved so that what is on the screen follows the mouse by `pixels`.
     pub fn pan(&mut self, pixels: [f64; 2]) {
         let before = self.ground_at([0.0, 0.0]);
@@ -254,6 +291,31 @@ mod tests {
         // The ground point maps back to the place on the screen.
         let back = v.place(point(ground[0], v.height, ground[1])).at;
         assert!((back[0] - at[0]).abs() < 1e-3 && (back[1] - at[1]).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_click_puts_the_camera_over_the_ground_there() {
+        let mut v = Overview::fitting(&bounds(), [800.0, 600.0]);
+        // The middle of the screen is the middle of the box.
+        let middle = v.jump_place([0.0, 0.0], 12.0);
+        assert!((middle[0] - 100.0).abs() < 1e-9 && (middle[2] - 200.0).abs() < 1e-9);
+        assert!((middle[1] - 12.0 - JUMP_HEIGHT).abs() < 1e-9);
+        // A place the map shows is where the camera goes, turned or not.
+        v.yaw = 0.8;
+        let at = v.place(point(150.0, v.height, 310.0)).at;
+        let there = v.jump_place(at, 0.0);
+        assert!((there[0] - 150.0).abs() < 1e-6 && (there[2] - 310.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_nearest_point_gives_the_height() {
+        let points = [
+            point(0.0, 5.0, 0.0),
+            point(10.0, 7.0, 0.0),
+            point(100.0, 1.0, 0.0),
+        ];
+        assert_eq!(height_near(points, [8.0, 1.0], 20.0), Some(7.0));
+        assert_eq!(height_near(points, [50.0, 0.0], 20.0), None);
     }
 
     #[test]

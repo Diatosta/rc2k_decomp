@@ -76,7 +76,6 @@ const GHOST_PICKED: [f32; 4] = [0.5, 0.9, 1.0, 1.0];
 /// What a step did, said in a line.
 fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
     if did.is_some() {
-        editor.far_faces = None;
         editor.last_edit = Instant::now();
         editor.check_structure = true;
     }
@@ -690,10 +689,10 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if ui.io().want_capture_mouse() {
         return;
     }
-    let wheel = ui.io().mouse_wheel();
-    if wheel != 0.0 {
-        // The wheel sets the flying speed, a step a notch.
-        editor.step_speed(if wheel > 0.0 { 1 } else { -1 });
+    // The wheel sets the flying speed, a step a notch (a notch comes over several frames).
+    let notches = rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
+    if notches != 0 {
+        editor.step_speed(notches);
     }
     if ui.is_mouse_down(MouseButton::Right) {
         let [dx, dy] = ui.io().mouse_delta();
@@ -1495,63 +1494,6 @@ fn how_to_ui(ui: &Ui) {
     }
 }
 
-/// The option that draws the whole stage in the camera's view, and what it costs.
-fn far_view_ui(ui: &Ui, editor: &mut Editor) {
-    if ui.checkbox("Draw the whole stage in this view", &mut editor.far_view) {
-        editor.far_faces = None;
-        editor.message = if editor.far_view {
-            "the whole stage is drawn in this view".to_owned()
-        } else {
-            "the game's own draw distance".to_owned()
-        };
-    }
-    if !editor.far_view {
-        return;
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
-        "The game's own scene (textured and lit) reaches as far as the graphics page's draw distance says, at most about \
-         500 units round the camera. Past it the editor draws every face of the stage flat, in the colour of what it is, fading into haze, over \
-         the scene: a near hill or tree does not hide them, and it costs a little time a frame.",
-    );
-    let far = editor.far_drawn;
-    ui.text_disabled(format!(
-        "{} far faces drawn{}",
-        far.drawn,
-        if far.candidates > far.drawn {
-            format!(
-                " (the nearest of {} in front of the camera)",
-                far.candidates
-            )
-        } else {
-            String::new()
-        }
-    ));
-}
-
-/// The stage past the game's draw distance, drawn over the scene (`far`).
-fn far_overlay(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut Editor) {
-    if editor.far_faces.is_none() {
-        let faces = super::far::gather(editor, &mut |face| super::run::first_surface(o.race, face));
-        editor.far_faces = Some(faces);
-    }
-    let Some(far) = editor.far_faces.as_deref() else {
-        return;
-    };
-    // The grid the game draws reaches this many cells each side of the camera.
-    let reach = o.race.course.stage_prefs.borrow().grid_reach.max(1);
-    let inside = (f64::from(reach) + 1.0) * super::far::CELL;
-    let drawn = super::far::draw(
-        ui,
-        far,
-        editor.camera.place,
-        super::run::forward(&editor.camera),
-        inside,
-        &|p| screen.on_window(p),
-    );
-    editor.far_drawn = drawn;
-}
-
 fn window(ui: &Ui, editor: &mut Editor) {
     let scale = ui.current_font_size() / 13.0;
     let height = ui.io().display_size()[1] * TALL;
@@ -1648,7 +1590,6 @@ fn window(ui: &Ui, editor: &mut Editor) {
                     SPEEDS[editor.speed]
                 ));
             }
-            far_view_ui(ui, editor);
             if editor.pad_seen {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(
@@ -1707,13 +1648,14 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         return;
     };
     if editor.map.is_some() {
-        super::overview::draw(ui, editor, &mut |face| {
+        match super::overview::draw(ui, editor, &mut |face| {
             super::run::first_surface(o.race, face)
-        });
-    } else if let Some(screen) = Screen::of(o, ui) {
-        if editor.far_view {
-            far_overlay(o, ui, &screen, editor);
+        }) {
+            Some(Ok(place)) => editor.jump_to(place),
+            Some(Err(why)) => editor.refuse(why),
+            None => {}
         }
+    } else if let Some(screen) = Screen::of(o, ui) {
         mouse(ui, &screen, editor);
         overlay(ui, &screen, editor);
     }
