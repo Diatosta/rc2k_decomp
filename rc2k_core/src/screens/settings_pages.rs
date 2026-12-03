@@ -152,7 +152,7 @@ pub fn advanced_notes_below<S: Screen<Font = Font, Work = Work>>(
     let shift = if rows == 0 {
         0
     } else {
-        0x1B * rows as i32 - 0x14
+        0x1B * rows as i32 - 0x0E
     };
     for (n, text) in lines.iter().enumerate() {
         last = s.line(Font::Small, text, 0x190, 0x170 + shift + 0x16 * n as i32)?;
