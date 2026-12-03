@@ -67,7 +67,8 @@ pub(super) fn previous_replay_range(
     tables: &Tables,
     text: &crate::screens::text_buffers_store::TextBuffers,
 ) -> Result<(), BadInput> {
-    let value = steps::replay_range(tables.pages.read().replay_page, false);
+    let value =
+        crate::screens::best_scores::step_replay_page(tables.pages.read().replay_page, false);
     tables.pages.write().replay_page = value;
     crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text)
 }
@@ -77,7 +78,8 @@ pub(super) fn next_replay_range(
     tables: &Tables,
     text: &crate::screens::text_buffers_store::TextBuffers,
 ) -> Result<(), BadInput> {
-    let value = steps::replay_range(tables.pages.read().replay_page, true);
+    let value =
+        crate::screens::best_scores::step_replay_page(tables.pages.read().replay_page, true);
     tables.pages.write().replay_page = value;
     crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text)
 }

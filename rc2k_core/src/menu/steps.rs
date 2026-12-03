@@ -194,6 +194,19 @@ pub fn replay_range(range: u32, up: bool) -> u32 {
     }
 }
 
+/// A list's pages (0 .. `pages`) on (past the last to 0) or back (below 0 to the last): a list
+/// that ends at its last entry on the replays' screen.
+pub fn list_page(page: u32, up: bool, pages: u32) -> u32 {
+    let last = pages.saturating_sub(1);
+    if up {
+        if page >= last { 0 } else { page + 1 }
+    } else if page == 0 || page > last {
+        last
+    } else {
+        page - 1
+    }
+}
+
 /// The saved games' list page on (above 9 to 0) or back (below 0 to 9), signed.
 pub fn savegame_page(page: u32, up: bool) -> u32 {
     if up {
@@ -355,6 +368,16 @@ mod tests {
             ),
             (6, 2, 6)
         );
+    }
+
+    #[test]
+    fn a_list_wraps_at_its_last_page() {
+        assert_eq!(list_page(0, true, 3), 1);
+        assert_eq!(list_page(2, true, 3), 0);
+        assert_eq!(list_page(0, false, 3), 2);
+        assert_eq!(list_page(1, false, 3), 0);
+        assert_eq!(list_page(0, true, 1), 0);
+        assert_eq!(list_page(0, false, 1), 0);
     }
 
     #[test]

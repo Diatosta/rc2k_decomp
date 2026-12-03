@@ -40,10 +40,10 @@ Options, Advanced, the second part: the last row, "stage editor". Enter (or the 
 the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
 game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
 stages the mods in force have (`Flat (sample)`: the stage and its mod), then "new stage". The up and down keys, the
-pad's stick and the mouse move the highlight; the range between the arrows (`0-19`) pages with the left and right
-keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
+pad's stick and the mouse move the highlight; the page between the arrows (`2/3`: the page and how many
+there are, and no more pages than the stages need) turns with the left and right keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
 leaves the list without opening it. The list opens on the page of the stage chosen last. The stage loads as for a
-race, with its loading picture, then the editor draws it. "New stage" opens the editor on the last course of the game
+race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on the last course of the game
 opened from the list with the panel's new stage form already open (see [New stages](#new-stages)).
 
 Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)

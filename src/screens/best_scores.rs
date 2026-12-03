@@ -254,14 +254,36 @@ pub fn best_scores_caption(
     crate::screens::car_caption::put_string(so, id, &text.caption, 0x100)
 }
 
+/// How many pages the list on the replays' screen has while a list of the program's own is shown
+/// there (the editor's stages); 0 while the screen shows the replays.
+static LIST_PAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Makes the replays' screen a list of `pages` pages (none: the replays' five ranges again).
+pub fn set_list_pages(pages: Option<u32>) {
+    LIST_PAGES.store(pages.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The page after or before `page` on the replays' screen: the replays' five ranges, or a list's
+/// own pages.
+pub fn step_replay_page(page: u32, up: bool) -> u32 {
+    match LIST_PAGES.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => rc2k_core::menu::steps::replay_range(page, up),
+        pages => rc2k_core::menu::steps::list_page(page, up, pages),
+    }
+}
+
 /// The caption "n-m", n = `pages.replay_page` x 20, m = n + 19 (`strings::append_u32`,
-/// `append_minus`).
+/// `append_minus`); a list's is its page and pages ("2/3").
 pub fn replay_range_caption(
     pages: &MenuPages,
     text: &crate::screens::text_buffers_store::TextBuffers,
 ) -> Result<(), BadInput> {
-    // The logic is in `rc2k_core::screens::best_scores::range_caption`.
-    let mut bytes = rc2k_core::screens::best_scores::range_caption(pages.read().replay_page);
+    // The logic is in `rc2k_core::screens::best_scores::range_caption` and `list_caption`.
+    let page = pages.read().replay_page;
+    let mut bytes = match LIST_PAGES.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => rc2k_core::screens::best_scores::range_caption(page),
+        count => rc2k_core::screens::best_scores::list_caption(page, count),
+    };
     bytes.push(0);
     text.caption.write_at(0, &bytes, "the caption")
 }

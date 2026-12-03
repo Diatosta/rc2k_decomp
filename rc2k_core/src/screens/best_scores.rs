@@ -246,6 +246,14 @@ pub fn range_caption(page: u32) -> Vec<u8> {
     text
 }
 
+/// The caption of a list on the replays' screen: the page and the pages, `2/3`.
+pub fn list_caption(page: u32, pages: u32) -> Vec<u8> {
+    let mut text = decimal(page.wrapping_add(1), Pad::None);
+    text.push(b'/');
+    text.extend(decimal(pages.max(1), Pad::None));
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,5 +362,6 @@ mod tests {
                 .replace("0\"01.00", &String::from_utf8_lossy(&time(100, false)))
         );
         assert_eq!(range_caption(2), b"40-59");
+        assert_eq!(list_caption(1, 3), b"2/3");
     }
 }
