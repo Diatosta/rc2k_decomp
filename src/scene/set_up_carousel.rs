@@ -103,6 +103,11 @@ const ARCADE_LEVELS_MENU: u32 = 5;
 /// The objects of its levels: the numbers 1 to 6.
 const LEVEL_KINDS: [u32; 6] = [0x259, 0x25A, 0x25B, 0x25C, 0x25D, 0x25E];
 
+/// The options menu.
+const OPTIONS_MENU: u32 = 7;
+/// The object of the options menu's mods item, the same as the save code item's before it.
+const MODS_KIND: u32 = 0x268;
+
 /// The six kinds of menu 0xC.
 const FIXED_KINDS: [u32; 6] = [0x195, 0x199, 0x19F, 0x1A5, 0x1AD, 0x1BD];
 
@@ -265,6 +270,15 @@ pub fn set_up_carousel(
                     carousel.kinds[2] = carousel.kinds[3];
                     carousel.kinds[3] = carousel.kinds[4];
                     carousel.count = 4u32;
+                }
+                // The options menu has an item for the mods' page before the way back's, with an
+                // object of its own: the way back's object stays with the last item.
+                if menu == OPTIONS_MENU {
+                    let mut carousel = parts.carousel.write();
+                    let back = carousel.count as usize - 1;
+                    carousel.kinds[back + 1] = carousel.kinds[back];
+                    carousel.kinds[back] = MODS_KIND;
+                    carousel.count += 1;
                 }
                 // The arcade's level choice has an object for each of the mods' rallies, a number
                 // like the game's levels', before the way back's.
