@@ -767,8 +767,10 @@ impl MenuLists {
             | CarList::Second
             | CarList::WithClio
             | CarList::Championship
-            | CarList::Cheat => crate::mods::menu_new_car_count() as u32,
-            CarList::A8 | CarList::Shown | CarList::NetFirst | CarList::NetWithClio => 0,
+            | CarList::Cheat
+            | CarList::NetFirst
+            | CarList::NetWithClio => crate::mods::menu_new_car_count() as u32,
+            CarList::A8 | CarList::Shown => 0,
         }
     }
 

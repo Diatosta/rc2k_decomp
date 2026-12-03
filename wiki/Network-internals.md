@@ -40,7 +40,8 @@ program, not with the 1999 game.
   answers `PONG` with the same stamp, and the host folds the round trip into a moving average
   (three parts old, one new) and sends every machine the figures (`PINGS`); the lobby shows
   them after the names (`Session::ping_of`). A frame of a kind a machine does not know is
-  passed over, not an error; the protocol's mark is `RC2KNET5` since these frames came (and `RC2KNET6` since the bots' messages, below).
+  passed over, not an error; the protocol's mark is `RC2KNET5` since these frames came (`RC2KNET6` since the bots' messages, below, and `RC2KNET7` since the mods' frames).
+- **Mods** (`dp_session/mods.rs`, `net::mods_online`): right after the welcome the host sends `MODS`, its play set of mods (`rc2k_core::net::mod_sync::Offer`: id, version, fingerprint, areas, the values of the play settings, the size and file count of its bundle). A machine that lacks a mod and whose player agrees sends `MOD_WANT` (the ids); the host answers on a thread of its own, two machines at a time, with `MOD_DATA` frames of 32 KB (id, the bundle's size, the piece's offset, the piece), or `MOD_UNAVAILABLE`. The host queues the next piece only as the last are written, so a transfer holds a few frames in memory. The receiver (`mod_sync::Receiving`) takes only the mods it asked for, in order, within the sizes announced and the limits, and the bundle (the mod's files, `mod.toml` included) is checked file by file before anything is written (`mods::online`).
 - **Finding a session** is a small UDP question sent to a given address, or broadcast on the
   local network. A host answers with its description (`discovery.rs`); the sessions heard are kept
   by instance, at most 64. With no address the

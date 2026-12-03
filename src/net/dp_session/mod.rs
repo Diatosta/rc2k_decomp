@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 mod discovery;
 mod host;
 mod link;
+mod mods;
 mod peer;
 #[cfg(test)]
 mod tests;
@@ -74,6 +75,31 @@ pub const DPSESSION_JOINDISABLED: u32 = 0x20;
 /// The session is locked by a password (DirectPlay's own flag), shown in the session list.
 pub const DPSESSION_PASSWORDREQUIRED: u32 = 0x400;
 
+/// What a host tells and gives the machines about its mods (`rc2k_core::net::mod_sync`); the
+/// session only carries the bytes.
+pub trait ModsHost: Send + Sync {
+    /// The host's offer, as `mod_sync::Offer::encode` makes it.
+    fn offer(&self) -> Vec<u8>;
+    /// The bundle (`mod_sync::encode_bundle`) of the mod `id`, when it is one the host offers.
+    fn bundle(&self, id: &str) -> Option<Vec<u8>>;
+}
+
+/// Mods' transfers the host makes at once: the others wait for their turn.
+const TRANSFERS_MOST: usize = 2;
+/// How long a transfer waits for its turn.
+const TRANSFER_WAIT: Duration = Duration::from_secs(120);
+
+/// A mod this machine asked the host for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModArrival {
+    /// Not all of it has come.
+    Waiting,
+    /// All of its bundle.
+    Arrived(Vec<u8>),
+    /// The host does not send it.
+    Unavailable,
+}
+
 /// A message for this machine's players: from a player or 0 (a system message), to the
 /// player it is for.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +132,17 @@ struct Shared {
     /// The host's pings each machine has not answered yet (their stamps, oldest first, at most
     /// `PINGS_OUTSTANDING_MOST`): a `PONG` counts only for one of these.
     pings_outstanding: HashMap<u32, Vec<u32>>,
+    /// A joined machine: the host's offer of mods, when it has come.
+    host_offer: Option<Vec<u8>>,
+    /// A joined machine: the mods asked for and the pieces that have come.
+    receiving: rc2k_core::net::mod_sync::Receiving,
+    /// A joined machine: the mods that have come whole, and those the host does not send.
+    arrived: HashMap<String, Vec<u8>>,
+    unavailable: Vec<String>,
+    /// A joined machine: why the mods being sent were given up.
+    mods_failure: Option<String>,
+    /// The host: the machines a mod is being sent to.
+    transferring: std::collections::HashSet<u32>,
 }
 
 impl Shared {
@@ -137,7 +174,7 @@ pub struct Session {
     /// wake the thread blocked accepting.
     listener_at: Mutex<Option<std::net::SocketAddr>>,
     /// The host: each joined machine's connection. A joined machine: the host's (as 1).
-    links: Mutex<HashMap<u32, Link>>,
+    links: Mutex<HashMap<u32, Arc<Link>>>,
     port: u16,
     /// When the session began: the clock the host's pings are stamped with.
     started: Instant,
@@ -148,6 +185,14 @@ pub struct Session {
     /// What the connection's kind keeps while the session is open (the Steam lobby and its
     /// listening socket); dropped when the session closes.
     held: Mutex<Option<Box<dyn std::any::Any + Send>>>,
+    /// The host: what it tells of its mods and sends of them (none: no mods).
+    mods_host: Mutex<Option<Arc<dyn ModsHost>>>,
+    /// A joined machine: a text that names the host (its address), which the mods it sent are
+    /// kept under.
+    host_key: Mutex<String>,
+    /// The host: the mods being sent now.
+    transfers: Mutex<usize>,
+    transfer_turn: Condvar,
 }
 
 /// The host's own waits, which the tests shorten.
@@ -250,6 +295,12 @@ impl Session {
                 dropped: false,
                 pings: HashMap::new(),
                 pings_outstanding: HashMap::new(),
+                host_offer: None,
+                receiving: Default::default(),
+                arrived: HashMap::new(),
+                unavailable: Vec::new(),
+                mods_failure: None,
+                transferring: Default::default(),
             }),
             answered: Condvar::new(),
             signal,
@@ -259,6 +310,10 @@ impl Session {
             connections: AtomicUsize::new(0),
             lock,
             held: Mutex::new(None),
+            mods_host: Mutex::new(None),
+            host_key: Mutex::new(String::new()),
+            transfers: Mutex::new(0),
+            transfer_turn: Condvar::new(),
             started: Instant::now(),
             port,
         })

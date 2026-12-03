@@ -133,12 +133,13 @@ fn wire_host() -> (Arc<Session>, u16) {
     host_anywhere(wire_desc(), b"")
 }
 
-/// The host's next frame with its pings left out: the test hosts ping every 20 ms
-/// (`Pace::quick`), so a ping may come between any two frames a test reads.
+/// The host's next frame with its pings and its word on its mods left out: the test hosts ping
+/// every 20 ms (`Pace::quick`), so a ping may come between any two frames a test reads, and the
+/// mods' offer follows the welcome.
 fn host_frame(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
     loop {
         let frame = read_frame(stream)?;
-        if frame.first() != Some(&PING) {
+        if frame.first() != Some(&PING) && frame.first() != Some(&MODS) {
             return Ok(frame);
         }
     }
@@ -609,7 +610,7 @@ fn a_machine_that_reads_nothing_holds_up_no_other() {
     host.links
         .lock()
         .unwrap()
-        .insert(99, Link::new(Box::new(stalled)).expect("a link"));
+        .insert(99, Arc::new(Link::new(Box::new(stalled)).expect("a link")));
     for _ in 0..50 {
         host.to_machine(99, &[PING, 1, 0, 0, 0]);
     }
@@ -729,3 +730,114 @@ fn a_welcome_past_the_limits_is_refused() {
 
 /// The longest name a session holds (`rc2k_core::net::protocol::fits`).
 const NAME_MOST_FOR_TEST: usize = 0x100;
+
+// ---- the host's mods ----
+
+/// A host with two mods: one of 100 000 bytes (four pieces), one that is gone since it was offered.
+struct TestMods;
+
+impl ModsHost for TestMods {
+    fn offer(&self) -> Vec<u8> {
+        b"the offer".to_vec()
+    }
+
+    fn bundle(&self, id: &str) -> Option<Vec<u8>> {
+        match id {
+            "big" => Some((0..100_000u32).map(|n| (n % 251) as u8).collect()),
+            "empty" => Some(Vec::new()),
+            _ => None,
+        }
+    }
+}
+
+/// Waits (at most five seconds) until `ready` says so.
+fn wait_until(ready: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while !ready() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(ready(), "not within five seconds");
+}
+
+fn joined_guest(host_port: u16) -> Arc<Session> {
+    let at = SocketAddr::from(([127, 0, 0, 1], host_port));
+    Session::join_with(at, Arc::new(quiet), b"").expect("joined")
+}
+
+#[test]
+fn a_machine_that_joins_is_told_the_hosts_offer_and_a_host_with_none_tells_an_empty_one() {
+    let (host, port) = wire_host();
+    let bare = joined_guest(port);
+    wait_until(|| bare.host_offer().is_some());
+    assert_eq!(
+        rc2k_core::net::mod_sync::Offer::decode(&bare.host_offer().unwrap()),
+        Ok(rc2k_core::net::mod_sync::Offer::default())
+    );
+    host.set_mods_host(Arc::new(TestMods));
+    // A machine that was there is told when the host's mods are set.
+    wait_until(|| bare.host_offer().as_deref() == Some(b"the offer".as_slice()));
+    let later = joined_guest(port);
+    wait_until(|| later.host_offer().as_deref() == Some(b"the offer".as_slice()));
+    bare.close();
+    later.close();
+    host.close();
+}
+
+#[test]
+fn the_host_sends_the_mods_asked_for_in_pieces() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    guest.want_mods(&["big".into(), "empty".into(), "gone".into()]);
+    wait_until(|| {
+        guest.mod_arrival("gone") == ModArrival::Unavailable && guest.mods_progress().0 == 100_000
+    });
+    let ModArrival::Arrived(big) = guest.mod_arrival("big") else {
+        panic!("the big mod");
+    };
+    let expected: Vec<u8> = (0..100_000u32).map(|n| (n % 251) as u8).collect();
+    assert_eq!(big, expected);
+    assert_eq!(guest.mod_arrival("empty"), ModArrival::Arrived(Vec::new()));
+    // Given once.
+    assert_eq!(guest.mod_arrival("big"), ModArrival::Waiting);
+    assert_eq!(guest.mods_failure(), None);
+    guest.close();
+    host.close();
+}
+
+#[test]
+fn a_piece_nobody_asked_for_ends_the_receiving() {
+    // A host that sends a mod the machine did not ask for.
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    wait_until(|| guest.host_offer().is_some());
+    guest.take_mod_piece("big", 3, 0, &[1, 2, 3]);
+    assert!(guest.mods_failure().unwrap().contains("not asked for"));
+    assert_eq!(guest.mod_arrival("big"), ModArrival::Waiting);
+    guest.close();
+    host.close();
+}
+
+#[test]
+fn a_machine_cannot_have_a_mod_sent_that_is_not_offered_or_ask_for_too_many() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
+    assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
+    // More ids than a host may have: the machine is cut.
+    let mut w = W::default().u8(MOD_WANT).u32(1000);
+    for n in 0..1000 {
+        w = w.str(&format!("m{n}"));
+    }
+    write_frame(&mut peer, &w.0).unwrap();
+    let ended = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        read_frame(&mut peer).is_err_and(|e| {
+            e.kind() != std::io::ErrorKind::WouldBlock && e.kind() != std::io::ErrorKind::TimedOut
+        })
+    });
+    assert!(ended);
+    host.close();
+}

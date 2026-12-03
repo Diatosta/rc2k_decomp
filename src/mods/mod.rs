@@ -11,6 +11,7 @@
 //!
 //! The rules are `rc2k_core::mods`; this reads the folders and keeps the result.
 
+pub mod online;
 mod reload;
 mod scan;
 pub mod stage_redirect;
@@ -76,8 +77,12 @@ pub struct Row {
 type Values = BTreeMap<String, Resolved>;
 
 /// A folder or an archive of `mods` assessed.
+#[derive(Clone)]
 struct Folder {
     id: String,
+    /// The folder of the mods folder it is in, `/` between its parts: none for the player's own
+    /// mods, `.received/<host>` for a mod a host sent for a network game (`online`).
+    under: String,
     result: Result<Accepted, String>,
     /// The directory of an accepted archive.
     archive: Option<scan::Archive>,
@@ -112,6 +117,8 @@ struct State {
     menus: Vec<String>,
     /// The stages' edit lists of the mods in force, put together.
     edits: BTreeMap<u32, EditList>,
+    /// What a network game's set of mods set aside, while one is in force (`online`).
+    session: Option<online::Aside>,
 }
 
 /// How far a change of the mods in force reaches.
@@ -307,6 +314,7 @@ fn choose<'a>(
                     archive: m.archive,
                     keys: m.keys.as_slice(),
                     variants: variant_files_in(m, values),
+                    under: &f.under,
                 }
             })
             .collect();
@@ -419,6 +427,7 @@ pub fn start() {
         .into_iter()
         .map(|f| Folder {
             id: f.name,
+            under: String::new(),
             result: f.result,
             archive: f.archive,
             edit_lists: f.edit_lists,
@@ -463,6 +472,7 @@ pub fn start() {
         aside: None,
         playing: false,
         edits: chosen.edits,
+        session: None,
     });
 }
 
@@ -728,6 +738,8 @@ pub struct ModStage {
     pub fingerprint: Fingerprint,
     /// Whether the mod is an archive (its files are inside the `.zip`).
     pub archive: bool,
+    /// The folder of the mods folder the mod is in (`Folder::under`).
+    pub under: String,
     /// Whether the stage has settings of its own (`localdat`) to lay over its base stage's.
     pub has_prefs: bool,
     /// The pictures of the stage that a variant in force stands in for: the picture's file name
@@ -764,13 +776,15 @@ pub fn stages() -> Vec<ModStage> {
 fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<ModStage> {
     in_force
         .iter()
-        .filter_map(|id| accepted_of(folders, id))
-        .flat_map(|accepted| {
-            accepted.stages.iter().map(|def| ModStage {
+        .filter_map(|id| folders.iter().find(|f| f.id == *id))
+        .filter_map(|folder| Some((folder.result.as_ref().ok()?, folder.under.as_str())))
+        .flat_map(|(accepted, under)| {
+            accepted.stages.iter().map(move |def| ModStage {
                 content_id: def.content_id(&accepted.manifest.id),
                 def: def.clone(),
                 fingerprint: fingerprint_in(accepted, values),
                 archive: accepted.archive,
+                under: under.to_owned(),
                 has_prefs: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,
                     rc2k_core::mods::stage::PREFS,
@@ -940,9 +954,13 @@ pub fn menu_new_car(place: usize) -> Option<rc2k_core::race::car_def::ModCar> {
 /// A player whose car is one a mod added that is not in force (the mod is switched off or gone,
 /// or the options were saved with it) has the game's first car again, with its class.
 pub fn reset_stale_cars(o: Owners<'static>) -> Result<(), Refused> {
-    let count = crate::race::active_cars::count() as u32;
+    reset_cars_past(o, crate::race::active_cars::count() as u32)
+}
+
+/// A player whose car is numbered `limit` or more has the game's first car, with its class.
+pub fn reset_cars_past(o: Owners<'static>, limit: u32) -> Result<(), Refused> {
     for record in &o.menus.play.slots.records {
-        if record.get().car_number < count {
+        if record.get().car_number < limit {
             continue;
         }
         let first = crate::menu::cars_store::car_entry(o.menus, 0)?;
@@ -1189,6 +1207,7 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
         .into_iter()
         .map(|f| Folder {
             id: f.name,
+            under: String::new(),
             result: f.result,
             archive: f.archive,
             edit_lists: f.edit_lists,
@@ -1252,16 +1271,16 @@ pub fn around_event(
 /// switches on: the overlay only, as the menus stay as they are; `leave_race` puts the list's
 /// back. The caller has seen that `refusal` has nothing to say.
 pub fn enter_race(made_with: &[ModRecord]) -> Result<(), Refused> {
-    enter(Reach::Race, made_with)
+    enter(Reach::Race, made_with, Changed::default())
 }
 
 /// Exactly the mods a saved game was `made_with` put in force, the menus included; `leave_menus`
 /// puts the list's back. The caller has seen that `refusal` has nothing to say.
 pub fn enter_menus(o: Owners<'static>, made_with: &[ModRecord]) -> Result<(), Refused> {
-    enter(Reach::Menus(o), made_with)
+    enter(Reach::Menus(o), made_with, Changed::default())
 }
 
-fn enter(reach: Reach, made_with: &[ModRecord]) -> Result<(), Refused> {
+fn enter(reach: Reach, made_with: &[ModRecord], changed: Changed) -> Result<(), Refused> {
     let report = rc2k_core::mods::record::check(made_with, &installed());
     if let Some(why) = report.refusal() {
         log(&format!("a set that cannot be put in force: {why}"));
@@ -1281,7 +1300,7 @@ fn enter(reach: Reach, made_with: &[ModRecord]) -> Result<(), Refused> {
         })?;
         choose(&s.folders, ids.iter().map(String::as_str), &values)
     };
-    put_in_force(reach, chosen, Changed::default())?;
+    put_in_force(reach, chosen, changed)?;
     if let Some(s) = state().as_mut() {
         s.aside = Some(matches!(reach, Reach::Menus(_)));
     }
@@ -1290,15 +1309,15 @@ fn enter(reach: Reach, made_with: &[ModRecord]) -> Result<(), Refused> {
 
 /// The list's mods back in force after `enter_race`; nothing when none was entered.
 pub fn leave_race() -> Result<(), Refused> {
-    leave(None)
+    leave(None, Changed::default())
 }
 
 /// The list's mods back in force after `enter_menus`; nothing when none was entered.
 pub fn leave_menus(o: Owners<'static>) -> Result<(), Refused> {
-    leave(Some(o))
+    leave(Some(o), Changed::default())
 }
 
-fn leave(o: Option<Owners<'static>>) -> Result<(), Refused> {
+fn leave(o: Option<Owners<'static>>, changed: Changed) -> Result<(), Refused> {
     let (chosen, reach) = {
         let mut guard = state();
         let Some(s) = guard.as_mut() else {
@@ -1310,11 +1329,19 @@ fn leave(o: Option<Owners<'static>>) -> Result<(), Refused> {
             // Entered for the menus and left with no owners, or not entered: nothing to leave.
             _ => return Ok(()),
         };
-        s.aside = None;
-        let values = resolved_values(&s.folders, &s.saved).0;
-        (chosen_by(&s.folders, &s.list, &values), reach)
+        // While a network game's set is in force it is what comes back (the mods the menus are
+        // made for); the player's own list comes back when the game ends (`online::end`).
+        if s.session.is_some() {
+            s.aside = Some(true);
+            let ids = s.menus.iter().map(String::as_str);
+            (choose(&s.folders, ids, &s.menu_values), reach)
+        } else {
+            s.aside = None;
+            let values = resolved_values(&s.folders, &s.saved).0;
+            (chosen_by(&s.folders, &s.list, &values), reach)
+        }
     };
-    put_in_force(reach, chosen, Changed::default())
+    put_in_force(reach, chosen, changed)
 }
 
 /// The mods of `ids` with their areas, for what changed between two sets.
@@ -1443,6 +1470,7 @@ pub(crate) fn set_state_for_test(
     let folders: Vec<Folder> = folders
         .into_iter()
         .map(|(id, result)| Folder {
+            under: String::new(),
             id,
             result,
             archive: None,
@@ -1464,6 +1492,7 @@ pub(crate) fn set_state_for_test(
         aside: None,
         playing: false,
         edits: chosen.edits,
+        session: None,
     });
     ResetOnDrop
 }
@@ -1503,18 +1532,21 @@ pub(crate) mod tests {
     fn folders() -> Vec<Folder> {
         vec![
             Folder {
+                under: String::new(),
                 id: "a".into(),
                 result: accepted("a", &["files/x.pcx", "files/y.pcx"]),
                 archive: None,
                 edit_lists: Vec::new(),
             },
             Folder {
+                under: String::new(),
                 id: "b".into(),
                 result: accepted("b", &["files/x.pcx"]),
                 archive: None,
                 edit_lists: Vec::new(),
             },
             Folder {
+                under: String::new(),
                 id: "bad".into(),
                 result: Err("no manifest".into()),
                 archive: None,
@@ -1539,6 +1571,7 @@ pub(crate) mod tests {
             &mut |_, _| Ok(text.as_bytes().to_vec()),
         );
         Folder {
+            under: String::new(),
             id: id.into(),
             result,
             archive: None,
@@ -1681,6 +1714,7 @@ pub(crate) mod tests {
             m.fingerprint = Fingerprint(fingerprint);
             m.holds = vec![(rc2k_core::mods::fingerprint::Area::Courses, 1)];
             vec![Folder {
+                under: String::new(),
                 id: "a".into(),
                 result: Ok(m),
                 archive: None,
@@ -1846,12 +1880,14 @@ pub(crate) mod tests {
         };
         let folders = vec![
             Folder {
+                under: String::new(),
                 id: "big".into(),
                 result: Ok(big),
                 archive: None,
                 edit_lists: Vec::new(),
             },
             Folder {
+                under: String::new(),
                 id: "small".into(),
                 result: Ok(small),
                 archive: None,
@@ -1894,6 +1930,7 @@ pub(crate) mod tests {
             },
         );
         Folder {
+            under: String::new(),
             id: id.into(),
             result,
             archive: None,
@@ -1964,6 +2001,7 @@ pub(crate) mod tests {
         let found = vec![
             with_settings("m", true),
             Folder {
+                under: String::new(),
                 id: "p".into(),
                 result: accepted("p", &["files/x.pcx"]),
                 archive: None,

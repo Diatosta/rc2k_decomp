@@ -63,6 +63,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     y += 0x1D;
     draw_chosen_stage(o, &mut canvas)?;
     draw_bots_label(o, &mut canvas)?;
+    draw_mods_label(o, &mut canvas)?;
     if net.race_slot.players() != 0 {
         let sorted = crate::net::sort_players::sort_players(net)?;
         let gaps = net.lobby().show_gaps.get() == 1;
@@ -102,7 +103,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             }
             x += 0x14A;
             blit(
-                screens::car_sprite(block.record.byte(1)),
+                screens::car_sprite(lobby_car(block.record.byte(1))),
                 x,
                 y + 1,
                 o.gfx,
@@ -291,6 +292,34 @@ fn draw_chosen_stage(
     push_id(o, &mut text, track.get(TrackField::Name))?;
     let text = store_text(o.strings, text)?;
     crate::text::draw_text::draw_text_at(HEADING_FONT, &text, STAGE_AT.0, STAGE_AT.1, canvas)?;
+    Ok(())
+}
+
+/// The car whose sprite the lobby shows for the car numbered `car`: a car a mod adds is shown as
+/// the model it is made from.
+fn lobby_car(car: u8) -> u8 {
+    match usize::from(car).checked_sub(rc2k_core::race::car_def::CARS) {
+        Some(added) => crate::mods::menu_new_car(added).map_or(0, |c| c.car.model as u8),
+        None => car,
+    }
+}
+
+/// Where the line about the session's mods is drawn (centred): above the table's headings.
+const MODS_AT: (i32, i32) = (0x190, 0x57);
+
+/// The mods the session is played with, for every player to read ("mods: a, b", "no mods"): the
+/// host's play set. Cut to the screen's width.
+fn draw_mods_label(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut GameCanvas,
+) -> Result<(), Refused> {
+    const MOST_CHARS: usize = 70;
+    let mut text = crate::net::mods_online::lobby_text();
+    if text.chars().count() > MOST_CHARS {
+        text = text.chars().take(MOST_CHARS - 3).collect::<String>() + "...";
+    }
+    let text = store_text(o.strings, rc2k_core::files::ansi::ansi_bytes(&text))?;
+    crate::text::draw_text::draw_text_at(CHAT_FONT, &text, MODS_AT.0, MODS_AT.1, canvas)?;
     Ok(())
 }
 

@@ -236,9 +236,18 @@ pub(super) fn ask_yes(title_id: u32, question_id: u32, hold_secs: u32) -> bool {
         crate::program_log::log("error_dialog: a question could not be shown: no");
         return false;
     };
-    let text = own(o, question_id);
+    ask_yes_text(title_id, &own(o, question_id), hold_secs)
+}
+
+/// `ask_yes` with the question's text made by the caller.
+pub fn ask_yes_text(title_id: u32, text: &str, hold_secs: u32) -> bool {
+    let Some(o) = ready() else {
+        crate::program_log::log(&format!("question: {text}"));
+        crate::program_log::log("error_dialog: a question could not be shown: no");
+        return false;
+    };
     crate::program_log::log(&format!("question: {text}"));
-    let answer = show(o, title_id, &text, &[Way::Yes, Way::No], 1, hold_secs) == Some(Way::Yes);
+    let answer = show(o, title_id, text, &[Way::Yes, Way::No], 1, hold_secs) == Some(Way::Yes);
     crate::program_log::log(&format!(
         "question: answered {}",
         if answer { "yes" } else { "no" }

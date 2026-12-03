@@ -156,11 +156,14 @@ pub fn set_start_states(
         if one && chosen > 7 {
             return Err(BadInput("a chosen car past the eight").into());
         }
-        // A car a mod adds is a car of this race only while the mod is in force, and never in a
-        // network game (the other machines do not have it).
+        // A car a mod adds is a car of this race only while the mod is in force; in a network
+        // game the mods in force are the session's, the same on every machine.
         let (cars, limit) = if one {
             let race_cars = shared.view.get().race_cars.get() as usize;
-            (race_cars.clamp(1, 8), rc2k_core::race::car_def::CARS as u32)
+            (
+                race_cars.clamp(1, 8),
+                crate::race::active_cars::count() as u32,
+            )
         } else {
             (
                 crate::race::race_cars::seats(race),
@@ -172,7 +175,7 @@ pub fn set_start_states(
             .any(|kind| kind.get() >= limit)
         {
             return Err(BadInput(if one {
-                "a car a mod adds in a network game"
+                "a car the session's mods do not have"
             } else {
                 "a car that is not one of the cars in force"
             })

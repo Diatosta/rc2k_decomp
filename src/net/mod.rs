@@ -89,6 +89,7 @@ mod lobby_button;
 mod lobby_frame;
 mod lobby_loop;
 mod message_frame;
+pub(crate) mod mods_online;
 mod open_lobby;
 pub(crate) mod owner;
 pub(crate) mod password;

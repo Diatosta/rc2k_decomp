@@ -107,7 +107,7 @@ engine_top = 9000
 grip_scale = 1.1
 ```
 
-"Sunrise" is in every car choice but the network's, after the game's cars, with its own spec page. Both files change how
+"Sunrise" is in every car choice, after the game's cars (in a network game when the session's mods have it), with its own spec page. Both files change how
 the game plays, so the game's own records are left alone while this mod is on: times go to the set of mods in
 `var/rc2k_mods.toml`.
 

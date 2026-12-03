@@ -247,6 +247,61 @@ fn edit_lists(
         .collect()
 }
 
+/// The mod `name` of `root` as a source: its folder, or its archive.
+fn open_source(root: &Path, name: &str) -> Result<Source, String> {
+    let dir = root.join(name);
+    if dir.is_dir() {
+        return Ok(Source::Folder(dir));
+    }
+    let archive = root.join(format!("{name}{ARCHIVE_ENDING}"));
+    Archive::open(&archive).map(Source::Archive)
+}
+
+/// How many bytes the files of the mod `name` of `root` hold (its manifest too) and how many files
+/// that is, read from the folder's or the archive's directory: nothing is read.
+pub fn measure(root: &Path, name: &str) -> Result<(u64, usize), String> {
+    let source = open_source(root, name)?;
+    let mut files = source.files()?;
+    files.push(MANIFEST.to_owned());
+    let mut bytes = 0u64;
+    for path in &files {
+        bytes += match &source {
+            Source::Folder(dir) => std::fs::metadata(dir.join(path))
+                .map_err(|e| format!("{path}: {e}"))?
+                .len(),
+            Source::Archive(archive) => key(path.as_bytes())
+                .and_then(|k| archive.entries.get(&k))
+                .map(|e| e.len)
+                .ok_or_else(|| format!("{path} is not in the archive"))?,
+        };
+    }
+    Ok((bytes, files.len()))
+}
+
+/// Every file of the mod `name` of `root`, the manifest included (as `mod.toml`), each as its
+/// path from the mod's root with `/` and its bytes: what is sent to a machine that lacks the mod.
+/// Refused when the mod holds more than a bundle may (`rc2k_core::net::mod_sync`).
+pub fn read_all(root: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    use rc2k_core::net::mod_sync::{BUNDLE_BYTES_MOST, FILES_MOST};
+    let source = open_source(root, name)?;
+    let mut paths = source.files()?;
+    paths.push(MANIFEST.to_owned());
+    if paths.len() > FILES_MOST {
+        return Err(format!("more than {FILES_MOST} files"));
+    }
+    let mut total = 0usize;
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let bytes = source.read(&path, None)?;
+        total += bytes.len();
+        if total > BUNDLE_BYTES_MOST as usize {
+            return Err(format!("more than {} MB", BUNDLE_BYTES_MOST >> 20));
+        }
+        files.push((path, bytes));
+    }
+    Ok(files)
+}
+
 /// Every folder and archive of `root` (a missing `root` has none), by name, each assessed.
 /// Other files beside them are not mods and are not looked at; a name held by both a folder and
 /// an archive is held by neither (both are refused as one mod with the reason); a folder that

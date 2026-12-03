@@ -215,7 +215,14 @@ impl Session {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             link.send(&welcome);
-            links.insert(machine, link);
+            // The host's mods follow the welcome: the machine waits for them.
+            link.send(&self.mods_frame().unwrap_or_else(|| {
+                W::default()
+                    .u8(MODS)
+                    .bytes(&rc2k_core::net::mod_sync::Offer::default().encode())
+                    .0
+            }));
+            links.insert(machine, Arc::new(link));
         }
         while let Ok(frame) = read_frame(&mut stream) {
             let mut r = R(&frame);
@@ -247,6 +254,18 @@ impl Session {
                 Some(PONG) => {
                     let Some(stamp) = r.u32() else { break };
                     self.note_round_trip(machine, stamp);
+                }
+                Some(MOD_WANT) => {
+                    let Some(count) = r.u32() else { break };
+                    if count as usize > rc2k_core::net::mod_sync::MODS_MOST {
+                        break;
+                    }
+                    let mut ids = Vec::new();
+                    for _ in 0..count {
+                        let Some(id) = r.str() else { break };
+                        ids.push(id);
+                    }
+                    self.send_mods(machine, ids);
                 }
                 // A kind this host does not know is passed over.
                 Some(_) => {}

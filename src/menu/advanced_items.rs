@@ -39,6 +39,21 @@ pub fn open_mod() -> Option<usize> {
     Some(OPEN_MOD.load(Ordering::Relaxed)).filter(|&place| place != NO_MOD)
 }
 
+/// Escape: on a mod's settings page, back to the list (true: the key is used); anywhere else it
+/// is the screen's own (false).
+pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
+    if open_mod().is_none() {
+        return Ok(false);
+    }
+    turn_page(o)?;
+    Ok(true)
+}
+
+/// The screen has been left: no mod's page stays open for the next screen's Escape.
+pub(super) fn close() {
+    OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
+}
+
 /// The page shows its next part (the first after the last); on a mod's settings, the list again,
 /// on the part the mod is on.
 pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {

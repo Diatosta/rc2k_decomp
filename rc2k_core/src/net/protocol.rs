@@ -264,13 +264,25 @@ pub const PONG: u8 = 14;
 /// Host to every machine: each machine's round trip to the host in ms (a count, then machine
 /// and ms for each).
 pub const PINGS: u8 = 15;
+/// Host to a machine that has joined, right after the welcome: the host's play set of mods
+/// (`mod_sync::Offer`, as a byte string).
+pub const MODS: u8 = 16;
+/// A machine to the host: the mods of its offer it asks the host to send (a count, then each id as
+/// a string).
+pub const MOD_WANT: u8 = 17;
+/// Host to a machine: a piece of a mod it asked for (the id, the whole bundle's size, the piece's
+/// offset in it, the piece).
+pub const MOD_DATA: u8 = 18;
+/// Host to a machine: a mod it asked for that the host does not send (the id).
+pub const MOD_UNAVAILABLE: u8 = 19;
 
 /// The protocol's mark at the start of a JOIN and of the discovery's packets. The last
 /// character is the protocol's version: 2 added the host putting a player out (`KICKED`), 3 the sessions locked by a
 /// password (`CHALLENGE`, `PROOF`), 4 the host ordering the lobby chat (`messages::CHAT_RELAYED`),
 /// 5 the round trips measured (`PING`, `PONG`, `PINGS`), 6 the host's messages for the bots'
-/// cars (`messages::BOT_RACE`). A frame of a kind a machine does not know is passed over.
-pub const MAGIC: &[u8; 8] = b"RC2KNET6";
+/// cars (`messages::BOT_RACE`), 7 the host's mods and their sending (`MODS`, `MOD_WANT`,
+/// `MOD_DATA`, `MOD_UNAVAILABLE`). A frame of a kind a machine does not know is passed over.
+pub const MAGIC: &[u8; 8] = b"RC2KNET7";
 /// The first seven characters of every version's mark: a JOIN that starts so but is not this
 /// version's is answered with a refusal for its version, not dropped.
 pub const MAGIC_FAMILY: &[u8; 7] = b"RC2KNET";

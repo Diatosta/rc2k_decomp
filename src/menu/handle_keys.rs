@@ -53,6 +53,8 @@ pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused>
     let action = keys::action(key, || menus.play.cheats.read().cheats);
     match action {
         Action::Ignored => return Ok(nothing),
+        // On a mod's settings page Escape goes back to the mods' list.
+        Action::Escape if crate::menu::advanced_items::escape_goes_back(o)? => return Ok(nothing),
         Action::Escape => {
             menus.screens.loop_flags.write().leave_screen = true;
             menus.screens.draw_work.write().escape_pressed = true;

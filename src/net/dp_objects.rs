@@ -462,7 +462,9 @@ pub(super) fn open_with_password(this: u32, d: &Desc, flags: u32, password: &[u8
             instance: fresh_guid(),
             ..d.clone()
         };
-        Session::host_locked(d, port, signal(), password).map_err(|e| {
+        Session::host_locked(d, port, signal(), password)
+            .inspect(|session| session.set_mods_host(crate::net::mods_online::host()))
+            .map_err(|e| {
             // The usual cause is another program (often a second copy of this game) already
             // listening on the port.
             crate::program_log::log(&format!(
@@ -477,8 +479,9 @@ pub(super) fn open_with_password(this: u32, d: &Desc, flags: u32, password: &[u8
         match session_address(&d.instance) {
             Some(at) => {
                 let joined = Session::join_with(at, signal(), password);
-                if joined.is_ok() {
+                if let Ok(session) = &joined {
                     crate::net::last_host::remember(at.ip());
+                    session.set_host_key(&at.to_string());
                 }
                 joined
             }
@@ -508,6 +511,7 @@ fn open_steam(d: &Desc, flags: u32, password: &[u8]) -> Result<Arc<Session>, u32
             ..d.clone()
         };
         let session = Session::host_over(d.clone(), 0, signal(), password);
+        session.set_mods_host(crate::net::mods_online::host());
         crate::net::steam::host(&session, &d, !password.is_empty()).map_err(|e| {
             crate::program_log::log(&format!("net: the Steam session could not be hosted: {e}"));
             session.close();
@@ -516,7 +520,10 @@ fn open_steam(d: &Desc, flags: u32, password: &[u8]) -> Result<Arc<Session>, u32
         Ok(session)
     } else if flags & DPOPEN_JOIN != 0 {
         let wire = crate::net::steam::join(&d.instance)?;
-        Session::join_over(wire, 0, signal(), password)
+        let joined = Session::join_over(wire, 0, signal(), password)?;
+        let key: String = d.instance.iter().map(|b| format!("{b:02x}")).collect();
+        joined.set_host_key(&format!("steam-{key}"));
+        Ok(joined)
     } else {
         Err(DPERR_INVALIDPARAMS)
     }
@@ -566,6 +573,11 @@ pub(super) fn host_player(this: u32) -> Option<u32> {
 /// The round trip in ms to the host of the machine `player` is on (`Session::ping_of`).
 pub(super) fn ping_of(this: u32, player: u32) -> Option<u32> {
     session(this).and_then(|s| s.ping_of(player))
+}
+
+/// The object's session, for what goes beside DirectPlay's own calls (the host's mods).
+pub(super) fn session_of(this: u32) -> Option<Arc<Session>> {
+    session(this)
 }
 
 pub fn send(this: u32, from: u32, to: u32, data: &[u8]) -> u32 {

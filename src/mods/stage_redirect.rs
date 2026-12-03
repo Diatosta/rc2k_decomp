@@ -10,7 +10,7 @@
 //! (`select` again, by its content id). Nothing else about a stage's number is changed.
 
 use super::ModStage;
-use rc2k_core::mods::overlay::{ARCHIVE_ENDING, FOLDER, key};
+use rc2k_core::mods::overlay::{key, mod_path};
 use rc2k_core::mods::stage::{self, StageDef};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,7 +50,11 @@ fn base_key(course: u32, file: &str) -> String {
 
 impl Selected {
     pub fn of(stage: &ModStage) -> Selected {
-        let ending = if stage.archive { ARCHIVE_ENDING } else { "" };
+        let home = mod_path(
+            &stage.under,
+            stage.content_id.mod_id.as_str(),
+            stage.archive,
+        );
         Selected {
             content_id: stage.content_id.clone(),
             def: stage.def.clone(),
@@ -59,8 +63,7 @@ impl Selected {
                 .has_prefs
                 .then(|| base_key(stage.def.base_course, stage::PREFS)),
             folder: format!(
-                "{FOLDER}\\{}{ending}\\{}\\{}\\",
-                stage.content_id.mod_id,
+                "{home}{}\\{}\\",
                 stage::FOLDER.trim_end_matches('/'),
                 stage.def.id
             ),
@@ -70,11 +73,7 @@ impl Selected {
                 .map(|(file, folder)| {
                     (
                         file.clone(),
-                        format!(
-                            "{FOLDER}\\{}{ending}\\{}\\",
-                            stage.content_id.mod_id,
-                            folder.replace('/', "\\")
-                        ),
+                        format!("{home}{}\\", folder.replace('/', "\\")),
                     )
                 })
                 .collect(),
@@ -146,6 +145,7 @@ mod tests {
         let id: rc2k_core::mods::id::ModId = "flats".parse().unwrap();
         let def = StageDef::parse(&id, "flat", "name = \"Flat\"\nbase = 41\n").unwrap();
         ModStage {
+            under: String::new(),
             content_id: def.content_id(&id),
             def,
             fingerprint: Fingerprint(1),

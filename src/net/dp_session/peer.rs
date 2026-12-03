@@ -92,7 +92,7 @@ impl Session {
             .links
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(1, link);
+            .insert(1, Arc::new(link));
         let s = session.clone();
         std::thread::spawn(move || s.follow_host(reader, HOST_SILENCE));
         Ok(session)
@@ -176,6 +176,22 @@ impl Session {
                         pings.insert(machine, ms);
                     }
                     self.lock().pings = pings;
+                }
+                Some(MODS) => {
+                    let Some(offer) = r.bytes() else { break };
+                    self.take_mods_offer(offer);
+                }
+                Some(MOD_DATA) => {
+                    let (Some(id), Some(total), Some(offset), Some(piece)) =
+                        (r.str(), r.u32(), r.u32(), r.bytes())
+                    else {
+                        break;
+                    };
+                    self.take_mod_piece(&id, total, offset, &piece);
+                }
+                Some(MOD_UNAVAILABLE) => {
+                    let Some(id) = r.str() else { break };
+                    self.take_mod_unavailable(&id);
                 }
                 // A kind this machine does not know is passed over.
                 Some(_) => {}

@@ -151,35 +151,29 @@ pub fn start_link_invited(
     run(o, 2, How::Invited(invite))
 }
 
-/// Whether the player's car and the mods in force can take part in a network game: the other
-/// machines have the game's own cars and play, so a car a mod adds is not taken as its model (the
-/// player is told and chooses one of the game's), and mods that change play are named in a notice
-/// and the game does not start. Nothing is joined or hosted when this says no.
-fn fits_a_network_game(o: crate::owners::Owners<'static>) -> Result<bool, Refused> {
-    let menus = o.menus;
-    let car = menus.play.slots.records[0].get().car_number;
-    if car >= rc2k_core::race::car_def::CARS as u32 {
-        let name = crate::mods::text(crate::mods::car_name_id(car));
-        crate::error_dialog::notice(&crate::error_dialog::text_with(
-            rc2k_core::strings::own::id::NET_MOD_CAR,
-            &String::from_utf8_lossy(&name),
-        ));
-        crate::net::choose_car::choose_car(o, &o.net.vars)?;
-        if menus.play.slots.records[0].get().car_number >= rc2k_core::race::car_def::CARS as u32 {
-            why("the car is a mod's and no car of the game was chosen");
-            return Ok(false);
-        }
-    }
-    let set = crate::mods::play_set();
-    if !set.is_vanilla() {
-        why(&format!("mods that change play are in force: {set}"));
-        crate::error_dialog::notice(&crate::error_dialog::text_with(
-            rc2k_core::strings::own::id::NET_MODS,
-            &set.to_string(),
-        ));
-        return Ok(false);
-    }
-    Ok(true)
+/// The player's car made one the session can have. The session is played with the host's mods: a
+/// hosting machine plays with its own, so its car is one of them, and a joining machine does not
+/// know the host's mods yet, so a car a mod adds is put aside for the game's first car until the
+/// host's mods are in force (`mods_online::joined`), when the car is looked at again.
+fn use_a_car_the_session_has(o: crate::owners::Owners<'static>, mode: u32) -> Result<(), Refused> {
+    let limit = if mode == 2 {
+        rc2k_core::race::car_def::CARS as u32
+    } else {
+        crate::race::active_cars::count() as u32
+    };
+    crate::mods::reset_cars_past(o, limit)
+}
+
+/// The player's car looked at again once the session's mods are in force: a car that is not one
+/// of them is the game's first, and the car the other players see is the player's now.
+fn car_in_session(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    crate::mods::reset_stale_cars(o)?;
+    let chosen = o.menus.play.slots.records[0].get();
+    o.net.vars.own.update(|r| {
+        r.set_byte(rc2k_core::net::record::CAR, chosen.car_number as u8);
+        r.set_byte(rc2k_core::net::record::COLOURS, chosen.gearing as u8);
+    });
+    Ok(())
 }
 
 fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Refused> {
@@ -192,9 +186,7 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
         2,
     );
     let menus = o.menus;
-    if !fits_a_network_game(o)? {
-        return Ok(());
-    }
+    use_a_car_the_session_has(o, mode)?;
     net.lobby().mode.set(mode);
     take_player_settings::take_player_settings(race, &menus.play.slots);
     // The first car took the first player's controls.
@@ -210,25 +202,46 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
             if mode == 2 {
                 take_messages::joined(net);
             }
-            {
-                let _received = net.lock_received();
-                clear_chat::clear_chat(vars);
-                net.take_waiting_chat();
-            }
-            vars.receiver.sync.set(0);
-            net.lobby().sequence.set(0x80);
-            net.lobby().after_race.set(0);
-            net.lobby().replay_kept.set(0);
-            loop {
-                vars.all_raced.set(0);
-                vars.race_over.set(0);
-                crate::sound::play_tune_4::play_tune_4(o);
-                if (lobby_loop::lobby_loop(o)? as i32) < 0 {
-                    break;
+            // The session is played with the host's mods: the machine that joined puts them in
+            // force (taking from the host what it lacks, if the player agrees) and takes them
+            // away again when the session ends.
+            let in_force = if mode == 2 {
+                match crate::net::mods_online::joined(o)? {
+                    Some(in_force) => {
+                        car_in_session(o)?;
+                        Some(in_force)
+                    }
+                    None => {
+                        why("the host's mods could not be put in force");
+                        None
+                    }
                 }
-                close_if_host::close_if_host(net, &crate::race::viewer_screen_store::NET_TEXTS);
-                if lets_rally::lets_rally(o)? {
-                    break;
+            } else {
+                None
+            };
+            // Not joined (the player was told why): the link is closed at once.
+            let go_on = mode != 2 || in_force.is_some();
+            if go_on {
+                {
+                    let _received = net.lock_received();
+                    clear_chat::clear_chat(vars);
+                    net.take_waiting_chat();
+                }
+                vars.receiver.sync.set(0);
+                net.lobby().sequence.set(0x80);
+                net.lobby().after_race.set(0);
+                net.lobby().replay_kept.set(0);
+                loop {
+                    vars.all_raced.set(0);
+                    vars.race_over.set(0);
+                    crate::sound::play_tune_4::play_tune_4(o);
+                    if (lobby_loop::lobby_loop(o)? as i32) < 0 {
+                        break;
+                    }
+                    close_if_host::close_if_host(net, &crate::race::viewer_screen_store::NET_TEXTS);
+                    if lets_rally::lets_rally(o)? {
+                        break;
+                    }
                 }
             }
         }
@@ -242,5 +255,6 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
     crate::sound::play_tune_3::play_tune_3(o);
     // An invitation accepted during the game is not followed after it.
     crate::net::invite::forget();
+    crate::net::mods_online::forget_session_mods();
     Ok(())
 }

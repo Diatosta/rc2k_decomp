@@ -329,10 +329,15 @@ pub mod id {
     pub const MODS_SETTINGS_HELP: u32 = FIRST + 0x1CB;
     /// The replay viewer's button that opens the window saying which mods the replay was made with,
     /// and the name it shows when it has the highlight.
-    /// The notices of a network game that cannot start: the player's car is one a mod adds ("{}"
-    /// its name), and mods that change the game's play are in force ("{}" their ids).
-    pub const NET_MOD_CAR: u32 = FIRST + 0x1C9;
-    pub const NET_MODS: u32 = FIRST + 0x1CA;
+    /// The mods of a network game: the question the player is asked when the host plays with mods
+    /// they have not ("{}" the mods, each with its size, a line each), the notice that the game
+    /// was not joined ("{}" why), the line shown while the mods come ("{}" how much), and the
+    /// lobby's line of the session's mods ("{}" their ids) and the same for none.
+    pub const NET_MODS_ASK: u32 = FIRST + 0x1C9;
+    pub const NET_MODS_NOT_JOINED: u32 = FIRST + 0x1CA;
+    pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
+    pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
+    pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -485,8 +490,11 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_none", id::MODS_NONE),
     ("advanced.mods_help", id::MODS_HELP),
     ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
-    ("network.mod_car", id::NET_MOD_CAR),
-    ("network.mods", id::NET_MODS),
+    ("network.mods_ask", id::NET_MODS_ASK),
+    ("network.mods_not_joined", id::NET_MODS_NOT_JOINED),
+    ("network.mods_taking", id::NET_MODS_TAKING),
+    ("network.mods_lobby", id::NET_MODS_LOBBY),
+    ("network.mods_none", id::NET_MODS_NONE),
     ("viewer.mods", id::VIEWER_MODS),
     ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),

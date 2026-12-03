@@ -38,12 +38,16 @@ pub const SCREEN: Screen = Screen {
 /// Opens the page, showing the switches as they are now.
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
     crate::menu::advanced_items::open(o, false);
-    screen_entry(o, ScreenId::Advanced)
+    let result = screen_entry(o, ScreenId::Advanced);
+    crate::menu::advanced_items::close();
+    result
 }
 
 /// Opens the same screen as the mods' page: the list of the mods, in the order they are looked
 /// in, to switch on and off.
 pub fn run_mods(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
     crate::menu::advanced_items::open(o, true);
-    screen_entry(o, ScreenId::Advanced)
+    let result = screen_entry(o, ScreenId::Advanced);
+    crate::menu::advanced_items::close();
+    result
 }

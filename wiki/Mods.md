@@ -122,7 +122,7 @@ plays needs a setting that says `changes_play = true`; a stage's own pictures ar
 **The page.** On the mods page, Enter on a mod that offers settings opens its page (a mod without settings is switched on
 or off by Enter, as ever). The first row is the mod itself (Enter or left and right switch it), then a row for each
 setting: left and right (or Enter) step the value, a switch turning over, a slider stopping at its ends, a choice going
-round. The button under the rows goes back to the list. A value takes effect at once: what the mod's files were read for
+round. The button under the rows, or Escape, goes back to the list. A value takes effect at once: what the mod's files were read for
 is read again, as when a mod is switched. Values are kept for each mod in `var/rc2k_mod_settings.toml`, a table for each
 mod:
 
@@ -353,6 +353,32 @@ when the set is empty. A mod's rally keeps its records under its own fingerprint
 in force that change play. Codes of the save-code page carry the game's own records. A mod that only adds rallies or
 changes looks and sounds leaves the game's records in use. The table of a time keeps the car that set it, a new car
 included; its picture is its model's.
+
+## Mods in a network game
+
+A network game is played with **the host's mods that change play** (the mods in force on the host with files or settings of
+the kinds that decide play, and the mods they need), in the host's order and with the values of their play settings. Mods of
+looks only (pictures, sounds, texts) stay each player's own and are never sent. At the join, host and client compare:
+
+- A mod the client has with the same behaviour files (the same fingerprint, any version) is switched in for the session.
+- A mod the client lacks, or has with other behaviour files, is **sent by the host if the player agrees**: a notice names
+  each mod with its version and size, and asks. Refusing is not joining, with the reason. What arrives is kept in
+  `mods/.received/<host>/<id>/` (the host's folder is named from its address), apart from the player's own mods, which are
+  never touched; it is checked like any mod (it must be accepted, and its fingerprint must be the one the host offered), and
+  it stands in the place of the player's mod of the same id for the session only. A mod received once is not sent again
+  while the host's files are the same. The folders of the eight hosts used last are kept.
+- The player's own other mods that change play are switched off for the session, and the player's own set (list, order and
+  values) comes back when the session ends, however it ends.
+
+The lobby shows the session's mods ("mods: a, b", or "no mods") above the players' table. The cars the session's mods add are in the
+network car choice, and a mod's rallies come only from the session's set: what a machine can pick is the session's.
+
+Limits, which hold whatever a host says: at most 16 mods, 32 MB and 2048 files for a mod and 96 MB in all from one host in one
+joining; a mod over them is not sent and a machine that lacks it cannot join (the notice says so). A mod is sent in pieces of
+32 KB, only after the player agreed and only the mods the host offered; pieces that are out of order, past the size announced or
+for a mod not asked for end the transfer. A file's name is checked as a mod's file names are (no `..`, no drive, no `\`, no
+hidden file, nothing of the player's `var` or `savedata`), and nothing is written outside the host's folder. The host sends to
+two machines at a time and reads the mod's files when asked.
 
 ## Cars
 

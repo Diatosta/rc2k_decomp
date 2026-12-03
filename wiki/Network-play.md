@@ -17,6 +17,8 @@ network screens are the 1999 game's; what carries the messages underneath is new
   systems are meant to play each other. Use the same version of the program on all machines: a machine of another protocol version
   is refused (an older host does not show up in the session list, and ending the connection
   at a join is read as an older host; both end up in `rc2k.log`).
+- **Mods**: the session is played with the host's mods that change play, which a machine that lacks them may take from the
+  host if the player agrees ([Mods](Mods#mods-in-a-network-game)); the lobby shows them.
 - Several of the original's network bugs are fixed, among them remote cars that jerked and
   jumped back along the road ([Fixed bugs](Fixed-bugs)).
 

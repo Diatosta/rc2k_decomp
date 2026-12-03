@@ -11,6 +11,7 @@ pub mod invite;
 pub mod lists;
 pub mod message;
 pub mod messages;
+pub mod mod_sync;
 pub mod net_race;
 pub mod password;
 pub mod players;

@@ -118,10 +118,10 @@ pub enum CarList {
     Cheat,
     /// The arcade's shown cars.
     Shown,
-    /// The network game's list without a won car: `First`'s cars alone. A car a mod adds does
-    /// not take part in a network game.
+    /// The network game's list without a won car: `First`'s cars, and those the mods in force add
+    /// (a network game's mods in force are the session's, the same on every machine).
     NetFirst,
-    /// The network game's list with a won car: `WithClio`'s cars alone.
+    /// The network game's list with a won car: `WithClio`'s cars, and those the session's mods add.
     NetWithClio,
 }
 
