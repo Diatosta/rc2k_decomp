@@ -10,8 +10,8 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::platform::caps;
 use rc2k_core::options::advanced::{
-    FIRST_MODS_PART, Kind, ModsAction, Part, ROWS, Renderer, Values, When, flag_number, flag_shown,
-    mod_row, mods_action, mods_on_page, next_part, part, rows_on_page, set_key,
+    FIRST_MODS_PART, Kind, ModsAction, ModsView, Part, ROWS, Renderer, Values, When, flag_number,
+    flag_shown, mod_row, mods_action, mods_view, next_part, part, rows_on_page, set_key,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -222,30 +222,32 @@ pub fn shown(o: Owners<'static>) -> Values {
 /// (right) in the order they are looked in, at once; on a mod's own page, a setting is stepped.
 pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let first = match part(page()) {
-        Part::Settings(n) => rows_on_page(n, caps::EXTRA_ROW).start,
+        Part::Settings(n) => rows_on_page(n, caps::STAGE_EDITOR, caps::SHARE_SHEET).start,
         Part::Mods(_) if open_mod().is_some() => return step_open_mod(o, row, up),
-        Part::Mods(_) if mods_action(usize::from(row), crate::mods::pick::PICKERS).is_some() => {
-            return mods_action_row(o, row);
-        }
         Part::Mods(n) => {
-            let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
-            return move_mod(o, place, up);
+            return match mods_view(n, crate::mods::rows().len()) {
+                ModsView::Actions => mods_action_row(o, row),
+                ModsView::List(places) => move_mod(o, places.start + usize::from(row), up),
+            };
         }
     };
     let row = first as u8 + row;
     if usize::from(row) >= ROWS.len() {
         return Ok(());
     }
-    if matches!(ROWS[usize::from(row)].kind, Kind::Extra) {
-        if caps::STAGE_EDITOR {
-            // The stage editor's row: either key, as Enter, opens the list of stages.
+    match ROWS[usize::from(row)].kind {
+        Kind::StageEditor => {
+            // Either key, as Enter, opens the list of stages.
             #[cfg(debug_ui)]
             crate::editor::ask();
-        } else {
+            return Ok(());
+        }
+        Kind::Extra => {
             // An action: either key, or a tap, opens the share sheet.
             crate::platform::share_log();
+            return Ok(());
         }
-        return Ok(());
+        _ => {}
     }
     shown(o);
     let mut guard = STATE
@@ -261,14 +263,18 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
 }
 
 /// A key on the row slot `row` of the mods' page's actions: add a mod, or the start (or the end) of
-/// the removal of one.
+/// the removal of one (which goes back to the list to choose it).
 fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     match mods_action(usize::from(row), crate::mods::pick::PICKERS) {
         Some(ModsAction::Add) => crate::menu::mods_install::add(o, false),
         Some(ModsAction::AddFolder) => crate::menu::mods_install::add(o, true),
         Some(ModsAction::Rescan) => crate::menu::mods_install::look_again(o),
         Some(ModsAction::Remove) => {
-            REMOVING.fetch_xor(true, Ordering::Relaxed);
+            // The mod to remove is chosen in the list: the page goes back to it.
+            if !REMOVING.fetch_xor(true, Ordering::Relaxed) {
+                PAGE.store(FIRST_MODS_PART, Ordering::Relaxed);
+                o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
+            }
             Ok(())
         }
         None => Ok(()),
@@ -368,11 +374,13 @@ pub const FIRST_ROW_ITEM: u32 = 2;
 pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     match part(page()) {
         Part::Settings(n) => {
-            let at = rows_on_page(n, caps::EXTRA_ROW).start + usize::from(row);
+            let at =
+                rows_on_page(n, caps::STAGE_EDITOR, caps::SHARE_SHEET).start + usize::from(row);
             match ROWS.get(at).map(|r| r.kind) {
                 Some(Kind::DeleteData) => crate::saves::delete_all::choose(o),
                 #[cfg(debug_ui)]
-                Some(Kind::Extra) if caps::STAGE_EDITOR => {
+                #[cfg(debug_ui)]
+                Some(Kind::StageEditor) => {
                     crate::editor::ask();
                     Ok(())
                 }
@@ -380,11 +388,12 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             }
         }
         Part::Mods(_) if open_mod().is_some() => step_open_mod(o, row, true),
-        Part::Mods(_) if mods_action(usize::from(row), crate::mods::pick::PICKERS).is_some() => {
-            mods_action_row(o, row)
-        }
         Part::Mods(n) => {
-            let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
+            let places = match mods_view(n, crate::mods::rows().len()) {
+                ModsView::Actions => return mods_action_row(o, row),
+                ModsView::List(places) => places,
+            };
+            let place = places.start + usize::from(row);
             if removing() && place < crate::mods::rows().len() {
                 REMOVING.store(false, Ordering::Relaxed);
                 return crate::menu::mods_install::remove(o, place);

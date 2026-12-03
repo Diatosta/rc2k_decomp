@@ -23,6 +23,15 @@ above the game's files: a mod's PCX is used even where the game has a PNG of the
 over the game's PCX, an earlier mod's file wins over a later one's, and within one layer the PNG wins. A mod's
 texture PNGs are checked when the mod is found with these rules (any size, alpha allowed).
 
+**The big pictures as a mod.** The 950 pictures of a high-resolution set are shipped as a mod: a folder
+`mods/hires` with a `mod.toml` (`id = "hires"`, a name, a version, an author) and `files/` holding the PNGs in the
+folders of their textures (`files/a/TX0900.png`), or the same in a `.zip`. Nothing else is needed: the mod's PNGs
+are read as any mod's (above), their copies are cached in `var\hires_cache` by the file's own place, size and time
+of change, and switching the mod off on the mods page at once gives the game's own textures again (the
+next stage loaded). A set shipped this way leaves the game's `files` as they are, so it is added, switched and
+removed like any other mod. To make one from PNGs already beside the originals, move the PNGs (with their folders
+under `files`) into `mods/hires/files` and add the `mod.toml`.
+
 The picture of a texture that the game swaps for another (the gravel versions of the cars) is
 replaced the same way, beside the file it swaps in (`files\b\gravel\...`). There is nothing else
 to set up: the files are looked at when a stage loads its textures.

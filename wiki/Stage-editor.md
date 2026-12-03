@@ -22,7 +22,7 @@ the 32-bit Windows build.
 
 The same steps are in the panel under "How to use the editor".
 
-1. **Open it.** Options, Advanced, the last row: press Enter for the list of stages (the game's, then those of the mods
+1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift faster, `[` `]` the speed; hold the right mouse button and move the mouse to turn.
 3. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
@@ -36,7 +36,7 @@ The same steps are in the panel under "How to use the editor".
 
 ## Opening it
 
-Options, Advanced, the second part: the last row, "stage editor". Enter (or the left or right key, or a tap) shows
+Options, Advanced, the first part: the last row, "stage editor". Enter (or the left or right key, or a tap) shows
 the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
 game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
 stages the mods in force have (`Flat (sample)`: the stage and its mod), then "new stage". The up and down keys, the

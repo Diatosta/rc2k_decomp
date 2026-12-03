@@ -144,8 +144,11 @@ and rallies and stages of the mod keep their records for each combination of val
 ## Switching mods on, and their order
 
 A new folder or archive is found at the next start (or is added from the page, see below) and listed **off**: a mod is never switched on by itself.
-The **mods** page is the last item of the options menu, before "back". Its button goes through the parts of the list
-(more mods, first page). Each row reads `number name version - state`:
+The **mods** page is the last item of the options menu, before "back". Its button goes through the parts of the list,
+ten mods to a part, then to a last part with the actions (add, look again, remove: see below), then back to the
+first part. There is no "apply" button on this page: a change counts at once. Each row has the number and the name
+on the left, which has room for 30 characters (a longer name ends with two dots), and the version and the state
+on the right, as `version - state`:
 
 | State | Meaning |
 | --- | --- |
@@ -163,6 +166,10 @@ The order is the order files are looked in: when two mods hold a file of the sam
 the two wins; a file no mod holds is the game's.
 
 ### Adding and removing a mod from the page
+
+The actions are the rows of the last part of the page (its button reads "add or remove" from the last part of
+the list). "Remove a mod" goes back to the list, where the next mod chosen with Enter is the one removed (Escape
+stops).
 
 Under the rows of mods the page has its action rows (add a zip, add a folder where there is a dialog for one, look again, remove):
 

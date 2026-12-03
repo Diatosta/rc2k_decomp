@@ -360,6 +360,8 @@ pub mod id {
     pub const MODS_HUD_SIZE: u32 = FIRST + 0x1DE;
     pub const MODS_HUD_ACROSS: u32 = FIRST + 0x1DF;
     pub const MODS_HUD_DOWN: u32 = FIRST + 0x1E0;
+    /// The button that leads to the part of the mods' page with the actions (add, look again, remove).
+    pub const MODS_ACTIONS: u32 = FIRST + 0x1E1;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -529,6 +531,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_hud_size", id::MODS_HUD_SIZE),
     ("advanced.mods_hud_across", id::MODS_HUD_ACROSS),
     ("advanced.mods_hud_down", id::MODS_HUD_DOWN),
+    ("advanced.mods_actions", id::MODS_ACTIONS),
     ("network.mods_ask", id::NET_MODS_ASK),
     ("network.mods_not_joined", id::NET_MODS_NOT_JOINED),
     ("network.mods_taking", id::NET_MODS_TAKING),

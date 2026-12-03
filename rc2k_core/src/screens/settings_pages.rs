@@ -132,6 +132,27 @@ pub fn advanced<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
+/// The x of the left texts of `advanced_split` and the most characters one holds: the room before
+/// the arrows of the highlighted row (the right texts begin at the names' column).
+pub const SPLIT_LEFT_X: i32 = 0x28;
+pub const SPLIT_LEFT_CHARS: usize = 30;
+
+/// The advanced page's rows with a text on each side of the arrows: `rows[n].0` (no NUL) from
+/// `SPLIT_LEFT_X` and `rows[n].1` in the names' column, on row `n`. The mods' rows use it, so a
+/// long name has the room the names' column alone does not give.
+pub fn advanced_split<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    rows: &[(Vec<u8>, Vec<u8>)],
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
+    for (row, (left, right)) in rows.iter().enumerate() {
+        let y = 0xBE + 0x1B * row as i32;
+        s.line(Font::Value, left, SPLIT_LEFT_X, y)?;
+        last = s.line(Font::Value, right, 0x1D1, y)?;
+    }
+    Ok(last)
+}
+
 /// The advanced page's notes (mods: why one was refused, what the keys do): `lines` (no NUL) in
 /// the small font from the left, under the six rows.
 pub fn advanced_notes<S: Screen<Font = Font, Work = Work>>(

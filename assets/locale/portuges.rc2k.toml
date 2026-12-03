@@ -266,6 +266,7 @@ mods_hud_help = "Esquerda, direita ou Enter: mudar.  Jogadores, tamanho, ao lado
 mods_hud_size = "tamanho"
 mods_hud_across = "ao lado"
 mods_hud_down = "abaixo"
+mods_actions = "juntar ou tirar"
 share_log = "partilhar o registo"
 stage_editor = "editor de etapas"
 stage_list_title = "escolher etapa"

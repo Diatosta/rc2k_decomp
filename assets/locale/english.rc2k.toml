@@ -276,6 +276,7 @@ mods_hud_help = "Left, right or Enter: change.  Players, size, across and down f
 mods_hud_size = "size"
 mods_hud_across = "across"
 mods_hud_down = "down"
+mods_actions = "add or remove"
 share_log = "share log"
 stage_editor = "stage editor"
 stage_list_title = "choose a stage"

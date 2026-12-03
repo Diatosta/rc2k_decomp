@@ -6,14 +6,21 @@ use crate::errors::Refused;
 use crate::menu::advanced_items;
 use crate::menu::axes_items::{set_look, shown_look};
 use crate::menu::item_sprites_store::ItemSprite;
+use crate::platform::caps;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::items::Look;
+use rc2k_core::menu::navigation::CAN_BE_CHOSEN;
 use rc2k_core::options::advanced::{
-    Kind, MOD_LINE_CHARS, ModsAction, Part, ROW_SLOTS, ROWS, Renderer, mod_name_room, mods_action,
-    mods_actions, mods_on_page, mods_parts, part, rows_on_page, shorten,
+    Kind, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS, Renderer,
+    mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
 };
+use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
+
+/// What the menu's table gives the "apply" button behind its text.
+const APPLY_BEHIND: u32 = 0xFFFF_FFA7;
 
 /// The sprite of a setting's row (the left / right arrows) and the one of an action (the single
 /// right arrow of the menus' entries that open something).
@@ -30,7 +37,7 @@ fn row_name(row: usize) -> u32 {
         Kind::Renderer => first(1),
         Kind::QuitPictures => first(10),
         Kind::DeleteData => id::DELETE_DATA,
-        Kind::Extra if crate::platform::caps::STAGE_EDITOR => id::STAGE_EDITOR,
+        Kind::StageEditor => id::STAGE_EDITOR,
         Kind::Extra => id::SHARE_LOG,
         Kind::SmoothFrames => id::SMOOTH_FRAMES,
         Kind::Flag { key, .. } => match key {
@@ -74,6 +81,22 @@ fn set_turn_button(o: crate::owners::Owners<'static>, text: u32) -> Result<(), R
     Ok(())
 }
 
+/// The "apply" button: shown on the settings' parts, whose rows it applies; hidden on the mods'
+/// page, where a change counts at once.
+fn set_apply_button(o: crate::owners::Owners<'static>, shown: bool) -> Result<(), Refused> {
+    crate::menu::axes_items::set_look(
+        o.menus,
+        2 + ROW_SLOTS as u32,
+        Look {
+            string: id::APPLY,
+            state: CAN_BE_CHOSEN,
+            behind: APPLY_BEHIND,
+        },
+        !shown,
+    )?;
+    Ok(())
+}
+
 /// The settings' part `page` (0 or 1).
 fn draw_settings(
     o: crate::owners::Owners<'static>,
@@ -82,9 +105,10 @@ fn draw_settings(
 ) -> Result<(), Refused> {
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
+    set_apply_button(o, true)?;
     let values = advanced_items::shown(o);
     let mut texts = Vec::new();
-    let shown_rows = rows_on_page(page, crate::platform::caps::EXTRA_ROW);
+    let shown_rows = rows_on_page(page, caps::STAGE_EDITOR, caps::SHARE_SHEET);
     // The rows of the part shown take the row items in order; the rest are hidden.
     for slot in 0..ROW_SLOTS {
         let row = shown_rows.start + slot;
@@ -101,12 +125,15 @@ fn draw_settings(
         )?;
         // A setting's row has the left / right arrows; the deletion row is an action, which
         // the buttons' single arrow says (the slots are shared by both parts of the page).
-        let sprite =
-            if row < shown_rows.end && matches!(ROWS[row].kind, Kind::DeleteData | Kind::Extra) {
-                ItemSprite::Sprite(ACTION_SPRITE)
-            } else {
-                ItemSprite::Sprite(SETTING_SPRITE)
-            };
+        let sprite = if row < shown_rows.end
+            && matches!(
+                ROWS[row].kind,
+                Kind::DeleteData | Kind::Extra | Kind::StageEditor
+            ) {
+            ItemSprite::Sprite(ACTION_SPRITE)
+        } else {
+            ItemSprite::Sprite(SETTING_SPRITE)
+        };
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = sprite);
     }
@@ -166,8 +193,7 @@ fn draw_settings(
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
             // An action: no value beside the name.
-            Kind::Extra => Vec::new(),
-            Kind::DeleteData => Vec::new(),
+            Kind::Extra | Kind::StageEditor | Kind::DeleteData => Vec::new(),
         });
     }
     let mut screen = SettingsScreen::new(canvas, o);
@@ -175,21 +201,13 @@ fn draw_settings(
     Ok(())
 }
 
-/// The fewest characters a setting's label is cut to.
-const MOD_MIN_LABEL: usize = 6;
+/// The most reasons of refused mods the page lists under its ten rows: the help line comes after,
+/// and a third line would reach the buttons.
+const REFUSED_MOST: usize = 1;
 
-/// The most reasons of refused mods the page lists under its rows, with the most rows of
-/// actions that leave room for that many above the buttons.
-const REFUSED_NOTES: [(usize, usize); 2] = [(3, 3), (4, 1)];
-
-/// How many reasons of refused mods are listed when the page has `actions` rows of actions.
-fn refused_most(actions: usize) -> usize {
-    REFUSED_NOTES
-        .iter()
-        .rev()
-        .find(|(rows, _)| actions >= *rows)
-        .map_or(REFUSED_NOTES[0].1, |&(_, most)| most)
-}
+/// The rows the notes' first line is placed under when the page shows no more than this many
+/// (the notes' own base: under six rows).
+const NOTES_BASE_ROWS: usize = 6;
 
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
@@ -210,12 +228,23 @@ fn draw_mods(
         }
         return draw_mod_settings(o, canvas, place, &rows[place]);
     }
-    let shown = mods_on_page(n, rows.len());
+    let view = mods_view(n, rows.len());
+    let shown = match &view {
+        ModsView::List(places) => places.clone(),
+        ModsView::Actions => 0..0,
+    };
     let pickers = crate::mods::pick::PICKERS;
     let removing = advanced_items::removing();
+    set_apply_button(o, false)?;
     for slot in 0..ROW_SLOTS {
-        let action = mods_action(slot, pickers);
-        let hidden = action.is_none() && shown.start + slot >= shown.end;
+        let action = match view {
+            ModsView::Actions => mods_action(slot, pickers),
+            ModsView::List(_) => None,
+        };
+        let hidden = match view {
+            ModsView::Actions => action.is_none(),
+            ModsView::List(_) => shown.start + slot >= shown.end,
+        };
         let name = match action {
             Some(ModsAction::Add) => id::MODS_ADD,
             Some(ModsAction::AddFolder) => id::MODS_ADD_FOLDER,
@@ -223,7 +252,7 @@ fn draw_mods(
             Some(ModsAction::Remove) if removing => id::MODS_REMOVE_CANCEL,
             Some(ModsAction::Remove) => id::MODS_REMOVE,
             None if hidden => id::BLANK,
-            None => id::MODS_ROW,
+            None => id::BLANK,
         };
         set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
         let sprite = if action.is_some() {
@@ -234,11 +263,14 @@ fn draw_mods(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(sprite));
     }
-    let last = n + 1 == mods_parts(rows.len());
+    // The button leads to the next part of the list, then to the actions, then back to the list.
+    let parts = mods_parts(rows.len());
     set_turn_button(
         o,
-        if last {
+        if n + 1 == parts {
             id::ADVANCED_FIRST
+        } else if n + 2 == parts {
+            id::MODS_ACTIONS
         } else {
             id::MODS_MORE
         },
@@ -260,53 +292,47 @@ fn draw_mods(
                 row.status,
                 crate::mods::Status::On | crate::mods::Status::Off
             );
-        let number = decimal(place as u32 + 1, Pad::None);
-        let version = row.version.map(|version| format!(" {version}"));
-        // The name takes what the rest of the line leaves.
-        let rest = number.len()
-            + 1
-            + version.as_ref().map_or(0, String::len)
-            + 3
-            + state.len()
-            + usize::from(starred);
-        let mut line = number;
-        line.extend(b" ");
-        line.extend(crate::files::ansi_bytes(&shorten(
-            &row.name,
-            mod_name_room(rest),
-        )));
-        if let Some(version) = version {
-            line.extend(version.bytes());
-        }
-        line.extend(b" - ");
-        line.extend(state);
+        let mut left = decimal(place as u32 + 1, Pad::None);
+        left.push(b' ');
+        let room = SPLIT_LEFT_CHARS.saturating_sub(left.len());
+        left.extend(crate::files::ansi_bytes(&shorten(&row.name, room)));
+        let mut right = row
+            .version
+            .map(|version| format!("{version} - ").into_bytes())
+            .unwrap_or_default();
+        right.extend(state);
         if starred {
-            line.push(b'*');
+            right.push(b'*');
         }
-        values.push(line);
+        values.push((left, right));
         if let crate::mods::Status::Refused(why) = &row.status
-            && notes.len() < refused_most(mods_actions(pickers).len())
+            && notes.len() < REFUSED_MOST
         {
             let note = format!("{}: {why}", row.id);
             notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
         }
     }
-    if rows.is_empty() {
-        notes.push(own(id::MODS_NONE));
+    if matches!(view, ModsView::List(_)) {
+        if rows.is_empty() {
+            notes.push(own(id::MODS_NONE));
+        }
+        notes.push(own(if removing {
+            id::MODS_REMOVE_HINT
+        } else {
+            id::MODS_HELP
+        }));
+    } else if removing {
+        notes.push(own(id::MODS_REMOVE_HINT));
     }
-    notes.push(own(if removing {
-        id::MODS_REMOVE_HINT
-    } else {
-        id::MODS_HELP
-    }));
     let mut screen = SettingsScreen::new(canvas, o);
-    rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
-    // The notes begin under the rows of actions, which come after the six rows of mods.
-    rc2k_core::screens::settings_pages::advanced_notes_below(
-        &mut screen,
-        &notes,
-        mods_actions(pickers).len(),
-    )?;
+    rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
+    // A list's notes begin under its ten rows; the actions' under their own.
+    let under = if matches!(view, ModsView::List(_)) {
+        MODS_PER_PAGE - NOTES_BASE_ROWS
+    } else {
+        0
+    };
+    rc2k_core::screens::settings_pages::advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
 }
 
@@ -324,33 +350,32 @@ fn draw_mod_hud(
     let lines = pieces.len() * Row::ALL.len();
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
-        let name = if hidden { id::BLANK } else { id::MODS_ROW };
+        let name = id::BLANK;
         set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
     }
+    set_apply_button(o, false)?;
     set_turn_button(o, id::MODS_BUTTON)?;
     let mut values = Vec::new();
     for piece in &pieces {
         let choice = crate::programs::hud::choice(piece);
         for row in Row::ALL {
             let label = match row {
-                Row::Players => shorten(&piece.def.name, MOD_LINE_CHARS - 8),
+                Row::Players => piece.def.name.clone(),
                 Row::Scale => String::from_utf8_lossy(&own(id::MODS_HUD_SIZE)).into_owned(),
                 Row::X => String::from_utf8_lossy(&own(id::MODS_HUD_ACROSS)).into_owned(),
                 Row::Y => String::from_utf8_lossy(&own(id::MODS_HUD_DOWN)).into_owned(),
             };
-            let mut line = crate::files::ansi_bytes(&shorten(&label, MOD_LINE_CHARS - 8));
-            line.extend(b" - ");
-            line.extend(crate::files::ansi_bytes(
-                &choice.shown(row, piece.def.per_player),
+            values.push((
+                crate::files::ansi_bytes(&shorten(&label, SPLIT_LEFT_CHARS)),
+                crate::files::ansi_bytes(&choice.shown(row, piece.def.per_player)),
             ));
-            values.push(line);
         }
     }
     let notes = vec![own(id::MODS_HUD_HELP)];
     let mut screen = SettingsScreen::new(canvas, o);
-    rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
     rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
     Ok(())
 }
@@ -382,11 +407,12 @@ fn draw_mod_settings(
     let lines = 1 + settings.len() + usize::from(!pieces.is_empty());
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
-        let name = if hidden { id::BLANK } else { id::MODS_ROW };
+        let name = id::BLANK;
         set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
     }
+    set_apply_button(o, false)?;
     set_turn_button(o, id::MODS_BUTTON)?;
     // The mod's line: its name and its state, as in the list.
     let state = state_text(o, &row.status);
@@ -395,31 +421,26 @@ fn draw_mod_settings(
             row.status,
             crate::mods::Status::On | crate::mods::Status::Off
         );
-    let mut first = crate::files::ansi_bytes(&shorten(
-        &row.name,
-        MOD_LINE_CHARS.saturating_sub(state.len() + 3 + usize::from(starred)),
-    ));
-    first.extend(b" - ");
-    first.extend(state);
+    let mut right = state;
     if starred {
-        first.push(b'*');
+        right.push(b'*');
     }
-    let mut values = vec![first];
+    let mut values = vec![(
+        crate::files::ansi_bytes(&shorten(&row.name, SPLIT_LEFT_CHARS)),
+        right,
+    )];
     for setting in &settings {
         let value = match &setting.shown {
             crate::mods::Shown::Switch(true) => own(id::ON),
             crate::mods::Shown::Switch(false) => own(id::OFF),
-            crate::mods::Shown::Text(text) => crate::files::ansi_bytes(text),
+            crate::mods::Shown::Text(text) => {
+                crate::files::ansi_bytes(&shorten(text, MOD_LINE_CHARS))
+            }
         };
-        let mut line = crate::files::ansi_bytes(&shorten(
-            &setting.label,
-            MOD_LINE_CHARS
-                .saturating_sub(value.len() + 3)
-                .max(MOD_MIN_LABEL),
+        values.push((
+            crate::files::ansi_bytes(&shorten(&setting.label, SPLIT_LEFT_CHARS)),
+            value,
         ));
-        line.extend(b" - ");
-        line.extend(value);
-        values.push(line);
     }
     // The row that opens the pieces of HUD, and how many there are.
     if !pieces.is_empty() {
@@ -427,9 +448,10 @@ fn draw_mod_settings(
             .iter()
             .filter(|piece| crate::programs::hud::choice(piece).is_on())
             .count();
-        let mut line = own(id::MODS_HUD);
-        line.extend(format!(" - {on}/{}", pieces.len()).bytes());
-        values.push(line);
+        values.push((
+            own(id::MODS_HUD),
+            format!("{on}/{}", pieces.len()).into_bytes(),
+        ));
     }
     let mut notes = Vec::new();
     if !row.description.is_empty() {
@@ -444,7 +466,7 @@ fn draw_mod_settings(
     }
     notes.push(own(id::MODS_SETTINGS_HELP));
     let mut screen = SettingsScreen::new(canvas, o);
-    rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
     rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
     Ok(())
 }
