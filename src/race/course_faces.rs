@@ -166,9 +166,26 @@ pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadIn
     let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock.get();
     let (k1, k2) = (ctx.reads.numbers.ten.get(), ctx.reads.numbers.quarter.get());
     let texture = |object: u32| -> Result<u32, BadInput> {
-        // The textures of the extended course format (256 and on) are not animated.
+        // The textures of the extended course format (256 and on) have their own tables.
         if object >= rc2k_core::race::faces::BYTE_TEXTURES as u32 {
-            return Ok(object);
+            let traits = ctx.reads.stage_prefs.read(|p| {
+                p.extra_traits
+                    .get(object as usize - rc2k_core::race::faces::BYTE_TEXTURES)
+                    .copied()
+            });
+            let Some(traits) = traits.filter(|t| t.speed != 0) else {
+                return Ok(object);
+            };
+            let n = frame_of(
+                clock,
+                ctx.reads
+                    .course_lists
+                    .face_key_factor(usize::from(traits.speed)),
+                k1,
+                k2,
+            );
+            let (frame, _) = rc2k_core::race::faces::frame_place(object, n);
+            return Ok(u32::from(traits.frames[frame as usize]));
         }
         let speed = ctx
             .reads
@@ -1091,11 +1108,13 @@ pub(super) fn draw_tinted_face(ctx: &DrawCtx<'_>, face: u32) -> Result<(), Refus
     use rc2k_core::race::face_drawing::{tinted, tints};
     let colour: u32 = ctx.view.polygon.scalars.borrow().polygon_colour;
     let object = crate::race::course_places::face_textures(ctx.reads.course(), face)?.0;
-    // The textures of the extended course format (256 and on) have no tint.
-    let tint = ctx
-        .reads
-        .stage_prefs
-        .read(|p| p.object_tints.get(object as usize).copied().unwrap_or(0));
+    // The textures of the extended course format (256 and on) have their own tints.
+    let tint = ctx.reads.stage_prefs.read(|p| {
+        match (object as usize).checked_sub(rc2k_core::race::faces::BYTE_TEXTURES) {
+            None => p.object_tints.get(object as usize).copied().unwrap_or(0),
+            Some(extra) => p.extra_traits.get(extra).map_or(0, |t| t.tint),
+        }
+    });
     if tints(tint) {
         ctx.view.polygon.scalars.borrow_mut().polygon_colour = tinted(tint, colour);
     }

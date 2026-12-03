@@ -84,14 +84,14 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
             file.len()
         ));
     }
-    let (image, extra_kinds) = match CourseImage::parse_file(file) {
+    let (image, extras) = match CourseImage::parse_file(file) {
         Ok(parsed) => parsed,
         Err(e) => return Some(format!("not a course file: {e}")),
     };
     // The first 256 textures' kinds are the base stage's (`localdat`), not known here: the extra
     // ones must be listed, each with a kind.
     let table: Vec<u32> = std::iter::repeat_n(1, BYTE_TEXTURES)
-        .chain(extra_kinds.iter().copied())
+        .chain(extras.kinds())
         .collect();
     if let Some(why) = texture_problem(&image, &table) {
         return Some(why);
@@ -132,6 +132,7 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::race::extended_course::{ExtraTexture, Extras};
     use crate::race::faces::HIGH_TEXTURES_AT;
     use crate::stage_edit::image::tests::straight;
     use crate::stage_edit::image::{HEADER, RECORD};
@@ -226,6 +227,19 @@ mod tests {
         assert!(course_problem(&big).unwrap().contains("room"));
     }
 
+    fn extras_of(kinds: &[u32]) -> Extras {
+        Extras {
+            textures: kinds
+                .iter()
+                .map(|&kind| ExtraTexture {
+                    kind,
+                    ..ExtraTexture::default()
+                })
+                .collect(),
+            pictures: Vec::new(),
+        }
+    }
+
     /// `with_both_routes(6)` with its first quad on texture `texture`.
     fn on_texture(texture: u16) -> CourseImage {
         let mut image = with_both_routes(6);
@@ -239,7 +253,7 @@ mod tests {
     fn a_course_that_fits_a_byte_is_kept_in_the_plain_format() {
         let image = on_texture(255);
         assert_eq!(image.textures_used(), 256);
-        let file = image.to_file(&[]).unwrap();
+        let file = image.to_file(&Extras::default()).unwrap();
         assert!(!crate::race::extended_course::is_extended(&file));
         assert_eq!(file, image.pack());
         assert_eq!(course_problem(&file), None);
@@ -250,14 +264,14 @@ mod tests {
         let image = on_texture(300);
         assert_eq!(image.textures_used(), 301);
         // The kinds of the textures 256 to 300 must be given.
-        assert!(image.to_file(&[7; 10]).is_err());
+        assert!(image.to_file(&extras_of(&[7; 10])).is_err());
         let kinds: Vec<u32> = (0..45).map(|n| 0x100 + n).collect();
-        let file = image.to_file(&kinds).unwrap();
+        let file = image.to_file(&extras_of(&kinds)).unwrap();
         assert!(crate::race::extended_course::is_extended(&file));
         assert_eq!(course_problem(&file), None);
         let (back, extra) = CourseImage::parse_file(&file).unwrap();
         assert_eq!(back.pack(), image.pack());
-        assert_eq!(extra, kinds);
+        assert_eq!(extra.kinds(), kinds);
         assert_eq!(
             crate::stage_edit::look::Look::of(&back.faces[0]).texture,
             300
@@ -266,11 +280,12 @@ mod tests {
         let mut gap = kinds.clone();
         gap[44] = 0;
         assert!(
-            course_problem(&image.to_file(&gap).unwrap())
+            course_problem(&image.to_file(&extras_of(&gap)).unwrap())
                 .unwrap()
                 .contains("texture 300")
         );
-        let short = crate::race::extended_course::join(&image.pack(), &kinds[..44]).unwrap();
+        let short =
+            crate::race::extended_course::join(&image.pack(), &extras_of(&kinds[..44])).unwrap();
         assert!(course_problem(&short).unwrap().contains("texture 300"));
     }
 

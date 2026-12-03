@@ -102,7 +102,9 @@ pub(super) fn load_error_list(
 /// info, before any is written.
 pub(super) fn build_texture_infos(race: &Race) -> Result<(), Refused> {
     let kinds: [u32; TEXTURES as usize] = race.course.stage_prefs.borrow().texture_kinds;
-    let infos = made_infos(race, &kinds)?;
+    let infos = made_infos(race, |record| {
+        rc2k_core::race::stage_files::texture_infos(&kinds, record)
+    })?;
     let Some(infos) = infos else {
         return Ok(());
     };
@@ -114,14 +116,16 @@ pub(super) fn build_texture_infos(race: &Race) -> Result<(), Refused> {
 }
 
 /// Builds the records of the textures past the first 256 (the extended course format's, whose kinds
-/// the course file gave: `Course::extra_texture_kinds`), none when the stage has none. As
-/// `build_texture_infos`; made once the course is read, before anything reads a face's texture.
+/// the course file gave: `Course::extras`), none when the stage has none. As `build_texture_infos`;
+/// made once the course is read, before anything reads a face's texture.
 pub(super) fn build_wide_texture_infos(race: &Race) -> Result<(), Refused> {
-    let extra: Vec<u32> = race.course.extra_texture_kinds().clone();
-    let wide = if extra.is_empty() {
+    let extras = race.course.extras().clone();
+    let wide = if extras.textures.is_empty() {
         Some(Vec::new())
     } else {
-        made_infos(race, &extra)?
+        made_infos(race, |record| {
+            rc2k_core::race::stage_files::extra_texture_infos(&extras.textures, record)
+        })?
     };
     let Some(wide) = wide else {
         return Ok(());
@@ -137,18 +141,21 @@ pub(super) fn build_wide_texture_infos(race: &Race) -> Result<(), Refused> {
     Ok(())
 }
 
-/// The texture infos of textures whose kinds are `kinds`, from the course info; `None` without it.
+/// The texture infos `make` builds from the course info's records (it is given the reader of a
+/// kind's record); `None` without the course info.
 fn made_infos(
     race: &Race,
-    kinds: &[u32],
+    make: impl FnOnce(
+        &mut dyn FnMut(u32) -> Option<Vec<u8>>,
+    ) -> Result<Vec<rc2k_core::race::stage::TextureInfo>, rc2k_core::Invalid>,
 ) -> Result<Option<Vec<rc2k_core::race::stage::TextureInfo>>, Refused> {
-    use rc2k_core::race::stage_files::{INFO_SIZE, KIND_RECORD, texture_infos};
+    use rc2k_core::race::stage_files::{INFO_SIZE, KIND_RECORD};
     let course = &race.course;
     if !crate::race::course_places::info_held(&course.stage.course) {
         return Ok(None);
     }
     let trap = Trap::new();
-    let infos = texture_infos(kinds, |kind| {
+    let mut record = |kind: u32| -> Option<Vec<u8>> {
         if kind as usize >= INFO_SIZE / KIND_RECORD {
             return None;
         }
@@ -160,7 +167,8 @@ fn made_infos(
             )
             .map(Some),
         )
-    });
+    };
+    let infos = make(&mut record);
     trap.finish()?;
     Ok(Some(infos?))
 }

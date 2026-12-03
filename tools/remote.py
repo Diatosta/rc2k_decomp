@@ -7,6 +7,7 @@
                                          --software forces the rasteriser (RC2K_RENDERER=software)
     remote.py key Return [ms]            a key press (SDL's scancode names)
     remote.py text Rafael Gonçalves      text typed as SDL's text input gives it (into a field being edited)
+    remote.py uitext TEXT                text typed into a field of the debug window's panels (the stage editor's)
     remote.py down W / up W              a key held
     remote.py pad a [ms]                 a gamepad button (menus)
     remote.py mouse X Y [1|3 down|up]    the mouse moved to a place of the window, with a button (1 left, 3 right) pressed or released there
@@ -531,7 +532,7 @@ def main():
         sys.exit(0 if press(rest[0], float(rest[1]) if len(rest) > 1 else 5.0) else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'down', 'up', 'pad', 'padaxis', 'mouse', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

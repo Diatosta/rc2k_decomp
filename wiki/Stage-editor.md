@@ -18,6 +18,22 @@ and walls, changing textures, and new stages. The editor is part of the builds t
 toolkit); the advanced page has no stage editor row on the handheld, the phones, the web build and
 the 32-bit Windows build.
 
+## How to
+
+The same steps are in the panel under "How to use the editor".
+
+1. **Open it.** Options, Advanced, the last row: choose a stage with the left and right keys (the game's stages, then
+   those of the mods in force, then "new stage of a mod") and press Enter.
+2. **Fly.** W A S D, E up, Q down, Shift faster, `[` `]` the speed; hold the right mouse button and move the mouse to turn.
+3. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
+4. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
+5. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
+6. **Add a face or a wall.** Choose the tool, click the corners on the ground, choose a texture, make it. Undo takes it away whole.
+7. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
+8. **Save.** Name the mod and press Save (Ctrl+S).
+9. **New stage.** Choose "new stage of a mod" on the page, name it in the form and create it.
+10. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
+
 ## Opening it
 
 Options, Advanced, the second part: the last row, "stage editor". Its value is the stage's number
@@ -26,8 +42,9 @@ force have (`mod:name (41)`: the mod's stage and the game's stage it is driven a
 loads as for a race, with its loading picture, then the editor draws it. The last choice, "new stage of a mod", opens the
 editor on the last course of the game the page showed with the panel's new stage form already open (see [New stages](#new-stages)).
 
-Escape, or the Close button, leaves for the menus. Nothing is saved on leaving: the panel's
-button saves.
+Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
+stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
+button saves. The car stands still with its engine idling: the keys that fly the camera are not the car's.
 
 ## Flying
 
@@ -174,17 +191,23 @@ A face names its texture with a byte, so a stage has 256 textures. A stage of a 
 "Add: stage ... texture ..." (under the texture list) takes texture *n* of the game's stage *s* (its kind: which picture and
 which part of it) and lists it in this stage's table as the next texture past the last (256, 257 ...), unless the stage has that
 kind already. The scene is made again at once with the new texture, which can then be chosen in the list and put on faces or
-used for new faces (undo and redo cover it as any texture). The texture's picture is the stage's own: a kind whose picture the stage does not load
-shows nothing, and so does one that the stage's tables do not have a record for; choose textures of pictures
-the stage already loads (those of a stage with a similar look). The textures past 255 do not animate and have no tint.
+used for new faces (undo and redo cover it as any texture). The texture's **picture is loaded with the stage**: the stage's
+picture lists get the picture the kind names (the extended course lists it), so a texture of any stage draws. A texture that animates
+in its stage (water, say) is added with its animation and brings the textures it shows in turn (the ones the stage has already are
+used as they are); its tint comes with it.
+
+**Your own picture.** In a stage of a mod, choose a texture in the list (the new one is to be like it: its surface), type the name of a
+PCX or PNG file in "Picture file" (a path, or a file inside the mod's folder, at most 256 x 256 pixels) and press "Add it as a texture".
+The picture is made a PCX in the stage's folder (`stages/<name>/tx0902.pcx`, 0904 ... up to 0988: [a stage's own pictures](Mods)), the texture
+is the whole picture, and it is listed as the next texture. The stage has to be saved in the mod first (a new stage is, as it is made).
 
 **What is saved.** "Save the stage" writes the course in the plain format whenever every texture of its faces is below 256
 (the stage of a mod then reads on the game's own format and the added textures not used are not kept), and in the
 [extended course format](Course-files#the-extended-course-format) when a face uses one of 256 and on (the table's kinds up to
-the highest used go with it). The edit list of a game stage cannot carry such a texture: it names only the stage's own 256,
-and a list that uses one is refused when saved with that reason. The game reads either format from a stage's `cdat00c`; a file of
-the extended format that is not whole is refused with the reason (the mod is refused at start, as for any course that is not
-one the game can run).
+the highest used go with it, and the frames of the animations among them, with their pictures, records and tints). The edit list
+of a game stage cannot carry such a texture: it names only the stage's own 256, and a list that uses one is refused when saved
+with that reason. The game reads either format from a stage's `cdat00c`; a file of the extended format that is not whole is
+refused with the reason (the mod is refused at start, as for any course that is not one the game can run).
 
 ## The scene made again
 

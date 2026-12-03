@@ -4,7 +4,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
-use crate::race::owner_course::Course;
+use crate::race::owner_course::{Course, PendingCourse};
 use crate::race::owner_physics::Physics;
 use rc2k_core::race::loading::{FIRST_PART, HEADER_WORDS};
 
@@ -134,15 +134,15 @@ fn take_course_apart(course: &Course, data: &[u8], extended: bool) -> Result<(),
     Ok(())
 }
 
-/// Reads the course data (cdat 0) into a buffer of `FIRST_PART` bytes (a failed read is a trouble
-/// the game goes back to the menu from), takes it apart (`rc2k_core::race::loading::read_course`),
-/// stores the header and the parts, lays the course out and resets the faces' lights, with
-/// "loadlevel", "done", "next", "this", "then", "ok" in the log.
-pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
+/// Reads the course file (cdat 0) into a buffer of `FIRST_PART` bytes (a failed read is a trouble
+/// the game goes back to the menu from), with the stage's edit list applied, and looks into it for
+/// what an extended course adds (`Course::extras`: the pictures it needs are listed in the stage's
+/// settings before the textures are set up, so the file is read ahead of the course's load). The
+/// bytes wait in the course for `load_level`.
+pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     use crate::files::read_level_file;
     set_cdat_number(course, 0);
-    load_log(0);
     let mut data = vec![0u8; FIRST_PART];
     crate::logfile::load_times::mark("read_level_file");
     let read = read_level_file::read_level_file(&course.level_paths().cdat_src_text(), &mut data)?;
@@ -154,12 +154,9 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
         ));
         return Err(NOT_READ.into());
     }
-    load_log(1);
-    load_log(2);
     // The stage's edit list of a mod, when it has one.
     let course_path = course.level_paths().cdat_src_text();
     let length = crate::editor::load::apply(&course_path, &mut data, read.unwrap_or(0) as usize)?;
-    crate::logfile::load_times::mark("read_course, store header and parts");
     // A stage of a mod may be in the extended format: more textures than a byte names.
     let parts = rc2k_core::race::extended_course::split(&data[..length]).map_err(|e| {
         crate::program_log::log(&format!(
@@ -169,7 +166,30 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
         ));
         NOT_READ
     })?;
-    *course.extra_texture_kinds_mut() = parts.extra_kinds;
+    *course.extras_mut() = parts.extras;
+    *course.pending_file() = Some(PendingCourse { data, length });
+    Ok(())
+}
+
+/// Takes the course file read ahead (`read_ahead`) apart (`rc2k_core::race::loading::read_course`),
+/// stores the header and the parts, lays the course out and resets the faces' lights, with
+/// "loadlevel", "done", "next", "this", "then", "ok" in the log.
+pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
+    let course = &race.course;
+    set_cdat_number(course, 0);
+    load_log(0);
+    let pending = course.pending_file().take();
+    let PendingCourse { data, length } = match pending {
+        Some(read) => read,
+        None => {
+            read_ahead(race)?;
+            course.pending_file().take().ok_or(NOT_READ)?
+        }
+    };
+    load_log(1);
+    load_log(2);
+    crate::logfile::load_times::mark("read_course, store header and parts");
+    let parts = rc2k_core::race::extended_course::split(&data[..length]).map_err(|_| NOT_READ)?;
     // A plain course is taken from the whole buffer, as the room after its points (where the scene
     // points the drawing adds go) is what the read left in it; a container's course is its section.
     let whole = if parts.extended {
@@ -322,7 +342,17 @@ mod tests {
             look.put(&mut image.faces[face]);
         }
         let kinds: Vec<u32> = (0..45).map(|n| 0x100 + n).collect();
-        let extended = image.to_file(&kinds).unwrap();
+        let extras = rc2k_core::race::extended_course::Extras {
+            textures: kinds
+                .iter()
+                .map(|&kind| rc2k_core::race::extended_course::ExtraTexture {
+                    kind,
+                    ..Default::default()
+                })
+                .collect(),
+            pictures: Vec::new(),
+        };
+        let extended = image.to_file(&extras).unwrap();
         assert!(rc2k_core::race::extended_course::is_extended(&extended));
         // The faces are numbered as the file packs them.
         let mut numbers = textures_of_loaded(&extended);

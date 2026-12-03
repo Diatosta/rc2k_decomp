@@ -10,6 +10,14 @@
 //!         high four bits of its two texture numbers (`faces::set_textures`)
 //! "TKND"  (optional) the kinds of textures 256 and on, dwords in order (as the stage's `localdat`
 //!         lists the first 256)
+//! "PICS"  (optional) the pictures the stage loads besides those its settings list: a u32 count and
+//!         that many picture numbers
+//! "TINF"  (optional) the info records of the textures whose kind the game's own texture info has no
+//!         record for (a picture of the stage's own): a u32 count, then for each the texture's place
+//!         in the list of `TKND` (u32) and its `RECORD_BYTES` bytes
+//! "TANI"  (optional) what the textures past 255 are like to draw: a u32 count (that of `TKND`), then
+//!         for each a tint (u32), a speed (u16, 0 for a texture that does not animate) and the
+//!         eight frames of its animation (u16 each)
 //! ```
 //!
 //! The course is the game's own layout so that everything that reads a face finds its texture in
@@ -27,17 +35,157 @@ pub const VERSION: u32 = 1;
 const COURSE: [u8; 4] = *b"COUR";
 /// The extra texture kinds' tag.
 const KINDS: [u8; 4] = *b"TKND";
+/// The extra pictures' tag.
+const PICTURES: [u8; 4] = *b"PICS";
+/// The texture info records' tag.
+const RECORDS: [u8; 4] = *b"TINF";
+/// The animations' and tints' tag.
+const TRAITS: [u8; 4] = *b"TANI";
 /// The bytes before the first section.
 const HEAD: usize = 12;
 /// The most extra textures.
 pub const MOST_EXTRA: usize = MOST_TEXTURES - BYTE_TEXTURES;
+/// The bytes of a texture's info record (those of a texture kind in the game's texture info).
+pub const RECORD_BYTES: usize = 0x80;
+/// The most pictures a stage's extended course adds to its settings' lists.
+pub const MOST_PICTURES: usize = 60;
+/// The highest picture number a texture's place can be (the game's texture places are below 0xFA0).
+pub const LAST_PICTURE: u32 = 0xF9F;
+/// The bytes of a texture's traits in the `TANI` section.
+const TRAITS_BYTES: usize = 4 + 2 + 2 * FRAMES;
+/// The fastest speed (the game's table of speeds has 256 entries).
+pub const MOST_SPEED: u16 = 255;
+/// The frames of an animation.
+pub const FRAMES: usize = 8;
 
-/// What a course file holds: the course in the game's layout and the kinds of the textures past
-/// the first 256 (none for a plain file).
+/// How a texture past 255 is drawn: its tint, and its animation (the textures it shows in turn).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traits {
+    /// The tint a face of this texture is drawn with (0 for none).
+    pub tint: u32,
+    /// How fast the texture animates, an index of the game's table of speeds; 0 for a texture that
+    /// does not.
+    pub speed: u16,
+    /// The textures shown in turn, by number (any of the stage's, past 255 or not).
+    pub frames: [u16; FRAMES],
+}
+
+/// A texture past the first 256.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExtraTexture {
+    /// What its picture and part of the picture are (a texture number of the game's table).
+    pub kind: u32,
+    /// Its own info record, for a kind the game's texture info has no record for.
+    pub record: Option<Box<[u8; RECORD_BYTES]>>,
+    pub traits: Traits,
+}
+
+/// What a container carries besides the course: the textures past the first 256 and the pictures
+/// the stage loads for them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    pub textures: Vec<ExtraTexture>,
+    pub pictures: Vec<u32>,
+}
+
+impl Extras {
+    /// The textures' kinds, in order.
+    pub fn kinds(&self) -> Vec<u32> {
+        self.textures.iter().map(|t| t.kind).collect()
+    }
+
+    /// Whether there is nothing.
+    pub fn is_empty(&self) -> bool {
+        self.textures.is_empty() && self.pictures.is_empty()
+    }
+
+    /// The pictures the textures' kinds name, each once, in the order of the textures.
+    pub fn pictures_of_kinds(&self) -> Vec<u32> {
+        let mut pictures: Vec<u32> = Vec::new();
+        for texture in self.textures.iter().filter(|t| t.kind != 0) {
+            let picture = texture.kind >> 4;
+            if !pictures.contains(&picture) {
+                pictures.push(picture);
+            }
+        }
+        pictures
+    }
+
+    /// The first `n` textures, with the listed pictures their kinds name.
+    pub fn first(&self, n: usize) -> Extras {
+        let textures: Vec<ExtraTexture> = self.textures.iter().take(n).cloned().collect();
+        let mut kept = Extras {
+            textures,
+            pictures: Vec::new(),
+        };
+        let named = kept.pictures_of_kinds();
+        kept.pictures = self
+            .pictures
+            .iter()
+            .copied()
+            .filter(|p| named.contains(p))
+            .collect();
+        kept
+    }
+
+    /// How many of the textures a stage whose faces use `used` textures (the highest number one
+    /// less) must keep: those that many reach past 255, and the frames of the animations among them.
+    pub fn reach(&self, used: usize) -> usize {
+        let mut needed = used.saturating_sub(BYTE_TEXTURES).min(self.textures.len());
+        loop {
+            let frames = self.textures[..needed]
+                .iter()
+                .filter(|t| t.traits.speed != 0)
+                .flat_map(|t| t.traits.frames)
+                .map(|f| usize::from(f) + 1)
+                .max()
+                .unwrap_or(0);
+            let more = frames
+                .saturating_sub(BYTE_TEXTURES)
+                .min(self.textures.len());
+            if more <= needed {
+                return needed;
+            }
+            needed = more;
+        }
+    }
+
+    /// The reason these are not what a stage can have, if they are not.
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.textures.len() > MOST_EXTRA {
+            return Some("more textures than a stage can have");
+        }
+        if self.pictures.len() > MOST_PICTURES {
+            return Some("more pictures than a stage's extended course can add");
+        }
+        for (n, picture) in self.pictures.iter().enumerate() {
+            if !(1..=LAST_PICTURE).contains(picture) {
+                return Some("a picture number the game has no texture place for");
+            }
+            if self.pictures[..n].contains(picture) {
+                return Some("a picture listed twice");
+            }
+        }
+        let wide = BYTE_TEXTURES + self.textures.len();
+        for texture in &self.textures {
+            let t = &texture.traits;
+            if t.speed > MOST_SPEED {
+                return Some("an animation speed past the game's table of speeds");
+            }
+            if t.speed != 0 && t.frames.iter().any(|&f| usize::from(f) >= wide) {
+                return Some("an animation frame that is not a texture of the stage");
+            }
+        }
+        None
+    }
+}
+
+/// What a course file holds: the course in the game's layout and what the extended format adds
+/// (nothing for a plain file).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parts<'a> {
     pub course: &'a [u8],
-    pub extra_kinds: Vec<u32>,
+    pub extras: Extras,
     /// Whether the file was a container.
     pub extended: bool,
 }
@@ -51,24 +199,29 @@ fn dword(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// A course file taken apart: a plain one is all course. Refused: a container of another version, a
-/// section cut short, one met twice or not known, no course, or more extra kinds than a stage has
-/// room for.
-pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
-    if !is_extended(file) {
-        return Ok(Parts {
-            course: file,
-            extra_kinds: Vec::new(),
-            extended: false,
-        });
-    }
+fn word(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+/// The sections of a container, each once: the course and the optional ones.
+#[derive(Default)]
+struct Sections<'a> {
+    course: Option<&'a [u8]>,
+    kinds: Option<&'a [u8]>,
+    pictures: Option<&'a [u8]>,
+    records: Option<&'a [u8]>,
+    traits: Option<&'a [u8]>,
+}
+
+/// The sections of a container.
+fn sections(file: &[u8]) -> Result<Sections<'_>, Invalid> {
     if dword(file, 4) != Some(VERSION) {
         return Err(Invalid(
             "an extended course of a version this program does not know",
         ));
     }
     let count = dword(file, 8).ok_or(Invalid("an extended course cut short in its head"))?;
-    let (mut at, mut course, mut kinds) = (HEAD, None, None);
+    let (mut at, mut found) = (HEAD, Sections::default());
     for _ in 0..count {
         let tag: [u8; 4] = file
             .get(at..at + 4)
@@ -83,8 +236,11 @@ pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
             .ok_or(Invalid("an extended course's section runs past its end"))?;
         at += 8 + length;
         let slot = match tag {
-            COURSE => &mut course,
-            KINDS => &mut kinds,
+            COURSE => &mut found.course,
+            KINDS => &mut found.kinds,
+            PICTURES => &mut found.pictures,
+            RECORDS => &mut found.records,
+            TRAITS => &mut found.traits,
             _ => {
                 return Err(Invalid(
                     "an extended course with a section this program does not know",
@@ -100,57 +256,184 @@ pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
             "an extended course with bytes after its last section",
         ));
     }
-    let course = course.ok_or(Invalid("an extended course without its course section"))?;
-    let extra_kinds = match kinds {
-        None => Vec::new(),
-        Some(body) => {
-            let n = dword(body, 0).ok_or(Invalid("the extended course's kinds are cut short"))?
-                as usize;
-            if n > MOST_EXTRA {
-                return Err(Invalid(
-                    "an extended course with more textures than a stage can have",
-                ));
-            }
-            if body.len() != 4 + 4 * n {
-                return Err(Invalid(
-                    "the extended course's kinds do not fill their section",
-                ));
-            }
-            body[4..]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|c| u32::from_le_bytes(*c))
-                .collect()
+    Ok(found)
+}
+
+/// The count at the start of a section's body and the entries after it, each `size` bytes: refused
+/// when the body is not exactly that.
+fn entries<'a>(
+    body: &'a [u8],
+    size: usize,
+    what: &'static str,
+) -> Result<(usize, &'a [u8]), Invalid> {
+    let n = dword(body, 0).ok_or(Invalid(what))? as usize;
+    let rest = &body[4..];
+    if n.checked_mul(size) != Some(rest.len()) {
+        return Err(Invalid(what));
+    }
+    Ok((n, rest))
+}
+
+/// A course file taken apart: a plain one is all course. Refused: a container of another version, a
+/// section cut short, one met twice or not known, no course, or more textures, pictures or
+/// records than a stage has room for or that do not belong together.
+pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
+    if !is_extended(file) {
+        return Ok(Parts {
+            course: file,
+            extras: Extras::default(),
+            extended: false,
+        });
+    }
+    let found = sections(file)?;
+    let course = found
+        .course
+        .ok_or(Invalid("an extended course without its course section"))?;
+    let mut extras = Extras::default();
+    if let Some(body) = found.kinds {
+        let what = "the extended course's kinds do not fill their section";
+        let (n, rest) = entries(body, 4, what)?;
+        if n > MOST_EXTRA {
+            return Err(Invalid(
+                "an extended course with more textures than a stage can have",
+            ));
         }
-    };
+        extras.textures = rest
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| ExtraTexture {
+                kind: u32::from_le_bytes(*c),
+                ..ExtraTexture::default()
+            })
+            .collect();
+    }
+    if let Some(body) = found.pictures {
+        let what = "the extended course's pictures do not fill their section";
+        let (n, rest) = entries(body, 4, what)?;
+        if n > MOST_PICTURES {
+            return Err(Invalid("an extended course with too many pictures"));
+        }
+        extras.pictures = rest
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
+    }
+    if let Some(body) = found.records {
+        let what = "the extended course's texture records do not fill their section";
+        let (n, rest) = entries(body, 4 + RECORD_BYTES, what)?;
+        let mut last = None;
+        for entry in rest.as_chunks::<{ 4 + RECORD_BYTES }>().0.iter().take(n) {
+            let at = dword(entry, 0).unwrap_or(u32::MAX) as usize;
+            if at >= extras.textures.len() || last.is_some_and(|l| at <= l) {
+                return Err(Invalid(
+                    "the extended course's texture records are not of its textures, in order",
+                ));
+            }
+            last = Some(at);
+            let mut record = Box::new([0u8; RECORD_BYTES]);
+            record.copy_from_slice(&entry[4..]);
+            extras.textures[at].record = Some(record);
+        }
+    }
+    if let Some(body) = found.traits {
+        let what = "the extended course's animations do not fill their section";
+        let (n, rest) = entries(body, TRAITS_BYTES, what)?;
+        if n != extras.textures.len() {
+            return Err(Invalid(
+                "the extended course's animations are not of its textures",
+            ));
+        }
+        for (texture, entry) in extras
+            .textures
+            .iter_mut()
+            .zip(rest.as_chunks::<TRAITS_BYTES>().0)
+        {
+            texture.traits = Traits {
+                tint: dword(entry, 0).unwrap_or(0),
+                speed: word(entry, 4),
+                frames: std::array::from_fn(|k| word(entry, 6 + 2 * k)),
+            };
+        }
+    }
+    if let Some(why) = extras.problem() {
+        return Err(Invalid(why));
+    }
     Ok(Parts {
         course,
-        extra_kinds,
+        extras,
         extended: true,
     })
 }
 
-/// The container of `course` (whose drawn faces carry their high texture bits) and the kinds of the
-/// textures past the first 256. Refused: more kinds than a stage has room for.
-pub fn join(course: &[u8], extra_kinds: &[u32]) -> Result<Vec<u8>, Invalid> {
-    if extra_kinds.len() > MOST_EXTRA {
-        return Err(Invalid("more textures than a stage can have"));
+fn section(file: &mut Vec<u8>, tag: &[u8; 4], body: &[u8]) {
+    file.extend_from_slice(tag);
+    file.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    file.extend_from_slice(body);
+}
+
+/// The container of `course` (whose drawn faces carry their high texture bits) and `extras`.
+/// Refused: more textures or pictures than a stage has room for.
+pub fn join(course: &[u8], extras: &Extras) -> Result<Vec<u8>, Invalid> {
+    if let Some(why) = extras.problem() {
+        return Err(Invalid(why));
     }
-    let mut file = Vec::with_capacity(HEAD + 2 * 8 + course.len() + 4 + 4 * extra_kinds.len());
+    let mut body: Vec<([u8; 4], Vec<u8>)> = Vec::new();
+    if !extras.textures.is_empty() {
+        let mut kinds = (extras.textures.len() as u32).to_le_bytes().to_vec();
+        for texture in &extras.textures {
+            kinds.extend_from_slice(&texture.kind.to_le_bytes());
+        }
+        body.push((KINDS, kinds));
+    }
+    if !extras.pictures.is_empty() {
+        let mut pictures = (extras.pictures.len() as u32).to_le_bytes().to_vec();
+        for picture in &extras.pictures {
+            pictures.extend_from_slice(&picture.to_le_bytes());
+        }
+        body.push((PICTURES, pictures));
+    }
+    let with_record: Vec<(usize, &[u8; RECORD_BYTES])> = extras
+        .textures
+        .iter()
+        .enumerate()
+        .filter_map(|(n, t)| Some((n, t.record.as_deref()?)))
+        .collect();
+    if !with_record.is_empty() {
+        let mut records = (with_record.len() as u32).to_le_bytes().to_vec();
+        for (n, record) in with_record {
+            records.extend_from_slice(&(n as u32).to_le_bytes());
+            records.extend_from_slice(record);
+        }
+        body.push((RECORDS, records));
+    }
+    if extras
+        .textures
+        .iter()
+        .any(|t| t.traits != Traits::default())
+    {
+        let mut traits = (extras.textures.len() as u32).to_le_bytes().to_vec();
+        for texture in &extras.textures {
+            let t = &texture.traits;
+            traits.extend_from_slice(&t.tint.to_le_bytes());
+            traits.extend_from_slice(&t.speed.to_le_bytes());
+            for frame in t.frames {
+                traits.extend_from_slice(&frame.to_le_bytes());
+            }
+        }
+        body.push((TRAITS, traits));
+    }
+    let mut file = Vec::with_capacity(
+        HEAD + 8 + course.len() + body.iter().map(|(_, b)| 8 + b.len()).sum::<usize>(),
+    );
     file.extend_from_slice(&MAGIC);
     file.extend_from_slice(&VERSION.to_le_bytes());
-    file.extend_from_slice(&if extra_kinds.is_empty() { 1u32 } else { 2 }.to_le_bytes());
-    file.extend_from_slice(&COURSE);
-    file.extend_from_slice(&(course.len() as u32).to_le_bytes());
-    file.extend_from_slice(course);
-    if !extra_kinds.is_empty() {
-        file.extend_from_slice(&KINDS);
-        file.extend_from_slice(&(4 + 4 * extra_kinds.len() as u32).to_le_bytes());
-        file.extend_from_slice(&(extra_kinds.len() as u32).to_le_bytes());
-        for kind in extra_kinds {
-            file.extend_from_slice(&kind.to_le_bytes());
-        }
+    file.extend_from_slice(&(1 + body.len() as u32).to_le_bytes());
+    section(&mut file, &COURSE, course);
+    for (tag, bytes) in &body {
+        section(&mut file, tag, bytes);
     }
     Ok(file)
 }
@@ -159,21 +442,67 @@ pub fn join(course: &[u8], extra_kinds: &[u32]) -> Result<Vec<u8>, Invalid> {
 mod tests {
     use super::*;
 
+    fn kinds(kinds: &[u32]) -> Extras {
+        Extras {
+            textures: kinds
+                .iter()
+                .map(|&kind| ExtraTexture {
+                    kind,
+                    ..ExtraTexture::default()
+                })
+                .collect(),
+            pictures: Vec::new(),
+        }
+    }
+
+    fn full() -> Extras {
+        let mut extras = kinds(&[0x2F82, 0x3900, 0x1005]);
+        extras.pictures = vec![0x2F8, 0x390];
+        extras.textures[1].record = Some(Box::new([7; RECORD_BYTES]));
+        extras.textures[2].record = Some(Box::new([9; RECORD_BYTES]));
+        extras.textures[0].traits = Traits {
+            tint: 0x80_80_80,
+            speed: 3,
+            frames: [256, 257, 258, 256, 257, 258, 256, 0],
+        };
+        extras.textures[2].traits.tint = 0x11;
+        extras
+    }
+
     #[test]
     fn a_container_comes_apart_as_it_was_joined() {
         let course = [7u8, 8, 9, 10, 11];
-        let file = join(&course, &[0x2F82, 0x1000, 5]).unwrap();
+        let file = join(&course, &full()).unwrap();
         assert!(is_extended(&file));
         let parts = split(&file).unwrap();
         assert_eq!(parts.course, course);
-        assert_eq!(parts.extra_kinds, [0x2F82, 0x1000, 5]);
+        assert_eq!(parts.extras, full());
         assert!(parts.extended);
-        let plain_join = join(&course, &[]).unwrap();
+        let only_kinds = join(&course, &kinds(&[0x2F82, 0x1000, 5])).unwrap();
+        assert_eq!(only_kinds.len(), HEAD + 8 + 5 + 8 + 4 + 12);
+        assert_eq!(
+            split(&only_kinds).unwrap().extras.kinds(),
+            [0x2F82, 0x1000, 5]
+        );
+        let plain_join = join(&course, &Extras::default()).unwrap();
         let without = split(&plain_join).unwrap();
         assert_eq!(
-            (without.course, without.extra_kinds.len()),
+            (without.course, without.extras.textures.len()),
             (&course[..], 0)
         );
+    }
+
+    #[test]
+    fn the_first_container_format_is_still_read() {
+        let mut file = MAGIC.to_vec();
+        file.extend_from_slice(&1u32.to_le_bytes());
+        file.extend_from_slice(&2u32.to_le_bytes());
+        file.extend_from_slice(b"COUR\x02\0\0\0\x01\x02");
+        file.extend_from_slice(b"TKND\x08\0\0\0\x01\0\0\0\x82\x2F\0\0");
+        let parts = split(&file).unwrap();
+        assert_eq!(parts.course, [1, 2]);
+        assert_eq!(parts.extras.kinds(), [0x2F82]);
+        assert!(parts.extras.pictures.is_empty());
     }
 
     #[test]
@@ -181,13 +510,12 @@ mod tests {
         let plain = [0u8, 1, 2, 3, 4, 5];
         let parts = split(&plain).unwrap();
         assert_eq!((parts.course, parts.extended), (&plain[..], false));
-        assert!(parts.extra_kinds.is_empty());
+        assert!(parts.extras.is_empty());
     }
 
     #[test]
     fn a_bad_container_is_refused() {
-        let good = join(&[1, 2, 3], &[9]).unwrap();
-        // Every cut of it is refused.
+        let good = join(&[1, 2, 3], &full()).unwrap();
         for len in 4..good.len() {
             assert!(split(&good[..len]).is_err(), "cut at {len}");
         }
@@ -203,11 +531,63 @@ mod tests {
         let mut after = good.clone();
         after.push(0);
         assert!(split(&after).is_err());
-        // Kinds that do not fill their section.
-        let mut short = join(&[1], &[9, 9]).unwrap();
+        let mut short = join(&[1], &kinds(&[9, 9])).unwrap();
         let at = short.len() - 12;
         short[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
         assert!(split(&short).is_err());
-        assert!(join(&[1], &vec![1; MOST_EXTRA + 1]).is_err());
+        assert!(join(&[1], &kinds(&vec![1; MOST_EXTRA + 1])).is_err());
+    }
+
+    #[test]
+    fn what_does_not_belong_together_is_refused() {
+        let mut extras = kinds(&[5, 6]);
+        for bad in [vec![3, 3], vec![0], vec![LAST_PICTURE + 1]] {
+            extras.pictures = bad;
+            assert!(join(&[1], &extras).is_err());
+        }
+        extras.pictures = (1..=MOST_PICTURES as u32 + 1).collect();
+        assert!(join(&[1], &extras).is_err());
+        extras.pictures.clear();
+        extras.textures[0].traits = Traits {
+            tint: 0,
+            speed: 1,
+            frames: [256, 257, 258, 0, 0, 0, 0, 0],
+        };
+        assert!(join(&[1], &extras).is_err());
+        extras.textures[0].traits.frames[2] = 257;
+        assert!(join(&[1], &extras).is_ok());
+    }
+
+    #[test]
+    fn the_records_and_animations_must_be_of_the_textures() {
+        let file = join(&[1], &full()).unwrap();
+        let mut bad = file.clone();
+        let at = bad.len() - (4 + 3 * TRAITS_BYTES);
+        bad[at..at + 4].copy_from_slice(&2u32.to_le_bytes());
+        assert!(split(&bad).is_err());
+        let mut bad = file;
+        let records = bad
+            .windows(4)
+            .position(|w| w == RECORDS)
+            .expect("the records' tag");
+        bad[records + 12..records + 16].copy_from_slice(&9u32.to_le_bytes());
+        assert!(split(&bad).is_err());
+    }
+
+    #[test]
+    fn the_textures_a_stage_keeps_reach_to_the_frames_of_its_animations() {
+        let mut extras = kinds(&[1, 2, 3, 4]);
+        extras.textures[0].traits = Traits {
+            tint: 0,
+            speed: 2,
+            frames: [258, 259, 258, 259, 258, 259, 258, 259],
+        };
+        assert_eq!(extras.reach(BYTE_TEXTURES), 0);
+        assert_eq!(extras.reach(BYTE_TEXTURES + 1), 4);
+        assert_eq!(extras.reach(BYTE_TEXTURES + 3), 4);
+        let mut named = kinds(&[0x50, 0x60]);
+        named.pictures = vec![5, 6, 7];
+        assert_eq!(named.first(1).pictures, [5]);
+        assert_eq!(named.pictures_of_kinds(), [5, 6]);
     }
 }

@@ -172,3 +172,39 @@ pub fn holder(stage: u32) -> Option<String> {
     let id = after.split('/').next()?;
     Some(id.trim_end_matches(".zip").to_owned())
 }
+
+/// The bytes of the picture file `path` the player named: as a path from the game's folder, else
+/// in the mod's folder `mods/<mod_id>`. Refused, with the reason: a name that is no file, one that
+/// cannot be read.
+pub fn read_picture_file(mod_id: &str, path: &str) -> Result<Vec<u8>, String> {
+    let as_given = PathBuf::from(path);
+    let in_mod = mods_root().ok().map(|root| root.join(mod_id).join(path));
+    let found = [Some(as_given.clone()), in_mod]
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            format!("{path} is not a file (tried it as given and inside mods/{mod_id})")
+        })?;
+    std::fs::read(&found).map_err(|e| format!("{}: {e}", found.display()))
+}
+
+/// The stage's own picture `number` written into the stage's folder in the mod `mod_id` (a PCX).
+pub fn save_stage_picture(
+    mod_id: &str,
+    stage_name: &str,
+    number: u32,
+    pcx: &[u8],
+) -> Result<(), String> {
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let stage_folder = folder.join("stages").join(stage_name);
+    if !stage_folder.is_dir() {
+        return Err(format!(
+            "the stage {stage_name} is not saved in mods/{mod_id} yet: save it first"
+        ));
+    }
+    let file = stage_folder.join(stage::picture_file(number));
+    std::fs::write(&file, pcx).map_err(|e| format!("{}: {e}", file.display()))?;
+    WROTE.store(true, Ordering::Relaxed);
+    Ok(())
+}

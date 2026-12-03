@@ -231,16 +231,24 @@ plain format whenever it can). The two are told apart by the file's first four b
 
 Sections: `COUR` (required, once) is the course exactly as the plain format has it, except that each drawn face's byte `0x26`
 holds the high four bits of its two texture numbers (bits 0 .. 3 the first texture's, bits 4 .. 7 the second's), so a face's
-number is `byte 0x01 + 256 x (byte 0x26 & 15)` and the second's is `byte 0x21 + 256 x (byte 0x26 >> 4)`. `TKND` (optional, once)
-is a u32 count *n* and *n* dwords: the kinds (texture numbers, as in `LOCALDAT`) of textures 256 and on, in order. A texture
-past 255 must have a kind there (not 0), and a face may name only textures the table lists. A section the program does not
-know, one met twice, one cut short, bytes after the last section or another version is refused with its reason.
+number is `byte 0x01 + 256 x (byte 0x26 & 15)` and the second's is `byte 0x21 + 256 x (byte 0x26 >> 4)`. The others are optional
+and each may be there once:
+
+| Section | Holds |
+| --- | --- |
+| `TKND` | A u32 count *n* and *n* dwords: the kinds (texture numbers, as in `LOCALDAT`) of textures 256 and on, in order. A texture past 255 must have a kind there (not 0), and a face may name only textures the table lists. |
+| `PICS` | A u32 count (at most 60) and that many picture numbers (1 to `0xF9F`, each once): the pictures the stage loads besides those its `LOCALDAT` lists. The game puts each that is not listed in the first free place of the stage's first two picture lists (a free place is 0 or -1) before the stage's textures are set up; a stage with no free place left is refused. |
+| `TINF` | A u32 count, then for each a u32 (which of the textures in `TKND`, counting from 0, in rising order) and `0x80` bytes: the texture's own record as [`TEXTINFO`](Object-and-texture-tables) has it (corners, surface kinds of its four cells ...). A texture without one takes the record of its kind from the game's `TEXTINFO`; a picture of a stage's own has none there. |
+| `TANI` | A u32 count (that of `TKND`), then for each texture a tint (u32), a speed (u16, 0 for none, at most 255, as the stage's table of speeds) and eight frames (u16 each): the textures shown in turn, any of the stage's, past 255 or not. Written only when a texture has a tint or an animation. |
+
+A section the program does not know, one met twice, one cut short, bytes after the last section, an animation naming a
+texture the stage does not have, or another version is refused with its reason.
 
 The byte `0x26` was chosen because no drawn face of the game's own 36 stages uses it (it is zero in all 1,034,454 of them), so the
 course stays in the game's own layout and every reader finds a face's texture in the face. A marker face keeps its check
-byte there and is read as before. The textures past 255 are not animated and have no tint (those tables are
-the stage's own, 256 entries); their pictures are the stage's own, so the kind of a texture added must be one whose picture the
-stage loads.
+byte there and is read as before. The textures past 255 are animated and tinted as the others, from `TANI` (the stage's own
+256 by the tables of `LOCALDAT`). Their pictures are the stage's lists' or the ones `PICS` adds: a texture from another game
+stage names that stage's picture, a picture of the stage's own is a [`tx<number>.pcx` in the stage's folder](Mods#a-stages-own-pictures).
 
 ## A made-up example
 

@@ -37,10 +37,16 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     prefs.swap_stage_texture(stage);
     prefs.tweak_stage(stage);
     prefs.clear_precipitation_range(race.shared.work.get().no_precipitation.get() != 0);
-    course
-        .stage_prefs
-        .borrow_mut()
-        .set_from_le_bytes(prefs.bytes())?;
+    // An extended course adds the pictures its textures need to the lists, and how its textures
+    // are drawn (its file is read ahead for them).
+    crate::race::course_data::read_ahead(race)?;
+    let extras = course.extras().clone();
+    prefs
+        .add_pictures(&extras.pictures)
+        .map_err(|e| crate::errors::Recover(e.0))?;
+    let mut stored = course.stage_prefs.borrow_mut();
+    stored.set_from_le_bytes(prefs.bytes())?;
+    stored.extra_traits = extras.textures.iter().map(|t| t.traits).collect();
     Ok(())
 }
 

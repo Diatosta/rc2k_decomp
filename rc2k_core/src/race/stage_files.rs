@@ -2,6 +2,7 @@
 //! and mark info files), and the texture infos made from them.
 
 use crate::Invalid;
+use crate::race::extended_course::ExtraTexture;
 use crate::race::stage::{self, Swap, TextureInfo};
 
 /// The preferences' size: what the stage's `localdat` fills.
@@ -15,8 +16,23 @@ pub(crate) const TEXTURE_KINDS: usize = 256;
 pub const PRECIPITATION_RANGE_AT: usize = 0x690;
 /// The car light table's three dwords.
 pub const CAR_LIGHT_TABLE_AT: usize = 0x18B0;
+/// The first of the three picture lists (0x40 dwords each), as dwords.
+pub const PICTURE_LISTS_A_AT: usize = 0x18C8;
 /// The 0x40 swapped picture kinds, as dwords.
 pub const PICTURE_LISTS_B_AT: usize = 0x19C8;
+/// The picture lists' places the stage loads: the first of list A, of list B (the swapped one) and
+/// of list C, and how many of each (the others are not read).
+pub const LOADED_PICTURES: [(usize, usize); 3] = [
+    (PICTURE_LISTS_A_AT, 0x34),
+    (PICTURE_LISTS_B_AT, 0x30),
+    (PICTURE_LISTS_B_AT + 0x100, 8),
+];
+/// The animation frames' table: eight bytes a texture, each a texture (0 .. 255).
+pub const FRAMES_AT: usize = 0x6D0;
+/// The speeds' table: a byte a texture.
+pub const SPEEDS_AT: usize = 0xF98;
+/// The tints' table: a dword a texture.
+pub const TINTS_AT: usize = 0x1BCC;
 
 /// The stage's preferences: `PREFS_SIZE` bytes, the files laid over what was there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +79,45 @@ impl StagePrefsFile {
     /// The texture kinds, in order.
     pub fn texture_kinds(&self) -> [u32; TEXTURE_KINDS] {
         std::array::from_fn(|n| self.texture_kind(n))
+    }
+
+    /// How texture `n` (below `TEXTURE_KINDS`) is drawn: its tint, speed and the eight frames of its
+    /// animation (as the stage's textures).
+    pub fn texture_traits(&self, n: usize) -> (u32, u8, [u8; 8]) {
+        let frames = std::array::from_fn(|k| self.bytes[FRAMES_AT + 8 * n + k]);
+        (
+            self.dword(TINTS_AT + 4 * n),
+            self.bytes[SPEEDS_AT + n],
+            frames,
+        )
+    }
+
+    /// The pictures the stage loads (the places of its three lists that are read, those that are not
+    /// free).
+    pub fn pictures(&self) -> Vec<u32> {
+        LOADED_PICTURES
+            .iter()
+            .flat_map(|&(at, count)| (0..count).map(move |n| at + 4 * n))
+            .map(|at| self.dword(at))
+            .filter(|&p| p != 0 && p != u32::MAX)
+            .collect()
+    }
+
+    /// The pictures `wanted` listed in the first free places of lists A then B (those the stage loads
+    /// already are not listed again; list C is the cars'). Refused: no free place left.
+    pub fn add_pictures(&mut self, wanted: &[u32]) -> Result<(), Invalid> {
+        for &picture in wanted {
+            if self.pictures().contains(&picture) {
+                continue;
+            }
+            let free = LOADED_PICTURES[..2]
+                .iter()
+                .flat_map(|&(at, count)| (0..count).map(move |n| at + 4 * n))
+                .find(|&at| matches!(self.dword(at), 0 | u32::MAX))
+                .ok_or(Invalid("the stage's picture lists have no free place"))?;
+            self.set_dword(free, picture);
+        }
+        Ok(())
     }
 
     /// Place `n` of the swapped picture list (below `stage::SWAPPED_PLACES`).
@@ -177,7 +232,19 @@ impl CourseInfo {
     }
 }
 
-/// The textures' infos (256 of a plain stage, more of an extended one) from their kinds and the info's records (`record(kind)` is the
+/// The info of a texture of kind `kind` from the kind's record `rec` (`KIND_RECORD` bytes).
+fn info_of(kind: u32, rec: &[u8]) -> Result<TextureInfo, Invalid> {
+    if rec.len() < KIND_RECORD {
+        return Err(Invalid("a texture kind's record cut short"));
+    }
+    let dword = |o: u32| {
+        let o = o as usize;
+        u32::from_le_bytes(rec[o..o + 4].try_into().expect("four bytes"))
+    };
+    Ok(stage::texture_info(kind, dword, |o| rec[o as usize]))
+}
+
+/// The textures' infos (256 of a plain stage) from their kinds and the info's records (`record(kind)` is the
 /// kind's `KIND_RECORD` bytes). Refused: a kind whose record the info does not hold.
 pub fn texture_infos<R: AsRef<[u8]>>(
     kinds: &[u32],
@@ -186,17 +253,28 @@ pub fn texture_infos<R: AsRef<[u8]>>(
     let mut out = Vec::with_capacity(TEXTURE_KINDS);
     for &kind in kinds {
         let rec = record(kind).ok_or(Invalid("a texture kind past the course info"))?;
-        let rec = rec.as_ref();
-        if rec.len() < KIND_RECORD {
-            return Err(Invalid("a texture kind's record cut short"));
-        }
-        let dword = |o: u32| {
-            let o = o as usize;
-            u32::from_le_bytes(rec[o..o + 4].try_into().expect("four bytes"))
-        };
-        out.push(stage::texture_info(kind, dword, |o| rec[o as usize]));
+        out.push(info_of(kind, rec.as_ref())?);
     }
     Ok(out)
+}
+
+/// The infos of the textures an extended course adds: each from its own record when the course
+/// gives one, else from the info's record of its kind (`record`, as `texture_infos`).
+pub fn extra_texture_infos<R: AsRef<[u8]>>(
+    textures: &[ExtraTexture],
+    mut record: impl FnMut(u32) -> Option<R>,
+) -> Result<Vec<TextureInfo>, Invalid> {
+    textures
+        .iter()
+        .map(|texture| match &texture.record {
+            Some(own) => info_of(texture.kind, &own[..]),
+            None => {
+                let rec =
+                    record(texture.kind).ok_or(Invalid("a texture kind past the course info"))?;
+                info_of(texture.kind, rec.as_ref())
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -205,6 +283,26 @@ mod tests {
 
     fn prefs() -> StagePrefsFile {
         StagePrefsFile::from_held(&vec![0xAA; PREFS_SIZE]).unwrap()
+    }
+
+    #[test]
+    fn pictures_are_listed_in_free_places_once() {
+        let mut p = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
+        p.set_dword(PICTURE_LISTS_A_AT, 0x49);
+        p.set_dword(PICTURE_LISTS_A_AT + 4, u32::MAX);
+        assert_eq!(p.pictures(), [0x49]);
+        p.add_pictures(&[0x49, 0x390, 0x391, 0x390]).unwrap();
+        assert_eq!(p.pictures(), [0x49, 0x390, 0x391]);
+        // The place that held -1 is free; the place past the loaded ones is not looked at.
+        assert_eq!(p.dword(PICTURE_LISTS_A_AT + 4), 0x390);
+        let mut full = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
+        for &(at, count) in &LOADED_PICTURES[..2] {
+            for n in 0..count {
+                full.set_dword(at + 4 * n, 1 + n as u32);
+            }
+        }
+        assert!(full.add_pictures(&[0x500]).is_err());
+        assert!(full.add_pictures(&[1]).is_ok());
     }
 
     #[test]

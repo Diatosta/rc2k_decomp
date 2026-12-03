@@ -27,6 +27,9 @@ use rc2k_core::stage_edit::session::Session;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 
+/// The editor opened the debug window for its panel (it is closed with the editor).
+static OPENED_UI: AtomicBool = AtomicBool::new(false);
+
 /// The editor is asked for.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
@@ -137,8 +140,23 @@ pub fn chosen_label() -> Vec<u8> {
     }
 }
 
+/// Whether any of the game's courses the editor opens is known to be there (the menus do not look
+/// for them: a race's start does).
+fn courses_known(o: Owners<'static>) -> bool {
+    let switches = o.race.shared.switches.borrow();
+    (FIRST_STAGE..COURSES).any(|n| switches.course_present[n as usize] != 0)
+}
+
 /// The choices there are in order: the game's courses the editor opens, then the stages of the mods.
+/// The courses are looked for first when no race has yet, so the page reaches the game's stages.
 fn choices(o: Owners<'static>) -> Vec<u32> {
+    if !courses_known(o)
+        && let Err(why) = crate::race::find_present_courses::find_present_courses(o.race, o.scene)
+    {
+        crate::program_log::log(&format!(
+            "editor: the courses cannot be looked for: {why:?}"
+        ));
+    }
     let present = |n: u32| o.race.shared.switches.borrow().course_present[n as usize] != 0;
     (FIRST_STAGE..COURSES)
         .filter(|&n| present(n))
@@ -147,24 +165,26 @@ fn choices(o: Owners<'static>) -> Vec<u32> {
         .collect()
 }
 
+/// The choice after (`up`) or before `here` among `all`, going round; the first when `here` is
+/// not among them. `None` for no choices.
+fn stepped(all: &[u32], here: u32, up: bool) -> Option<u32> {
+    let at = all.iter().position(|&c| c == here).unwrap_or(0);
+    let next = if up {
+        (at + 1) % all.len().max(1)
+    } else {
+        (at + all.len().max(1) - 1) % all.len().max(1)
+    };
+    all.get(next).copied()
+}
+
 /// The next (`up`) or previous choice, from the page's keys.
 pub fn step_stage(o: Owners<'static>, up: bool) {
-    let all = choices(o);
-    if all.is_empty() {
+    let Some(next) = stepped(&choices(o), CHOSEN.load(Ordering::Relaxed), up) else {
         return;
-    }
-    let here = all
-        .iter()
-        .position(|&c| c == CHOSEN.load(Ordering::Relaxed))
-        .unwrap_or(0);
-    let next = if up {
-        (here + 1) % all.len()
-    } else {
-        (here + all.len() - 1) % all.len()
     };
-    CHOSEN.store(all[next], Ordering::Relaxed);
-    if all[next] < MOD_CHOICE {
-        LOOK.store(all[next], Ordering::Relaxed);
+    CHOSEN.store(next, Ordering::Relaxed);
+    if next < MOD_CHOICE {
+        LOOK.store(next, Ordering::Relaxed);
     }
 }
 
@@ -228,6 +248,9 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     load::hold_raw(false);
     crate::mods::stage_redirect::clear();
     state::close();
+    if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
+        crate::debug::overlay::toggle_ui();
+    }
     crate::program_log::log("editor: closed");
     // What the editor saved is in the mods now: they are read again, so a stage saved can be raced
     // at once (a refusal of the editor's own comes first).
@@ -276,12 +299,10 @@ fn stage_textures(race: &Race, image: &CourseImage, table: &[u32]) -> Vec<Textur
     found.into_values().collect()
 }
 
-/// The stage's texture table as the stage has loaded it: the 256 of its settings, then the kinds
-/// of the extended course format's textures.
-fn texture_table(race: &Race) -> Vec<u32> {
-    let mut table = race.course.stage_prefs.borrow().texture_kinds.to_vec();
-    table.extend_from_slice(&race.course.extra_texture_kinds());
-    table
+/// The stage's own 256 textures' kinds as the stage has loaded them (its settings'); what the
+/// extended course format adds is `race.course.extras()`.
+fn base_table(race: &Race) -> [u32; BYTE_TEXTURES] {
+    race.course.stage_prefs.borrow().texture_kinds
 }
 
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
@@ -316,8 +337,14 @@ fn begin(
         }
     };
     let users = image.point_users();
-    let texture_table = texture_table(race);
-    let textures = stage_textures(race, &image, &texture_table);
+    let base_table = base_table(race);
+    let extras = race.course.extras().clone();
+    let table: Vec<u32> = base_table
+        .iter()
+        .copied()
+        .chain(extras.textures.iter().map(|t| t.kind))
+        .collect();
+    let textures = stage_textures(race, &image, &table);
     let mod_id = mod_id.map_or_else(
         || super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned()),
         str::to_owned,
@@ -331,7 +358,10 @@ fn begin(
         form: NewStageForm::default(),
         rebase: None,
         keep_message: false,
-        texture_table,
+        base_table,
+        extras,
+        picture_path: String::new(),
+        add_picture: None,
         image,
         session: Session::new(list, base),
         camera: Camera {
@@ -424,8 +454,9 @@ fn open(
         editor.scene_stale = true;
         editor.points_stale = false;
         editor.behind_car = false;
-        editor.texture_table = texture_table(race);
-        editor.textures = stage_textures(race, &editor.image, &editor.texture_table);
+        editor.base_table = base_table(race);
+        editor.extras = race.course.extras().clone();
+        editor.textures = stage_textures(race, &editor.image, &editor.texture_table());
         if !std::mem::take(&mut editor.keep_message) {
             editor.message = "the scene was made again with the edits".to_owned();
         }
@@ -439,9 +470,11 @@ fn open(
         }
         state::open(editor);
     }
-    // The panel is drawn by the debug UI's window.
+    // The panel is drawn by the debug UI's window: opened for the editor, and closed again with it
+    // unless it was open before (the debug window keeps its own state).
     if !crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
+        OPENED_UI.store(true, Ordering::Relaxed);
     }
     editor_loop(race, o)
 }
@@ -731,7 +764,7 @@ fn prepare_reload(editor: &mut Editor) {
     // records.
     let packed = match editor.image.pack_keeping_file(
         |n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))),
-        &editor.texture_table[BYTE_TEXTURES..],
+        &editor.extras_to_save(),
         true,
     ) {
         Ok(packed) => packed,
@@ -767,7 +800,7 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
             let span = usize::try_from(form.span).map_err(|_| "the road's length is negative")?;
             let course = new_stage::flat(FlatSpec { road, ground, span })
                 .map_err(|e| e.0)?
-                .to_file(&editor.texture_table[BYTE_TEXTURES..])
+                .to_file(&editor.extras_to_save())
                 .map_err(|e| e.0)?;
             super::panel::put_stage(editor, &form.name, &form.display, course, true)
         }
@@ -1015,36 +1048,184 @@ fn add_texture(editor: &mut Editor, from: u32, texture: u32) {
 }
 
 fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<String, String> {
+    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
     if !(1..BYTE_TEXTURES as u32).contains(&texture) {
         return Err(format!(
             "a texture of a stage's table is numbered 1 to {}",
             BYTE_TEXTURES - 1
         ));
     }
-    let table = load::texture_table(from)
-        .map_err(|_| format!("the texture table of stage {from} cannot be read"))?;
-    let kind = table[texture as usize];
+    let prefs = load::stage_prefs_file(from)
+        .map_err(|_| format!("the settings of stage {from} cannot be read"))?;
+    let source = prefs.texture_kinds();
+    let kind = source[texture as usize];
     if kind == 0 {
         return Err(format!("stage {from}'s table has no texture {texture}"));
     }
-    if let Some(have) = editor.texture_table.iter().skip(1).position(|&k| k == kind) {
+    let mut table = editor.texture_table();
+    if let Some(have) = table.iter().skip(1).position(|&k| k == kind) {
         return Err(format!(
             "this stage has that texture already: texture {}",
             have + 1
         ));
     }
-    if editor.texture_table.len() >= MOST_TEXTURES {
+    let (tint, speed, source_frames) = prefs.texture_traits(texture as usize);
+    // An animated texture brings the textures it shows in turn (a kind this stage has already is used
+    // as it is).
+    let mut wanted = vec![texture as usize];
+    if speed != 0 {
+        for frame in source_frames {
+            let frame = usize::from(frame);
+            if frame != 0 && !wanted.contains(&frame) {
+                wanted.push(frame);
+            }
+        }
+    }
+    let number_of = |source_texture: usize, table: &mut Vec<u32>, added: &mut Vec<usize>| {
+        let kind = source[source_texture];
+        match table.iter().skip(1).position(|&k| k == kind) {
+            Some(have) => have + 1,
+            None => {
+                table.push(kind);
+                added.push(source_texture);
+                table.len() - 1
+            }
+        }
+    };
+    let mut added = Vec::new();
+    let numbers: Vec<(usize, usize)> = wanted
+        .iter()
+        .map(|&t| (t, number_of(t, &mut table, &mut added)))
+        .collect();
+    if table.len() > MOST_TEXTURES {
         return Err(format!("a stage has room for {MOST_TEXTURES} textures"));
     }
-    editor.texture_table.push(kind);
-    let number = editor.texture_table.len() - 1;
-    // The scene is made again with the table: the texture's record is made when the stage loads.
+    let number = numbers[0].1;
+    let frames: [u16; 8] = std::array::from_fn(|k| {
+        let frame = usize::from(source_frames[k]);
+        numbers
+            .iter()
+            .find(|&&(t, _)| t == frame)
+            .map_or(0, |&(_, n)| n as u16)
+    });
+    for source_texture in added {
+        let kind = source[source_texture];
+        let traits = if source_texture == texture as usize {
+            Traits {
+                tint,
+                speed: u16::from(speed),
+                frames: if speed != 0 { frames } else { [0; 8] },
+            }
+        } else {
+            Traits::default()
+        };
+        editor.extras.textures.push(ExtraTexture {
+            kind,
+            record: None,
+            traits,
+        });
+    }
+    // The scene is made again with the table: the texture's record is made when the stage loads,
+    // and its picture is listed with the stage's.
     editor.reload = true;
     editor.chosen_texture = Some(number as u16);
     Ok(format!(
-        "texture {number} added: the kind of stage {from}'s texture {texture} (the scene is made again; a picture this \
-         stage does not load shows nothing)"
+        "texture {number} added: the kind of stage {from}'s texture {texture}{} (the scene is made again; its picture is loaded \
+         with the stage)",
+        if speed != 0 {
+            " with its animation and its frames"
+        } else {
+            ""
+        }
     ))
+}
+
+/// The picture file `path` (a PCX or a PNG) added to a stage of a mod as a texture of its own: the
+/// picture is made a PCX in the stage's folder, the texture takes the look (surface) of the one
+/// chosen in the list, and the scene is made again to show it.
+fn add_picture(race: &Race, editor: &mut Editor, path: &str) {
+    editor.message = match try_add_picture(race, editor, path) {
+        Ok(done) => done,
+        Err(why) => format!("not added: {why}"),
+    };
+    crate::program_log::log(&format!("editor: {}", editor.message));
+}
+
+fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<String, String> {
+    use rc2k_core::mods::stage as mod_stage;
+    use rc2k_core::race::extended_course::{ExtraTexture, RECORD_BYTES, Traits};
+    let Target::Stage(stage) = &editor.target else {
+        return Err(
+            "only a stage of a mod can have pictures of its own: make a new stage first".to_owned(),
+        );
+    };
+    let stage_name = stage.name.clone();
+    let chosen = editor.chosen_texture.ok_or(
+        "choose the texture in the list that the new one is to be like (its surface and look)",
+    )?;
+    let template = template_record(race, editor, chosen)?;
+    if path.trim().is_empty() {
+        return Err("name the picture file (a PCX or PNG)".to_owned());
+    }
+    let bytes = super::save::read_picture_file(&editor.mod_id, path.trim())?;
+    let pcx = rc2k_core::stage_edit::picture::to_pcx(&bytes).map_err(|e| e.0)?;
+    let table = editor.texture_table();
+    if table.len() >= MOST_TEXTURES {
+        return Err(format!("a stage has room for {MOST_TEXTURES} textures"));
+    }
+    let used = editor.extras.pictures_of_kinds();
+    let number = mod_stage::PICTURES
+        .step_by(2)
+        .find(|n| !used.contains(n))
+        .ok_or("the stage has all the pictures of its own it can have")?;
+    super::save::save_stage_picture(&editor.mod_id, &stage_name, number, &pcx)?;
+    // The picture's one texture: the whole picture, laid on a face as the chosen texture is.
+    let (width, height) = rc2k_core::stage_edit::picture::size_of(&pcx);
+    let mut record = Box::new(template);
+    let (u, v) = (width * 256 - 1, height * 256 - 1);
+    for (k, value) in [0, 0, u, 0, 0, v, u, v].into_iter().enumerate() {
+        record[2 * k..2 * k + 2].copy_from_slice(&(value as u16).to_le_bytes());
+    }
+    debug_assert_eq!(record.len(), RECORD_BYTES);
+    editor.extras.textures.push(ExtraTexture {
+        kind: number * 16,
+        record: Some(record),
+        traits: Traits::default(),
+    });
+    let new_number = editor.extras.textures.len() + BYTE_TEXTURES - 1;
+    editor.reload = true;
+    editor.chosen_texture = Some(new_number as u16);
+    Ok(format!(
+        "texture {new_number} added: your picture (a {width} x {height} PCX in the stage's folder, picture {number}), \
+         like texture {chosen} (the scene is made again)"
+    ))
+}
+
+/// The info record of texture `texture` of the stage as it is edited: its own when it has one, else
+/// the course info's record of its kind.
+fn template_record(race: &Race, editor: &Editor, texture: u16) -> Result<[u8; 0x80], String> {
+    let texture = usize::from(texture);
+    let table = editor.texture_table();
+    let kind = *table
+        .get(texture)
+        .filter(|&&k| k != 0)
+        .ok_or("that texture is not in the table")?;
+    if let Some(own) = texture
+        .checked_sub(BYTE_TEXTURES)
+        .and_then(|n| editor.extras.textures.get(n))
+        .and_then(|t| t.record.as_deref())
+    {
+        return Ok(*own);
+    }
+    let bytes = crate::race::course_places::info_bytes(
+        &race.course.stage.course,
+        kind.wrapping_mul(0x80),
+        0x80,
+    )
+    .map_err(|_| "the course info of that texture cannot be read")?;
+    bytes
+        .try_into()
+        .map_err(|_| "the course info's record is cut short".to_owned())
 }
 
 fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
@@ -1087,6 +1268,9 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if let Some((from, texture)) = editor.add_texture.take() {
                 add_texture(editor, from, texture);
             }
+            if let Some(path) = editor.add_picture.take() {
+                add_picture(race, editor, &path);
+            }
             if let Some(file) = editor.rebase.take()
                 && rebase(editor, file)
             {
@@ -1127,6 +1311,39 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             show_camera(race, &editor.camera);
         }
+        silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;
+    }
+}
+
+/// The keys the editor has read are let go for the race's frame: the keys that fly the camera
+/// (W, S ...) are the car's throttle and brake too, and the engine would rev at full for as long as the
+/// editor is open. The car stands still with the engine idling.
+fn silence_controls(o: Owners<'static>) {
+    let devices = &o.input.devices;
+    for key in 0..crate::input::store::KEYS {
+        devices.keys_down.set(key, 0);
+        devices.keys_now.set(key, 0);
+        devices.keys_pressed.set(key, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page's keys go through the game's stages, the mods' and the new stage, round and back (the
+    /// page once stuck on "new stage" because no course had been looked for).
+    #[test]
+    fn the_choices_go_round_in_both_directions() {
+        let all = [0x15, 0x16, MOD_CHOICE, NEW_CHOICE];
+        assert_eq!(stepped(&all, NEW_CHOICE, true), Some(0x15));
+        assert_eq!(stepped(&all, NEW_CHOICE, false), Some(MOD_CHOICE));
+        assert_eq!(stepped(&all, 0x15, false), Some(NEW_CHOICE));
+        assert_eq!(stepped(&all, 0x16, true), Some(MOD_CHOICE));
+        // A choice that is gone: the next is taken from the first.
+        assert_eq!(stepped(&all, 0x99, true), Some(0x16));
+        assert_eq!(stepped(&[], 5, true), None);
+        assert_eq!(stepped(&[NEW_CHOICE], NEW_CHOICE, true), Some(NEW_CHOICE));
     }
 }

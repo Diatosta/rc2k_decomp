@@ -177,6 +177,14 @@ Not replaced:
 A sample (a gradient menu picture, a checker texture, a beep and a cube for a menu object, all made
 by a script from nothing of the game's) is how the tests prove that the files are taken.
 
+### A stage's own pictures
+
+A stage's folder may hold pictures of its own: `tx0902.pcx`, `tx0904.pcx` ... `tx0988.pcx` (even numbers 902 to 988, the
+four digits as shown). While the stage is selected the game reads `files/a/tx0902.pcx` and the like from the stage's folder (the numbers have no
+picture in the game's own files), so the stage's [extended course](Course-files#the-extended-course-format) can name one of them in its
+textures' kinds and list it in `PICS`. They are PCX files and checked like any other of a mod's; the [stage editor](Stage-editor#more-than-256-textures)
+makes them from a PCX or PNG. They are part of the stage's fingerprint, as its course is.
+
 ## Rallies made of the game's stages
 
 A mod adds a rally with a file `rallies/<id>.toml` (the id: lower-case letters, digits, `_` and `-`; a mod may have

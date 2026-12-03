@@ -518,6 +518,22 @@ pub fn push_key_event(scancode: SDL_Scancode, down: bool) {
     }
 }
 
+/// Text typed at the window, pushed on SDL's event queue as a keyboard's text event (what a field
+/// of the debug window takes its characters from). The text is leaked: SDL reads it later.
+#[cfg(feature = "remote")]
+pub fn push_text_event(text: &str) {
+    let Ok(text) = CString::new(text) else {
+        return;
+    };
+    // SAFETY: as `push_key_event`; the text lives on, so the pointer the event holds stays valid.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = SDL_EVENT_TEXT_INPUT.0;
+        event.text.text = text.into_raw().cast_const();
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
 /// The mouse moved to the window's place `x`, `y`, pushed on SDL's event queue.
 #[cfg(feature = "remote")]
 pub fn push_mouse_motion_event(x: f32, y: f32) {

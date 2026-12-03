@@ -151,6 +151,9 @@ pub struct StagePrefs {
     pub reserved_2060: u32,
     /// The second noise's scale pair (`physics::surface_noise`).
     pub surface_scale: [u32; 2],
+    /// How the textures past the first 256 are drawn (the extended course file's; not in the
+    /// `localdat`): tint and animation, a place for each texture from 256 on.
+    pub extra_traits: Vec<rc2k_core::race::extended_course::Traits>,
 }
 
 /// The prefs as the stage's `localdat` file lays them out: the fields in order, each dword
@@ -322,7 +325,7 @@ impl StagePrefs {
     /// # Errors
     /// When `bytes` is not exactly the record's size; nothing is written then.
     pub fn set_from_le_bytes(&mut self, bytes: &[u8]) -> Result<(), crate::errors::BadInput> {
-        if bytes.len() != size_of::<Self>() {
+        if bytes.len() != rc2k_core::race::stage_files::PREFS_SIZE {
             return Err(crate::errors::BadInput(
                 "stage preferences of the wrong size",
             ));
@@ -417,6 +420,7 @@ impl StagePrefs {
             surface_floor: 0,
             reserved_2060: 0,
             surface_scale: [0; 2],
+            extra_traits: Vec::new(),
         }
     }
 }
@@ -450,10 +454,14 @@ mod tests {
     use super::*;
     use rc2k_core::race::stage_files as files;
 
+    /// What the `localdat` fills: the fields before `extra_traits` (a few bytes of padding apart).
+    const FILE_SIZE: usize = files::PREFS_SIZE;
+
     /// The offsets the core parses the file by are the fields'.
     #[test]
     fn the_cores_offsets_are_the_fields() {
-        assert_eq!(size_of::<StagePrefs>(), files::PREFS_SIZE);
+        assert!(std::mem::offset_of!(StagePrefs, extra_traits) >= files::PREFS_SIZE);
+        assert_eq!(FILE_SIZE, files::PREFS_SIZE);
         assert_eq!(
             std::mem::offset_of!(StagePrefs, texture_kinds),
             files::TEXTURE_KINDS_AT
@@ -485,7 +493,7 @@ mod tests {
             }
         }
         let flat = prefs.to_le_bytes();
-        assert_eq!(flat.len(), size_of::<StagePrefs>());
+        assert_eq!(flat.len(), FILE_SIZE);
         assert_eq!(k as usize * 4, flat.len());
         for (k, b) in flat.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(u32::from_le_bytes(*b), 0x1000 + k as u32);
@@ -507,6 +515,6 @@ mod tests {
             assert_eq!(words.as_ptr().addr() - base, at, "{path}");
             at += 4 * words.len();
         }
-        assert_eq!(at, size_of::<StagePrefs>());
+        assert_eq!(at, FILE_SIZE);
     }
 }

@@ -12,7 +12,14 @@ use crate::race::lights_store::{LightsData, LightsTable};
 use crate::race::numbers_store::{NumberVars, NumberVarsRef, Numbers};
 use crate::race::prefs_store::{StagePrefs, StagePrefsRef};
 use crate::race::stage_data_store::StageData;
+use rc2k_core::race::extended_course::Extras;
 use std::cell::{Ref, RefCell, RefMut};
+
+/// A course file read: the room it was read into and how many bytes of it are the file.
+pub struct PendingCourse {
+    pub data: Vec<u8>,
+    pub length: usize,
+}
 
 /// The race's course state.
 pub struct Course {
@@ -63,9 +70,13 @@ struct CourseMain {
     lights_data: LightsData,
     lights_table: RefCell<LightsTable>,
     league: RefCell<League>,
-    /// The kinds of the loaded stage's textures 256 and on: the extended course file's (none for a
-    /// plain one). The texture records of them are made from these (`race::level_init`).
-    extra_texture_kinds: RefCell<Vec<u32>>,
+    /// What the loaded stage's extended course file adds (nothing for a plain one): the textures 256
+    /// and on and the pictures for them. The texture records are made from these
+    /// (`race::level_init`).
+    extras: RefCell<Extras>,
+    /// The course file as the stage's load read it ahead (its pictures are needed before the
+    /// course is taken apart) and the bytes of it that are the file; taken by the course's load.
+    pending_file: RefCell<Option<PendingCourse>>,
 }
 
 impl Course {
@@ -86,7 +97,11 @@ impl Course {
                 lights_data: LightsData::new(),
                 lights_table: RefCell::new(LightsTable::new()),
                 league: RefCell::new(League::new()),
-                extra_texture_kinds: RefCell::new(Vec::new()),
+                extras: RefCell::new(Extras {
+                    textures: Vec::new(),
+                    pictures: Vec::new(),
+                }),
+                pending_file: RefCell::new(None),
             }),
         }
     }
@@ -173,14 +188,19 @@ impl Course {
         self.main.get().league.borrow()
     }
 
-    /// The kinds of the stage's textures from 256 on (empty: the stage's textures fit a byte).
-    pub fn extra_texture_kinds(&self) -> Ref<'_, Vec<u32>> {
-        self.main.get().extra_texture_kinds.borrow()
+    /// What the stage's extended course adds to its textures (nothing: the textures fit a byte).
+    pub fn extras(&self) -> Ref<'_, Extras> {
+        self.main.get().extras.borrow()
     }
 
     /// The same, to write: no other borrow may be held.
-    pub fn extra_texture_kinds_mut(&self) -> RefMut<'_, Vec<u32>> {
-        self.main.get().extra_texture_kinds.borrow_mut()
+    pub fn extras_mut(&self) -> RefMut<'_, Extras> {
+        self.main.get().extras.borrow_mut()
+    }
+
+    /// The course file read ahead, to write or take: no other borrow may be held.
+    pub fn pending_file(&self) -> RefMut<'_, Option<PendingCourse>> {
+        self.main.get().pending_file.borrow_mut()
     }
 
     /// The league's kept times, to write: no other borrow may be held.

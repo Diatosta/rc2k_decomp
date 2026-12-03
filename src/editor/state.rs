@@ -197,9 +197,14 @@ pub struct Editor {
     pub rebase: Option<Vec<u8>>,
     /// The line the panel ends with is to stay through the next load of the scene.
     pub keep_message: bool,
-    /// The stage's texture table: the kinds of `localdat`'s 256 textures (0 for none), then the
-    /// kinds of the textures past them, which only the extended course format has.
-    pub texture_table: Vec<u32>,
+    /// The kinds of `localdat`'s 256 textures (0 for none).
+    pub base_table: [u32; rc2k_core::race::faces::BYTE_TEXTURES],
+    /// The textures past them, which only the extended course format has, and the pictures for them.
+    pub extras: rc2k_core::race::extended_course::Extras,
+    /// The picture file the panel's input names (a PCX or PNG), and one asked to be added to the
+    /// stage as a texture, to be made by the next frame.
+    pub picture_path: String,
+    pub add_picture: Option<String>,
     /// The course file as the game holds it.
     pub image: CourseImage,
     pub session: Session,
@@ -296,6 +301,21 @@ pub struct TextureEntry {
 }
 
 impl Editor {
+    /// The stage's texture table: the kinds of its 256 textures, then those of the textures past
+    /// them.
+    pub fn texture_table(&self) -> Vec<u32> {
+        let mut table = self.base_table.to_vec();
+        table.extend(self.extras.textures.iter().map(|t| t.kind));
+        table
+    }
+
+    /// What an extended course carries: the extra textures, with the pictures their kinds name.
+    pub fn extras_to_save(&self) -> rc2k_core::race::extended_course::Extras {
+        let mut extras = self.extras.clone();
+        extras.pictures = extras.pictures_of_kinds();
+        extras
+    }
+
     /// The face's number in the scene, if it is there.
     pub fn scene_face(&self, face: u32) -> Option<u32> {
         self.built.faces.get(face as usize).copied().flatten()

@@ -27,8 +27,32 @@ pub const COURSE: &str = "cdat00c";
 /// `localdat`.
 pub const PREFS: &str = "localdat";
 
-/// The files a stage's folder may hold.
+/// The files a stage's folder may hold besides its pictures (`picture_number`).
 const FILES: [&str; 3] = [MANIFEST, COURSE, PREFS];
+
+/// The first and the last picture number a stage's own pictures may have: numbers of the game's
+/// first picture folder that the game has no picture for (and that a picture's alpha partner,
+/// one higher, is never another of the stage's: only even numbers).
+pub const PICTURES: std::ops::RangeInclusive<u32> = 902..=988;
+
+/// The file of the stage's own picture `number` in its folder (the file the game reads as
+/// `files\a\tx<number>.pcx` while the stage is selected).
+pub fn picture_file(number: u32) -> String {
+    format!("tx{number:04}.pcx")
+}
+
+/// The number of the stage's own picture a file's name is, if it is one.
+pub fn picture_number(file: &str) -> Option<u32> {
+    let digits = file.strip_prefix("tx")?.strip_suffix(".pcx")?;
+    let number: u32 = digits.parse().ok()?;
+    (digits.len() == 4 && number.is_multiple_of(2) && PICTURES.contains(&number)).then_some(number)
+}
+
+/// The number of the stage's own picture the game's file key (`overlay::key`) asks for, if it is
+/// one.
+pub fn picture_number_of_key(key: &str) -> Option<u32> {
+    picture_number(key.strip_prefix("files/a/")?)
+}
 
 /// A stage, checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,9 +104,9 @@ pub fn files_problem<'a>(keys: impl IntoIterator<Item = &'a str>) -> Option<Stri
                 "{k} is not inside a stage's folder (stages/<name>/...)"
             ));
         };
-        if !FILES.contains(&file) {
+        if !FILES.contains(&file) && picture_number(file).is_none() {
             return Some(format!(
-                "{k} is not a file of a stage (a stage has {})",
+                "{k} is not a file of a stage (a stage has {}, and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)",
                 FILES.join(", ")
             ));
         }
@@ -166,6 +190,29 @@ mod tests {
 
     fn modid() -> ModId {
         ModId::new("flats").unwrap()
+    }
+
+    #[test]
+    fn a_stage_may_hold_its_own_pictures() {
+        assert_eq!(picture_number("tx0950.pcx"), Some(950));
+        assert_eq!(picture_file(902), "tx0902.pcx");
+        for bad in [
+            "tx0951.pcx",
+            "tx0990.pcx",
+            "tx0900.pcx",
+            "tx950.pcx",
+            "tx0950.png",
+            "x.pcx",
+        ] {
+            assert_eq!(picture_number(bad), None, "{bad}");
+        }
+        let keys = [
+            "stages/a/stage.toml",
+            "stages/a/cdat00c",
+            "stages/a/tx0902.pcx",
+        ];
+        assert_eq!(files_problem(keys), None);
+        assert!(files_problem([keys[0], keys[1], "stages/a/tx0903.pcx"]).is_some());
     }
 
     #[test]

@@ -16,6 +16,7 @@ pub mod mod_folder;
 pub mod new_stage;
 pub mod pad;
 pub mod pick;
+pub mod picture;
 pub mod session;
 pub mod view;
 

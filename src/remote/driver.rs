@@ -388,7 +388,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -433,6 +433,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
             .collect::<Vec<_>>()
             .join(","),
         screens.event.read().shown.car,
+        CAR.input_throttle.get()
     )
 }
 
@@ -547,6 +548,12 @@ fn run(o: &Owners<'static>, line: &str) {
         // single spaces, taken by the field being edited (accented letters included).
         ("text", words) if !words.is_empty() => {
             crate::input::typed_text::typed_by_keyboard(&words.join(" "));
+            Some("ok".to_string())
+        }
+        // Text typed at the window as SDL's text event gives it: taken by a field of the debug
+        // window (the stage editor's panel) that is being edited.
+        ("uitext", words) if !words.is_empty() => {
+            sdl_input::push_text_event(&words.join(" "));
             Some("ok".to_string())
         }
         // The mouse at a place of the window, with a button (1 left, 3 right) down or up there.

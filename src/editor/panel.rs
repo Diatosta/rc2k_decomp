@@ -169,7 +169,7 @@ pub(super) fn save_now(editor: &mut Editor) {
 /// stage's table.
 fn save_edits(editor: &mut Editor) -> Result<String, String> {
     let list = editor.session.list().without_unused_points();
-    list.check_textures(&editor.texture_table[..BYTE_TEXTURES])
+    list.check_textures(&editor.base_table)
         .map_err(|e| {
             format!(
                 "{} (an edit list names the textures of the stage's own table: a stage of a mod can have more)",
@@ -189,7 +189,7 @@ pub(super) fn course_file(editor: &Editor) -> Result<Vec<u8>, String> {
         .image
         .pack_keeping_file(
             |n, _| !removed.contains_key(&(n as u32)),
-            &editor.texture_table[BYTE_TEXTURES..],
+            &editor.extras_to_save(),
             false,
         )
         .map(|packed| packed.file)
@@ -204,7 +204,7 @@ pub(super) fn save_stage(
     display: &str,
     new: bool,
 ) -> Result<String, String> {
-    if let Some(why) = texture_problem(&editor.image, &editor.texture_table) {
+    if let Some(why) = texture_problem(&editor.image, &editor.texture_table()) {
         return Err(why);
     }
     let file = course_file(editor)?;
@@ -1017,8 +1017,8 @@ fn textures_ui(ui: &Ui, editor: &mut Editor) {
     ui.separator();
     ui.text(format!(
         "{} texture(s) in the stage's table ({} past the first {BYTE_TEXTURES})",
-        editor.texture_table.iter().filter(|&&k| k != 0).count(),
-        editor.texture_table.len() - BYTE_TEXTURES
+        editor.texture_table().iter().filter(|&&k| k != 0).count(),
+        editor.extras.textures.len()
     ));
     ui.set_next_item_width(ui.current_font_size() * 5.0);
     ui.input_int("Add: stage", &mut editor.add_from.0);
@@ -1030,9 +1030,23 @@ fn textures_ui(ui: &Ui, editor: &mut Editor) {
         let (stage, texture) = editor.add_from;
         editor.add_texture = Some((stage.max(0) as u32, texture.max(0) as u32));
     }
+    ui.set_next_item_width(ui.current_font_size() * 14.0);
+    ui.input_text("Picture file", &mut editor.picture_path)
+        .build();
+    ui.same_line();
+    {
+        let _off = ui.begin_disabled_with_cond(
+            editor.chosen_texture.is_none() || !matches!(editor.target, Target::Stage(_)),
+        );
+        if ui.button("Add it as a texture") {
+            editor.add_picture = Some(editor.picture_path.clone());
+        }
+    }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(
-        "A face's surface (tarmac, gravel, grass ...) is the one its texture has: put another texture on it to \
+        "Your own picture (a PCX or PNG, at most 256 x 256, named as given or inside the mod's folder) \
+         becomes a texture of a stage of the mod, with the surface of the texture chosen in the list. \
+         A face's surface (tarmac, gravel, grass ...) is the one its texture has: put another texture on it to \
          change it. The scene shows a new texture at once. A stage of a mod may have more than 256 textures \
          (it is then saved in the extended course format): add one from another stage's table, then put it on \
          faces.",
@@ -1320,6 +1334,57 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The window.
+/// The steps of "How to": each a short heading and what to do (the wiki's "How to" says the same).
+const HOW_TO: [(&str, &str); 9] = [
+    (
+        "Fly",
+        "W A S D fly, E up, Q down, Shift faster, [ ] the speed; hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
+    ),
+    (
+        "Pick",
+        "Click a face: the panel says what it is (type, texture, surface). Shift+click adds to the selection, Tab picks the next face under the cursor.",
+    ),
+    (
+        "Take away",
+        "With a face picked press Del (or the button) to take it away, again to put it back. Objects taken away show when the stage is loaded again.",
+    ),
+    (
+        "Move",
+        "Drag an axis of the handle, or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps. The move tool's mode picks faces or one corner.",
+    ),
+    (
+        "Add a face or a wall",
+        "Choose the tool, click the ground for each corner (a wall: its points), choose a texture, then make it. Undo (Ctrl+Z) takes it away whole.",
+    ),
+    (
+        "Textures",
+        "Under \"Textures of the stage\" choose a texture and put it on the selected faces, or use it for new faces. A stage of a mod may add textures of other stages or of your own pictures.",
+    ),
+    (
+        "Save",
+        "Name the mod and press Save (Ctrl+S). The edits go into the mod as an edit list, or, for a stage of the mod's own, as the whole course. The game sees it when the editor is closed.",
+    ),
+    (
+        "New stage",
+        "On the advanced page choose \"new stage\", name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from. It is saved in the mod at once.",
+    ),
+    (
+        "Race it",
+        "Close the editor (Esc), switch the mod on in the advanced options and choose the stage (or a rally of the mod) in the stage choice; a new stage is raced like any other.",
+    ),
+];
+
+/// The collapsible "How to".
+fn how_to_ui(ui: &Ui) {
+    if !ui.collapsing_header("How to use the editor", TreeNodeFlags::empty()) {
+        return;
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    for (n, (heading, text)) in HOW_TO.iter().enumerate() {
+        ui.text(format!("{}. {heading}: {text}", n + 1));
+    }
+}
+
 fn window(ui: &Ui, editor: &mut Editor) {
     let scale = ui.current_font_size() / 13.0;
     let height = ui.io().display_size()[1] * TALL;
@@ -1328,6 +1393,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
         .position([20.0, 20.0], Condition::FirstUseEver)
         .bg_alpha(0.7)
         .build(|| {
+            how_to_ui(ui);
             let list = editor.session.list();
             {
                 let _wrap = ui.push_text_wrap_pos(0.0);

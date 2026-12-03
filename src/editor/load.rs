@@ -96,10 +96,12 @@ fn refuse(what: &str, why: &str) -> Refused {
     NOT_APPLIED.into()
 }
 
-/// The stage's texture table as its settings files give it: the game's `localdat`, then the one in
-/// `srclvls` laid over it, as the stage load reads them.
-pub fn texture_table(stage: u32) -> Result<[u32; TEXTURES], Refused> {
-    use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile, TEXTURE_KINDS_AT};
+/// The stage's settings as its files give them: the game's `localdat`, then the one in `srclvls`
+/// laid over it, as the stage load reads them.
+pub fn stage_prefs_file(
+    stage: u32,
+) -> Result<rc2k_core::race::stage_files::StagePrefsFile, Refused> {
+    use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile};
     let mut prefs = StagePrefsFile::from_held(&[0; PREFS_SIZE])?;
     for folder in ["files\\levels", "srclvls"] {
         let path = format!("{folder}\\level{stage:02}\\localdat").into_bytes();
@@ -107,11 +109,12 @@ pub fn texture_table(stage: u32) -> Result<[u32; TEXTURES], Refused> {
         let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
         prefs.overlay(&file[..read]);
     }
-    let bytes = prefs.bytes();
-    Ok(std::array::from_fn(|n| {
-        let at = TEXTURE_KINDS_AT + 4 * n;
-        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-    }))
+    Ok(prefs)
+}
+
+/// The stage's texture table as its settings files give it.
+pub fn texture_table(stage: u32) -> Result<[u32; TEXTURES], Refused> {
+    Ok(stage_prefs_file(stage)?.texture_kinds())
 }
 
 /// The stage a course file's path is of (`srclvls\level41\cdat00c`: 41).

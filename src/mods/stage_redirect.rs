@@ -67,6 +67,16 @@ impl Selected {
     /// The path of the mod's file that stands for the game's `path`, if one does.
     fn replaced(&self, path: &[u8]) -> Option<Vec<u8>> {
         let asked = key(path)?;
+        if let Some(number) = stage::picture_number_of_key(&asked) {
+            // The stage's own picture: the file is in the stage's folder (none there: no picture).
+            return Some(
+                [
+                    self.folder.as_bytes(),
+                    stage::picture_file(number).as_bytes(),
+                ]
+                .concat(),
+            );
+        }
         let file = if asked == self.base_course {
             stage::COURSE
         } else if self.base_prefs.as_deref() == Some(asked.as_str()) {
@@ -137,6 +147,24 @@ mod tests {
         assert_eq!(s.replaced(b"srclvls\\level42\\cdat00c"), None);
         assert_eq!(s.replaced(b"files\\levels\\level41\\cdat00c.sq"), None);
         assert_eq!(s.replaced(b"srclvls\\level41\\localdat"), None);
+    }
+
+    #[test]
+    fn the_stages_own_pictures_are_in_its_folder() {
+        let s = Selected::of(&flat(false, false));
+        assert_eq!(
+            s.replaced(b"files\\a\\TX0950.PCX").unwrap(),
+            b"mods\\flats\\stages\\flat\\tx0950.pcx"
+        );
+        // The game's pictures, the alpha partners (odd) and the numbers outside the range are the game's.
+        for other in [
+            &b"files\\a\\tx0073.pcx"[..],
+            b"files\\a\\tx0951.pcx",
+            b"files\\a\\tx0990.pcx",
+            b"files\\b\\tx0950.pcx",
+        ] {
+            assert_eq!(s.replaced(other), None);
+        }
     }
 
     #[test]
