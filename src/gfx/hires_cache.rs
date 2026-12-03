@@ -164,6 +164,12 @@ fn jobs_under(folder: &Path) -> Vec<Job> {
             });
         }
     }
+    sort_jobs(&mut jobs);
+    jobs
+}
+
+/// `jobs` in the order the game asks for them.
+fn sort_jobs(jobs: &mut [Job]) {
     jobs.sort_by_key(|job| {
         let name = job
             .png
@@ -174,7 +180,6 @@ fn jobs_under(folder: &Path) -> Vec<Job> {
             job.png.clone(),
         )
     });
-    jobs
 }
 
 /// The copy of one job's picture, at the size of the PCX it replaces, made and saved when the
@@ -202,40 +207,116 @@ fn warm(job: &Job) {
     });
 }
 
-/// Starts making the copies of every replacement picture under the game's `files` folder, on
-/// threads of their own, once per run.
-pub fn start_warming() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let started = std::thread::Builder::new()
-            .name("rc2k-hires-warm".to_string())
-            .spawn(|| {
-                let jobs = jobs_under(&crate::files::host_path(b"files"));
-                if jobs.is_empty() {
-                    return;
-                }
-                let threads = std::thread::available_parallelism()
-                    .map_or(2, |n| n.get().saturating_sub(2))
-                    .clamp(1, MOST_WARMING_THREADS);
-                let next = AtomicUsize::new(0);
-                std::thread::scope(|scope| {
-                    for _ in 0..threads {
-                        scope.spawn(|| {
-                            while let Some(job) = jobs.get(next.fetch_add(1, Relaxed)) {
-                                warm(job);
-                            }
-                        });
-                    }
-                });
-                crate::program_log::log(&format!(
-                    "gfx: {} replacement pictures have their copies",
-                    jobs.len()
-                ));
-            });
-        if let Err(why) = started {
-            crate::program_log::log(&format!("gfx: the copies' thread did not start: {why}"));
+/// The picture files of a mod's own folder `files` that replace the game's: each PNG with a PCX
+/// of its name beside it in the mod or in the game's own folder of the same place.
+fn jobs_in_mod(mod_files: &Path, game_files: &Path) -> Vec<Job> {
+    let mut jobs = Vec::new();
+    let mut folders = vec![PathBuf::new()];
+    while let Some(relative) = folders.pop() {
+        let Ok(listing) = std::fs::read_dir(mod_files.join(&relative)) else {
+            continue;
+        };
+        let mut pngs = Vec::new();
+        for entry in listing.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                folders.push(relative.join(&name));
+            } else if name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".png") {
+                pngs.push(name);
+            }
         }
-    });
+        if pngs.is_empty() {
+            continue;
+        }
+        let mut names: Vec<(PathBuf, String)> = Vec::new();
+        for place in [mod_files, game_files] {
+            if let Ok(listing) = std::fs::read_dir(place.join(&relative)) {
+                names.extend(listing.flatten().map(|entry| {
+                    (
+                        place.join(&relative),
+                        entry.file_name().to_string_lossy().into_owned(),
+                    )
+                }));
+            }
+        }
+        for png in pngs {
+            let stem = png[..png.len() - 4].to_ascii_lowercase();
+            let wanted = format!("{stem}.pcx");
+            if let Some((folder, pcx)) = names
+                .iter()
+                .find(|(_, name)| name.eq_ignore_ascii_case(&wanted))
+            {
+                jobs.push(Job {
+                    png: mod_files.join(&relative).join(&png),
+                    pcx: folder.join(pcx),
+                });
+            }
+        }
+    }
+    sort_jobs(&mut jobs);
+    jobs
+}
+
+/// Makes the copies of every replacement picture under the game's `files` folder and under the
+/// `files` of each mod in force that has not had them made yet in this run, on threads of their
+/// own. Called whenever a picture is loaded: it does nothing again for the same folders.
+pub fn start_warming() {
+    static DONE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let game_files = crate::files::host_path(b"files");
+    let mut places = vec![(game_files.clone(), false)];
+    if let Some(overlay) = crate::files::mod_overlay::get() {
+        for folder in overlay.loose_folders() {
+            places.push((
+                crate::files::host_path(format!("{folder}files").as_bytes()),
+                true,
+            ));
+        }
+    }
+    let new: Vec<(PathBuf, bool)> = {
+        let mut done = DONE.lock().unwrap();
+        places
+            .into_iter()
+            .filter(|(place, _)| done.insert(place.clone()))
+            .collect()
+    };
+    if new.is_empty() {
+        return;
+    }
+    let started = std::thread::Builder::new()
+        .name("rc2k-hires-warm".to_string())
+        .spawn(move || {
+            let mut jobs = Vec::new();
+            for (place, in_mod) in &new {
+                jobs.extend(if *in_mod {
+                    jobs_in_mod(place, &game_files)
+                } else {
+                    jobs_under(place)
+                });
+            }
+            if jobs.is_empty() {
+                return;
+            }
+            let threads = std::thread::available_parallelism()
+                .map_or(2, |n| n.get().saturating_sub(2))
+                .clamp(1, MOST_WARMING_THREADS);
+            let next = AtomicUsize::new(0);
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| {
+                        while let Some(job) = jobs.get(next.fetch_add(1, Relaxed)) {
+                            warm(job);
+                        }
+                    });
+                }
+            });
+            crate::program_log::log(&format!(
+                "gfx: {} replacement pictures have their copies",
+                jobs.len()
+            ));
+        });
+    if let Err(why) = started {
+        crate::program_log::log(&format!("gfx: the copies' thread did not start: {why}"));
+    }
 }
 
 #[cfg(test)]

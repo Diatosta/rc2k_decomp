@@ -129,7 +129,8 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   game keeps a copy at the texture's own size for everything else. What the game paints into a texture
   (mud on a car's body as finer specks, the windscreen's drops, the HUD's pages) is drawn over its big
   picture. [Replacement textures](Replacement-textures).
-  `hires = false` shows the copies on the GPU too.
+  `hires = false` shows the copies on the GPU too. The high-resolution set is a mod (`hires`): finding it
+  at start takes a moment (only the pictures' headers are checked) and its copies are made in the background.
 - **Skid marks.** A tyre mark is no longer laid twice in one place when the frame rate is above
   the simulation's 100 ticks a second (it showed as dark squares).
 - **Helmets** on the in-race options page are textured.

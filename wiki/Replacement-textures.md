@@ -21,7 +21,10 @@ Either of these, in the folder of the texture (which folder holds a texture is o
 **With mods.** A mod ([Mods](Mods)) may hold the texture's PNG or PCX, in its folder or its archive, and it is
 above the game's files: a mod's PCX is used even where the game has a PNG of the same texture, a mod's PNG is used
 over the game's PCX, an earlier mod's file wins over a later one's, and within one layer the PNG wins. A mod's
-texture PNGs are checked when the mod is found with these rules (any size, alpha allowed).
+texture PNGs are checked when the mod is found with these rules (any size, alpha allowed): only the
+file's header is looked at then, so a mod of hundreds of big pictures is found in a moment; the picture's
+data is read when the picture is loaded, and a file that does not decode there is shown as missing with a
+notice.
 
 **The big pictures as a mod.** The 950 pictures of a high-resolution set are shipped as a mod: a folder
 `mods/hires` with a `mod.toml` (`id = "hires"`, a name, a version, an author) and `files/` holding the PNGs in the
@@ -136,5 +139,7 @@ holds no picture's file in memory.
 
 On the first start, with no cache, the copies of every replacement picture under `files` are made
 on up to six threads in the background, the front end's pictures first; the game takes what is
-ready and makes the rest itself, never the same copy twice. A stage load with a warm cache takes
+ready and makes the rest itself, never the same copy twice. The pictures of the mods in force (the
+high-resolution textures are shipped as a mod, `hires`) are made ahead the same way, when the mod is
+switched on or the game starts with it on; the PCX that gives the size is the mod's own or the game's. A stage load with a warm cache takes
 about as long as without replacements.

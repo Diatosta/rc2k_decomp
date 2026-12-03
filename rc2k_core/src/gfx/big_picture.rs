@@ -204,6 +204,33 @@ fn unfilter(data: &mut [u8], row_bytes: usize, rows: usize, step: usize) -> Resu
     Ok(())
 }
 
+/// How many bytes at the start of a PNG hold its signature and its header chunk.
+pub const PNG_HEADER_BYTES: usize = 8 + 8 + 13;
+
+/// Whether the start of a PNG (`PNG_HEADER_BYTES` of it) is a header `decode_png` takes: the
+/// picture's size, bit depth, colour type and lack of interlacing, without reading its data.
+pub fn check_png_header(head: &[u8]) -> Result<(), Invalid> {
+    if !head.starts_with(&super::png::SIGNATURE) {
+        return Err(Invalid("a file that is not a PNG"));
+    }
+    let chunk = head
+        .get(8..PNG_HEADER_BYTES)
+        .filter(|chunk| &chunk[4..8] == b"IHDR" && be(chunk, 0) >= 13)
+        .ok_or(Invalid("a PNG that does not begin with its header"))?;
+    let body = &chunk[8..];
+    checked_pixels(be(body, 0), be(body, 4))?;
+    if body[8] != 8 {
+        return Err(Invalid("a PNG bit depth other than 8"));
+    }
+    if body[12] != 0 {
+        return Err(Invalid("an interlaced PNG"));
+    }
+    if !matches!(body[9], 0 | 2 | 3 | 4 | 6) {
+        return Err(Invalid("a PNG colour type that is not known"));
+    }
+    Ok(())
+}
+
 /// A PNG file read.
 pub fn decode_png(file: &[u8]) -> Result<BigPicture, Invalid> {
     if !file.starts_with(&super::png::SIGNATURE) {

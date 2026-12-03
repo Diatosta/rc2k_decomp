@@ -37,6 +37,9 @@ fn extension(path: &str) -> String {
 pub fn wanted(key: &str) -> Option<Wanted> {
     match extension(key).as_str() {
         "pcx" => Some(Wanted::Head(pcx::HEADER_LEN)),
+        // A texture's picture is big (a PNG of 2048 x 2048 takes 65 ms to inflate): its header
+        // is looked at, and the data when the picture is loaded.
+        "png" if is_texture(key) => Some(Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES)),
         "png" | "ro3" => Some(Wanted::Whole),
         "wav" => Some(Wanted::Head(SOUND_HEAD)),
         _ => None,
@@ -68,11 +71,9 @@ fn is_texture(path: &str) -> bool {
         })
 }
 
-/// A texture's PNG: whatever the replacement pictures' reader takes, of any size.
-fn texture_png(file: &[u8]) -> Result<(), String> {
-    crate::gfx::big_picture::decode_png(file)
-        .map(|_| ())
-        .map_err(|e| e.0.to_owned())
+/// A texture's PNG: the header of what the replacement pictures' reader takes, of any size.
+fn texture_png(head: &[u8]) -> Result<(), String> {
+    crate::gfx::big_picture::check_png_header(head).map_err(|e| e.0.to_owned())
 }
 
 fn picture_pcx(head: &[u8]) -> Result<(), String> {
@@ -238,6 +239,20 @@ mod tests {
         assert!(check("files/g/graphics/screens/a.png", &big).is_err());
         assert!(check("files/a/tx0900.png", b"not a png").is_err());
         assert!(!is_texture("files/g/tx.png"));
+        // Only the header of a texture's PNG is looked at.
+        let head = Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES);
+        assert_eq!(wanted("files/a/tx0900.png"), Some(head));
+        assert_eq!(wanted("files/g/screens/a.png"), Some(Wanted::Whole));
+        assert!(
+            check(
+                "files/a/tx0900.png",
+                &big[..crate::gfx::big_picture::PNG_HEADER_BYTES]
+            )
+            .is_ok()
+        );
+        let mut depth16 = big[..crate::gfx::big_picture::PNG_HEADER_BYTES].to_vec();
+        depth16[24] = 16;
+        assert!(check("files/a/tx0900.png", &depth16).is_err());
         assert!(!is_texture("files/g/text0.png"));
     }
 

@@ -158,6 +158,16 @@ impl Overlay {
         overlay
     }
 
+    /// The folders (`mod_path`) of the mods in force that are folders on the disk and not
+    /// archives, in the order of the mods.
+    pub fn loose_folders(&self) -> Vec<String> {
+        self.mods
+            .iter()
+            .filter(|(_, archive, _)| !archive)
+            .map(|(id, archive, under)| mod_path(under, id.as_str(), *archive))
+            .collect()
+    }
+
     /// Whether no file is replaced (the usual case, which asks nothing of a lookup).
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
