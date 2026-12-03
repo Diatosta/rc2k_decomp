@@ -98,6 +98,14 @@ pub enum Mode {
     Corner,
 }
 
+/// A box begun with the left button: where it began (the window's pixels) and how it changes what
+/// is chosen.
+#[derive(Clone, Copy, Debug)]
+pub struct Boxing {
+    pub from: [f32; 2],
+    pub combine: rc2k_core::stage_edit::selection::Combine,
+}
+
 /// A drag of the move handle in progress: nothing is in the session until it ends.
 #[derive(Clone, Debug)]
 pub struct Drag {
@@ -263,6 +271,11 @@ pub struct Editor {
     pub behind_car: bool,
     /// The editor is to close.
     pub close: bool,
+    /// The question about unsaved edits is on screen (a way out was asked for).
+    pub confirm_close: bool,
+    /// The question took this frame's Escape itself (the popup's own), so the keys must not take it
+    /// again as a way out.
+    pub escape_eaten: bool,
     /// The ghosts (faces taken away) are drawn.
     pub show_ghosts: bool,
     /// Which faces use each point.
@@ -270,8 +283,11 @@ pub struct Editor {
     /// The faces the move tool moves (in `Faces` mode).
     pub selected: BTreeSet<u32>,
     pub mode: Mode,
-    /// The corner point the move tool moves (in `Corner` mode).
-    pub corner: Option<u32>,
+    /// The corner points the move tool moves (in `Corner` mode): the points standing at one place
+    /// (a click) or the ones a box took.
+    pub corners: Vec<u32>,
+    /// A box being drawn with the left button, if one is.
+    pub boxing: Option<Boxing>,
     pub drag: Option<Drag>,
     /// The step of a nudge and of snapping, in units.
     pub step: f32,
@@ -502,7 +518,7 @@ impl Editor {
     /// The points the move tool moves now, in order.
     pub fn moving_points(&self) -> Vec<u32> {
         match self.mode {
-            Mode::Corner => self.corner.into_iter().collect(),
+            Mode::Corner => self.corners.clone(),
             Mode::Faces => {
                 let mut points: Vec<u32> = Vec::new();
                 for &face in &self.selected {
@@ -537,6 +553,27 @@ impl Editor {
             );
         }
         faces.into_iter().collect()
+    }
+
+    /// A way out of the editor asked for: it closes, or asks first when edits are unsaved.
+    pub fn request_close(&mut self) {
+        use rc2k_core::stage_edit::closing::{OnRequest, on_request};
+        match on_request(self.session.changed()) {
+            OnRequest::Close => self.close = true,
+            OnRequest::Ask => self.confirm_close = true,
+        }
+    }
+
+    /// The corner at `point` chosen with the points that stand at its place (within 2 cm).
+    pub fn choose_corner(&mut self, point: u32) {
+        use rc2k_core::stage_edit::selection::{COINCIDENT, coincident};
+        self.corners = match self.image.points.get(point as usize) {
+            Some(&at) => coincident(&self.image.points, at, COINCIDENT),
+            None => Vec::new(),
+        };
+        if !self.corners.contains(&point) {
+            self.corners.push(point);
+        }
     }
 
     /// Where a point is shown: its place in the image, or where a drag has it now.

@@ -43,6 +43,16 @@ impl Projection {
         })
     }
 
+    /// Like `project`, with the depth (how far ahead of the eye, in whole 16.16 numbers) as the
+    /// third number.
+    pub fn project_deep(&self, p: [i32; 3]) -> Option<[f64; 3]> {
+        let [x, y, z] = self.eye(p.map(f64::from));
+        (z >= NEAREST).then(|| {
+            let s = self.scale / z;
+            [self.centre[0] + x * s, self.centre[1] - y * s, z]
+        })
+    }
+
     /// How long, in the course's units, a line at the point `p` across the view is for it to be
     /// `pixels` long on the screen; `None` where the point is not ahead.
     pub fn units_for_pixels(&self, p: [i32; 3], pixels: f64) -> Option<f64> {

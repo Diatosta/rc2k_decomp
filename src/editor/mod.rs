@@ -4,6 +4,8 @@
 //! builds); the rest needs the debug UI's window.
 
 #[cfg(debug_ui)]
+mod boxsel;
+#[cfg(debug_ui)]
 mod list;
 pub mod load;
 #[cfg(debug_ui)]

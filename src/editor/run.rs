@@ -346,11 +346,14 @@ fn begin(
         message: String::new(),
         behind_car: true,
         close: false,
+        confirm_close: false,
+        escape_eaten: false,
         show_ghosts: true,
         users,
         selected: std::collections::BTreeSet::new(),
         mode: Mode::Faces,
-        corner: None,
+        corners: Vec::new(),
+        boxing: None,
         drag: None,
         step: FIRST_STEP,
         snap: false,
@@ -823,7 +826,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.picked = 0;
     editor.facts = None;
     editor.selected.clear();
-    editor.corner = None;
+    editor.corners.clear();
     editor.drag = None;
     editor.new_corners.clear();
     editor.wall_run.clear();
@@ -900,7 +903,7 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             if editor.tool != Tool::Move {
                 super::panel::add_corner(editor, &projection, centre);
             } else if corner {
-                editor.message = format!("corner point {} chosen", editor.corner.unwrap_or(0));
+                editor.message = format!("{} corner point(s) chosen", editor.corners.len());
             } else {
                 super::panel::pick_at(editor, &projection, centre, false);
             }
@@ -937,7 +940,7 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         super::panel::save_now(editor);
     }
     if close {
-        editor.close = true;
+        editor.request_close();
     }
 }
 
@@ -957,15 +960,21 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     };
     let pressed = |k: usize| devices.keys_pressed.get(k) & 1 != 0;
     let control = down(key::CONTROL);
-    if pressed(key::ESCAPE) {
-        if editor.drag.is_some() {
+    let eaten = std::mem::take(&mut editor.escape_eaten);
+    if pressed(key::ESCAPE) && !eaten {
+        if editor.boxing.take().is_some() {
+            editor.message = "box cancelled".to_owned();
+        } else if editor.drag.is_some() {
             super::panel::cancel_drag(editor);
         } else if editor.grab.is_some() {
             editor.cancel_grab();
+        } else if editor.confirm_close {
+            // Escape answers the question: Cancel.
+            editor.confirm_close = false;
         } else if editor.merge_open {
             // The merge menu closes by itself.
         } else {
-            editor.close = true;
+            editor.request_close();
         }
     }
     if !control && pressed(key::M) {

@@ -24,9 +24,9 @@ The same steps are in the panel under "How to use the editor".
 
 1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
-2. **Fly.** W A S D, E up, Q down, Shift four times faster; the mouse wheel or the keypad + and - change the speed (shown in the panel); hold the right mouse button and move the mouse to turn.
+2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
-4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, N picks the next face under the cursor, Tab switches between picking faces and corners.
+4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, dragging a box chooses every face (or, picking corners, every corner) inside it that faces the camera and is not hidden behind other faces (Shift+drag adds, Ctrl+drag takes away, Escape or a right click gives the box up), N picks the next face under the cursor, Tab switches between picking faces and corners.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
@@ -62,7 +62,7 @@ button saves. The car stands still with its engine idling: the keys that fly the
 | W A S D | Fly forward, left, back, right along the way the camera looks |
 | E, Q | Up, down |
 | Shift | Four times faster |
-| Mouse wheel, keypad `+` and `-` | Faster, slower (5, 15, 40, 100, 300 units a second; the panel shows it) |
+| Keypad `+` and `-` | Faster, slower (5, 15, 40, 100, 300 units a second; the panel shows it) |
 | Right mouse button held, mouse moved | Turn the camera |
 | C, or the panel's button | Put the camera behind the car again |
 | R, or the panel's button | Load the stage again now, when the panel says the scene shows edits late |
@@ -191,6 +191,9 @@ The same words and keys as the join editor's.
 | Key | Does |
 | --- | --- |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen (the panel's "faces selected / one corner" is the same switch) |
+| Esc, the Close button, Back and Start together | Close the editor; with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
+| Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
+| Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
 | Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
 | G | Grabs the selection (the faces, or the corner) and moves it with the mouse, on a plane facing the camera |
 | X, Y, Z (while grabbing) | Lock the grab to that axis; the same key again lets it go |
@@ -203,6 +206,8 @@ The same words and keys as the join editor's.
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 
 **Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge; an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
+
+**Corners at one place.** Where faces keep their own points at one spot, a click picking corners chooses every point within 2 cm (one marker, with the count); G and Ctrl+J move them together, and the merge counts the place once (two corners already at one place are refused).
 
 **Merging corners.** With corners being picked, click the first corner, then the second; both are marked on screen
 and numbered 1 and 2 (a third click starts again). Ctrl+J opens a small menu at the mouse: "At first", "At second" and

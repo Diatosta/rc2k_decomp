@@ -2,13 +2,14 @@
 //! face under the cursor is, the buttons that take it away and put it back, undo and redo, the
 //! save, the tools (move, new face, new wall), the textures of the stage; the picked face's outline
 //! and the faint wireframes of the faces taken away, the faces that follow a move, the move handle,
-//! the corners picked for what is new. Mouse: a click picks (Shift adds a face to the selection) or,
+//! the corners picked for what is new. Mouse: a click picks (Shift adds a face to the selection), a drag draws a box that chooses the faces or
+//! corners inside it (Shift adds, Ctrl takes away) or,
 //! with the new-face and wall tools, picks a corner; the handle's axes drag, the right button held
 //! turns the camera.
 
 use super::save;
 use super::state::{
-    self, Drag, Editor, Grab, MOST_WIRE, Mode, NewKind, SPEEDS, StageTarget, Target, Tool,
+    self, Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, NewKind, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
 use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
@@ -21,6 +22,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::pick::{Ray, pick};
+use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::view::Projection;
 use std::time::Instant;
@@ -59,7 +61,7 @@ const TEXTURE_ROWS: f32 = 7.0;
 /// The smallest step the panel's field takes, in units.
 const SMALLEST_STEP: f32 = 0.001;
 
-const PICKED: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
+pub(super) const PICKED: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
 const AXIS_COLOURS: [[f32; 4]; 3] = [
     [1.0, 0.25, 0.25, 1.0],
@@ -70,7 +72,7 @@ const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
+pub(super) const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const NEW: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
 const WIRE: [f32; 4] = [0.85, 0.85, 0.85, 0.55];
 const GAP: [f32; 4] = [1.0, 0.1, 0.1, 1.0];
@@ -109,7 +111,7 @@ fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.hits.clear();
             editor.picked = 0;
             editor.selected.clear();
-            editor.corner = None;
+            editor.corners.clear();
             editor.merge_picks.clear();
             editor.message = format!(
                 "{} face(s) and {} point(s) added so far",
@@ -159,7 +161,7 @@ pub(super) fn redo(editor: &mut Editor) {
 
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
 /// whole course of a stage of the mod's.
-pub(super) fn save_now(editor: &mut Editor) {
+pub(super) fn save_now(editor: &mut Editor) -> bool {
     let saved = match &editor.target {
         Target::Edits => save_edits(editor),
         Target::Stage(stage) => {
@@ -167,11 +169,13 @@ pub(super) fn save_now(editor: &mut Editor) {
             save_stage(editor, &name, &display, false)
         }
     };
+    let worked = saved.is_ok();
     editor.message = match saved {
         Ok(done) => done,
         Err(why) => format!("not saved: {why}"),
     };
     crate::program_log::log(&format!("editor: {}", editor.message));
+    worked
 }
 
 /// The edit list saved: without the points no added face uses, with every texture it names in the
@@ -244,7 +248,7 @@ pub(super) fn next_hit(editor: &mut Editor) {
     if !editor.hits.is_empty() {
         editor.picked = (editor.picked + 1) % editor.hits.len();
         editor.selected = editor.picked_face().into_iter().collect();
-        editor.corner = None;
+        editor.corners.clear();
     }
 }
 
@@ -274,7 +278,7 @@ pub(super) fn switch_mode(editor: &mut Editor) {
         Mode::Faces => Mode::Corner,
         Mode::Corner => Mode::Faces,
     };
-    editor.corner = None;
+    editor.corners.clear();
     editor.merge_picks.clear();
     editor.message = match editor.mode {
         Mode::Faces => "picking faces (Tab for corners)".to_owned(),
@@ -294,10 +298,10 @@ pub(super) fn cancel_drag(editor: &mut Editor) {
 }
 
 /// The view of the last frame, as the screen's pixels turned into the window's.
-struct Screen {
-    projection: Projection,
+pub(super) struct Screen {
+    pub(super) projection: Projection,
     /// The window's pixels for one of the game screen's.
-    scale: [f32; 2],
+    pub(super) scale: [f32; 2],
 }
 
 impl Screen {
@@ -311,7 +315,7 @@ impl Screen {
         })
     }
 
-    fn on_window(&self, p: Point) -> Option<[f32; 2]> {
+    pub(super) fn on_window(&self, p: Point) -> Option<[f32; 2]> {
         let at = self.projection.project(p)?;
         Some([at[0] as f32 * self.scale[0], at[1] as f32 * self.scale[1]])
     }
@@ -342,7 +346,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         format!("{} face(s) under the cursor (N for the next)", hits.len())
     };
     editor.hits = hits;
-    editor.corner = None;
+    editor.corners.clear();
     match (editor.picked_face(), add) {
         (Some(face), true) => {
             if !editor.selected.remove(&face) {
@@ -382,8 +386,8 @@ pub(super) fn corner_at_centre(
     game: [f64; 2],
 ) -> bool {
     let found = corner_nearest(editor, |p| projection.project(p), game, PAD_REACH);
-    if found.is_some() {
-        editor.corner = found;
+    if let Some(point) = found {
+        editor.choose_corner(point);
     }
     found.is_some()
 }
@@ -609,13 +613,13 @@ fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
         let r = ui.current_font_size() * 0.4;
         for p in editor.picked_points() {
             if let Some(at) = editor.shown(p).and_then(|q| screen.on_window(q)) {
-                let colour = if editor.corner == Some(p) {
+                let colour = if editor.corners.contains(&p) {
                     CORNER_CHOSEN
                 } else {
                     CORNER
                 };
                 list.add_rect([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], colour)
-                    .filled(editor.corner == Some(p))
+                    .filled(editor.corners.contains(&p))
                     .thickness(2.0)
                     .build();
             }
@@ -763,7 +767,7 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         editor.refuse("not picked: that face has no corner in view");
         return;
     };
-    editor.corner = Some(point);
+    editor.choose_corner(point);
     if editor.merge_picks.len() >= 2 {
         editor.merge_picks.clear();
     }
@@ -783,13 +787,30 @@ fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
         editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
         return;
     };
+    let (here, there) = (
+        editor.image.points.get(first.point as usize).copied(),
+        editor.image.points.get(second.point as usize).copied(),
+    );
+    if here.zip(there).is_some_and(|(a, b)| {
+        !rc2k_core::stage_edit::selection::coincident(
+            &[a],
+            b,
+            rc2k_core::stage_edit::selection::COINCIDENT,
+        )
+        .is_empty()
+    }) {
+        editor.refuse("not merged: the two corners are at one place already");
+        return;
+    }
+    // Points kept apart at one corner's place go with it: a place counts once.
     let did = rc2k_core::stage_edit::weld::plan(&editor.image, first, second, at)
+        .map(|moves| rc2k_core::stage_edit::selection::with_coincident(&editor.image.points, moves))
         .and_then(|moves| editor.session.move_points(&mut editor.image, &moves));
     match did {
         Ok(changed) => {
             said(editor, Some(changed), "");
             editor.merge_picks.clear();
-            editor.corner = None;
+            editor.corners.clear();
             editor.refusal = None;
             editor.message = format!(
                 "merged points {} and {}: {}",
@@ -994,13 +1015,42 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if let Some(begun) = editor.boxing {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            editor.boxing = None;
+            editor.message = "box cancelled".to_owned();
+        } else if !ui.is_mouse_down(MouseButton::Left) {
+            editor.boxing = None;
+            let moved = (at[0] - begun.from[0])
+                .abs()
+                .max((at[1] - begun.from[1]).abs());
+            if moved < super::boxsel::LEAST_BOX {
+                // Hardly moved: a click where it began.
+                if editor.mode == Mode::Corner {
+                    pick_merge_corner(editor, screen, begun.from);
+                } else {
+                    click(editor, screen, begun.from, begun.combine == Combine::Add);
+                }
+            } else {
+                super::boxsel::finish(editor, screen, begun.from, at, begun.combine);
+            }
+        }
+        return;
+    }
     if ui.io().want_capture_mouse() {
         return;
     }
-    // The wheel sets the flying speed, a step a notch (a notch comes over several frames).
+    // The wheel moves the camera along the view, a step a notch (a notch comes over several frames).
     let notches = rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
-    if notches != 0 {
-        editor.step_speed(notches);
+    if notches != 0 && editor.map.is_none() {
+        let by = rc2k_core::stage_edit::wheel::dolly(
+            super::run::forward(&editor.camera),
+            SPEEDS[editor.speed],
+            notches,
+        );
+        for k in 0..3 {
+            editor.camera.place[k] += by[k];
+        }
     }
     if ui.is_mouse_down(MouseButton::Right) {
         let [dx, dy] = ui.io().mouse_delta();
@@ -1030,11 +1080,11 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 return;
             }
         }
-        if editor.mode == Mode::Corner {
-            pick_merge_corner(editor, screen, at);
-            return;
-        }
-        click(editor, screen, at, ui.io().key_shift());
+        // A click or a box: which, the release says.
+        editor.boxing = Some(Boxing {
+            from: at,
+            combine: Combine::of_keys(ui.io().key_shift(), ui.io().key_ctrl()),
+        });
     }
 }
 
@@ -1663,9 +1713,9 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
             ui.text_disabled("Pick a face, then one of its corners.");
         }
         for (k, p) in numbers.into_iter().enumerate() {
-            let chosen = editor.corner == Some(p);
+            let chosen = editor.corners.contains(&p);
             if ui.radio_button_bool(format!("corner {} (point {p})##corner{k}", k + 1), chosen) {
-                editor.corner = Some(p);
+                editor.choose_corner(p);
             }
             if k % 2 == 0 {
                 ui.same_line();
@@ -1743,7 +1793,7 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 const HOW_TO: [(&str, &str); 10] = [
     (
         "Fly",
-        "W A S D fly, E up, Q down, Shift four times faster; the mouse wheel or the keypad + and - change the speed (it is shown in the keys list below); hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
+        "W A S D fly, E up, Q down, Shift four times faster; the keypad + and - change the speed (it is shown in the keys list below), the mouse wheel moves the camera forward and back along the view; hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
     ),
     (
         "The whole stage",
@@ -1751,7 +1801,7 @@ const HOW_TO: [(&str, &str); 10] = [
     ),
     (
         "Pick",
-        "Click a face: the panel says what it is (type, texture, surface). Shift+click adds to the selection, N picks the next face under the cursor, Tab switches between picking faces and corners.",
+        "Click a face: the panel says what it is (type, texture, surface). Shift+click adds to the selection, a drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away), N picks the next face under the cursor, Tab switches between picking faces and corners.",
     ),
     (
         "Take away",
@@ -1893,7 +1943,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 let [x, y, z] = editor.camera.place;
                 ui.text(format!(
-                    "Flying speed {} units/s (mouse wheel, or keypad + and -; Shift four times faster). Camera at {x:.1}, {y:.1}, {z:.1}",
+                    "Flying speed {} units/s (keypad + and -; Shift four times faster; the mouse wheel moves the camera along the view). Camera at {x:.1}, {y:.1}, {z:.1}",
                     SPEEDS[editor.speed]
                 ));
             }
@@ -1907,7 +1957,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
             if ui.collapsing_header("Keys and gamepad", TreeNodeFlags::empty()) {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text(format!(
-                    "Fly: W A S D, Q down, E up, Shift four times faster; the right mouse button turns. Speed {} units/s (mouse wheel, or keypad + and -).",
+                    "Fly: W A S D, Q down, E up, Shift four times faster; the right mouse button turns. Speed {} units/s (keypad + and -); the mouse wheel moves the camera forward and back.",
                     SPEEDS[editor.speed]
                 ));
                 ui.text(
@@ -1918,7 +1968,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
                     "Blender keys: Tab switches picking faces and corners (shown at the top right); G grabs the \
                      selection and moves it with the mouse (X, Y, Z lock an axis, the same key lets it go; a click or \
                      Enter keeps the move, Escape or a right click cancels it; one undo step); H hides the picked faces, \
-                     Alt+H shows them; Z shows the wireframe round the camera, V the gaps in red (edges no other face covers); Shift+click adds to the selection; N picks the next face under the cursor. \
+                     Alt+H shows them; Z shows the wireframe round the camera, V the gaps in red (edges no other face covers); Shift+click adds to the selection; drag a box to choose what is inside (Shift adds, Ctrl takes away); N picks the next face under the cursor. \
                      Merge: picking corners, click the first corner and then the second, press Ctrl+J and choose At \
                      first, At second or At middle (the end edges of two walls merge top with top, foot with foot).",
                 );
@@ -1951,7 +2001,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
             }
             ui.same_line();
             if ui.button("Close (Esc)") {
-                editor.close = true;
+                editor.request_close();
             }
         });
 }
@@ -1975,7 +2025,54 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         mouse(ui, &screen, editor);
         overlay(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
+        super::boxsel::draw(ui, &screen, editor);
     }
     window(ui, editor);
     merge_menu(ui, editor);
+    close_question(ui, editor);
+}
+
+/// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save
+/// (close) or Cancel (stay; Escape is Cancel too).
+fn close_question(ui: &Ui, editor: &mut Editor) {
+    use rc2k_core::stage_edit::closing::{Answer, follow};
+    const TITLE: &str = "Unsaved changes";
+    if editor.confirm_close && !ui.is_popup_open(TITLE) {
+        ui.open_popup(TITLE);
+    }
+    let mut answer = None;
+    let asked = editor.confirm_close;
+    ui.modal_popup(TITLE, || {
+        if !asked {
+            // Escape answered it (Cancel) elsewhere: the popup goes.
+            ui.close_current_popup();
+            return;
+        }
+        ui.text("The stage has edits that are not saved.");
+        if ui.button("Save") {
+            answer = Some(Answer::Save);
+        }
+        ui.same_line();
+        if ui.button("Don't save") {
+            answer = Some(Answer::DontSave);
+        }
+        ui.same_line();
+        if ui.button("Cancel") || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+            answer = Some(Answer::Cancel);
+        }
+        if answer.is_some() {
+            ui.close_current_popup();
+        }
+    });
+    if editor.confirm_close && answer.is_none() && !ui.is_popup_open(TITLE) {
+        // Closed by the popup's own Escape.
+        answer = Some(Answer::Cancel);
+        editor.escape_eaten = true;
+    }
+    let Some(answer) = answer else { return };
+    editor.confirm_close = false;
+    editor.escape_eaten = answer == Answer::Cancel;
+    let (save, close) = follow(answer);
+    let saved = !save || save_now(editor);
+    editor.close = close && saved;
 }

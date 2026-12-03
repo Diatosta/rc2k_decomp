@@ -573,6 +573,11 @@ fn run(o: &Owners<'static>, line: &str) {
                     }
                 })
         }
+        // The mouse wheel turned by so many notches (negative: toward the user).
+        ("wheel", [notches]) => notches.parse::<f32>().ok().map(|n| {
+            sdl_input::push_mouse_wheel_event(n);
+            "ok".to_string()
+        }),
         ("down" | "up", [name]) => scancode(name).map(|code| {
             key(code, *command == "down");
             "ok".to_string()

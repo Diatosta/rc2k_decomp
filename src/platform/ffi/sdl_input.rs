@@ -514,8 +514,34 @@ pub fn push_key_event(scancode: SDL_Scancode, down: bool) {
         };
         event.key.scancode = scancode;
         event.key.down = down;
+        event.key.r#mod = held_modifiers(scancode, down);
+        // The key's own code, which the debug window's keys are read from.
+        event.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
         SDL_PushEvent(&raw mut event);
     }
+}
+
+/// The modifier keys a remote driver holds down, as SDL's key events carry them (a key pushed on
+/// the queue has none of its own): updated by the modifier key being pressed or released.
+#[cfg(feature = "remote")]
+fn held_modifiers(scancode: SDL_Scancode, down: bool) -> SDL_Keymod {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static HELD: AtomicU16 = AtomicU16::new(0);
+    let bit = match scancode {
+        SDL_SCANCODE_LSHIFT => SDL_KMOD_LSHIFT.0,
+        SDL_SCANCODE_RSHIFT => SDL_KMOD_RSHIFT.0,
+        SDL_SCANCODE_LCTRL => SDL_KMOD_LCTRL.0,
+        SDL_SCANCODE_RCTRL => SDL_KMOD_RCTRL.0,
+        SDL_SCANCODE_LALT => SDL_KMOD_LALT.0,
+        SDL_SCANCODE_RALT => SDL_KMOD_RALT.0,
+        _ => 0,
+    };
+    if down {
+        HELD.fetch_or(bit, Ordering::Relaxed);
+    } else {
+        HELD.fetch_and(!bit, Ordering::Relaxed);
+    }
+    SDL_Keymod(HELD.load(Ordering::Relaxed))
 }
 
 /// Text typed at the window, pushed on SDL's event queue as a keyboard's text event (what a field
@@ -543,6 +569,18 @@ pub fn push_mouse_motion_event(x: f32, y: f32) {
         event.r#type = SDL_EVENT_MOUSE_MOTION.0;
         event.motion.x = x;
         event.motion.y = y;
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
+/// The mouse wheel turned by `notches` (positive: away from the user), pushed on SDL's event queue.
+#[cfg(feature = "remote")]
+pub fn push_mouse_wheel_event(notches: f32) {
+    // SAFETY: as `push_key_event`.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = SDL_EVENT_MOUSE_WHEEL.0;
+        event.wheel.y = notches;
         SDL_PushEvent(&raw mut event);
     }
 }

@@ -6,6 +6,7 @@
 
 pub mod build;
 pub mod check;
+pub mod closing;
 pub mod describe;
 pub mod edits;
 pub mod gaps;
@@ -20,6 +21,7 @@ pub mod overview;
 pub mod pad;
 pub mod pick;
 pub mod picture;
+pub mod selection;
 pub mod session;
 pub mod view;
 pub mod weld;

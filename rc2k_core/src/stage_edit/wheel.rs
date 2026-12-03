@@ -11,9 +11,26 @@ pub fn steps(sum: &mut f32, delta: f32) -> i32 {
     whole as i32
 }
 
+/// How many seconds of flying at the speed one notch of the wheel moves the camera.
+pub const SECONDS_PER_NOTCH: f64 = 0.25;
+
+/// How far the camera moves for `notches` of the wheel (forward when positive) along the unit
+/// vector `forward` of the view, at a flying speed in units a second.
+pub fn dolly(forward: [f64; 3], speed: f64, notches: i32) -> [f64; 3] {
+    let distance = speed * SECONDS_PER_NOTCH * f64::from(notches);
+    forward.map(|v| v * distance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notch_moves_the_camera_along_the_view_by_the_speed() {
+        assert_eq!(dolly([0.0, 0.0, 1.0], 40.0, 1), [0.0, 0.0, 10.0]);
+        assert_eq!(dolly([0.0, 1.0, 0.0], 40.0, -2), [0.0, -20.0, 0.0]);
+        assert_eq!(dolly([1.0, 0.0, 0.0], 100.0, 0), [0.0; 3]);
+    }
 
     #[test]
     fn a_notch_spread_over_frames_is_one_step() {
