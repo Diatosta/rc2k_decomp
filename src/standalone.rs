@@ -703,6 +703,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     if let Err(why) = crate::video::begin(&switches) {
         refuse_second_copy(&why);
     }
+    crate::programs::session::set_watching(switches.mod_dev);
     // Before the folder's lock and log: a folder with no game data is replaced by the one the
     // player picks.
     crate::first_run::find_game_data(switches.game_data.as_deref());

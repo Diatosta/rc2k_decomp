@@ -23,6 +23,8 @@ pub enum Error {
     BadArgument,
     /// A pointer and length outside the program's memory (a wrapper never makes one).
     BadRange,
+    /// Something the game does not keep now.
+    NotKept,
     /// An answer this version of the game does not define.
     Unexpected,
 }
@@ -38,6 +40,7 @@ impl Error {
             Some(HostError::TooBig) => Error::TooBig,
             Some(HostError::Quota) => Error::QuotaUsed,
             Some(HostError::BadArgument) => Error::BadArgument,
+            Some(HostError::NotKept) => Error::NotKept,
             None => Error::Unexpected,
         }
     }
@@ -65,6 +68,7 @@ impl fmt::Display for Error {
             Error::Cancelled => "the player cancelled",
             Error::BadArgument => "an argument the function does not take",
             Error::BadRange => "a range outside the program's memory",
+            Error::NotKept => "something the game does not keep now",
             Error::Unexpected => "an answer this game does not define",
         })
     }

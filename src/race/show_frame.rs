@@ -36,6 +36,7 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     }?;
     crate::race::part_notices::draw(race, o)?;
     crate::net::left::draw(o)?;
+    crate::programs::session::draw(o);
     crate::scene::unlock_frame::unlock_frame(o.gfx);
     if !crate::scene::present_frame::present_frame(o) {
         return Ok(());

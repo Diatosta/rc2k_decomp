@@ -18,7 +18,7 @@ pub(crate) const VALUED: [&str; 11] = [
 ];
 
 /// The switches that take none.
-pub const PLAIN: [&str; 2] = ["--allow-another", "--no-sound"];
+pub const PLAIN: [&str; 3] = ["--allow-another", "--no-sound", "--mod-dev"];
 
 /// What the program's words ask for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -46,6 +46,8 @@ pub struct Switches {
     /// `--encoder`: whether a hardware encoder may be used (`automatic`) or only the software
     /// one (`software`).
     pub encoder: Option<crate::race::render_dialog::VideoEncoder>,
+    /// `--mod-dev`: the mods' program files are watched, and one that changes is loaded again.
+    pub mod_dev: bool,
     /// `--no-sound`: the video has no sound.
     pub no_sound: bool,
     /// `--from` and `--to`: the part of the replay to render, in hundredths of a second from its
@@ -89,10 +91,10 @@ impl Switches {
             let word = args[i].as_ref();
             i += 1;
             if PLAIN.contains(&word) {
-                if word == "--no-sound" {
-                    found.no_sound = true;
-                } else {
-                    found.allow_another = true;
+                match word {
+                    "--no-sound" => found.no_sound = true,
+                    "--mod-dev" => found.mod_dev = true,
+                    _ => found.allow_another = true,
                 }
                 continue;
             }
@@ -230,7 +232,8 @@ mod tests {
         assert!(Switches::from_args(&["--fps", "fast"]).is_err());
         let s = Switches::from_args(&["--quality=Best", "--no-sound"]).unwrap();
         assert_eq!(s.quality, Some(crate::race::render_dialog::Quality::Best));
-        assert!(s.no_sound && !s.allow_another);
+        assert!(s.no_sound && !s.allow_another && !s.mod_dev);
+        assert!(Switches::from_args(&["--mod-dev"]).unwrap().mod_dev);
         assert!(Switches::from_args(&["--quality", "loud"]).is_err());
         let s = Switches::from_args(&["--encoder=Software"]).unwrap();
         assert_eq!(

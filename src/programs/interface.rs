@@ -1,0 +1,491 @@
+//! The host of the interface kind of program (menus, pages, the HUD): one persistent instance per
+//! mod, made when it is first needed and dropped with the mod set, and the calls made on it.
+//!
+//! An interface program never runs in a race's own step: the game calls it for an event it
+//! registered, each call with its own allowance of instructions, clock and output
+//! (`rc2k_core::programs::interface::calls`). What it answers is checked whole before the game
+//! looks at it (`interface::reply`). A program that traps, runs out of memory, gives an answer the
+//! checks refuse for any event but a HUD frame (a frame is forgiven twice in a hundred and twenty
+//! calls), registers something wrong or does not start is *stopped*: its mod's programs are off
+//! until the mods are read again, and a notice names the mod. Nothing takes its place.
+//!
+//! A developer can have the program files watched (`Watch`): a changed file drops the instance
+//! (its memory is lost, its store is not), and the next call makes it again from the new file, so
+//! a build that fails shows its own notice.
+
+use super::runtime::{Limits, ProgramError, ProgramInstance, ProgramRuntime};
+use rc2k_core::content::registry::CONTENT_VERSION;
+use rc2k_core::programs::answers::{QueryService, Sources};
+use rc2k_core::programs::control::Control;
+use rc2k_core::programs::host::{Files, Host, LogLine};
+use rc2k_core::programs::interface::calls::{
+    Health, INIT_LIMITS, MEMORY_BYTES, Outcome, Verdict, limits_of,
+};
+use rc2k_core::programs::interface::registration::{Registered, decode_registrations};
+use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply};
+use rc2k_core::programs::key::{Digest, ModuleHash};
+use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
+use rc2k_program::api::{API_VERSION, log_level};
+use rc2k_program::event::{Class, Event};
+use rc2k_program::kind::Kind;
+use rc2k_program::query::MenuState;
+use rc2k_program::registration::{InitIn, Param};
+use rc2k_program::wire::Out;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+/// How often the watched files are looked at.
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+/// The most notices waiting to be shown; older ones are dropped (they are in the log).
+const MOST_NOTICES: usize = 8;
+/// The log lines of one mod's program the game keeps for the whole session (the rest are counted).
+const SESSION_LOG_LINES: u32 = MAX_LOG_LINES;
+
+/// Reads a program's module.
+pub(crate) type Loader = Box<dyn Fn() -> Result<Vec<u8>, String> + Send>;
+
+/// Takes what a mod's program's queries are answered from (the game's tables, read when its
+/// instance is made, by whoever calls it: they are the game thread's).
+pub(crate) type SourcesMaker<'a> = &'a mut dyn FnMut(&str) -> Result<Arc<Sources>, String>;
+
+/// What the game knows of one mod's interface program before it runs.
+pub(crate) struct Spec {
+    pub mod_id: String,
+    /// The mod's name, for the notices.
+    pub mod_name: String,
+    /// The module's file in the mod, for the log.
+    pub file: String,
+    /// The API version the manifest says the module was built for.
+    pub api: u32,
+    /// The hash the module was accepted with: what the file read must be.
+    pub hash: ModuleHash,
+    pub load: Loader,
+    /// Which mods and values were in force when this was made: an instance is kept through a new
+    /// reading of the mods only when the module and this are the same (its queries were answered
+    /// from that world).
+    pub world: u64,
+    /// Where its reads come from.
+    pub files: fn() -> Box<dyn Files>,
+    /// The file to watch for changes (a developer's reload), if it is a plain file.
+    pub watch: Option<PathBuf>,
+}
+
+/// A program that runs.
+struct Live {
+    instance: Box<dyn ProgramInstance>,
+    sources: Arc<Sources>,
+    registered: Registered,
+    health: Health,
+    /// Log lines kept so far, for the session's cap.
+    log_lines: u32,
+    calls: u64,
+}
+
+enum State {
+    /// Not made: made by the first call that needs it.
+    Waiting,
+    Running(Box<Live>),
+    /// Off, until the mods are read again; the reason is what the player was told.
+    Stopped(String),
+}
+
+/// What the mods page says of a program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Waiting,
+    Running,
+    Stopped(String),
+}
+
+struct Program {
+    spec: Spec,
+    state: State,
+    stamp: Option<(SystemTime, u64)>,
+}
+
+/// One call of an event.
+pub(crate) struct EventCall<'a> {
+    pub event: Event,
+    /// The registration's parameter the call is for (`Param::None` for most events).
+    pub param: Param,
+    /// The input block the game made for the event.
+    pub input: &'a [u8],
+    pub context: ReplyContext,
+    /// Where the menus are, for the `menu_state` topic.
+    pub menu_state: Option<MenuState>,
+}
+
+/// What a call came to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum CallResult {
+    /// The program's checked reply.
+    Reply(Decoded),
+    /// The frame was refused (over its allowance or drawn wrongly): nothing is drawn.
+    Skipped,
+    /// The program registered no handler for this.
+    NoHandler,
+    /// The program is not running (it was stopped, or there is none).
+    Off,
+}
+
+pub(crate) struct InterfaceHost {
+    runtime: Arc<dyn ProgramRuntime + Send + Sync>,
+    programs: Vec<Program>,
+    notices: VecDeque<String>,
+    last_watch: Option<Instant>,
+}
+
+impl InterfaceHost {
+    pub(crate) fn new(runtime: Arc<dyn ProgramRuntime + Send + Sync>) -> Self {
+        Self {
+            runtime,
+            programs: Vec::new(),
+            notices: VecDeque::new(),
+            last_watch: None,
+        }
+    }
+
+    /// The mod set changed or the mods were read again: `specs` are the programs now. A program
+    /// whose module is the one already running keeps its instance; a changed module is made
+    /// again at its next call; a program that was stopped gets another try (that is what reading
+    /// again is for); the others are dropped.
+    pub(crate) fn reload(&mut self, specs: Vec<Spec>) {
+        let mut old = std::mem::take(&mut self.programs);
+        for spec in specs {
+            let kept = old
+                .iter()
+                .position(|p| p.spec.mod_id == spec.mod_id && p.spec.file == spec.file)
+                .map(|n| old.swap_remove(n));
+            let (state, stamp) = match kept {
+                Some(Program {
+                    state: State::Running(live),
+                    stamp,
+                    spec: before,
+                }) if before.hash == spec.hash && before.world == spec.world => {
+                    (State::Running(live), stamp)
+                }
+                _ => (State::Waiting, None),
+            };
+            let stamp = stamp.or_else(|| stamp_of(spec.watch.as_deref()));
+            self.programs.push(Program { spec, state, stamp });
+        }
+        for gone in old {
+            log(&format!(
+                "{}: its interface program {} is gone with the mod set",
+                gone.spec.mod_id, gone.spec.file
+            ));
+        }
+    }
+
+    /// Every program that was stopped is made again at its next call.
+    pub(crate) fn retry_stopped(&mut self) {
+        for program in &mut self.programs {
+            if matches!(program.state, State::Stopped(_)) {
+                program.state = State::Waiting;
+            }
+        }
+    }
+
+    /// Where each program stands, by mod.
+    pub(crate) fn status(&self, mod_id: &str) -> Option<Status> {
+        let program = self.programs.iter().find(|p| p.spec.mod_id == mod_id)?;
+        Some(match &program.state {
+            State::Waiting => Status::Waiting,
+            State::Running(_) => Status::Running,
+            State::Stopped(why) => Status::Stopped(why.clone()),
+        })
+    }
+
+    /// The notices not yet shown, oldest first.
+    pub(crate) fn take_notices(&mut self) -> Vec<String> {
+        self.notices.drain(..).collect()
+    }
+
+    fn notify(&mut self, text: String) {
+        log(&format!("notice: {text}"));
+        if self.notices.len() == MOST_NOTICES {
+            self.notices.pop_front();
+        }
+        self.notices.push_back(text);
+    }
+
+    /// Stops the program `n`: its mod's programs are off, the player is told.
+    fn stop(&mut self, n: usize, why: &str) {
+        let program = &mut self.programs[n];
+        let (counts, id) = match &program.state {
+            State::Running(live) => (
+                format!(
+                    " after {} calls, {} frames refused lately",
+                    live.calls,
+                    live.health.bad_frames()
+                ),
+                program.spec.mod_id.clone(),
+            ),
+            _ => (String::new(), program.spec.mod_id.clone()),
+        };
+        let text = format!(
+            "The mod {}'s program stopped: {why}. It stays off until the mods are read again.",
+            program.spec.mod_name
+        );
+        program.state = State::Stopped(why.to_owned());
+        log(&format!("{id}: interface program stopped{counts}: {why}"));
+        self.notify(text);
+    }
+
+    /// Makes the instance of the program `n` if it is waiting: the module read and checked, the
+    /// set-up run, its registrations checked. A failure stops the program.
+    fn ensure(&mut self, n: usize, sources: SourcesMaker<'_>) {
+        if !matches!(self.programs[n].state, State::Waiting) {
+            return;
+        }
+        match self.make(n, sources) {
+            Ok(live) => self.programs[n].state = State::Running(Box::new(live)),
+            Err(why) => self.stop(n, &why),
+        }
+    }
+
+    fn make(&self, n: usize, sources: SourcesMaker<'_>) -> Result<Live, String> {
+        let spec = &self.programs[n].spec;
+        let bytes = (spec.load)().map_err(|e| format!("its module cannot be read: {e}"))?;
+        if Digest::of(&bytes) != spec.hash {
+            return Err(
+                "its module is not the one the mod was accepted with (read the mods again)"
+                    .to_owned(),
+            );
+        }
+        let sources =
+            sources(&spec.mod_id).map_err(|e| format!("the game's content cannot be read: {e}"))?;
+        let mut host = Host::new((spec.files)(), Arc::new(Control::new()));
+        host.set_queries(Box::new(QueryService::new(
+            sources.clone(),
+            Class::Presentation,
+        )));
+        let limits = Limits {
+            fuel: INIT_LIMITS.fuel,
+            time: INIT_LIMITS.time,
+            memory: MEMORY_BYTES,
+            output: INIT_LIMITS.output,
+        };
+        let mut instance = self
+            .runtime
+            .instantiate(&bytes, spec.api, host, limits)
+            .map_err(|e| format!("it {e}"))?;
+        let mut told = Out::new(1);
+        InitIn {
+            api_version: API_VERSION,
+            content_version: CONTENT_VERSION,
+        }
+        .write(&mut told);
+        let told = told
+            .finish()
+            .map_err(|_| "the game's start-up record did not fit".to_owned())?;
+        let run = instance.init_raw(&told);
+        let lines = instance.host().take_log();
+        let output = match run {
+            Ok(output) => output,
+            Err(e) => {
+                write_log(&spec.mod_id, &mut 0, &lines);
+                return Err(format!("it did not start: it {e}"));
+            }
+        };
+        let mut kept = 0;
+        write_log(&spec.mod_id, &mut kept, &lines);
+        let registered = decode_registrations(&output.bytes, Kind::Interface)
+            .map_err(|why| format!("it registered what the game does not take: it {why}"))?;
+        log(&format!(
+            "{}: interface program {} {} registered {} handlers, {} pictures ({} instructions, {} KB)",
+            spec.mod_id,
+            spec.file,
+            spec.hash.prefix(8),
+            registered.registrations.len(),
+            registered.resources.len(),
+            output.stats.fuel,
+            output.stats.memory >> 10,
+        ));
+        Ok(Live {
+            instance,
+            sources,
+            registered,
+            health: Health::new(),
+            log_lines: kept,
+            calls: 0,
+        })
+    }
+
+    /// The handlers the mod's program registered, made first if the program was waiting; none
+    /// while it is off.
+    pub(crate) fn registrations(
+        &mut self,
+        mod_id: &str,
+        sources: SourcesMaker<'_>,
+    ) -> Vec<rc2k_program::registration::Registration> {
+        let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) else {
+            return Vec::new();
+        };
+        self.ensure(n, sources);
+        match &self.programs[n].state {
+            State::Running(live) => live.registered.registrations.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Calls the mod's handler of `call.event` for `call.param`.
+    pub(crate) fn call(
+        &mut self,
+        mod_id: &str,
+        call: &EventCall<'_>,
+        sources: SourcesMaker<'_>,
+    ) -> CallResult {
+        let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) else {
+            return CallResult::Off;
+        };
+        self.ensure(n, sources);
+        let State::Running(live) = &mut self.programs[n].state else {
+            return CallResult::Off;
+        };
+        let Some(handler) = live
+            .registered
+            .registrations
+            .iter()
+            .find(|r| r.event == call.event && r.param == call.param)
+            .map(|r| r.handler)
+        else {
+            return CallResult::NoHandler;
+        };
+        let allowance = limits_of(call.event);
+        live.instance.set_limits(Limits {
+            fuel: allowance.fuel,
+            time: allowance.time,
+            memory: MEMORY_BYTES,
+            output: allowance.output,
+        });
+        live.sources.set_menu_state(call.menu_state.clone());
+        live.calls += 1;
+        let run = live.instance.call_raw(Kind::Interface, handler, call.input);
+        let mut context = call.context;
+        context.draw.pictures = live.registered.resources.len();
+        let (outcome, reply, lines) = match run {
+            Ok(output) => {
+                let reply = decode_reply(call.event, &call.param, &output.bytes, &context);
+                match reply {
+                    Ok(reply) => (Outcome::Fine, Some(reply), output.log),
+                    Err(why) => (
+                        Outcome::Bad(format!("returned a reply that {why}")),
+                        None,
+                        output.log,
+                    ),
+                }
+            }
+            Err(e) => (outcome_of(&e), None, live.instance.host().take_log()),
+        };
+        let id = self.programs[n].spec.mod_id.clone();
+        let State::Running(live) = &mut self.programs[n].state else {
+            return CallResult::Off;
+        };
+        write_log(&id, &mut live.log_lines, &lines);
+        match (live.health.record(call.event, outcome), reply) {
+            (Verdict::Keep, Some(reply)) => CallResult::Reply(reply),
+            (Verdict::Stop(why), _) => {
+                self.stop(n, &format!("its {} {why}", call.event.name()));
+                CallResult::Off
+            }
+            _ => CallResult::Skipped,
+        }
+    }
+
+    /// Looks at the watched files (at most once a second): a changed module is dropped, so the
+    /// next call makes it again from the new file. Gives the mods whose program changed.
+    pub(crate) fn poll_files(&mut self, now: Instant) -> Vec<String> {
+        if self
+            .last_watch
+            .is_some_and(|last| now.duration_since(last) < WATCH_EVERY)
+        {
+            return Vec::new();
+        }
+        self.last_watch = Some(now);
+        let mut changed = Vec::new();
+        for n in 0..self.programs.len() {
+            let program = &self.programs[n];
+            let Some(path) = program.spec.watch.clone() else {
+                continue;
+            };
+            let stamp = stamp_of(Some(&path));
+            if stamp == program.stamp {
+                continue;
+            }
+            self.programs[n].stamp = stamp;
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let hash = Digest::of(&bytes);
+                    let id = self.programs[n].spec.mod_id.clone();
+                    if hash == self.programs[n].spec.hash {
+                        continue;
+                    }
+                    log(&format!(
+                        "{id}: its program {} changed ({}), made again at its next call",
+                        self.programs[n].spec.file,
+                        hash.prefix(8)
+                    ));
+                    let program = &mut self.programs[n];
+                    program.spec.hash = hash;
+                    program.spec.load = Box::new(move || Ok(bytes.clone()));
+                    program.state = State::Waiting;
+                    changed.push(id);
+                }
+                Err(e) => {
+                    let why = format!("its module cannot be read: {e}");
+                    self.stop(n, &why);
+                    changed.push(self.programs[n].spec.mod_id.clone());
+                }
+            }
+        }
+        changed
+    }
+}
+
+/// The size and time of the file, to tell whether it changed.
+fn stamp_of(path: Option<&std::path::Path>) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(path?).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+/// How a failed call counts in the policy: running over the allowance or giving too much is a
+/// bad call (a frame is skipped), the rest is the program's fault for good.
+fn outcome_of(e: &ProgramError) -> Outcome {
+    match e {
+        ProgramError::OutOfFuel | ProgramError::TookTooLong(_) | ProgramError::Misbehaved(_) => {
+            Outcome::Bad(e.to_string())
+        }
+        _ => Outcome::Fatal(e.to_string()),
+    }
+}
+
+fn log(text: &str) {
+    crate::program_log::log(&format!("mods: {text}"));
+}
+
+/// The program's lines in the log, until the session's cap of them is used.
+fn write_log(id: &str, kept: &mut u32, lines: &[LogLine]) {
+    for line in lines {
+        if *kept >= SESSION_LOG_LINES {
+            if *kept == SESSION_LOG_LINES {
+                *kept += 1;
+                log(&format!(
+                    "{id}: the program's log is full; its later lines are dropped"
+                ));
+            }
+            return;
+        }
+        *kept += 1;
+        let level = match line.level {
+            log_level::ERROR => "error",
+            log_level::WARN => "warn",
+            log_level::INFO => "info",
+            _ => "debug",
+        };
+        let text: String = line.text.chars().take(MAX_LOG_LINE_BYTES).collect();
+        crate::program_log::log(&format!("program of {id} [{level}]: {text}"));
+    }
+}

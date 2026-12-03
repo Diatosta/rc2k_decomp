@@ -3,7 +3,9 @@
 
 use rc2k_core::programs::host::{Host, LogLine};
 use rc2k_core::programs::key::ReadFile;
-use rc2k_core::programs::limits::{MAX_CALL_SECONDS, MAX_FUEL_PER_CALL, MAX_MEMORY};
+use rc2k_core::programs::limits::{
+    MAX_CALL_SECONDS, MAX_FUEL_PER_CALL, MAX_MEMORY, MAX_OUTPUT_BYTES,
+};
 use rc2k_program::kind::Kind;
 use std::fmt;
 use std::time::Duration;
@@ -15,8 +17,10 @@ pub struct Limits {
     pub fuel: u64,
     /// The clock, from the call's start to its end.
     pub time: Duration,
-    /// The bytes the module's memory may grow to.
+    /// The bytes the module's memory may grow to (fixed when the instance is made).
     pub memory: u64,
+    /// The bytes an output block may be.
+    pub output: usize,
 }
 
 impl Limits {
@@ -26,6 +30,7 @@ impl Limits {
             fuel: MAX_FUEL_PER_CALL,
             time: Duration::from_secs(MAX_CALL_SECONDS),
             memory: MAX_MEMORY,
+            output: MAX_OUTPUT_BYTES,
         }
     }
 }
@@ -120,7 +125,23 @@ impl fmt::Display for ProgramError {
 
 /// An instance of a program: the module made ready, alive until it is dropped.
 pub trait ProgramInstance: Send {
-    /// Runs `rc2k_init`: the handlers the program registers.
+    /// Runs `rc2k_init` with `input` and gives its output block as it is: the kind of program
+    /// decides how it is read. The lines it wrote to the log stay in the host (`host().take_log()`).
+    fn init_raw(&mut self, input: &[u8]) -> Result<CallOutput, ProgramError>;
+
+    /// Runs the handler numbered `handler` of the program for the job `kind`, whatever the program
+    /// registered: whoever calls checks the number against the registration.
+    fn call_raw(
+        &mut self,
+        kind: Kind,
+        handler: u32,
+        input: &[u8],
+    ) -> Result<CallOutput, ProgramError>;
+
+    /// The limits of the calls that follow (the memory stays what the instance was made with).
+    fn set_limits(&mut self, limits: Limits);
+
+    /// Runs `rc2k_init` for a course builder: the handlers (kinds) the program registers.
     fn init(&mut self) -> Result<Vec<Kind>, ProgramError>;
 
     /// Runs the handler of `handler` (which `init` registered) with the input block.

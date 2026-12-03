@@ -14,6 +14,7 @@ use crate::programs::key::{Digest, ModuleHash};
 use crate::programs::limits::MAX_MODULE_BYTES;
 use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
 use crate::stage_edit::image::CourseImage;
+use rc2k_program::kind::Kind;
 
 /// A mod that passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub struct Program {
     pub file: String,
     /// The API version it was built for.
     pub api: u32,
+    /// What the module is started for (the manifest's `kind`).
+    pub kind: Kind,
     /// The SHA-256 of the module: what replays and the cache know it by, and what the player is shown.
     pub hash: ModuleHash,
     /// The module's size in bytes.
@@ -58,14 +61,15 @@ pub struct Program {
 }
 
 impl Program {
-    /// "build.wasm 4a1b2c3d (120 KB, api 1)": a line for the mods page and the log.
+    /// "build.wasm 4a1b2c3d (120 KB, api 1, course_builder)": a line for the mods page and the log.
     pub fn describe(&self) -> String {
         format!(
-            "{} {} ({} KB, api {})",
+            "{} {} ({} KB, api {}, {})",
             self.file,
             self.hash.prefix(8),
             self.len.div_ceil(1024),
-            self.api
+            self.api,
+            self.kind.name()
         )
     }
 }
@@ -94,6 +98,7 @@ fn programs_of(
             Ok(Program {
                 file: def.file.clone(),
                 api: def.api,
+                kind: def.kind,
                 hash: Digest::of(bytes),
                 len: bytes.len(),
             })

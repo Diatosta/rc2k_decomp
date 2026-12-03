@@ -72,6 +72,9 @@ pub struct Row {
     pub in_force: bool,
     /// How many settings the mod offers.
     pub settings: usize,
+    /// The mod's programs, in words ("interface", "course builder"); an interface program that
+    /// was stopped says so and why (`programs::session`).
+    pub programs: Vec<String>,
 }
 
 /// The values the settings of the accepted mods have, by the mod's id (a mod with no settings
@@ -463,6 +466,7 @@ pub fn start() {
         &car_patches_of(&folders, &chosen.ids),
         &new_cars_of(&folders, &chosen.ids),
     );
+    let specs = interface_specs(&folders, &chosen.ids, &chosen.values);
     *state() = Some(State {
         folders,
         list,
@@ -477,6 +481,7 @@ pub fn start() {
         edits: chosen.edits,
         session: None,
     });
+    crate::programs::session::reload(specs);
 }
 
 /// The archives in force, to read files out of (`read_archived`).
@@ -616,8 +621,17 @@ fn rows_of(
                 Some(Folder { result: Ok(m), .. }) => m.manifest.settings.len(),
                 _ => 0,
             };
+            let programs = match folder {
+                Some(Folder { result: Ok(m), .. }) => m
+                    .programs
+                    .iter()
+                    .map(|p| p.kind.name().replace('_', " "))
+                    .collect(),
+                _ => Vec::new(),
+            };
             Row {
                 settings,
+                programs,
                 id: entry.id.clone(),
                 name,
                 version,
@@ -635,9 +649,97 @@ fn rows_of(
 
 /// The mods of the list in order, as the page shows them.
 pub fn rows() -> Vec<Row> {
-    state().as_ref().map_or_else(Vec::new, |s| {
+    let mut rows = state().as_ref().map_or_else(Vec::new, |s| {
         rows_of(&s.folders, &s.list, &s.in_force, &s.left_out)
-    })
+    });
+    // Where an interface program stands is the host's to say (the state's lock is not held now).
+    for row in &mut rows {
+        if let Some(text) = crate::programs::session::status_text(&row.id)
+            && let Some(slot) = row.programs.iter_mut().find(|p| *p == "interface")
+        {
+            *slot = text;
+        }
+    }
+    rows
+}
+
+/// The module `file` of the folder `folder`, read: out of its archive, or from its folder.
+fn module_loader(
+    folder: &Folder,
+    file: &str,
+) -> (
+    crate::programs::interface::Loader,
+    Option<std::path::PathBuf>,
+) {
+    if let Some(archive) = folder.archive.clone() {
+        let file = file.to_owned();
+        return (Box::new(move || archive.read(file.as_bytes())), None);
+    }
+    let path = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+        .map(|root| {
+            let mut path = crate::files::host_path(&root);
+            if !folder.under.is_empty() {
+                path.push(&folder.under);
+            }
+            path.push(&folder.id);
+            path.join(file)
+        })
+        .ok();
+    let read_from = path.clone();
+    (
+        Box::new(move || {
+            let path = read_from.as_ref().ok_or("the mods folder is not known")?;
+            std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+        }),
+        path,
+    )
+}
+
+/// The interface programs of the mods `in_force`, as the host takes them. `world` tells the host
+/// whether an instance made before was answered from the same game (the mods and values in force).
+fn interface_specs(
+    folders: &[Folder],
+    in_force: &[String],
+    values: &Values,
+) -> Vec<crate::programs::interface::Spec> {
+    use std::hash::{Hash, Hasher};
+    let mut world = std::collections::hash_map::DefaultHasher::new();
+    for id in in_force {
+        id.hash(&mut world);
+        if let Some(m) = accepted_of(folders, id) {
+            m.fingerprint.to_string().hash(&mut world);
+        }
+        format!("{:?}", values.get(id)).hash(&mut world);
+    }
+    let world = world.finish();
+    let mut specs = Vec::new();
+    for id in in_force {
+        let Some(folder) = folders.iter().find(|f| f.id == *id) else {
+            continue;
+        };
+        let Ok(accepted) = &folder.result else {
+            continue;
+        };
+        for program in accepted
+            .programs
+            .iter()
+            .filter(|p| p.kind == rc2k_program::kind::Kind::Interface)
+        {
+            let (load, watch) = module_loader(folder, &program.file);
+            specs.push(crate::programs::interface::Spec {
+                mod_id: id.clone(),
+                mod_name: accepted.manifest.name.clone(),
+                file: program.file.clone(),
+                api: program.api,
+                hash: program.hash,
+                load,
+                world,
+                files: || Box::new(crate::programs::game_files::GameFiles),
+                watch,
+            });
+        }
+    }
+    specs
 }
 
 /// The bits of the areas the files of `accepted` are in.
@@ -1312,7 +1414,10 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
         let values = resolved_values(&s.folders, &s.saved).0;
         (chosen_by(&s.folders, &s.list, &values), content)
     };
-    put_in_force(Reach::Menus(o), chosen, content)
+    let put = put_in_force(Reach::Menus(o), chosen, content);
+    // Reading the mods again is the player's way to try a stopped program once more.
+    crate::programs::session::retry_stopped();
+    put
 }
 
 /// What differs between the mods `before` and `after` that are both there (a mod that is only in
@@ -1494,7 +1599,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
     {
         crate::saves::mod_records::save(o)?;
     }
-    {
+    let specs = {
         let mut guard = state();
         let Some(s) = guard.as_mut() else {
             return Ok(());
@@ -1527,7 +1632,10 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
                 .find(|m| m.content_id == selected.content_id);
             stage_redirect::select(now.as_ref());
         }
-    }
+        interface_specs(&s.folders, &s.in_force, &s.values)
+    };
+    // The programs of the mods now in force: those of a mod that is gone are dropped with it.
+    crate::programs::session::reload(specs);
     if let Some(o) = menus {
         reload::run(o, reloads, records_differ)?;
     }

@@ -17,7 +17,7 @@ use rc2k_core::programs::host::{Host, OutputError, guest_range, output_at};
 use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
     FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_INPUT_BYTES, MAX_MEMORIES,
-    MAX_MODULE_BYTES, MAX_OUTPUT_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
+    MAX_MODULE_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
 };
 use rc2k_program::api::{
     self, EXPORT_ALLOC, EXPORT_API, EXPORT_CALL, EXPORT_FREE, EXPORT_INIT, EXPORT_MEMORY,
@@ -295,6 +295,24 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     linker
         .func_wrap(
             IMPORT_MODULE,
+            api::QUERY,
+            move |mut caller: Caller<'_, State>,
+                  topic: u32,
+                  version: u32,
+                  args: u32,
+                  args_len: u32,
+                  dst: u32,
+                  dst_len: u32|
+                  -> i32 {
+                with_host(&mut caller, no_memory, |host, memory| {
+                    host.query(memory, topic, version, (args, args_len), (dst, dst_len))
+                })
+            },
+        )
+        .map_err(bad)?;
+    linker
+        .func_wrap(
+            IMPORT_MODULE,
             api::FAIL,
             move |mut caller: Caller<'_, State>, ptr: u32, len: u32| -> i32 {
                 with_host(&mut caller, no_memory, |host, memory| {
@@ -459,18 +477,43 @@ impl Running {
     /// The output the call left at `slot`: copied out and given back to the program.
     fn take_output(&mut self, slot: u32) -> Result<Vec<u8>, ProgramError> {
         let memory = self.memory.data(&self.store);
-        let (range, (ptr, len)) = output_at(memory, slot, MAX_OUTPUT_BYTES).map_err(|e| {
+        let most = self.limits.output;
+        let (range, (ptr, len)) = output_at(memory, slot, most).map_err(|e| {
             ProgramError::Misbehaved(match e {
                 OutputError::NoAnswer => "did not say where its output is".into(),
                 OutputError::OutsideMemory => "gave an output outside its own memory".into(),
                 OutputError::TooLong(len) => {
-                    format!("gave an output of {len} bytes, more than {MAX_OUTPUT_BYTES}")
+                    format!("gave an output of {len} bytes, more than {most}")
                 }
             })
         })?;
         let bytes = memory[range].to_vec();
         self.free(ptr, len)?;
         Ok(bytes)
+    }
+
+    fn check_input(&self, input: &[u8]) -> Result<(), ProgramError> {
+        if input.len() > MAX_INPUT_BYTES {
+            return Err(ProgramError::Internal(format!(
+                "an input of {} bytes, more than {MAX_INPUT_BYTES}",
+                input.len()
+            )));
+        }
+        Ok(())
+    }
+
+    /// What a finished call gives: the output with the files read, the log lines and the cost.
+    fn finish_call(&mut self, bytes: Vec<u8>) -> CallOutput {
+        let stats = self.stats();
+        let host = &mut self.store.data_mut().host;
+        let reads: Vec<ReadFile> = host.reads().to_vec();
+        let log = host.take_log();
+        CallOutput {
+            bytes,
+            reads,
+            log,
+            stats,
+        }
     }
 
     /// The status of a call: a failure is the program's with the reason it gave.
@@ -497,17 +540,57 @@ impl Running {
 }
 
 impl ProgramInstance for Running {
-    fn init(&mut self) -> Result<Vec<Kind>, ProgramError> {
+    fn init_raw(&mut self, input: &[u8]) -> Result<CallOutput, ProgramError> {
+        self.check_input(input)?;
         self.store.data_mut().host.begin_call(None);
         self.begin();
+        let (in_ptr, in_len) = self.put(input)?;
         let slot = self.alloc(8)?;
         let f = self.init;
-        let status = self.invoke(&f, (0, 0, slot))?;
+        let status = self.invoke(&f, (in_ptr, in_len, slot))?;
         self.check_status(status)?;
         let bytes = self.take_output(slot)?;
         self.free(slot, 8)?;
+        self.free(in_ptr, in_len)?;
+        // The set-up's log lines stay in the host for whoever runs it to take.
+        let mut output = self.finish_call(bytes);
+        let lines = std::mem::take(&mut output.log);
+        self.store.data_mut().host.keep_log(lines);
+        Ok(output)
+    }
+
+    fn call_raw(
+        &mut self,
+        kind: Kind,
+        handler: u32,
+        input: &[u8],
+    ) -> Result<CallOutput, ProgramError> {
+        self.check_input(input)?;
+        self.store.data_mut().host.begin_call(Some(kind));
+        self.begin();
+        let (in_ptr, in_len) = self.put(input)?;
+        let slot = self.alloc(8)?;
+        let f = self.call;
+        let status = self.invoke(&f, (handler, in_ptr, in_len, slot))?;
+        self.check_status(status)?;
+        let bytes = self.take_output(slot)?;
+        self.free(slot, 8)?;
+        self.free(in_ptr, in_len)?;
+        Ok(self.finish_call(bytes))
+    }
+
+    fn set_limits(&mut self, limits: Limits) {
+        self.limits = Limits {
+            memory: self.limits.memory,
+            ..limits
+        };
+    }
+
+    fn init(&mut self) -> Result<Vec<Kind>, ProgramError> {
+        let output = self.init_raw(&[])?;
         let bad = |why: &str| ProgramError::Misbehaved(format!("registered handlers {why}"));
-        let block = Block::parse(&bytes).map_err(|_| bad("in something that is not a block"))?;
+        let block =
+            Block::parse(&output.bytes).map_err(|_| bad("in something that is not a block"))?;
         let mut handlers = Vec::new();
         for record in block.all(OUT_HANDLER) {
             let mut fields = Fields::new(record);
@@ -533,31 +616,7 @@ impl ProgramInstance for Running {
                 handler.name()
             )));
         }
-        if input.len() > MAX_INPUT_BYTES {
-            return Err(ProgramError::Internal(format!(
-                "an input of {} bytes, more than {MAX_INPUT_BYTES}",
-                input.len()
-            )));
-        }
-        self.store.data_mut().host.begin_call(Some(handler));
-        self.begin();
-        let (in_ptr, in_len) = self.put(input)?;
-        let slot = self.alloc(8)?;
-        let f = self.call;
-        let status = self.invoke(&f, (handler.code(), in_ptr, in_len, slot))?;
-        self.check_status(status)?;
-        let bytes = self.take_output(slot)?;
-        self.free(slot, 8)?;
-        self.free(in_ptr, in_len)?;
-        let host = &mut self.store.data_mut().host;
-        let reads: Vec<ReadFile> = host.reads().to_vec();
-        let log = host.take_log();
-        Ok(CallOutput {
-            bytes,
-            reads,
-            log,
-            stats: self.stats(),
-        })
+        self.call_raw(handler, handler.code(), input)
     }
 
     fn host(&mut self) -> &mut Host {

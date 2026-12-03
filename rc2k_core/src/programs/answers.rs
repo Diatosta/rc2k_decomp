@@ -7,12 +7,15 @@
 //! invented: a topic the game does not keep, or has no data for now, is refused, not answered
 //! empty.
 
-use super::interface::query::Query;
+use super::host::{Queries, QueryFailure};
+use super::interface::query::{Query, QueryRefusal, check_query};
 use crate::content::registry::Registry;
 use crate::mods::setting_def::{Def, Kind, Value};
 use crate::mods::setting_values::Resolved;
 use rc2k_program::action::Mode;
+use rc2k_program::api::HostError;
 use rc2k_program::block::{BlockError, BlockWriter};
+use rc2k_program::event::Class;
 use rc2k_program::limits::{
     MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
     MAX_QUERY_BYTES_PER_INIT,
@@ -24,6 +27,7 @@ use rc2k_program::query::{
 use rc2k_program::tags::course_builder::{SETTING_BOOL, SETTING_CHOICE, SETTING_INT};
 use rc2k_program::wire::Out;
 use std::fmt;
+use std::sync::{Arc, Mutex};
 
 /// What the game keeps of the player's progress, each part `None` while it keeps none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -370,6 +374,111 @@ pub fn answer(
     Ok(bytes)
 }
 
+/// Everything the queries of one mod's program are answered from, taken once and shared by the
+/// calls (`QueryService`): so every query of a call sees the same game. The menus' place is the one
+/// part that moves, set by whoever calls the program.
+pub struct Sources {
+    registry: Registry,
+    settings: Vec<SettingRecord>,
+    progress: Progress,
+    menu_state: Mutex<Option<MenuState>>,
+}
+
+impl Sources {
+    pub fn new(registry: Registry, settings: Vec<SettingRecord>, progress: Progress) -> Self {
+        Self {
+            registry,
+            settings,
+            progress,
+            menu_state: Mutex::new(None),
+        }
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// Where the menus are now (none outside the menus), for the `menu_state` topic.
+    pub fn set_menu_state(&self, state: Option<MenuState>) {
+        *self
+            .menu_state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = state;
+    }
+
+    /// The answer to `query`, charged to `budget`.
+    pub fn answer(&self, query: &Query, budget: &mut Budget) -> Result<Vec<u8>, AnswerError> {
+        let menu_state = self
+            .menu_state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let content = Content {
+            registry: &self.registry,
+            settings: &self.settings,
+            menu_state: menu_state.as_ref(),
+            progress: &self.progress,
+        };
+        answer(query, &content, budget)
+    }
+}
+
+/// The code a program sees for an answer that is refused.
+fn code_of(e: &AnswerError) -> HostError {
+    match e {
+        AnswerError::TooManyQueries(_) | AnswerError::TooManyBytes(_) => HostError::Quota,
+        AnswerError::BadArguments(..) | AnswerError::UnknownMode(_) => HostError::BadArgument,
+        AnswerError::UnknownId(..) => HostError::NotFound,
+        AnswerError::NotKept(_) => HostError::NotKept,
+        AnswerError::Encoding(_) => HostError::TooBig,
+    }
+}
+
+/// The `query` import's answerer for one instance: checks the query as its class allows, answers
+/// from the shared sources and counts the call's queries and bytes (the start-up call has the
+/// larger budget).
+pub struct QueryService {
+    sources: Arc<Sources>,
+    class: Class,
+    budget: Budget,
+}
+
+impl QueryService {
+    pub fn new(sources: Arc<Sources>, class: Class) -> Self {
+        Self {
+            sources,
+            class,
+            budget: Budget::per_call(),
+        }
+    }
+}
+
+impl Queries for QueryService {
+    fn begin_call(&mut self, setup: bool) {
+        self.budget = if setup {
+            Budget::per_init()
+        } else {
+            Budget::per_call()
+        };
+    }
+
+    fn query(&mut self, topic: u32, version: u32, args: &[u8]) -> Result<Vec<u8>, QueryFailure> {
+        let query = check_query(topic, version, args, self.class).map_err(|e| QueryFailure {
+            error: match e {
+                QueryRefusal::WrongClass(_) => HostError::NotAllowed,
+                _ => HostError::BadArgument,
+            },
+            why: format!("a query that {e}"),
+        })?;
+        self.sources
+            .answer(&query, &mut self.budget)
+            .map_err(|e| QueryFailure {
+                error: code_of(&e),
+                why: format!("a query that {e}"),
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,5 +797,77 @@ mod tests {
                 assert_eq!(a, b);
             }
         }
+    }
+
+    #[test]
+    fn the_service_answers_by_class_and_budget_and_names_why_it_refuses() {
+        let sources = Arc::new(Sources::new(registry(), Vec::new(), Progress::default()));
+        let args = |ids: &[&str]| {
+            let mut out = Out::new(1);
+            QueryArgs {
+                ids: ids.iter().map(|s| (*s).to_owned()).collect(),
+                ints: Vec::new(),
+            }
+            .write(&mut out);
+            out.finish().unwrap()
+        };
+        let mut service = QueryService::new(sources.clone(), Class::Presentation);
+        service.begin_call(false);
+        let rallies = service.query(Topic::Rallies.code(), 1, &args(&[])).unwrap();
+        assert_eq!(records(&rallies).len(), 6);
+        let refused = |e: Result<Vec<u8>, QueryFailure>| e.unwrap_err();
+        assert_eq!(
+            refused(service.query(99, 1, &args(&[]))).error,
+            HostError::BadArgument
+        );
+        assert_eq!(
+            refused(service.query(Topic::Rallies.code(), 1, &args(&["game:99"]))).error,
+            HostError::NotFound
+        );
+        assert_eq!(
+            refused(service.query(Topic::Stats.code(), 1, &args(&[]))).error,
+            HostError::NotKept
+        );
+        // A play handler may not ask for the menus' place; a presentation one may.
+        service.begin_call(false);
+        assert!(
+            service
+                .query(Topic::MenuState.code(), 1, &args(&[]))
+                .is_err()
+        );
+        sources.set_menu_state(Some(MenuState {
+            page: 3,
+            entry: "x".into(),
+            players: 1,
+            cars: Vec::new(),
+        }));
+        let mut play = QueryService::new(sources.clone(), Class::Play);
+        play.begin_call(false);
+        assert_eq!(
+            refused(play.query(Topic::MenuState.code(), 1, &args(&[]))).error,
+            HostError::NotAllowed
+        );
+        // The call's queries are counted; the set-up has more; a new call starts again.
+        service.begin_call(false);
+        for _ in 0..MAX_QUERIES_PER_CALL {
+            service
+                .query(Topic::Rallies.code(), 1, &args(&["game:0"]))
+                .unwrap();
+        }
+        let over = refused(service.query(Topic::Rallies.code(), 1, &args(&["game:0"])));
+        assert_eq!(over.error, HostError::Quota);
+        assert!(over.why.contains("queries"), "{}", over.why);
+        service.begin_call(true);
+        for _ in 0..MAX_QUERIES_PER_CALL + 1 {
+            service
+                .query(Topic::Rallies.code(), 1, &args(&["game:0"]))
+                .unwrap();
+        }
+        service.begin_call(false);
+        assert!(
+            service
+                .query(Topic::Rallies.code(), 1, &args(&["game:0"]))
+                .is_ok()
+        );
     }
 }

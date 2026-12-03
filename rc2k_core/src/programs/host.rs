@@ -1,5 +1,5 @@
-//! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`
-//! and `fail`. The program's memory is a byte slice the runtime lends; every pointer and length the
+//! The game's answers to a program's calls (`rc2k_program::api`): `read`, `size`, `log`, `progress`,
+//! `fail` and (API 2) `query`. The program's memory is a byte slice the runtime lends; every pointer and length the
 //! program gives is checked against it (no sum wraps), every path against the overlay's rules and the
 //! kind of job's folders, every count against the limits. A call never panics and never
 //! touches anything but the slice it is lent, the files by the allow-list, and these counters; what
@@ -38,6 +38,23 @@ pub trait Files: Send {
     fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError>;
 }
 
+/// Why a query is not answered: the code the program sees, and the reason for the log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueryFailure {
+    pub error: HostError,
+    pub why: String,
+}
+
+/// What answers a program's `query` calls (`programs::answers::QueryService`). The host checks
+/// the memory ranges and copies; the answerer checks the topic, the version, the arguments, the
+/// class of the call and the call's budget.
+pub trait Queries: Send {
+    /// A call starts: the set-up (`setup`, with the larger budget) or a handler's.
+    fn begin_call(&mut self, setup: bool);
+    /// The answer to a query: a block of records.
+    fn query(&mut self, topic: u32, version: u32, args: &[u8]) -> Result<Vec<u8>, QueryFailure>;
+}
+
 /// A line the program wrote to the log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogLine {
@@ -55,6 +72,7 @@ struct Held {
 pub struct Host {
     files: Box<dyn Files>,
     control: Arc<Control>,
+    queries: Option<Box<dyn Queries>>,
     /// The job the current call is for: what its reads may reach (none: nothing).
     kind: Option<Kind>,
     held: HashMap<String, Held>,
@@ -96,6 +114,7 @@ impl Host {
         Self {
             files,
             control,
+            queries: None,
             kind: None,
             held: HashMap::new(),
             held_bytes: 0,
@@ -112,10 +131,18 @@ impl Host {
         &self.control
     }
 
+    /// What answers the program's `query` calls. Without one every query is not allowed.
+    pub fn set_queries(&mut self, queries: Box<dyn Queries>) {
+        self.queries = Some(queries);
+    }
+
     /// A call of the program starts, for the job `kind` (none for the program's set-up): the counts
     /// start again, the failure text and the list of files read are cleared.
     pub fn begin_call(&mut self, kind: Option<Kind>) {
         self.kind = kind;
+        if let Some(queries) = &mut self.queries {
+            queries.begin_call(kind.is_none());
+        }
         self.read_calls = 0;
         self.copied = 0;
         self.log_lines = 0;
@@ -131,6 +158,12 @@ impl Host {
     /// The lines written since the last time, oldest first.
     pub fn take_log(&mut self) -> Vec<LogLine> {
         std::mem::take(&mut self.log)
+    }
+
+    /// Puts lines back that were taken too early, before the ones written since.
+    pub fn keep_log(&mut self, mut lines: Vec<LogLine>) {
+        lines.append(&mut self.log);
+        self.log = lines;
     }
 
     /// The files read in this call, each once with the hash of what was read, in the order first
@@ -281,6 +314,69 @@ impl Host {
             Ok(())
         })();
         answer.map_or_else(HostError::code, |()| 0)
+    }
+
+    /// A line for the log from the game on the program's behalf; it counts as one of the call's lines.
+    fn note(&mut self, level: u32, text: String) {
+        if self.log_lines < MAX_LOG_LINES {
+            self.log_lines += 1;
+            self.log.push(LogLine {
+                level,
+                text: printable(text.as_bytes()),
+            });
+        }
+    }
+
+    /// `query(topic, version, args_ptr, args_len, dst_ptr, dst_len)`: the answer's length, copied to
+    /// `dst`, or an error's code. The answer is made whole first and refused when it does not fit.
+    pub fn query(
+        &mut self,
+        memory: &mut [u8],
+        topic: u32,
+        version: u32,
+        args: (u32, u32),
+        dst: (u32, u32),
+    ) -> i32 {
+        match self.try_query(memory, topic, version, args, dst) {
+            Ok(n) => i32::try_from(n).unwrap_or(HostError::TooBig.code()),
+            Err(e) => e.code(),
+        }
+    }
+
+    fn try_query(
+        &mut self,
+        memory: &mut [u8],
+        topic: u32,
+        version: u32,
+        args: (u32, u32),
+        dst: (u32, u32),
+    ) -> Result<usize, HostError> {
+        let args = guest_range(memory.len(), args.0, args.1)?;
+        let dst = guest_range(memory.len(), dst.0, dst.1)?;
+        let args = memory[args].to_vec();
+        let Some(queries) = &mut self.queries else {
+            return Err(HostError::NotAllowed);
+        };
+        let answer = match queries.query(topic, version, &args) {
+            Ok(answer) => answer,
+            Err(QueryFailure { error, why }) => {
+                self.note(log_level::WARN, format!("the game refused a query: {why}"));
+                return Err(error);
+            }
+        };
+        if answer.len() > dst.len() {
+            self.note(
+                log_level::WARN,
+                format!(
+                    "the answer to a query is {} bytes, which does not fit the {} the program gave room for",
+                    answer.len(),
+                    dst.len()
+                ),
+            );
+            return Err(HostError::TooBig);
+        }
+        memory[dst.start..dst.start + answer.len()].copy_from_slice(&answer);
+        Ok(answer.len())
     }
 
     /// `progress(done, total)`: 1 when the player cancelled, else 0, or an error's code.
@@ -603,6 +699,72 @@ mod tests {
         assert_eq!(h.fail(&m, (0, m.len() as u32)), 0);
         assert_eq!(h.take_failure().as_deref(), Some("no ? way"));
         assert_eq!(h.take_failure(), None);
+    }
+
+    /// An answerer that gives the topic's number as many bytes and refuses topic 9.
+    struct Echo(bool);
+
+    impl Queries for Echo {
+        fn begin_call(&mut self, setup: bool) {
+            self.0 = setup;
+        }
+        fn query(
+            &mut self,
+            topic: u32,
+            version: u32,
+            args: &[u8],
+        ) -> Result<Vec<u8>, QueryFailure> {
+            if topic == 9 {
+                return Err(QueryFailure {
+                    error: HostError::NotKept,
+                    why: "topic 9 is not kept".into(),
+                });
+            }
+            let mut answer = vec![version as u8; topic as usize];
+            answer.extend_from_slice(args);
+            answer.push(u8::from(self.0));
+            Ok(answer)
+        }
+    }
+
+    #[test]
+    fn a_query_is_answered_into_the_memory_and_refused_with_a_code_and_a_log_line() {
+        let mut h = host(Some(Kind::Interface));
+        // Without an answerer nothing is allowed.
+        let mut m = vec![0u8; 256];
+        assert_eq!(
+            h.query(&mut m, 1, 1, (0, 0), (100, 10)),
+            HostError::NotAllowed.code()
+        );
+        h.set_queries(Box::new(Echo(false)));
+        h.begin_call(None);
+        m[..3].copy_from_slice(b"abc");
+        // The answer: 2 bytes of the version, the arguments, the "set-up" flag.
+        assert_eq!(h.query(&mut m, 2, 7, (0, 3), (100, 10)), 6);
+        assert_eq!(&m[100..106], &[7, 7, b'a', b'b', b'c', 1]);
+        h.begin_call(Some(Kind::Interface));
+        assert_eq!(h.query(&mut m, 0, 1, (0, 0), (100, 10)), 1);
+        assert_eq!(m[100], 0);
+        // Too long for the room given, and a refusal: codes and log lines, nothing written.
+        let before = m.clone();
+        assert_eq!(
+            h.query(&mut m, 5, 1, (0, 0), (100, 3)),
+            HostError::TooBig.code()
+        );
+        assert_eq!(
+            h.query(&mut m, 9, 1, (0, 0), (100, 3)),
+            HostError::NotKept.code()
+        );
+        assert_eq!(m, before);
+        let lines = h.take_log();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].text.contains("does not fit"), "{lines:?}");
+        assert!(lines[1].text.contains("topic 9"), "{lines:?}");
+        // Ranges outside the memory.
+        let bad = HostError::BadRange.code();
+        assert_eq!(h.query(&mut m, 1, 1, (255, 2), (0, 1)), bad);
+        assert_eq!(h.query(&mut m, 1, 1, (0, 0), (u32::MAX, 2)), bad);
+        assert_eq!(h.query(&mut m, 1, 1, (u32::MAX, u32::MAX), (0, 1)), bad);
     }
 
     #[test]

@@ -266,7 +266,7 @@ macro_rules! program {
         #[allow(unsafe_code, reason = "an export the game calls")]
         #[unsafe(no_mangle)]
         pub extern "C" fn rc2k_api() -> u32 {
-            $crate::api::API_VERSION
+            $crate::api::GUEST_API_VERSION
         }
 
         #[allow(unsafe_code, reason = "an export the game calls")]

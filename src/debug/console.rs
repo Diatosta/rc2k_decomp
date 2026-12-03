@@ -24,7 +24,7 @@ fn mods_table(ui: &Ui) {
         return;
     }
     let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
-    let Some(_table) = ui.begin_table_with_flags("mods", 5, flags) else {
+    let Some(_table) = ui.begin_table_with_flags("mods", 6, flags) else {
         return;
     };
     for head in [
@@ -32,6 +32,7 @@ fn mods_table(ui: &Ui) {
         "version",
         "state",
         "holds",
+        "program",
         "fingerprint of its behaviour files",
     ] {
         ui.table_next_column();
@@ -50,6 +51,8 @@ fn mods_table(ui: &Ui) {
             Status::Refused(why) => ui.text_wrapped(why),
             _ => ui.text(&row.holds),
         }
+        ui.table_next_column();
+        ui.text_wrapped(row.programs.join(", "));
         ui.table_next_column();
         ui.text(row.fingerprint.map_or(String::new(), |f| f.to_string()));
     }

@@ -299,6 +299,12 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
+        "--mod-dev",
+        None,
+        "watch the mods' program files: a changed .wasm is loaded again at once (for mod authors)",
+        Group::Machine,
+    ),
+    switch(
         "--instance",
         Some("<1 .. 8>"),
         "run as that instance of this folder, beside the others: its own var and savedata folders (instances/<n>/, the first start copying var), log and lock; --instance 1 is the folder's own",

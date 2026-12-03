@@ -24,6 +24,10 @@ use std::fmt;
 
 /// The `source` of the game's own rows.
 pub const GAME_SOURCE: &str = "game";
+
+/// The version of the game's content as a program is told it at its start: the shape of the
+/// registry's ids and rows. It changes only when what the topics answer does.
+pub const CONTENT_VERSION: u32 = 1;
 /// The place of the first stage of a mod; the game's courses are below it.
 pub const MOD_STAGE_FIRST: u32 = 1000;
 /// How many stages the game has, and how many rallies they make.

@@ -121,8 +121,10 @@ file is built and run by the game's tests.
 
 ## API v2 (in progress)
 
-The interface kind of program (menus, pages, the HUD) is being built on the same sandbox. **So far only its types
-and checks exist; the game calls no interface program yet.** Nothing about version 1 changes: a version only adds.
+The interface kind of program (menus, pages, the HUD) is being built on the same sandbox. **So far its types and
+checks exist and the game can start such a program and call it; nothing draws or adds an entry from what it
+returns yet.** Nothing about version 1 changes: a version only adds. Version 2 adds the `query` function to the five
+of version 1; a module of kind `interface` is built for api 2, a course builder may stay at api 1.
 
 - **Events, not hooks.** The game names a closed list of events (`menu.entries`, `menu.pick`, `page.build`,
   `page.event`, `hud.frame`, progress notices such as `race.finished`, and the course build). Each has a class:
@@ -163,6 +165,34 @@ What the queries are answered from is in place, still unused by any program:
 - **The answers** (`rc2k_core::programs::answers`) turn a query into its records from the registry, the mod's own
   settings, the menus' place and the progress, charged against the call's budget (8 queries and 256 KB a call, 64 and
   4 MB at start-up). A topic the game does not keep (the progress topics, today) is refused, never answered empty.
+
+### The interface program's host
+
+- **Manifest.** `[[programs]]` takes `kind = "interface"` (or `"course_builder"`, the default); an interface program
+  is `api = 2` and a mod has at most one. One file may be listed for both kinds. The mod's row shows its programs
+  ("interface", "course builder") in the debug window's mods table; a stopped one says why.
+- **One instance per mod**, made the first time the game needs it (the module read from the mod and compared with the
+  hash it was accepted with, 64 MB of memory at most), kept for the session and dropped with the mod set. Its
+  `rc2k_init` is told the API and content versions, may `query`, and answers with its registrations (event, its own
+  handler number, a place or a HUD piece); a registration for an event of another class, or a number or event twice,
+  stops the program at its start.
+- **Per call** a program has its own allowance: the start-up 200 million instructions and 5 s; a menu or page call
+  20 million and 0.5 s; a HUD frame 400 000 and 0.1 s with 16 KB of output; its queries 8 and 256 KB a call (64 and
+  4 MB at start-up). A `query` that is refused gives the program a code (`-8` for what the game does not keep) and a
+  warning in the log, never a trap.
+- **Stopping.** A trap, memory that runs out, a start-up that fails or a reply the checks refuse stops the program at
+  once; a HUD frame that runs over or draws wrongly is skipped (nothing is drawn for it), and the third such frame
+  in 120 stops it. A stopped program is off for the mod until the mods are read again (the rescan on the mods page,
+  or a change of the mods in force); the player sees a notice that names the mod (over the race for a few seconds;
+  always in the log and in the mods table) and nothing takes its place.
+- **Reading the mods again** keeps an instance whose module and world (the mods and values in force) are the same
+  and makes the others again at their next call, a stopped program too.
+- **Developing.** `--mod-dev` watches the program files of the mods in folders: a file that changes is read and
+  hashed, its instance dropped (its memory is lost, the mod's store is not) and made again from the new file at the
+  next call, in a menu or in a race; a build that does not load or start shows its own notice and the mod's programs
+  stay off until the file changes again.
+- **Not yet:** the HUD's rate limits and the 1.5 ms average cap, drawing the notice in the menus, and the hash of a
+  program that only presents leaving the mod's fingerprint (it counts as play data today).
 
 Every check lives in `rc2k_core::programs::interface` (one decoder per reply) with the fuzz targets
 `program_registration`, `program_entries`, `program_action`, `program_page`, `program_draw`, `program_query` and

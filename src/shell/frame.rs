@@ -241,6 +241,7 @@ pub fn screen_pixels(system: &crate::system::owner::System) -> u64 {
 /// quitting (nothing shown).
 pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
     crate::input::osk_draw::draw(o);
+    crate::programs::session::frame();
     let drawing = &o.gfx.drawing;
     // The 3D drawing noted so far, before the screen is shown, written or changed.
     crate::d3d::device::flush();

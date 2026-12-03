@@ -10,13 +10,20 @@
 //! has its own budget of instructions and of time; the player's cancel ends the call that is running.
 //! Nothing of a program runs during a race.
 
-#![allow(dead_code, reason = "the program host is not wired into the game yet")]
+#![allow(
+    dead_code,
+    reason = "the HUD and menu lanes make the interface calls; only the host, its notices and its watch are wired"
+)]
 
 pub(crate) mod answers;
 pub(crate) mod content;
 pub(crate) mod game_files;
+pub(crate) mod interface;
+#[cfg(test)]
+mod interface_tests;
 pub(crate) mod interpreter;
 pub(crate) mod runtime;
+pub(crate) mod session;
 #[cfg(test)]
 mod tests;
 pub(crate) mod worker;

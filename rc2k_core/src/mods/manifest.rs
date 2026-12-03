@@ -13,14 +13,15 @@
 //! Every field is needed except `description`, `game`, `depends`, `settings`, `files_if` and `programs`.
 //! The options a mod offers and the files that depend on them are `[[settings]]` and `[[files_if]]`
 //! (`setting_def`). A mod's programs (WebAssembly modules the game runs in a sandbox) are
-//! `[[programs]]`: `file` (the module's place in the mod) and `api` (the version of the program API it
-//! was built for). A field this program does not know is refused, so a manifest written for a
+//! `[[programs]]`: `file` (the module's place in the mod), `api` (the version of the program API it
+//! was built for) and `kind` (`course_builder`, the default, or `interface`, which needs api 2). A field this program does not know is refused, so a manifest written for a
 //! later program is not half understood.
 
 use super::id::ModId;
 use super::overlay::checked_key;
 use super::setting_def::{self, Def, RawSetting, RawVariant, Variant};
 use rc2k_program::api::SUPPORTED_VERSIONS;
+use rc2k_program::kind::Kind;
 use serde::Deserialize;
 use std::fmt;
 
@@ -112,6 +113,7 @@ impl std::str::FromStr for Requirement {
 struct RawProgram {
     file: String,
     api: u32,
+    kind: Option<String>,
 }
 
 /// A program of a mod: a WebAssembly module in the mod and the version of the API it was built for.
@@ -120,6 +122,8 @@ pub struct ProgramDef {
     /// The module's file, as the overlay keys it (lower case, `/`).
     pub file: String,
     pub api: u32,
+    /// What the module is started for.
+    pub kind: Kind,
 }
 
 impl RawProgram {
@@ -137,9 +141,21 @@ impl RawProgram {
                 SUPPORTED_VERSIONS.end()
             )));
         }
+        let kind = match &self.kind {
+            None => Kind::CourseBuilder,
+            Some(name) => Kind::from_name(name).ok_or_else(|| {
+                bad(&format!(
+                    "`kind` is `{name}`, which is none of course_builder or interface"
+                ))
+            })?,
+        };
+        if kind == Kind::Interface && self.api < 2 {
+            return Err(bad("an interface program is built for api 2 or later"));
+        }
         Ok(ProgramDef {
             file,
             api: self.api,
+            kind,
         })
     }
 }
@@ -256,11 +272,19 @@ impl Manifest {
         let mut programs: Vec<ProgramDef> = Vec::new();
         for program in raw.programs {
             let program = program.checked()?;
-            if programs.iter().any(|p| p.file == program.file) {
+            if programs
+                .iter()
+                .any(|p| p.file == program.file && p.kind == program.kind)
+            {
                 return Err(format!(
-                    "mod.toml: programs: `{}` is listed twice",
-                    program.file
+                    "mod.toml: programs: `{}` is listed twice as {}",
+                    program.file,
+                    program.kind.name()
                 ));
+            }
+            if program.kind == Kind::Interface && programs.iter().any(|p| p.kind == Kind::Interface)
+            {
+                return Err("mod.toml: programs: a mod has one interface program".to_owned());
             }
             programs.push(program);
         }
@@ -334,13 +358,35 @@ mod tests {
             [("programs/build.wasm", 1), ("programs/other.wasm", 1)]
         );
         assert!(Manifest::parse(GOOD).unwrap().programs.is_empty());
+        assert!(m.programs.iter().all(|p| p.kind == Kind::CourseBuilder));
+    }
+
+    #[test]
+    fn a_program_has_a_kind_and_one_file_may_serve_both() {
+        let m = Manifest::parse(&format!(
+            "{GOOD}[[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\n\
+             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"course_builder\"\n"
+        ))
+        .unwrap();
+        let kinds: Vec<_> = m.programs.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, [Kind::Interface, Kind::CourseBuilder]);
+        let twice = format!(
+            "{GOOD}[[programs]]\nfile = \"a.wasm\"\napi = 2\nkind = \"interface\"\n\
+             [[programs]]\nfile = \"A.wasm\"\napi = 2\nkind = \"interface\"\n"
+        );
+        assert!(Manifest::parse(&twice).unwrap_err().contains("twice"));
+        let two = format!(
+            "{GOOD}[[programs]]\nfile = \"a.wasm\"\napi = 2\nkind = \"interface\"\n\
+             [[programs]]\nfile = \"b.wasm\"\napi = 2\nkind = \"interface\"\n"
+        );
+        assert!(Manifest::parse(&two).unwrap_err().contains("one interface"));
     }
 
     #[test]
     fn a_program_that_is_not_one_this_game_runs_is_refused_with_its_file() {
         let program = |lines: &str| format!("{GOOD}[[programs]]\n{lines}\n");
         for (lines, word) in [
-            ("file = \"p.wasm\"\napi = 2", "api 2"),
+            ("file = \"p.wasm\"\napi = 3", "api 3"),
             ("file = \"p.wasm\"\napi = 0", "api 0"),
             ("file = \"p.wasm\"", "api"),
             ("api = 1", "file"),
@@ -349,6 +395,7 @@ mod tests {
             ("file = \"/p.wasm\"\napi = 1", "/p.wasm"),
             ("file = \"var/p.wasm\"\napi = 1", "var/p.wasm"),
             ("file = \"p.wasm\"\napi = 1\nkind = \"x\"", "kind"),
+            ("file = \"p.wasm\"\napi = 1\nkind = \"interface\"", "api 2"),
         ] {
             let e = Manifest::parse(&program(lines)).unwrap_err();
             assert!(e.contains(word), "{lines:?}: {e}");

@@ -7,10 +7,15 @@
 
 use core::fmt;
 
-/// The API's version this crate describes.
-pub const API_VERSION: u32 = 1;
+/// The API's version this crate describes. Version 2 adds the `query` function (what the interface
+/// kind of program reads of the game); version 1 modules run as they did.
+pub const API_VERSION: u32 = 2;
 /// The versions the game runs a module of.
 pub const SUPPORTED_VERSIONS: core::ops::RangeInclusive<u32> = 1..=API_VERSION;
+
+/// The version the `program!` macro of the guest feature builds for: the course builder's, which
+/// needs nothing version 2 adds.
+pub const GUEST_API_VERSION: u32 = 1;
 
 /// The module every import is taken from.
 pub const IMPORT_MODULE: &str = "rc2k";
@@ -42,10 +47,23 @@ pub const PROGRESS: &str = "progress";
 /// `fail(ptr, len) -> 0`: the reason the module is about to give up with.
 pub const FAIL: &str = "fail";
 
+/// `query(topic, version, args_ptr, args_len, dst_ptr, dst_len) -> the answer's length or a [`HostError`]`: a
+/// read-only answer from the game (its content, the module's settings, where the menus are) copied
+/// into the module's memory as a block of records. Version 2.
+pub const QUERY: &str = "query";
+
 const READ_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I64, Value::I32, Value::I32];
 const PATH_PARAMS: &[Value] = &[Value::I32, Value::I32];
 const LOG_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32];
 const PROGRESS_PARAMS: &[Value] = &[Value::I32, Value::I32];
+const QUERY_PARAMS: &[Value] = &[
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+];
 
 /// What version 1 gives a module.
 pub const IMPORTS_V1: &[Import] = &[
@@ -76,11 +94,26 @@ pub const IMPORTS_V1: &[Import] = &[
     },
 ];
 
+/// What version 2 gives a module: version 1's functions and `query`.
+pub const IMPORTS_V2: &[Import] = &[
+    IMPORTS_V1[0],
+    IMPORTS_V1[1],
+    IMPORTS_V1[2],
+    IMPORTS_V1[3],
+    IMPORTS_V1[4],
+    Import {
+        name: QUERY,
+        params: QUERY_PARAMS,
+        result: Value::I32,
+    },
+];
+
 /// The functions the game gives a module of API `version`: `None` for a version the game does not
 /// know.
 pub fn imports_of(version: u32) -> Option<&'static [Import]> {
     match version {
         1 => Some(IMPORTS_V1),
+        2 => Some(IMPORTS_V2),
         _ => None,
     }
 }
@@ -140,11 +173,13 @@ pub enum HostError {
     Quota = -6,
     /// An argument that is not one of the values the function takes (a log level).
     BadArgument = -7,
+    /// A thing the game does not keep now (a topic of progress it has no record of).
+    NotKept = -8,
 }
 
 impl HostError {
     /// Every error.
-    pub const ALL: [HostError; 7] = [
+    pub const ALL: [HostError; 8] = [
         HostError::BadRange,
         HostError::BadPath,
         HostError::NotFound,
@@ -152,6 +187,7 @@ impl HostError {
         HostError::TooBig,
         HostError::Quota,
         HostError::BadArgument,
+        HostError::NotKept,
     ];
 
     /// The code the module sees.
@@ -175,6 +211,7 @@ impl fmt::Display for HostError {
             HostError::TooBig => "more than one call or the run may take",
             HostError::Quota => "more calls than the run may make",
             HostError::BadArgument => "an argument the function does not take",
+            HostError::NotKept => "something the game does not keep now",
         })
     }
 }
@@ -190,7 +227,7 @@ mod tests {
             assert_eq!(HostError::from_code(e.code()), Some(e));
         }
         assert_eq!(HostError::from_code(0), None);
-        assert_eq!(HostError::from_code(-8), None);
+        assert_eq!(HostError::from_code(-9), None);
     }
 
     #[test]
@@ -199,7 +236,17 @@ mod tests {
         assert_eq!(names, ["read", "size", "log", "progress", "fail"]);
         assert_eq!(import_named(1, "read").unwrap().params.len(), 5);
         assert!(import_named(1, "clock_time_get").is_none());
-        assert!(imports_of(0).is_none() && imports_of(2).is_none());
+        assert!(imports_of(0).is_none() && imports_of(3).is_none());
         assert!(SUPPORTED_VERSIONS.contains(&API_VERSION));
+    }
+
+    #[test]
+    fn version_two_only_adds_query() {
+        let one: alloc::vec::Vec<_> = IMPORTS_V1.iter().map(|i| i.name).collect();
+        let two: alloc::vec::Vec<_> = IMPORTS_V2.iter().map(|i| i.name).collect();
+        assert_eq!(two[..5], one[..]);
+        assert_eq!(two[5..], ["query"]);
+        assert_eq!(import_named(2, "query").unwrap().params.len(), 6);
+        assert!(import_named(1, "query").is_none());
     }
 }

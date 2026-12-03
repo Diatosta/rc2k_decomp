@@ -1,0 +1,184 @@
+//! The game-wide interface host: the one `InterfaceHost` of the session, the mods' programs put
+//! into it when the mods in force change, the developer watch (`--mod-dev`), and the notices it
+//! raises, shown over the race while they are fresh.
+
+use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
+use super::interpreter::Interpreter;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+static HOST: Mutex<Option<InterfaceHost>> = Mutex::new(None);
+static WATCH: AtomicBool = AtomicBool::new(false);
+
+/// How long a notice stays on the screen.
+const SHOWN: Duration = Duration::from_secs(8);
+/// The most characters of a line of a notice (the race's notice font is wide).
+const LINE_CHARS: usize = 44;
+/// The most lines a notice is drawn in; the rest is in the log.
+const MOST_LINES: usize = 4;
+/// Where the first line's letters' top lies (800 x 600 layout units), and the next lines' steps.
+const TOP: i32 = 90;
+const LINE_STEP: i32 = 30;
+
+struct Shown {
+    lines: Vec<Vec<u8>>,
+    since: Option<Instant>,
+}
+
+static NOTICES: Mutex<VecDeque<Shown>> = Mutex::new(VecDeque::new());
+
+fn host() -> MutexGuard<'static, Option<InterfaceHost>> {
+    HOST.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `f` with the session's interface host, made on first use.
+pub(crate) fn with<T>(f: impl FnOnce(&mut InterfaceHost) -> T) -> T {
+    let mut guard = host();
+    let host = guard.get_or_insert_with(|| InterfaceHost::new(Arc::new(Interpreter::new())));
+    f(host)
+}
+
+/// Calls the mod's handler of `call.event` (`InterfaceHost::call`), the game's content read for
+/// the program when its instance is made.
+pub(crate) fn call(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+    call: &EventCall<'_>,
+) -> CallResult {
+    with(|host| {
+        host.call(mod_id, call, &mut |id| {
+            crate::programs::answers::take(o, id)
+        })
+    })
+}
+
+/// The mods in force changed or were read again: `specs` are the programs now.
+pub(crate) fn reload(specs: Vec<Spec>) {
+    // Nothing to make when there never was a program.
+    if specs.is_empty() && host().is_none() {
+        return;
+    }
+    with(|host| host.reload(specs));
+}
+
+/// The player read the mods again: a program that was stopped is made again at its next call.
+pub(crate) fn retry_stopped() {
+    if let Some(host) = host().as_mut() {
+        host.retry_stopped();
+    }
+}
+
+/// Whether the program files are watched (`--mod-dev`).
+pub fn set_watching(on: bool) {
+    WATCH.store(on, Ordering::Relaxed);
+}
+
+/// What the mods page says of the mod's program: none when it has no interface program.
+pub(crate) fn status_text(mod_id: &str) -> Option<String> {
+    let guard = host();
+    Some(match guard.as_ref()?.status(mod_id)? {
+        Status::Waiting | Status::Running => "interface".to_owned(),
+        Status::Stopped(why) => format!("interface, stopped: {why}"),
+    })
+}
+
+/// Once a frame, anywhere the frame is shown: the watched files are looked at, and the notices the
+/// host raised are put in line to be shown.
+pub fn frame() {
+    let now = Instant::now();
+    let notices = {
+        let mut guard = host();
+        let Some(host) = guard.as_mut() else {
+            return;
+        };
+        if WATCH.load(Ordering::Relaxed) {
+            host.poll_files(now);
+        }
+        host.take_notices()
+    };
+    if notices.is_empty() {
+        return;
+    }
+    let mut queue = NOTICES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for text in notices {
+        queue.push_back(Shown {
+            lines: wrap(&text),
+            since: None,
+        });
+    }
+}
+
+/// `text` in lines of at most `LINE_CHARS` characters, broken at spaces, as the race's notice font
+/// has it: capitals, ASCII (any other character is a `?`), at most `MOST_LINES` lines.
+fn wrap(text: &str) -> Vec<Vec<u8>> {
+    let plain: String = text
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c.to_ascii_uppercase()
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    let mut lines: Vec<String> = Vec::new();
+    for word in plain.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.len() + 1 + word.len() <= LINE_CHARS => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.chars().take(LINE_CHARS).collect()),
+        }
+    }
+    lines.truncate(MOST_LINES);
+    lines.into_iter().map(String::into_bytes).collect()
+}
+
+/// The first notice in line, drawn on the race's frame (the surface locked) until its time is up.
+pub fn draw(o: crate::owners::Owners<'static>) {
+    let now = Instant::now();
+    let lines = {
+        let mut queue = NOTICES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        loop {
+            let Some(first) = queue.front_mut() else {
+                return;
+            };
+            let since = *first.since.get_or_insert(now);
+            if now.duration_since(since) >= SHOWN {
+                queue.pop_front();
+                continue;
+            }
+            break first.lines.clone();
+        }
+    };
+    for (n, line) in lines.iter().enumerate() {
+        crate::gfx::notice_text::draw(o, line, TOP + LINE_STEP * n as i32, 255);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_notice_is_wrapped_in_capitals_and_cut_to_its_lines() {
+        let lines = wrap(
+            "The mod Night's program stopped: its hud.frame took too long. It stays off until the mods are read again.",
+        );
+        assert!(lines.len() <= MOST_LINES);
+        assert!(lines.iter().all(|l| l.len() <= LINE_CHARS && !l.is_empty()));
+        assert_eq!(lines[0], b"THE MOD NIGHT'S PROGRAM STOPPED: ITS");
+        assert_eq!(wrap("caf\u{e9}"), [b"CAF?".to_vec()]);
+        assert_eq!(wrap(&"x".repeat(100)), [vec![b'X'; LINE_CHARS]]);
+        assert!(wrap("  ").is_empty());
+        assert!(wrap(&"word ".repeat(200)).len() == MOST_LINES);
+    }
+}

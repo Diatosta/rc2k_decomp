@@ -101,6 +101,7 @@ fn quick() -> Limits {
         fuel: 400_000_000,
         time: Duration::from_secs(20),
         memory: 8 * 65536,
+        output: 1 << 20,
     }
 }
 
@@ -393,7 +394,7 @@ fn the_api_a_module_was_built_for_is_the_manifests() {
     let ok = module(INIT_OK, CALL_OK, "");
     assert!(matches!(
         Interpreter::new()
-            .instantiate(&ok, 2, host_with(Arc::new(Control::new())), quick())
+            .instantiate(&ok, 3, host_with(Arc::new(Control::new())), quick())
             .err(),
         Some(ProgramError::WrongApi { .. })
     ));
@@ -514,6 +515,7 @@ fn endless(call: &str) -> Running {
                 fuel: u64::MAX / 2,
                 time: Duration::from_secs(60),
                 memory: 8 * 65536,
+                output: 1 << 20,
             },
         },
     )
