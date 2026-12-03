@@ -307,9 +307,9 @@ fn sized(texture: u32, size: usize, x: f32, states: [u32; STATES]) -> TestComman
 #[test]
 fn layered_batches_join_across_textures_of_the_same_arrays() {
     let plain = [0; STATES];
-    let same = |a: &TextureNote, b: &TextureNote| {
-        let main = |t: &TextureNote| matches!(t.width, 128 | 256);
-        a.width == b.width || (main(a) && main(b))
+    let same = |t: &TextureNote| match t.width {
+        128 | 256 => ArrayClass::Main,
+        width => ArrayClass::Sized(width, width),
     };
     let b = Batches::of_layered(
         &list([
@@ -321,7 +321,7 @@ fn layered_batches_join_across_textures_of_the_same_arrays() {
         640,
         480,
         &|_| false,
-        same,
+        &same,
         false,
     );
     // The 64 x 64 one apart (it overlaps the first two: the last one, apart from it,
@@ -452,8 +452,8 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         face(two, first),
         face(two, shine),
     ]);
-    let same = |_: &TextureNote, _: &TextureNote| true;
-    let layered = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
+    let same = |_: &TextureNote| ArrayClass::Main;
+    let layered = Batches::of_layered(&commands, 640, 480, &|_| false, &same, false);
     assert_eq!(layered.batches.len(), 2);
     assert_eq!(layered.batches[0].pipeline.blend, None);
     assert_eq!(layered.batches[1].pipeline.blend, Some((5, 2)));
@@ -470,7 +470,7 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         face(over, first),
         face(over, shine),
     ]);
-    let layered = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
+    let layered = Batches::of_layered(&commands, 640, 480, &|_| false, &same, false);
     assert_eq!(layered.batches.len(), 4);
 }
 
@@ -559,14 +559,14 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         texture: None,
         bounds: (0.0, 0.0, 0.0, 0.0),
     };
-    let same = |_: &TextureNote, _: &TextureNote| true;
+    let same = |_: &TextureNote| ArrayClass::Main;
     let commands = list([
         corners(0xFF00_0000, 0.0),
         corners(0xFF00_0000, 100.0),
         corners(0x8000_0000, 200.0),
         corners(0xFF00_0000, 300.0),
     ]);
-    let with = Batches::of_layered(&commands, 640, 480, &|_| false, same, true);
+    let with = Batches::of_layered(&commands, 640, 480, &|_| false, &same, true);
     // The full alpha fans leave out the alpha test and the blend and are one batch past the
     // fan between (apart from them); the half alpha one keeps both.
     let kinds: Vec<_> = with
@@ -576,7 +576,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         .collect();
     assert_eq!(kinds, [(true, None, 9), (false, Some((5, 6)), 3)]);
     // Off, nothing differs from the game's states.
-    let without = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
+    let without = Batches::of_layered(&commands, 640, 480, &|_| false, &same, false);
     assert!(without.batches.iter().all(|b| !b.discard_free));
     assert!(
         without

@@ -15,6 +15,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
+- **Replacement textures of any size**: a texture's picture replaced by a larger one (`TX0900.png`, or the PCX itself at a larger size) drawn by the GPU renderer: [Graphics and the screen](#graphics-and-the-screen).
 - **The GPU renderer and a 3D resolution up to 200 %**: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
@@ -122,6 +123,12 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   space beside the menu is the menu's own background picture, scaled to cover, blurred and
   darkened. The menus' 3D models (the main menu's key and signpost, the helmets, the car
   carousel) are drawn sharp at the window's size on the GPU renderers.
+- **Replacement textures.** A texture can be replaced by a picture of any size: a PCX of the same name
+  at a larger size, or a `TX0900.png` beside it (PNG wins), drawn sharp by the GPU renderers (SDL's GPU API, OpenGL, GL ES and the web build; off on the handheld unless turned on); the
+  game keeps a copy at the texture's own size for everything else. What the game paints into a texture
+  (mud on a car's body as finer specks, the windscreen's drops, the HUD's pages) is drawn over its big
+  picture. [Replacement textures](Replacement-textures).
+  `hires = false` shows the copies on the GPU too.
 - **Skid marks.** A tyre mark is no longer laid twice in one place when the frame rate is above
   the simulation's 100 ticks a second (it showed as dark squares).
 - **Helmets** on the in-race options page are textured.

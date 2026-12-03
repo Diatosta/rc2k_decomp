@@ -14,6 +14,7 @@ pub(crate) mod dev;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+pub(crate) mod hires;
 pub(crate) mod wash;
 // The handheld has no Vulkan: its GPU is reached through `gles`, by the same name here.
 #[cfg(handheld)]
@@ -475,6 +476,7 @@ static GPU_STARTED: AtomicBool = AtomicBool::new(false);
 pub(crate) fn gpu_started() {
     crate::gfx::draw2d::quads::gpu_changed();
     GPU_STARTED.store(true, Relaxed);
+    hires::set_taken(true);
 }
 
 /// Whether a GPU backend is running: what started, not what was asked for.
@@ -511,6 +513,11 @@ pub(crate) fn take_level_changes() -> Vec<TextureId> {
 }
 
 fn note_texture_change(pixels: TextureId, gone: bool) {
+    if gone {
+        hires::forget(pixels);
+    } else {
+        hires::painted(pixels);
+    }
     if LEVELS_KEPT.load(Relaxed) {
         LEVEL_CHANGES.lock().unwrap().push(pixels);
     }
@@ -563,7 +570,7 @@ pub(crate) fn texture_as_bgra(note: &TextureNote) -> Vec<u8> {
 
 /// `pixels`, laid out as `note` says, as bytes of 0xAARRGGBB, its rows without gaps. A pixel
 /// past the end of `pixels` counts as zero bits.
-fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
+pub(crate) fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
     let mut out = Vec::with_capacity(note.width * note.height * 4);
     // How a pixel's raw bits become 0xAARRGGBB (`rasteriser::to_argb`), worked out once.
     enum Convert {

@@ -54,6 +54,7 @@ impl Gpu {
     /// batch asks for mipmapping.
     pub(super) fn level_arrays(&mut self) {
         self.mip_levels = true;
+        self.level_bigs();
         let sizes: Vec<_> = self.arrays.keys().copied().collect();
         for size in sizes {
             let Some(mut array) = self.arrays.remove(&size) else {
@@ -114,14 +115,21 @@ impl Gpu {
         self.arrays.insert(size, bigger);
     }
 
-    /// The two arrays a pass whose textures are of `size` reads, onto units `unit` and
-    /// `unit + 1` (the active unit left at `unit + 1`).
-    pub(super) fn bind_arrays(&self, unit: u32, size: (usize, usize)) {
+    /// The two arrays a pass whose textures are of `class` reads, onto units `unit` and
+    /// `unit + 1` (the active unit left at `unit + 1`): the game's textures by size, or a big
+    /// picture's array with the game's copy's.
+    pub(super) fn bind_arrays(&self, unit: u32, class: ArrayClass) {
         let name = |size| self.arrays.get(&size).map_or(0, |a| a.name);
-        let (a, b) = if MAIN_SIZES.contains(&size) {
-            (name(MAIN_SIZES[0]), name(MAIN_SIZES[1]))
-        } else {
-            (name(size), 0)
+        let (a, b) = match class {
+            ArrayClass::Main => (name(MAIN_SIZES[0]), name(MAIN_SIZES[1])),
+            ArrayClass::Sized(width, height) => (name((width, height)), 0),
+            ArrayClass::Big { texture, copy, .. } => (
+                self.bigs
+                    .get(&texture)
+                    .and_then(big_pictures::BigState::array)
+                    .unwrap_or(0),
+                name(copy),
+            ),
         };
         let gl = &self.gl;
         gl.active_texture(TEXTURE0 + unit);
@@ -172,10 +180,12 @@ impl Gpu {
                 height: note.height,
             },
         );
+        self.copy_brought_up(note, bytes);
     }
 
     /// The textures whose memory is gone let go of.
     pub(super) fn forget(&mut self, gone: &[crate::render::TextureId]) {
+        self.forget_bigs(gone);
         for pixels in gone {
             if let Some(texture) = self.textures.remove(pixels) {
                 self.give_back((texture.width, texture.height), texture.layer);

@@ -5,7 +5,7 @@
 //! whether a texture is opaque, is kept here from the same jobs in the same order (`Opacity`):
 //! the batches, and so the picture, are the same as the GL's thread would make.
 
-use super::batches::Batches;
+use super::batches::{ArrayClass, Batches};
 use super::{CommandList, TextureId, TextureMap, TextureNote};
 use crate::gfx::draw2d::quads::{self, Taken};
 use std::sync::mpsc::Sender;
@@ -15,6 +15,14 @@ pub struct Written {
     pub first: usize,
     pub last: usize,
     pub bytes: Vec<u8>,
+}
+
+/// What a texture's big picture is now: none, or the replacement; `painted`: the game has written
+/// into the texture, and what it painted is drawn over the big picture.
+pub struct Picture {
+    pub texture: TextureId,
+    pub big: Option<std::sync::Arc<crate::render::hires::Replacement>>,
+    pub painted: bool,
 }
 
 /// A part's retained background (`background`): drawn under the canvas's rows.
@@ -32,6 +40,9 @@ pub struct Part {
     /// The textures to bring up before the part is drawn, each with its whole picture
     /// (`texture_as_bgra`), in the order they are brought up.
     pub uploads: Vec<(TextureNote, Vec<u8>)>,
+    /// The textures whose big picture (`render::hires`) changed since the last part, before the
+    /// part's uploads.
+    pub pictures: Vec<Picture>,
     pub written: Vec<Written>,
     /// The 2D quads noted since the last part (`gfx::draw2d::quads`) and the atlas texels to
     /// send before they are drawn.
@@ -99,13 +110,38 @@ fn opaque_picture(bytes: &[u8]) -> bool {
         .all(|pixel| pixel[3] == 0xFF)
 }
 
-/// Whether each texture the GL's cache holds is opaque, as it holds it when it draws the part
-/// being batched. The GL's cache takes a texture in when a part brings it up (before the part's
-/// batches are drawn) and lets it go at a `Forget`; this sees the same jobs in the same order
-/// and does the same, so for every part the two agree (a texture the cache does not hold is
-/// not opaque, as before).
+/// What the batching needs to know of a texture the GL's cache holds.
 #[derive(Default)]
-pub struct Opacity(TextureMap<bool>);
+struct Facts {
+    opaque: bool,
+    /// Whether the texture has a big picture the GL draws, and whether it is painted over.
+    big: Option<bool>,
+}
+
+/// What each texture the GL's cache holds is: opaque or not, and with a big picture or not, as it
+/// holds it when it draws the part being batched. The GL's cache takes a texture in when a part
+/// brings it up (before the part's batches are drawn) and lets it go at a `Forget`; this sees the
+/// same jobs in the same order and does the same, so for every part the two agree (a texture the
+/// cache does not hold is not opaque and has no big picture, as before).
+#[derive(Default)]
+pub struct Opacity(TextureMap<Facts>);
+
+/// The class of arrays the texture `note` is read from: the texture's own when it has a big
+/// picture (`big` says whether it is painted over), else by its size: 128 x 128 and 256 x 256
+/// together, any other alone.
+pub fn array_class(note: &TextureNote, big: Option<bool>) -> ArrayClass {
+    const MAIN_SIZES: [(usize, usize); 2] = [(128, 128), (256, 256)];
+    let size = (note.width, note.height);
+    match big {
+        Some(painted) => ArrayClass::Big {
+            texture: note.pixels,
+            copy: size,
+            painted,
+        },
+        None if MAIN_SIZES.contains(&size) => ArrayClass::Main,
+        None => ArrayClass::Sized(size.0, size.1),
+    }
+}
 
 impl Opacity {
     fn forget(&mut self, gone: &[TextureId]) {
@@ -115,11 +151,20 @@ impl Opacity {
     }
 
     fn brought_up(&mut self, note: &TextureNote, bytes: &[u8]) {
-        self.0.insert(note.pixels, opaque_picture(bytes));
+        self.0.entry(note.pixels).or_default().opaque = opaque_picture(bytes);
+    }
+
+    fn picture(&mut self, picture: &Picture) {
+        self.0.entry(picture.texture).or_default().big =
+            picture.big.as_ref().map(|_| picture.painted);
     }
 
     fn of(&self, note: &TextureNote) -> bool {
-        self.0.get(&note.pixels).copied().unwrap_or(false)
+        self.0.get(&note.pixels).is_some_and(|f| f.opaque)
+    }
+
+    fn class(&self, note: &TextureNote) -> ArrayClass {
+        array_class(note, self.0.get(&note.pixels).and_then(|f| f.big))
     }
 }
 
@@ -127,14 +172,12 @@ impl Opacity {
 /// the textures gone noted as let go of; the rest as they are. The part's commands are of no
 /// use to the GL once batched unless `keep_commands`: they are emptied here, so that the
 /// render states they share are let go of on this thread and not on the GL's.
-pub(super) fn batched(
-    opacity: &mut Opacity,
-    job: Job<Part>,
-    same_array: fn(&TextureNote, &TextureNote) -> bool,
-    keep_commands: bool,
-) -> Job<Batched> {
+pub(super) fn batched(opacity: &mut Opacity, job: Job<Part>, keep_commands: bool) -> Job<Batched> {
     match job {
         Job::Draw(mut part) => {
+            for picture in &part.pictures {
+                opacity.picture(picture);
+            }
             for (note, bytes) in &part.uploads {
                 opacity.brought_up(note, bytes);
             }
@@ -145,7 +188,7 @@ pub(super) fn batched(
                 width as u32,
                 height as u32,
                 &opaque,
-                same_array,
+                &|note| opacity.class(note),
                 fast_path_wanted(),
             );
             let opaque = batches
@@ -198,13 +241,12 @@ pub(super) fn batched(
 pub fn run(
     jobs: std::sync::mpsc::Receiver<Job<Part>>,
     gl: std::sync::mpsc::SyncSender<Job<Batched>>,
-    same_array: fn(&TextureNote, &TextureNote) -> bool,
     keep_commands: bool,
 ) {
     let mut opacity = Opacity::default();
     for job in jobs {
         let start = std::time::Instant::now();
-        let job = batched(&mut opacity, job, same_array, keep_commands);
+        let job = batched(&mut opacity, job, keep_commands);
         super::GL_BATCHING_MICROS.fetch_add(
             start.elapsed().as_micros() as u64,
             std::sync::atomic::Ordering::Relaxed,
@@ -219,6 +261,7 @@ pub fn run(
 mod tests {
     use super::super::batches::NO_TEXTURE;
     use super::super::{Command, STATES, TestCommand, list};
+    use super::array_class;
     use super::*;
 
     /// A small linear congruential generator: the same streams on every run.
@@ -253,10 +296,6 @@ mod tests {
             bytes[7] = 0x80;
         }
         bytes
-    }
-
-    fn same_size(a: &TextureNote, b: &TextureNote) -> bool {
-        (a.width, a.height) == (b.width, b.height)
     }
 
     /// A fan over a few corners near (`x`, `y`), opaque or not, of one of a few kinds of
@@ -383,6 +422,7 @@ mod tests {
             jobs.push(Job::Draw(Part {
                 commands,
                 uploads,
+                pictures: Vec::new(),
                 written: Vec::new(),
                 quads: Taken::default(),
                 background: None,
@@ -420,7 +460,7 @@ mod tests {
                         part.size.0 as u32,
                         part.size.1 as u32,
                         &opaque,
-                        same_size,
+                        &|note| array_class(note, None),
                         fast_path_wanted(),
                     ));
                 }
@@ -451,7 +491,7 @@ mod tests {
             let mut opacity = Opacity::default();
             let mut n = 0;
             for job in stream(seed) {
-                let Job::Draw(b) = batched(&mut opacity, job, same_size, false) else {
+                let Job::Draw(b) = batched(&mut opacity, job, false) else {
                     continue;
                 };
                 assert!(b.part.commands.is_empty(), "part {n}: commands kept");
@@ -472,7 +512,7 @@ mod tests {
             let mut opacity = Opacity::default();
             let made_now: Vec<Batched> = stream(seed)
                 .into_iter()
-                .filter_map(|job| match batched(&mut opacity, job, same_size, true) {
+                .filter_map(|job| match batched(&mut opacity, job, true) {
                     Job::Draw(b) => Some(b),
                     _ => None,
                 })
@@ -511,6 +551,7 @@ mod tests {
         let part = Part {
             commands: CommandList::new(),
             uploads: vec![(a, picture(&a, true))],
+            pictures: Vec::new(),
             written: vec![Written {
                 first: 3,
                 last: 5,
@@ -522,7 +563,7 @@ mod tests {
             scale: 100,
             high: 0,
         };
-        let Job::Draw(b) = batched(&mut opacity, Job::Draw(part), same_size, true) else {
+        let Job::Draw(b) = batched(&mut opacity, Job::Draw(part), true) else {
             panic!("a part not drawn");
         };
         assert!(b.quad_vertices.is_empty() && matches!(b.part.background, Some(Background::Held)));
@@ -541,26 +582,19 @@ mod tests {
             width,
             height,
             ..
-        } = batched(&mut opacity, job, same_size, true)
+        } = batched(&mut opacity, job, true)
         else {
             panic!("a picture not shown");
         };
         assert_eq!((frame, width, height), (vec![1, 2], 1, 2));
         let (answer, picture) = std::sync::mpsc::channel();
-        let Job::ReadTarget(answer) =
-            batched(&mut opacity, Job::ReadTarget(answer), same_size, true)
-        else {
+        let Job::ReadTarget(answer) = batched(&mut opacity, Job::ReadTarget(answer), true) else {
             panic!("a read lost");
         };
         answer.send(vec![9]).unwrap();
         assert_eq!(picture.recv().unwrap(), vec![9]);
         assert!(matches!(
-            batched(
-                &mut opacity,
-                Job::ShowTarget { menu: false },
-                same_size,
-                true
-            ),
+            batched(&mut opacity, Job::ShowTarget { menu: false }, true),
             Job::ShowTarget { .. }
         ));
     }
@@ -580,6 +614,7 @@ mod tests {
         let part = Part {
             commands: CommandList::new(),
             uploads: Vec::new(),
+            pictures: Vec::new(),
             written: Vec::new(),
             quads: Taken {
                 rects: vec![rect, rect],
@@ -591,8 +626,7 @@ mod tests {
             scale: 100,
             high: 0,
         };
-        let Job::Draw(b) = batched(&mut Opacity::default(), Job::Draw(part), same_size, true)
-        else {
+        let Job::Draw(b) = batched(&mut Opacity::default(), Job::Draw(part), true) else {
             panic!("a part not drawn");
         };
         assert_eq!(b.quad_vertices, quads::vertices(&[rect, rect]));
@@ -624,6 +658,7 @@ mod dump_breaks {
 
     use super::super::batches::{Batch, Batches};
     use super::super::{CommandList, STATES, TextureNote};
+    use crate::render::gl_batching::array_class;
 
     struct Reader<'a>(&'a [u8]);
     impl Reader<'_> {
@@ -632,13 +667,6 @@ mod dump_breaks {
             self.0 = rest;
             u32::from_le_bytes(*head)
         }
-    }
-
-    /// As `gles::same_array`.
-    fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
-        const MAIN_SIZES: [(usize, usize); 2] = [(128, 128), (256, 256)];
-        let (a, b) = ((a.width, a.height), (b.width, b.height));
-        a == b || (MAIN_SIZES.contains(&a) && MAIN_SIZES.contains(&b))
     }
 
     #[test]
@@ -724,9 +752,23 @@ mod dump_breaks {
             print("seconds", &Batches::of(&list, width, height, Some(&opaque)));
             print(
                 "layered",
-                &Batches::of_layered(&list, width, height, &opaque, same_array, false),
+                &Batches::of_layered(
+                    &list,
+                    width,
+                    height,
+                    &opaque,
+                    &|note| array_class(note, None),
+                    false,
+                ),
             );
-            let fast = Batches::of_layered(&list, width, height, &opaque, same_array, true);
+            let fast = Batches::of_layered(
+                &list,
+                width,
+                height,
+                &opaque,
+                &|note| array_class(note, None),
+                true,
+            );
             let switches = fast
                 .batches
                 .windows(2)
@@ -771,9 +813,16 @@ mod dump_breaks {
             println!(
                 "FAST PATH: {} batches (without: {}), {} with no alpha test, {} of them with the blend off, {} with the blend off in all, {} program switches",
                 fast.batches.len(),
-                Batches::of_layered(&list, width, height, &opaque, same_array, false)
-                    .batches
-                    .len(),
+                Batches::of_layered(
+                    &list,
+                    width,
+                    height,
+                    &opaque,
+                    &|note| array_class(note, None),
+                    false
+                )
+                .batches
+                .len(),
                 fast.batches.iter().filter(|b| b.discard_free).count(),
                 fast.batches
                     .iter()
@@ -787,7 +836,14 @@ mod dump_breaks {
             );
         }
         let start = std::time::Instant::now();
-        let batches = Batches::of_layered(&list, width, height, &opaque, same_array, true);
+        let batches = Batches::of_layered(
+            &list,
+            width,
+            height,
+            &opaque,
+            &|note| array_class(note, None),
+            true,
+        );
         let took = start.elapsed();
         let changes = |f: &dyn Fn(&Batch, &Batch) -> bool| {
             batches

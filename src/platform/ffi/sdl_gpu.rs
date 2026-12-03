@@ -518,6 +518,13 @@ impl Device {
 }
 
 impl CommandBuffer {
+    /// The smaller levels of `texture` made from its first (outside a pass); the texture is
+    /// ours, made with both the sampler and the colour target usage and with its levels.
+    pub fn generate_mipmaps(&self, texture: Texture) {
+        // SAFETY: our open command buffer, no pass open; the texture is ours.
+        unsafe { SDL_GenerateMipmapsForGPUTexture(self.0, texture.0) };
+    }
+
     pub fn begin_copy_pass(&self) -> CopyPass {
         // SAFETY: our open command buffer.
         CopyPass(unsafe { SDL_BeginGPUCopyPass(self.0) })

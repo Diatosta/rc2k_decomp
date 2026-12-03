@@ -13,6 +13,7 @@
 //! The calls into the library are `ffi::gl`'s.
 
 mod bench;
+mod big_pictures;
 mod draw;
 mod layer2d;
 pub(crate) mod mip_levels;
@@ -31,9 +32,11 @@ use self::thread::*;
 #[cfg(not(handheld))]
 pub use self::thread::{start_on_window, stop, window};
 
-use super::batches::{Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, ShaderKind};
+use super::batches::{
+    ArrayClass, Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, ShaderKind,
+};
 use super::dev::gpu_cut::Cuts;
-use super::gl_batching::{Background, Batched, Job, Part, Written};
+use super::gl_batching::{Background, Batched, Job, Part, Picture, Written};
 use super::{CommandList, Target, TextureNote};
 use super::{background, canvas_rows};
 use crate::gfx::draw2d::quads;
@@ -94,6 +97,9 @@ struct Placement {
 
 struct Locations {
     size: i32,
+    /// What is painted over the first pass's picture (0 none, 1 as painted, 2 a tint as specks)
+    /// and its two textures' units are fixed (`PAINT_UNITS`).
+    paint: i32,
     first: ValueLocations,
     second: ValueLocations,
 }
@@ -144,6 +150,7 @@ struct SceneProgram {
     size: Option<(i32, i32)>,
     first: Option<PixelValues>,
     second: Option<PixelValues>,
+    paint: i32,
 }
 
 /// A pass's kind: its alpha test, its mixing, whether it has a texture, takes the texel's
@@ -211,6 +218,9 @@ struct ValueLocations {
 /// A texture of another size has an array of its own, drawn alone.
 const MAIN_SIZES: [(usize, usize); 2] = [(128, 128), (256, 256)];
 
+/// The units the painted layer's colour and cover are bound on.
+const PAINT_UNITS: [u32; 2] = [4, 5];
+
 /// Layers a new array has room for; it doubles when full.
 const FIRST_LAYERS: i32 = 16;
 
@@ -232,12 +242,6 @@ struct TextureArray {
 /// Which bound array of a pass's two a texture of `size` is read from.
 fn unit_of(size: (usize, usize)) -> u16 {
     u16::from(size == MAIN_SIZES[1])
-}
-
-/// Whether textures `a` and `b` can be read in one draw.
-fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
-    let (a, b) = ((a.width, a.height), (b.width, b.height));
-    a == b || (MAIN_SIZES.contains(&a) && MAIN_SIZES.contains(&b))
 }
 
 struct CachedTexture {
@@ -271,6 +275,10 @@ pub struct Gpu {
     /// For copying an array's layers into a bigger one.
     copy_framebuffer: u32,
     arrays: HashMap<(usize, usize), TextureArray>,
+    /// The textures with a big picture (`big_pictures`), by address.
+    bigs: super::TextureMap<big_pictures::BigState>,
+    /// The parts drawn so far: what the big pictures' last use is counted in.
+    flushes: u64,
     /// The arrays hold their smaller levels (from the first batch that asked for them on).
     mip_levels: bool,
     empty_array: u32,
@@ -409,6 +417,8 @@ impl Gpu {
             layers: 0,
             copy_framebuffer: 0,
             arrays: HashMap::new(),
+            bigs: Default::default(),
+            flushes: 0,
             mip_levels: false,
             empty_array: 0,
             wash: None,

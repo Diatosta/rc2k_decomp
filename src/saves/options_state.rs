@@ -55,6 +55,8 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     let hud_box = crate::hud::box_ratio::get();
     options.display.hud_box = (hud_box != Default::default()).then(|| hud_box.name().to_owned());
     options.display.smooth_frames = crate::race::blend::smooth_on();
+    options.display.hires = crate::render::hires::chosen();
+    options.display.hires_memory = crate::render::hires::budget_mb();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
     options.mods = crate::mods::list();
@@ -79,6 +81,8 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::render::choice::set_wanted(options.display.renderer.clone());
     crate::scene::workers::set_threads(options.display.draw_threads);
     crate::drive::quit_question::set_pictures_on(options.display.quit_pictures);
+    crate::render::hires::set_enabled(options.display.hires);
+    crate::render::hires::set_budget_mb(options.display.hires_memory);
     let d = &options.display;
     crate::gfx::monitor_sizes::set_custom(d.custom_width.zip(d.custom_height));
     crate::platform::window_mode::set(

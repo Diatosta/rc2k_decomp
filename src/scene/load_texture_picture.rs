@@ -12,6 +12,9 @@
 //! `RaceVars.car_tyres[0][car]`; with g at 3 or more and the file there, the picture is taken
 //! from `files\b\gravel` instead, and its second name logged.
 //!
+//! A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`), is the
+//! texture's big picture for the GPU, and its shrunk copy is the game's picture.
+//!
 //! Then the picture is read for the texture with the name and the second name
 //! (`gfx::load_picture_to_texture::read_picture_for_texture`) and returned; the one caller,
 //! `scene::load_changed_texture_picture`, uploads it.
@@ -61,7 +64,13 @@ pub fn load_texture_picture(
     texture: u32,
     scene: &crate::scene::owner::Scene,
     system: &crate::system::owner::System,
-) -> Result<TexturePicture, Refused> {
+) -> Result<
+    (
+        TexturePicture,
+        Option<std::sync::Arc<crate::render::hires::Replacement>>,
+    ),
+    Refused,
+> {
     let (course, shared) = (&race.course, &race.shared);
     write_names(course, number)?;
     // The names as the numbers just made them: copied, so no borrow is held while files are read.
@@ -101,5 +110,20 @@ pub fn load_texture_picture(
         }
     }
     let (name, second) = paths.picture_names()[folder(number, gravel_chosen)];
-    read_picture_for_texture(Some(name), Some(second), texture, gfx, system)
+    let mut big = None;
+    // A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`): the
+    // GPU draws it as it is, and the game's copy is made from it.
+    let picture = match crate::gfx::replacement_picture::replacement_for(
+        &name.text("a texture folder")?,
+        &second.text("a texture folder's second name")?,
+        texture,
+        gfx,
+    )? {
+        Some(replaced) => {
+            big = replaced.big;
+            replaced.game
+        }
+        None => read_picture_for_texture(Some(name), Some(second), texture, gfx, system)?,
+    };
+    Ok((picture, big))
 }

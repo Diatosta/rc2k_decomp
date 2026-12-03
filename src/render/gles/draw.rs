@@ -11,7 +11,7 @@ struct BatchState {
     last_second: Option<crate::render::batches::Second>,
     free_draws: u64,
     switches: u64,
-    last_arrays: Option<(usize, usize)>,
+    last_arrays: Option<ArrayClass>,
     last_sampler: u32,
     scissored: bool,
 }
@@ -109,9 +109,13 @@ impl Gpu {
         } = part;
         let (width, height) = (*width, *height);
         let started = std::time::Instant::now();
+        for picture in &part.pictures {
+            self.note_picture(picture);
+        }
         for (note, bytes) in uploads {
             self.bring_texture_up(note, bytes);
         }
+        self.bring_bigs_up(batches);
         note_if_slow(
             "textures",
             started,
@@ -267,7 +271,7 @@ impl Gpu {
             self.draw_batch(batch, batches, &mut state, (width, height), percent);
         }
         let gl = &self.gl;
-        for unit in 0..4 {
+        for unit in 0..6 {
             gl.bind_sampler(unit, 0);
         }
         crate::render::GPU_FREE_DRAWS
@@ -327,7 +331,12 @@ impl Gpu {
                 &second.values,
             );
         }
-        self.bind_batch_textures(batch, batches, state);
+        let paint = self.bind_batch_textures(batch, batches, state);
+        let program = &mut self.programs[number];
+        if program.paint != paint {
+            self.gl.uniform_1i(program.locations.paint, paint);
+            program.paint = paint;
+        }
         let gl = &self.gl;
         if let Some([left, top, right, bottom]) = batch.scissor {
             gl.enable(SCISSOR_TEST);
@@ -373,37 +382,40 @@ impl Gpu {
         }
     }
 
-    /// The batch's textures and samplers bound, where they differ from the batch before.
-    fn bind_batch_textures(&mut self, batch: &Batch, batches: &Batches, state: &mut BatchState) {
-        let size = |n: Option<u32>| {
-            n.map(|n| {
-                let note = &batches.textures[n as usize];
-                (note.width, note.height)
-            })
-        };
-        let gl = &self.gl;
+    /// The batch's textures and samplers bound, where they differ from the batch before; what is
+    /// painted over its first texture's big picture (0 none, 1 as painted, 2 a tint as specks)
+    /// bound too.
+    fn bind_batch_textures(
+        &mut self,
+        batch: &Batch,
+        batches: &Batches,
+        state: &mut BatchState,
+    ) -> i32 {
+        let class = |n: Option<u32>| n.map(|n| batches.texture_classes[n as usize]);
         // The second pass's textures are bound whichever program is in use.
         if let Some(second) = &batch.second
             && state.last_second != Some(*second)
         {
-            if let Some(size) = size(second.texture) {
-                self.bind_arrays(2, size);
-                gl.active_texture(TEXTURE0);
+            if let Some(class) = class(second.texture) {
+                self.bind_arrays(2, class);
+                self.gl.active_texture(TEXTURE0);
             }
             let sampler = self.samplers
                 [second.linear as usize + 2 * second.clamp as usize + 4 * second.mips as usize];
-            gl.bind_sampler(2, sampler);
-            gl.bind_sampler(3, sampler);
+            self.gl.bind_sampler(2, sampler);
+            self.gl.bind_sampler(3, sampler);
             state.last_second = Some(*second);
         }
-        // A batch's textures are all read from the arrays its first one's size names.
-        if let Some(size) = size(batch.texture)
-            && state.last_arrays != Some(size)
+        // A batch's textures are all read from the arrays its first one's class names.
+        let first = class(batch.texture);
+        if let Some(class) = first
+            && state.last_arrays != Some(class)
         {
-            self.bind_arrays(0, size);
-            gl.active_texture(TEXTURE0);
-            state.last_arrays = Some(size);
+            self.bind_arrays(0, class);
+            self.gl.active_texture(TEXTURE0);
+            state.last_arrays = Some(class);
         }
+        let gl = &self.gl;
         let sampler = self.samplers
             [batch.linear as usize + 2 * batch.clamp as usize + 4 * batch.mips as usize];
         if sampler != state.last_sampler {
@@ -411,6 +423,30 @@ impl Gpu {
             gl.bind_sampler(1, sampler);
             state.last_sampler = sampler;
         }
+        // What is painted over a big picture that is up.
+        let Some(ArrayClass::Big {
+            texture,
+            painted: true,
+            ..
+        }) = first
+        else {
+            return 0;
+        };
+        let Some((colour, cover, tint)) = self
+            .bigs
+            .get(&texture)
+            .and_then(big_pictures::BigState::paint)
+        else {
+            return 0;
+        };
+        let filtered = self.samplers[batch.linear as usize + 2 * batch.clamp as usize];
+        for (unit, name) in PAINT_UNITS.into_iter().zip([colour, cover]) {
+            gl.active_texture(TEXTURE0 + unit);
+            gl.bind_texture(TEXTURE_2D, name);
+            gl.bind_sampler(unit, filtered);
+        }
+        gl.active_texture(TEXTURE0);
+        if tint { 2 } else { 1 }
     }
 
     /// Each vertex's passes' arrays and layers (`unit_of`, the texture's layer), two
@@ -419,9 +455,23 @@ impl Gpu {
         let places: Vec<u32> = batches
             .textures
             .iter()
-            .map(|note| {
+            .zip(&batches.texture_classes)
+            .map(|(note, class)| {
+                // A texture with its big picture up is read from the first array's one layer;
+                // until then, as any other, from its copy's layer.
+                if let ArrayClass::Big { texture, .. } = class
+                    && self.bigs.get(texture).is_some_and(|s| s.array().is_some())
+                {
+                    return 0;
+                }
                 self.textures.get(&note.pixels).map_or(0, |t| {
-                    u32::from(unit_of((t.width, t.height))) | (t.layer as u32) << 16
+                    let unit = match class {
+                        ArrayClass::Main => unit_of((t.width, t.height)),
+                        ArrayClass::Sized(..) => 0,
+                        // The copy's array is the second of the two bound.
+                        ArrayClass::Big { .. } => 1,
+                    };
+                    u32::from(unit) | (t.layer as u32) << 16
                 })
             })
             .collect();

@@ -136,6 +136,16 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
+    /// Pictures bigger than their texture drawn as they are by the GPU renderers (a `TX0900.png`
+    /// or a bigger `TX0900.pcx`; only in the new file; when missing, on, except on the handheld
+    /// where the memory is short). Off, the GPU draws the game's copy at the texture's size, as
+    /// every renderer does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires: Option<bool>,
+    /// The memory the GPU may spend on big pictures, in megabytes (only in the new
+    /// file; left out for the program's own figure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires_memory: Option<u32>,
     /// The layout of a split screen of three or four players, by its place in the layouts the
     /// race cycles through (only in the new file; the first when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -202,6 +212,8 @@ impl Default for Display {
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,
+            hires: None,
+            hires_memory: None,
             split_layout: 0,
             video: VideoChoices::default(),
         }

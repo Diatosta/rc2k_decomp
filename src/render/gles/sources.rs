@@ -99,6 +99,35 @@ const int alpha_function2 = ALPHA_FUNCTION2; const int mixing2 = MIXING2; const 
 uniform int alpha_function2; uniform int mixing2; uniform int flags2;
 #endif
 #endif
+#ifdef FIRST_TEXTURE
+// What the game paints into a texture with a big picture, over the first pass's picture:
+// `paint` 1 as painted, 2 a tint (mud) drawn as specks one texel of the big picture each,
+// `rc2k_core::gfx::paint_layer`. Both textures are the game's own copy's size.
+uniform int paint;
+uniform sampler2D paint_colour; uniform sampler2D paint_cover;
+highp float cell_noise(ivec2 cell) {
+    uvec2 c = uvec2(cell);
+    uint h = c.x * 0x9E3779B1u ^ (c.y + 0x7F4A7C15u) * 0x85EBCA77u;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+vec4 painted_over(vec4 texel, highp vec2 coord, highp vec2 slope_x, highp vec2 slope_y) {
+    if (paint == 1) {
+        return mix(texel, texture(paint_colour, coord).bgra, texture(paint_cover, coord).r);
+    }
+    ivec2 own = textureSize(paint_cover, 0);
+    ivec2 big = textureSize(picture_a, 0).xy;
+    highp vec2 inside = coord - floor(coord);
+    ivec2 at = min(ivec2(inside * vec2(own)), own - 1);
+    float cover = texelFetch(paint_cover, at, 0).r;
+    if (cover <= 0.0) return texel;
+    vec3 speck = texelFetch(paint_colour, at, 0).bgr;
+    float footprint = max(length(slope_x * vec2(big)), length(slope_y * vec2(big)));
+    float here = cell_noise(min(ivec2(inside * vec2(big)), big - 1)) < cover ? 1.0 : 0.0;
+    float share = mix(here, cover, smoothstep(0.7, 1.4, footprint));
+    return vec4(mix(texel.rgb, speck, share), texel.a);
+}
+#endif
 vec4 fetch(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at) {
 #ifdef CUT_TEX
     return vec4(0.5);
@@ -150,6 +179,7 @@ void main() {
     // uploaded as they are: blue first
     if ((flags & 1) != 0) {
         vec4 texel = fetch(picture_a, picture_b, v_unit, vec3(v_uv, v_layer)).bgra;
+        if (paint != 0 && v_unit == 0) texel = painted_over(texel, v_uv, dFdx(v_uv), dFdy(v_uv));
         c = mixed(colour, texel, mixing, flags);
     }
 #endif

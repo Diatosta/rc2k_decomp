@@ -246,6 +246,7 @@ pub fn show_on_gl_window(
 /// texture changes are no longer kept.
 pub(crate) fn gpu_stopped() {
     GPU_STARTED.store(false, Relaxed);
+    crate::render::hires::set_taken(false);
     crate::gfx::draw2d::quads::gpu_changed();
     background::clear();
     *CHANGED_TEXTURES.lock().unwrap() = None;

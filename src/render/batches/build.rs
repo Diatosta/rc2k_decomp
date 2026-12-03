@@ -296,22 +296,24 @@ impl Batches {
 
     /// `of`, for a GPU that holds its textures as layers of a few texture arrays and reads
     /// which one each vertex's passes take from `vertex_textures`: batches that differ only in
-    /// their textures are drawn as one when `same_array` says each pass's textures can be
-    /// read in one draw. The order and the gathering's rule are `of`'s, so the picture is.
+    /// their textures are drawn as one when each pass's textures are of one `ArrayClass`. The order and the gathering's rule are `of`'s, so the picture is.
     /// With `fast_path`, each fan's batch is told what it can leave out (`fan_fast_path`).
     pub fn of_layered(
         commands: &CommandList,
         width: u32,
         height: u32,
         opaque: &dyn Fn(&TextureNote) -> bool,
-        same_array: fn(&TextureNote, &TextureNote) -> bool,
+        class_of: &dyn Fn(&TextureNote) -> ArrayClass,
         fast_path: bool,
     ) -> Batches {
-        let start = Batches {
-            layered: Some(same_array),
+        let mut start = Batches {
+            layered: true,
             fast_path,
             ..spare_batches()
         };
+        for note in commands.textures() {
+            start.class_by_texture.insert(note.pixels, class_of(note));
+        }
         Batches::of_in(start, commands, width, height, Some(opaque))
     }
 
@@ -362,13 +364,13 @@ impl Batches {
     /// Whether two batches can be drawn as one: alike, or (layered) alike but for textures
     /// read from the same arrays.
     fn joinable(&self, a: &Batch, b: &Batch) -> bool {
-        let Some(same_array) = self.layered else {
+        if !self.layered {
             return alike(a, b);
-        };
+        }
         let fit = |x: Option<u32>, y: Option<u32>| match (x, y) {
             (None, None) => true,
             (Some(x), Some(y)) => {
-                x == y || same_array(&self.textures[x as usize], &self.textures[y as usize])
+                x == y || self.texture_classes[x as usize] == self.texture_classes[y as usize]
             }
             _ => false,
         };
@@ -406,7 +408,7 @@ impl Batches {
             area: Area,
         }
         // Layered, each triangle's area (`may_share_pixels`).
-        let triangle_areas: Vec<Area> = if self.layered.is_some() {
+        let triangle_areas: Vec<Area> = if self.layered {
             let (triangles, _) = self.vertices.as_chunks::<3>();
             triangles.iter().map(|t| Area::around(t)).collect()
         } else {
@@ -480,7 +482,7 @@ impl Batches {
     /// along every edge they share, though no pixel is drawn by both. A depth clear (a scissor
     /// over a triangle bigger than the target) touches everything its area meets.
     fn may_share_pixels(&self, a: usize, b: usize, triangle_areas: &[Area]) -> bool {
-        if self.layered.is_none() {
+        if !self.layered {
             return true;
         }
         let (area_a, area_b) = (self.areas[a], self.areas[b]);
@@ -593,7 +595,7 @@ impl Batches {
         {
             self.seconds[start + n] = [corner[4], corner[5], corner[6], corner[7]];
         }
-        if self.layered.is_some() {
+        if self.layered {
             let number = second.texture.map_or(NO_TEXTURE, |n| n as u16);
             for v in &mut self.vertex_textures[start..start + first.vertices as usize] {
                 v[1] = number;
@@ -632,6 +634,10 @@ impl Batches {
         let number = *self.texture_numbers.entry(texture.pixels).or_insert(next);
         if number == next {
             self.textures.push(*texture);
+            if self.layered {
+                self.texture_classes
+                    .push(self.class_by_texture[&texture.pixels]);
+            }
         }
         self.last_texture = Some((texture.pixels, number));
         number
@@ -654,7 +660,7 @@ impl Batches {
                 .extend([vertices[0], vertices[n], vertices[n + 1]]);
         }
         let number = texture.map(|t| self.texture_number(t));
-        if self.layered.is_some() {
+        if self.layered {
             let layer = number.map_or(NO_TEXTURE, |n| n as u16);
             self.vertex_textures
                 .resize(self.vertices.len(), [layer, NO_TEXTURE]);
@@ -713,7 +719,7 @@ impl Batches {
             corner(2.0 * w, -1.0),
             corner(-1.0, 2.0 * h),
         ]);
-        if self.layered.is_some() {
+        if self.layered {
             self.vertex_textures
                 .resize(self.vertices.len(), [NO_TEXTURE; 2]);
         }

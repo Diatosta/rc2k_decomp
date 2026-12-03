@@ -7,6 +7,8 @@ masks, some full-screen pictures, and the screenshots the game writes. This page
 kinds of PCX the game reads, how it turns them into pixels, and what a file must look like to
 be accepted.
 
+A texture can be replaced by a picture of any size with the original's name (a bigger PCX, or a PNG beside it): [Replacement textures](Replacement-textures).
+
 Numbers are little-endian. "Word" means an unsigned 16-bit number.
 
 ## Where the files are

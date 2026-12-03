@@ -45,6 +45,7 @@ Words such as "stage", "block" and "step" are defined in the [Glossary](Glossary
 | [Object files](Object-files) | `files/a/OBJnnnn.RO3`, `.LWO`, and those in `files/b`, `files/s/extr`, `files/g/frnt` | 3D shapes: scenery, cars, front-end models. |
 | [Object and texture tables](Object-and-texture-tables) | `OBJSINFO`, `CARSINFO`, `EXTRINFO`, `FRNTINFO`, `TEXTINFO` | Records per object kind and per texture. |
 | [Textures and pictures (PCX)](Textures-PCX) | `*.PCX` | Textures, sprites, masks, some screens. |
+| [Replacement textures](Replacement-textures) | ``TX0900.png`, bigger `*.PCX` | A texture replaced by a picture of any size, a PNG or a bigger PCX of the same name. |
 | [Screens (PNG)](Screens-PNG) | `files/g/graphics/screens/*.png`, `files/g/slides/*.png` | Menu backgrounds, stage maps, car specification pages, the cars' slideshows. |
 | [Fonts](Fonts) | `files/d/fnt/FNTnn_nn.PCX`, `PAL_00.PCX`, `files/d/gfx/JADE.BUN` | Glyph sheets, their palette, and the error screen's font. |
 | [Mud files](Mud-files) | `files/b/MUDFILE.nnn`, `files/m/MUDFILE` | Where mud gathers on each car. |

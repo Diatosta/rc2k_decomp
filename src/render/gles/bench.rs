@@ -343,8 +343,7 @@ impl Gpu {
                 && last.is_none_or(|l| l.texture != batch.texture)
                 && let Some(n) = batch.texture
             {
-                let note = &batches.textures[n as usize];
-                self.bind_arrays(0, (note.width, note.height));
+                self.bind_arrays(0, batches.texture_classes[n as usize]);
                 gl.active_texture(TEXTURE0);
             }
             if way.samplers

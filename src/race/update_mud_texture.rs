@@ -75,6 +75,10 @@ pub fn update_mud_texture(
     if !crate::d3d::lock_texture::lock_texture_in(gfx, texture)? {
         return Ok(());
     }
+    // A big picture of the texture shows the mud as specks.
+    if let Some(level) = crate::d3d::device::system_level_id(texture) {
+        crate::render::hires::paints_a_tint(level);
+    }
     // The throws.
     let throws = whole_units(
         &race.course,
