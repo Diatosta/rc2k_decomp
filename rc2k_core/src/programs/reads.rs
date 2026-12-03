@@ -5,6 +5,9 @@
 
 use rc2k_program::kind::Kind;
 
+/// The folders an interface program reads: the files kept beside it.
+const INTERFACE: [&str; 1] = ["programs/"];
+
 /// The folders (as overlay keys) a course builder reads: the stages' files and their maps, the
 /// objects and textures, the data tables, the mod's own rally and stage files, and the files kept
 /// beside its program.
@@ -23,6 +26,7 @@ const COURSE_BUILDER: [&str; 8] = [
 pub fn folders(kind: Kind) -> &'static [&'static str] {
     match kind {
         Kind::CourseBuilder => &COURSE_BUILDER,
+        Kind::Interface => &INTERFACE,
     }
 }
 

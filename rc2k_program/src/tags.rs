@@ -51,10 +51,116 @@ pub mod course_builder {
     pub const ROLE_FINISH: u8 = 2;
 }
 
+/// The interface's records (`Kind::Interface`): menus, pages and the HUD. Inputs below 0x80,
+/// outputs 0x80 and up, as every kind's.
+pub mod interface {
+    /// Input of `rc2k_init`, once: the API version and the content version the game has.
+    pub const IN_INIT: u16 = 0x0201;
+    /// Input of `menu.entries`, once: the place.
+    pub const IN_PLACE: u16 = 0x0202;
+    /// Input of `menu.entries`, once per entry the place has already, in its order.
+    pub const IN_BASE_ENTRY: u16 = 0x0203;
+    /// Input, once: where the menus are (the `menu_state` topic's record).
+    pub const IN_MENU_STATE: u16 = 0x0204;
+    /// Input of `menu.pick`, once: the entry picked.
+    pub const IN_PICK: u16 = 0x0205;
+    /// Input of `page.build`, once: the page's number.
+    pub const IN_PAGE_BUILD: u16 = 0x0206;
+    /// Input of `page.event`, once: the page, the widget's token and the new value.
+    pub const IN_PAGE_EVENT: u16 = 0x0207;
+    /// Input of `hud.frame`, once: the view.
+    pub const IN_HUD_VIEW: u16 = 0x0208;
+    /// Input of `hud.frame`, once per car shown.
+    pub const IN_HUD_CAR: u16 = 0x0209;
+    /// Input of the race events, once: the race's results.
+    pub const IN_RESULTS: u16 = 0x020A;
+    /// Input of `race.started`, once: the token the program gave the race.
+    pub const IN_TOKEN: u16 = 0x020B;
+
+    /// Output of `rc2k_init`, once per handler the program registers.
+    pub const OUT_REGISTER: u16 = 0x0281;
+    /// Output of `rc2k_init`, once per picture the program will draw, in the order of their
+    /// numbers.
+    pub const OUT_RESOURCE: u16 = 0x0282;
+    /// Output of `menu.entries`: an entry to add.
+    pub const OUT_ENTRY_ADD: u16 = 0x0283;
+    /// Output of `menu.entries`: the key of a base entry to hide.
+    pub const OUT_ENTRY_HIDE: u16 = 0x0284;
+    /// Output of `menu.entries`: a base entry's key and the entry that replaces it.
+    pub const OUT_ENTRY_REPLACE: u16 = 0x0285;
+    /// Output of the events that take a verb, once.
+    pub const OUT_ACTION: u16 = 0x0286;
+    /// Output of `page.build`, once: the title.
+    pub const OUT_PAGE_TITLE: u16 = 0x0287;
+    /// Output of `page.build`, once per widget, in the page's order.
+    pub const OUT_WIDGET_TEXT: u16 = 0x0288;
+    pub const OUT_WIDGET_LIST: u16 = 0x0289;
+    pub const OUT_WIDGET_CHOICE: u16 = 0x028A;
+    pub const OUT_WIDGET_TOGGLE: u16 = 0x028B;
+    pub const OUT_WIDGET_NUMBER: u16 = 0x028C;
+    pub const OUT_WIDGET_BUTTON: u16 = 0x028D;
+
+    /// Output of `hud.frame`: a draw command each, in the order they are drawn.
+    pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
+    pub const OUT_DRAW_BLEND: u16 = 0x0291;
+    pub const OUT_DRAW_RECT: u16 = 0x0292;
+    pub const OUT_DRAW_LINE: u16 = 0x0293;
+    pub const OUT_DRAW_POLY: u16 = 0x0294;
+    pub const OUT_DRAW_ARC: u16 = 0x0295;
+    pub const OUT_DRAW_SPRITE: u16 = 0x0296;
+    pub const OUT_DRAW_TEXT: u16 = 0x0297;
+    pub const OUT_DRAW_CLIP: u16 = 0x0298;
+    pub const OUT_DRAW_END_CLIP: u16 = 0x0299;
+    pub const OUT_DRAW_META: u16 = 0x029A;
+
+    /// Every tag a program may output, by the reply it belongs to.
+    pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_RESOURCE];
+    pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD, OUT_ENTRY_HIDE, OUT_ENTRY_REPLACE];
+    pub const ACTION_TAGS: &[u16] = &[OUT_ACTION];
+    pub const PAGE_TAGS: &[u16] = &[
+        OUT_PAGE_TITLE,
+        OUT_WIDGET_TEXT,
+        OUT_WIDGET_LIST,
+        OUT_WIDGET_CHOICE,
+        OUT_WIDGET_TOGGLE,
+        OUT_WIDGET_NUMBER,
+        OUT_WIDGET_BUTTON,
+    ];
+    pub const DRAW_TAGS: &[u16] = &[
+        OUT_DRAW_ANCHOR,
+        OUT_DRAW_BLEND,
+        OUT_DRAW_RECT,
+        OUT_DRAW_LINE,
+        OUT_DRAW_POLY,
+        OUT_DRAW_ARC,
+        OUT_DRAW_SPRITE,
+        OUT_DRAW_TEXT,
+        OUT_DRAW_CLIP,
+        OUT_DRAW_END_CLIP,
+        OUT_DRAW_META,
+    ];
+}
+
+/// The records a query answers with: one record per item, whose tag names the topic.
+pub mod query {
+    pub const ANSWER_RALLY: u16 = 0x0301;
+    pub const ANSWER_STAGE: u16 = 0x0302;
+    pub const ANSWER_CAR: u16 = 0x0303;
+    pub const ANSWER_MODE: u16 = 0x0304;
+    pub const ANSWER_SETTING: u16 = 0x0305;
+    pub const ANSWER_MENU_STATE: u16 = 0x0306;
+    pub const ANSWER_RALLY_PROGRESS: u16 = 0x0307;
+    pub const ANSWER_RECORD: u16 = 0x0308;
+    pub const ANSWER_STANDING: u16 = 0x0309;
+    pub const ANSWER_PROFILE: u16 = 0x030A;
+    pub const ANSWER_STATS: u16 = 0x030B;
+}
+
 #[cfg(test)]
 mod tests {
     use super::course_builder::*;
     use crate::kind::Kind;
+    use alloc::vec::Vec;
 
     #[test]
     fn tags_carry_the_kind_and_split_inputs_from_outputs() {
@@ -68,6 +174,67 @@ mod tests {
             assert_eq!(tag >> 8, kind);
             assert!(tag & 0xFF >= 0x80);
             assert!(!outputs[..n].contains(&tag));
+        }
+    }
+
+    #[test]
+    fn the_interface_tags_are_its_own_and_distinct() {
+        use super::interface::*;
+        let kind = Kind::Interface.code() as u16;
+        let inputs = [
+            IN_INIT,
+            IN_PLACE,
+            IN_BASE_ENTRY,
+            IN_MENU_STATE,
+            IN_PICK,
+            IN_PAGE_BUILD,
+            IN_PAGE_EVENT,
+            IN_HUD_VIEW,
+            IN_HUD_CAR,
+            IN_RESULTS,
+            IN_TOKEN,
+        ];
+        let mut outputs = Vec::new();
+        for set in [
+            REGISTRATION_TAGS,
+            ENTRIES_TAGS,
+            ACTION_TAGS,
+            PAGE_TAGS,
+            DRAW_TAGS,
+        ] {
+            outputs.extend_from_slice(set);
+        }
+        for (n, tag) in inputs.into_iter().enumerate() {
+            assert_eq!(tag >> 8, kind);
+            assert!(tag & 0xFF < 0x80);
+            assert!(!inputs[..n].contains(&tag));
+        }
+        for (n, tag) in outputs.iter().enumerate() {
+            assert_eq!(tag >> 8, kind);
+            assert!(tag & 0xFF >= 0x80);
+            assert!(!outputs[..n].contains(tag), "{tag:#06x} twice");
+        }
+    }
+
+    #[test]
+    fn the_answers_have_a_namespace_and_distinct_tags() {
+        use super::query::*;
+        let all = [
+            ANSWER_RALLY,
+            ANSWER_STAGE,
+            ANSWER_CAR,
+            ANSWER_MODE,
+            ANSWER_SETTING,
+            ANSWER_MENU_STATE,
+            ANSWER_RALLY_PROGRESS,
+            ANSWER_RECORD,
+            ANSWER_STANDING,
+            ANSWER_PROFILE,
+            ANSWER_STATS,
+        ];
+        for (n, tag) in all.into_iter().enumerate() {
+            assert_eq!(tag >> 8, 3);
+            assert!(!all[..n].contains(&tag));
         }
     }
 }

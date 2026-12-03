@@ -12,10 +12,21 @@
 
 extern crate alloc;
 
+pub mod action;
 pub mod api;
 pub mod block;
+pub mod draw;
 pub mod error;
+pub mod event;
 #[cfg(all(feature = "guest", target_arch = "wasm32"))]
 pub mod guest;
+pub mod hud;
 pub mod kind;
+pub mod limits;
+pub mod menu;
+pub mod page;
+pub mod query;
+pub mod registration;
+pub mod results;
 pub mod tags;
+pub mod wire;

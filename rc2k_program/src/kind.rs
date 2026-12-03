@@ -7,11 +7,13 @@
 pub enum Kind {
     /// Builds a course (a joined or sectioned rally's stage) from the stages' files.
     CourseBuilder = 1,
+    /// Menus, pages and the HUD: one instance that lives as long as the mod set does.
+    Interface = 2,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Kind; 1] = [Kind::CourseBuilder];
+    pub const ALL: [Kind; 2] = [Kind::CourseBuilder, Kind::Interface];
 
     /// The code the program is started with.
     pub const fn code(self) -> u32 {
@@ -22,6 +24,7 @@ impl Kind {
     pub const fn from_code(code: u32) -> Option<Kind> {
         match code {
             1 => Some(Kind::CourseBuilder),
+            2 => Some(Kind::Interface),
             _ => None,
         }
     }
@@ -30,6 +33,7 @@ impl Kind {
     pub const fn name(self) -> &'static str {
         match self {
             Kind::CourseBuilder => "course_builder",
+            Kind::Interface => "interface",
         }
     }
 
@@ -50,7 +54,7 @@ mod tests {
             assert_eq!(Kind::from_name(kind.name()), Some(kind));
         }
         assert_eq!(Kind::from_code(0), None);
-        assert_eq!(Kind::from_code(2), None);
+        assert_eq!(Kind::from_code(3), None);
         assert_eq!(Kind::from_name("Course_Builder"), None);
         assert_eq!(Kind::from_name(""), None);
     }

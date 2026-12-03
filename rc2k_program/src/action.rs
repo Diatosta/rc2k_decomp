@@ -1,0 +1,638 @@
+//! The verbs: what a program may ask the game to do, once, in answer to a player's pick.
+//!
+//! The list is closed. Starting a race is the one verb with consequences for play: the game turns
+//! the description (`StartSpec`) into a race itself, looking every id up again at that moment and
+//! checking every field against the mode's allowed set, and records it as the race's description.
+
+use crate::block::Fields;
+use crate::event::ActionRights;
+use crate::limits::{DAMAGE_GAUGES, MODIFIER_NEUTRAL, WHEELS};
+use crate::wire::Out;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// A message box's look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MessageKind {
+    Info = 0,
+    Warning = 1,
+}
+
+impl MessageKind {
+    pub fn from_code(code: u8) -> Option<MessageKind> {
+        match code {
+            0 => Some(MessageKind::Info),
+            1 => Some(MessageKind::Warning),
+            _ => None,
+        }
+    }
+}
+
+/// The modes a race may be started in. The codes are part of the API.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u32)]
+pub enum Mode {
+    SingleRally = 1,
+    TimeTrial = 2,
+    Arcade = 3,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::SingleRally, Mode::TimeTrial, Mode::Arcade];
+
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+
+    pub fn from_code(code: u32) -> Option<Mode> {
+        Self::ALL.into_iter().find(|m| m.code() == code)
+    }
+
+    /// The mode's bit in a mask of modes (`1 << (code - 1)`).
+    pub const fn bit(self) -> u32 {
+        1 << (self as u32 - 1)
+    }
+}
+
+/// A stage of a stage list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StageRef {
+    /// The game's course number or a mod stage's number.
+    pub place: u32,
+    pub backwards: bool,
+}
+
+impl StageRef {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.place).bool(self.backwards);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<StageRef> {
+        Some(StageRef {
+            place: f.u32()?,
+            backwards: f.bool()?,
+        })
+    }
+}
+
+/// Where a race's course comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CourseRef {
+    /// A rally the game has (by id).
+    Rally(String),
+    /// One stage.
+    Stage(StageRef),
+    /// A rally made of these stages.
+    Stages(Vec<StageRef>),
+    /// A play handler of the program builds it, from these arguments.
+    Source { handler: u32, args: Vec<u8> },
+}
+
+/// Bounded multipliers on a car's figures, in thousandths (1000 leaves it as it is).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Modifiers {
+    pub power: u16,
+    pub grip: u16,
+    pub brakes: u16,
+    pub mass: u16,
+    pub durability: u16,
+}
+
+impl Modifiers {
+    /// The car as it is.
+    pub const NEUTRAL: Modifiers = Modifiers {
+        power: MODIFIER_NEUTRAL,
+        grip: MODIFIER_NEUTRAL,
+        brakes: MODIFIER_NEUTRAL,
+        mass: MODIFIER_NEUTRAL,
+        durability: MODIFIER_NEUTRAL,
+    };
+
+    pub fn all(&self) -> [u16; 5] {
+        [
+            self.power,
+            self.grip,
+            self.brakes,
+            self.mass,
+            self.durability,
+        ]
+    }
+
+    fn write(&self, out: &mut Out) {
+        for v in self.all() {
+            out.u16(v);
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<Modifiers> {
+        Some(Modifiers {
+            power: f.u16()?,
+            grip: f.u16()?,
+            brakes: f.u16()?,
+            mass: f.u16()?,
+            durability: f.u16()?,
+        })
+    }
+}
+
+/// What a car starts the race with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartState {
+    /// The damage gauges, in the game's own terms: none, or all of them.
+    pub damage: Vec<u32>,
+    /// The wear of each tyre (0 to 100), or none.
+    pub tyre_wear: Option<[u8; WHEELS]>,
+}
+
+/// A player's car and what is done to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerSpec {
+    /// The car's id.
+    pub car: String,
+    /// Setup items: (the game's item number, the value). The game's limits apply.
+    pub setup: Vec<(u8, i32)>,
+    pub modifiers: Modifiers,
+    pub start_state: Option<StartState>,
+}
+
+/// The conditions of the race, the ones the game has; `None` leaves the mode's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Environment {
+    pub weather: Option<u8>,
+    pub time_of_day: Option<u8>,
+    pub surface: Option<u8>,
+    pub laps: Option<u8>,
+}
+
+/// The other cars.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Opponents {
+    /// The cars' ids, one per opponent.
+    pub cars: Vec<String>,
+    /// 0 to `MAX_SKILL`.
+    pub skill: u8,
+}
+
+/// The rules; `None` leaves the mode's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    pub damage_level: Option<u8>,
+    pub assists: Option<u8>,
+    pub difficulty: Option<u8>,
+    pub retire_on_quit: Option<bool>,
+}
+
+/// The whole description of a race a program asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartSpec {
+    pub mode: Mode,
+    pub course: CourseRef,
+    pub players: Vec<PlayerSpec>,
+    pub environment: Environment,
+    pub opponents: Option<Opponents>,
+    pub rules: Rules,
+    /// The key the race's times are kept under.
+    pub records_key: String,
+    /// Echoed back in the race's events.
+    pub token: u64,
+}
+
+const COURSE_RALLY: u8 = 0;
+const COURSE_STAGE: u8 = 1;
+const COURSE_STAGES: u8 = 2;
+const COURSE_SOURCE: u8 = 3;
+
+impl CourseRef {
+    fn write(&self, out: &mut Out) {
+        match self {
+            CourseRef::Rally(id) => {
+                out.u8(COURSE_RALLY).text(id);
+            }
+            CourseRef::Stage(stage) => {
+                out.u8(COURSE_STAGE);
+                stage.write(out);
+            }
+            CourseRef::Stages(stages) => {
+                out.u8(COURSE_STAGES).count(stages.len());
+                for stage in stages {
+                    stage.write(out);
+                }
+            }
+            CourseRef::Source { handler, args } => {
+                out.u8(COURSE_SOURCE).u32(*handler).blob(args);
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<CourseRef> {
+        Some(match f.u8()? {
+            COURSE_RALLY => CourseRef::Rally(String::from(f.text()?)),
+            COURSE_STAGE => CourseRef::Stage(StageRef::read(f)?),
+            COURSE_STAGES => {
+                let n = usize::from(f.u16()?);
+                let mut stages = Vec::new();
+                for _ in 0..n {
+                    stages.push(StageRef::read(f)?);
+                }
+                CourseRef::Stages(stages)
+            }
+            COURSE_SOURCE => CourseRef::Source {
+                handler: f.u32()?,
+                args: f.blob()?.to_vec(),
+            },
+            _ => return None,
+        })
+    }
+}
+
+impl PlayerSpec {
+    fn write(&self, out: &mut Out) {
+        out.text(&self.car).count(self.setup.len());
+        for (item, value) in &self.setup {
+            out.u8(*item).i32(*value);
+        }
+        self.modifiers.write(out);
+        match &self.start_state {
+            None => {
+                out.bool(false);
+            }
+            Some(state) => {
+                out.bool(true).count(state.damage.len());
+                for gauge in &state.damage {
+                    out.u32(*gauge);
+                }
+                out.bool(state.tyre_wear.is_some());
+                for wear in state.tyre_wear.unwrap_or([0; WHEELS]) {
+                    out.u8(wear);
+                }
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<PlayerSpec> {
+        let car = String::from(f.text()?);
+        let n = usize::from(f.u16()?);
+        let mut setup = Vec::new();
+        for _ in 0..n {
+            setup.push((f.u8()?, f.i32()?));
+        }
+        let modifiers = Modifiers::read(f)?;
+        let start_state = if f.bool()? {
+            let n = usize::from(f.u16()?);
+            let mut damage = Vec::new();
+            for _ in 0..n {
+                damage.push(f.u32()?);
+            }
+            let has_wear = f.bool()?;
+            let mut wear = [0; WHEELS];
+            for w in &mut wear {
+                *w = f.u8()?;
+            }
+            if !has_wear && wear != [0; WHEELS] {
+                return None;
+            }
+            Some(StartState {
+                damage,
+                tyre_wear: has_wear.then_some(wear),
+            })
+        } else {
+            None
+        };
+        Some(PlayerSpec {
+            car,
+            setup,
+            modifiers,
+            start_state,
+        })
+    }
+}
+
+impl StartSpec {
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.mode.code());
+        self.course.write(out);
+        out.count(self.players.len());
+        for player in &self.players {
+            player.write(out);
+        }
+        let e = &self.environment;
+        out.option_u8(e.weather)
+            .option_u8(e.time_of_day)
+            .option_u8(e.surface)
+            .option_u8(e.laps);
+        match &self.opponents {
+            None => {
+                out.bool(false);
+            }
+            Some(o) => {
+                out.bool(true).u8(o.skill).count(o.cars.len());
+                for car in &o.cars {
+                    out.text(car);
+                }
+            }
+        }
+        let r = &self.rules;
+        out.option_u8(r.damage_level)
+            .option_u8(r.assists)
+            .option_u8(r.difficulty)
+            .option_u8(r.retire_on_quit.map(u8::from));
+        out.text(&self.records_key).u64(self.token);
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<StartSpec> {
+        let mode = Mode::from_code(f.u32()?)?;
+        let course = CourseRef::read(f)?;
+        let n = usize::from(f.u16()?);
+        let mut players = Vec::new();
+        for _ in 0..n {
+            players.push(PlayerSpec::read(f)?);
+        }
+        let environment = Environment {
+            weather: f.option_u8()?,
+            time_of_day: f.option_u8()?,
+            surface: f.option_u8()?,
+            laps: f.option_u8()?,
+        };
+        let opponents = if f.bool()? {
+            let skill = f.u8()?;
+            let n = usize::from(f.u16()?);
+            let mut cars = Vec::new();
+            for _ in 0..n {
+                cars.push(String::from(f.text()?));
+            }
+            Some(Opponents { cars, skill })
+        } else {
+            None
+        };
+        let rules = Rules {
+            damage_level: f.option_u8()?,
+            assists: f.option_u8()?,
+            difficulty: f.option_u8()?,
+            retire_on_quit: match f.option_u8()? {
+                None => None,
+                Some(0) => Some(false),
+                Some(1) => Some(true),
+                Some(_) => return None,
+            },
+        };
+        Some(StartSpec {
+            mode,
+            course,
+            players,
+            environment,
+            opponents,
+            rules,
+            records_key: String::from(f.text()?),
+            token: f.u64()?,
+        })
+    }
+}
+
+/// The closed list of verbs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Nothing happens.
+    Nothing,
+    /// The game's message box, titled with the mod's name.
+    ShowMessage { text: String, kind: MessageKind },
+    /// A page of the program's (`page.build` is called for it).
+    OpenPage(u32),
+    /// The page on top closes.
+    ClosePage,
+    /// The mod's own settings page.
+    OpenModSettings,
+    /// One of the mod's own settings.
+    SetOwnSetting { name: String, value: i64 },
+    /// A race.
+    StartRace(Box<StartSpec>),
+}
+
+/// An action's verb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Verb {
+    Nothing = 0,
+    ShowMessage = 1,
+    OpenPage = 2,
+    ClosePage = 3,
+    OpenModSettings = 4,
+    SetOwnSetting = 5,
+    StartRace = 6,
+}
+
+impl Verb {
+    pub const ALL: [Verb; 7] = [
+        Verb::Nothing,
+        Verb::ShowMessage,
+        Verb::OpenPage,
+        Verb::ClosePage,
+        Verb::OpenModSettings,
+        Verb::SetOwnSetting,
+        Verb::StartRace,
+    ];
+
+    pub fn from_code(code: u8) -> Option<Verb> {
+        Self::ALL.into_iter().find(|v| *v as u8 == code)
+    }
+
+    /// Whether an event with these `rights` may return the verb.
+    pub const fn allowed(self, rights: ActionRights) -> bool {
+        match rights {
+            ActionRights::None => matches!(self, Verb::Nothing),
+            ActionRights::Notices => {
+                matches!(self, Verb::Nothing | Verb::ShowMessage | Verb::OpenPage)
+            }
+            ActionRights::Pick => true,
+        }
+    }
+}
+
+impl Action {
+    pub fn verb(&self) -> Verb {
+        match self {
+            Action::Nothing => Verb::Nothing,
+            Action::ShowMessage { .. } => Verb::ShowMessage,
+            Action::OpenPage(_) => Verb::OpenPage,
+            Action::ClosePage => Verb::ClosePage,
+            Action::OpenModSettings => Verb::OpenModSettings,
+            Action::SetOwnSetting { .. } => Verb::SetOwnSetting,
+            Action::StartRace(_) => Verb::StartRace,
+        }
+    }
+
+    pub fn write(&self, out: &mut Out) {
+        out.u8(self.verb() as u8);
+        match self {
+            Action::Nothing | Action::ClosePage | Action::OpenModSettings => {}
+            Action::ShowMessage { text, kind } => {
+                out.u8(*kind as u8).text(text);
+            }
+            Action::OpenPage(page) => {
+                out.u32(*page);
+            }
+            Action::SetOwnSetting { name, value } => {
+                out.text(name).i64(*value);
+            }
+            Action::StartRace(spec) => spec.write(out),
+        }
+    }
+
+    pub fn read(f: &mut Fields<'_>) -> Option<Action> {
+        Some(match Verb::from_code(f.u8()?)? {
+            Verb::Nothing => Action::Nothing,
+            Verb::ShowMessage => {
+                let kind = MessageKind::from_code(f.u8()?)?;
+                Action::ShowMessage {
+                    text: String::from(f.text()?),
+                    kind,
+                }
+            }
+            Verb::OpenPage => Action::OpenPage(f.u32()?),
+            Verb::ClosePage => Action::ClosePage,
+            Verb::OpenModSettings => Action::OpenModSettings,
+            Verb::SetOwnSetting => Action::SetOwnSetting {
+                name: String::from(f.text()?),
+                value: f.i64()?,
+            },
+            Verb::StartRace => Action::StartRace(Box::new(StartSpec::read(f)?)),
+        })
+    }
+}
+
+const _: () = assert!(DAMAGE_GAUGES == 51);
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::wire::Rec;
+
+    pub(crate) fn sample_spec() -> StartSpec {
+        StartSpec {
+            mode: Mode::Arcade,
+            course: CourseRef::Source {
+                handler: 9,
+                args: alloc::vec![1, 2, 3],
+            },
+            players: alloc::vec![PlayerSpec {
+                car: "game:4".into(),
+                setup: alloc::vec![(2, -5), (7, 40)],
+                modifiers: Modifiers {
+                    power: 1100,
+                    ..Modifiers::NEUTRAL
+                },
+                start_state: Some(StartState {
+                    damage: (0..DAMAGE_GAUGES as u32).collect(),
+                    tyre_wear: Some([1, 2, 3, 4]),
+                }),
+            }],
+            environment: Environment {
+                weather: Some(2),
+                time_of_day: None,
+                surface: Some(1),
+                laps: None,
+            },
+            opponents: Some(Opponents {
+                cars: alloc::vec!["game:1".into(), "game:2".into()],
+                skill: 80,
+            }),
+            rules: Rules {
+                damage_level: Some(2),
+                assists: None,
+                difficulty: Some(1),
+                retire_on_quit: Some(true),
+            },
+            records_key: "connected/finland".into(),
+            token: 0xDEAD_BEEF_0000_0001,
+        }
+    }
+
+    fn round(action: &Action) -> Option<Action> {
+        let mut out = Out::new(1);
+        action.write(&mut out);
+        let bytes = out.finish().unwrap();
+        let mut rec = Rec::open(&bytes).unwrap();
+        let read = Action::read(&mut rec.fields)?;
+        rec.ends(1).then_some(read)
+    }
+
+    #[test]
+    fn every_verb_round_trips() {
+        let mut course_variants = alloc::vec![
+            CourseRef::Rally("game:3".into()),
+            CourseRef::Stage(StageRef {
+                place: 4,
+                backwards: true,
+            }),
+            CourseRef::Stages(alloc::vec![
+                StageRef {
+                    place: 1,
+                    backwards: false
+                },
+                StageRef {
+                    place: 2,
+                    backwards: true
+                }
+            ]),
+        ];
+        let mut actions = alloc::vec![
+            Action::Nothing,
+            Action::ShowMessage {
+                text: "Hello".into(),
+                kind: MessageKind::Warning,
+            },
+            Action::OpenPage(77),
+            Action::ClosePage,
+            Action::OpenModSettings,
+            Action::SetOwnSetting {
+                name: "tyres".into(),
+                value: -2,
+            },
+            Action::StartRace(Box::new(sample_spec())),
+        ];
+        for course in course_variants.drain(..) {
+            actions.push(Action::StartRace(Box::new(StartSpec {
+                course,
+                opponents: None,
+                ..sample_spec()
+            })));
+        }
+        for action in actions {
+            assert_eq!(round(&action).as_ref(), Some(&action));
+        }
+        for verb in Verb::ALL {
+            assert_eq!(Verb::from_code(verb as u8), Some(verb));
+        }
+    }
+
+    #[test]
+    fn malformed_actions_are_refused() {
+        let mut out = Out::new(1);
+        Action::StartRace(Box::new(sample_spec())).write(&mut out);
+        let bytes = out.finish().unwrap();
+        for cut in 2..bytes.len() {
+            let mut rec = Rec::open(&bytes[..cut]).unwrap();
+            assert_eq!(Action::read(&mut rec.fields), None, "cut at {cut}");
+        }
+        for bad in [[1u8, 0, 99], [1, 0, 1], [1, 0, 7]] {
+            let mut rec = Rec::open(&bad).unwrap();
+            assert_eq!(Action::read(&mut rec.fields), None);
+        }
+    }
+
+    #[test]
+    fn rights_gate_the_verbs() {
+        assert!(Verb::Nothing.allowed(ActionRights::None));
+        assert!(!Verb::ShowMessage.allowed(ActionRights::None));
+        assert!(Verb::OpenPage.allowed(ActionRights::Notices));
+        assert!(!Verb::StartRace.allowed(ActionRights::Notices));
+        assert!(Verb::StartRace.allowed(ActionRights::Pick));
+    }
+
+    #[test]
+    fn modes_have_distinct_bits() {
+        let bits: u32 = Mode::ALL.iter().map(|m| m.bit()).sum();
+        assert_eq!(bits, 0b111);
+    }
+}

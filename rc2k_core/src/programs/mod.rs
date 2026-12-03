@@ -7,6 +7,7 @@
 pub mod control;
 pub mod course;
 pub mod host;
+pub mod interface;
 pub mod key;
 pub mod limits;
 pub mod output;

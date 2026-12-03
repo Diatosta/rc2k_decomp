@@ -119,6 +119,39 @@ rc2k_program::program!(init, call);             // exports rc2k_api, rc2k_alloc,
 A program uses `deny(unsafe_code)`, not `forbid`, for the macro's exports (and its own `unsafe` is none). The same
 file is built and run by the game's tests.
 
+## API v2 (in progress)
+
+The interface kind of program (menus, pages, the HUD) is being built on the same sandbox. **So far only its types
+and checks exist; the game calls no interface program yet.** Nothing about version 1 changes: a version only adds.
+
+- **Events, not hooks.** The game names a closed list of events (`menu.entries`, `menu.pick`, `page.build`,
+  `page.event`, `hud.frame`, progress notices such as `race.finished`, and the course build). Each has a class:
+  *presentation* events run on one instance that lives as long as the mod set, may keep state and can only
+  return presentation (entries, pages, drawings, one verb after a player's pick); the *play* event (the course
+  build) runs on a fresh instance each time and is the only code a replay depends on. A tag of the other class in
+  an output is refused, not skipped.
+- **Queries** are read-only snapshots (rallies, stages, cars, modes, settings, menu state, the player's progress):
+  each record starts with its own version and a newer version only appends fields. A play handler may ask only
+  the static topics.
+- **Menus.** A program may add, hide and replace entries of the game's lists (single rally, time trial, arcade,
+  the main modes, the options pages). The Mods page and the switch that turns every mod off cannot be hidden or
+  replaced.
+- **Pages** are data (text, list, choice, toggle, number, button), laid out by the game in its own style under
+  the mod's name; no text input.
+- **Verbs** are a closed list (a message, open or close a page, the mod's own settings, start a race). A race is
+  described, not scripted: mode, course (a rally, a stage, a list of stages or a program's own course), cars,
+  setup, modifiers, start state, weather, opponents, rules, a records key and a token echoed in the results.
+  The description is checked here and again against the mode's allowed set when the race starts.
+- **Drawing** is a list of commands (rectangles, lines, convex polygons, arcs, sprites from a list of pictures
+  given at start-up, text, clips) in HUD units against an anchor of the view; the whole list is checked before
+  anything is drawn: finite numbers within 4096, at most 256 commands and 512 vertices.
+- **Unlock conditions** for a mod without code are a closed grammar in the manifest (`all`, `any`, `not`,
+  `rally_finished`, `stage_time_under`, `flag`, `mod_installed`), read by `rc2k_core::content::conditions`.
+
+Every check lives in `rc2k_core::programs::interface` (one decoder per reply) with the fuzz targets
+`program_registration`, `program_entries`, `program_action`, `program_page`, `program_draw`, `program_query` and
+`program_conditions`; the types, limits and encoders are in `rc2k_program`.
+
 ## What exists, and what comes next
 
 - `rc2k_program`: the block, the kinds, the API names and signatures, the typed errors and the `guest` side.

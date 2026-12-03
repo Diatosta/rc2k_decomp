@@ -132,3 +132,52 @@ path = "fuzz_targets/program_host.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program_registration"
+path = "fuzz_targets/program_registration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_entries"
+path = "fuzz_targets/program_entries.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_action"
+path = "fuzz_targets/program_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_page"
+path = "fuzz_targets/program_page.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_draw"
+path = "fuzz_targets/program_draw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_query"
+path = "fuzz_targets/program_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_conditions"
+path = "fuzz_targets/program_conditions.rs"
+test = false
+doc = false
+bench = false

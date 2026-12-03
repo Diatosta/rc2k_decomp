@@ -1,0 +1,589 @@
+//! The answer to `hud.frame`: a draw list, decoded and checked whole before anything is drawn. One
+//! command that is not right refuses the whole list; nothing is clamped. The cost of the list in
+//! vertices is counted as it is decoded, from the commands, not from anything the program says.
+
+use super::text::check_text;
+use super::{open_block, read_record};
+use crate::math::portable;
+use crate::programs::Refusal;
+use rc2k_program::draw::{DrawCmd, Point, RectF, Valid, arc_vertices};
+use rc2k_program::hud::INPUT_ALL;
+use rc2k_program::limits::{
+    MAX_CLIP_DEPTH, MAX_COORDINATE, MAX_DRAW_COMMANDS, MAX_DRAW_TEXT_CHARS, MAX_HUD_OUTPUT_BYTES,
+    MAX_POLY_POINTS, MAX_RATE_DIVISOR, MAX_VALID_FRAMES, MAX_VERTICES_PER_VIEW, MIN_POLY_POINTS,
+};
+use rc2k_program::tags::interface as tag;
+
+/// What the game knows when it checks a draw list.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawContext {
+    /// How many pictures the program listed.
+    pub pictures: usize,
+    /// How many fonts the game has for it (a font number is below this).
+    pub fonts: u8,
+}
+
+/// A checked draw list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawList {
+    pub commands: Vec<DrawCmd>,
+    /// What drawing it costs, in vertices (at most `MAX_VERTICES_PER_VIEW`).
+    pub vertices: u32,
+    pub valid: Valid,
+    pub rate_divisor: u8,
+}
+
+fn coordinate(what: &str, v: f32) -> Result<(), Refusal> {
+    if v.is_finite() && v.abs() <= MAX_COORDINATE {
+        Ok(())
+    } else {
+        Err(Refusal::new(format!(
+            "has a {what} of {v}, which is not a number within {MAX_COORDINATE} either way"
+        )))
+    }
+}
+
+fn size(what: &str, v: f32) -> Result<(), Refusal> {
+    coordinate(what, v)?;
+    if v < 0.0 {
+        return Err(Refusal::new(format!(
+            "has a {what} of {v}, which is below 0"
+        )));
+    }
+    Ok(())
+}
+
+fn point(p: &Point) -> Result<(), Refusal> {
+    coordinate("x", p.x)?;
+    coordinate("y", p.y)
+}
+
+fn rect(r: &RectF) -> Result<(), Refusal> {
+    coordinate("x", r.x)?;
+    coordinate("y", r.y)?;
+    size("width", r.w)?;
+    size("height", r.h)
+}
+
+/// Whether the points are the corners of a convex polygon, in either direction, each once: every
+/// turn goes the same way, and the turns add up to one full turn (so a star is not convex).
+fn is_convex(points: &[Point]) -> bool {
+    let n = points.len();
+    let (mut sign, mut total) = (0.0f64, 0.0f64);
+    for i in 0..n {
+        let a = &points[i];
+        let b = &points[(i + 1) % n];
+        let c = &points[(i + 2) % n];
+        let (ux, uy) = (
+            f64::from(b.x) - f64::from(a.x),
+            f64::from(b.y) - f64::from(a.y),
+        );
+        let (vx, vy) = (
+            f64::from(c.x) - f64::from(b.x),
+            f64::from(c.y) - f64::from(b.y),
+        );
+        if (ux == 0.0 && uy == 0.0) || (vx == 0.0 && vy == 0.0) {
+            return false;
+        }
+        let cross = ux * vy - uy * vx;
+        let dot = ux * vx + uy * vy;
+        if cross != 0.0 {
+            if sign != 0.0 && cross.signum() != sign {
+                return false;
+            }
+            sign = cross.signum();
+        }
+        total += portable::atan2(cross, dot);
+    }
+    sign != 0.0 && (total.abs() - std::f64::consts::TAU).abs() < 1e-3
+}
+
+/// Checks a program's draw list. Refused: more bytes, commands or vertices than the limits, a
+/// number that is not finite or is out of range, a negative size, a polygon that is not convex, a
+/// picture or font that is not there, odd text, clips that do not nest, two `Meta`.
+pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList, Refusal> {
+    let block = open_block(bytes, MAX_HUD_OUTPUT_BYTES, tag::DRAW_TAGS)?;
+    if block.len() > MAX_DRAW_COMMANDS {
+        return Err(Refusal::new(format!(
+            "has {} commands, more than the {MAX_DRAW_COMMANDS} allowed",
+            block.len()
+        )));
+    }
+    let mut list = DrawList {
+        commands: Vec::with_capacity(block.len()),
+        vertices: 0,
+        valid: Valid::Every,
+        rate_divisor: 1,
+    };
+    let (mut depth, mut meta) = (0usize, false);
+    for record in block.records() {
+        let command = read_record(record.tag, record.data, 1, |f| DrawCmd::read(record.tag, f))?;
+        let cost = check_command(&command, context, &mut depth)?;
+        if let DrawCmd::Meta {
+            valid,
+            rate_divisor,
+        } = &command
+        {
+            if meta {
+                return Err(Refusal::new("has two Meta commands"));
+            }
+            meta = true;
+            check_meta(valid, *rate_divisor)?;
+            list.valid = *valid;
+            list.rate_divisor = *rate_divisor;
+        }
+        list.vertices = list.vertices.saturating_add(cost);
+        if list.vertices > MAX_VERTICES_PER_VIEW {
+            return Err(Refusal::new(format!(
+                "costs more than the {MAX_VERTICES_PER_VIEW} vertices allowed"
+            )));
+        }
+        list.commands.push(command);
+    }
+    if depth != 0 {
+        return Err(Refusal::new("ends inside a clip"));
+    }
+    Ok(list)
+}
+
+fn check_meta(valid: &Valid, rate_divisor: u8) -> Result<(), Refusal> {
+    match valid {
+        Valid::UntilChange(mask) if *mask == 0 || mask & !INPUT_ALL != 0 => {
+            return Err(Refusal::new(format!(
+                "is valid until a change of {mask:#x}, which is no part of the snapshot"
+            )));
+        }
+        Valid::Frames(n) if *n == 0 || *n > MAX_VALID_FRAMES => {
+            return Err(Refusal::new(format!(
+                "is valid for {n} frames, not 1 to {MAX_VALID_FRAMES}"
+            )));
+        }
+        _ => {}
+    }
+    if rate_divisor == 0 || rate_divisor > MAX_RATE_DIVISOR {
+        return Err(Refusal::new(format!(
+            "asks for a rate divisor of {rate_divisor}, not 1 to {MAX_RATE_DIVISOR}"
+        )));
+    }
+    Ok(())
+}
+
+/// Checks one command and returns what it costs in vertices.
+fn check_command(
+    command: &DrawCmd,
+    context: &DrawContext,
+    depth: &mut usize,
+) -> Result<u32, Refusal> {
+    Ok(match command {
+        DrawCmd::Anchor(_) | DrawCmd::Blend(_) | DrawCmd::Meta { .. } => 0,
+        DrawCmd::Rect { rect: r, .. } => {
+            rect(r)?;
+            4
+        }
+        DrawCmd::Line {
+            from, to, width, ..
+        } => {
+            point(from)?;
+            point(to)?;
+            size("line width", *width)?;
+            4
+        }
+        DrawCmd::Poly { points, .. } => {
+            if !(MIN_POLY_POINTS..=MAX_POLY_POINTS).contains(&points.len()) {
+                return Err(Refusal::new(format!(
+                    "has a polygon of {} points, not {MIN_POLY_POINTS} to {MAX_POLY_POINTS}",
+                    points.len()
+                )));
+            }
+            for p in points {
+                point(p)?;
+            }
+            if !is_convex(points) {
+                return Err(Refusal::new("has a polygon that is not convex"));
+            }
+            points.len() as u32
+        }
+        DrawCmd::Arc {
+            centre,
+            r0,
+            r1,
+            a0,
+            a1,
+            ..
+        } => {
+            point(centre)?;
+            size("inner radius", *r0)?;
+            size("outer radius", *r1)?;
+            if r0 > r1 {
+                return Err(Refusal::new(
+                    "has an arc whose inner radius is past its outer",
+                ));
+            }
+            coordinate("angle", *a0)?;
+            coordinate("angle", *a1)?;
+            arc_vertices(*a0, *a1).ok_or_else(|| Refusal::new("has an arc of no size"))?
+        }
+        DrawCmd::Sprite {
+            picture, src, dst, ..
+        } => {
+            if usize::from(*picture) >= context.pictures {
+                return Err(Refusal::new(format!(
+                    "draws picture {picture}, of the {} the program listed",
+                    context.pictures
+                )));
+            }
+            rect(src)?;
+            rect(dst)?;
+            4
+        }
+        DrawCmd::Text { font, text, at, .. } => {
+            if *font >= context.fonts {
+                return Err(Refusal::new(format!(
+                    "draws in font {font}, of the {} there are",
+                    context.fonts
+                )));
+            }
+            check_text("drawn text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
+            point(at)?;
+            4 * text.chars().count() as u32
+        }
+        DrawCmd::Clip(r) => {
+            rect(r)?;
+            if *depth == MAX_CLIP_DEPTH {
+                return Err(Refusal::new(format!(
+                    "nests clips deeper than {MAX_CLIP_DEPTH}"
+                )));
+            }
+            *depth += 1;
+            0
+        }
+        DrawCmd::EndClip => {
+            *depth = depth
+                .checked_sub(1)
+                .ok_or_else(|| Refusal::new("ends a clip it did not begin"))?;
+            0
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_program::block::BlockWriter;
+    use rc2k_program::draw::{Anchor, Blend, HAnchor, TextAlign, VAnchor, write_draw_list};
+
+    const CONTEXT: DrawContext = DrawContext {
+        pictures: 2,
+        fonts: 3,
+    };
+
+    fn bytes(commands: &[DrawCmd]) -> Vec<u8> {
+        let mut block = BlockWriter::new();
+        write_draw_list(commands, &mut block).unwrap();
+        block.finish()
+    }
+
+    fn rect_cmd(w: f32) -> DrawCmd {
+        DrawCmd::Rect {
+            rect: RectF {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h: 5.0,
+            },
+            color: [1; 4],
+        }
+    }
+
+    fn p(x: f32, y: f32) -> Point {
+        Point { x, y }
+    }
+
+    fn poly(points: Vec<Point>) -> DrawCmd {
+        DrawCmd::Poly {
+            points,
+            color: [0; 4],
+        }
+    }
+
+    fn refused(commands: &[DrawCmd]) -> bool {
+        decode_draw_list(&bytes(commands), &CONTEXT).is_err()
+    }
+
+    #[test]
+    fn a_good_list_is_costed_from_its_commands() {
+        let commands = vec![
+            DrawCmd::Anchor(Anchor {
+                h: HAnchor::Left,
+                v: VAnchor::Bottom,
+            }),
+            DrawCmd::Blend(Blend::Add),
+            rect_cmd(10.0),
+            DrawCmd::Clip(RectF {
+                x: 0.0,
+                y: 0.0,
+                w: 5.0,
+                h: 5.0,
+            }),
+            poly(vec![p(0.0, 0.0), p(4.0, 0.0), p(4.0, 4.0), p(0.0, 4.0)]),
+            DrawCmd::EndClip,
+            DrawCmd::Text {
+                font: 2,
+                text: "Hi!".into(),
+                at: p(1.0, 1.0),
+                align: TextAlign::Left,
+                color: [9; 4],
+            },
+            DrawCmd::Sprite {
+                picture: 1,
+                src: RectF {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 8.0,
+                    h: 8.0,
+                },
+                dst: RectF {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 8.0,
+                    h: 8.0,
+                },
+                tint: [255; 4],
+                flip: 0,
+            },
+            DrawCmd::Meta {
+                valid: Valid::UntilChange(1),
+                rate_divisor: 2,
+            },
+        ];
+        let list = decode_draw_list(&bytes(&commands), &CONTEXT).unwrap();
+        assert_eq!(list.commands, commands);
+        assert_eq!(list.vertices, 4 + 4 + 12 + 4);
+        assert_eq!(list.valid, Valid::UntilChange(1));
+        assert_eq!(list.rate_divisor, 2);
+        let empty = decode_draw_list(&bytes(&[]), &CONTEXT).unwrap();
+        assert_eq!(
+            (empty.vertices, empty.valid, empty.rate_divisor),
+            (0, Valid::Every, 1)
+        );
+    }
+
+    #[test]
+    fn numbers_must_be_finite_and_in_range() {
+        for w in [f32::NAN, f32::INFINITY, -1.0, 5000.0, f32::NEG_INFINITY] {
+            assert!(refused(&[rect_cmd(w)]), "{w}");
+        }
+        assert!(!refused(&[rect_cmd(4096.0)]));
+        assert!(refused(&[DrawCmd::Line {
+            from: p(f32::NAN, 0.0),
+            to: p(0.0, 0.0),
+            width: 1.0,
+            color: [0; 4]
+        }]));
+        assert!(refused(&[DrawCmd::Arc {
+            centre: p(0.0, 0.0),
+            r0: 9.0,
+            r1: 3.0,
+            a0: 0.0,
+            a1: 1.0,
+            color: [0; 4]
+        }]));
+        assert!(refused(&[DrawCmd::Arc {
+            centre: p(0.0, 0.0),
+            r0: 1.0,
+            r1: 3.0,
+            a0: f32::NAN,
+            a1: 1.0,
+            color: [0; 4]
+        }]));
+    }
+
+    #[test]
+    fn polygons_must_be_convex_and_in_bounds() {
+        assert!(!refused(&[poly(vec![
+            p(0.0, 0.0),
+            p(4.0, 0.0),
+            p(0.0, 4.0)
+        ])]));
+        assert!(
+            !refused(&[poly(vec![
+                p(0.0, 0.0),
+                p(0.0, 4.0),
+                p(4.0, 4.0),
+                p(4.0, 0.0)
+            ])]),
+            "either way round"
+        );
+        assert!(
+            refused(&[poly(vec![p(0.0, 0.0), p(4.0, 0.0)])]),
+            "two points"
+        );
+        assert!(
+            refused(&[poly(vec![
+                p(0.0, 0.0),
+                p(4.0, 0.0),
+                p(4.0, 0.0),
+                p(0.0, 4.0)
+            ])]),
+            "repeated point"
+        );
+        assert!(
+            refused(&[poly(vec![p(0.0, 0.0), p(1.0, 1.0), p(2.0, 2.0)])]),
+            "a line"
+        );
+        assert!(
+            refused(&[poly(vec![
+                p(0.0, 0.0),
+                p(4.0, 0.0),
+                p(1.0, 1.0),
+                p(0.0, 4.0)
+            ])]),
+            "concave"
+        );
+        assert!(
+            refused(&[poly(vec![
+                p(0.0, 0.0),
+                p(4.0, 4.0),
+                p(0.0, 4.0),
+                p(4.0, 0.0)
+            ])]),
+            "bow tie"
+        );
+        // A pentagram turns the same way at every point but winds twice.
+        let star: Vec<Point> = [0, 2, 4, 1, 3]
+            .iter()
+            .map(|k| {
+                let a = *k as f32 * std::f32::consts::TAU / 5.0;
+                p(portable::cosf(a) * 50.0, portable::sinf(a) * 50.0)
+            })
+            .collect();
+        assert!(refused(&[poly(star)]));
+        assert!(refused(&[poly(
+            (0..=MAX_POLY_POINTS)
+                .map(|k| {
+                    let a = k as f32 * std::f32::consts::TAU / 17.0;
+                    p(portable::cosf(a) * 50.0, portable::sinf(a) * 50.0)
+                })
+                .collect()
+        )]));
+        assert!(refused(&[poly(vec![
+            p(0.0, 0.0),
+            p(9000.0, 0.0),
+            p(0.0, 4.0)
+        ])]));
+    }
+
+    #[test]
+    fn pictures_fonts_and_text_must_exist_and_be_plain() {
+        let sprite = |picture| DrawCmd::Sprite {
+            picture,
+            src: RectF {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            dst: RectF {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            tint: [0; 4],
+            flip: 0,
+        };
+        assert!(!refused(&[sprite(1)]));
+        assert!(refused(&[sprite(2)]));
+        let text = |font, t: &str| DrawCmd::Text {
+            font,
+            text: t.into(),
+            at: p(0.0, 0.0),
+            align: TextAlign::Right,
+            color: [0; 4],
+        };
+        assert!(!refused(&[text(2, "ok")]));
+        assert!(refused(&[text(3, "ok")]));
+        assert!(refused(&[text(0, "")]));
+        assert!(refused(&[text(0, "a\u{202E}")]));
+        assert!(refused(&[text(0, "a\nb")]));
+        assert!(refused(&[text(0, &"x".repeat(MAX_DRAW_TEXT_CHARS + 1))]));
+    }
+
+    #[test]
+    fn clips_must_nest_and_balance() {
+        let clip = DrawCmd::Clip(RectF {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        });
+        assert!(refused(&[DrawCmd::EndClip]));
+        assert!(refused(std::slice::from_ref(&clip)));
+        let deep = vec![clip.clone(); MAX_CLIP_DEPTH];
+        let mut ok = deep.clone();
+        ok.extend(vec![DrawCmd::EndClip; MAX_CLIP_DEPTH]);
+        assert!(!refused(&ok));
+        let mut too_deep = deep;
+        too_deep.push(clip);
+        too_deep.extend(vec![DrawCmd::EndClip; MAX_CLIP_DEPTH + 1]);
+        assert!(refused(&too_deep));
+    }
+
+    #[test]
+    fn the_budgets_hold() {
+        let rects = |n| vec![rect_cmd(1.0); n];
+        assert!(!refused(&rects(MAX_VERTICES_PER_VIEW as usize / 4)));
+        assert!(refused(&rects(MAX_VERTICES_PER_VIEW as usize / 4 + 1)));
+        assert!(refused(&vec![DrawCmd::EndClip; MAX_DRAW_COMMANDS + 1]));
+        let text = DrawCmd::Text {
+            font: 0,
+            text: "x".repeat(MAX_DRAW_TEXT_CHARS),
+            at: p(0.0, 0.0),
+            align: TextAlign::Left,
+            color: [0; 4],
+        };
+        assert!(!refused(&vec![text.clone(); 2]), "512 vertices of text");
+        assert!(refused(&vec![text; 3]));
+        assert!(decode_draw_list(&vec![0; MAX_HUD_OUTPUT_BYTES + 1], &CONTEXT).is_err());
+        let arc = |a1| DrawCmd::Arc {
+            centre: p(0.0, 0.0),
+            r0: 1.0,
+            r1: 2.0,
+            a0: 0.0,
+            a1,
+            color: [0; 4],
+        };
+        assert!(!refused(&[arc(6.0)]));
+        assert!(refused(&vec![arc(6.0); 6]));
+    }
+
+    #[test]
+    fn meta_is_one_and_in_bounds() {
+        let meta = |valid, rate_divisor| DrawCmd::Meta {
+            valid,
+            rate_divisor,
+        };
+        assert!(!refused(&[meta(Valid::Static, 1)]));
+        assert!(!refused(&[meta(
+            Valid::Frames(MAX_VALID_FRAMES),
+            MAX_RATE_DIVISOR
+        )]));
+        assert!(refused(&[meta(Valid::Static, 1), meta(Valid::Every, 1)]));
+        assert!(refused(&[meta(Valid::Every, 0)]));
+        assert!(refused(&[meta(Valid::Every, MAX_RATE_DIVISOR + 1)]));
+        assert!(refused(&[meta(Valid::Frames(0), 1)]));
+        assert!(refused(&[meta(Valid::Frames(MAX_VALID_FRAMES + 1), 1)]));
+        assert!(refused(&[meta(Valid::UntilChange(0), 1)]));
+        assert!(refused(&[meta(Valid::UntilChange(1 << 20), 1)]));
+    }
+
+    #[test]
+    fn other_events_tags_and_trailing_bytes_are_refused() {
+        let mut block = BlockWriter::new();
+        block.record(tag::OUT_ACTION, &[1, 0, 0]).unwrap();
+        assert!(decode_draw_list(&block.finish(), &CONTEXT).is_err());
+        let mut block = BlockWriter::new();
+        block.record(tag::OUT_DRAW_END_CLIP, &[1, 0, 9]).unwrap();
+        assert!(decode_draw_list(&block.finish(), &CONTEXT).is_err());
+    }
+}

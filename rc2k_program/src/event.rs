@@ -1,0 +1,230 @@
+//! The events the game calls a program for. The list is closed and the game's: each event has its
+//! class, its kind of program, what it takes and what it may return.
+//!
+//! The class decides what a handler can do. A presentation handler runs on the one instance of the
+//! session, may keep state and need not give the same answer twice; what it returns can only be
+//! presentation (entries, pages, drawings, a verb the player picked). A play handler runs on a
+//! fresh instance for each call and is deterministic; it is the only code a replay depends on.
+
+use crate::kind::Kind;
+
+/// Whether an event is part of play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Class {
+    /// Menus, pages, the HUD, notices about progress.
+    Presentation,
+    /// Building a course (and later the rules): reproduced by every replay.
+    Play,
+}
+
+/// What an event's output may hold of verbs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionRights {
+    /// No verb.
+    None,
+    /// A message or a page (a notice after a race, say), no more.
+    Notices,
+    /// Every verb of a player's pick.
+    Pick,
+}
+
+/// What an event's output holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// Entries to add, hide or replace.
+    Entries,
+    /// One verb: required (a pick must say what it does) or not (nothing means no verb).
+    Action { required: bool },
+    /// A page.
+    Page,
+    /// A draw list.
+    Draw,
+    /// A course (the course builder's own record set).
+    Course,
+    /// Nothing: an empty block.
+    Nothing,
+}
+
+/// What a registration of an event carries besides the handler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParamKind {
+    None,
+    /// The place whose entries the handler gives.
+    Place,
+    /// The HUD piece the handler draws.
+    Piece,
+}
+
+/// An event. The codes are part of the API and never change or come back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum Event {
+    /// A menu is built: the program adds, hides or replaces entries of a place.
+    MenuEntries = 1,
+    /// The player picks an entry the program owns (or replaced): one verb.
+    MenuPick = 2,
+    /// A page of the program's is opened: the page.
+    PageBuild = 3,
+    /// The player changes a widget of a page: one verb.
+    PageEvent = 4,
+    /// A frame of a view: a draw list.
+    HudFrame = 5,
+    /// The player's profile is open: the program's own data may be read.
+    ProfileLoaded = 16,
+    /// The profile is about to close.
+    ProfileClosing = 17,
+    /// A race the program started has started.
+    RaceStarted = 18,
+    /// A stage was finished.
+    StageFinished = 19,
+    /// A race, a time trial or an arcade level ended.
+    RaceFinished = 20,
+    /// A rally ended.
+    RallyFinished = 21,
+    /// A record or an unlock changed.
+    ProgressChanged = 22,
+    /// A course is built (the course builder's job).
+    CourseBuild = 64,
+}
+
+impl Event {
+    /// Every event.
+    pub const ALL: [Event; 13] = [
+        Event::MenuEntries,
+        Event::MenuPick,
+        Event::PageBuild,
+        Event::PageEvent,
+        Event::HudFrame,
+        Event::ProfileLoaded,
+        Event::ProfileClosing,
+        Event::RaceStarted,
+        Event::StageFinished,
+        Event::RaceFinished,
+        Event::RallyFinished,
+        Event::ProgressChanged,
+        Event::CourseBuild,
+    ];
+
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+
+    pub fn from_code(code: u32) -> Option<Event> {
+        Self::ALL.into_iter().find(|e| e.code() == code)
+    }
+
+    /// The event's name, as the manifest and the logs say it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Event::MenuEntries => "menu.entries",
+            Event::MenuPick => "menu.pick",
+            Event::PageBuild => "page.build",
+            Event::PageEvent => "page.event",
+            Event::HudFrame => "hud.frame",
+            Event::ProfileLoaded => "profile.loaded",
+            Event::ProfileClosing => "profile.closing",
+            Event::RaceStarted => "race.started",
+            Event::StageFinished => "stage.finished",
+            Event::RaceFinished => "race.finished",
+            Event::RallyFinished => "rally.finished",
+            Event::ProgressChanged => "progress.changed",
+            Event::CourseBuild => "course.build",
+        }
+    }
+
+    pub const fn class(self) -> Class {
+        match self {
+            Event::CourseBuild => Class::Play,
+            _ => Class::Presentation,
+        }
+    }
+
+    /// The kind of program that handles the event.
+    pub const fn kind(self) -> Kind {
+        match self {
+            Event::CourseBuild => Kind::CourseBuilder,
+            _ => Kind::Interface,
+        }
+    }
+
+    /// Which verbs the event's output may carry.
+    pub const fn rights(self) -> ActionRights {
+        match self {
+            Event::MenuPick | Event::PageEvent => ActionRights::Pick,
+            Event::ProfileLoaded
+            | Event::StageFinished
+            | Event::RaceFinished
+            | Event::RallyFinished
+            | Event::ProgressChanged => ActionRights::Notices,
+            _ => ActionRights::None,
+        }
+    }
+
+    /// What the event's output holds.
+    pub const fn reply(self) -> Reply {
+        match self {
+            Event::MenuEntries => Reply::Entries,
+            Event::MenuPick | Event::PageEvent => Reply::Action { required: true },
+            Event::PageBuild => Reply::Page,
+            Event::HudFrame => Reply::Draw,
+            Event::CourseBuild => Reply::Course,
+            Event::ProfileClosing | Event::RaceStarted => Reply::Nothing,
+            _ => Reply::Action { required: false },
+        }
+    }
+
+    /// What a registration of the event carries.
+    pub const fn param(self) -> ParamKind {
+        match self {
+            Event::MenuEntries => ParamKind::Place,
+            Event::HudFrame => ParamKind::Piece,
+            _ => ParamKind::None,
+        }
+    }
+
+    /// Whether events of this kind of program are of the class (no program has events of both).
+    pub const fn belongs_to(self, kind: Kind) -> bool {
+        self.kind() as u32 == kind as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_and_names_are_unique_and_round_trip() {
+        for (n, e) in Event::ALL.into_iter().enumerate() {
+            assert_eq!(Event::from_code(e.code()), Some(e));
+            for other in &Event::ALL[..n] {
+                assert_ne!(other.code(), e.code());
+                assert_ne!(other.name(), e.name());
+            }
+        }
+        assert_eq!(Event::from_code(0), None);
+        assert_eq!(Event::from_code(6), None);
+    }
+
+    #[test]
+    fn only_the_course_build_is_play_and_it_alone_is_the_builders() {
+        for e in Event::ALL {
+            assert_eq!(e.class() == Class::Play, e == Event::CourseBuild);
+            assert_eq!(e.kind() == Kind::CourseBuilder, e == Event::CourseBuild);
+            assert!(e.belongs_to(e.kind()));
+        }
+    }
+
+    #[test]
+    fn a_play_event_has_no_verbs_and_a_pick_is_required_to_say_one() {
+        for e in Event::ALL {
+            if e.class() == Class::Play {
+                assert_eq!(e.rights(), ActionRights::None);
+            }
+            let required = matches!(e.reply(), Reply::Action { required: true });
+            assert_eq!(required, e.rights() == ActionRights::Pick);
+            if matches!(e.reply(), Reply::Action { .. }) {
+                assert_ne!(e.rights(), ActionRights::None, "{}", e.name());
+            }
+        }
+    }
+}

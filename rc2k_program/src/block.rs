@@ -261,6 +261,12 @@ impl<'a> Fields<'a> {
         self.u32().map(f32::from_bits)
     }
 
+    /// Text: a `u16` length, then that many bytes of UTF-8.
+    pub fn text(&mut self) -> Option<&'a str> {
+        let length = usize::from(self.u16()?);
+        core::str::from_utf8(self.bytes(length)?).ok()
+    }
+
     /// A double from its IEEE bits.
     pub fn f64(&mut self) -> Option<f64> {
         self.u64().map(f64::from_bits)

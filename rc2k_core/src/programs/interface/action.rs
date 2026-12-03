@@ -1,0 +1,344 @@
+//! The answer of an event that takes a verb: one action, checked against what the event allows and
+//! against the limits. A race's description (`StartSpec`) is checked field by field here; the game
+//! checks it once more, against the mode's allowed set, when it starts the race.
+
+use super::text::{check_id, check_name, check_text};
+use super::{open_block, read_record};
+use crate::programs::Refusal;
+use rc2k_program::action::{Action, CourseRef, PlayerSpec, StartSpec};
+use rc2k_program::event::{Event, Reply};
+use rc2k_program::limits::{
+    DAMAGE_GAUGES, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_MESSAGE_CHARS, MAX_OPPONENTS,
+    MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SETUP_ITEMS, MAX_SKILL, MAX_SOURCE_ARGS_BYTES,
+    MAX_STAGE_LIST, MODIFIER_MAX, MODIFIER_MIN,
+};
+use rc2k_program::tags::interface as tag;
+use std::collections::HashSet;
+
+/// The highest tyre wear (percent).
+const MAX_WEAR: u8 = 100;
+
+/// Checks what a program returned for `event`, which takes a verb. No verb in the output means
+/// `Action::Nothing` where the event allows it (a pick must say one). Refused: an event without
+/// verbs, a verb the event does not allow, two actions, odd text or values.
+pub fn decode_action(bytes: &[u8], event: Event) -> Result<Action, Refusal> {
+    let Reply::Action { required } = event.reply() else {
+        return Err(Refusal::new(format!(
+            "is for {}, which takes no verb",
+            event.name()
+        )));
+    };
+    let block = open_block(bytes, MAX_INTERFACE_OUTPUT_BYTES, tag::ACTION_TAGS)?;
+    let data = block
+        .optional(tag::OUT_ACTION)
+        .map_err(super::block_problem)?;
+    let Some(data) = data else {
+        return if required {
+            Err(Refusal::new(format!(
+                "has no action, which {} needs",
+                event.name()
+            )))
+        } else {
+            Ok(Action::Nothing)
+        };
+    };
+    let action = read_record(tag::OUT_ACTION, data, 1, Action::read)?;
+    if !action.verb().allowed(event.rights()) {
+        return Err(Refusal::new(format!(
+            "asks for {:?}, which {} may not",
+            action.verb(),
+            event.name()
+        )));
+    }
+    check_action(&action)?;
+    Ok(action)
+}
+
+fn check_action(action: &Action) -> Result<(), Refusal> {
+    match action {
+        Action::Nothing | Action::OpenPage(_) | Action::ClosePage | Action::OpenModSettings => {}
+        Action::ShowMessage { text, .. } => {
+            check_text("message", text, MAX_MESSAGE_CHARS, true, false)?;
+        }
+        Action::SetOwnSetting { name, .. } => check_name("a setting name", name)?,
+        Action::StartRace(spec) => check_spec(spec)?,
+    }
+    Ok(())
+}
+
+/// Checks a race's description: the counts, the ids, the numbers against the outer bounds. The
+/// ranges that depend on the mode (what each weather or rule number is) are the game's to check at
+/// the start.
+pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
+    match &spec.course {
+        CourseRef::Rally(id) => check_id("a rally id", id, MAX_ID_BYTES)?,
+        CourseRef::Stage(_) => {}
+        CourseRef::Stages(stages) => {
+            if stages.is_empty() || stages.len() > MAX_STAGE_LIST {
+                return Err(Refusal::new(format!(
+                    "lists {} stages, not 1 to {MAX_STAGE_LIST}",
+                    stages.len()
+                )));
+            }
+        }
+        CourseRef::Source { args, .. } => {
+            if args.len() > MAX_SOURCE_ARGS_BYTES {
+                return Err(Refusal::new(format!(
+                    "gives a course source {} bytes of arguments, more than the {MAX_SOURCE_ARGS_BYTES} allowed",
+                    args.len()
+                )));
+            }
+        }
+    }
+    if spec.players.is_empty() || spec.players.len() > MAX_PLAYERS {
+        return Err(Refusal::new(format!(
+            "starts a race of {} players, not 1 to {MAX_PLAYERS}",
+            spec.players.len()
+        )));
+    }
+    for player in &spec.players {
+        check_player(player)?;
+    }
+    if let Some(opponents) = &spec.opponents {
+        if opponents.cars.is_empty() || opponents.cars.len() > MAX_OPPONENTS {
+            return Err(Refusal::new(format!(
+                "starts a race with {} opponents, not 1 to {MAX_OPPONENTS}",
+                opponents.cars.len()
+            )));
+        }
+        for car in &opponents.cars {
+            check_id("an opponent's car id", car, MAX_ID_BYTES)?;
+        }
+        if opponents.skill > MAX_SKILL {
+            return Err(Refusal::new(format!(
+                "gives opponents the skill {}, more than {MAX_SKILL}",
+                opponents.skill
+            )));
+        }
+    }
+    check_id("a records key", &spec.records_key, MAX_RECORDS_KEY_BYTES)
+}
+
+fn check_player(player: &PlayerSpec) -> Result<(), Refusal> {
+    check_id("a car id", &player.car, MAX_ID_BYTES)?;
+    if player.setup.len() > MAX_SETUP_ITEMS {
+        return Err(Refusal::new(format!(
+            "sets up {} items of a car, more than the {MAX_SETUP_ITEMS} allowed",
+            player.setup.len()
+        )));
+    }
+    let mut items = HashSet::new();
+    if !player.setup.iter().all(|(item, _)| items.insert(*item)) {
+        return Err(Refusal::new("sets up the same item of a car twice"));
+    }
+    for (name, value) in ["power", "grip", "brakes", "mass", "durability"]
+        .into_iter()
+        .zip(player.modifiers.all())
+    {
+        if !(MODIFIER_MIN..=MODIFIER_MAX).contains(&value) {
+            return Err(Refusal::new(format!(
+                "gives a car a {name} modifier of {value}, not {MODIFIER_MIN} to {MODIFIER_MAX}"
+            )));
+        }
+    }
+    if let Some(state) = &player.start_state {
+        if !state.damage.is_empty() && state.damage.len() != DAMAGE_GAUGES {
+            return Err(Refusal::new(format!(
+                "gives a car {} damage gauges, not {DAMAGE_GAUGES}",
+                state.damage.len()
+            )));
+        }
+        if state
+            .tyre_wear
+            .is_some_and(|w| w.iter().any(|w| *w > MAX_WEAR))
+        {
+            return Err(Refusal::new(format!(
+                "gives a tyre a wear of more than {MAX_WEAR}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_program::action::{
+        Environment, MessageKind, Mode, Modifiers, Opponents, Rules, StageRef, StartState,
+    };
+    use rc2k_program::block::BlockWriter;
+    use rc2k_program::wire::Out;
+
+    fn spec() -> StartSpec {
+        StartSpec {
+            mode: Mode::SingleRally,
+            course: CourseRef::Rally("game:3".into()),
+            players: vec![PlayerSpec {
+                car: "game:1".into(),
+                setup: vec![(1, 5)],
+                modifiers: Modifiers::NEUTRAL,
+                start_state: Some(StartState {
+                    damage: vec![0; DAMAGE_GAUGES],
+                    tyre_wear: Some([0, 10, 20, 100]),
+                }),
+            }],
+            environment: Environment::default(),
+            opponents: Some(Opponents {
+                cars: vec!["game:2".into()],
+                skill: 100,
+            }),
+            rules: Rules::default(),
+            records_key: "mod/key".into(),
+            token: 1,
+        }
+    }
+
+    fn bytes(action: &Action) -> Vec<u8> {
+        let mut out = Out::new(1);
+        action.write(&mut out);
+        let mut block = BlockWriter::new();
+        block.record_out(tag::OUT_ACTION, out).unwrap();
+        block.finish()
+    }
+
+    #[test]
+    fn a_pick_may_say_every_verb() {
+        for action in [
+            Action::Nothing,
+            Action::ShowMessage {
+                text: "Two\nlines".into(),
+                kind: MessageKind::Info,
+            },
+            Action::OpenPage(3),
+            Action::ClosePage,
+            Action::OpenModSettings,
+            Action::SetOwnSetting {
+                name: "tyres".into(),
+                value: 1,
+            },
+            Action::StartRace(Box::new(spec())),
+        ] {
+            assert_eq!(
+                decode_action(&bytes(&action), Event::MenuPick),
+                Ok(action.clone())
+            );
+            assert_eq!(decode_action(&bytes(&action), Event::PageEvent), Ok(action));
+        }
+    }
+
+    #[test]
+    fn a_notice_event_may_not_start_a_race() {
+        let race = Action::StartRace(Box::new(spec()));
+        for event in [
+            Event::RaceFinished,
+            Event::RallyFinished,
+            Event::StageFinished,
+            Event::ProfileLoaded,
+            Event::ProgressChanged,
+        ] {
+            assert!(
+                decode_action(&bytes(&race), event).is_err(),
+                "{}",
+                event.name()
+            );
+            assert!(decode_action(&bytes(&Action::ClosePage), event).is_err());
+            assert!(decode_action(&bytes(&Action::OpenPage(1)), event).is_ok());
+            assert_eq!(
+                decode_action(&BlockWriter::new().finish(), event),
+                Ok(Action::Nothing)
+            );
+        }
+    }
+
+    #[test]
+    fn events_without_verbs_and_missing_picks_are_refused() {
+        assert!(decode_action(&bytes(&Action::Nothing), Event::HudFrame).is_err());
+        assert!(decode_action(&bytes(&Action::Nothing), Event::MenuEntries).is_err());
+        assert!(decode_action(&bytes(&Action::Nothing), Event::CourseBuild).is_err());
+        assert!(decode_action(&bytes(&Action::Nothing), Event::RaceStarted).is_err());
+        assert!(decode_action(&BlockWriter::new().finish(), Event::MenuPick).is_err());
+        let mut block = BlockWriter::new();
+        for _ in 0..2 {
+            let mut out = Out::new(1);
+            Action::ClosePage.write(&mut out);
+            block.record_out(tag::OUT_ACTION, out).unwrap();
+        }
+        assert!(
+            decode_action(&block.finish(), Event::MenuPick).is_err(),
+            "two actions"
+        );
+    }
+
+    #[test]
+    fn odd_messages_and_names_are_refused() {
+        for action in [
+            Action::ShowMessage {
+                text: String::new(),
+                kind: MessageKind::Info,
+            },
+            Action::ShowMessage {
+                text: "a\u{202E}".into(),
+                kind: MessageKind::Info,
+            },
+            Action::ShowMessage {
+                text: "x".repeat(MAX_MESSAGE_CHARS + 1),
+                kind: MessageKind::Info,
+            },
+            Action::SetOwnSetting {
+                name: "a b".into(),
+                value: 0,
+            },
+        ] {
+            assert!(decode_action(&bytes(&action), Event::MenuPick).is_err());
+        }
+    }
+
+    fn refuses(change: impl FnOnce(&mut StartSpec)) {
+        let mut s = spec();
+        change(&mut s);
+        let action = Action::StartRace(Box::new(s));
+        assert!(decode_action(&bytes(&action), Event::MenuPick).is_err());
+    }
+
+    #[test]
+    fn a_race_description_is_held_to_its_limits() {
+        refuses(|s| s.players.clear());
+        refuses(|s| s.players = vec![s.players[0].clone(); MAX_PLAYERS + 1]);
+        refuses(|s| s.course = CourseRef::Rally("Bad Id".into()));
+        refuses(|s| s.course = CourseRef::Stages(vec![]));
+        refuses(|s| {
+            s.course = CourseRef::Stages(vec![
+                StageRef {
+                    place: 1,
+                    backwards: false
+                };
+                MAX_STAGE_LIST + 1
+            ]);
+        });
+        refuses(|s| {
+            s.course = CourseRef::Source {
+                handler: 1,
+                args: vec![0; MAX_SOURCE_ARGS_BYTES + 1],
+            }
+        });
+        refuses(|s| s.players[0].setup = (0..=MAX_SETUP_ITEMS as u8).map(|i| (i, 0)).collect());
+        refuses(|s| s.players[0].setup = vec![(1, 1), (1, 2)]);
+        refuses(|s| s.players[0].modifiers.power = MODIFIER_MIN - 1);
+        refuses(|s| s.players[0].modifiers.durability = MODIFIER_MAX + 1);
+        refuses(|s| s.players[0].start_state.as_mut().unwrap().damage = vec![0; 5]);
+        refuses(|s| s.players[0].start_state.as_mut().unwrap().tyre_wear = Some([0, 0, 0, 101]));
+        refuses(|s| s.opponents.as_mut().unwrap().skill = MAX_SKILL + 1);
+        refuses(|s| s.opponents.as_mut().unwrap().cars.clear());
+        refuses(|s| s.opponents.as_mut().unwrap().cars = vec!["game:1".into(); MAX_OPPONENTS + 1]);
+        refuses(|s| s.records_key = String::new());
+        refuses(|s| s.records_key = "x".repeat(MAX_RECORDS_KEY_BYTES + 1));
+        let mut ok = spec();
+        ok.course = CourseRef::Source {
+            handler: 4,
+            args: vec![0; MAX_SOURCE_ARGS_BYTES],
+        };
+        ok.opponents = None;
+        ok.players[0].start_state = None;
+        assert!(check_spec(&ok).is_ok());
+    }
+}
