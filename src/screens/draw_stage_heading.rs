@@ -23,18 +23,31 @@ pub(super) fn heading_text(
 ) -> Result<Vec<u8>, Refused> {
     let fault = crate::errors::Fault::default();
     let stages = &o.system.records().stage_tables();
-    let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
+    let name = || -> Result<u32, Refused> { name_id(stages, record) };
     let number = record.record(&o.system.records().stage_tables())?.number();
     let line = stage_line(
         &mut |id| fault.ok(string_bytes(o.string_owners(), id)),
         label,
         number,
+        stages.stages_of(record),
         &name,
     );
     fault.check()?;
     let mut line = line?;
     line.push(0);
     Ok(line)
+}
+
+/// The text id of the name a stage's heading shows: its track's, or the rally's own for a mod's
+/// rally of one drive (its one stage is the whole course).
+fn name_id(
+    stages: &crate::records::stages_store::StageTables,
+    record: RecordRef,
+) -> Result<u32, Refused> {
+    match stages.course_name_of(record) {
+        Some(id) => Ok(id),
+        None => Ok(track_of(stages, record)?.name(stages)?),
+    }
 }
 
 /// String `id`'s bytes.
@@ -52,10 +65,11 @@ pub(super) fn draw_stage_heading(
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
     let stages = &o.system.records().stage_tables();
-    let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
+    let name = || -> Result<u32, Refused> { name_id(stages, record) };
     rc2k_core::screens::stage_panel::heading(
         &mut PanelScreen::new(canvas, o),
         record.record(&o.system.records().stage_tables())?.number(),
+        stages.stages_of(record),
         &name,
     )
 }

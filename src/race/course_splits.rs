@@ -103,8 +103,6 @@ pub fn record(car: usize, split: usize, time: u32, figure: u32) {
 }
 
 /// Everything car `car` crossed so far, in order (empty for a car there is not).
-// Allowed: the drive's records (the menus and records lane) are what read it back.
-#[allow(dead_code)]
 pub fn crossings(car: usize) -> Vec<Crossing> {
     ledger().get(car).cloned().unwrap_or_default()
 }

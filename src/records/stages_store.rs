@@ -931,7 +931,10 @@ impl RecordTable {
         match self {
             RecordTable::Championship => &stages.championship,
             RecordTable::Event(k) => &stages.events[k].records,
-            RecordTable::Mod(k) => &stages.mod_rally(k).events.records,
+            RecordTable::Mod(k) => {
+                let table = stages.mod_rally(k);
+                &table.events.records[..=table.stage_count]
+            }
         }
     }
 

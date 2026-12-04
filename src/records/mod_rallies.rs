@@ -71,6 +71,10 @@ pub struct ModRallyTable {
     pub rally: ModRally,
     /// The text id of the rally's name.
     pub name_id: u32,
+    /// How many stages the menus show of it (`Rally::menu_stages`): its six, or the one drive of
+    /// a rally whose course a program builds. The stage choice, the arcade level and the records
+    /// are of this many.
+    pub stage_count: usize,
     /// The slot of the rally's first stage in the best times tables.
     pub first_slot: u32,
     /// The header record and the six stages.
@@ -126,6 +130,47 @@ impl StageTables {
 
     pub fn mod_rally_count(&self) -> usize {
         self.mod_rallies().len()
+    }
+
+    /// How many stages the stage choice's rally `sub` of `group` has: the game's six, or what a
+    /// mod's rally shows.
+    pub fn stages_in(&self, group: u32, sub: u32) -> u32 {
+        match self.group_event_table(group, sub) {
+            Ok(RecordTable::Mod(k)) => {
+                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
+            }
+            _ => STAGES as u32,
+        }
+    }
+
+    /// How many stages the rally `record` is a stage of has: six, or what a mod's rally shows.
+    pub fn stages_of(&self, record: RecordRef) -> u32 {
+        match record.table {
+            RecordTable::Mod(k) => {
+                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
+            }
+            _ => STAGES as u32,
+        }
+    }
+
+    /// The text id of the rally's name, when `record` is the one stage of a mod's rally of one
+    /// drive: its heading shows the rally's name in place of a stage's.
+    pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
+        let RecordTable::Mod(k) = record.table else {
+            return None;
+        };
+        let table = self.mod_rallies().get(k)?;
+        (table.stage_count == 1 && record.index == 1).then_some(table.name_id)
+    }
+
+    /// How many stages arcade level `level` has: six, or what the level's mod rally shows.
+    pub fn stages_in_level(&self, level: u32) -> u32 {
+        match self.level_table(level) {
+            Ok(RecordTable::Mod(k)) => {
+                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
+            }
+            _ => STAGES as u32,
+        }
     }
 
     /// The best-times slot of the game's own stage whose map and pictures best-times slot
@@ -252,11 +297,16 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
     rows[0] = header.to_words();
     rows[0][14] = name_id;
     let mut original_slots = [0; STAGES];
+    let stage_count = rally.rally.menu_stages();
     for n in 0..STAGES {
-        rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
         original_slots[n] = rally.stages[n].track;
+        // A rally of one drive is shown as its first stage's row, the rest are not rows.
+        if n < stage_count {
+            rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
+        }
     }
     ModRallyTable {
+        stage_count,
         directions: std::array::from_fn(|n| rally.stages[n].direction),
         mod_stages: std::array::from_fn(|n| rally.stages[n].mod_stage.clone()),
         rally,
