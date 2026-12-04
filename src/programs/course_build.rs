@@ -30,16 +30,57 @@ pub struct Built {
     pub output: Vec<u8>,
 }
 
-/// Runs the course builder `module` of mod `mod_id` on `input` (`course_builder_input`), reading
-/// files through `files`, and checks what it returns.
-pub fn run(
+/// A course builder that is running: it can be watched, cancelled and waited for.
+pub struct Building {
+    mod_id: String,
+    running: Running,
+}
+
+impl Building {
+    /// How far the program says it is, from 0 to 1.
+    pub fn progress(&self) -> f32 {
+        self.running.progress()
+    }
+
+    /// The player cancelled: the program ends at its next call to the game.
+    pub fn cancel(&self) {
+        self.running.cancel();
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.running.is_finished()
+    }
+
+    /// Waits for the end and checks what the program gave.
+    pub fn finish(self) -> Result<Built, ProgramError> {
+        let Finished { output, .. } = self.running.finish()?;
+        let mod_id = &self.mod_id;
+        let result = decode_course_result(&output.bytes, &RESULT_CONTEXT).map_err(|refusal| {
+            let error = ProgramError::Misbehaved(format!(
+                "returned something the game refuses: it {}",
+                refusal.0
+            ));
+            crate::program_log::log(&format!("program of {mod_id} refused: {error}"));
+            error
+        })?;
+        Ok(Built {
+            result,
+            stats: output.stats,
+            output: output.bytes,
+        })
+    }
+}
+
+/// Starts the course builder `module` of mod `mod_id` on `input` (`course_builder_input`), reading
+/// files through `files`.
+pub fn start(
     mod_id: &str,
     module: Vec<u8>,
     api: u32,
     input: Vec<u8>,
     files: Box<dyn Files>,
     limits: Limits,
-) -> Result<Built, ProgramError> {
+) -> Result<Building, ProgramError> {
     let running = Running::start(
         Arc::new(Interpreter::new()),
         Job {
@@ -52,18 +93,20 @@ pub fn run(
             limits,
         },
     )?;
-    let Finished { output, .. } = running.finish()?;
-    let result = decode_course_result(&output.bytes, &RESULT_CONTEXT).map_err(|refusal| {
-        let error = ProgramError::Misbehaved(format!(
-            "returned something the game refuses: it {}",
-            refusal.0
-        ));
-        crate::program_log::log(&format!("program of {mod_id} refused: {error}"));
-        error
-    })?;
-    Ok(Built {
-        result,
-        stats: output.stats,
-        output: output.bytes,
+    Ok(Building {
+        mod_id: mod_id.to_owned(),
+        running,
     })
+}
+
+/// Runs the course builder to its end and checks what it returns (`start`, waited for).
+pub fn run(
+    mod_id: &str,
+    module: Vec<u8>,
+    api: u32,
+    input: Vec<u8>,
+    files: Box<dyn Files>,
+    limits: Limits,
+) -> Result<Built, ProgramError> {
+    start(mod_id, module, api, input, files, limits)?.finish()
 }
