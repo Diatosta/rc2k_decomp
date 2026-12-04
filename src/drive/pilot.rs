@@ -47,9 +47,9 @@ pub fn set_on(on: bool) {
 }
 
 /// Whether the computer's own controls (not words a tape keeps) drive a player's car: a held
-/// race with the switch on.
-pub fn direct() -> bool {
-    on() && crate::remote::held_race()
+/// race or a network race (whose cars the messages keep together, not a tape) with the switch on.
+pub fn direct(net: &crate::net::owner::Net) -> bool {
+    on() && (crate::remote::held_race() || net.race_slot.is_on())
 }
 
 /// A new race: no car driven yet.
