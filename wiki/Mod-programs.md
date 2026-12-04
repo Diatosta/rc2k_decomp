@@ -425,7 +425,12 @@ involved: the menus are the only way in.
   camera and the selection kept; added faces make the scene again at the same camera. A second phase that does not keep the
   numbers (or changes the textures past the 256th) is not an edit list: the editor begins again from its course, which costs
   the selection and a scene made again. A second phase the game refuses (a trap, a time out, a result that does not check)
-  undoes the document's last step and says why in red; the scene keeps the last course that was good. The course is shown again
+  undoes the document's last step and says why in red; the scene keeps the last course that was good. An entry the program
+  cannot apply (it names a face the builder no longer makes, say) is not a refusal: the program leaves it out, applies the
+  rest and lists it in a `Skipped` part (`OUT_SKIPPED`: up to 64 entries, each the entry's number from `IN_ENTRY` and a reason of
+  one printable line of at most 240 bytes, an entry once; a list that does not fit is refused like any part). The editor shows
+  such an entry in red in the Entries list (the reason beside it and in the entry's fields), and its status line says how many
+  entries did not apply, so the player can delete or change them. The course is shown again
 at once after each change (there is no "load it again" line or button on such a course), and undo and redo take the document's steps and the
 stage editor's own one after the other, in the order they were made.
 

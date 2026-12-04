@@ -73,6 +73,9 @@ pub mod course_builder {
     pub const OUT_TIMED: u16 = 0x018D;
     /// Output, optional, once: where each face of the course came from (`built::Origins`).
     pub const OUT_ORIGINS: u16 = 0x018E;
+    /// Output, optional, once: the entries of the document that did not apply (`built::Skipped`):
+    /// the build left them out and went on with the rest.
+    pub const OUT_SKIPPED: u16 = 0x018F;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -288,6 +291,7 @@ mod tests {
             OUT_MAP,
             OUT_TIMED,
             OUT_ORIGINS,
+            OUT_SKIPPED,
         ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);

@@ -252,6 +252,9 @@ pub struct Report {
     pub map_refused: Option<String>,
     /// The joins file's edits of faces applied to the finished course (`join_edit`).
     pub edits: usize,
+    /// The edits that did not apply and were left out, as lines for the report (the line of the
+    /// edit in the joins text and the reason), and how the others found their faces.
+    pub edit_notes: Vec<String>,
 }
 
 impl Report {
@@ -280,6 +283,7 @@ impl Report {
                 self.edits
             ));
         }
+        out.extend(self.edit_notes.iter().map(|n| format!("    {n}")));
         for s in &self.stages {
             out.push(format!(
                 "  stage {}: turned {}, moved ({}, {}) cells, up {}, checkpoints {} ..= {}",
@@ -1419,7 +1423,9 @@ pub fn build_rally(
             })
             .collect();
         let frame = join_frame::RouteFrame::new(route, spans).map_err(BuildError::new)?;
-        report.edits = join_edit::apply(&mut combined, &by_hand.edits, &frame)?;
+        let done = join_edit::apply(&mut combined, &by_hand.edits, &frame);
+        report.edits = done.applied;
+        report.edit_notes = done.notes_lines();
     }
     let packed = combined.pack();
     report.checkpoints = chain.len();

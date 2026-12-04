@@ -18,7 +18,7 @@ use rc2k_core::stage_edit::edits::Base;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::rebuild::edits_between;
 use rc2k_core::stage_edit::session::Session;
-use rc2k_program::built::Origins;
+use rc2k_program::built::{Origins, Skipped};
 use rc2k_program::editor::entry::Phase;
 use std::time::{Duration, Instant};
 
@@ -225,8 +225,10 @@ fn finished(editor: &mut Editor, run: Running) {
         }
     };
     let program_ms = u128::from(built.stats.millis);
+    let skipped = built.result.parts.skipped.clone();
     match show(editor, built) {
         Ok(tier) => {
+            let skipped = note_skipped(editor, skipped);
             let timing = Timing {
                 total_ms: started.elapsed().as_millis(),
                 program_ms,
@@ -240,8 +242,14 @@ fn finished(editor: &mut Editor, run: Running) {
                 timing.tier
             ));
             editor.message = format!(
-                "the course was rebuilt in {} ms ({})",
-                timing.total_ms, timing.tier
+                "{}the course was rebuilt in {} ms ({})",
+                match skipped {
+                    0 => String::new(),
+                    1 => "1 entry did not apply (it is red in the Entries list); ".to_owned(),
+                    n => format!("{n} entries did not apply (they are red in the Entries list); "),
+                },
+                timing.total_ms,
+                timing.tier
             );
             if let Some(program) = editor.program.as_mut() {
                 program.shown = revision;
@@ -251,6 +259,25 @@ fn finished(editor: &mut Editor, run: Running) {
         }
         Err(why) => refuse(editor, revision, &why),
     }
+}
+
+/// The entries a build left out are kept by the open mode, for the Entries list to show with the
+/// reason: only the after-build entries the document still holds (it may have changed since the
+/// program was asked). Returns how many there are.
+fn note_skipped(editor: &mut Editor, list: Vec<Skipped>) -> usize {
+    let Some(open) = editor.modes.open.as_mut() else {
+        return 0;
+    };
+    open.skipped = list
+        .into_iter()
+        .filter(|s| {
+            open.document
+                .entry(s.entry)
+                .is_some_and(|e| open.document.schema().phase_of(e.kind) == Some(Phase::AfterBuild))
+        })
+        .map(|s| (s.entry, s.reason))
+        .collect();
+    open.skipped.len()
 }
 
 /// A second phase the game does not take: the document's newest step is undone (it is what asked

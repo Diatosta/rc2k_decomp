@@ -31,7 +31,7 @@ use crate::game::KIND_RECORD;
 pub const SOURCE_HASH: &str = env!("RC2K_JOINED_SOURCE_HASH");
 
 /// The file's format number: bumped when this module's layout changes.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// The file's first bytes.
 const MAGIC: &[u8; 8] = b"RC2KCONN";
@@ -522,6 +522,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         fade_sheets,
         map_refused,
         edits,
+        edit_notes,
     } = report;
     w.u8(direction.number() as u8);
     w.list(stages, |w, s| {
@@ -634,6 +635,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         w.usize(*v);
     }
     w.option(map_refused, |w, why| w.str(why));
+    w.list(edit_notes, |w, note| w.str(note));
 }
 
 fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
@@ -849,6 +851,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
     let fade_sheets = r.usize()?;
     let edits = r.usize()?;
     let map_refused = r.option(Reader::str)?;
+    let edit_notes = r.list(Reader::str)?;
     Ok(Report {
         direction,
         stages,
@@ -867,6 +870,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         fade_sheets,
         map_refused,
         edits,
+        edit_notes,
     })
 }
 

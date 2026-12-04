@@ -6,7 +6,7 @@
 use super::mod_ui::{carry_out, counts, focus};
 use super::mode::{OpenMode, Request};
 use super::state::Editor;
-use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{StyleColor, TreeNodeFlags, Ui};
 use rc2k_core::programs::editor::ui::{section_header, section_shown};
 use rc2k_core::stage_edit::document::view::{
     fields_of, first_place, title, value_text, with_value,
@@ -17,6 +17,8 @@ use rc2k_program::page::{PageValue, Widget};
 
 /// The colour of a line about what the mod could not do.
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// The colour of an entry the build left out.
+const SKIPPED: [f32; 4] = [1.0, 0.3, 0.3, 1.0];
 /// The share of a section's width its labels take.
 const LABEL_SHARE: f32 = 0.42;
 
@@ -190,11 +192,19 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
         .collect();
     for (id, _, name) in &rows {
         let chosen = open.chosen.contains(id);
-        if ui
+        let why = open.skipped.get(id);
+        let red = why.map(|_| ui.push_style_color(StyleColor::Text, SKIPPED));
+        let clicked = ui
             .selectable_config(format!("{name}##entry{id}"))
             .selected(chosen)
-            .build()
+            .build();
+        drop(red);
+        if let Some(why) = why
+            && ui.is_item_hovered()
         {
+            ui.tooltip_text(format!("Did not apply: {why}"));
+        }
+        if clicked {
             acts.push(Act::Choose(*id, ui.io().key_ctrl()));
         }
     }
@@ -203,6 +213,11 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
         && let Some(kind) = open.spec.kinds.iter().find(|k| k.id == entry.kind).cloned()
     {
         ui.separator();
+        if let Some(why) = open.skipped.get(&id) {
+            let red = ui.push_style_color(StyleColor::Text, SKIPPED);
+            ui.text_wrapped(format!("Did not apply, left out of the build: {why}"));
+            drop(red);
+        }
         match fields_of(&kind, &entry.payload) {
             Ok(fields) => {
                 for f in fields {

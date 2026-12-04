@@ -362,6 +362,7 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
             .collect(),
         map,
         timed,
+        skipped: Vec::new(),
     })
 }
 
@@ -466,11 +467,17 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             let before =
                 doc_entries::joins_text(&entries, backward, |k| !doc_entries::is_after_build(k));
             let first = output(&build(source, &request, &before)?)?;
-            let after = doc_entries::joins_text(&entries, backward, doc_entries::is_after_build);
-            if after.is_empty() {
+            let numbers: Vec<u32> = (0..entries.len() as u32).collect();
+            let after = doc_entries::joins_text_numbered(
+                &entries,
+                &numbers,
+                backward,
+                doc_entries::is_after_build,
+            );
+            if after.text.is_empty() {
                 return Ok(first);
             }
-            second(source, &first, &request, &after, Finish::Pack)
+            second_numbered(source, &first, &request, &after, Finish::Pack)
         }
         Some(editor) => {
             let (places, direction) = doc_entries::stages_of(editor.target)?;
@@ -478,8 +485,10 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             let backward = direction == Direction::Backward;
             let phase = u8::from(editor.base.is_some());
             let mut entries = Vec::new();
+            let mut numbers = Vec::new();
             for e in editor.entries.iter().filter(|e| e.phase == phase) {
                 entries.push(doc_entries::decode(e.kind, e.payload)?);
+                numbers.push(e.id);
             }
             match editor.base {
                 None => {
@@ -487,11 +496,12 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
                     output(&build(source, &request, &before)?)
                 }
                 Some(base) => {
-                    let after = doc_entries::joins_text(&entries, backward, |_| true);
-                    if after.is_empty() {
+                    let after =
+                        doc_entries::joins_text_numbered(&entries, &numbers, backward, |_| true);
+                    if after.text.is_empty() {
                         return Ok(base.to_vec());
                     }
-                    second(source, base, &request, &after, Finish::Keep)
+                    second_numbered(source, base, &request, &after, Finish::Keep)
                 }
             }
         }
@@ -610,7 +620,14 @@ fn open(
 
 /// The report's text with what the second phase changed: the counts of its first line and a line
 /// for the edits applied.
-fn report_after(text: &str, faces: usize, points: usize, cells: usize, edits: usize) -> String {
+fn report_after(
+    text: &str,
+    faces: usize,
+    points: usize,
+    cells: usize,
+    edits: usize,
+    notes: &[String],
+) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     const AFTER: &str = " checkpoints, ";
     if let Some(first) = lines.first_mut()
@@ -619,14 +636,43 @@ fn report_after(text: &str, faces: usize, points: usize, cells: usize, edits: us
         first.truncate(at + AFTER.len());
         first.push_str(&format!("{faces} faces, {points} points, {cells} cells"));
     }
-    if edits > 0 && lines.len() >= 2 {
-        lines.insert(
-            2.min(lines.len()),
-            format!("  {edits} edits of faces from the joins file applied to the finished course"),
-        );
+    if (edits > 0 || !notes.is_empty()) && lines.len() >= 2 {
+        let mut added = vec![format!(
+            "  {edits} edits of faces from the joins file applied to the finished course"
+        )];
+        added.extend(notes.iter().map(|n| format!("    {n}")));
+        for (n, line) in added.into_iter().enumerate() {
+            lines.insert((2 + n).min(lines.len()), line);
+        }
     }
     let mut out = lines.join("\n");
     out.push('\n');
+    out
+}
+
+/// The entries of the document the edits that were left out are, by number, for the result: at most
+/// `MOST_SKIPPED`, each with a reason that is one printable line of at most
+/// `MOST_SKIPPED_REASON_BYTES` bytes. An edit that no entry's table holds (the text was not made from
+/// entries) is only in the report.
+fn skipped_of(done: &join_edit::Applied, after: &doc_entries::NumberedText) -> Vec<built::Skipped> {
+    let mut out: Vec<built::Skipped> = Vec::new();
+    for s in &done.skipped {
+        let Some(entry) = after.entry_at(s.line) else {
+            continue;
+        };
+        if out.len() >= built::MOST_SKIPPED || out.iter().any(|o| o.entry == entry) {
+            continue;
+        }
+        let mut reason: String = s
+            .reason
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        while reason.len() > built::MOST_SKIPPED_REASON_BYTES {
+            reason.pop();
+        }
+        out.push(built::Skipped { entry, reason });
+    }
     out
 }
 
@@ -639,6 +685,22 @@ pub fn second(
     after: &str,
     finish: Finish,
 ) -> Result<Vec<u8>, String> {
+    let text = doc_entries::NumberedText {
+        text: after.to_owned(),
+        lines: Vec::new(),
+    };
+    second_numbered(source, base, request, &text, finish)
+}
+
+/// `second`, the entries' tables numbered: an entry that does not apply is left out and listed
+/// (`built::Skipped`) by its number.
+pub fn second_numbered(
+    source: &mut dyn Source,
+    base: &[u8],
+    request: &Request,
+    after: &doc_entries::NumberedText,
+    finish: Finish,
+) -> Result<Vec<u8>, String> {
     let too_long = |e: rc2k_program::block::BlockError| format!("the result does not fit: {e}");
     let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
     let (mut image, mut origins, frame) = open(source, &block, request)?;
@@ -646,14 +708,15 @@ pub fn second(
         .required(tag::OUT_COURSE)
         .map_err(|e| format!("the first phase's course: {e}"))?;
     let first_faces = image.faces.len();
-    let plan = joins::plan(after, &[], &request.places, request.direction)
+    let plan = joins::plan(&after.text, &[], &request.places, request.direction)
         .map_err(|BuildError(why)| why)?;
     let hiding = match finish {
         Finish::Pack => Hiding::Remove,
         Finish::Keep => Hiding::Mark(HIDDEN),
     };
-    let edits = join_edit::apply_hiding(&mut image, &plan.edits, &frame, hiding)
-        .map_err(|BuildError(why)| why)?;
+    let done = join_edit::apply_hiding(&mut image, &plan.edits, &frame, hiding);
+    let edits = done.applied;
+    let skipped = skipped_of(&done, after);
     let records = {
         let at = crate::course::HEADER;
         let count = crate::course::dword(course, 4) as usize;
@@ -686,6 +749,7 @@ pub fn second(
     let mut origin_block = BlockWriter::new();
     Parts {
         origins: Some(origins),
+        skipped: skipped.clone(),
         ..Parts::default()
     }
     .write(&mut origin_block)
@@ -707,11 +771,20 @@ pub fn second(
                 points,
                 cells,
                 edits,
+                &done.notes_lines(),
             )
             .into_bytes(),
+            // The base's own list (a base the editor gave back) is not this phase's.
+            tag::OUT_SKIPPED => continue,
             _ => record.data.to_vec(),
         };
         out.record(record.tag, &data).map_err(too_long)?;
+    }
+    if let Some(list) = origin_block
+        .optional(tag::OUT_SKIPPED)
+        .map_err(|e| format!("the skipped entries: {e}"))?
+    {
+        out.record(tag::OUT_SKIPPED, list).map_err(too_long)?;
     }
     Ok(out.finish())
 }
