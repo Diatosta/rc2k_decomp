@@ -390,6 +390,22 @@ The stages must be the game's own and all go the same way (`direction` the same 
 force when the race starts; the build takes 10 to 40 seconds, with the loading bar showing the program's progress. The
 rally appears in the stage choice as any rally of a mod does.
 
+**One drive, one stage.** The six stages are what the program builds the course from, so the menus show the rally as
+one drive: in the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's, the first stage's
+map and description), in the arcade it is a level of one race, fought from the back of the field up the whole field
+(as the last of a level's six stages is). The arcade's clock is one for the whole drive: the first stage's start time,
+each split's extension of the stage it is in, and for the road between two stages its length at the rate of the stage
+before it (each stage grown by its own difficulty's percentage). The command line starts such a level with `--level 7` to
+`12` (the mods' rallies, in the level screen's order).
+
+**Records of a drive.** The rally keeps one set of the four tables of ten best times (and the two record holders and the
+ten best arcade scores) for the whole drive, and with each best time of the time trial the stage time the drive had at
+every place the course times (the starts, splits and finishes of its stages), in `var/rc2k_mods.toml` under `[rally.route]` and
+`[[rally.route.drive]]` (version 2 of the file; version 1 is still read). The time trial compares the car at each place with
+the ten best drives: the kept ones where there are any, ranked among the drives made for the course out of the stages' own
+tables of times otherwise. A rally's kept records that do not fit it (it had six stages, or one, when they were kept) are
+not used: its records are made up again.
+
 A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
 so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
 the 36, a direction that is neither, not six stages, a name too long or not ASCII) refuses its mod, naming the file

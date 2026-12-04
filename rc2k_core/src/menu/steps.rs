@@ -113,15 +113,22 @@ pub fn stage_sub(s: u32, up: bool, rallies: u32) -> u32 {
     }
 }
 
-/// The stage choice's number on (6 or more, unsigned, to 1) or back (below 2, signed, to 6).
-pub fn stage_number(n: u32, up: bool) -> u32 {
+/// The stage choice's number on (`stages` or more, unsigned, to 1) or back (below 2, signed, to
+/// `stages`): a rally has six stages, a mod's rally of one drive has one.
+pub fn stage_number(n: u32, up: bool, stages: u32) -> u32 {
     if up {
-        if n >= 6 { 1 } else { n + 1 }
+        if n >= stages { 1 } else { n + 1 }
     } else if (n as i32) >= 2 {
         n - 1
     } else {
-        6
+        stages
     }
+}
+
+/// The stage choice's number kept within the rally's `stages`: a rally of fewer stages than the
+/// one the choice was on takes the first.
+pub fn stage_number_within(n: u32, stages: u32) -> u32 {
+    if (1..=stages).contains(&n) { n } else { 1 }
 }
 
 /// The stage's page on (past `pages`, signed: 0) or back (from 0: `pages`).
@@ -249,6 +256,20 @@ mod tests {
     }
 
     #[test]
+    fn a_rally_of_one_drive_has_one_stage_number() {
+        assert_eq!(
+            (stage_number(1, true, 1), stage_number(1, false, 1)),
+            (1, 1)
+        );
+        assert_eq!(stage_number(3, true, 6), 4);
+        assert_eq!(
+            [4, 1, 0, 7].map(|n| stage_number_within(n, 1)),
+            [1, 1, 1, 1]
+        );
+        assert_eq!([4, 6, 7].map(|n| stage_number_within(n, 6)), [4, 6, 1]);
+    }
+
+    #[test]
     fn controllers_and_rows() {
         assert_eq!(
             (
@@ -262,13 +283,16 @@ mod tests {
             (
                 stage_sub(5, true, 6),
                 stage_sub(0, false, 6),
-                stage_number(6, true),
-                stage_number(1, false)
+                stage_number(6, true, 6),
+                stage_number(1, false, 6)
             ),
             (0, 5, 1, 6)
         );
         assert_eq!(
-            (stage_sub(u32::MAX, true, 6), stage_number(u32::MAX, false)),
+            (
+                stage_sub(u32::MAX, true, 6),
+                stage_number(u32::MAX, false, 6)
+            ),
             (0, 6)
         );
         assert_eq!(

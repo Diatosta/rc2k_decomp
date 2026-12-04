@@ -74,3 +74,28 @@ pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
         stages.direction_of(record, 1) ^ u32::from(cheat);
     Ok(())
 }
+
+/// Before a mod level's race: the course its rally's program builds, when it names one (the race
+/// then asks the program for it, as a single rally's does).
+pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
+    let (level, stage) = o.menus.play.arcade.position();
+    if rc2k_core::menu::arcade::mod_rally_of_level(level).is_none() {
+        return Ok(());
+    }
+    let stages = &*o.system.records().stage_tables();
+    let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
+    crate::race::program_course::choose(stages.mod_course_of(record)?);
+    Ok(())
+}
+
+/// The stage the race's arcade tables are read by (the best place the player can reach in it):
+/// the game's stage itself, or for a level of one drive the last of six, so that one drive can
+/// climb the whole field to the first place, as the six stages of a level do together.
+pub(super) fn race_stage(o: Owners<'static>, stage: u32) -> u32 {
+    let (level, _) = o.menus.play.arcade.position();
+    if o.system.records().stage_tables().stages_in_level(level) == 1 {
+        rc2k_core::menu::arcade_event::STAGES as u32
+    } else {
+        stage
+    }
+}

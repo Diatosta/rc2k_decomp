@@ -44,6 +44,9 @@ use std::collections::BTreeMap;
 
 /// The stages of a rally.
 pub const STAGES: usize = 6;
+/// The stages the menus show of a rally that names a course program: the course is one drive
+/// (the rally's `[[stage]]`s are what the program builds it from), a single stage of its level.
+pub const COURSE_STAGES: usize = 1;
 /// The longest name (what the stage choice's title has room for), in characters.
 pub const MOST_NAME_LEN: usize = 28;
 /// The folder, in a mod, whose files are rallies.
@@ -507,6 +510,16 @@ impl Rally {
             })
     }
 
+    /// How many stages the menus show of the rally: six, or one drive for a rally whose course a
+    /// program builds.
+    pub fn menu_stages(&self) -> usize {
+        if self.course.is_some() {
+            COURSE_STAGES
+        } else {
+            STAGES
+        }
+    }
+
     /// The rally's content id.
     pub fn content_id(&self, mod_id: &ModId) -> ContentId {
         ContentId::new(mod_id.clone(), &self.id).expect("checked when parsed")
@@ -641,6 +654,12 @@ mod tests {
         assert!(r.contains("one way"), "{r}");
         let one_way = text.replace("direction = \"reverse\"\n", "");
         let r = Rally::parse(&modid(), "grand", &one_way).unwrap();
+        // The menus show its one drive; a rally of the game's stages shows its six.
+        assert_eq!(r.menu_stages(), COURSE_STAGES);
+        assert_eq!(
+            Rally::parse(&modid(), "grand", GOOD).unwrap().menu_stages(),
+            STAGES
+        );
         let course = r.course.unwrap();
         assert_eq!(course.mod_id.as_str(), "joined");
         assert_eq!(course.kind, Kind::CourseBuilder);
