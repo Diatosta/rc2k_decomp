@@ -2,6 +2,7 @@
 //! file in force before the game's own (`files::resolve_for_read`), read whole from the disk or out
 //! of the mod's archive. Only the host's allow-list decides which keys come here.
 
+use rc2k_core::files::packed;
 use rc2k_core::programs::host::{FileError, Files};
 
 /// The files of the game and of the mods in force.
@@ -9,26 +10,85 @@ pub struct GameFiles;
 
 impl Files for GameFiles {
     fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
-        let game_path = key.replace('/', "\\");
-        let resolved = crate::files::resolve_path::resolve_for_read(game_path.as_bytes())
-            .map_err(|_| FileError::NotFound)?;
-        // A file on the disk is measured before it is read.
-        if !crate::mods::read_archived_is(&resolved) {
-            let meta = std::fs::metadata(crate::files::host_path(&resolved))
-                .map_err(|_| FileError::NotFound)?;
-            if !meta.is_file() {
-                return Err(FileError::NotFound);
-            }
-            if meta.len() > most {
-                return Err(FileError::TooBig);
-            }
+        match load_whole(key, most) {
+            // A stage's course that is not in a source folder is the game's packed copy, as the
+            // loader finds it.
+            Err(FileError::NotFound) => match packed_copy(key) {
+                Some(packed) => load_unpacked(&packed, most),
+                None => Err(FileError::NotFound),
+            },
+            other => other,
         }
-        let bytes = crate::files::read_game_file(&resolved).map_err(|_| FileError::NotFound)?;
-        if bytes.len() as u64 > most {
+    }
+}
+
+/// The whole file the game would open as `key`.
+fn load_whole(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+    let game_path = key.replace('/', "\\");
+    let resolved = crate::files::resolve_path::resolve_for_read(game_path.as_bytes())
+        .map_err(|_| FileError::NotFound)?;
+    // A file on the disk is measured before it is read.
+    if !crate::mods::read_archived_is(&resolved) {
+        let meta = std::fs::metadata(crate::files::host_path(&resolved))
+            .map_err(|_| FileError::NotFound)?;
+        if !meta.is_file() {
+            return Err(FileError::NotFound);
+        }
+        if meta.len() > most {
             return Err(FileError::TooBig);
         }
-        Ok(bytes)
     }
+    let bytes = crate::files::read_game_file(&resolved).map_err(|_| FileError::NotFound)?;
+    if bytes.len() as u64 > most {
+        return Err(FileError::TooBig);
+    }
+    Ok(bytes)
+}
+
+/// The key of the packed copy of a stage's course in the source folder (`srclvls/level41/cdat00c`):
+/// the game's own file under `files/levels`.
+fn packed_copy(key: &str) -> Option<String> {
+    let rest = key.strip_prefix("srclvls/")?;
+    rest.ends_with("/cdat00c")
+        .then(|| format!("files/levels/{rest}.sq"))
+}
+
+/// The packed file `key` unpacked. The packed file says how many dwords it unpacks to, which is
+/// checked against `most` before the room for them is made.
+fn load_unpacked(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+    let packed = load_whole(key, most)?;
+    let corrupt = |e: rc2k_core::Invalid| {
+        crate::program_log::log(&format!(
+            "programs: the packed file {key} is damaged: {}",
+            e.0
+        ));
+        FileError::NotFound
+    };
+    let header = packed.get(..0x10).ok_or(FileError::NotFound)?;
+    if u32::from_le_bytes([header[0], header[1], header[2], header[3]]) != packed::MAGIC {
+        return Err(FileError::NotFound);
+    }
+    let dwords = u64::from(u32::from_le_bytes([
+        header[0xC],
+        header[0xD],
+        header[0xE],
+        header[0xF],
+    ]));
+    let unpacked = dwords * 4 + (packed.len() as u64 & 3);
+    if unpacked > most {
+        return Err(FileError::TooBig);
+    }
+    // Room for the output and, after it, the packed stream the unpacking moves to the end.
+    let room = usize::try_from(unpacked)
+        .ok()
+        .and_then(|n| n.checked_add(packed.len()))
+        .and_then(|n| n.checked_add(0x10))
+        .ok_or(FileError::TooBig)?;
+    let mut buffer = vec![0u8; room];
+    buffer[..packed.len()].copy_from_slice(&packed);
+    let written = packed::unpack(&mut buffer, packed.len()).map_err(corrupt)?;
+    buffer.truncate(written);
+    Ok(buffer)
 }
 
 #[cfg(test)]
@@ -38,6 +98,17 @@ mod tests {
     use rc2k_core::mods::overlay::Overlay;
 
     const KEY: &str = "files/levels/level41/localdat";
+
+    /// A packed file ("SQSL") of one dword: the code 1111 and the 32 bits of `value`.
+    fn packed_dword(value: u32) -> Vec<u8> {
+        let mut file = Vec::new();
+        for word in [packed::MAGIC, 0, 0, 1] {
+            file.extend_from_slice(&word.to_le_bytes());
+        }
+        file.extend_from_slice(&(0xF000_0000 | value >> 4).to_le_bytes());
+        file.extend_from_slice(&((value & 0xF) << 28).to_le_bytes());
+        file
+    }
 
     /// A game folder of two stages and a mod that holds one of them, in the files layer's own
     /// state; the layer is put back as it was.
@@ -58,6 +129,12 @@ mod tests {
         };
         write(KEY, b"game's own");
         write("files/levels/level42/localdat", b"also the game's");
+        write(
+            "files/levels/level42/cdat00c.sq",
+            &packed_dword(0xDEAD_BEEF),
+        );
+        write("files/levels/level43/cdat00c.sq", &packed_dword(1));
+        write("srclvls/level43/cdat00c", b"the source folder's");
         write("mods/demo/files/levels/level41/localdat", b"the mod's");
         let base = format!("{}/", root.display());
         let before = crate::files::state::directory_text(0, "test").unwrap();
@@ -68,6 +145,10 @@ mod tests {
 
         let mut files = GameFiles;
         let mine = files.load(KEY, 1 << 20);
+        let packed_only = files.load("srclvls/level42/cdat00c", 1 << 20);
+        let packed_too_big = files.load("srclvls/level42/cdat00c", 3);
+        let plain_beats_packed = files.load("srclvls/level43/cdat00c", 1 << 20);
+        let no_packed_for_prefs = files.load("srclvls/level42/localdat", 1 << 20);
         let theirs = files.load("files/levels/level42/localdat", 1 << 20);
         let none = files.load("files/levels/level43/localdat", 1 << 20);
         let long = files.load(KEY, 4);
@@ -79,5 +160,9 @@ mod tests {
         assert_eq!(theirs, Ok(b"also the game's".to_vec()));
         assert_eq!(none, Err(FileError::NotFound));
         assert_eq!(long, Err(FileError::TooBig));
+        assert_eq!(packed_only, Ok(0xDEAD_BEEFu32.to_le_bytes().to_vec()));
+        assert_eq!(packed_too_big, Err(FileError::TooBig));
+        assert_eq!(plain_beats_packed, Ok(b"the source folder's".to_vec()));
+        assert_eq!(no_packed_for_prefs, Err(FileError::NotFound));
     }
 }

@@ -1795,6 +1795,16 @@ pub(crate) mod tests {
         )
     }
 
+    /// The sample mod folder (`RC2K_CONNECTED_SAMPLE`: the connected rally's builder program and
+    /// its joins file) is a mod the checker takes.
+    #[test]
+    #[ignore = "needs the sample mod folder (RC2K_CONNECTED_SAMPLE)"]
+    fn the_connected_sample_is_accepted_by_the_mod_checker() {
+        let folder = std::env::var("RC2K_CONNECTED_SAMPLE").expect("RC2K_CONNECTED_SAMPLE");
+        let accepted = scan::assess_picked(std::path::Path::new(&folder), true, 0).unwrap();
+        println!("{accepted:?}");
+    }
+
     fn folders() -> Vec<Folder> {
         vec![
             Folder {

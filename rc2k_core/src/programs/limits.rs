@@ -4,7 +4,7 @@
 /// The most a course image in a program's result may be.
 pub const MAX_COURSE_BYTES: usize = 64 << 20;
 /// The most a result's report text may be.
-pub const MAX_REPORT_BYTES: usize = 64 << 10;
+pub const MAX_REPORT_BYTES: usize = rc2k_program::limits::MAX_COURSE_REPORT_BYTES;
 /// The most a whole output block may be: the course, the report, and room for the tables (the banks,
 /// sections and places, whose counts are bounded below).
 pub const MAX_OUTPUT_BYTES: usize = MAX_COURSE_BYTES + MAX_REPORT_BYTES + (16 << 20);
@@ -38,16 +38,17 @@ pub const MAX_CALL_DEPTH: usize = 4096;
 /// The most bytes the module's value stack may take.
 pub const MAX_VALUE_STACK_BYTES: usize = 8 << 20;
 
-/// The most instructions one call (`rc2k_init` or `rc2k_call`) may run: at about a thousand million a
-/// second this is past the time limit, so the clock is the limit that is met first and the count
-/// is what keeps a call the same on every machine.
-pub const MAX_FUEL_PER_CALL: u64 = 200_000_000_000;
+/// The most instructions one call (`rc2k_init` or `rc2k_call`) may run: the interpreter runs about five
+/// thousand million a second here, so this is past the time limit and the clock is the limit that is
+/// met first; the count is what keeps a call the same on every machine. The longest build of a
+/// connected rally measured (Great Britain, 6 stages, 22 600 checkpoints) runs 191 thousand million.
+pub const MAX_FUEL_PER_CALL: u64 = 2_000_000_000_000;
 
 /// A call's instructions are counted in slices of this many; between slices the game checks the
 /// clock and the player's cancel.
 pub const FUEL_SLICE: u64 = 50_000_000;
 /// A call that takes longer than this many seconds is stopped and refused.
-pub const MAX_CALL_SECONDS: u64 = 120;
+pub const MAX_CALL_SECONDS: u64 = 300;
 
 /// The largest game file the host loads whole to answer reads of it.
 pub const MAX_FILE_BYTES: u64 = 256 << 20;

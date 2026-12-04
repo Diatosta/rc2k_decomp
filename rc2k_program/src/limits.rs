@@ -42,6 +42,9 @@ pub const MAX_QUERY_BYTES_PER_CALL: usize = 256 << 10;
 pub const MAX_QUERIES_PER_INIT: u32 = 64;
 pub const MAX_QUERY_BYTES_PER_INIT: usize = 4 << 20;
 
+/// The most bytes a course builder's report text may be.
+pub const MAX_COURSE_REPORT_BYTES: usize = 64 << 10;
+
 /// The most bytes of a handler's output block (every interface event but the HUD's).
 pub const MAX_INTERFACE_OUTPUT_BYTES: usize = 256 << 10;
 

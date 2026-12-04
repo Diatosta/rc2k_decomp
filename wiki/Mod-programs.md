@@ -24,14 +24,17 @@ What stops it:
   tables, segments, parameters).
 - **Memory.** One memory, 768 MB at most; `memory.grow` past that answers -1 to the module. Tables of at most 10 000
   elements. A module that declares more than it may have is refused.
-- **Time.** Every call has 200 000 million instructions (counted, so the same on every machine) and 120 seconds by
+- **Time.** Every call has 2 000 000 million instructions (counted, so the same on every machine) and 300 seconds by
   the clock, whichever ends first; the instructions are given in slices of 50 million and the clock and the player's
   cancel are looked at between slices. A runaway recursion traps at 4096 calls deep.
 - **Reads.** `read` and `size` take a game path, not a file name of the system: the path is checked the way every
   mod file's name is (no drive, absolute path, `..`, empty part or odd character; `var` and `savedata` are never
-  game paths), then looked up the way the game looks up a file (a mod's file first, then the game's own), and only in the
-  folders the kind of program needs: for a course builder `files/levels`, `srclvls`, `files/maps`, `files/a`,
-  `files/s`, and the mod's own `rallies`, `stages` and `programs`. Not the options file, not saves, not sounds.
+  game paths), then looked up the way the game looks up a file (a mod's file first, then the game's own), and only
+  the files the kind of program needs: for a course builder the stages' `srclvls/levelNN/cdat00c` (the game's packed
+  copy is unpacked for it when no source file is there) and `localdat`, `files/levels/levelNN/localdat`,
+  `files/maps/mapNN.sq`, the three texture info files, the object models (`files/a`, `files/b`, `files/g/frnt`,
+  `files/s/extr`: `objNNNN.ro3`), a mod's own stages (`stages/<name>/cdat00c` and `localdat`) and the mod's own
+  `programs/` files. Not the options file, not saves, not sounds.
   One read copies at most 64 MB; a call reads at most 512 MB in 4096 calls. The game keeps the files a program reads
   in a small cache, so reading one file again is cheap.
 - **Log.** `log` writes a line to `rc2k.log` with the mod's name in front: control characters turned into `?`,
@@ -260,6 +263,24 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
 Every check lives in `rc2k_core::programs::interface` (one decoder per reply) with the fuzz targets
 `program_registration`, `program_entries`, `program_action`, `program_page`, `program_draw`, `program_query` and
 `program_conditions`; the types, limits and encoders are in `rc2k_program`.
+
+## The connected rally's builder
+
+`tools/programs/connected_builder/` is the road builder of the connected rally (`rc2k_joined`) as a course builder
+program: the input names a rally's stages (the game's course numbers) and the way they are driven, the program reads
+their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) through `read`,
+and answers with one course in which the stages are joined by generated road. It is the same code the game
+ran natively: the golden test (`src/programs/connected_golden.rs`) builds all six rallies, both ways, natively and in
+the program, and the two output blocks are the same bytes. A build takes 10 to 35 s in the interpreter (up to 191 000 million instructions) and
+up to 280 MB of the 768 MB; the module is 1.6 MB.
+
+Besides the course, banks, sections, places and report, the result may carry (all optional, `rc2k_program::built`):
+the course's one texture table of up to 1024 entries (`0x0187`), the preferences the race loads (`0x0186`), the object
+slots and pictures beyond the stage table's (`0x0188`, `0x0189`), the roads' fade sheets (`0x018A`, the game renders
+them from its own pictures), the texture info records of the sheets (`0x018B`), the route's map (`0x018C`) and the
+timed places with their stages (`0x018D`). Each is checked as strictly as the rest (numbers against what they number,
+the texture table against the faces, sheet rows inside the sheet, map places on the route). The tables of checkpoints
+(sections, places) name the route that is driven, the forwards one.
 
 ## What exists, and what comes next
 

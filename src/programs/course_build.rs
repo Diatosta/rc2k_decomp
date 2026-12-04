@@ -1,0 +1,69 @@
+//! A course builder run to its checked result: the program's job on the worker's thread, its
+//! output block read and every part of it checked (`rc2k_core::programs::output`) before anything
+//! of the game sees a byte of it. A program that stops, runs too long or returns what does not
+//! check is refused with its reason; nothing is substituted for it.
+
+use super::interpreter::Interpreter;
+use super::runtime::{Limits, ProgramError, Stats};
+use super::worker::{Finished, Job, Running};
+use rc2k_core::programs::course::CourseContext;
+use rc2k_core::programs::host::Files;
+use rc2k_core::programs::output::{CourseResult, ResultContext, decode_course_result};
+use rc2k_program::kind::Kind;
+use std::sync::Arc;
+
+/// How many sky slots a bank may name: the object slots of a stage table.
+const SKY_SLOTS: u32 = 256;
+
+/// What the game knows when it checks a course builder's result.
+pub const RESULT_CONTEXT: ResultContext<'static> = ResultContext {
+    course: CourseContext::GAME,
+    sky_slots: SKY_SLOTS,
+};
+
+/// A course builder's checked result and what the run cost.
+#[derive(Debug)]
+pub struct Built {
+    pub result: CourseResult,
+    pub stats: Stats,
+    /// The program's output block as it was given (what the cache keeps and the hash is of).
+    pub output: Vec<u8>,
+}
+
+/// Runs the course builder `module` of mod `mod_id` on `input` (`course_builder_input`), reading
+/// files through `files`, and checks what it returns.
+pub fn run(
+    mod_id: &str,
+    module: Vec<u8>,
+    api: u32,
+    input: Vec<u8>,
+    files: Box<dyn Files>,
+    limits: Limits,
+) -> Result<Built, ProgramError> {
+    let running = Running::start(
+        Arc::new(Interpreter::new()),
+        Job {
+            mod_id: mod_id.to_owned(),
+            module,
+            api,
+            handler: Kind::CourseBuilder,
+            input,
+            files,
+            limits,
+        },
+    )?;
+    let Finished { output, .. } = running.finish()?;
+    let result = decode_course_result(&output.bytes, &RESULT_CONTEXT).map_err(|refusal| {
+        let error = ProgramError::Misbehaved(format!(
+            "returned something the game refuses: it {}",
+            refusal.0
+        ));
+        crate::program_log::log(&format!("program of {mod_id} refused: {error}"));
+        error
+    })?;
+    Ok(Built {
+        result,
+        stats: output.stats,
+        output: output.bytes,
+    })
+}

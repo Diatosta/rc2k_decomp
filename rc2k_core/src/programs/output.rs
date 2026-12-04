@@ -5,13 +5,21 @@
 //! it indexes, and anything outside is refused rather than clamped.
 
 use super::Refusal;
-use super::course::{CourseContext, CourseSummary, validate_course};
+use super::course::{CourseContext, CourseSummary, validate_course_with};
 use super::limits::{
     MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_REPORT_BYTES, MOST_BANKS, MOST_PLACES, MOST_SECTIONS,
 };
+use crate::race::extended_course;
+use crate::race::faces::BYTE_TEXTURES;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
+use rc2k_program::built;
 use rc2k_program::tags::course_builder as tag;
+
+/// The object slots a course may name: the stage table's 256.
+const MOST_OBJECT_SLOTS: u32 = 256;
+/// The highest object kind a model file's name can hold (four digits).
+const MOST_OBJECT_KIND: u32 = 9999;
 
 /// A stage of the rally the program is asked to build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +135,9 @@ pub struct CourseResult {
     pub sections: Vec<Section>,
     pub places: Vec<Place>,
     pub report: String,
+    /// The parts beyond these (the texture table, the fade sheets, the map, the stages of the
+    /// timed places), each checked; empty where the program wrote none.
+    pub parts: built::Parts,
 }
 
 fn bad(why: impl std::fmt::Display) -> Refusal {
@@ -193,8 +204,17 @@ pub fn decode_course_result(
             .map_err(|e| bad(format!("has a {name} record that {e}")))
     };
     let course_bytes = one(tag::OUT_COURSE, "course")?;
-    let summary = validate_course(course_bytes, &context.course)?;
-    let routes = summary.checks_forward.min(summary.checks_backward);
+    let parts =
+        built::Parts::read(&block).map_err(|e| bad(format!("has a part that is wrong: {e}")))?;
+    let (base, extra) = texture_table(&parts, &context.course)?;
+    let course = CourseContext {
+        base_textures: &base,
+        ..context.course
+    };
+    let summary = validate_course_with(course_bytes, &course, &extra)?;
+    // The tables name checkpoints of the route that is driven, the forwards one (a course built to be
+    // driven backwards has that route turned: the other is only what the stages kept).
+    let routes = summary.checks_forward;
 
     let banks: Vec<Bank> = block
         .all(tag::OUT_BANK)
@@ -297,6 +317,7 @@ pub fn decode_course_result(
     }
 
     let report = report_text(block.optional(tag::OUT_REPORT).map_err(bad)?.unwrap_or(&[]))?;
+    check_parts(&parts, routes, &places)?;
     Ok(CourseResult {
         course: course_bytes.to_vec(),
         summary,
@@ -304,7 +325,212 @@ pub fn decode_course_result(
         sections,
         places,
         report,
+        parts,
     })
+}
+
+/// The kinds of the textures the course's faces may use: the first 256 and the ones past them.
+/// Without a table of its own in the result the course has the caller's first 256 and, in a
+/// container, its own.
+fn texture_table(
+    parts: &built::Parts,
+    context: &CourseContext<'_>,
+) -> Result<(Vec<u32>, Vec<u32>), Refusal> {
+    let Some(table) = &parts.textures else {
+        return Ok((context.base_textures.to_vec(), Vec::new()));
+    };
+    let first = table
+        .first()
+        .ok_or_else(|| bad("has a table of no textures"))?;
+    if *first != built::TextureEntry::default() {
+        return Err(bad(
+            "has a texture table whose first entry is not the empty one",
+        ));
+    }
+    // A face may name any slot the table has, even one whose kind is 0: the game's own stages
+    // have faces on such slots, and the table is the program's to fill.
+    let kinds: Vec<u32> = table.iter().map(|t| t.kind.max(1)).collect();
+    let wide = kinds.len().max(BYTE_TEXTURES);
+    let mut base = kinds[..kinds.len().min(BYTE_TEXTURES)].to_vec();
+    base.resize(BYTE_TEXTURES, 0);
+    debug_assert!(wide <= built::MOST_TEXTURES);
+    let extra = kinds.get(BYTE_TEXTURES..).unwrap_or(&[]).to_vec();
+    for (n, t) in table.iter().enumerate() {
+        if t.speed > extended_course::MOST_SPEED {
+            return Err(bad(format!(
+                "has texture {n} with an animation speed past the game's table of speeds"
+            )));
+        }
+        if t.speed != 0 && t.frames.iter().any(|&f| usize::from(f) >= table.len()) {
+            return Err(bad(format!(
+                "has texture {n} with an animation frame that is not a texture of the table"
+            )));
+        }
+    }
+    Ok((base, extra))
+}
+
+/// Whether a picture number is one the game has a texture place for.
+fn is_picture(picture: u32) -> bool {
+    (1..=extended_course::LAST_PICTURE).contains(&picture)
+}
+
+/// The number the game's own picture lists hold for an entry that has no picture.
+const NO_PICTURE: u32 = u32::MAX;
+
+/// Checks the parts beyond the course: every number against what it numbers. `routes` is how many
+/// checkpoints the route has; `places` the places the result named.
+fn check_parts(parts: &built::Parts, routes: usize, places: &[Place]) -> Result<(), Refusal> {
+    if let Some(prefs) = parts.prefs.as_ref().filter(|p| p.len() != PREFS_SIZE) {
+        return Err(bad(format!(
+            "has preferences of {} bytes, not the {PREFS_SIZE} they are",
+            prefs.len()
+        )));
+    }
+    let mut slots_seen = Vec::new();
+    for &(slot, kind) in &parts.slots {
+        if slot >= MOST_OBJECT_SLOTS || !(1..=MOST_OBJECT_KIND).contains(&kind) {
+            return Err(bad(format!(
+                "has an object slot {slot} of kind {kind}, which the game has none of"
+            )));
+        }
+        if slots_seen.contains(&slot) {
+            return Err(bad(format!("has object slot {slot} twice")));
+        }
+        slots_seen.push(slot);
+    }
+    if parts.pictures.len() > rc2k_joined::prefs::EXTRA_KINDS {
+        return Err(bad(format!(
+            "has {} extra pictures, the game has room for {}",
+            parts.pictures.len(),
+            rc2k_joined::prefs::EXTRA_KINDS
+        )));
+    }
+    for (n, picture) in parts.pictures.iter().enumerate() {
+        if !(is_picture(picture.picture) || picture.picture == NO_PICTURE) || picture.list > 2 {
+            return Err(bad(format!(
+                "has extra picture {n} ({}, list {}), which is none the game has",
+                picture.picture, picture.list
+            )));
+        }
+        if parts.pictures[..n]
+            .iter()
+            .any(|p| p.picture == picture.picture)
+        {
+            return Err(bad(format!("has picture {} twice", picture.picture)));
+        }
+    }
+    check_sheets(parts)?;
+    let mut seen = Vec::new();
+    for record in &parts.info_records {
+        // A record is a texture kind's: of the pictures the roads' fade sheets are.
+        let sheet = rc2k_joined::blend::SHEET_FIRST..rc2k_joined::blend::SHEETS_END;
+        if !sheet.contains(&(record.texture / rc2k_joined::blend::ROWS as u32))
+            || seen.contains(&record.texture)
+        {
+            return Err(bad(format!(
+                "has an info record for texture kind {}, which is not one of a sheet's or is given twice",
+                record.texture
+            )));
+        }
+        seen.push(record.texture);
+    }
+    if let Some(map) = &parts.map {
+        let tiles = map.pixels.len() / (built::TILE_PIXELS * built::PIXEL_BYTES);
+        if let Some(word) = map.words.iter().find(|&&w| w as usize > tiles) {
+            return Err(bad(format!(
+                "has a map with a tile word {word}, past its {tiles} kept tiles"
+            )));
+        }
+        let mut last = None;
+        for place in &map.places {
+            if place.checkpoint as usize >= routes || last.is_some_and(|l| place.checkpoint <= l) {
+                return Err(bad(format!(
+                    "has a map place at checkpoint {}, past the route or out of order",
+                    place.checkpoint
+                )));
+            }
+            last = Some(place.checkpoint);
+        }
+    }
+    if !parts.timed.is_empty() {
+        let same = parts.timed.len() == places.len()
+            && parts
+                .timed
+                .iter()
+                .zip(places)
+                .all(|(t, p)| t.checkpoint == p.checkpoint);
+        if !same {
+            return Err(bad("has timed places that are not the places it named"));
+        }
+        if let Some(t) = parts.timed.iter().find(|t| t.role > built::TIMED_FINISH) {
+            return Err(bad(format!(
+                "has a timed place of role {}, which is none",
+                t.role
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The sheets: pictures in the range the game makes sheets in, listed among the extra pictures,
+/// rows that lie inside the sheet and name textures of pictures the game has.
+fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
+    use rc2k_joined::blend::{CANVAS, Frame, SHEET_FIRST, SHEETS_END};
+    for (n, sheet) in parts.sheets.iter().enumerate() {
+        if !(SHEET_FIRST..SHEETS_END).contains(&sheet.picture)
+            || !parts.pictures.iter().any(|p| p.picture == sheet.picture)
+        {
+            return Err(bad(format!(
+                "has sheet {n} of picture {}, which is not a sheet picture among its extra pictures",
+                sheet.picture
+            )));
+        }
+        if parts.sheets[..n].iter().any(|s| s.picture == sheet.picture) {
+            return Err(bad(format!("has sheet picture {} twice", sheet.picture)));
+        }
+        if sheet.weight > 256 || sheet.parts.is_empty() {
+            return Err(bad(format!(
+                "has sheet {n} of weight {} and {} rows",
+                sheet.weight,
+                sheet.parts.len()
+            )));
+        }
+        for row in &sheet.parts {
+            for t in [&row.first, &row.second] {
+                let corners = [t.u0, t.v0, t.du, t.dv];
+                if !is_picture(t.picture)
+                    || t.du == 0
+                    || t.dv == 0
+                    || corners.iter().any(|v| v.unsigned_abs() > 0xFFFF)
+                {
+                    return Err(bad(format!(
+                        "has a row of sheet {n} with a texture of picture {} that is not one",
+                        t.picture
+                    )));
+                }
+            }
+            let mut turn = row.turn;
+            turn.sort_unstable();
+            let first = Frame {
+                u0: row.first.u0,
+                v0: row.first.v0,
+                du: row.first.du,
+                dv: row.first.dv,
+                swap: row.first.swap,
+            };
+            let (w, h) = first.size();
+            if turn != [0, 1, 2, 3]
+                || row.at[0] as usize + w > CANVAS
+                || row.at[1] as usize + h > CANVAS
+            {
+                return Err(bad(format!(
+                    "has a row of sheet {n} that is turned wrong or outside the sheet"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -614,6 +840,213 @@ mod tests {
                 .0
                 .contains("more than")
         );
+    }
+
+    /// A result's extra parts that fit the good result (a route of 6 checkpoints, places at 0, 2
+    /// and 5).
+    fn good_parts() -> built::Parts {
+        let texture = built::SheetTexture {
+            picture: 5,
+            u0: 0,
+            v0: 0,
+            du: 0x8000,
+            dv: 0x8000,
+            swap: false,
+        };
+        built::Parts {
+            prefs: Some(vec![0; PREFS_SIZE]),
+            textures: Some(
+                (0..300)
+                    .map(|n| built::TextureEntry {
+                        kind: n,
+                        ..built::TextureEntry::default()
+                    })
+                    .collect(),
+            ),
+            slots: vec![(40, 0x123)],
+            pictures: vec![
+                built::ExtraPicture {
+                    picture: 2000,
+                    list: 1,
+                },
+                built::ExtraPicture {
+                    picture: 2001,
+                    list: 1,
+                },
+            ],
+            sheets: vec![built::Sheet {
+                picture: 2000,
+                weight: 128,
+                parts: vec![built::SheetPart {
+                    first: texture,
+                    second: texture,
+                    turn: [0, 1, 2, 3],
+                    at: [0, 0],
+                }],
+            }],
+            info_records: vec![built::InfoRecord {
+                texture: 32_000,
+                record: [1; built::INFO_RECORD_BYTES],
+            }],
+            map: Some(built::Map {
+                width: 1,
+                height: 1,
+                words: vec![1],
+                pixels: vec![7; built::TILE_PIXELS * built::PIXEL_BYTES],
+                places: vec![built::MapPlace {
+                    checkpoint: 3,
+                    x: 10,
+                    y: 20,
+                }],
+            }),
+            timed: [
+                (0, built::TIMED_MARK),
+                (2, built::TIMED_SPLIT),
+                (5, built::TIMED_FINISH),
+            ]
+            .into_iter()
+            .map(|(checkpoint, role)| built::TimedPlace {
+                stage: 41,
+                role,
+                checkpoint,
+            })
+            .collect(),
+        }
+    }
+
+    /// The good result with `extra` parts after its records.
+    fn with_parts(extra: &built::Parts) -> Result<CourseResult, String> {
+        let mut bytes = block(&good());
+        let mut more = BlockWriter::new();
+        extra.write(&mut more).unwrap();
+        bytes.extend_from_slice(&more.finish()[8..]);
+        decode_course_result(&bytes, &CONTEXT).map_err(|e| e.0)
+    }
+
+    #[test]
+    fn a_result_with_its_parts_decodes_to_them() {
+        let extra = good_parts();
+        assert_eq!(with_parts(&extra).unwrap().parts, extra);
+        assert_eq!(
+            with_parts(&built::Parts::default()).unwrap().parts,
+            built::Parts::default()
+        );
+    }
+
+    #[test]
+    fn a_part_that_does_not_fit_the_course_is_refused_with_its_reason() {
+        type Change = fn(&mut built::Parts);
+        let cases: [(&str, Change); 22] = [
+            ("preferences of 5 bytes", |p| p.prefs = Some(vec![0; 5])),
+            ("table of no textures", |p| p.textures = Some(Vec::new())),
+            ("not the empty one", |p| {
+                p.textures.as_mut().unwrap()[0].kind = 1;
+            }),
+            ("animation speed", |p| {
+                p.textures.as_mut().unwrap()[1].speed = 256;
+            }),
+            ("animation frame", |p| {
+                let t = &mut p.textures.as_mut().unwrap()[1];
+                (t.speed, t.frames[3]) = (4, 300);
+            }),
+            ("object slot 256", |p| p.slots = vec![(256, 5)]),
+            ("of kind 0", |p| p.slots = vec![(3, 0)]),
+            ("of kind 10000", |p| p.slots = vec![(3, 10_000)]),
+            ("slot 4 twice", |p| p.slots = vec![(4, 5), (4, 6)]),
+            ("extra picture 0", |p| p.pictures[0].picture = 0),
+            ("list 3", |p| p.pictures[1].list = 3),
+            ("picture 2001 twice", |p| p.pictures[0].picture = 2001),
+            ("not a sheet picture", |p| p.sheets[0].picture = 5),
+            ("sheet 0 of weight 257", |p| p.sheets[0].weight = 257),
+            ("sheet 0 of weight 128 and 0 rows", |p| {
+                p.sheets[0].parts.clear();
+            }),
+            ("a texture of picture 0", |p| {
+                p.sheets[0].parts[0].second.picture = 0;
+            }),
+            ("texture of picture 5 that is not one", |p| {
+                p.sheets[0].parts[0].first.du = 0;
+            }),
+            ("turned wrong or outside", |p| {
+                p.sheets[0].parts[0].turn = [0, 0, 2, 3];
+            }),
+            ("turned wrong or outside", |p| {
+                p.sheets[0].parts[0].at = [200, 0];
+            }),
+            ("info record for texture kind 299", |p| {
+                p.info_records[0].texture = 299;
+            }),
+            ("tile word 2", |p| p.map.as_mut().unwrap().words[0] = 2),
+            ("not the places it named", |p| p.timed[1].checkpoint = 3),
+        ];
+        for (what, change) in cases {
+            let mut extra = good_parts();
+            change(&mut extra);
+            let why = with_parts(&extra).unwrap_err();
+            assert!(why.contains(what), "{what}: {why}");
+        }
+        for (what, change) in [
+            (
+                "map place at checkpoint 6",
+                (|p: &mut built::Parts| p.map.as_mut().unwrap().places[0].checkpoint = 6) as Change,
+            ),
+            ("role 4", |p| p.timed[0].role = 4),
+        ] {
+            let mut extra = good_parts();
+            change(&mut extra);
+            let why = with_parts(&extra).unwrap_err();
+            assert!(why.contains(what), "{what}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_table_of_its_own_and_a_container_are_not_both_taken() {
+        // A texture table past 256 entries beside a plain course carries the extra kinds; beside a
+        // container of its own it is refused.
+        let file = {
+            let plain = good_course(6);
+            extended_course::join(
+                &plain,
+                &extended_course::Extras {
+                    textures: vec![extended_course::ExtraTexture {
+                        kind: 9,
+                        ..extended_course::ExtraTexture::default()
+                    }],
+                    pictures: Vec::new(),
+                },
+            )
+            .unwrap()
+        };
+        let mut bytes = Vec::new();
+        let mut w = BlockWriter::new();
+        w.record(tag::OUT_COURSE, &file).unwrap();
+        for b in &good().banks {
+            w.record(tag::OUT_BANK, b).unwrap();
+        }
+        w.record(tag::OUT_SECTIONS, good().sections.as_ref().unwrap())
+            .unwrap();
+        w.record(tag::OUT_PLACES, good().places.as_ref().unwrap())
+            .unwrap();
+        good_parts().write(&mut w).unwrap();
+        bytes.extend_from_slice(&w.finish());
+        let why = decode_course_result(&bytes, &CONTEXT).unwrap_err().0;
+        assert!(why.contains("container with textures of its own"), "{why}");
+    }
+
+    #[test]
+    fn corrupted_parts_never_panic() {
+        let mut bytes = block(&good());
+        let mut more = BlockWriter::new();
+        good_parts().write(&mut more).unwrap();
+        bytes.extend_from_slice(&more.finish()[8..]);
+        let step = (bytes.len() / 700).max(1);
+        for at in (8..bytes.len()).step_by(step) {
+            for value in [0u8, 0x7F, 0xFF] {
+                let mut bad = bytes.clone();
+                bad[at] = value;
+                let _ = decode_course_result(&bad, &CONTEXT);
+            }
+        }
     }
 
     /// Writes the good course and the good result as seeds for the fuzz targets, into the folder

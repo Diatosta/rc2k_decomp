@@ -464,6 +464,7 @@ dependencies = [
  "libm",
  "miniz_oxide",
  "qrcode",
+ "rc2k_joined",
  "rc2k_program",
  "rqrr",
  "serde",
@@ -480,6 +481,7 @@ dependencies = [
  "rc2k_base",
  "rc2k_core",
  "rc2k_derive",
+ "rc2k_joined",
  "rc2k_platform",
  "rc2k_program",
  "smallvec",
@@ -501,6 +503,7 @@ name = "rc2k_joined"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rc2k_program",
  "serde",
  "toml",
 ]

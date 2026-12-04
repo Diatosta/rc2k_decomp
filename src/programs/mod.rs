@@ -16,7 +16,10 @@
 )]
 
 pub(crate) mod answers;
+#[cfg(test)]
+mod connected_golden;
 pub(crate) mod content;
+pub(crate) mod course_build;
 pub(crate) mod game_files;
 pub(crate) mod hud;
 pub(crate) mod interface;

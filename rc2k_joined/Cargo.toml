@@ -5,6 +5,8 @@ edition = "2024"
 description = "The connected rally's road builder: the stages' files in, one joined course out. Pure (no platform, no I/O); built for the host and for wasm32."
 
 [dependencies]
+# The records a course builder's result is made of (`program`).
+rc2k_program = { path = "../rc2k_program" }
 # Maths functions that give the same bits on every machine.
 libm = { version = "0.2", default-features = false }
 # The joins file (TOML text).

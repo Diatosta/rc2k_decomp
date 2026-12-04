@@ -33,6 +33,7 @@ pub mod map_raster;
 pub mod portable;
 pub mod prefs;
 pub mod profile;
+pub mod program;
 pub mod rally_map;
 pub mod reference;
 pub mod resample;
