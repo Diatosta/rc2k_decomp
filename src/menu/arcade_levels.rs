@@ -57,7 +57,8 @@ pub(super) fn race_level(o: Owners<'static>, level: u32) -> u32 {
     };
     // The level was started from a rally of the mods in force, which cannot change during the event.
     let stages = &*o.system.records().stage_tables();
-    rc2k_core::menu::arcade::rival_level(stages.mod_rally(k).original_slots[0])
+    let table = stages.mod_rally(k);
+    rc2k_core::menu::arcade::rival_level(table.original_slots[table.first_in_arcade()])
 }
 
 /// Before a mod level's race: each stage is driven the way its rally says, the other way round

@@ -382,9 +382,7 @@ pub(super) fn draw_drive_without_records(
 /// The place among the mods' rallies of the rally `record` is a stage of, and the stage's place in
 /// it, when the stage's course is one a program builds.
 fn drive_rally(system: &crate::system::owner::System, record: RecordRef) -> Option<(usize, usize)> {
-    let crate::records::stages_store::RecordTable::Mod(k) = record.table else {
-        return None;
-    };
+    let k = record.table.mod_rally()?;
     system
         .records()
         .stage_tables()
