@@ -13,8 +13,8 @@
 //!
 //! A rally whose course a program builds is one drive of the whole course (its menus show one
 //! stage, `rally::COURSE_STAGES`), so it keeps one table set, `[rally.route]`, in place of six
-//! `[[rally.stage]]`, and with each of the best times the time the drive had at the end of each
-//! of the course's sections.
+//! `[[rally.stage]]`, and with each of the best times the time the drive had at each place the
+//! course times.
 //!
 //! ```toml
 //! version = 2                   # 1 is read too (it has no routes)
@@ -37,10 +37,10 @@
 //! times = ["<bytes>", ...]
 //! holders = [ ... ]
 //!
-//! [[rally.route.drive]]         # a best drive's time at the end of each section
+//! [[rally.route.drive]]         # a best drive's time at each place the course times
 //! set = 2                       # the table of times it is one of (0 .. 3)
 //! time = 123456                 # its time in the table (hundredths), to find it there
-//! sections = [30000, 61000, 123456]
+//! times = [30000, 61000, 123456]
 //!
 //! [[game]]
 //! mods = ["tuning:0123456789abcdef"]   # the mods in force that change play, in order
@@ -66,8 +66,8 @@ use serde::{Deserialize, Serialize};
 pub const VERSION: u32 = 2;
 /// The oldest version still read.
 pub const OLDEST_VERSION: u32 = 1;
-/// The most sections a drive's times are kept for.
-pub const MOST_SECTIONS: usize = 64;
+/// The most places a drive's times are kept for (the most a course times).
+pub const MOST_PLACES: usize = crate::programs::limits::MOST_PLACES;
 /// The tables of times each stage keeps: the stage page's two (the first group's, the second
 /// group's) and the time trial's two, in the order of `src/saves/mod_records.rs`.
 pub const SETS: usize = 4;
@@ -85,15 +85,15 @@ pub struct StageRecords {
     pub holders: [u32; HOLDER_WORDS.len()],
 }
 
-/// What a best drive of a course of sections crossed: its time at the end of each section, in
-/// order (the last is the drive's own time).
+/// What a best drive of a course of sections crossed: its stage time at each place the course
+/// times (the sections' ends among them), in order; the last is the drive's own time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionDrive {
     /// The table of times (0 .. `SETS`) the drive is one of.
     pub set: usize,
     /// The drive's time in that table, to find its entry there.
     pub time: u32,
-    pub sections: Vec<u32>,
+    pub times: Vec<u32>,
 }
 
 /// The bytes of a rally's ten best arcade scores, as the game's file holds them.
@@ -161,7 +161,7 @@ struct RawStage {
 struct RawDrive {
     set: usize,
     time: u32,
-    sections: Vec<u32>,
+    times: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -327,15 +327,15 @@ impl RecordsFile {
                         .iter()
                         .map(|d| {
                             if d.set >= SETS
-                                || d.sections.is_empty()
-                                || d.sections.len() > MOST_SECTIONS
+                                || d.times.is_empty()
+                                || d.times.len() > MOST_PLACES
                             {
-                                return Err(bad("a drive is not of a table of times and sections"));
+                                return Err(bad("a drive is not of a table of times and places"));
                             }
                             Ok(SectionDrive {
                                 set: d.set,
                                 time: d.time,
-                                sections: d.sections.clone(),
+                                times: d.times.clone(),
                             })
                         })
                         .collect::<Result<Vec<_>, String>>()?;
@@ -421,7 +421,7 @@ impl RecordsFile {
                             .map(|d| RawDrive {
                                 set: d.set,
                                 time: d.time,
-                                sections: d.sections.clone(),
+                                times: d.times.clone(),
                             })
                             .collect(),
                     });
@@ -514,12 +514,12 @@ mod tests {
             SectionDrive {
                 set: 2,
                 time: 123_456,
-                sections: vec![30_000, 61_000, 123_456],
+                times: vec![30_000, 61_000, 123_456],
             },
             SectionDrive {
                 set: 0,
                 time: 130_000,
-                sections: vec![1, 2, 130_000],
+                times: vec![1, 2, 130_000],
             },
         ];
         records
@@ -537,7 +537,7 @@ mod tests {
         assert_eq!(back, file);
         let joined = back.of("a:joined", Fingerprint(2)).unwrap();
         assert!(joined.is_route() && !back.of("a:six", Fingerprint(1)).unwrap().is_route());
-        assert_eq!(joined.drives[0].sections, [30_000, 61_000, 123_456]);
+        assert_eq!(joined.drives[0].times, [30_000, 61_000, 123_456]);
     }
 
     #[test]
@@ -558,7 +558,7 @@ mod tests {
         for (bad, wanted) in [
             (good.replacen("set = 2", "set = 4", 1), "drive"),
             (
-                good.replacen("sections = [30000, 61000, 123456]", "sections = []", 1),
+                good.replacen("times = [30000, 61000, 123456]", "times = []", 1),
                 "drive",
             ),
             (

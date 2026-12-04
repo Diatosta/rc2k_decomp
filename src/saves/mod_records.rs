@@ -38,11 +38,17 @@ fn drives() -> std::sync::MutexGuard<'static, Vec<(usize, SectionDrive)>> {
 fn tables<'a>(
     o: &'a Owners<'static>,
 ) -> [&'a crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>; SETS] {
+    sets_of(&o.saves.best_tables)
+}
+
+fn sets_of(
+    best: &crate::saves::best_times::BestTables,
+) -> [&crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>; SETS] {
     [
-        &o.saves.best_tables.stage_times,
-        &o.saves.best_tables.course_times,
-        &o.saves.best_tables.time_trial_times,
-        &o.saves.best_tables.stage_times_alt,
+        &best.stage_times,
+        &best.course_times,
+        &best.time_trial_times,
+        &best.stage_times_alt,
     ]
 }
 
@@ -88,36 +94,42 @@ fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> Sta
     }
 }
 
-/// A drive of rally `k` (one of one drive) made the ten best times of table `set` at `slot` with
-/// `time`: the time it had at the end of each section is kept with it, and the drives that left
-/// the list are dropped.
-pub fn enter_run(
-    o: &Owners<'static>,
-    k: usize,
+/// A drive of the rally whose best times slots start at the one holding `slot` made the ten best
+/// times of table `set` at `slot` with `time`: the time it had at each place is kept with it, and
+/// the drives that left the list are dropped. Nothing for a stage that is not of a rally of one
+/// drive.
+pub fn enter_run_of_slot(
+    best: &crate::saves::best_times::BestTables,
     set: usize,
-    slot: usize,
+    slot: u32,
     time: u32,
-    sections: Vec<u32>,
+    times: Vec<u32>,
 ) {
-    let Some(table) = tables(o).get(set) else {
+    let Some(k) = slot
+        .checked_sub(crate::records::mod_rallies::FIRST_SLOT)
+        .map(|past| past as usize / STAGES)
+    else {
+        return;
+    };
+    let Some(table) = sets_of(best).get(set).copied() else {
         return;
     };
     let list: Times = table
-        .with(|t| t.at(slot).copied())
+        .with(|t| t.at(slot as usize).copied())
         .ok()
         .flatten()
         .unwrap_or_default();
-    let listed = |key: u32| list.iter().any(|e| !e.head.is_vacant() && e.head.key == key);
+    let listed = |key: u32| list.iter().any(|e| e.head.key == key);
     let mut kept = drives();
     kept.retain(|(of, d)| *of != k || d.set != set || listed(d.time));
     if listed(time)
-        && !sections.is_empty()
-        && sections.len() <= rc2k_core::mods::rally_records::MOST_SECTIONS
+        && !times.is_empty()
+        && times.len() <= rc2k_core::mods::rally_records::MOST_PLACES
         && !kept
             .iter()
             .any(|(of, d)| *of == k && d.set == set && d.time == time)
     {
-        kept.push((k, SectionDrive { set, time, sections }));
+        kept.push((k, SectionDrive { set, time, times }));
     }
     kept.sort_by_key(|(of, d)| (*of, d.set, d.time));
 }

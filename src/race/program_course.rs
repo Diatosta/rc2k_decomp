@@ -292,6 +292,11 @@ pub fn reversed() -> bool {
         .is_some_and(|c| c.stages.first().is_some_and(|s| s.backwards))
 }
 
+/// The content id of the rally the chosen course is of.
+pub fn rally_id() -> Option<String> {
+    state().chosen.as_ref().map(|c| c.rally.clone())
+}
+
 /// The rules of play on the chosen course.
 pub fn rules() -> Option<rc2k_core::mods::rally::ResolvedRules> {
     state().chosen.as_ref().map(|c| c.rules)
