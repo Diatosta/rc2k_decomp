@@ -76,7 +76,8 @@ fn time_of_day(hhmm: u32) -> Vec<u8> {
 }
 
 /// The body for a stage starting at `start` (hours * 100 + minutes): `entry` reads the stage's
-/// entry when the page needs it. `units` is the game's setting (0 imperial).
+/// entry when the page needs it. `units` is the game's setting (0 imperial). `description` is the
+/// text in place of the entry's three description strings, when the page has its own (no NUL).
 pub fn body<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     start: u32,
@@ -84,6 +85,7 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     units: u32,
     heading: Font,
     keep_entry_34: bool,
+    description: Option<&[u8]>,
 ) -> Result<(), S::Error> {
     let setting = || Units::from_setting(units).ok_or(Invalid("a unit setting with no label"));
 
@@ -159,8 +161,15 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     s.string(Font::Label, 0x352, RIGHT_LABEL_X, 0x16F)?;
     s.string(Font::Value, e.weather, 0x198, 0x186)?;
 
-    // The description: three strings in the text buffer.
-    let description = s.strings(e.description, 3)?;
+    // The description: three strings in the text buffer, or the page's own text.
+    let description = match description {
+        Some(text) => {
+            let mut text = text.to_vec();
+            text.push(0);
+            text
+        }
+        None => s.strings(e.description, 3)?,
+    };
     s.store(Buffer::Text, &description)?;
     s.draw(Font::Description, Buffer::Text, 0x198, 0x1BD)?;
 
@@ -255,6 +264,19 @@ where
     Ok(s.line(Font::Value, &line, 0x2A8, ROW_2_Y)?.too_wide)
 }
 
+/// The two record rows of a stage nothing is recorded on: each label as `records` draws it, and
+/// `none` (no NUL) where the holder's name goes. Returns the last text's `too_wide`.
+pub fn records_none<S: Screen<Font = Font>>(s: &mut S, none: &[u8]) -> Result<bool, S::Error> {
+    let mut too_wide = false;
+    for (id, y) in [(BEST_LABEL, ROW_1_Y), (TOP_LABEL, ROW_2_Y)] {
+        let mut line = s.string_bytes(id);
+        line.extend(b":  ");
+        s.line(Font::Label, &line, 0x188, y)?;
+        too_wide = s.line(Font::Value, none, 0x1A6, y)?.too_wide;
+    }
+    Ok(too_wide)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,17 +352,54 @@ mod tests {
             ..Entry::default()
         };
         let mut s = Record::default();
-        body(&mut s, 1330, &|| Ok(entry), 0, Font::Heading, true).unwrap();
+        body(&mut s, 1330, &|| Ok(entry), 0, Font::Heading, true, None).unwrap();
         assert_eq!(s.0[1], "Value \"13:30\\0\" 0x215 0xd1");
         assert!(s.0.contains(&"Value \"12.34<56f>\\0\" 0x2bc 0xe8".to_string()));
         assert!(s.0.contains(&"Value \"3%\\0\" 0x2bc 0x120".to_string()));
         assert_eq!(s.0.last().unwrap(), "Number \"<359> 7\\0\" 0xc0 0x206");
         let mut s = Record::default();
         let none = Entry { length: 0, ..entry };
-        body(&mut s, 0, &|| Ok(none), 0, Font::Heading, false).unwrap();
+        body(&mut s, 0, &|| Ok(none), 0, Font::Heading, false, None).unwrap();
         assert!(s.0.contains(&"Value \"\\0\\0\" 0x2bc 0xe8".to_string()));
         let mut s = Record::default();
-        assert!(body(&mut s, 0, &|| Ok(entry), 2, Font::Heading, false).is_err());
+        assert!(body(&mut s, 0, &|| Ok(entry), 2, Font::Heading, false, None).is_err());
+    }
+
+    #[test]
+    fn empty_records_say_none_where_the_holder_goes() {
+        let mut s = Record::default();
+        records_none(&mut s, b"none").unwrap();
+        assert_eq!(
+            s.0,
+            [
+                "Label \"<34b>:  \\0\" 0x188 0x1fc",
+                "Value \"none\\0\" 0x1a6 0x1fc",
+                "Label \"<34c>:  \\0\" 0x188 0x213",
+                "Value \"none\\0\" 0x1a6 0x213",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_s_own_description_replaces_the_strings() {
+        let entry = Entry::default();
+        let mut s = Record::default();
+        body(
+            &mut s,
+            0,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            false,
+            Some(b"one\ntwo"),
+        )
+        .unwrap();
+        assert!(
+            s.0.iter()
+                .any(|l| l == "Description \"one\\ntwo\\0\" 0x198 0x1bd"),
+            "{:?}",
+            s.0
+        );
     }
 
     #[test]

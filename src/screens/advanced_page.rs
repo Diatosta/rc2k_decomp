@@ -12,7 +12,7 @@ use crate::text::draw_text::Canvas;
 use rc2k_core::menu::items::Look;
 use rc2k_core::options::advanced::{
     Kind, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS, Renderer,
-    mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
+    mods_action, mods_parts, mods_view, part, rows_on_page, shorten, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
 use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
@@ -221,6 +221,10 @@ const REFUSED_MOST: usize = 1;
 /// (the notes' own base: under six rows).
 const NOTES_BASE_ROWS: usize = 6;
 
+/// The most lines of a mod's description under the rows of its page (the refused reason and the
+/// help line come after, and a sixth line would reach the buttons).
+const DESCRIPTION_LINES: usize = 3;
+
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
 
@@ -407,6 +411,7 @@ fn draw_mod_menu(
     let (rows, page) = advanced_items::menu_rows();
     let per_page = advanced_items::MENU_PER_PAGE;
     let shown = page_rows(page, rows.len(), per_page);
+    let shown_rows = shown.len();
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= shown.len();
         set_look(o.menus, 2 + slot as u32, shown_look(id::BLANK), hidden)?;
@@ -433,7 +438,9 @@ fn draw_mod_menu(
     let notes = vec![own(id::MODS_MENU_HELP)];
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
-    rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
+    // The help line goes under the last row shown, whatever their number.
+    let under = shown_rows.saturating_sub(NOTES_BASE_ROWS);
+    rc2k_core::screens::settings_pages::advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
 }
 
@@ -535,11 +542,8 @@ fn draw_mod_settings(
         ));
     }
     let mut notes = Vec::new();
-    if !row.description.is_empty() {
-        notes.push(crate::files::ansi_bytes(&shorten(
-            &row.description,
-            NOTE_CHARS,
-        )));
+    for line in wrap_note(&row.description, NOTE_CHARS, DESCRIPTION_LINES) {
+        notes.push(crate::files::ansi_bytes(&line));
     }
     if let crate::mods::Status::Refused(why) = &row.status {
         let note = format!("{}: {why}", row.id);

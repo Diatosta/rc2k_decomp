@@ -153,14 +153,20 @@ impl StageTables {
         }
     }
 
-    /// The text id of the rally's name, when `record` is the one stage of a mod's rally of one
-    /// drive: its heading shows the rally's name in place of a stage's.
-    pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
+    /// The mod's rally when `record` is the one stage of a rally of one drive (its one stage is
+    /// the whole course).
+    pub fn drive_of(&self, record: RecordRef) -> Option<&ModRallyTable> {
         let RecordTable::Mod(k) = record.table else {
             return None;
         };
         let table = self.mod_rallies().get(k)?;
-        (table.stage_count == 1 && record.index == 1).then_some(table.name_id)
+        (table.stage_count == 1 && record.index == 1).then_some(table)
+    }
+
+    /// The text id of the rally's name, when `record` is the one stage of a mod's rally of one
+    /// drive: its heading shows the rally's name in place of a stage's.
+    pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
+        self.drive_of(record).map(|table| table.name_id)
     }
 
     /// How many stages arcade level `level` has: six, or what the level's mod rally shows.
@@ -339,6 +345,7 @@ mod tests {
                 direction: directions[n],
             }),
             course: None,
+            description: None,
         };
         let mod_id = ModId::new("m").unwrap();
         build(

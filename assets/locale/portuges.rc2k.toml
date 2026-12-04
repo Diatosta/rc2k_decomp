@@ -300,6 +300,12 @@ stage_editor = "editor de etapas"
 stage_list_title = "escolher etapa"
 stage_list_new = "nova etapa"
 
+# The stage page of a mod's rally of one drive: the rows of the best time and top speed before a
+# drive is recorded, and the start of the line naming the stages.
+[stage_page]
+drive_no_record = "nenhum"
+drive_stages = "Etapas:"
+
 [split_screen]
 three = "3 jogadores no mesmo ecrã"
 four = "4 jogadores no mesmo ecrã"

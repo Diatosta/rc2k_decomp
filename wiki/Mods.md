@@ -124,7 +124,7 @@ plays (a stage's own pictures are among them, being part of the stage) makes its
 or off by Enter, as ever). The first row is the mod itself (Enter or left and right switch it), then a row for each
 setting: left and right (or Enter) step the value, a switch turning over, a slider stopping at its ends, a choice going
 round. A mod that draws HUD has a last row, "HUD pieces", whose value says how many of its pieces are shown ("1 of 1 shown");
-Enter opens their page (who sees each piece, its size and its place), and the help line under the rows says so. A mod whose program adds menu entries to the mods list ([Mod programs](Mod-programs#menu-entries)) has a row after those, "menu entries" ("5 entries"): Enter opens a page of them, and Enter on an entry does what the mod's program answers (a message, a change of one of its own settings, its settings page). The page opens with its first row highlighted. The button under the rows, or Escape, goes back to the list. A value takes effect at once: what the mod's files were read for
+Enter opens their page (who sees each piece, its size and its place), and the help line under the rows says so. A mod whose program adds menu entries to the mods list ([Mod programs](Mod-programs#menu-entries)) has a row after those, "menu entries" ("5 entries"): Enter opens a page of them (the help line is under the last row of the page, however many there are), and Enter on an entry does what the mod's program answers (a message, a change of one of its own settings, its settings page). The page opens with its first row highlighted. The button under the rows, or Escape, goes back to the list. The mod's `description` is under the rows, wrapped into at most three lines and ended with `..` when it is longer. A value takes effect at once: what the mod's files were read for
 is read again, as when a mod is switched. Values are kept for each mod in `var/rc2k_mod_settings.toml`, a table for each
 mod:
 
@@ -392,12 +392,28 @@ force when the race starts; the build takes 10 to 40 seconds, with the loading b
 rally appears in the stage choice as any rally of a mod does.
 
 **One drive, one stage.** The six stages are what the program builds the course from, so the menus show the rally as
-one drive: in the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's, the first stage's
-map and description), in the arcade it is a level of one race, fought from the back of the field up the whole field
+one drive: in the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's), in the arcade it
+is a level of one race, fought from the back of the field up the whole field
 (as the last of a level's six stages is). The arcade's clock is one for the whole drive: the first stage's start time,
 each split's extension of the stage it is in, and for the road between two stages its length at the rate of the stage
 before it (each stage grown by its own difficulty's percentage). The command line starts such a level with `--level 7` to
 `12` (the mods' rallies, in the level screen's order).
+
+The stage page says what the whole drive is, not what its first stage is: the **length** is the built course's (the
+stages and the roads between them) once the course has been built in this run of the game, and the stages' own lengths
+added up before that; the **time** is the stages' times with the roads' share (at the stages' pace) when the length is
+the course's; the **road surface** shares are the stages', weighted by their lengths; the **description** is the
+rally file's `description` (below), or a line naming the six stages; the **best time and top speed** rows are the
+drive's own records, and say "none" until a drive has been recorded in that table. The weather and the map are the
+first stage's (the map is the original stage's, with its two markers).
+
+The rally file may have a `description` (a line or a few, up to 400 characters; the page wraps it into at most five lines
+of 50 characters and ends a longer one with `..`), only for a rally with a `[course]`:
+
+```toml
+name = "Wales joined"
+description = "Six Welsh stages joined into one long drive, with no service between them."
+```
 
 **Records of a drive.** The rally keeps one set of the four tables of ten best times (and the two record holders and the
 ten best arcade scores) for the whole drive, and with each best time of the time trial the stage time the drive had at
@@ -405,11 +421,11 @@ every place the course times (the starts, splits and finishes of its stages), in
 `[[rally.route.drive]]` (version 2 of the file; version 1 is still read). The time trial compares the car at each place with
 the ten best drives: the kept ones where there are any, ranked among the drives made for the course out of the stages' own
 tables of times otherwise. A rally's kept records that do not fit it (it had six stages, or one, when they were kept) are
-not used: its records are made up again.
+not used: its records are made up again. The times made up for a drive are the six stages' made-up times added up (a first stage's alone could never be beaten by a whole drive); the stage page shows "none" until a drive is recorded.
 
-A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
+A stage keeps the original's name, description, map, weather and pictures (a rally of one drive: see above). The file is one of the mod's data files,
 so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
-the 36, a direction that is neither, not six stages, a name too long or not ASCII) refuses its mod, naming the file
+the 36, a direction that is neither, not six stages, a name too long or not ASCII, a `description` on a rally without a `[course]` or too long) refuses its mod, naming the file
 and the reason. The rally's content id is `<mod id>:<id>`.
 
 Where it shows: in the stage choice of a single rally and of the time trial, after the game's six rallies (the same

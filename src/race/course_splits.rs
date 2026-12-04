@@ -37,6 +37,30 @@ pub struct Places {
 
 static LEDGER: Mutex<[Vec<Crossing>; CARS]> = Mutex::new([const { Vec::new() }; CARS]);
 
+/// The lengths in metres of the courses built so far, by `Chosen::course_key`: what the menus
+/// say of a drive's length once it has been driven.
+static LENGTHS: Mutex<Vec<(String, f64)>> = Mutex::new(Vec::new());
+
+/// The length in metres the course asked for with `key` had when it was last built in this run.
+pub fn built_length(key: &str) -> Option<f64> {
+    LENGTHS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(kept, _)| kept == key)
+        .map(|&(_, metres)| metres)
+}
+
+fn remember_length(key: String, metres: f64) {
+    let mut kept = LENGTHS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match kept.iter_mut().find(|(known, _)| *known == key) {
+        Some(known) => known.1 = metres,
+        None => kept.push((key, metres)),
+    }
+}
+
 /// The course's places, set up with the race.
 static PLACES: Mutex<Option<Arc<Places>>> = Mutex::new(None);
 
@@ -175,6 +199,9 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
         count + 1,
         at.last().copied().unwrap_or(0.0)
     ));
+    if let (Some(key), Some(&end)) = (crate::race::program_course::chosen_key(), at.last()) {
+        remember_length(key, end);
+    }
     *PLACES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) =

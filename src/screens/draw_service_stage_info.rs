@@ -45,5 +45,12 @@ pub fn draw_service_stage_info(
     }
     build_second_heading(o, record)?;
     draw_stage_body(o, gfx, record, false, canvas)?;
-    draw_records_from(o, system, &o.saves.best_tables.stage_times, record, canvas)
+    draw_records_from(
+        o,
+        system,
+        &o.saves.best_tables.stage_times,
+        0,
+        record,
+        canvas,
+    )
 }
