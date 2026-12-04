@@ -24,6 +24,7 @@ pub mod overview;
 pub mod pad;
 pub mod pick;
 pub mod picture;
+pub mod place;
 pub mod rebuild;
 pub mod selection;
 pub mod session;

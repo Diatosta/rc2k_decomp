@@ -217,6 +217,16 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 editor.behind_car = true;
             }
             if ui.button_with_size(
+                if editor.placing {
+                    "Leave place mode (P)"
+                } else {
+                    "Place the car (P)"
+                },
+                [wide, 0.0],
+            ) {
+                super::place_car::toggle(editor);
+            }
+            if ui.button_with_size(
                 if editor.map.is_some() {
                     "Back to the camera (M)"
                 } else {
@@ -305,12 +315,15 @@ fn fitted(ui: &Ui, text: &str, width: f32) -> String {
 
 /// The keys of the tool that is up, in one line.
 fn tool_keys(editor: &Editor) -> String {
+    if editor.placing {
+        return "Click the ground or the road puts the car there | P or Escape leaves place mode | C camera behind the car | F1 help".to_owned();
+    }
     if editor.tool == Tool::Mod {
         return super::mod_ui::tool_line(editor);
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            "Click picks | Shift+click adds | drag a box | Alt+click next face | G grab | Del take away | H hide | Tab faces / corners | arrows nudge | Ctrl+J merge | F1 help"
+            "Click picks | Shift+click adds | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows nudge | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"

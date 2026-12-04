@@ -7,7 +7,7 @@ use crate::platform::ffi::imgui::ui::{Condition, Ui};
 const HOW_TO: [(&str, &str); 11] = [
     (
         "Fly",
-        "W A S D fly, E up, Q down, Shift four times faster; the keypad + and - change the speed (it is shown in the keys list below), the mouse wheel moves the camera forward and back along the view; hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
+        "W A S D fly, E up, Q down, Shift four times faster; the keypad + and - change the speed (it is shown in the keys list below), the mouse wheel moves the camera forward and back along the view; hold the right mouse button and move the mouse to turn. C puts the camera behind the car. P enters place mode: a click on the ground or the road puts the car there, facing along the course, and C then puts the camera behind it (P again or Escape leaves; a click on no face, on a wall or fence or past the stage's limits is refused).",
     ),
     (
         "The whole stage",
@@ -67,6 +67,11 @@ pub(super) fn keys_ui(ui: &Ui, editor: &Editor) {
         "Fly: W A S D, Q down, E up, Shift four times faster; the right mouse button turns. Speed {} units/s (keypad + and -); the mouse wheel moves the camera forward and back.",
         SPEEDS[editor.speed]
     ));
+    ui.spacing();
+    ui.text(
+        "Place the car: P, then click the ground or the road; the car stands there on the slope, facing along the course; \
+         the engine sound and C (camera behind the car) follow it. P again or Escape leaves; it is not saved, and the next race starts on the start line.",
+    );
     ui.spacing();
     ui.text(
         "Whole stage: M. Left button pans, wheel zooms, right button turns and tilts; W A S D pan, \

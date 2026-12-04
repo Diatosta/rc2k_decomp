@@ -22,6 +22,18 @@ the 32-bit Windows build.
 
 The same steps are in the help window (F1), under "How to use the editor".
 
+## Placing the car
+
+The car is never driven in the editor, but it can be put anywhere to see the stage from it. P (or "Place the car" on the tool shelf)
+enters place mode; a click on the scene puts the car on the ground under the click: standing on the face the click hit, at its
+height and on its slope with the wheels on it, and facing along the course at the nearest checkpoint of the route. Place mode then
+ends. C puts the camera behind the car where it now stands, and the car's engine sound is placed where the car is, so it fades
+with the distance from the camera. P again or Escape leaves place mode without placing, and a gamepad's pick button at the cross
+places as a click does. A click on no face, on a wall or a fence, on a face the car does not drive on, or at a place the game
+finds no ground of that face under (past the stage's limits) is refused, with the reason in the status bar. The place is not saved
+in any document, and the next race starts on the start line as always. It works on a stage and on a mod's mode on a course a
+program builds (the connected rally's join editor). A mode that has a command on P keeps it: the button on the shelf then enters place mode.
+
 ## The windows
 
 The editor lays its windows out as Blender does, inside the game's window (800 by 600 as well as wide ones):
@@ -58,6 +70,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    press Enter or "Make the wall". In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
 8. **Textures.** Under "Textures" click a texture in the browser to put it on the selected faces (and to use it for new faces).
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
+    **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
 11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
 

@@ -24,6 +24,8 @@ pub enum Request {
     Point(u32),
     /// A face's corners: each point's number, place (metres) and place on the window.
     Face(u32),
+    /// The first car: its place (metres), heading, pitch and roll (degrees).
+    Car,
     /// The first car's engine sound: how far it is heard from and how loud.
     Sound,
     /// The editor's state in a line or two.
@@ -92,8 +94,11 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(Request::Face)
             .ok_or_else(|| "a face's number expected".to_owned()),
         Some("sound") => Ok(Request::Sound),
+        Some("car") => Ok(Request::Car),
         Some("info") => Ok(Request::Info),
-        _ => Err("cam X Y Z YAW PITCH | at X Y Z | point N | face N | sound | info".to_owned()),
+        _ => {
+            Err("cam X Y Z YAW PITCH | at X Y Z | point N | face N | car | sound | info".to_owned())
+        }
     }
 }
 
@@ -147,6 +152,21 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .collect();
             format!("face {n} type {:#x}: {}", bytes[0], corners.join("; "))
         }
+        Request::Car => {
+            let blocks = o.race.car_blocks();
+            let car = &blocks.cars[0];
+            let metres = |k: usize| f64::from(car.position[k].to_bits() as i32) / f64::from(UNIT);
+            let degrees = |turn: u32| f64::from(turn) / 4_294_967_296.0 * 360.0;
+            format!(
+                "car: place {:.3} {:.3} {:.3} heading {:.1} pitch {:.1} roll {:.1}",
+                metres(0),
+                metres(1),
+                metres(2),
+                degrees(car.car_heading),
+                degrees(car.car_pitch),
+                degrees(car.car_roll)
+            )
+        }
         Request::Sound => {
             let object = &o.sound.race.objects.get()[0];
             let so = object.borrow();
@@ -173,8 +193,9 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .map(|p| format!("{}:{}", p.face, p.point))
                 .collect();
             format!(
-                "camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; tool {tool}; mode {mode}; \
+                "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; tool {tool}; mode {mode}; \
                  corners {:?}; merge_picks [{}]; faces {:?}; message: {}",
+                editor.placing,
                 c.place[0],
                 c.place[1],
                 c.place[2],

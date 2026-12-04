@@ -277,6 +277,10 @@ pub struct Editor {
     pub message: String,
     /// The camera is to be put behind the car.
     pub behind_car: bool,
+    /// Place mode: the next click puts the car there.
+    pub placing: bool,
+    /// A place the click asked the car to be put at (the points' fixed point), for the frame.
+    pub place_request: Option<rc2k_core::stage_edit::image::Point>,
     /// The editor is to close.
     pub close: bool,
     /// The question about unsaved edits is on screen (a way out was asked for).
