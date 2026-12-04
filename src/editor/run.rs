@@ -386,10 +386,11 @@ fn begin(
         wall_solid: true,
         new_look: Look::default(),
         textures,
-        surface_filter: None,
         chosen_texture: None,
         add_from: (41, 1),
         add_texture: None,
+        put_after_add: false,
+        browser: super::browser::Browser::made(),
         look_at: None,
         map: None,
         refusal: None,
@@ -1150,12 +1151,14 @@ fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
 /// has: the kind it names there is listed here, and the scene is made again to have its record.
 /// What the picture is, the stage's own pictures decide: a kind whose picture this stage does not
 /// load shows nothing.
-fn add_texture(editor: &mut Editor, from: u32, texture: u32) {
-    editor.message = match try_add_texture(editor, from, texture) {
-        Ok(done) => done,
-        Err(why) => format!("not added: {why}"),
+fn add_texture(editor: &mut Editor, from: u32, texture: u32) -> bool {
+    let (message, added) = match try_add_texture(editor, from, texture) {
+        Ok(done) => (done, true),
+        Err(why) => (format!("not added: {why}"), false),
     };
+    editor.message = message;
     crate::program_log::log(&format!("editor: {}", editor.message));
+    added
 }
 
 fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<String, String> {
@@ -1254,12 +1257,14 @@ fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<Strin
 /// The picture file `path` (a PCX or a PNG) added to a stage of a mod as a texture of its own: the
 /// picture is made a PCX in the stage's folder, the texture takes the look (surface) of the one
 /// chosen in the list, and the scene is made again to show it.
-fn add_picture(race: &Race, editor: &mut Editor, path: &str) {
-    editor.message = match try_add_picture(race, editor, path) {
-        Ok(done) => done,
-        Err(why) => format!("not added: {why}"),
+fn add_picture(race: &Race, editor: &mut Editor, path: &str) -> bool {
+    let (message, added) = match try_add_picture(race, editor, path) {
+        Ok(done) => (done, true),
+        Err(why) => (format!("not added: {why}"), false),
     };
+    editor.message = message;
     crate::program_log::log(&format!("editor: {}", editor.message));
+    added
 }
 
 fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<String, String> {
@@ -1378,11 +1383,20 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 };
                 crate::program_log::log(&format!("editor: {}", editor.message));
             }
+            let put = std::mem::take(&mut editor.put_after_add);
+            let mut added = false;
             if let Some((from, texture)) = editor.add_texture.take() {
-                add_texture(editor, from, texture);
+                added = add_texture(editor, from, texture);
             }
             if let Some(path) = editor.add_picture.take() {
-                add_picture(race, editor, &path);
+                added = add_picture(race, editor, &path);
+            }
+            // A texture the browser had to add first is then put on the faces it was clicked for.
+            if put
+                && added
+                && let Some(texture) = editor.chosen_texture
+            {
+                super::panel::retexture_selected(editor, texture);
             }
             if let Some(file) = editor.rebase.take()
                 && rebase(editor, file)

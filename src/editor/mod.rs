@@ -6,6 +6,8 @@
 #[cfg(debug_ui)]
 mod boxsel;
 #[cfg(debug_ui)]
+mod browser;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod item_panel;
@@ -27,7 +29,7 @@ mod stage_ui;
 #[cfg(debug_ui)]
 mod state;
 #[cfg(debug_ui)]
-mod textures_ui;
+mod thumbs;
 #[cfg(debug_ui)]
 mod tool_ui;
 
@@ -37,6 +39,9 @@ pub use layout::build as build_panel;
 pub use run::{ask, serve};
 #[cfg(debug_ui)]
 pub use state::active;
+/// Thumbnails of the texture browser made for the frame about to be begun.
+#[cfg(debug_ui)]
+pub use thumbs::feed as feed_thumbnails;
 
 /// The program's window was closed: while the editor is open it asks to close (about unsaved edits
 /// first) and the program leaves when it has. `false`: the editor is not open, the window's close

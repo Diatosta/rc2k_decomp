@@ -30,8 +30,8 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   place: for one corner its x, y (up) and z, for several corners or faces their centre (a change moves them all by it).
   A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
   Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
-  the car does not drive on it, wet look) on the selected faces; then the options of the tool that is up, "Textures of the
-  stage", and the stage of a mod with the new stage form.
+  the car does not drive on it, wet look) on the selected faces; then "Textures" (the
+  [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New wall), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
@@ -56,7 +56,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    says what each click did, or why it was refused.
    **Add a wall.** Pick the New wall tool, choose a texture and a height, click the ground along the wall point after point,
    press Enter or "Make the wall". In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
-8. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
+8. **Textures.** Under "Textures" click a texture in the browser to put it on the selected faces (and to use it for new faces).
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
 11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
@@ -262,37 +262,60 @@ away is not picked), and show what is picked in green.
   other), because that is what a wall of the game is (see "Collision follows ..." below); an edge that does not
   have a ground face on each side is left a fence, and the panel says so.
 
-New faces and walls look like **the new faces' look**: a texture (the picker below), a type byte and switches.
-"Copy the picked face's look" takes all three from the face picked; "Use for new faces" in the texture
-list sets the texture. The panel names the texture's surface. A face or wall cannot be made before a
+New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
+"Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
+faces" under it, sets the texture. The panel names the texture's surface. A face or wall cannot be made before a
 texture is chosen. What was made is selected, and one undo takes a face or wall away again whole
 (its points, faces and the ground's wall bits together). The new points and faces are numbered after the
 stage file's own, which the edit list keeps (see "The edit list").
 
+## The texture browser
+
+The "Textures" section of the Item panel has three parts.
+
+- **The picked face's textures.** The picture of the face's texture (and of the second one over it, if it has one), with the
+  texture's number in the stage's table, its picture and place on the sheet, its kind and its surfaces.
+- **The grid.** A thumbnail of every texture of the game (each texture once, whatever stages have it) and of the pictures that
+  the stages of the enabled mods bring. "Show" narrows it to everything, the favourites, a collection, this stage, a
+  rally, a stage of the game or a mod; "Filter" takes words that must all be in a texture's name, its place of origin or its number; "Size"
+  makes the thumbnails larger or smaller. Hovering a thumbnail names it and says where it comes from (the stages of the game
+  that have it, or the mod and its stage). **A click puts the texture on the selected faces** as one step (undo takes it away
+  again) and makes it the texture new faces get. A texture the stage's table does not have is added to the table first, as the
+  [more than 256 textures](#more-than-256-textures) section says; a picture of another mod's stage is copied into this stage of a mod
+  as a texture of its own, like the first selected face's (a mod in an archive cannot be copied from). With no faces selected a click only chooses the texture.
+  The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none.
+- **Favourites and collections.** The star at the top right of a thumbnail (it shows when the mouse is over it, and stays on a
+  favourite) makes it a favourite. A collection is a named list of textures: type a name and press "Make collection", then
+  right-click a thumbnail to add it to a collection or take it out (in "Show", a collection is a list of its own, with "Rename" and "Delete"
+  under it). The favourites and the collections are kept in `var/rc2k_texture_sets.toml` (the join editor will share it). A texture a list names that the
+  game and the enabled mods no longer have (a mod taken away) stays in the list, shown red with the word "missing". A file the program
+  cannot read is left as it is and said in the panel, with the reason, and nothing is written over it.
+
+Under the grid, "Use for new faces" and "Show a face with it" act on the texture chosen last.
+
 ## Textures and surfaces
 
-"Textures of the stage" lists the textures the stage's faces use, each with the surfaces it has (tarmac,
-gravel, grass, rough, ...) and how many faces use it; the surface box above the list narrows it to one surface.
 A face's **surface is the one its texture has** (the game keeps the surface kind with the texture, one per
 cell of it, not with the face), so a surface is changed by putting a texture of that surface on the face:
-select faces, choose a texture, "Put on the selected faces". The scene shows the new texture at once; undo and
-redo cover it. "Show a face with it" flies the camera to a face that uses the chosen texture. A face with a
+select faces and click a texture in the browser. The scene shows the new texture at once; undo and
+redo cover it. "Show a face with it" (under the browser) flies the camera to a face that uses the chosen texture. A face with a
 second texture of its own gets the new one on both of its triangles. The look is saved as a `[[change]]`
 (the old look is kept in the list as the check).
 
 ### More than 256 textures
 
-A face names its texture with a byte, so a stage has 256 textures. A stage of a mod may have up to 1024: the panel's
-"Add: stage ... texture ..." (under the texture list) takes texture *n* of the game's stage *s* (its kind: which picture and
-which part of it) and lists it in this stage's table as the next texture past the last (256, 257 ...), unless the stage has that
-kind already. The scene is made again at once with the new texture, which can then be chosen in the list and put on faces or
-used for new faces (undo and redo cover it as any texture). The texture's **picture is loaded with the stage**: the stage's
+A face names its texture with a byte, so a stage has 256 textures. A stage of a mod may have up to 1024: a texture of the
+browser that the stage's table lacks is added to it when it is clicked (the panel's "By number, or from a file" form,
+"Add: stage ... texture ...", does the same for texture *n* of the game's stage *s*): its kind (which picture and
+which part of it) is listed in this stage's table as the next texture past the last (256, 257 ...), unless the stage has that
+kind already. The scene is made again at once with the new texture, which is put on the selected faces at once (or can be chosen later and put on faces or
+used for new faces) (undo and redo cover it as any texture). The texture's **picture is loaded with the stage**: the stage's
 picture lists get the picture the kind names (the extended course lists it), so a texture of any stage draws. A texture that animates
 in its stage (water, say) is added with its animation and brings the textures it shows in turn (the ones the stage has already are
 used as they are); its tint comes with it.
 
-**Your own picture.** In a stage of a mod, choose a texture in the list (the new one is to be like it: its surface), type the name of a
-PCX or PNG file in "Picture file" (a path, or a file inside the mod's folder, at most 256 x 256 pixels) and press "Add it as a texture".
+**Your own picture.** In a stage of a mod, choose a texture in the browser (the new one is to be like it: its surface), open "By number, or
+from a file", type the name of a PCX or PNG file in "Picture file" (a path, or a file inside the mod's folder, at most 256 x 256 pixels) and press "Add it as a texture".
 The picture is made a PCX in the stage's folder (`stages/<name>/tx0902.pcx`, 0904 ... up to 0988: [a stage's own pictures](Mods)), the texture
 is the whole picture, and it is listed as the next texture. The stage has to be saved in the mod first (a new stage is, as it is made).
 

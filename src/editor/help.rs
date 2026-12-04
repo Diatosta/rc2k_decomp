@@ -31,11 +31,11 @@ const HOW_TO: [(&str, &str); 11] = [
     ),
     (
         "Add a face or a wall",
-        "New face: 1. pick the New face tool (2). 2. Choose a texture (Textures of the stage, or copy the picked face's look). 3. Click the ground for each corner round the edge. 4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle. New wall: 1. pick the New wall tool (3). 2. Choose a texture and a height. 3. Click the ground along the wall, point after point. 4. Press Enter or Make the wall. In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. The status line at the bottom says what each click did, or why it was refused. Undo (Ctrl+Z) takes a new face or wall away whole.",
+        "New face: 1. pick the New face tool (2). 2. Choose a texture (click one in the Textures section, or copy the picked face's look). 3. Click the ground for each corner round the edge. 4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle. New wall: 1. pick the New wall tool (3). 2. Choose a texture and a height. 3. Click the ground along the wall, point after point. 4. Press Enter or Make the wall. In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. The status line at the bottom says what each click did, or why it was refused. Undo (Ctrl+Z) takes a new face or wall away whole.",
     ),
     (
         "Textures",
-        "Under \"Textures of the stage\" in the Item panel choose a texture and put it on the selected faces, or use it for new faces. A stage of a mod may add textures of other stages or of your own pictures.",
+        "The Textures section of the Item panel shows the picked face's pictures and a grid of every texture of the game and the enabled mods (filter it, size it, hover for where a texture comes from): click one to put it on the selected faces, star it as a favourite, or right-click it to add it to a collection. A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
     ),
     (
         "Save",

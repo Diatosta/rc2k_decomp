@@ -21,7 +21,7 @@ pub fn take_wrote() -> bool {
 }
 
 /// The folder the mods are in.
-fn mods_root() -> Result<PathBuf, String> {
+pub(super) fn mods_root() -> Result<PathBuf, String> {
     let unmodded = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| format!("the mods folder is not known: {}", e.0))?;
     Ok(crate::files::host_path(&unmodded))

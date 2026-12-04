@@ -1,9 +1,9 @@
 //! The tools' own options in the N panel: what the move tool moves and by how much, what a new
 //! face or wall looks like and the points picked for it.
 
+use super::browser::surface_words;
 use super::panel::{make_new, nudge, switch_mode, units_text};
 use super::state::{Editor, Mode, Tool};
-use super::textures_ui::surface_words;
 use dear_imgui_rs::Ui;
 use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::image::is_drawn;
@@ -26,7 +26,7 @@ pub(super) fn new_look_ui(ui: &Ui, editor: &mut Editor) {
     if look.texture == 0 {
         ui.text_colored(
             WARNING,
-            "New faces: no texture chosen yet (open \"Textures of the stage\" and choose one, or copy the picked face's look)",
+            "New faces: no texture chosen yet (click a texture in the Textures section, or copy the picked face's look)",
         );
     } else {
         ui.text(format!(

@@ -1,9 +1,9 @@
 //! The Item panel (N, on the right): what the selection is and where, editable in place; the
-//! picked face's properties; the options of the tool that is up; the stage's textures; the stage.
+//! picked face's properties; the texture browser; the options of the tool that is up; the stage.
 
 use super::panel::{move_by, next_hit, switch_selected, toggle_removed, units_text};
 use super::state::{Editor, Mode, Tool};
-use super::{stage_ui, textures_ui, tool_ui};
+use super::{browser, stage_ui, tool_ui};
 use dear_imgui_rs::{TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
@@ -26,6 +26,9 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }
+    if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
+        browser::section(ui, editor);
+    }
     let tool = match editor.tool {
         Tool::Move => "Tool: Move",
         Tool::Face => "Tool: New face",
@@ -33,9 +36,6 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     };
     if ui.collapsing_header(format!("{tool}##tool"), TreeNodeFlags::DEFAULT_OPEN) {
         tool_ui::options(ui, editor);
-    }
-    if ui.collapsing_header("Textures of the stage", TreeNodeFlags::empty()) {
-        textures_ui::textures_ui(ui, editor);
     }
     ui.separator();
     stage_ui::stage_ui(ui, editor);
