@@ -168,6 +168,11 @@ impl Session {
         face >= self.base.faces
     }
 
+    /// How many steps can be undone (a step made raises it, an undo lowers it).
+    pub fn steps(&self) -> usize {
+        self.undo.len()
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

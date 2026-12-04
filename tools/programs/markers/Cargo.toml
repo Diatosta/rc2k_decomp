@@ -1,0 +1,26 @@
+[package]
+name = "markers"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A sample editor mod written in Rust: named markers put on a stage in the stage editor. It has no
+# knowledge of any rally or course builder; everything it does is the editor extension API of
+# `rc2k_program::editor` (a mode with an entry kind, a tool with a key, commands with a popup menu,
+# a panel section of widgets and a world overlay). Build it with `build.sh` (the game's pinned
+# toolchain, `wasm32-unknown-unknown`); `mod/` is the mod's folder, the `.wasm` goes in its
+# `programs/`.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program = { path = "../../../rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# Not a member of the game's workspace.
+[workspace]

@@ -30,7 +30,7 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply}
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
 use rc2k_program::api::{API_VERSION, log_level};
-use rc2k_program::block::BlockWriter;
+use rc2k_program::editor::calls::EditorCallIn;
 use rc2k_program::editor::event::EditorEvent;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::overlay3::OverlayIn;
@@ -38,7 +38,6 @@ use rc2k_program::event::{Class, Event};
 use rc2k_program::kind::Kind;
 use rc2k_program::query::MenuState;
 use rc2k_program::registration::{InitIn, Param};
-use rc2k_program::tags::interface as tag;
 use rc2k_program::wire::Out;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -147,6 +146,17 @@ pub(crate) enum OverlayResult {
     Off,
 }
 
+/// What a call of an editor handler came to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum EditorCall<T> {
+    /// The program's checked reply.
+    Done(T),
+    /// The call failed or the reply was refused (the reason); nothing was done.
+    Refused(String),
+    /// The program is not running, or the handler was switched off.
+    Off,
+}
+
 /// What a call came to.
 #[derive(Debug, PartialEq)]
 pub(crate) enum CallResult {
@@ -226,6 +236,14 @@ impl InterfaceHost {
             State::Running(_) => Status::Running,
             State::Stopped(why) => Status::Stopped(why.clone()),
         })
+    }
+
+    /// The mod's name, as its manifest has it.
+    pub(crate) fn mod_name(&self, mod_id: &str) -> Option<String> {
+        self.programs
+            .iter()
+            .find(|p| p.spec.mod_id == mod_id)
+            .map(|p| p.spec.mod_name.clone())
     }
 
     /// Whether the mod has an interface program (running or not).
@@ -424,29 +442,56 @@ impl InterfaceHost {
         snapshot: Arc<EditorSnapshot>,
         sources: SourcesMaker<'_>,
     ) -> OverlayResult {
+        let call = EditorCallIn::Overlay(input.clone());
+        match self.call_editor(
+            mod_id,
+            handler,
+            EditorEvent::Overlay,
+            &call,
+            snapshot,
+            sources,
+            |bytes| decode_overlay(bytes).map_err(|why| format!("returned a drawing that {why}")),
+        ) {
+            EditorCall::Done(drawing) => OverlayResult::Drawing(drawing),
+            EditorCall::Refused(why) => OverlayResult::Refused(why),
+            EditorCall::Off => OverlayResult::Off,
+        }
+    }
+
+    /// Calls the editor handler `handler` of the mod with `call` (an event of `event`'s kind), its
+    /// queries answered from `snapshot`, and checks the reply with `decode`. A reply that is
+    /// refused, a call over its allowance or a query refused counts against the handler (three in
+    /// twenty switch it off for the session, and the player is told); a trap stops the program.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one call carries the mod, the handler, the event, its input, the editor's state, the sources and the reply's check"
+    )]
+    pub(crate) fn call_editor<T>(
+        &mut self,
+        mod_id: &str,
+        handler: u32,
+        event: EditorEvent,
+        call: &EditorCallIn,
+        snapshot: Arc<EditorSnapshot>,
+        sources: SourcesMaker<'_>,
+        decode: impl FnOnce(&[u8]) -> Result<T, String>,
+    ) -> EditorCall<T> {
         let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) else {
-            return OverlayResult::Off;
+            return EditorCall::Off;
         };
         self.ensure(n, sources);
         let State::Running(live) = &mut self.programs[n].state else {
-            return OverlayResult::Off;
+            return EditorCall::Off;
         };
         if live.editor_off.contains(&handler) {
-            return OverlayResult::Off;
+            return EditorCall::Off;
         }
-        let mut told = Out::new(1);
-        input.write(&mut told);
-        let block = told.finish().map_err(|_| ()).and_then(|record| {
-            let mut block = BlockWriter::new();
-            block
-                .record(tag::IN_EDITOR_OVERLAY, &record)
-                .map_err(|_| ())?;
-            Ok(block.finish())
-        });
-        let Ok(block) = block else {
-            return OverlayResult::Refused("the overlay's id is too long to tell it".to_owned());
+        let Ok(block) = call.block() else {
+            return EditorCall::Refused(
+                "an id or a text is too long to tell the program".to_owned(),
+            );
         };
-        let allowance = EditorEvent::Overlay.limits();
+        let allowance = event.limits();
         live.instance.set_limits(Limits {
             fuel: allowance.fuel,
             time: Duration::from_millis(u64::from(allowance.millis)),
@@ -457,12 +502,8 @@ impl InterfaceHost {
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, &block);
         live.editor.end_call();
-        let (drawing, lines) = match run {
-            Ok(output) => (
-                decode_overlay(&output.bytes)
-                    .map_err(|why| format!("returned a drawing that {why}")),
-                output.log,
-            ),
+        let (reply, lines) = match run {
+            Ok(output) => (decode(&output.bytes), output.log),
             Err(e) => {
                 let lines = live.instance.host().take_log();
                 if is_fatal(&e) {
@@ -470,15 +511,15 @@ impl InterfaceHost {
                     if let State::Running(live) = &mut self.programs[n].state {
                         write_log(&id, &mut live.log_lines, &lines);
                     }
-                    self.stop(n, &format!("its editor.overlay {e}"));
-                    return OverlayResult::Off;
+                    self.stop(n, &format!("its {} {e}", event.name()));
+                    return EditorCall::Off;
                 }
                 (Err(e.to_string()), lines)
             }
         };
         let id = self.programs[n].spec.mod_id.clone();
         let State::Running(live) = &mut self.programs[n].state else {
-            return OverlayResult::Off;
+            return EditorCall::Off;
         };
         write_log(&id, &mut live.log_lines, &lines);
         let window = match live.editor_health.iter().position(|(h, _)| *h == handler) {
@@ -488,18 +529,19 @@ impl InterfaceHost {
                 &mut live.editor_health.last_mut().expect("just pushed").1
             }
         };
-        let off = window.record(drawing.is_err());
-        match drawing {
-            Ok(drawing) => OverlayResult::Drawing(drawing),
+        let off = window.record(reply.is_err());
+        match reply {
+            Ok(reply) => EditorCall::Done(reply),
             Err(why) => {
                 if off {
                     live.editor_off.push(handler);
                     let name = self.programs[n].spec.mod_name.clone();
                     self.notify(format!(
-                        "The mod {name}'s editor overlay was switched off: it failed too often ({why}). It stays off until the mods are read again."
+                        "The mod {name}'s {} handler was switched off: it failed too often ({why}). It stays off until the mods are read again.",
+                        event.name()
                     ));
                 }
-                OverlayResult::Refused(why)
+                EditorCall::Refused(why)
             }
         }
     }

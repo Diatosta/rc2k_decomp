@@ -12,6 +12,7 @@ mod apply;
 mod history;
 pub mod round_trip;
 pub mod schema;
+pub mod view;
 
 pub use apply::Applied;
 pub use history::Touched;

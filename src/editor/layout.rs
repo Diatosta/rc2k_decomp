@@ -85,6 +85,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     } else if let Some(screen) = Screen::of(o, ui) {
         blender_keys(ui, &screen, editor);
         mouse(ui, &screen, editor);
+        super::mod_ui::process(o, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
         overlay(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
@@ -92,6 +93,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     }
     windows(ui, editor);
     merge_menu(ui, editor);
+    super::mod_ui::popup(ui, editor);
     close_question(ui, editor);
 }
 
@@ -155,6 +157,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     editor.tool = tool;
                 }
             }
+            super::mod_ui::shelf(ui, editor, wide);
             ui.separator();
             ui.text("Edit");
             let picked = editor.picked_face();
@@ -185,13 +188,13 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 }
             }
             {
-                let _off = ui.begin_disabled_with_cond(!editor.session.can_undo());
+                let _off = ui.begin_disabled_with_cond(!editor.can_undo());
                 if ui.button_with_size("Undo (Ctrl+Z)", [wide, 0.0]) {
                     undo(editor);
                 }
             }
             {
-                let _off = ui.begin_disabled_with_cond(!editor.session.can_redo());
+                let _off = ui.begin_disabled_with_cond(!editor.can_redo());
                 if ui.button_with_size("Redo (Ctrl+Y)", [wide, 0.0]) {
                     redo(editor);
                 }
@@ -238,7 +241,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 Target::Stage(_) => "Save stage",
             };
             if ui.button_with_size(
-                if editor.session.changed() {
+                if editor.unsaved() {
                     format!("{what} (Ctrl+S) *")
                 } else {
                     format!("{what} (Ctrl+S)")
@@ -298,9 +301,12 @@ fn fitted(ui: &Ui, text: &str, width: f32) -> String {
 }
 
 /// The keys of the tool that is up, in one line.
-fn tool_keys(editor: &Editor) -> &'static str {
+fn tool_keys(editor: &Editor) -> String {
+    if editor.tool == Tool::Mod {
+        return super::mod_ui::tool_line(editor);
+    }
     match editor.tool {
-        Tool::Move => {
+        Tool::Move | Tool::Mod => {
             "Click picks | Shift+click adds | drag a box | Alt+click next face | G grab | Del take away | H hide | Tab faces / corners | arrows nudge | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
@@ -310,6 +316,7 @@ fn tool_keys(editor: &Editor) -> &'static str {
             "Click the ground along the wall, point after point | Enter makes the wall | drag a box chooses faces | Ctrl+Z undo | F1 help"
         }
     }
+    .to_owned()
 }
 
 /// The status bar along the bottom: the last message (a refusal in red) and the tool's keys.
@@ -337,7 +344,7 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
                 None => (editor.message.as_str(), STATUS),
             };
             let line = if line.is_empty() { "Ready" } else { line };
-            if editor.session.changed() {
+            if editor.unsaved() {
                 let mark = "unsaved *";
                 let room = wide - ui.calc_text_size(mark)[0] - ui.current_font_size();
                 ui.text_colored(colour, fitted(ui, line, room));
@@ -346,6 +353,6 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
             } else {
                 ui.text_colored(colour, fitted(ui, line, wide));
             }
-            ui.text_disabled(fitted(ui, tool_keys(editor), wide));
+            ui.text_disabled(fitted(ui, &tool_keys(editor), wide));
         });
 }

@@ -34,6 +34,9 @@ pub enum Widget {
         label: String,
         on: bool,
     },
+    /// A whole number in a range, shown with `decimals` decimals: `min`, `max`, `step` and `value`
+    /// are counts of the least unit shown (a length of 12.50 metres with 2 decimals is 1250), so
+    /// no float crosses the wire.
     Number {
         token: u32,
         label: String,
@@ -41,12 +44,21 @@ pub enum Widget {
         max: i32,
         step: i32,
         value: i32,
+        decimals: u8,
     },
     Button {
         token: u32,
         label: String,
     },
+    /// A two-column line: a label and a value that cannot be changed.
+    Fact {
+        label: String,
+        value: String,
+    },
 }
+
+/// The most decimals a number shows.
+pub const MAX_NUMBER_DECIMALS: u8 = 6;
 
 /// A page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +74,7 @@ impl Page {
         title.text(&self.title);
         block.record_out(tag::OUT_PAGE_TITLE, title)?;
         for widget in &self.widgets {
-            let mut out = Out::new(1);
+            let mut out = Out::new(widget.record_version());
             widget.write(&mut out);
             block.record_out(widget.tag(), out)?;
         }
@@ -80,6 +92,21 @@ impl Widget {
             Widget::Toggle { .. } => tag::OUT_WIDGET_TOGGLE,
             Widget::Number { .. } => tag::OUT_WIDGET_NUMBER,
             Widget::Button { .. } => tag::OUT_WIDGET_BUTTON,
+            Widget::Fact { .. } => tag::OUT_WIDGET_FACT,
+        }
+    }
+
+    /// The version its record is written in: a number's second version appends its decimals.
+    pub fn record_version(&self) -> u16 {
+        Self::version_of(self.tag())
+    }
+
+    /// The newest version of the record under `record_tag` this crate knows.
+    pub fn version_of(record_tag: u16) -> u16 {
+        if record_tag == tag::OUT_WIDGET_NUMBER {
+            2
+        } else {
+            1
         }
     }
 
@@ -117,22 +144,27 @@ impl Widget {
                 max,
                 step,
                 value,
+                decimals,
             } => {
                 out.u32(*token)
                     .text(label)
                     .i32(*min)
                     .i32(*max)
                     .i32(*step)
-                    .i32(*value);
+                    .i32(*value)
+                    .u8(*decimals);
             }
             Widget::Button { token, label } => {
                 out.u32(*token).text(label);
             }
+            Widget::Fact { label, value } => {
+                out.text(label).text(value);
+            }
         }
     }
 
-    /// Reads the widget a record of `record_tag` holds.
-    pub fn read(record_tag: u16, f: &mut Fields<'_>) -> Option<Widget> {
+    /// Reads the widget a record of `record_tag` and `version` holds.
+    pub fn read(record_tag: u16, version: u16, f: &mut Fields<'_>) -> Option<Widget> {
         Some(match record_tag {
             tag::OUT_WIDGET_TEXT => Widget::Text(String::from(f.text()?)),
             tag::OUT_WIDGET_LIST => {
@@ -174,6 +206,11 @@ impl Widget {
                 max: f.i32()?,
                 step: f.i32()?,
                 value: f.i32()?,
+                decimals: if version >= 2 { f.u8()? } else { 0 },
+            },
+            tag::OUT_WIDGET_FACT => Widget::Fact {
+                label: String::from(f.text()?),
+                value: String::from(f.text()?),
             },
             tag::OUT_WIDGET_BUTTON => Widget::Button {
                 token: f.u32()?,
@@ -271,10 +308,24 @@ pub(crate) mod tests {
                 max: 9,
                 step: 1,
                 value: 3,
+                decimals: 0,
+            },
+            Widget::Number {
+                token: 7,
+                label: "Height".into(),
+                min: 0,
+                max: 50_000,
+                step: 250,
+                value: 1250,
+                decimals: 2,
             },
             Widget::Button {
                 token: 6,
                 label: "Buy".into(),
+            },
+            Widget::Fact {
+                label: "Origin".into(),
+                value: "stage 41".into(),
             },
         ]
     }
@@ -282,27 +333,53 @@ pub(crate) mod tests {
     #[test]
     fn every_widget_round_trips_under_its_tag() {
         for widget in sample_widgets() {
-            let mut out = Out::new(1);
+            let mut out = Out::new(widget.record_version());
             widget.write(&mut out);
             let bytes = out.finish().unwrap();
             let mut rec = Rec::open(&bytes).unwrap();
-            assert_eq!(Widget::read(widget.tag(), &mut rec.fields), Some(widget));
-            assert!(rec.ends(1));
+            assert_eq!(
+                Widget::read(widget.tag(), rec.version, &mut rec.fields),
+                Some(widget.clone())
+            );
+            assert!(rec.ends(Widget::version_of(widget.tag())));
         }
-        assert_eq!(Widget::read(0x0201, &mut Fields::new(&[])), None);
+        assert_eq!(Widget::read(0x0201, 1, &mut Fields::new(&[])), None);
     }
 
     #[test]
     fn truncated_widgets_are_refused() {
         for widget in sample_widgets() {
-            let mut out = Out::new(1);
+            let mut out = Out::new(widget.record_version());
             widget.write(&mut out);
             let bytes = out.finish().unwrap();
             for cut in 2..bytes.len() {
                 let mut rec = Rec::open(&bytes[..cut]).unwrap();
-                assert_eq!(Widget::read(widget.tag(), &mut rec.fields), None);
+                assert_eq!(
+                    Widget::read(widget.tag(), rec.version, &mut rec.fields),
+                    None
+                );
             }
         }
+    }
+
+    #[test]
+    fn a_numbers_first_version_has_no_decimals() {
+        let mut out = Out::new(1);
+        out.u32(5).text("Laps").i32(1).i32(9).i32(1).i32(3);
+        let bytes = out.finish().unwrap();
+        let mut rec = Rec::open(&bytes).unwrap();
+        assert_eq!(
+            Widget::read(tag::OUT_WIDGET_NUMBER, rec.version, &mut rec.fields),
+            Some(Widget::Number {
+                token: 5,
+                label: "Laps".into(),
+                min: 1,
+                max: 9,
+                step: 1,
+                value: 3,
+                decimals: 0,
+            })
+        );
     }
 
     #[test]

@@ -126,6 +126,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
             ui.separator();
             ui.text("Keys and gamepad");
             keys_ui(ui, editor);
+            super::mod_ui::help(ui, editor);
         });
     if !open {
         editor.panels.help = false;

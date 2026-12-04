@@ -26,13 +26,16 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }
+    // A mod's sections come before the long texture list, where they are seen.
+    super::mod_panel::sections(ui, editor);
     if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
         browser::section(ui, editor);
     }
     let tool = match editor.tool {
-        Tool::Move => "Tool: Move",
-        Tool::Face => "Tool: New face",
-        Tool::Wall => "Tool: New wall",
+        Tool::Move => "Tool: Move".to_owned(),
+        Tool::Face => "Tool: New face".to_owned(),
+        Tool::Wall => "Tool: New wall".to_owned(),
+        Tool::Mod => super::mod_ui::tool_name(editor),
     };
     if ui.collapsing_header(format!("{tool}##tool"), TreeNodeFlags::DEFAULT_OPEN) {
         tool_ui::options(ui, editor);
@@ -55,6 +58,10 @@ fn summary(ui: &Ui, editor: &mut Editor) {
             list.added_points.len(),
             list.changed.len()
         ));
+    }
+    if let Some(line) = super::mod_ui::summary_line(editor) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(line);
     }
     if editor.stale {
         let _wrap = ui.push_text_wrap_pos(0.0);

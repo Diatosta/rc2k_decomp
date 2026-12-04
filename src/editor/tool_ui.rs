@@ -133,6 +133,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         Tool::Move => move_tool(ui, editor),
         Tool::Face => face_tool(ui, editor),
         Tool::Wall => wall_tool(ui, editor),
+        Tool::Mod => super::mod_ui::tool_options(ui, editor),
     }
 }
 

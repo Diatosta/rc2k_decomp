@@ -137,19 +137,35 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
     }
 }
 
+/// Undo: the step made last, of the stage's edits or of an open mode's document.
 pub(super) fn undo(editor: &mut Editor) {
+    if super::mod_ui::undo_document(editor) {
+        return;
+    }
     let did = editor.session.undo(&mut editor.image);
+    editor.modes.stage_steps = editor.session.steps();
     said(editor, did, "nothing to undo");
 }
 
 pub(super) fn redo(editor: &mut Editor) {
+    if super::mod_ui::redo_document(editor) {
+        return;
+    }
     let did = editor.session.redo(&mut editor.image);
+    editor.modes.stage_steps = editor.session.steps();
     said(editor, did, "nothing to redo");
 }
 
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
 /// whole course of a stage of the mod's.
 pub(super) fn save_now(editor: &mut Editor) -> bool {
+    let document = editor.modes.document_dirty();
+    if document && !editor.session.changed() {
+        editor.refuse(
+            "not saved: the mode's document cannot be written to a file yet; its entries stay in this session",
+        );
+        return false;
+    }
     let saved = match &editor.target {
         Target::Edits => save_edits(editor),
         Target::Stage(stage) => {
@@ -157,8 +173,11 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
             save_stage(editor, &name, &display, false)
         }
     };
-    let worked = saved.is_ok();
+    let worked = saved.is_ok() && !document;
     editor.message = match saved {
+        Ok(done) if document => format!(
+            "{done}; the mode's document is not written to a file yet, its entries stay in this session"
+        ),
         Ok(done) => done,
         Err(why) => format!("not saved: {why}"),
     };
@@ -1050,7 +1069,17 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .max((at[1] - begun.from[1]).abs());
             if moved < super::boxsel::LEAST_BOX {
                 // Hardly moved: a click where it began.
-                if editor.tool != Tool::Move {
+                if editor.tool == Tool::Mod {
+                    let held = super::mod_ui::modifier_bits(
+                        ui.io().key_shift(),
+                        ui.io().key_ctrl(),
+                        ui.io().key_alt(),
+                    );
+                    editor.modes.requests.push(super::mode::Request::Click {
+                        at: begun.from,
+                        modifiers: held,
+                    });
+                } else if editor.tool != Tool::Move {
                     add_corner(editor, &screen.projection, game_place(screen, begun.from));
                 } else if editor.mode == Mode::Corner {
                     pick_merge_corner(editor, screen, begun.from, begun.combine == Combine::Add);
@@ -1133,7 +1162,7 @@ fn near(a: [f32; 2], b: [f32; 2]) -> bool {
 }
 
 /// The place on a line of sight `distance` along it, in the points' fixed point.
-fn along(ray: &Ray, distance: f64) -> Point {
+pub(super) fn along(ray: &Ray, distance: f64) -> Point {
     std::array::from_fn(|k| {
         ((ray.origin[k] + ray.direction[k] * distance) * f64::from(UNIT)).round() as i32
     })
@@ -1313,7 +1342,9 @@ fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
 /// The new face made of the corners picked, or the new wall of the points picked (whichever tool is up).
 pub(super) fn make_new(editor: &mut Editor) {
     match editor.tool {
-        Tool::Move => editor.refuse("nothing made: pick the New face or the New wall tool first"),
+        Tool::Move | Tool::Mod => {
+            editor.refuse("nothing made: pick the New face or the New wall tool first");
+        }
         Tool::Face => {
             let count = editor.new_corners.len();
             if !(3..=4).contains(&count) {

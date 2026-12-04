@@ -1,0 +1,11 @@
+id = "markers"
+name = "Markers"
+version = "1.0.0"
+author = "Sample"
+description = "A sample editor mod: named markers put on a stage in the stage editor, with a tool, commands, a panel section and an overlay."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/markers.wasm"
+api = 2
+kind = "interface"

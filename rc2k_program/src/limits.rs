@@ -146,8 +146,9 @@ pub const MAX_EDITOR_GROUP_BYTES: usize = 1 << 20;
 /// The most characters of a status line, the most faces / places / entries one select op names.
 pub const MAX_EDITOR_STATUS_CHARS: usize = 128;
 pub const MAX_EDITOR_SELECTION: usize = 8192;
-/// A place's coordinates are within this either way (course units).
-pub const MAX_EDITOR_COORDINATE: i32 = 2_000_000;
+/// A place's coordinates are within this either way, as the course holds them (16.16 numbers: 16 384
+/// metres, a quarter of what the course's numbers reach, so sums of two stay inside them).
+pub const MAX_EDITOR_COORDINATE: i32 = 1 << 30;
 
 /// The most bytes of the output of one editor call.
 pub const MAX_EDITOR_OUTPUT_BYTES: usize = 256 << 10;

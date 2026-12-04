@@ -556,8 +556,13 @@ fn the_player_cancels_a_program_that_never_asks() {
 /// target. Needs `cargo` and the `wasm32-unknown-unknown` target; a machine without them fails
 /// this test, naming what is missing.
 fn built_guest() -> Vec<u8> {
+    built_program("flat_report")
+}
+
+/// The program of `tools/programs/<name>` built for the module's target.
+pub(super) fn built_program(name: &str) -> Vec<u8> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tools/programs/flat_report/Cargo.toml");
+        .join(format!("tools/programs/{name}/Cargo.toml"));
     let exe = std::env::current_exe().unwrap();
     // `<target>/<profile>/deps/<test exe>`: the program's own target folder is beside the profiles'.
     let target = exe.ancestors().nth(3).unwrap().join("guest_build");
@@ -582,7 +587,7 @@ fn built_guest() -> Vec<u8> {
         "building the test program needs the wasm32-unknown-unknown target:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    std::fs::read(target.join("wasm32-unknown-unknown/release/flat_report.wasm")).unwrap()
+    std::fs::read(target.join(format!("wasm32-unknown-unknown/release/{name}.wasm"))).unwrap()
 }
 
 #[test]
