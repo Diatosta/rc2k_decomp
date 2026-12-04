@@ -131,6 +131,20 @@ pub struct TimedPlace {
     pub checkpoint: u32,
 }
 
+/// The most labels of where a course's faces come from, and the most bytes of a label.
+pub const MOST_ORIGIN_SOURCES: usize = crate::limits::MAX_EDITOR_SOURCES;
+pub const MOST_ORIGIN_LABEL_BYTES: usize = 64;
+
+/// Where each face of the course came from: a table of sources (a stage, a road, a place the program
+/// names) and, for each face in the course's order, which source and which number in it. The editor
+/// shows it and finds a face again by it after a rebuild; nothing else reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origins {
+    pub sources: Vec<alloc::string::String>,
+    /// For each face: the index of its source and the face's number there.
+    pub faces: Vec<(u16, u32)>,
+}
+
 /// The parts a result may carry. `None` and empty lists are parts the program did not write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
@@ -146,6 +160,7 @@ pub struct Parts {
     pub info_records: Vec<InfoRecord>,
     pub map: Option<Map>,
     pub timed: Vec<TimedPlace>,
+    pub origins: Option<Origins>,
 }
 
 fn put(block: &mut BlockWriter, tag: u16, bytes: &[u8]) -> Result<(), BlockError> {
@@ -262,6 +277,21 @@ impl Parts {
             }
             put(block, tag::OUT_TIMED, &bytes)?;
         }
+        if let Some(origins) = &self.origins {
+            let mut bytes = Vec::new();
+            count(&mut bytes, origins.sources.len())?;
+            for label in &origins.sources {
+                let length = u16::try_from(label.len()).map_err(|_| BlockError::TooLong)?;
+                bytes.extend_from_slice(&length.to_le_bytes());
+                bytes.extend_from_slice(label.as_bytes());
+            }
+            count(&mut bytes, origins.faces.len())?;
+            for &(source, number) in &origins.faces {
+                bytes.extend_from_slice(&source.to_le_bytes());
+                word(&mut bytes, number);
+            }
+            put(block, tag::OUT_ORIGINS, &bytes)?;
+        }
         Ok(())
     }
 
@@ -299,8 +329,42 @@ impl Parts {
         if let Some(data) = block.optional(tag::OUT_TIMED)? {
             parts.timed = read_timed(data).ok_or(BlockError::BadRecord(tag::OUT_TIMED))?;
         }
+        if let Some(data) = block.optional(tag::OUT_ORIGINS)? {
+            parts.origins =
+                Some(read_origins(data).ok_or(BlockError::BadRecord(tag::OUT_ORIGINS))?);
+        }
         Ok(parts)
     }
+}
+
+/// The bytes of one face's origin: its source and its number there.
+const ORIGIN_BYTES: usize = 6;
+
+fn read_origins(data: &[u8]) -> Option<Origins> {
+    let mut f = Fields::new(data);
+    let labels = usize::try_from(f.u32()?).ok()?;
+    if labels == 0 || labels > MOST_ORIGIN_SOURCES {
+        return None;
+    }
+    let mut sources = Vec::with_capacity(labels);
+    for _ in 0..labels {
+        let label = f.text()?;
+        if label.len() > MOST_ORIGIN_LABEL_BYTES || label.chars().any(char::is_control) {
+            return None;
+        }
+        sources.push(alloc::string::String::from(label));
+    }
+    let n = usize::try_from(f.u32()?).ok()?;
+    if n.checked_mul(ORIGIN_BYTES)? != f.left() {
+        return None;
+    }
+    let faces = (0..n)
+        .map(|_| {
+            let (source, number) = (f.u16()?, f.u32()?);
+            (usize::from(source) < labels).then_some((source, number))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Origins { sources, faces })
 }
 
 /// A table's count and the fields after it, when the rest is exactly `count` entries of `entry`
@@ -508,6 +572,13 @@ mod tests {
                     y: 200
                 }],
             }),
+            origins: Some(Origins {
+                sources: alloc::vec![
+                    alloc::string::String::from("stage 41"),
+                    alloc::string::String::from("road"),
+                ],
+                faces: alloc::vec![(0, 7), (1, 0), (0, 9)],
+            }),
             timed: alloc::vec![
                 TimedPlace {
                     stage: 41,
@@ -608,6 +679,38 @@ mod tests {
                 Err(BlockError::BadRecord(tag::OUT_MAP))
             );
         }
+    }
+
+    #[test]
+    fn origins_that_do_not_fit_are_refused() {
+        let origins = |sources: &[&str], faces: &[(u16, u32)]| Parts {
+            origins: Some(Origins {
+                sources: sources
+                    .iter()
+                    .map(|s| alloc::string::String::from(*s))
+                    .collect(),
+                faces: faces.to_vec(),
+            }),
+            ..Parts::default()
+        };
+        let long = "x".repeat(MOST_ORIGIN_LABEL_BYTES + 1);
+        let many: Vec<&str> = (0..=MOST_ORIGIN_SOURCES).map(|_| "a").collect();
+        for parts in [
+            // No source at all, a source that is not listed, a label too long, too many labels.
+            origins(&[], &[]),
+            origins(&["a"], &[(1, 0)]),
+            origins(&[&long], &[]),
+            origins(&many, &[]),
+            origins(&["a\nb"], &[]),
+        ] {
+            let bytes = written(&parts);
+            assert_eq!(
+                Parts::read(&Block::parse(&bytes).unwrap()),
+                Err(BlockError::BadRecord(tag::OUT_ORIGINS))
+            );
+        }
+        let good = written(&origins(&["a"], &[(0, 1), (0, 2)]));
+        assert!(Parts::read(&Block::parse(&good).unwrap()).is_ok());
     }
 
     #[test]

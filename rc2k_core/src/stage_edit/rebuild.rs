@@ -1,0 +1,181 @@
+//! A course a program built, and the same course after the program applied the document's
+//! after-build entries (its second phase): what the second phase did, said as an edit list over the
+//! first phase's course. The second phase keeps the first one's numbers (a face taken away is given
+//! the type byte nothing draws, a moved corner is a moved point, a new face or point stands after the
+//! last), so the editor shows the change as it shows an edit list of a stage: looks, moved points
+//! and hidden faces in the scene as it is, added faces by making the scene again. A second phase
+//! that does not keep the numbers is not an edit list: the editor then begins again from its course.
+
+use super::EditError;
+use super::edits::{Base, EditList, LookChange, PointMove, can_remove, removal_key};
+use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, is_drawn};
+use super::look::{AddedFace, Look};
+
+/// The edit list that turns `base`, the first phase's course, into `edited`, the second phase's.
+/// Refused, in words: the second phase took faces or points away, or changed a face of the first
+/// phase in more than its look (or its being hidden), or added a face the list cannot hold.
+pub fn edits_between(base: &CourseImage, edited: &CourseImage) -> Result<EditList, EditError> {
+    if edited.faces.len() < base.faces.len() || edited.points.len() < base.points.len() {
+        return Err(EditError::new(format!(
+            "the second phase left {} faces and {} points of the first phase's {} and {}",
+            edited.faces.len(),
+            edited.points.len(),
+            base.faces.len(),
+            base.points.len()
+        )));
+    }
+    let mut list = EditList::new(0);
+    for (n, (from, to)) in base.points.iter().zip(&edited.points).enumerate() {
+        if from != to {
+            list.moved.insert(
+                n as u32,
+                PointMove {
+                    from: *from,
+                    to: *to,
+                },
+            );
+        }
+    }
+    list.added_points = edited.points[base.points.len()..].to_vec();
+    for (n, (from, to)) in base.faces.iter().zip(&edited.faces).enumerate() {
+        if from == to {
+            continue;
+        }
+        let n = n as u32;
+        if is_hidden_copy(from, to) {
+            list.removed.insert(n, removal_key(from));
+        } else if let Some(change) = look_change(from, to) {
+            list.changed.insert(n, change);
+        } else {
+            return Err(EditError::new(format!(
+                "the second phase changed face {n} in more than its look or its being hidden"
+            )));
+        }
+    }
+    let total_points = edited.points.len();
+    for (n, face) in edited.faces[base.faces.len()..].iter().enumerate() {
+        let added = AddedFace::of(face);
+        let corners = if added.is_triangle() { 3 } else { 4 };
+        if !is_drawn(face)
+            || &added.to_bytes() != face
+            || added.points[..corners]
+                .iter()
+                .any(|&p| p as usize >= total_points)
+        {
+            return Err(EditError::new(format!(
+                "the second phase added face {} that is not a drawn face the editor can hold",
+                base.faces.len() + n
+            )));
+        }
+        list.added_faces.push(added);
+    }
+    if list.adds() {
+        list.base = Some(Base::of(base));
+    }
+    Ok(list)
+}
+
+/// Whether `to` is `from` taken away: the same face with the type byte nothing draws.
+fn is_hidden_copy(from: &FaceBytes, to: &FaceBytes) -> bool {
+    let mut hidden = *from;
+    hidden[0] = MARKER;
+    can_remove(from) && is_drawn(from) && *to == hidden
+}
+
+/// The look change that turns `from` into `to`, when the look is all that differs.
+fn look_change(from: &FaceBytes, to: &FaceBytes) -> Option<LookChange> {
+    if !is_drawn(from) || !is_drawn(to) {
+        return None;
+    }
+    let (before, after) = (Look::of(from), Look::of(to));
+    let mut same = *from;
+    after.put(&mut same);
+    (same == *to && after.kind < DRAWN_BELOW).then_some(LookChange {
+        from: before,
+        to: after,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::tests::straight;
+    use super::super::image::{UNIT, set_dword_for_tests as set_dword};
+    use super::*;
+
+    fn course() -> CourseImage {
+        straight(4, 0, 0)
+    }
+
+    #[test]
+    fn a_course_that_is_the_same_has_no_edits() {
+        let image = course();
+        assert!(edits_between(&image, &image).unwrap().is_empty());
+    }
+
+    #[test]
+    fn looks_moved_points_and_hidden_faces_are_edits_of_the_first_phases_numbers() {
+        let base = course();
+        let mut edited = base.clone();
+        edited.faces[1][1] = 9;
+        edited.faces[2][0] = MARKER;
+        edited.points[3][1] += UNIT;
+        let list = edits_between(&base, &edited).unwrap();
+        assert_eq!(list.changed.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(list.changed[&1].to.texture, 9);
+        assert_eq!(list.removed.keys().copied().collect::<Vec<_>>(), [2]);
+        assert_eq!(list.moved.keys().copied().collect::<Vec<_>>(), [3]);
+        assert!(!list.adds());
+        // The list applied to the first phase's course is the second phase's, the hidden face kept.
+        let mut applied = base.clone();
+        list.apply_keeping_removed(&mut applied).unwrap();
+        assert_eq!(applied.points, edited.points);
+        assert_eq!(applied.faces[1], edited.faces[1]);
+    }
+
+    #[test]
+    fn faces_and_points_added_after_the_last_are_added_to_the_list() {
+        let base = course();
+        let mut edited = base.clone();
+        let at = edited.points.len() as u32;
+        edited.points.push([0, 60 * UNIT, 0]);
+        let mut face = [0u8; super::super::image::FACE];
+        face[1] = 3;
+        for (k, p) in [0, 1, at, at].into_iter().enumerate() {
+            set_dword(&mut face, 4 + 4 * k, p);
+        }
+        edited.faces.push(face);
+        let list = edits_between(&base, &edited).unwrap();
+        assert_eq!(list.added_points, [[0, 60 * UNIT, 0]]);
+        assert_eq!(list.added_faces.len(), 1);
+        assert_eq!(list.base, Some(Base::of(&base)));
+        let mut applied = base.clone();
+        list.apply_keeping_removed(&mut applied).unwrap();
+        assert_eq!(applied.faces, edited.faces);
+        assert_eq!(applied.points, edited.points);
+    }
+
+    #[test]
+    fn a_second_phase_that_does_not_keep_the_numbers_is_refused_with_the_reason() {
+        let base = course();
+        let mut fewer = base.clone();
+        fewer.faces.pop();
+        let mut other_corner = base.clone();
+        set_dword(&mut other_corner.faces[0], 4, 5);
+        let mut object_gone = base.clone();
+        let last = object_gone.faces.len() - 1;
+        object_gone.faces[last][1] = 6;
+        let mut added_far = base.clone();
+        let mut face = base.faces[0];
+        set_dword(&mut face, 4, 9999);
+        added_far.faces.push(face);
+        for (edited, what) in [
+            (fewer, "left"),
+            (other_corner, "more than its look"),
+            (object_gone, "more than its look"),
+            (added_far, "added face"),
+        ] {
+            let why = edits_between(&base, &edited).unwrap_err().0;
+            assert!(why.contains(what), "{what}: {why}");
+        }
+    }
+}
