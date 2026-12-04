@@ -429,7 +429,7 @@ pub(super) fn race_from_menu(o: crate::owners::Owners<'static>) -> Result<(), Re
 /// closed, everything tidied (the controls released, the stage and the race's sounds freed),
 /// the settings taken out, then the menus' screen mode, sounds and scene. Each step is tried
 /// whatever the one before did: a race that failed early has not made all of them.
-fn tear_down_after_trouble(o: crate::owners::Owners<'static>) {
+pub(crate) fn tear_down_after_trouble(o: crate::owners::Owners<'static>) {
     use crate::race::single_rally::{Call, step};
     let race = o.race;
     let tried = |what: &str, r: Result<(), Refused>| {

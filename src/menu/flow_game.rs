@@ -496,6 +496,14 @@ impl flow::Game for Game<'_> {
             C::TimeTrialSelectStage => self.screen(ScreenId::TimeTrialSelectStage)?,
             C::TimeTrialService => m::time_trial_service::time_trial_service(menus, entry)?,
             C::Race { next, kind } => {
+                // The stage choice's course is chosen as the race starts, as an arcade level's is.
+                if matches!(
+                    kind,
+                    rc2k_core::menu::flow::RaceKind::SingleRally
+                        | rc2k_core::menu::flow::RaceKind::TimeTrial
+                ) {
+                    crate::menu::stage_choice::choose_course(self.owners)?;
+                }
                 crate::race::single_rally_race::single_rally_race(
                     self.owners,
                     u32::from(next),

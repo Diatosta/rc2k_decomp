@@ -170,3 +170,15 @@ pub(super) fn keep_number_within(o: Owners<'static>) {
         rc2k_core::menu::steps::stage_number_within(number, stages),
     );
 }
+
+/// Before the race of a stage the stage choice made (a single rally's or a time trial's): the
+/// course its rally's program builds, when the rally names one (the race then asks the program
+/// for it), none otherwise.
+pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
+    let selection = selection_in(o.menus, o.system)?.ok_or(crate::errors::BadInput(
+        "no stage tables for the choice: the race has no course to choose",
+    ))?;
+    let stages = &*o.system.records().stage_tables();
+    crate::race::program_course::choose(stages.mod_course_of(selection.record)?);
+    Ok(())
+}

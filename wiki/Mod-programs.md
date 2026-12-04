@@ -405,6 +405,7 @@ own numbers (the origins part names each face's stage and number, the sections t
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries as tables of the joins file (the golden test
 `connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.45 s with a few entries (0.1 to 0.2 s natively on the largest rally); a corner or
 merge entry gives a face a point of its own, which the editor shows by making the scene again (not in place).
+The entries are applied in the order of the document, each finding its faces in the course the entries before it left: a face a later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge on faces an earlier one moved still finds them.
 
 ## What exists, and what comes next
 
