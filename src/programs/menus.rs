@@ -1,0 +1,234 @@
+//! The mods' menu entries: what the game asks the interface programs of the mods in force for a
+//! place (`menu.entries`), the pick of an entry (`menu.pick`) and the action the program answers
+//! it with, run only after the game has looked at it again.
+//!
+//! A place's rows are `rc2k_core::menu::places::resolve` of the game's own rows and the programs'
+//! answers. A program is asked when a menu opens, not for every frame; an answer that cannot be
+//! put on the list is left out and the program is told off (stopped, with a notice) as for any
+//! reply the checks refuse.
+
+use super::interface::{CallResult, EventCall};
+use crate::errors::{BadInput, Refused};
+use crate::owners::Owners;
+use rc2k_core::menu::places::{Contribution, Origin, Resolved, Row, resolve};
+use rc2k_core::programs::interface::draw::DrawContext;
+use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
+use rc2k_program::action::Action;
+use rc2k_program::event::Event;
+use rc2k_program::menu::{BaseEntry, EntriesIn, Pick, PickIn, Place};
+use rc2k_program::query::MenuState;
+use rc2k_program::registration::Param;
+
+fn log(text: &str) {
+    crate::program_log::log(&format!("mods: menus: {text}"));
+}
+
+/// What a menu call is told of where the menus are.
+fn state_of(entry: &str) -> MenuState {
+    MenuState {
+        page: 0,
+        entry: entry.to_owned(),
+        players: 1,
+        cars: Vec::new(),
+    }
+}
+
+fn context() -> ReplyContext {
+    ReplyContext {
+        draw: DrawContext {
+            pictures: 0,
+            fonts: 1,
+        },
+    }
+}
+
+/// The mods in force that have an interface program, as `(id, name)`.
+fn programs_in_force() -> Vec<(String, String)> {
+    crate::mods::rows()
+        .into_iter()
+        .filter(|row| row.in_force && matches!(row.status, crate::mods::Status::On))
+        .filter(|row| super::session::has_interface(&row.id))
+        .map(|row| (row.id, row.name))
+        .collect()
+}
+
+/// What the mod's program answers to `menu.entries` for `place`: nothing for a mod with no
+/// handler for it or none that runs.
+fn ask_entries(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    place: Place,
+    base: &[BaseEntry],
+) -> Option<Contribution> {
+    let input = EntriesIn {
+        place,
+        base: base.to_vec(),
+        state: state_of(""),
+    }
+    .block()
+    .ok()?;
+    let result = super::session::call(
+        o,
+        mod_id,
+        &EventCall {
+            event: Event::MenuEntries,
+            param: Param::Place(place),
+            input: &input,
+            context: context(),
+            menu_state: Some(state_of("")),
+        },
+    );
+    match result {
+        CallResult::Reply(Decoded::Entries(out)) => Some(Contribution {
+            mod_id: mod_id.to_owned(),
+            mod_name: mod_name.to_owned(),
+            out,
+        }),
+        _ => None,
+    }
+}
+
+/// Tells the programs whose answer was left out, and puts the list right.
+fn report(place: Place, resolved: &Resolved) {
+    for problem in &resolved.problems {
+        let why = format!("its menu.entries for {} {}", place.name(), problem.reason);
+        log(&format!("{}: {why}", problem.mod_id));
+        super::session::refuse(&problem.mod_id, &why);
+    }
+}
+
+/// The rows of `place`: `base` with the answers of every mod in force put on it.
+pub(crate) fn rows_of(o: Owners<'static>, place: Place, base: &[BaseEntry]) -> Vec<Row> {
+    let contributions: Vec<Contribution> = programs_in_force()
+        .into_iter()
+        .filter_map(|(id, name)| ask_entries(o, &id, &name, place, base))
+        .collect();
+    let resolved = resolve(place, base, &contributions);
+    report(place, &resolved);
+    resolved.rows
+}
+
+/// The entries the mod `mod_id` has in `place`, with no other mod's and none of the game's: what
+/// a mod's own page lists (the Mods page lets no program touch the game's rows, so this is the
+/// whole of what a mod puts there).
+pub(crate) fn entries_of(o: Owners<'static>, mod_id: &str, place: Place) -> Vec<Row> {
+    let Some((id, name)) = programs_in_force().into_iter().find(|(id, _)| id == mod_id) else {
+        return Vec::new();
+    };
+    let Some(contribution) = ask_entries(o, &id, &name, place, &[]) else {
+        return Vec::new();
+    };
+    let resolved = resolve(place, &[], &[contribution]);
+    report(place, &resolved);
+    resolved.rows
+}
+
+/// What picking a row came to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Picked {
+    /// The row is the game's own (or the program is off, or gave no verb): the caller does what
+    /// the game does for it.
+    NotAnEntry,
+    /// The program's action was run; the row list may have changed.
+    Done,
+    /// The program asked to open its own settings: the caller shows them.
+    OpenSettings,
+}
+
+/// The player picked `row` of `place` on page `page`: the mod's program is asked what to do and
+/// its action is run. The action is checked once more here: a message gets the mod's name, a
+/// setting must be the mod's own and the number one of its values; anything else stops the program.
+pub(crate) fn pick(
+    o: Owners<'static>,
+    place: Place,
+    row: &Row,
+    player: u8,
+    page: u32,
+) -> Result<Picked, Refused> {
+    let Origin::Mod {
+        mod_id,
+        mod_name,
+        key,
+        ..
+    } = &row.origin
+    else {
+        return Ok(Picked::NotAnEntry);
+    };
+    if !row.pickable() {
+        return Ok(Picked::NotAnEntry);
+    }
+    let input = PickIn {
+        pick: Pick {
+            place,
+            key: key.clone(),
+            player,
+            page,
+        },
+        state: state_of(&row.id),
+    }
+    .block()
+    .map_err(|_| BadInput("a menu pick whose input does not fit its block"))?;
+    let result = super::session::call(
+        o,
+        mod_id,
+        &EventCall {
+            event: Event::MenuPick,
+            param: Param::None,
+            input: &input,
+            context: context(),
+            menu_state: Some(state_of(&row.id)),
+        },
+    );
+    let CallResult::Reply(Decoded::Action(action)) = result else {
+        return Ok(Picked::NotAnEntry);
+    };
+    run(o, mod_id, mod_name, action)
+}
+
+/// Runs the action a program answered a pick with.
+fn run(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    action: Action,
+) -> Result<Picked, Refused> {
+    match action {
+        Action::Nothing | Action::ClosePage => Ok(Picked::Done),
+        Action::ShowMessage { text, .. } => {
+            crate::error_dialog::notice(&format!("{mod_name}: {text}"));
+            Ok(Picked::Done)
+        }
+        Action::OpenModSettings => {
+            if crate::mods::setting_count(mod_id) == 0 {
+                let why = "asked to open its settings, which it has none of";
+                log(&format!("{mod_id}: {why}"));
+                super::session::refuse(mod_id, why);
+                return Ok(Picked::Done);
+            }
+            Ok(Picked::OpenSettings)
+        }
+        Action::SetOwnSetting { name, value } => {
+            match crate::mods::set_own_setting(mod_id, &name, value) {
+                Ok(()) => crate::mods::apply_values(o)?,
+                Err(why) => {
+                    let why = format!("asked for a setting change the game cannot make: {why}");
+                    log(&format!("{mod_id}: {why}"));
+                    super::session::refuse(mod_id, &why);
+                }
+            }
+            Ok(Picked::Done)
+        }
+        // Not allowed by what a menu pick may ask for, yet (a page or a race start have their own
+        // lanes); the decoder lets them through, so the game says no here.
+        Action::OpenPage(_) | Action::StartRace(_) => {
+            let why = format!(
+                "asked for {:?}, which a menu entry cannot do yet",
+                action.verb()
+            );
+            log(&format!("{mod_id}: {why}"));
+            super::session::refuse(mod_id, &why);
+            Ok(Picked::Done)
+        }
+    }
+}

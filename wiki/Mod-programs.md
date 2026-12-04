@@ -243,6 +243,39 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
 - **What a call costs** (a program that draws nothing itself, so the figures are the game's side: the call, the checks of
   the list and its shapes; measured with a stub program, `measure_hud_call_costs` in the host's tests, 2026-12-03):
 
+### Menu entries
+
+A mod's interface program may add entries to the game's menus. It registers `menu.entries` for a *place* (a named list the
+game fills: `main.modes`, `single.rallies`, `time_trial.rallies`, `arcade.rallies`, `options.pages`, `mods.pages`) and one
+`menu.pick`. The game asks `menu.entries` when a menu opens (not every frame): the input (`rc2k_program::menu::EntriesIn`)
+is the place, the rows the place already has (the game's own, with the labels the player sees) and where the menus are.
+The answer (`EntriesOut`) may **add** entries (a key, a label of at most 64 characters, `Last` or `Before` / `After` another
+key, enabled, shown / hidden / locked with a reason), **hide** the game's rows and **replace** them (a replacement shows the
+mod's name after its label, so it cannot pass for the game's). The ways to the Mods page (`main.options`, `options.mods`) and
+everything of the mods page's own list are never hideable or replaceable: an answer that tries is refused. The final list
+of a place is the game's rows with each mod's answer put on in the mods' order (`rc2k_core::menu::places::resolve`); an
+answer that cannot be put on (a row that is not there, an ordering key that is not there, an entry twice, too many) is left
+out whole and the program is stopped with a notice, as for any reply the checks refuse. With no program, a place is the
+game's own list.
+
+When the player picks an entry the game calls `menu.pick` (`PickIn`: the entry's key, the player, the page) and the program
+answers one action. The verbs a pick may do today, each checked again by the game when it runs them:
+
+- `ShowMessage(text, kind)`: the game's message box, the mod's name in front of the text (at most 512 characters).
+- `OpenModSettings`: the mod's settings page (refused, and the program stopped, if the mod has no settings).
+- `SetOwnSetting(name, value)`: the mod's own setting only; the number is a switch's 0 or 1, a slider's value or a
+  choice's place in its list, and must be one of the setting's values; it is kept like a step on the settings page.
+- `Nothing`. The other verbs (`OpenPage`, `StartRace`) have lanes of their own; a pick that asks for one now stops the
+  program.
+
+Where the entries show: of the places, the one a screen is built for today is `mods.pages`. A mod whose program adds entries
+there has a row "menu entries" on its page of the mods list (after its settings and its HUD pieces row), with the number of
+entries as its value; Enter opens a page of them, ten to a page (the button under the rows goes on to the next page, Escape
+goes back), a locked entry shows its reason in the value column and cannot be picked. The other places' lists are resolved
+and their `menu.entries` calls made by the same code, but their screens (the main menu's and the options' carousels, the
+rally lists) are still the game's fixed ones. The sample mod `menu_entries` shows each verb.
+
+
   | List | Call and checks | Shapes | Machine |
   | --- | --- | --- | --- |
   | 1 rectangle | 0.5 us | 0.1 us | Dell (i5-1335U) |

@@ -109,9 +109,11 @@ fn restore(o: Owners<'static>, records: &Snapshot) -> Result<(), BadInput> {
     for (rally, bytes) in records.rally_times.chunks(each).enumerate() {
         o.saves.rally_times.set_table_bytes(rally, bytes);
     }
+    // The tables are read before the tables' store is borrowed to write: reading them borrows it.
+    let record_tables = crate::menu::set_up_front_end::record_tables(o.system);
     let mut stages = o.system.records().stage_tables_mut();
     let mut words = records.holders.iter();
-    for table in crate::menu::set_up_front_end::record_tables(o.system) {
+    for table in record_tables {
         for record in table.rows_mut(&mut stages)? {
             for w in HOLDER_WORDS {
                 record.set_word(w, *words.next().ok_or(WRONG)?);

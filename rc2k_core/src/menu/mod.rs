@@ -27,6 +27,7 @@ pub mod modes;
 pub mod navigation;
 pub mod notice;
 pub mod passes;
+pub mod places;
 pub mod player;
 pub mod points;
 pub mod record_kinds;

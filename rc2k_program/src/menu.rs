@@ -4,8 +4,11 @@
 //! program may add entries, hide the base game's and replace them; the game keeps what makes the
 //! mods manageable out of reach (`is_protected`).
 
-use crate::block::Fields;
-use crate::wire::Out;
+use crate::block::{Block, BlockError, BlockWriter, Fields};
+use crate::limits::MAX_ENTRIES_PER_PLACE;
+use crate::query::MenuState;
+use crate::tags::interface as tag;
+use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -62,9 +65,9 @@ impl Place {
     }
 }
 
-/// The base entries no program may hide or replace: the Mods page and the switch that turns every
-/// mod off, so a player can always get to the mods and out of them.
-pub const PROTECTED_BASE_KEYS: &[&str] = &["main.mods", "mods.all_off"];
+/// The base entries no program may hide or replace: the ways to the Mods page (the main menu's
+/// options and the options' mods), so a player can always get to the mods and switch them off.
+pub const PROTECTED_BASE_KEYS: &[&str] = &["main.options", "options.mods"];
 
 /// Whether a program may not hide or replace the base entry `key` of `place`.
 pub fn is_protected(place: Place, key: &str) -> bool {
@@ -169,6 +172,31 @@ pub struct EntriesOut {
     pub replace: Vec<Replacement>,
 }
 
+impl EntriesOut {
+    /// The output block of a `menu.entries` call (a program's side). Refused: more than a block
+    /// holds.
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut block = BlockWriter::new();
+        for entry in &self.add {
+            let mut out = Out::new(1);
+            entry.write(&mut out);
+            block.record(tag::OUT_ENTRY_ADD, &out.finish()?)?;
+        }
+        for key in &self.hide {
+            let mut out = Out::new(1);
+            out.text(key);
+            block.record(tag::OUT_ENTRY_HIDE, &out.finish()?)?;
+        }
+        for replacement in &self.replace {
+            let mut out = Out::new(1);
+            out.text(&replacement.target);
+            replacement.entry.write(&mut out);
+            block.record(tag::OUT_ENTRY_REPLACE, &out.finish()?)?;
+        }
+        Ok(block.finish())
+    }
+}
+
 /// A row the place already has, as `menu.entries` is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BaseEntry {
@@ -219,6 +247,84 @@ impl Pick {
     }
 }
 
+/// What `menu.entries` is called with: the place, the rows it already has (the game's own, with
+/// the labels the player sees) and where the menus are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntriesIn {
+    pub place: Place,
+    pub base: Vec<BaseEntry>,
+    pub state: MenuState,
+}
+
+impl EntriesIn {
+    /// The input block. Refused: more rows than a place may hold.
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        if self.base.len() > MAX_ENTRIES_PER_PLACE {
+            return Err(BlockError::TooLong);
+        }
+        let mut block = BlockWriter::new();
+        let mut place = Out::new(1);
+        place.u32(self.place.code());
+        block.record(tag::IN_PLACE, &place.finish()?)?;
+        for base in &self.base {
+            let mut out = Out::new(1);
+            base.write(&mut out);
+            block.record(tag::IN_BASE_ENTRY, &out.finish()?)?;
+        }
+        let mut state = Out::new(1);
+        self.state.write(&mut state);
+        block.record(tag::IN_MENU_STATE, &state.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `menu.entries` call got, read back (a program's side). `None` for a block that
+    /// is not one.
+    pub fn parse(bytes: &[u8]) -> Option<EntriesIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_PLACE).ok()?)?;
+        let place = Place::from_code(rec.fields.u32()?)?;
+        let mut base = Vec::new();
+        for record in block.all(tag::IN_BASE_ENTRY) {
+            if base.len() == MAX_ENTRIES_PER_PLACE {
+                return None;
+            }
+            base.push(BaseEntry::read(&mut Rec::open(record)?.fields)?);
+        }
+        let state =
+            MenuState::read(&mut Rec::open(block.required(tag::IN_MENU_STATE).ok()?)?.fields)?;
+        Some(EntriesIn { place, base, state })
+    }
+}
+
+/// What `menu.pick` is called with: the entry picked and where the menus are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickIn {
+    pub pick: Pick,
+    pub state: MenuState,
+}
+
+impl PickIn {
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut block = BlockWriter::new();
+        let mut pick = Out::new(1);
+        self.pick.write(&mut pick);
+        block.record(tag::IN_PICK, &pick.finish()?)?;
+        let mut state = Out::new(1);
+        self.state.write(&mut state);
+        block.record(tag::IN_MENU_STATE, &state.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// The input a `menu.pick` call got, read back (a program's side).
+    pub fn parse(bytes: &[u8]) -> Option<PickIn> {
+        let block = Block::parse(bytes).ok()?;
+        let pick = Pick::read(&mut Rec::open(block.required(tag::IN_PICK).ok()?)?.fields)?;
+        let state =
+            MenuState::read(&mut Rec::open(block.required(tag::IN_MENU_STATE).ok()?)?.fields)?;
+        Some(PickIn { pick, state })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,7 +353,7 @@ mod tests {
     #[test]
     fn the_mods_page_and_the_off_switch_are_protected() {
         assert!(is_protected(Place::ModsPages, "anything"));
-        assert!(is_protected(Place::MainModes, "main.mods"));
+        assert!(is_protected(Place::MainModes, "main.options"));
         assert!(!is_protected(Place::MainModes, "main.single"));
     }
 
@@ -276,6 +382,48 @@ mod tests {
                 assert!(rec.ends(1));
             }
         }
+    }
+
+    fn state() -> MenuState {
+        MenuState {
+            page: 0,
+            entry: "game:1".into(),
+            players: 2,
+            cars: alloc::vec!["game:car:3".into()],
+        }
+    }
+
+    #[test]
+    fn the_inputs_of_a_menu_call_round_trip_and_a_cut_block_is_not_one() {
+        let entries = EntriesIn {
+            place: Place::ModsPages,
+            base: alloc::vec![BaseEntry {
+                key: "a".into(),
+                label: "A".into()
+            }],
+            state: state(),
+        };
+        let bytes = entries.block().unwrap();
+        assert_eq!(EntriesIn::parse(&bytes), Some(entries.clone()));
+        assert_eq!(EntriesIn::parse(&bytes[..bytes.len() - 2]), None);
+        assert_eq!(EntriesIn::parse(&[]), None);
+        let pick = PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "k".into(),
+                player: 0,
+                page: 1,
+            },
+            state: state(),
+        };
+        let bytes = pick.block().unwrap();
+        assert_eq!(PickIn::parse(&bytes), Some(pick));
+        assert_eq!(PickIn::parse(&EntriesIn::block(&entries).unwrap()), None);
+        let many = EntriesIn {
+            base: alloc::vec![entries.base[0].clone(); MAX_ENTRIES_PER_PLACE + 1],
+            ..entries
+        };
+        assert!(many.block().is_err());
     }
 
     #[test]

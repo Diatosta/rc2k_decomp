@@ -238,6 +238,9 @@ fn draw_mods(
         if advanced_items::hud_open() {
             return draw_mod_hud(o, canvas, place);
         }
+        if advanced_items::menu_open() {
+            return draw_mod_menu(o, canvas);
+        }
         return draw_mod_settings(o, canvas, place, &rows[place]);
     }
     let view = mods_view(n, rows.len());
@@ -392,6 +395,48 @@ fn draw_mod_hud(
     Ok(())
 }
 
+/// The page of the open mod's menu entries: one row for each entry of the page, its label on the
+/// left and, on the right, why it cannot be picked (a locked one's reason, or "off").
+fn draw_mod_menu(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+) -> Result<(), Refused> {
+    use crate::screens::game_screen::SettingsScreen;
+    use rc2k_core::menu::places::{page_rows, pages};
+    let own = |n: u32| own_text(o.strings, n);
+    let (rows, page) = advanced_items::menu_rows();
+    let per_page = advanced_items::MENU_PER_PAGE;
+    let shown = page_rows(page, rows.len(), per_page);
+    for slot in 0..ROW_SLOTS {
+        let hidden = slot >= shown.len();
+        set_look(o.menus, 2 + slot as u32, shown_look(id::BLANK), hidden)?;
+        crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
+            .update(|item| item.sprites = ItemSprite::Sprite(ACTION_SPRITE));
+    }
+    set_apply_button(o, false)?;
+    let more = pages(rows.len(), per_page) > 1;
+    set_turn_button(o, if more { id::MODS_MORE } else { id::MODS_BUTTON })?;
+    let values: Vec<(Vec<u8>, Vec<u8>)> = rows[shown]
+        .iter()
+        .map(|row| {
+            let right = match (&row.locked, row.enabled) {
+                (Some(reason), _) => crate::files::ansi_bytes(&shorten(reason, MOD_LINE_CHARS)),
+                (None, false) => own(id::OFF),
+                (None, true) => Vec::new(),
+            };
+            (
+                crate::files::ansi_bytes(&shorten(&row.shown_label(), SPLIT_LEFT_CHARS)),
+                right,
+            )
+        })
+        .collect();
+    let notes = vec![own(id::MODS_MENU_HELP)];
+    let mut screen = SettingsScreen::new(canvas, o);
+    rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
+    Ok(())
+}
+
 /// `text` with each "{}" put for the next of `numbers`.
 fn filled(text: &[u8], numbers: &[usize]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() + 8);
@@ -432,7 +477,8 @@ fn draw_mod_settings(
     let own = |n: u32| own_text(o.strings, n);
     let settings = crate::mods::settings_of(place);
     let pieces = crate::mods::hud_pieces_at(place);
-    let lines = 1 + settings.len() + usize::from(!pieces.is_empty());
+    let entries = advanced_items::menu_rows().0.len();
+    let lines = 1 + settings.len() + usize::from(!pieces.is_empty()) + usize::from(entries > 0);
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -479,6 +525,13 @@ fn draw_mod_settings(
         values.push((
             own(id::MODS_HUD),
             filled(&own(id::MODS_HUD_COUNT), &[on, pieces.len()]),
+        ));
+    }
+    // The row that opens the mod's menu entries, and how many there are.
+    if entries > 0 {
+        values.push((
+            own(id::MODS_MENU),
+            filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
     }
     let mut notes = Vec::new();

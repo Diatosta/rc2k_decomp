@@ -201,6 +201,20 @@ impl InterfaceHost {
         })
     }
 
+    /// Whether the mod has an interface program (running or not).
+    pub(crate) fn has_program(&self, mod_id: &str) -> bool {
+        self.programs.iter().any(|p| p.spec.mod_id == mod_id)
+    }
+
+    /// Stops the mod's program for an answer that was fine to read but that the game cannot do
+    /// (an action naming something the mod does not have): the same as for a reply the checks
+    /// refuse, so a program is never left on after it asked for what it may not.
+    pub(crate) fn refuse(&mut self, mod_id: &str, why: &str) {
+        if let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) {
+            self.stop(n, why);
+        }
+    }
+
     /// The notices not yet shown, oldest first.
     pub(crate) fn take_notices(&mut self) -> Vec<String> {
         self.notices.drain(..).collect()

@@ -17,6 +17,7 @@ the switches of the command line are on [Running and options](Running-and-option
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
 - **Replacement textures of any size**: a texture's picture replaced by a larger one (`TX0900.png`, or the PCX itself at a larger size) drawn by the GPU renderer: [Graphics and the screen](#graphics-and-the-screen).
 - **Mods can draw HUD pieces** over the race for each player (flat shapes, anchored to the screen's corners and edges at any width, switched, scaled and moved on the mod's page): [Racing and the HUD](#racing-and-the-hud).
+- **Mods can add entries to a page of the mods list** (a message, a change of the mod's own settings, a way to its settings), listed on the mod's page under "menu entries": [Mod programs](Mod-programs#menu-entries).
 - **The GPU renderer, a 3D resolution up to 200 %, anisotropic filtering, anti-aliasing and sharp scaling**, on a second graphics page: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,

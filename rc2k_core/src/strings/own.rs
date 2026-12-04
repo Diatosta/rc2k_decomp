@@ -399,6 +399,11 @@ pub mod id {
     /// and the help line that says what the row opens.
     pub const MODS_HUD_COUNT: u32 = FIRST + 0x1E2;
     pub const MODS_SETTINGS_HELP_HUD: u32 = FIRST + 0x1E3;
+    /// A mod's page, on a mod whose program adds menu entries: the row that opens them, its value
+    /// ("{}" entries) and the help line of the page of the entries.
+    pub const MODS_MENU: u32 = FIRST + 0x1EB;
+    pub const MODS_MENU_COUNT: u32 = FIRST + 0x1EC;
+    pub const MODS_MENU_HELP: u32 = FIRST + 0x1ED;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -590,6 +595,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_hud_down", id::MODS_HUD_DOWN),
     ("advanced.mods_actions", id::MODS_ACTIONS),
     ("advanced.mods_hud_count", id::MODS_HUD_COUNT),
+    ("advanced.mods_menu", id::MODS_MENU),
+    ("advanced.mods_menu_count", id::MODS_MENU_COUNT),
+    ("advanced.mods_menu_help", id::MODS_MENU_HELP),
     (
         "advanced.mods_settings_help_hud",
         id::MODS_SETTINGS_HELP_HUD,
