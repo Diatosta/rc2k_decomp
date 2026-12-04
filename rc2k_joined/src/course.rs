@@ -463,6 +463,28 @@ impl CourseImage {
         self.origin = origin;
     }
 
+    /// The lists as a course file that keeps the cell records `records` as they are (the faces and
+    /// points are written in their order, whatever it is): for a course whose numbers are kept, not
+    /// one made for the loader (`pack`).
+    pub fn file_keeping(&self, records: &[u8]) -> Vec<u8> {
+        let mut header = self.header;
+        set_dword(&mut header, 4, (records.len() / RECORD) as u32);
+        set_dword(&mut header, 8, self.faces.len() as u32);
+        set_dword(&mut header, 12, self.points.len() as u32);
+        let mut file = Vec::with_capacity(
+            HEADER + records.len() + self.faces.len() * FACE + self.points.len() * POINT,
+        );
+        file.extend_from_slice(&header);
+        file.extend_from_slice(records);
+        file.extend(self.faces.iter().flatten());
+        for p in &self.points {
+            for v in p {
+                file.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        file
+    }
+
     /// Packs the lists: faces grouped by the cell of their first corner, points by their own
     /// cell, each cell's runs in a record. Refused: more cells than a record list holds (a face
     /// list past the loader's room is the caller's to check).

@@ -1,0 +1,16 @@
+id = "connected"
+name = "Connected rally"
+version = "1.1.0"
+author = "Sample"
+description = "The road builder of the connected rally as a course builder program (the stages of a rally joined by generated road), and its join editor, a mode of the stage editor."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/connected_builder.wasm"
+api = 1
+kind = "course_builder"
+
+[[programs]]
+file = "programs/connected_editor.wasm"
+api = 2
+kind = "interface"

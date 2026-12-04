@@ -6,13 +6,18 @@
 //! The same job runs natively (a source over the disk) and inside the program (a source over the
 //! game's `read`); the two give the same bytes, which the game's tests compare.
 
+use crate::course::{CourseImage, MADE_STAGE, Origin, RECORD, UNIT};
+use crate::doc_entries::{self, DocEntry};
 use crate::game::{self, PREFS_SIZE};
-use crate::{BuildError, Built, Direction, ModelReaches, Role, StageFiles};
+use crate::join_edit::{self, Hiding};
+use crate::join_frame::{RouteFrame, StageSpan};
+use crate::{BuildError, Built, Direction, ModelReaches, Role, StageFiles, joins};
 use rc2k_program::block::{Block, BlockWriter, Fields};
 use rc2k_program::built::{
-    self, ExtraPicture, InfoRecord, Map, MapPlace, Sheet, SheetPart, SheetTexture, TextureEntry,
-    TimedPlace,
+    self, ExtraPicture, InfoRecord, Map, MapPlace, Origins, Parts, Sheet, SheetPart, SheetTexture,
+    TextureEntry, TimedPlace,
 };
+use rc2k_program::editor::build_in::EditorBuildIn;
 use rc2k_program::limits::MAX_COURSE_REPORT_BYTES;
 use rc2k_program::tags::course_builder as tag;
 
@@ -157,8 +162,10 @@ fn reaches(source: &mut dyn Source, files: &[StageFiles]) -> Result<ModelReaches
     Ok(reaches)
 }
 
-/// Builds the rally `request` asks for from the source's files.
-pub fn build(source: &mut dyn Source, request: &Request) -> Result<Built, String> {
+/// Builds the rally `request` asks for from the source's files. `entries` is the text of the
+/// entries of the rally's document that shape the build (`doc_entries::joins_text`), laid after the
+/// mod's own joins text.
+pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Result<Built, String> {
     let total = request.places.len() as u32 + 3;
     source.progress(0, total)?;
     let files = request
@@ -175,8 +182,14 @@ pub fn build(source: &mut dyn Source, request: &Request) -> Result<Built, String
         &must(source, "files/m/markinfo")?,
         &must(source, "files/b/textinfo")?,
     );
-    let joins = String::from_utf8(must(source, JOINS_FILE)?)
+    let mut joins = String::from_utf8(must(source, JOINS_FILE)?)
         .map_err(|_| format!("the file {JOINS_FILE} is not UTF-8 text"))?;
+    if !entries.is_empty() {
+        if !joins.ends_with('\n') {
+            joins.push('\n');
+        }
+        joins.push_str(entries);
+    }
     source.progress(total - 2, total)?;
     let model_reaches = reaches(source, &files)?;
     source.progress(total - 1, total)?;
@@ -216,13 +229,14 @@ fn word(v: usize) -> Result<u32, String> {
     u32::try_from(v).map_err(|_| "a number of the course is too large".to_owned())
 }
 
-/// Where each face of the course came from: the stage's own file (its number there) or the builder.
-fn origins_of(built: &Built) -> Result<built::Origins, String> {
+/// Where each face of the course came from: the stage's own file (its number there) or the builder
+/// (its number in the course).
+fn origins_of(origins: &[Option<Origin>]) -> Result<built::Origins, String> {
     let mut sources = vec!["made by the builder".to_owned()];
     let mut stages: Vec<u32> = Vec::new();
-    let mut faces = Vec::with_capacity(built.course.origins.len());
-    for (n, origin) in built.course.origins.iter().enumerate() {
-        faces.push(match origin {
+    let mut faces = Vec::with_capacity(origins.len());
+    for (n, origin) in origins.iter().enumerate() {
+        faces.push(match origin.filter(|o| o.stage != MADE_STAGE) {
             None => (0, word(n)?),
             Some(o) => {
                 let at = match stages.iter().position(|&s| s == o.stage) {
@@ -340,7 +354,7 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
             })
             .collect(),
         sheets,
-        origins: Some(origins_of(built)?),
+        origins: Some(origins_of(&built.course.origins)?),
         info_records: built
             .info_records
             .iter()
@@ -405,11 +419,301 @@ pub fn output(built: &Built) -> Result<Vec<u8>, String> {
     Ok(block.finish())
 }
 
-/// The whole job: the input block in, the output block out.
+/// How the second phase leaves the course.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// Made for the loader, as a build with the edits in it would be: hidden faces taken away, the
+    /// faces and points grouped by cell. A race's course.
+    Pack,
+    /// The first phase's numbers kept: a hidden face is given a type byte nothing draws, new faces
+    /// and points stand after the last, the cell records are the first phase's. The editor's course.
+    Keep,
+}
+
+/// The type byte of a face `Finish::Keep` hides: nothing draws it.
+const HIDDEN: u8 = 0x80;
+
+/// The source of the faces an entry adds, in a course that keeps the first phase's numbers.
+const ADDED: &str = "added by an entry";
+
+/// The document of a target, from the mod's own files (the game's text). A target with no file
+/// has no entries.
+fn read_document(source: &mut dyn Source, target: &str) -> Result<Vec<DocEntry>, String> {
+    let key = doc_entries::TEMPLATE.replace("{target}", target);
+    match may(source, &key)? {
+        None => Ok(Vec::new()),
+        Some(bytes) => {
+            let text = String::from_utf8(bytes)
+                .map_err(|_| format!("the file {key} is not UTF-8 text"))?;
+            doc_entries::parse_document(&text).map_err(|e| format!("the file {key}: {e}"))
+        }
+    }
+}
+
+/// The whole job: the input block in, the output block out. A race's input gives the stages, and
+/// the rally's document (when it is one of the game's rallies) the entries; the editor's input
+/// gives the target and, in the first phase, the entries that shape the build and, in the second,
+/// the first phase's output with the entries applied after it.
 pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
-    let request = Request::parse(input)?;
-    let built = build(source, &request)?;
-    output(&built)
+    match EditorBuildIn::parse(input)? {
+        None => {
+            let request = Request::parse(input)?;
+            let backward = request.direction == Direction::Backward;
+            let entries = match doc_entries::target_of(&request.places, request.direction) {
+                Ok(target) => read_document(source, &target)?,
+                Err(_) => Vec::new(),
+            };
+            let before =
+                doc_entries::joins_text(&entries, backward, |k| !doc_entries::is_after_build(k));
+            let first = output(&build(source, &request, &before)?)?;
+            let after = doc_entries::joins_text(&entries, backward, doc_entries::is_after_build);
+            if after.is_empty() {
+                return Ok(first);
+            }
+            second(source, &first, &request, &after, Finish::Pack)
+        }
+        Some(editor) => {
+            let (places, direction) = doc_entries::stages_of(editor.target)?;
+            let request = Request { places, direction };
+            let backward = direction == Direction::Backward;
+            let phase = u8::from(editor.base.is_some());
+            let mut entries = Vec::new();
+            for e in editor.entries.iter().filter(|e| e.phase == phase) {
+                entries.push(doc_entries::decode(e.kind, e.payload)?);
+            }
+            match editor.base {
+                None => {
+                    let before = doc_entries::joins_text(&entries, backward, |_| true);
+                    output(&build(source, &request, &before)?)
+                }
+                Some(base) => {
+                    let after = doc_entries::joins_text(&entries, backward, |_| true);
+                    if after.is_empty() {
+                        return Ok(base.to_vec());
+                    }
+                    second(source, base, &request, &after, Finish::Keep)
+                }
+            }
+        }
+    }
+}
+
+/// The picture byte each face of a stage's own course file has.
+fn picture_bytes(source: &mut dyn Source, stage: u32) -> Result<Vec<u8>, String> {
+    let file = must(source, &format!("srclvls/level{stage:02}/cdat00c"))?;
+    let image =
+        CourseImage::parse(&file).map_err(|BuildError(why)| format!("stage {stage}: {why}"))?;
+    Ok(image.faces.iter().map(|f| f[1]).collect())
+}
+
+/// The stretch of the route each stage has, from the first phase's sections.
+fn spans_of(block: &Block<'_>, places: &[u32]) -> Result<Vec<StageSpan>, String> {
+    let data = block
+        .required(tag::OUT_SECTIONS)
+        .map_err(|e| format!("the first phase's sections: {e}"))?;
+    let mut f = Fields::new(data);
+    let count = f.u32().ok_or("the sections are cut short")? as usize;
+    if count != places.len() {
+        return Err(format!(
+            "the first phase made {count} sections for a rally of {} stages",
+            places.len()
+        ));
+    }
+    places
+        .iter()
+        .map(|&number| {
+            let (Some(first), Some(last), Some(_)) = (f.u32(), f.u32(), f.u32()) else {
+                return Err("the sections are cut short".to_owned());
+            };
+            Ok(StageSpan {
+                number,
+                first: first as usize,
+                last: last as usize,
+            })
+        })
+        .collect()
+}
+
+/// The first phase's course as the second phase works on it, with where each face came from and the
+/// route's frame that the made faces are named against (`join_edit::key_of`).
+pub fn course_of(
+    source: &mut dyn Source,
+    base: &[u8],
+    request: &Request,
+) -> Result<(CourseImage, RouteFrame), String> {
+    let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
+    let (image, _, frame) = open(source, &block, request)?;
+    Ok((image, frame))
+}
+
+fn open(
+    source: &mut dyn Source,
+    block: &Block<'_>,
+    request: &Request,
+) -> Result<(CourseImage, Origins, RouteFrame), String> {
+    let course = block
+        .required(tag::OUT_COURSE)
+        .map_err(|e| format!("the first phase's course: {e}"))?;
+    let parts = Parts::read(block).map_err(|e| format!("the first phase's parts: {e}"))?;
+    let origins = parts
+        .origins
+        .ok_or("the first phase's output has no record of where its faces came from")?;
+    let mut image = CourseImage::parse(course).map_err(|BuildError(why)| why)?;
+    if origins.faces.len() != image.faces.len() {
+        return Err("the first phase's origins and faces do not match".into());
+    }
+    // What each face is named by: its stage's face and that face's own picture byte.
+    let mut pictures: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut named = Vec::with_capacity(image.faces.len());
+    for &(index, number) in &origins.faces {
+        let label = origins
+            .sources
+            .get(usize::from(index))
+            .ok_or("a face of a source that is not listed")?;
+        let Some(stage) = label
+            .strip_prefix("stage ")
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            named.push(None);
+            continue;
+        };
+        if !pictures.iter().any(|(s, _)| *s == stage) {
+            pictures.push((stage, picture_bytes(source, stage)?));
+        }
+        let kind = pictures
+            .iter()
+            .find(|(s, _)| *s == stage)
+            .and_then(|(_, p)| p.get(number as usize))
+            .copied()
+            .ok_or_else(|| format!("stage {stage} has no face {number}"))?;
+        named.push(Some(Origin {
+            stage,
+            face: number,
+            kind,
+        }));
+    }
+    image.origin = named;
+    let chain = image.chain().map_err(|BuildError(why)| why)?;
+    let route = chain
+        .iter()
+        .map(|&c| {
+            let p = image.marker_place(c);
+            (
+                f64::from(p[0]) / f64::from(UNIT),
+                f64::from(p[2]) / f64::from(UNIT),
+            )
+        })
+        .collect();
+    let frame = RouteFrame::new(route, spans_of(block, &request.places)?)?;
+    Ok((image, origins, frame))
+}
+
+/// The report's text with what the second phase changed: the counts of its first line and a line
+/// for the edits applied.
+fn report_after(text: &str, faces: usize, points: usize, cells: usize, edits: usize) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    const AFTER: &str = " checkpoints, ";
+    if let Some(first) = lines.first_mut()
+        && let Some(at) = first.rfind(AFTER)
+    {
+        first.truncate(at + AFTER.len());
+        first.push_str(&format!("{faces} faces, {points} points, {cells} cells"));
+    }
+    if edits > 0 && lines.len() >= 2 {
+        lines.insert(
+            2.min(lines.len()),
+            format!("  {edits} edits of faces from the joins file applied to the finished course"),
+        );
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// The second phase: the entries (`after`, a joins file's tables) applied to the first phase's output
+/// `base`, the way the build applies them to the finished course.
+pub fn second(
+    source: &mut dyn Source,
+    base: &[u8],
+    request: &Request,
+    after: &str,
+    finish: Finish,
+) -> Result<Vec<u8>, String> {
+    let too_long = |e: rc2k_program::block::BlockError| format!("the result does not fit: {e}");
+    let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
+    let (mut image, mut origins, frame) = open(source, &block, request)?;
+    let course = block
+        .required(tag::OUT_COURSE)
+        .map_err(|e| format!("the first phase's course: {e}"))?;
+    let first_faces = image.faces.len();
+    let plan = joins::plan(after, &[], &request.places, request.direction)
+        .map_err(|BuildError(why)| why)?;
+    let hiding = match finish {
+        Finish::Pack => Hiding::Remove,
+        Finish::Keep => Hiding::Mark(HIDDEN),
+    };
+    let edits = join_edit::apply_hiding(&mut image, &plan.edits, &frame, hiding)
+        .map_err(|BuildError(why)| why)?;
+    let records = {
+        let at = crate::course::HEADER;
+        let count = crate::course::dword(course, 4) as usize;
+        course[at..at + count * RECORD].to_vec()
+    };
+    let (file, cells) = match finish {
+        Finish::Pack => {
+            let packed = image.pack();
+            origins = origins_of(&packed.origins)?;
+            let cells = packed.records.len() / RECORD;
+            (packed.file(), cells)
+        }
+        Finish::Keep => {
+            let source = match origins.sources.iter().position(|s| s == ADDED) {
+                Some(at) => at,
+                None => {
+                    origins.sources.push(ADDED.into());
+                    origins.sources.len() - 1
+                }
+            };
+            for n in first_faces..image.faces.len() {
+                origins.faces.push((
+                    u16::try_from(source).map_err(|_| "too many sources")?,
+                    word(n - first_faces)?,
+                ));
+            }
+            (image.file_keeping(&records), records.len() / RECORD)
+        }
+    };
+    let mut origin_block = BlockWriter::new();
+    Parts {
+        origins: Some(origins),
+        ..Parts::default()
+    }
+    .write(&mut origin_block)
+    .map_err(too_long)?;
+    let origin_block = origin_block.finish();
+    let origin_block = Block::parse(&origin_block).map_err(|e| format!("the origins: {e}"))?;
+    let origin_record = origin_block
+        .required(tag::OUT_ORIGINS)
+        .map_err(|e| format!("the origins: {e}"))?;
+    let (faces, points) = (image.faces.len(), image.points.len());
+    let mut out = BlockWriter::new();
+    for record in block.records() {
+        let data: Vec<u8> = match record.tag {
+            tag::OUT_COURSE => file.clone(),
+            tag::OUT_ORIGINS => origin_record.to_vec(),
+            tag::OUT_REPORT => report_after(
+                &String::from_utf8_lossy(record.data),
+                faces,
+                points,
+                cells,
+                edits,
+            )
+            .into_bytes(),
+            _ => record.data.to_vec(),
+        };
+        out.record(record.tag, &data).map_err(too_long)?;
+    }
+    Ok(out.finish())
 }
 
 #[cfg(test)]

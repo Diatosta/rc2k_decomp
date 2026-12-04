@@ -1,0 +1,28 @@
+name = "Kielder joined back"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 61
+direction = "reverse"
+
+[[stage]]
+course = 62
+direction = "reverse"
+
+[[stage]]
+course = 63
+direction = "reverse"
+
+[[stage]]
+course = 64
+direction = "reverse"
+
+[[stage]]
+course = 65
+direction = "reverse"
+
+[[stage]]
+course = 66
+direction = "reverse"

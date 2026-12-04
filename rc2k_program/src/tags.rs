@@ -113,6 +113,9 @@ pub mod interface {
     pub const IN_EDITOR_MENU_PICK: u16 = 0x0210;
     pub const IN_EDITOR_PANEL: u16 = 0x0211;
     pub const IN_EDITOR_PANEL_EVENT: u16 = 0x0212;
+    /// Input of `editor.doc_parse`, once: the document, the target and the text to read
+    /// (`editor::calls::DocParseIn`).
+    pub const IN_EDITOR_DOC_PARSE: u16 = 0x0213;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
@@ -305,6 +308,7 @@ mod tests {
             IN_EDITOR_MENU_PICK,
             IN_EDITOR_PANEL,
             IN_EDITOR_PANEL_EVENT,
+            IN_EDITOR_DOC_PARSE,
         ];
         let mut outputs = Vec::new();
         for set in [

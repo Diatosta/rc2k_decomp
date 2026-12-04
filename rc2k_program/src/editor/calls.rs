@@ -96,6 +96,42 @@ pub struct PanelEventIn {
     pub value: PageValue,
 }
 
+/// `editor.doc_parse`: the text of a file that is not the document's own (the old file a mod's
+/// `legacy_import` names) is to be read as entries of the document `document` of `target`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocParseIn {
+    pub document: String,
+    pub target: String,
+    pub text: Vec<u8>,
+}
+
+impl DocParseIn {
+    /// The block the handler is called with.
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        out.text(&self.document).text(&self.target).blob(&self.text);
+        let mut block = BlockWriter::new();
+        block.record_out(tag::IN_EDITOR_DOC_PARSE, out)?;
+        Ok(block.finish())
+    }
+
+    /// Reads the block a handler was called with: `None` if it is not a `doc_parse` call's.
+    pub fn parse(input: &[u8]) -> Option<DocParseIn> {
+        let block = Block::parse(input).ok()?;
+        let record = block
+            .records()
+            .find(|r| r.tag == tag::IN_EDITOR_DOC_PARSE)?;
+        let mut rec = Rec::open(record.data)?;
+        let f = &mut rec.fields;
+        let call = DocParseIn {
+            document: String::from(f.text()?),
+            target: String::from(f.text()?),
+            text: f.blob()?.to_vec(),
+        };
+        rec.ends(1).then_some(call)
+    }
+}
+
 /// Any of the editor events a handler is told about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorCallIn {
@@ -380,6 +416,17 @@ mod tests {
                 selection_revision: 3,
             }),
         ]
+    }
+
+    #[test]
+    fn a_doc_parse_call_reads_back() {
+        let call = DocParseIn {
+            document: "joins".into(),
+            target: "wales_fwd".into(),
+            text: b"version = 1\n".to_vec(),
+        };
+        assert_eq!(DocParseIn::parse(&call.block().unwrap()), Some(call));
+        assert_eq!(DocParseIn::parse(&[]), None);
     }
 
     #[test]

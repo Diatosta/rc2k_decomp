@@ -1,0 +1,1291 @@
+//! The connected rally's editor document: the nine kinds of entries a rally's joins have (the five
+//! that change the finished course's faces and the four that shape the road's land), as the editor
+//! holds them (a kind's number and a payload of fields) and as the joins file's tables (`join_doc`).
+//!
+//! The document of a rally driven one way is a file of the mod (`programs/joins/<target>.toml`,
+//! the game's document text) whose entries each name the join they belong to by its first stage.
+//! A face is named in one text field, as the joins file names it: by its stage and number, or by
+//! where the builder made it along the road (`face_text`, `parse_face`).
+
+use crate::Direction;
+use crate::join_doc::{Entry, JoinEntries};
+use crate::join_edit::{
+    ANY_KIND, AnchorText, CornerRefText, CornerText, FaceRef, MergeAt, MergeText, QuadText, Side,
+    TextureText,
+};
+use crate::joins::{GroundText, LightText, PictureText, RunText, SideText, TreeWallText};
+use rc2k_program::editor::entry::{
+    EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
+};
+
+/// The mode's id and the one document its entries are kept in.
+pub const MODE: &str = "connected:joins";
+pub const DOCUMENT: &str = "joins";
+/// Where the document of a target is kept in the mod.
+pub const TEMPLATE: &str = "programs/joins/{target}.toml";
+
+/// The kinds' numbers (never reused).
+pub const KIND_HIDE: u16 = 1;
+pub const KIND_CORNER: u16 = 2;
+pub const KIND_QUAD: u16 = 3;
+pub const KIND_TEXTURE: u16 = 4;
+pub const KIND_MERGE: u16 = 5;
+pub const KIND_RUN: u16 = 6;
+pub const KIND_GROUND: u16 = 7;
+pub const KIND_TREE_WALL: u16 = 8;
+pub const KIND_LIGHT: u16 = 9;
+
+/// The fields' record tags (a kind uses the ones it needs).
+pub const F_JOIN: u16 = 1;
+pub const F_FACE: u16 = 2;
+pub const F_CORNER: u16 = 3;
+pub const F_DX: u16 = 4;
+pub const F_DY: u16 = 5;
+pub const F_DZ: u16 = 6;
+pub const F_LIKE: u16 = 7;
+pub const F_FLIP: u16 = 8;
+pub const F_SHAPE: u16 = 9;
+pub const F_CORNERS: u16 = 10;
+pub const F_FROM_FACE: u16 = 11;
+pub const F_PLACE: u16 = 12;
+pub const F_STAGE: u16 = 13;
+pub const F_SIDE: u16 = 14;
+pub const F_FROM: u16 = 15;
+pub const F_TO: u16 = 16;
+pub const F_HEIGHT: u16 = 17;
+pub const F_DISTANCE: u16 = 18;
+pub const F_PICTURE: u16 = 19;
+pub const F_WIDEN: u16 = 20;
+pub const F_LOWER: u16 = 21;
+pub const F_ACTION: u16 = 22;
+pub const F_PART: u16 = 23;
+pub const F_VALUE: u16 = 24;
+
+/// The most characters of a face's name and of a list of corners.
+const FACE_CHARS: u16 = 160;
+const LIST_CHARS: u16 = 1200;
+/// The most corners a merge joins.
+const MOST_MERGED: usize = 16;
+/// The longest entry list a kind holds.
+const MOST_ENTRIES: u32 = 2048;
+/// The farthest a corner is moved, a stretch's end is along the road and a barrier stands, in
+/// thousandths of a metre (`join_edit::MOST_MOVE`, `joins`).
+const MOST_MOVE_MM: i32 = 200_000;
+const MOST_ALONG_MM: i32 = 2_000_000;
+
+fn field(tag: u16, key: &str, label: &str, ty: FieldType, required: bool) -> Field {
+    Field {
+        tag,
+        key: key.into(),
+        label: label.into(),
+        ty,
+        required,
+    }
+}
+
+fn metres(min: i32, max: i32) -> FieldType {
+    FieldType::Metres {
+        min,
+        max,
+        decimals: 3,
+    }
+}
+
+fn text(max_chars: u16) -> FieldType {
+    FieldType::Text { max_chars }
+}
+
+fn side_type() -> FieldType {
+    FieldType::Enum {
+        options: vec!["left".into(), "right".into()],
+    }
+}
+
+fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>) -> EntryKind {
+    fields.insert(
+        0,
+        field(
+            F_JOIN,
+            "join",
+            "Join (first stage)",
+            FieldType::Int { min: 1, max: 98 },
+            true,
+        ),
+    );
+    EntryKind {
+        id,
+        name: name.into(),
+        phase,
+        document: DOCUMENT.into(),
+        fields,
+        face_refs,
+        max_entries: MOST_ENTRIES,
+    }
+}
+
+/// The stretch of road beside a stage's end that four kinds act on.
+fn stretch() -> Vec<Field> {
+    vec![
+        field(
+            F_STAGE,
+            "stage",
+            "Stage whose end it is at",
+            FieldType::Int { min: 1, max: 99 },
+            true,
+        ),
+        field(F_SIDE, "side", "Side", side_type(), true),
+        field(
+            F_FROM,
+            "from",
+            "From (m along the road)",
+            metres(0, MOST_ALONG_MM),
+            true,
+        ),
+        field(
+            F_TO,
+            "to",
+            "To (m along the road)",
+            metres(0, MOST_ALONG_MM),
+            true,
+        ),
+    ]
+}
+
+/// The nine kinds, in the order of their numbers.
+pub fn kinds() -> Vec<EntryKind> {
+    let after = Phase::AfterBuild;
+    let before = Phase::BeforeBuild;
+    let by = |dx, dy, dz| {
+        vec![
+            field(
+                dx,
+                "dx",
+                "Move x (m)",
+                metres(-MOST_MOVE_MM, MOST_MOVE_MM),
+                true,
+            ),
+            field(
+                dy,
+                "dy",
+                "Move up (m)",
+                metres(-MOST_MOVE_MM, MOST_MOVE_MM),
+                true,
+            ),
+            field(
+                dz,
+                "dz",
+                "Move z (m)",
+                metres(-MOST_MOVE_MM, MOST_MOVE_MM),
+                true,
+            ),
+        ]
+    };
+    let mut corner = vec![
+        field(F_FACE, "face", "Face", text(FACE_CHARS), true),
+        field(
+            F_CORNER,
+            "corner",
+            "Corner",
+            FieldType::Int { min: 0, max: 3 },
+            true,
+        ),
+    ];
+    corner.extend(by(F_DX, F_DY, F_DZ));
+    let mut ground = stretch();
+    ground.push(field(
+        F_WIDEN,
+        "widen",
+        "Widen (m)",
+        metres(0, 60_000),
+        true,
+    ));
+    ground.push(field(
+        F_LOWER,
+        "lower",
+        "Lower (m)",
+        metres(-20_000, 20_000),
+        true,
+    ));
+    let mut run = stretch();
+    run.push(field(
+        F_HEIGHT,
+        "height",
+        "Height (m)",
+        metres(200, 40_000),
+        false,
+    ));
+    run.push(field(
+        F_DISTANCE,
+        "distance",
+        "Distance from the road's middle (m)",
+        metres(1_000, 200_000),
+        false,
+    ));
+    run.push(field(
+        F_PICTURE,
+        "picture",
+        "Picture (barrier, wall, terrain or a texture number)",
+        text(16),
+        false,
+    ));
+    let mut tree_wall = stretch();
+    tree_wall.push(field(
+        F_ACTION,
+        "action",
+        "Action",
+        FieldType::Enum {
+            options: vec!["move".into(), "drop".into()],
+        },
+        true,
+    ));
+    tree_wall.push(field(
+        F_PART,
+        "part",
+        "Part dropped",
+        FieldType::Enum {
+            options: vec!["wall".into(), "backdrop".into(), "both".into()],
+        },
+        false,
+    ));
+    tree_wall.push(field(
+        F_DISTANCE,
+        "distance",
+        "Distance from the road's middle (m)",
+        metres(0, 200_000),
+        false,
+    ));
+    let mut light = stretch();
+    light.push(field(
+        F_VALUE,
+        "value",
+        "Light (0 to 255)",
+        FieldType::Int { min: 0, max: 255 },
+        true,
+    ));
+    vec![
+        kind(
+            KIND_HIDE,
+            "Hide a face",
+            after,
+            1,
+            vec![field(F_FACE, "face", "Face", text(FACE_CHARS), true)],
+        ),
+        kind(KIND_CORNER, "Move a corner", after, 1, corner),
+        kind(
+            KIND_QUAD,
+            "Lay a face",
+            after,
+            4,
+            vec![
+                field(F_LIKE, "like", "Looks like", text(FACE_CHARS), true),
+                field(F_FLIP, "flip", "Turned over", FieldType::Bool, false),
+                field(
+                    F_SHAPE,
+                    "shape",
+                    "Shape",
+                    FieldType::Int { min: 0, max: 15 },
+                    false,
+                ),
+                field(F_CORNERS, "corners", "Corners", text(LIST_CHARS), true),
+            ],
+        ),
+        kind(
+            KIND_TEXTURE,
+            "Take a picture",
+            after,
+            2,
+            vec![
+                field(F_FACE, "face", "Face", text(FACE_CHARS), true),
+                field(
+                    F_FROM_FACE,
+                    "from",
+                    "Takes the picture of",
+                    text(FACE_CHARS),
+                    true,
+                ),
+            ],
+        ),
+        kind(
+            KIND_MERGE,
+            "Merge corners",
+            after,
+            MOST_MERGED as u8,
+            vec![
+                field(
+                    F_PLACE,
+                    "place",
+                    "They meet at",
+                    FieldType::Enum {
+                        options: vec!["middle".into(), "first".into(), "last".into()],
+                    },
+                    true,
+                ),
+                field(F_CORNERS, "corners", "Corners", text(LIST_CHARS), true),
+            ],
+        ),
+        kind(KIND_RUN, "Barrier run", before, 0, run),
+        kind(KIND_GROUND, "Road's land", before, 0, ground),
+        kind(KIND_TREE_WALL, "Wall of trees", before, 0, tree_wall),
+        kind(KIND_LIGHT, "Light of the land", before, 0, light),
+    ]
+}
+
+/// The kind with number `id`.
+pub fn kind_of(id: u16) -> Option<EntryKind> {
+    kinds().into_iter().find(|k| k.id == id)
+}
+
+/// An entry of the document: the join it belongs to (its first stage's number) and the entry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocEntry {
+    pub join: u32,
+    pub entry: Entry,
+}
+
+/// The number of an entry's kind.
+pub fn kind_id(entry: &Entry) -> u16 {
+    match entry {
+        Entry::Hide(_) => KIND_HIDE,
+        Entry::Corner(_) => KIND_CORNER,
+        Entry::Quad(_) => KIND_QUAD,
+        Entry::Texture(_) => KIND_TEXTURE,
+        Entry::Merge(_) => KIND_MERGE,
+        Entry::Run(_) => KIND_RUN,
+        Entry::Ground(_) => KIND_GROUND,
+        Entry::TreeWall(_) => KIND_TREE_WALL,
+        Entry::Light(_) => KIND_LIGHT,
+    }
+}
+
+/// Whether the kind is applied to the finished course (`true`) or is an input of the heavy build.
+pub fn is_after_build(kind: u16) -> bool {
+    matches!(
+        kind,
+        KIND_HIDE | KIND_CORNER | KIND_QUAD | KIND_TEXTURE | KIND_MERGE
+    )
+}
+
+/// A length as thousandths of a metre.
+fn milli(v: f64) -> Result<i32, String> {
+    let m = (v * 1000.0).round();
+    if !m.is_finite() || m.abs() > f64::from(i32::MAX) {
+        return Err(format!("a length of {v} m is out of range"));
+    }
+    Ok(m as i32)
+}
+
+/// Thousandths of a metre as the metres the joins file holds (the nearest number to the decimal).
+fn metres_of(milli: i32) -> f64 {
+    f64::from(milli) / 1000.0
+}
+
+// ---- face names ----------------------------------------------------------------------------
+
+/// A face's name as text: `stage 41 face 1234 kind 3` (without the kind for any picture),
+/// `at 12.5 left out 5 up 1.2 kind 3` or `centre 100.5 3 -20.25 kind 3`.
+pub fn face_text(face: &FaceRef) -> Result<String, String> {
+    face.key()?;
+    Ok(
+        match (
+            face.stage,
+            face.face,
+            face.at,
+            face.side,
+            face.out,
+            face.up,
+            face.centre,
+        ) {
+            (Some(stage), Some(number), ..) if face.kind == ANY_KIND => {
+                format!("stage {stage} face {number}")
+            }
+            (Some(stage), Some(number), ..) => {
+                format!("stage {stage} face {number} kind {}", face.kind)
+            }
+            (_, _, Some(at), Some(side), Some(out), Some(up), _) => format!(
+                "at {at} {} out {out} up {up} kind {}",
+                if side == Side::Left { "left" } else { "right" },
+                face.kind
+            ),
+            (.., Some([x, y, z])) => format!("centre {x} {y} {z} kind {}", face.kind),
+            _ => return Err("a face with no name".to_owned()),
+        },
+    )
+}
+
+/// Words of a text, read one at a time.
+struct Words<'a>(std::str::SplitWhitespace<'a>);
+
+impl<'a> Words<'a> {
+    fn new(text: &'a str) -> Self {
+        Self(text.split_whitespace())
+    }
+
+    fn word(&mut self, what: &str) -> Result<&'a str, String> {
+        self.0.next().ok_or_else(|| format!("{what} is missing"))
+    }
+
+    fn expect(&mut self, word: &str) -> Result<(), String> {
+        match self.0.next() {
+            Some(w) if w == word => Ok(()),
+            Some(w) => Err(format!("`{w}` where `{word}` should be")),
+            None => Err(format!("`{word}` is missing")),
+        }
+    }
+
+    fn number<T: std::str::FromStr>(&mut self, what: &str) -> Result<T, String> {
+        let w = self.word(what)?;
+        w.parse()
+            .map_err(|_| format!("{what} is `{w}`, not a number"))
+    }
+
+    fn float(&mut self, what: &str) -> Result<f64, String> {
+        let v: f64 = self.number(what)?;
+        if v.is_finite() {
+            Ok(v)
+        } else {
+            Err(format!("{what} is not a finite number"))
+        }
+    }
+
+    fn done(&mut self) -> Result<(), String> {
+        match self.0.next() {
+            None => Ok(()),
+            Some(w) => Err(format!("`{w}` is left over")),
+        }
+    }
+
+    fn peek_is(&self, word: &str) -> bool {
+        self.0.clone().next() == Some(word)
+    }
+}
+
+fn face_of(w: &mut Words<'_>) -> Result<FaceRef, String> {
+    let face = if w.peek_is("stage") {
+        w.expect("stage")?;
+        let stage = w.number("the stage")?;
+        w.expect("face")?;
+        let number = w.number("the face")?;
+        let kind = if w.peek_is("kind") {
+            w.expect("kind")?;
+            w.number("the kind")?
+        } else {
+            ANY_KIND
+        };
+        FaceRef {
+            stage: Some(stage),
+            face: Some(number),
+            kind,
+            ..FaceRef::default()
+        }
+    } else if w.peek_is("centre") {
+        w.expect("centre")?;
+        let at = [w.float("x")?, w.float("y")?, w.float("z")?];
+        w.expect("kind")?;
+        FaceRef {
+            centre: Some(at),
+            kind: w.number("the kind")?,
+            ..FaceRef::default()
+        }
+    } else {
+        w.expect("at")?;
+        let at = w.float("the place along the road")?;
+        let side = match w.word("the side")? {
+            "left" => Side::Left,
+            "right" => Side::Right,
+            other => return Err(format!("the side is `{other}`, not left or right")),
+        };
+        w.expect("out")?;
+        let out = w.float("the distance out")?;
+        w.expect("up")?;
+        let up = w.float("the height")?;
+        w.expect("kind")?;
+        FaceRef {
+            at: Some(at),
+            side: Some(side),
+            out: Some(out),
+            up: Some(up),
+            kind: w.number("the kind")?,
+            ..FaceRef::default()
+        }
+    };
+    face.key()?;
+    Ok(face)
+}
+
+/// A face's name read from its text.
+pub fn parse_face(text: &str) -> Result<FaceRef, String> {
+    let mut w = Words::new(text);
+    let face = face_of(&mut w)?;
+    w.done()?;
+    Ok(face)
+}
+
+fn corner_of(w: &mut Words<'_>) -> Result<CornerRefText, String> {
+    let face = face_of(w)?;
+    w.expect("corner")?;
+    let corner: usize = w.number("the corner")?;
+    if corner > 3 {
+        return Err(format!("corner {corner} is not 0 to 3"));
+    }
+    Ok(CornerRefText { face, corner })
+}
+
+fn corner_text(c: &CornerRefText) -> Result<String, String> {
+    Ok(format!("{} corner {}", face_text(&c.face)?, c.corner))
+}
+
+fn anchor_text(a: &AnchorText) -> Result<String, String> {
+    Ok(format!(
+        "{} corner {} by {} {} {}",
+        face_text(&a.face)?,
+        a.corner,
+        a.by[0],
+        a.by[1],
+        a.by[2]
+    ))
+}
+
+fn anchors_of(text: &str) -> Result<Vec<AnchorText>, String> {
+    text.split(';')
+        .map(|part| {
+            let mut w = Words::new(part);
+            let c = corner_of(&mut w)?;
+            w.expect("by")?;
+            let by = [w.float("dx")?, w.float("dy")?, w.float("dz")?];
+            w.done()?;
+            Ok(AnchorText {
+                face: c.face,
+                corner: c.corner,
+                by,
+            })
+        })
+        .collect()
+}
+
+fn merged_of(text: &str) -> Result<Vec<CornerRefText>, String> {
+    text.split(';')
+        .map(|part| {
+            let mut w = Words::new(part);
+            let c = corner_of(&mut w)?;
+            w.done()?;
+            Ok(c)
+        })
+        .collect()
+}
+
+// ---- entries <-> values ------------------------------------------------------------------------
+
+type Values = Vec<(u16, Value)>;
+
+/// The values of an entry's fields, in the order of the kind's fields.
+pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
+    let mut v: Values = vec![(F_JOIN, Value::Int(doc.join as i32))];
+    let m = |tag, x: f64| milli(x).map(|n| (tag, Value::Milli(n)));
+    let side = |s: SideText| {
+        Value::Choice(match s {
+            SideText::Left => 0,
+            SideText::Right => 1,
+        })
+    };
+    match &doc.entry {
+        Entry::Hide(f) => v.push((F_FACE, Value::Text(face_text(f)?))),
+        Entry::Corner(c) => {
+            v.push((F_FACE, Value::Text(face_text(&c.face)?)));
+            v.push((F_CORNER, Value::Int(c.corner as i32)));
+            v.push(m(F_DX, c.by[0])?);
+            v.push(m(F_DY, c.by[1])?);
+            v.push(m(F_DZ, c.by[2])?);
+        }
+        Entry::Quad(q) => {
+            v.push((F_LIKE, Value::Text(face_text(&q.like)?)));
+            if q.flip {
+                v.push((F_FLIP, Value::Bool(true)));
+            }
+            if let Some(shape) = q.shape {
+                v.push((F_SHAPE, Value::Int(i32::from(shape))));
+            }
+            let corners: Result<Vec<String>, String> = q.corner.iter().map(anchor_text).collect();
+            v.push((F_CORNERS, Value::Text(corners?.join(" ; "))));
+        }
+        Entry::Texture(t) => {
+            v.push((F_FACE, Value::Text(face_text(&t.face)?)));
+            v.push((F_FROM_FACE, Value::Text(face_text(&t.from)?)));
+        }
+        Entry::Merge(m) => {
+            v.push((
+                F_PLACE,
+                Value::Choice(match m.place {
+                    MergeAt::Middle => 0,
+                    MergeAt::First => 1,
+                    MergeAt::Last => 2,
+                }),
+            ));
+            let corners: Result<Vec<String>, String> = m.corners.iter().map(corner_text).collect();
+            v.push((F_CORNERS, Value::Text(corners?.join(" ; "))));
+        }
+        Entry::Run(r) => {
+            v.push((F_STAGE, Value::Int(r.stage as i32)));
+            v.push((F_SIDE, side(r.side)));
+            v.push(m(F_FROM, r.from)?);
+            v.push(m(F_TO, r.to)?);
+            if let Some(h) = r.height {
+                v.push(m(F_HEIGHT, h)?);
+            }
+            if let Some(d) = r.distance {
+                v.push(m(F_DISTANCE, d)?);
+            }
+            match &r.picture {
+                None => {}
+                Some(PictureText::Named(n)) => v.push((F_PICTURE, Value::Text(n.clone()))),
+                Some(PictureText::Texture(t)) => v.push((F_PICTURE, Value::Text(t.to_string()))),
+            }
+        }
+        Entry::Ground(g) => {
+            v.push((F_STAGE, Value::Int(g.stage as i32)));
+            v.push((F_SIDE, side(g.side)));
+            v.push(m(F_FROM, g.from)?);
+            v.push(m(F_TO, g.to)?);
+            v.push(m(F_WIDEN, g.widen)?);
+            v.push(m(F_LOWER, g.lower)?);
+        }
+        Entry::TreeWall(w) => {
+            v.push((F_STAGE, Value::Int(w.stage as i32)));
+            v.push((F_SIDE, side(w.side)));
+            v.push(m(F_FROM, w.from)?);
+            v.push(m(F_TO, w.to)?);
+            v.push((
+                F_ACTION,
+                Value::Choice(match w.action.as_str() {
+                    "move" => 0,
+                    "drop" => 1,
+                    other => return Err(format!("a tree wall action `{other}`")),
+                }),
+            ));
+            if let Some(part) = &w.part {
+                v.push((
+                    F_PART,
+                    Value::Choice(match part.as_str() {
+                        "wall" => 0,
+                        "backdrop" => 1,
+                        "both" => 2,
+                        other => return Err(format!("a tree wall part `{other}`")),
+                    }),
+                ));
+            }
+            if let Some(d) = w.distance {
+                v.push(m(F_DISTANCE, d)?);
+            }
+        }
+        Entry::Light(l) => {
+            v.push((F_STAGE, Value::Int(l.stage as i32)));
+            v.push((F_SIDE, side(l.side)));
+            v.push(m(F_FROM, l.from)?);
+            v.push(m(F_TO, l.to)?);
+            v.push((F_VALUE, Value::Int(i32::from(l.value))));
+        }
+    }
+    Ok(v)
+}
+
+/// The payload of an entry, checked against its kind.
+pub fn encode(doc: &DocEntry) -> Result<(u16, Vec<u8>), String> {
+    let id = kind_id(&doc.entry);
+    let bytes = encode_payload(&values_of(doc)?).map_err(|e| format!("{e:?}"))?;
+    let kind = kind_of(id).ok_or("a kind that is not there")?;
+    decode_payload(&kind, &bytes).map_err(|e| format!("an entry of {} {e}", kind.name))?;
+    Ok((id, bytes))
+}
+
+fn get<'a>(values: &'a [(u16, Value)], tag: u16) -> Option<&'a Value> {
+    values.iter().find(|(t, _)| *t == tag).map(|(_, v)| v)
+}
+
+fn text_of<'a>(values: &'a [(u16, Value)], tag: u16, what: &str) -> Result<&'a str, String> {
+    match get(values, tag) {
+        Some(Value::Text(t)) => Ok(t),
+        _ => Err(format!("{what} is missing")),
+    }
+}
+
+fn int_of(values: &[(u16, Value)], tag: u16, what: &str) -> Result<i32, String> {
+    match get(values, tag) {
+        Some(Value::Int(n)) => Ok(*n),
+        _ => Err(format!("{what} is missing")),
+    }
+}
+
+fn len_of(values: &[(u16, Value)], tag: u16, what: &str) -> Result<f64, String> {
+    opt_len(values, tag).ok_or_else(|| format!("{what} is missing"))
+}
+
+fn opt_len(values: &[(u16, Value)], tag: u16) -> Option<f64> {
+    match get(values, tag) {
+        Some(Value::Milli(n)) => Some(metres_of(*n)),
+        _ => None,
+    }
+}
+
+fn choice_of(values: &[(u16, Value)], tag: u16) -> Option<u8> {
+    match get(values, tag) {
+        Some(Value::Choice(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+fn side_of(values: &[(u16, Value)]) -> Result<SideText, String> {
+    match choice_of(values, F_SIDE) {
+        Some(0) => Ok(SideText::Left),
+        Some(1) => Ok(SideText::Right),
+        _ => Err("the side is missing".to_owned()),
+    }
+}
+
+/// The entry a payload of kind `id` holds. Refused: a payload that is not the kind's, a name or a
+/// list of corners that does not read.
+pub fn decode(id: u16, payload: &[u8]) -> Result<DocEntry, String> {
+    let kind = kind_of(id).ok_or_else(|| format!("no kind {id}"))?;
+    let values =
+        decode_payload(&kind, payload).map_err(|e| format!("an entry of {} {e}", kind.name))?;
+    from_values(id, &values)
+}
+
+/// The entry that values of kind `id`'s fields make.
+pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
+    let join = u32::try_from(int_of(v, F_JOIN, "the join")?).map_err(|_| "the join")?;
+    let stage = |v: &[(u16, Value)]| -> Result<u32, String> {
+        u32::try_from(int_of(v, F_STAGE, "the stage")?).map_err(|_| "the stage".to_owned())
+    };
+    let entry = match id {
+        KIND_HIDE => Entry::Hide(parse_face(text_of(v, F_FACE, "the face")?)?),
+        KIND_CORNER => Entry::Corner(CornerText {
+            face: parse_face(text_of(v, F_FACE, "the face")?)?,
+            corner: usize::try_from(int_of(v, F_CORNER, "the corner")?)
+                .map_err(|_| "the corner")?,
+            by: [
+                len_of(v, F_DX, "the move in x")?,
+                len_of(v, F_DY, "the move up")?,
+                len_of(v, F_DZ, "the move in z")?,
+            ],
+        }),
+        KIND_QUAD => {
+            let corner = anchors_of(text_of(v, F_CORNERS, "the corners")?)?;
+            if !(3..=4).contains(&corner.len()) {
+                return Err("a face laid has three or four corners".to_owned());
+            }
+            Entry::Quad(QuadText {
+                like: parse_face(text_of(v, F_LIKE, "the face it looks like")?)?,
+                flip: matches!(get(v, F_FLIP), Some(Value::Bool(true))),
+                shape: match get(v, F_SHAPE) {
+                    Some(Value::Int(n)) => Some(u8::try_from(*n).map_err(|_| "the shape")?),
+                    _ => None,
+                },
+                corner,
+            })
+        }
+        KIND_TEXTURE => Entry::Texture(TextureText {
+            face: parse_face(text_of(v, F_FACE, "the face")?)?,
+            from: parse_face(text_of(v, F_FROM_FACE, "the face it takes the picture of")?)?,
+        }),
+        KIND_MERGE => {
+            let corners = merged_of(text_of(v, F_CORNERS, "the corners")?)?;
+            if !(2..=MOST_MERGED).contains(&corners.len()) {
+                return Err(format!("a merge joins 2 to {MOST_MERGED} corners"));
+            }
+            Entry::Merge(MergeText {
+                corners,
+                place: match choice_of(v, F_PLACE) {
+                    Some(0) => MergeAt::Middle,
+                    Some(1) => MergeAt::First,
+                    Some(2) => MergeAt::Last,
+                    _ => return Err("where the corners meet is missing".to_owned()),
+                },
+            })
+        }
+        KIND_RUN => Entry::Run(RunText {
+            stage: stage(v)?,
+            side: side_of(v)?,
+            from: len_of(v, F_FROM, "from")?,
+            to: len_of(v, F_TO, "to")?,
+            height: opt_len(v, F_HEIGHT),
+            distance: opt_len(v, F_DISTANCE),
+            picture: match get(v, F_PICTURE) {
+                Some(Value::Text(t)) => Some(match t.parse::<u8>() {
+                    Ok(n) => PictureText::Texture(n),
+                    Err(_) => PictureText::Named(t.clone()),
+                }),
+                _ => None,
+            },
+        }),
+        KIND_GROUND => Entry::Ground(GroundText {
+            stage: stage(v)?,
+            side: side_of(v)?,
+            from: len_of(v, F_FROM, "from")?,
+            to: len_of(v, F_TO, "to")?,
+            widen: len_of(v, F_WIDEN, "widen")?,
+            lower: len_of(v, F_LOWER, "lower")?,
+        }),
+        KIND_TREE_WALL => Entry::TreeWall(TreeWallText {
+            stage: stage(v)?,
+            side: side_of(v)?,
+            from: len_of(v, F_FROM, "from")?,
+            to: len_of(v, F_TO, "to")?,
+            action: match choice_of(v, F_ACTION) {
+                Some(0) => "move",
+                Some(1) => "drop",
+                _ => return Err("the action is missing".to_owned()),
+            }
+            .to_owned(),
+            part: choice_of(v, F_PART).map(|p| {
+                match p {
+                    0 => "wall",
+                    1 => "backdrop",
+                    _ => "both",
+                }
+                .to_owned()
+            }),
+            distance: opt_len(v, F_DISTANCE),
+        }),
+        KIND_LIGHT => Entry::Light(LightText {
+            stage: stage(v)?,
+            side: side_of(v)?,
+            from: len_of(v, F_FROM, "from")?,
+            to: len_of(v, F_TO, "to")?,
+            value: u8::try_from(int_of(v, F_VALUE, "the light")?).map_err(|_| "the light")?,
+        }),
+        other => return Err(format!("no kind {other}")),
+    };
+    Ok(DocEntry { join, entry })
+}
+
+// ---- the document's text -------------------------------------------------------------------------
+
+/// The entries of a document's text (the game's: `[[entry]]` tables with a `kind` and the kind's
+/// fields by their keys). Refused: text that is not one, an entry the kinds do not take.
+pub fn parse_document(text: &str) -> Result<Vec<DocEntry>, String> {
+    let table: toml::Table = toml::from_str(text).map_err(|e| format!("the document: {e}"))?;
+    let Some(entries) = table.get("entry") else {
+        return Ok(Vec::new());
+    };
+    let entries = entries
+        .as_array()
+        .ok_or("the document's `entry` is not a list")?;
+    let mut out = Vec::new();
+    for (n, entry) in entries.iter().enumerate() {
+        let here = |why: String| format!("entry {}: {why}", n + 1);
+        let entry = entry
+            .as_table()
+            .ok_or_else(|| here("is not a table".into()))?;
+        let id = entry
+            .get("kind")
+            .and_then(toml::Value::as_integer)
+            .and_then(|k| u16::try_from(k).ok())
+            .ok_or_else(|| here("has no kind".into()))?;
+        let kind = kind_of(id).ok_or_else(|| here(format!("is of kind {id}, which is none")))?;
+        let mut values = Values::new();
+        for f in &kind.fields {
+            let Some(value) = entry.get(&f.key) else {
+                continue;
+            };
+            values.push((f.tag, value_of(f, value).map_err(&here)?));
+        }
+        if let Some(extra) = entry
+            .keys()
+            .find(|k| *k != "kind" && !kind.fields.iter().any(|f| &f.key == *k))
+        {
+            return Err(here(format!("has `{extra}`, which {} has not", kind.name)));
+        }
+        let bytes = encode_payload(&values).map_err(|e| here(format!("{e:?}")))?;
+        out.push(decode(id, &bytes).map_err(&here)?);
+    }
+    Ok(out)
+}
+
+fn value_of(field: &Field, v: &toml::Value) -> Result<Value, String> {
+    let what = format!("the field {}", field.key);
+    let int = |v: &toml::Value| {
+        v.as_integer()
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| format!("{what} is not a whole number that fits"))
+    };
+    Ok(match &field.ty {
+        FieldType::Metres { .. } => Value::Milli(int(v)?),
+        FieldType::Int { .. } => Value::Int(int(v)?),
+        FieldType::Bool => Value::Bool(
+            v.as_bool()
+                .ok_or_else(|| format!("{what} is not true or false"))?,
+        ),
+        FieldType::Text { .. } => Value::Text(
+            v.as_str()
+                .ok_or_else(|| format!("{what} is not text"))?
+                .to_owned(),
+        ),
+        FieldType::Enum { options } => {
+            let name = v
+                .as_str()
+                .ok_or_else(|| format!("{what} is not an option's name"))?;
+            Value::Choice(
+                options
+                    .iter()
+                    .position(|o| o == name)
+                    .and_then(|n| u8::try_from(n).ok())
+                    .ok_or_else(|| format!("{what} is `{name}`, which is not an option"))?,
+            )
+        }
+        FieldType::FaceRef | FieldType::CornerRef | FieldType::Place => {
+            return Err(format!("{what} is of a type this mode does not use"));
+        }
+    })
+}
+
+// ---- joins files and targets ---------------------------------------------------------------------
+
+/// The joins' entries as a joins file's tables: the entries of the joins (by first stage `a`, the
+/// second stage `a + 1`) that `keep` says yes to, one `[[join]]` for each join.
+pub fn joins_text(entries: &[DocEntry], backward: bool, keep: impl Fn(u16) -> bool) -> String {
+    let mut joins: Vec<JoinEntries> = Vec::new();
+    for e in entries.iter().filter(|e| keep(kind_id(&e.entry))) {
+        match joins.iter_mut().find(|j| j.stages[0] == e.join) {
+            Some(j) => j.entries.push(e.entry.clone()),
+            None => joins.push(JoinEntries {
+                stages: [e.join, e.join + 1],
+                backward,
+                entries: vec![e.entry.clone()],
+            }),
+        }
+    }
+    crate::join_doc::tables(joins.iter())
+}
+
+/// The rallies' keys by the decade of their stages' numbers.
+const RALLIES: [(u32, &str); 6] = [
+    (2, "manx"),
+    (3, "scotland"),
+    (4, "wales"),
+    (5, "ireland"),
+    (6, "kielder"),
+    (7, "jimclark"),
+];
+
+/// The target of a rally of the game's own stages, driven one way: `wales_fwd`, `manx_back`.
+pub fn target_of(places: &[u32], direction: Direction) -> Result<String, String> {
+    let first = *places.first().ok_or("a rally with no stage")?;
+    let (rally, name) = RALLIES
+        .iter()
+        .find(|(r, _)| *r == first / 10)
+        .ok_or_else(|| format!("stage {first} is not the first of one of the game's rallies"))?;
+    let expected: Vec<u32> = (1..=6).map(|n| rally * 10 + n).collect();
+    if places != expected {
+        return Err(format!("the stages {places:?} are not the {name} rally's"));
+    }
+    Ok(format!(
+        "{name}_{}",
+        match direction {
+            Direction::Forward => "fwd",
+            Direction::Backward => "back",
+        }
+    ))
+}
+
+/// The stages and the way of a target.
+pub fn stages_of(target: &str) -> Result<(Vec<u32>, Direction), String> {
+    let (name, way) = target
+        .rsplit_once('_')
+        .ok_or_else(|| format!("`{target}` is not a rally and a way"))?;
+    let direction = match way {
+        "fwd" => Direction::Forward,
+        "back" => Direction::Backward,
+        _ => return Err(format!("`{target}` does not end in _fwd or _back")),
+    };
+    let (rally, _) = RALLIES
+        .iter()
+        .find(|(_, n)| *n == name)
+        .ok_or_else(|| format!("`{name}` is not one of the game's rallies"))?;
+    Ok(((1..=6).map(|n| rally * 10 + n).collect(), direction))
+}
+
+/// Every target there is, in order.
+pub fn targets() -> Vec<String> {
+    let mut out = Vec::new();
+    for (rally, _) in RALLIES {
+        for direction in [Direction::Forward, Direction::Backward] {
+            let places: Vec<u32> = (1..=6).map(|n| rally * 10 + n).collect();
+            out.extend(target_of(&places, direction));
+        }
+    }
+    out
+}
+
+/// The entries a joins file's editor block holds for one target, as the document's. Entries of
+/// joins that are none of the target's rally are left out.
+pub fn from_joins(joins: &[JoinEntries], target: &str) -> Result<Vec<DocEntry>, String> {
+    let (places, direction) = stages_of(target)?;
+    let mut out = Vec::new();
+    for j in joins {
+        if j.backward != (direction == Direction::Backward) {
+            continue;
+        }
+        let Some(first) = places.iter().position(|&p| p == j.stages[0]) else {
+            continue;
+        };
+        if places.get(first + 1) != Some(&j.stages[1]) {
+            continue;
+        }
+        for entry in &j.entries {
+            let doc = DocEntry {
+                join: j.stages[0],
+                entry: entry.clone(),
+            };
+            // Checked as a payload is (a value past a field's range is refused, not cut).
+            encode(&doc).map_err(|e| format!("a join's entry: {e}"))?;
+            out.push(doc);
+        }
+    }
+    Ok(out)
+}
+
+/// The document's text for entries (the game's format), for a tool or a test that writes one.
+pub fn document_text(entries: &[DocEntry]) -> Result<String, String> {
+    use std::fmt::Write;
+    let mut out = format!(
+        "# The entries of the document {DOCUMENT:?} of the mode {MODE}.\nformat = 1\nmode = {}\ndocument = {}\n",
+        toml::Value::String(MODE.to_owned()),
+        toml::Value::String(DOCUMENT.to_owned())
+    );
+    for e in entries {
+        let id = kind_id(&e.entry);
+        let kind = kind_of(id).ok_or("no such kind")?;
+        let _ = write!(out, "\n[[entry]]\nkind = {:<5} # {}\n", id, kind.name);
+        for (tag, value) in values_of(e)? {
+            let field = kind.field(tag).ok_or("a field that is not there")?;
+            let shown = match (&field.ty, &value) {
+                (_, Value::Milli(n) | Value::Int(n)) => n.to_string(),
+                (_, Value::Bool(b)) => b.to_string(),
+                (_, Value::Text(t)) => toml::Value::String(t.clone()).to_string(),
+                (FieldType::Enum { options }, Value::Choice(n)) => toml::Value::String(
+                    options
+                        .get(usize::from(*n))
+                        .ok_or("an option that is not there")?
+                        .clone(),
+                )
+                .to_string(),
+                _ => return Err("a value of a type this mode does not use".to_owned()),
+            };
+            let _ = writeln!(out, "{} = {shown}", field.key);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stage_face(stage: u32, face: u32, kind: u16) -> FaceRef {
+        FaceRef {
+            stage: Some(stage),
+            face: Some(face),
+            kind,
+            ..FaceRef::default()
+        }
+    }
+
+    fn made_face(at: f64, side: Side, out: f64, up: f64, kind: u16) -> FaceRef {
+        FaceRef {
+            at: Some(at),
+            side: Some(side),
+            out: Some(out),
+            up: Some(up),
+            kind,
+            ..FaceRef::default()
+        }
+    }
+
+    fn all() -> Vec<DocEntry> {
+        let a = stage_face(41, 1234, 3);
+        let b = made_face(12.5, Side::Left, 5.25, 1.2, 7);
+        let e = |entry| DocEntry { join: 41, entry };
+        vec![
+            e(Entry::Hide(a.clone())),
+            e(Entry::Corner(CornerText {
+                face: b.clone(),
+                corner: 2,
+                by: [0.5, -1.25, 0.0],
+            })),
+            e(Entry::Quad(QuadText {
+                like: a.clone(),
+                flip: true,
+                shape: Some(4),
+                corner: vec![
+                    AnchorText {
+                        face: a.clone(),
+                        corner: 0,
+                        by: [0.0, 0.5, 0.0],
+                    },
+                    AnchorText {
+                        face: b.clone(),
+                        corner: 1,
+                        by: [0.0, 0.0, 0.0],
+                    },
+                    AnchorText {
+                        face: b.clone(),
+                        corner: 3,
+                        by: [1.0, 0.0, 0.0],
+                    },
+                ],
+            })),
+            e(Entry::Texture(TextureText {
+                face: b.clone(),
+                from: a.clone(),
+            })),
+            e(Entry::Merge(MergeText {
+                corners: vec![
+                    CornerRefText {
+                        face: a.clone(),
+                        corner: 1,
+                    },
+                    CornerRefText {
+                        face: b.clone(),
+                        corner: 0,
+                    },
+                    CornerRefText {
+                        face: stage_face(42, 9, 1),
+                        corner: 2,
+                    },
+                ],
+                place: MergeAt::Last,
+            })),
+            e(Entry::Run(RunText {
+                stage: 41,
+                side: SideText::Right,
+                from: 12.0,
+                to: 40.5,
+                height: Some(3.0),
+                distance: None,
+                picture: Some(PictureText::Texture(9)),
+            })),
+            e(Entry::Run(RunText {
+                stage: 42,
+                side: SideText::Left,
+                from: 0.0,
+                to: 10.0,
+                height: None,
+                distance: Some(6.0),
+                picture: Some(PictureText::Named("wall".into())),
+            })),
+            e(Entry::Ground(GroundText {
+                stage: 41,
+                side: SideText::Left,
+                from: 10.0,
+                to: 60.0,
+                widen: 4.0,
+                lower: -1.5,
+            })),
+            e(Entry::TreeWall(TreeWallText {
+                stage: 42,
+                side: SideText::Right,
+                from: 0.0,
+                to: 80.0,
+                action: "drop".into(),
+                part: Some("both".into()),
+                distance: None,
+            })),
+            e(Entry::Light(LightText {
+                stage: 41,
+                side: SideText::Right,
+                from: 0.0,
+                to: 40.0,
+                value: 90,
+            })),
+        ]
+    }
+
+    #[test]
+    fn every_kind_survives_a_payload_and_the_documents_text() {
+        let entries = all();
+        for e in &entries {
+            let (id, payload) = encode(e).unwrap();
+            assert_eq!(&decode(id, &payload).unwrap(), e);
+        }
+        let text = document_text(&entries).unwrap();
+        assert_eq!(parse_document(&text).unwrap(), entries);
+    }
+
+    #[test]
+    fn the_kinds_are_nine_with_unique_numbers_and_tags() {
+        let kinds = kinds();
+        assert_eq!(kinds.len(), 9);
+        for k in &kinds {
+            let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
+            tags.sort_unstable();
+            tags.dedup();
+            assert_eq!(tags.len(), k.fields.len(), "{}", k.name);
+            assert_eq!(k.phase == Phase::AfterBuild, is_after_build(k.id));
+        }
+        let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
+        ids.dedup();
+        assert_eq!(ids.len(), 9);
+    }
+
+    #[test]
+    fn a_names_text_reads_back_and_a_bad_one_is_refused() {
+        let centred = FaceRef {
+            centre: Some([100.5, 3.0, -20.25]),
+            kind: 4,
+            ..FaceRef::default()
+        };
+        for f in [
+            stage_face(3, 4, 5),
+            stage_face(3, 4, ANY_KIND),
+            made_face(-3.5, Side::Right, 0.0, 12.0, 2),
+            centred,
+        ] {
+            assert_eq!(parse_face(&face_text(&f).unwrap()).unwrap(), f);
+        }
+        for bad in [
+            "",
+            "stage 41",
+            "stage 41 face x kind 3",
+            "at 1 up out 2 up 3 kind 4",
+            "at 1 middle out 2 up 3 kind 4",
+            "stage 41 face 2 kind 3 extra",
+        ] {
+            assert!(parse_face(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_document_with_a_stray_key_or_kind_is_refused() {
+        let ok = document_text(&all()[..1]).unwrap();
+        assert!(parse_document(&ok).is_ok());
+        assert!(parse_document(&format!("{ok}extra = 1\n")).is_err());
+        assert!(parse_document("[[entry]]\nkind = 99\n").is_err());
+        assert!(parse_document("[[entry]]\nkind = 1\njoin = 41\nface = \"nope\"\n").is_err());
+        assert!(
+            parse_document("[[entry]]\nkind = 1\njoin = 0\nface = \"stage 1 face 2 kind 3\"\n")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_targets_stages_and_way_are_found_both_ways() {
+        let targets = targets();
+        assert_eq!(targets.len(), 12);
+        for t in &targets {
+            let (places, direction) = stages_of(t).unwrap();
+            assert_eq!(&target_of(&places, direction).unwrap(), t);
+        }
+        assert_eq!(stages_of("wales_back").unwrap().0, [41, 42, 43, 44, 45, 46]);
+        assert!(stages_of("narnia_fwd").is_err());
+        assert!(target_of(&[41, 42], Direction::Forward).is_err());
+    }
+
+    #[test]
+    fn the_joins_text_splits_the_phases() {
+        let entries = all();
+        let after = joins_text(&entries, false, is_after_build);
+        assert!(after.contains("[[join.hide]]") && !after.contains("[[join.run]]"));
+        let before = joins_text(&entries, false, |k| !is_after_build(k));
+        assert!(before.contains("[[join.run]]") && !before.contains("[[join.hide]]"));
+        assert!(joins_text(&entries, true, |_| true).contains("direction = \"backward\""));
+    }
+}

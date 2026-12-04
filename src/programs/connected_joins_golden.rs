@@ -1,0 +1,364 @@
+//! The connected rally's editor document against the joins file: for each of the game's twelve
+//! rally targets, a document of entries of all nine kinds gives, through the builder (the first
+//! phase and the second), the bytes the builder gives when the same entries are the joins file's
+//! tables, and the editor's way of the second phase (the numbers kept) is the same course. Needs a
+//! game install, so the tests are ignored:
+//!
+//! ```text
+//! RC2K_GOLDEN_INSTALL=/path/to/install RC2K_JOINS=joins.toml \
+//! cargo test --release --lib connected_joins_golden -- --ignored --nocapture
+//! ```
+
+use super::game_files::GameFiles;
+use rc2k_core::programs::host::{FileError, Files};
+use rc2k_core::programs::limits::MAX_FILE_BYTES;
+use rc2k_core::programs::output::{StageInput, course_builder_input};
+use rc2k_joined::Direction;
+use rc2k_joined::course::CourseImage;
+use rc2k_joined::doc_entries::{self, DocEntry};
+use rc2k_joined::inspect::face_corners;
+use rc2k_joined::join_doc::Entry;
+use rc2k_joined::join_edit::{
+    ANY_KIND, AnchorText, CornerRefText, CornerText, FaceKey, FaceRef, MergeAt, MergeText,
+    QuadText, TextureText, key_of,
+};
+use rc2k_joined::joins::{GroundText, LightText, RunText, SideText, TreeWallText};
+use rc2k_joined::program::{self, Finish, JOINS_FILE, ReadError, Request, Source};
+use rc2k_program::block::Block;
+use rc2k_program::tags::course_builder as tag;
+use std::collections::HashMap;
+use std::time::Instant;
+
+/// The game's files, the mod's joins text and the mod's documents.
+struct Mod {
+    joins: Vec<u8>,
+    docs: HashMap<String, Vec<u8>>,
+}
+
+impl Files for Mod {
+    fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+        if key == JOINS_FILE {
+            return Ok(self.joins.clone());
+        }
+        if let Some(name) = key
+            .strip_prefix("programs/joins/")
+            .and_then(|k| k.strip_suffix(".toml"))
+        {
+            return self.docs.get(name).cloned().ok_or(FileError::NotFound);
+        }
+        GameFiles.load(key, most)
+    }
+}
+
+impl Source for Mod {
+    fn read(&mut self, key: &str) -> Result<Vec<u8>, ReadError> {
+        self.load(key, MAX_FILE_BYTES).map_err(|e| match e {
+            FileError::NotFound => ReadError::NotFound,
+            FileError::TooBig => ReadError::Failed("too large".into()),
+        })
+    }
+
+    fn progress(&mut self, _done: u32, _total: u32) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
+}
+
+fn name_of(key: FaceKey) -> FaceRef {
+    FaceRef::of(&key)
+}
+
+/// The entries that shape the build: one of each of the four kinds, at the rally's first join.
+fn before_entries(places: &[u32]) -> Vec<DocEntry> {
+    let (a, b) = (places[0], places[1]);
+    let e = |entry| DocEntry { join: a, entry };
+    vec![
+        e(Entry::Run(RunText {
+            stage: a,
+            side: SideText::Left,
+            from: 12.0,
+            to: 40.0,
+            height: Some(3.0),
+            distance: Some(8.0),
+            picture: Some(rc2k_joined::joins::PictureText::Named("wall".into())),
+        })),
+        e(Entry::Ground(GroundText {
+            stage: a,
+            side: SideText::Right,
+            from: 10.0,
+            to: 60.0,
+            widen: 4.0,
+            lower: 1.5,
+        })),
+        e(Entry::TreeWall(TreeWallText {
+            stage: b,
+            side: SideText::Right,
+            from: 0.0,
+            to: 80.0,
+            action: "drop".into(),
+            part: Some("wall".into()),
+            distance: None,
+        })),
+        e(Entry::Light(LightText {
+            stage: a,
+            side: SideText::Left,
+            from: 0.0,
+            to: 40.0,
+            value: 90,
+        })),
+    ]
+}
+
+/// The entries that change the finished course, naming faces of `image` (the first phase's course):
+/// made faces and stage faces of the first join.
+fn after_entries(
+    image: &CourseImage,
+    frame: &rc2k_joined::join_frame::RouteFrame,
+    resolves: &mut dyn FnMut(&FaceRef) -> bool,
+) -> Vec<DocEntry> {
+    let mut stage_faces = Vec::new();
+    let mut pieces = Vec::new();
+    let mut centres = Vec::new();
+    for n in 0..image.faces.len() {
+        let Some((key, join)) = key_of(image, frame, n) else {
+            continue;
+        };
+        if join != 0 || image.faces[n][0] >= 4 {
+            continue;
+        }
+        let name = name_of(key);
+        // A made face far off a bend is not found again from its name: left out.
+        if matches!(key, FaceKey::Piece { .. }) && !resolves(&name) {
+            continue;
+        }
+        match key {
+            FaceKey::Stage { .. } => stage_faces.push(name),
+            FaceKey::Piece { .. } => {
+                pieces.push(name);
+                centres.push(centre_name(image, n));
+            }
+            FaceKey::Centre { .. } => {}
+        }
+        if stage_faces.len() >= 4 && pieces.len() >= 12 {
+            break;
+        }
+    }
+    assert!(
+        stage_faces.len() >= 2 && pieces.len() >= 8,
+        "the first join has {} stage faces and {} made faces",
+        stage_faces.len(),
+        pieces.len()
+    );
+    // The faces' names are those of the first join: its first stage is the entries' join.
+    let join = frame_first_stage(frame);
+    let e = |entry| DocEntry { join, entry };
+    let corner = |face: &FaceRef, corner| CornerRefText {
+        face: face.clone(),
+        corner,
+    };
+    vec![
+        e(Entry::Hide(pieces[0].clone())),
+        e(Entry::Corner(CornerText {
+            face: pieces[1].clone(),
+            corner: 1,
+            by: [0.25, 0.5, -0.125],
+        })),
+        e(Entry::Texture(TextureText {
+            face: centres[2].clone(),
+            from: any_picture(&stage_faces[0]),
+        })),
+        e(Entry::Merge(MergeText {
+            corners: vec![
+                corner(&pieces[3], 0),
+                corner(&pieces[4], 1),
+                corner(&pieces[5], 2),
+            ],
+            place: MergeAt::Middle,
+        })),
+        e(Entry::Merge(MergeText {
+            corners: vec![corner(&pieces[6], 3), corner(&stage_faces[1], 0)],
+            place: MergeAt::Last,
+        })),
+        e(Entry::Quad(QuadText {
+            like: pieces[7].clone(),
+            flip: false,
+            shape: None,
+            corner: [(&pieces[8], 0usize), (&pieces[9], 1), (&pieces[10], 2)]
+                .iter()
+                .map(|&(f, c)| AnchorText {
+                    face: f.clone(),
+                    corner: c,
+                    by: [0.0, 0.25, 0.0],
+                })
+                .collect(),
+        })),
+    ]
+}
+
+/// A made face named by where its centre is.
+fn centre_name(image: &CourseImage, n: usize) -> FaceRef {
+    let c = face_corners(image, &image.faces[n]);
+    let mean =
+        |k: usize| (c.iter().map(|p| p[k]).sum::<f64>() / c.len() as f64 * 100.0).round() / 100.0;
+    name_of(FaceKey::Centre {
+        at: [mean(0), mean(1), mean(2)],
+        kind: rc2k_joined::course::texture_of(&image.faces[n]),
+    })
+}
+
+/// A stage face named without its picture.
+fn any_picture(face: &FaceRef) -> FaceRef {
+    FaceRef {
+        kind: ANY_KIND,
+        ..face.clone()
+    }
+}
+
+fn frame_first_stage(frame: &rc2k_joined::join_frame::RouteFrame) -> u32 {
+    frame.joins().next().expect("the frame has a first join")[0]
+}
+
+fn course_of(output: &[u8]) -> Vec<u8> {
+    Block::parse(output)
+        .unwrap()
+        .required(tag::OUT_COURSE)
+        .unwrap()
+        .to_vec()
+}
+
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL) and a joins file (RC2K_JOINS)"]
+fn a_document_gives_the_bytes_the_joins_text_gives() {
+    let _lock = crate::test_support::test_lock();
+    let install = env("RC2K_GOLDEN_INSTALL");
+    let joins = std::fs::read(env("RC2K_JOINS")).unwrap();
+    let only: Option<String> = std::env::var("RC2K_TARGET").ok();
+    let base = format!("{}/", install.trim_end_matches('/'));
+    let before = crate::files::state::directory_text(0, "test").unwrap();
+    crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
+    let mut failures = Vec::new();
+    for target in doc_entries::targets() {
+        if only.as_ref().is_some_and(|o| *o != target) {
+            continue;
+        }
+        let (places, direction) = doc_entries::stages_of(&target).unwrap();
+        let backward = direction == Direction::Backward;
+        let request = Request {
+            places: places.clone(),
+            direction,
+        };
+        // The first phase with the entries that shape the build, to name the faces the others change.
+        let before_list = before_entries(&places);
+        let before_text = doc_entries::joins_text(&before_list, backward, |_| true);
+        let mut native = Mod {
+            joins: joins.clone(),
+            docs: HashMap::new(),
+        };
+        let first =
+            program::output(&program::build(&mut native, &request, &before_text).unwrap()).unwrap();
+        let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
+        let mut all = before_list;
+        let mut resolves = |name: &FaceRef| {
+            let one = vec![DocEntry {
+                join: frame_first_stage(&frame),
+                entry: Entry::Hide(name.clone()),
+            }];
+            let text = doc_entries::joins_text(&one, backward, |_| true);
+            program::second(&mut native, &first, &request, &text, Finish::Keep).is_ok()
+        };
+        all.extend(after_entries(&image, &frame, &mut resolves));
+        // The document's way: the file is the game's text, the builder reads it.
+        let text = doc_entries::document_text(&all).unwrap();
+        assert_eq!(doc_entries::parse_document(&text).unwrap(), all);
+        let stages: Vec<StageInput> = places
+            .iter()
+            .map(|&place| StageInput {
+                place,
+                backwards: backward,
+            })
+            .collect();
+        let input = course_builder_input(program::REVISION, &stages, &[]).unwrap();
+        let mut by_document = Mod {
+            joins: joins.clone(),
+            docs: HashMap::from([(target.clone(), text.into_bytes())]),
+        };
+        let begun = Instant::now();
+        let document = program::run(&mut by_document, &input).unwrap();
+        let document_time = begun.elapsed();
+        // The joins file's way: every entry a table of the joins file.
+        let mut text = String::from_utf8(joins.clone()).unwrap();
+        text.push('\n');
+        text.push_str(&doc_entries::joins_text(&all, backward, |_| true));
+        let mut by_joins = Mod {
+            joins: text.into_bytes(),
+            docs: HashMap::new(),
+        };
+        let begun = Instant::now();
+        let file = program::run(&mut by_joins, &input).unwrap();
+        let file_time = begun.elapsed();
+        // The second phase alone, both ways.
+        let after_text = doc_entries::joins_text(&all, backward, doc_entries::is_after_build);
+        let begun = Instant::now();
+        let again = program::second(&mut native, &first, &request, &after_text, Finish::Pack);
+        let second_time = begun.elapsed();
+        let again = again.unwrap();
+        let begun = Instant::now();
+        let kept =
+            program::second(&mut native, &first, &request, &after_text, Finish::Keep).unwrap();
+        let kept_time = begun.elapsed();
+        let same = document == file;
+        if !same {
+            let (a, b) = (
+                Block::parse(&document).unwrap(),
+                Block::parse(&file).unwrap(),
+            );
+            for (x, y) in a.records().zip(b.records()) {
+                if x.data != y.data {
+                    let first = x.data.iter().zip(y.data).position(|(p, q)| p != q);
+                    println!(
+                        "  record {:#06x} differs: {} bytes against {}, first at {first:?}",
+                        x.tag,
+                        x.data.len(),
+                        y.data.len()
+                    );
+                    if x.tag == tag::OUT_REPORT {
+                        println!(
+                            "{}\n----\n{}",
+                            String::from_utf8_lossy(x.data),
+                            String::from_utf8_lossy(y.data)
+                        );
+                    }
+                }
+            }
+        }
+        // The numbers-kept course, its hidden faces taken away and packed, is the packed course.
+        let mut kept_image = CourseImage::parse(&course_of(&kept)).unwrap();
+        kept_image.retain_faces(|_, f| f[0] != 0x80);
+        let kept_packed = kept_image.pack().file();
+        let packed_same = kept_packed == course_of(&document);
+        println!(
+            "{target}: document {:.2} s, joins {:.2} s, second phase {:.3} s (numbers kept {:.3} s), {} entries, output {} bytes, document vs joins {}, numbers kept vs packed {}, first phase vs second {}",
+            document_time.as_secs_f64(),
+            file_time.as_secs_f64(),
+            second_time.as_secs_f64(),
+            kept_time.as_secs_f64(),
+            all.len(),
+            document.len(),
+            if same { "SAME" } else { "DIFFERENT" },
+            if packed_same { "SAME" } else { "DIFFERENT" },
+            if again == document {
+                "SAME"
+            } else {
+                "DIFFERENT"
+            },
+        );
+        if !same || !packed_same || again != document {
+            failures.push(target);
+        }
+    }
+    crate::files::state::write_directory(0, &before, true, "test").unwrap();
+    assert!(failures.is_empty(), "differ: {failures:?}");
+}

@@ -1,0 +1,22 @@
+name = "Isle of Man joined forward"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 21
+
+[[stage]]
+course = 22
+
+[[stage]]
+course = 23
+
+[[stage]]
+course = 24
+
+[[stage]]
+course = 25
+
+[[stage]]
+course = 26

@@ -1,0 +1,28 @@
+name = "Scotland joined back"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 31
+direction = "reverse"
+
+[[stage]]
+course = 32
+direction = "reverse"
+
+[[stage]]
+course = 33
+direction = "reverse"
+
+[[stage]]
+course = 34
+direction = "reverse"
+
+[[stage]]
+course = 35
+direction = "reverse"
+
+[[stage]]
+course = 36
+direction = "reverse"

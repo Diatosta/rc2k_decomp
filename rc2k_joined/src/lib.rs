@@ -18,6 +18,7 @@ pub mod calls;
 pub mod closure;
 pub mod course;
 pub mod cut;
+pub mod doc_entries;
 pub mod entries;
 pub mod fade;
 pub mod game;
@@ -1379,9 +1380,15 @@ pub fn build_rally(
     let textures = entries::unify(&banks, &owners, &mut combined.faces)?;
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
-    // The joins file's edits of the finished course's faces come last of all.
+    // The joins file's edits of the finished course's faces come last of all, applied to the course
+    // as it is packed for the loader (the faces in their cells' order): what the editor's second
+    // phase is given, so that a build with the edits and a build followed by them are one course.
     if !by_hand.edits.is_empty() {
-        let route = whole
+        let first = combined.pack();
+        combined = CourseImage::parse(&first.file())?;
+        combined.origin = first.origins;
+        let route = combined
+            .chain()?
             .iter()
             .map(|&c| {
                 let p = combined.marker_place(c);
