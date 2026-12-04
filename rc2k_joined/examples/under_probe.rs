@@ -13,6 +13,7 @@
 use rc2k_joined::course::CourseImage;
 use rc2k_joined::doc_entries;
 use rc2k_joined::inspect::{self, Class};
+use rc2k_joined::land::Land;
 use rc2k_joined::program::{self, JOINS_FILE, ReadError, Request, Source};
 use rc2k_joined::stitch::MOST_UNDER;
 use std::collections::HashMap;
@@ -141,6 +142,7 @@ fn main() {
                 .is_some_and(|o| o.stage == 0)
         };
         let mut cells: HashMap<(i32, i32), Vec<Tri>> = HashMap::new();
+        let mut land = Land::default();
         let mut mine: Vec<(usize, Class, Vec<Tri>)> = Vec::new();
         for n in 0..image.faces.len() {
             let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
@@ -153,6 +155,12 @@ fn main() {
             if is_made(n) {
                 mine.push((n, info.class, tris));
             } else {
+                let ring: Vec<[i32; 3]> = info
+                    .corners
+                    .iter()
+                    .map(|c| c.map(|v| (v * 65536.0) as i32))
+                    .collect();
+                land.add_face(&ring);
                 for t in tris {
                     let xs = t.map(|p| p[0]);
                     let zs = t.map(|p| p[2]);
@@ -218,7 +226,18 @@ fn main() {
                     scenery += under;
                 }
                 if list {
-                    println!("  face {n} {class:?} under {under:.2} m2 up to {deepest:.2} m");
+                    let ring: Vec<String> = tris
+                        .iter()
+                        .flatten()
+                        .map(|c| match land.top(c[0], c[2]) {
+                            Some(top) => format!("{:.1}/{:.2}", c[1], top - c[1]),
+                            None => format!("{:.1}/-", c[1]),
+                        })
+                        .collect();
+                    println!(
+                        "  face {n} {class:?} under {under:.2} m2 up to {deepest:.2} m  {}",
+                        ring.join(" ")
+                    );
                 }
             }
         }

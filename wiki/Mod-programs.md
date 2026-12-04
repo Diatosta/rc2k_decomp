@@ -365,9 +365,12 @@ faces as wide as the stage's (8 m, up to five more stations between the wall and
 on the height of the stage's tree wall's foot at the join (it eases to the road's own foot as the stage's land does), not
 on the road's wall's foot below it. Behind the one backdrop the land rises in two stretches that close the view; there
 is no second backdrop (three sets of trees stood beside the road before). After the roads are made the builder's land that the car does not drive on is laid on
-the stage's own land (`rc2k_joined::stitch`): a point of it that lies under the stage's land (by the plan, up to 3 m
+the stage's own land (`rc2k_joined::stitch`): land of it that the stage's land covers ends on the stage land's front
+edge (a face wholly under it, by the plan and up to 3 m below it, is left out, and a corner under it is moved along the
+face's edge to where it enters the stage's land), a point of it that still lies under the stage's land (by the plan, up to 3 m
 below it) is raised to 10 cm under its surface, and a strip of faces is laid between each open edge of the stage's such
-land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height), with the stage's edge's
+land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height, in up to three
+passes so that a strip's own edge is met in turn), with the stage's edge's
 own points on one side. The stage's land is never moved. Without that the road's floor ran on below the stage's land
 and its edge was a step with the sky showing through at its ends.
 

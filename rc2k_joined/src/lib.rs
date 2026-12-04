@@ -1387,7 +1387,12 @@ pub fn build_rally(
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
     foot::lay_on_feet(&mut combined, |face| made[face]);
-    // Its land's edges are laid on the edges of the stage's own land they end against.
+    // Its land ends on the edge of the stage's own land it runs under, and its edges are laid on
+    // the edges of the stage's land they end against.
+    stitch::trim_under_land(&mut combined, |face| made[face]);
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
     stitch::lay_under_land(&mut combined, |face| made[face]);
     stitch::lay_on_land(&mut combined, |face| made[face]);
     // The faces the builder made are numbered as they stand, which names them to the join editor.
