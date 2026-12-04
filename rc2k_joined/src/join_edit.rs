@@ -1,0 +1,1280 @@
+//! The join editor's edits of a built course's faces, as the joins file holds them: a face taken
+//! away (`hide`), a corner of a face moved (`corner`), a face made between corners of others
+//! (`quad`), a face's picture changed (`texture`) and two corners of two faces brought together
+//! (`merge`). Each is applied to the finished course, after
+//! every rule of the builder, so what the editor shows is what is changed.
+//!
+//! A face is named so that a rebuilt course finds it again: a face of a stage's own file by the
+//! stage and its number in the file (and its picture byte, which must match), a face the builder
+//! made by where it is: metres along the join's road from the first stage's end (`at`), the side
+//! of the route (`side`), the metres out to that side (`out`), the height (`up`) and its picture
+//! byte (`kind`), found within `FIND_WITHIN` metres.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::BuildError;
+use super::course::{
+    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, set_dword,
+};
+use super::inspect::face_corners;
+use super::join_frame::RouteFrame;
+
+/// The farthest a made face's centre may lie from where its name says, in metres.
+pub const FIND_WITHIN: f64 = 0.6;
+
+/// The most a corner may be moved by one entry, in metres.
+pub const MOST_MOVE: f64 = 200.0;
+
+/// The side of the route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// A face named so that a rebuilt course finds it again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaceKey {
+    /// A face of a stage's own file.
+    Stage { stage: u32, face: u32, kind: u8 },
+    /// A face the builder made.
+    Piece {
+        at: f64,
+        side: Side,
+        out: f64,
+        up: f64,
+        kind: u8,
+    },
+}
+
+/// A face's name as the file spells it: the fields of one of the two kinds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FaceRef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub face: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub out: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub up: Option<f64>,
+    pub kind: u8,
+}
+
+impl FaceRef {
+    /// The name read. Refused: fields that are neither a stage's face (`stage`, `face`) nor a
+    /// made face's place (`at`, `side`, `out`, `up`).
+    pub fn key(&self) -> Result<FaceKey, String> {
+        match (self.stage, self.face, self.at, self.side, self.out, self.up) {
+            (Some(stage), Some(face), None, None, None, None) => Ok(FaceKey::Stage {
+                stage,
+                face,
+                kind: self.kind,
+            }),
+            (None, None, Some(at), Some(side), Some(out), Some(up)) => Ok(FaceKey::Piece {
+                at,
+                side,
+                out,
+                up,
+                kind: self.kind,
+            }),
+            _ => Err(
+                "a face is named by `stage` and `face`, or by `at`, `side`, `out` and `up` (and its `kind`)"
+                    .to_owned(),
+            ),
+        }
+    }
+
+    /// The fields of a name.
+    pub fn of(key: &FaceKey) -> Self {
+        match *key {
+            FaceKey::Stage { stage, face, kind } => Self {
+                stage: Some(stage),
+                face: Some(face),
+                kind,
+                ..Self::default()
+            },
+            FaceKey::Piece {
+                at,
+                side,
+                out,
+                up,
+                kind,
+            } => Self {
+                at: Some(at),
+                side: Some(side),
+                out: Some(out),
+                up: Some(up),
+                kind,
+                ..Self::default()
+            },
+        }
+    }
+}
+
+/// A corner of a face, moved by `by` metres: where a made face's corner is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Anchor {
+    pub face: FaceKey,
+    pub corner: usize,
+    pub by: [f64; 3],
+}
+
+/// An edit of the course.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// The face taken away.
+    Hide(FaceKey),
+    /// A corner of the face moved by metres (the face gets a point of its own there; the faces it
+    /// shared the corner with stay).
+    Corner {
+        face: FaceKey,
+        corner: usize,
+        by: [f64; 3],
+    },
+    /// A face laid between corners, listed round its outline (three make a triangle), in the picture
+    /// and light of `like`. `flip` turns it over; `shape` replaces the shape byte (how the picture
+    /// lies on the corners).
+    Quad {
+        like: FaceKey,
+        corners: Vec<Anchor>,
+        flip: bool,
+        shape: Option<u8>,
+    },
+    /// The face's picture and second picture those of `from`.
+    Texture { face: FaceKey, from: FaceKey },
+    /// A corner of each of two or more faces moved to one place (each face gets a point of its own
+    /// there).
+    Merge {
+        corners: Vec<CornerKey>,
+        place: MergeAt,
+    },
+}
+
+/// A corner of a face.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerKey {
+    pub face: FaceKey,
+    pub corner: usize,
+}
+
+/// Where merged corners meet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MergeAt {
+    /// The centre of them.
+    #[default]
+    Middle,
+    /// Where the first one is.
+    First,
+    /// Where the last one is (`second` in the files written when only two corners were merged).
+    #[serde(alias = "second")]
+    Last,
+}
+
+impl MergeAt {
+    /// The place the corners meet, from where they were (at least one).
+    pub fn place(self, at: &[[f64; 3]]) -> [f64; 3] {
+        match self {
+            MergeAt::Middle => {
+                let count = at.len().max(1) as f64;
+                std::array::from_fn(|k| at.iter().map(|p| p[k]).sum::<f64>() / count)
+            }
+            MergeAt::First => at.first().copied().unwrap_or_default(),
+            MergeAt::Last => at.last().copied().unwrap_or_default(),
+        }
+    }
+}
+
+/// An edit with what the refusal names: the road (the index of its first stage), the join's
+/// stages and the file's line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanEdit {
+    pub road: usize,
+    pub join: [u32; 2],
+    pub line: usize,
+    pub edit: Edit,
+}
+
+/// A `hide` entry is a name alone.
+pub type HideText = FaceRef;
+
+/// A `corner` entry: the face's name, the corner (0 to 3) and the move in metres.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CornerText {
+    #[serde(flatten)]
+    pub face: FaceRef,
+    pub corner: usize,
+    pub by: [f64; 3],
+}
+
+/// A corner of a `quad` entry: a face's name, its corner and the move in metres from it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnchorText {
+    #[serde(flatten)]
+    pub face: FaceRef,
+    pub corner: usize,
+    #[serde(default)]
+    pub by: [f64; 3],
+}
+
+/// A `quad` entry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuadText {
+    pub like: FaceRef,
+    #[serde(default)]
+    pub flip: bool,
+    pub shape: Option<u8>,
+    pub corner: Vec<AnchorText>,
+}
+
+/// A `texture` entry: the face's name and the face whose picture it takes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TextureText {
+    #[serde(flatten)]
+    pub face: FaceRef,
+    pub from: FaceRef,
+}
+
+/// A corner of a face as the file spells it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CornerRefText {
+    #[serde(flatten)]
+    pub face: FaceRef,
+    pub corner: usize,
+}
+
+/// A `merge` entry: the corners of two or more faces (a list of `corner` tables) and where they
+/// meet (`place`, the middle by default). The first form of the entry, for two corners, is still
+/// read: a corner of a face (`face`.., `corner`) and the corner of the other face it meets (`with`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "MergeWire")]
+pub struct MergeText {
+    pub corners: Vec<CornerRefText>,
+    pub place: MergeAt,
+}
+
+/// The `corner` of a `merge` entry: the corner's number in the older form, the corners in the list.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MergeCorners {
+    One(usize),
+    List(Vec<CornerRefText>),
+}
+
+/// A `merge` entry as the file spells it, either form.
+#[derive(Deserialize)]
+struct MergeWire {
+    #[serde(flatten)]
+    face: Option<FaceRef>,
+    corner: MergeCorners,
+    with: Option<CornerRefText>,
+    #[serde(default)]
+    place: MergeAt,
+}
+
+impl TryFrom<MergeWire> for MergeText {
+    type Error = String;
+
+    fn try_from(wire: MergeWire) -> Result<Self, String> {
+        let corners = match (wire.corner, wire.face, wire.with) {
+            (MergeCorners::List(list), None, None) => list,
+            (MergeCorners::One(corner), Some(face), Some(with)) => {
+                vec![CornerRefText { face, corner }, with]
+            }
+            _ => {
+                return Err(
+                    "a merge lists its corners (`[[join.merge.corner]]`), or, as a \
+                            pair, a face, its `corner` and the `with` corner it meets"
+                        .to_owned(),
+                );
+            }
+        };
+        if corners.len() < 2 {
+            return Err("a merge joins corners of two or more faces".to_owned());
+        }
+        Ok(Self {
+            corners,
+            place: wire.place,
+        })
+    }
+}
+
+impl MergeText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        let corners = self
+            .corners
+            .iter()
+            .map(|c| {
+                Ok(CornerKey {
+                    face: c.face.key()?,
+                    corner: c.corner,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Edit::Merge {
+            corners,
+            place: self.place,
+        })
+    }
+}
+
+impl CornerText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::Corner {
+            face: self.face.key()?,
+            corner: self.corner,
+            by: self.by,
+        })
+    }
+}
+
+impl QuadText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        let corners = self
+            .corner
+            .iter()
+            .map(|a| {
+                Ok(Anchor {
+                    face: a.face.key()?,
+                    corner: a.corner,
+                    by: a.by,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if !(3..=4).contains(&corners.len()) {
+            return Err("a quad has three or four corners".to_owned());
+        }
+        Ok(Edit::Quad {
+            like: self.like.key()?,
+            corners,
+            flip: self.flip,
+            shape: self.shape,
+        })
+    }
+}
+
+impl TextureText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::Texture {
+            face: self.face.key()?,
+            from: self.from.key()?,
+        })
+    }
+}
+
+/// An end edge of an upright face: its corners (engine numbers, the lower first) and its middle.
+type EndEdge = ([usize; 2], [f64; 3]);
+
+/// How two upright faces (fences, walls) meet end to end: the corners (by their number in each
+/// face, as the engine names them) to merge: the tops together, then the feet together. The end
+/// edges are the sides of a quad that are not its top or its foot; the pair of them nearest each
+/// other is the one that is joined. Refused: a face that is not a quad standing upright.
+pub fn join_ends(first: &[[f64; 3]], second: &[[f64; 3]]) -> Result<[(usize, usize); 2], String> {
+    // The end edges' corners (engine numbers) and their middle, the lower corner first.
+    let ends = |c: &[[f64; 3]]| -> Result<Vec<EndEdge>, String> {
+        if c.len() != 4 {
+            return Err("only a quad has ends to join".to_owned());
+        }
+        // The ring runs 0, 1, 3, 2; the edges between neighbours.
+        let ring = [0usize, 1, 3, 2];
+        let edges: Vec<[usize; 2]> = (0..4).map(|k| [ring[k], ring[(k + 1) % 4]]).collect();
+        let plan = |e: &[usize; 2]| {
+            let (dx, dz) = (c[e[1]][0] - c[e[0]][0], c[e[1]][2] - c[e[0]][2]);
+            (dx * dx + dz * dz).sqrt()
+        };
+        let level = |e: &[usize; 2]| (c[e[0]][1] + c[e[1]][1]) / 2.0;
+        // The top and the foot: the highest and lowest edges that run along the plan.
+        let mut running: Vec<usize> = (0..4).filter(|&k| plan(&edges[k]) > 0.5).collect();
+        running.sort_by(|&a, &b| level(&edges[a]).total_cmp(&level(&edges[b])));
+        if running.len() != 2 {
+            return Err("only an upright quad (a fence or a wall) has ends to join".to_owned());
+        }
+        Ok((0..4)
+            .filter(|k| !running.contains(k))
+            .map(|k| {
+                let mut e = edges[k];
+                if c[e[0]][1] > c[e[1]][1] {
+                    e.swap(0, 1);
+                }
+                let mid = std::array::from_fn(|i| (c[e[0]][i] + c[e[1]][i]) / 2.0);
+                (e, mid)
+            })
+            .collect())
+    };
+    let (a, b) = (ends(first)?, ends(second)?);
+    let apart = |p: &[f64; 3], q: &[f64; 3]| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>();
+    let (ea, eb) = a
+        .iter()
+        .flat_map(|x| b.iter().map(move |y| (x, y)))
+        .min_by(|p, q| apart(&p.0.1, &p.1.1).total_cmp(&apart(&q.0.1, &q.1.1)))
+        .map(|(x, y)| (x.0, y.0))
+        .ok_or_else(|| "the faces have no ends".to_owned())?;
+    // Each end's lower corner is first: the tops meet, then the feet.
+    Ok([(ea[1], eb[1]), (ea[0], eb[0])])
+}
+
+fn metres(units: i32) -> f64 {
+    f64::from(units) / f64::from(UNIT)
+}
+
+/// The face's centre, in metres.
+fn centre_of(image: &CourseImage, face: &FaceBytes) -> Option<[f64; 3]> {
+    let c = face_corners(image, face);
+    if c.is_empty() {
+        return None;
+    }
+    let n = c.len() as f64;
+    Some(std::array::from_fn(|k| {
+        c.iter().map(|p| p[k]).sum::<f64>() / n
+    }))
+}
+
+/// The key of a face in a built course: by its place in the stage's file for a stage's face, else
+/// by where it is on the road (`frame` measures it). `None` for a face that is no geometry or lies
+/// where no join is.
+pub fn key_of(image: &CourseImage, frame: &RouteFrame, index: usize) -> Option<(FaceKey, usize)> {
+    let face = image.faces.get(index).filter(|f| is_geometry(f))?;
+    let centre = centre_of(image, face)?;
+    let place = frame.locate((centre[0], centre[2]))?;
+    let key = match image
+        .origin
+        .get(index)
+        .copied()
+        .flatten()
+        .filter(|o| o.stage != MADE_STAGE)
+    {
+        Some(Origin { stage, face: n }) => FaceKey::Stage {
+            stage,
+            face: n,
+            kind: face[1],
+        },
+        None => FaceKey::Piece {
+            at: round2(place.at),
+            side: if place.left() {
+                Side::Left
+            } else {
+                Side::Right
+            },
+            out: round2(place.side.abs()),
+            up: round2(centre[1]),
+            kind: face[1],
+        },
+    };
+    Some((key, place.join))
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// A cell of the grid the made faces' centres are kept in.
+const GRID: f64 = 8.0;
+
+/// The made faces' centres by the cell of the plan they are in.
+type MadeCells = HashMap<(i32, i32), Vec<(usize, [f64; 3])>>;
+
+/// What finds faces by their names in one course.
+struct Finder<'a> {
+    image: &'a CourseImage,
+    frame: &'a RouteFrame,
+    by_origin: HashMap<Origin, usize>,
+    made: MadeCells,
+}
+
+impl<'a> Finder<'a> {
+    fn new(image: &'a CourseImage, frame: &'a RouteFrame) -> Self {
+        let mut by_origin = HashMap::new();
+        let mut made = MadeCells::new();
+        for (n, face) in image.faces.iter().enumerate() {
+            match image
+                .origin
+                .get(n)
+                .copied()
+                .flatten()
+                .filter(|o| o.stage != MADE_STAGE)
+            {
+                Some(origin) => {
+                    by_origin.insert(origin, n);
+                }
+                None if is_geometry(face) => {
+                    if let Some(c) = centre_of(image, face) {
+                        made.entry(cell(c[0], c[2])).or_default().push((n, c));
+                    }
+                }
+                None => {}
+            }
+        }
+        Self {
+            image,
+            frame,
+            by_origin,
+            made,
+        }
+    }
+
+    /// The face a name means in the road of join `join`.
+    fn find(&self, key: &FaceKey, join: usize) -> Result<usize, String> {
+        match *key {
+            FaceKey::Stage { stage, face, kind } => {
+                let n = *self.by_origin.get(&Origin { stage, face }).ok_or_else(|| {
+                    format!("stage {stage} has no face {face} in the built course")
+                })?;
+                let found = self.image.faces[n][1];
+                if found != kind {
+                    return Err(format!(
+                        "face {face} of stage {stage} is of picture {found}, not {kind}"
+                    ));
+                }
+                Ok(n)
+            }
+            FaceKey::Piece {
+                at,
+                side,
+                out,
+                up,
+                kind,
+            } => {
+                let (centre, _, left) = self
+                    .frame
+                    .point_at(join, at)
+                    .ok_or_else(|| format!("no place {at} m along the road"))?;
+                let sign = if side == Side::Left { 1.0 } else { -1.0 };
+                let want = [
+                    centre.0 + left.0 * sign * out,
+                    up,
+                    centre.1 + left.1 * sign * out,
+                ];
+                let (cx, cz) = cell(want[0], want[2]);
+                let mut best: Option<(f64, usize)> = None;
+                for x in cx - 1..=cx + 1 {
+                    for z in cz - 1..=cz + 1 {
+                        for &(n, c) in self.made.get(&(x, z)).into_iter().flatten() {
+                            if self.image.faces[n][1] != kind {
+                                continue;
+                            }
+                            let d = ((c[0] - want[0]).powi(2)
+                                + (c[1] - want[1]).powi(2)
+                                + (c[2] - want[2]).powi(2))
+                            .sqrt();
+                            if d <= FIND_WITHIN && best.is_none_or(|b| d < b.0) {
+                                best = Some((d, n));
+                            }
+                        }
+                    }
+                }
+                best.map(|b| b.1).ok_or_else(|| {
+                    format!(
+                        "no face of picture {kind} made by the builder at {at} m, {out} m to the {} of the route, {up} m high (within {FIND_WITHIN} m)",
+                        if side == Side::Left { "left" } else { "right" }
+                    )
+                })
+            }
+        }
+    }
+}
+
+fn cell(x: f64, z: f64) -> (i32, i32) {
+    ((x / GRID).floor() as i32, (z / GRID).floor() as i32)
+}
+
+/// A face's corner `k` (its `k`th named point) in metres.
+fn corner_place(image: &CourseImage, face: &FaceBytes, k: usize) -> Option<[f64; 3]> {
+    if k >= face_corners(image, face).len() {
+        return None;
+    }
+    let p = *image.points.get(dword(face, 4 + 4 * k) as usize)?;
+    Some(p.map(metres))
+}
+
+fn units(m: f64) -> i32 {
+    (m * f64::from(UNIT)).round() as i32
+}
+
+/// The share of the normal of the corners (in the engine's order) that points up, signed: positive
+/// where the face looks up.
+fn up_share(c: &[[f64; 3]; 4]) -> f64 {
+    let (u, w) = (
+        [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]],
+        [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]],
+    );
+    let n = [
+        u[1] * w[2] - u[2] * w[1],
+        u[2] * w[0] - u[0] * w[2],
+        u[0] * w[1] - u[1] * w[0],
+    ];
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if l > 0.0 { n[1] / l } else { 0.0 }
+}
+
+/// Applies the edits to the finished course `image`. `frame` measures the made faces' names. Returns
+/// how many edits were applied. Refused: a name that finds no face, a corner a face does not have, a
+/// marker (only geometry may be hidden or changed), a move of more than `MOST_MOVE` metres.
+pub fn apply(
+    image: &mut CourseImage,
+    edits: &[PlanEdit],
+    frame: &RouteFrame,
+) -> Result<usize, BuildError> {
+    if edits.is_empty() {
+        return Ok(0);
+    }
+    // Everything is found and measured in the course as the builder left it, then changed, so
+    // that the order of the edits does not matter.
+    let finder = Finder::new(image, frame);
+    let mut hidden: Vec<usize> = Vec::new();
+    let mut moves: Vec<(usize, usize, [i32; 3])> = Vec::new();
+    let mut textures: Vec<(usize, u8, u8)> = Vec::new();
+    let mut quads: Vec<(FaceBytes, Vec<[i32; 3]>, bool)> = Vec::new();
+    for e in edits {
+        let here = |what: &str| {
+            format!(
+                "the joins file, join {:?} at line {}: {what}",
+                e.join, e.line
+            )
+        };
+        let find = |key: &FaceKey| -> Result<usize, BuildError> {
+            let n = finder
+                .find(key, e.road)
+                .map_err(|why| BuildError::new(here(&why)))?;
+            if !is_geometry(&image.faces[n]) {
+                return Err(BuildError::new(here("the face named is not a drawn face")));
+            }
+            Ok(n)
+        };
+        let corner = |face: usize, k: usize, by: [f64; 3]| -> Result<[i32; 3], BuildError> {
+            if by.iter().any(|v| !v.is_finite() || v.abs() > MOST_MOVE) {
+                return Err(BuildError::new(here(&format!(
+                    "a move of more than {MOST_MOVE} m"
+                ))));
+            }
+            let p = corner_place(image, &image.faces[face], k)
+                .ok_or_else(|| BuildError::new(here(&format!("face has no corner {k}"))))?;
+            Ok([
+                units(p[0] + by[0]),
+                units(p[1] + by[1]),
+                units(p[2] + by[2]),
+            ])
+        };
+        match &e.edit {
+            Edit::Hide(key) => hidden.push(find(key)?),
+            Edit::Corner {
+                face,
+                corner: k,
+                by,
+            } => {
+                let n = find(face)?;
+                moves.push((n, *k, corner(n, *k, *by)?));
+            }
+            Edit::Merge { corners, place } => {
+                let mut faces = Vec::with_capacity(corners.len());
+                let mut at = Vec::with_capacity(corners.len());
+                for c in corners {
+                    let n = find(&c.face)?;
+                    if faces.contains(&n) {
+                        return Err(BuildError::new(here(
+                            "a merge joins corners of different faces",
+                        )));
+                    }
+                    faces.push(n);
+                    at.push(corner(n, c.corner, [0.0; 3])?.map(metres));
+                }
+                if faces.len() < 2 {
+                    return Err(BuildError::new(here(
+                        "a merge joins corners of two or more faces",
+                    )));
+                }
+                let to = place.place(&at).map(units);
+                for (&n, c) in faces.iter().zip(corners) {
+                    moves.push((n, c.corner, to));
+                }
+            }
+            Edit::Texture { face, from } => {
+                let (n, f) = (find(face)?, find(from)?);
+                textures.push((n, image.faces[f][1], image.faces[f][0x21]));
+            }
+            Edit::Quad {
+                like,
+                corners,
+                flip,
+                shape,
+            } => {
+                if !(3..=4).contains(&corners.len()) {
+                    return Err(BuildError::new(here("a quad has three or four corners")));
+                }
+                let mut template = image.faces[find(like)?];
+                if let Some(s) = shape {
+                    if *s >= 0x10 {
+                        return Err(BuildError::new(here("a shape is a number below 16")));
+                    }
+                    template[0] = *s;
+                }
+                let places = corners
+                    .iter()
+                    .map(|a| corner(find(&a.face)?, a.corner, a.by))
+                    .collect::<Result<Vec<_>, _>>()?;
+                quads.push((template, places, *flip));
+            }
+        }
+    }
+    let applied = edits.len();
+    for (n, k, at) in moves {
+        let point = image.points.len() as u32;
+        image.points.push(at);
+        // A triangle's fourth corner repeats its third: the copy follows.
+        let triangle = dword(&image.faces[n], 16) == dword(&image.faces[n], 12);
+        set_dword(&mut image.faces[n], 4 + 4 * k, point);
+        if k == 2 && triangle {
+            set_dword(&mut image.faces[n], 16, point);
+        }
+    }
+    for (n, texture, second) in textures {
+        image.faces[n][1] = texture;
+        image.faces[n][0x21] = second;
+    }
+    for (template, places, flip) in quads {
+        let made = quad_face(image, template, &places, flip);
+        image.origin.resize(image.faces.len(), None);
+        image.faces.push(made);
+        image.origin.push(None);
+    }
+    if !hidden.is_empty() {
+        hidden.sort_unstable();
+        hidden.dedup();
+        image.retain_faces(|n, _| hidden.binary_search(&n).is_err());
+    }
+    Ok(applied)
+}
+
+/// A face of `template`'s picture, light and switches over `ring_places` (listed round the
+/// outline), its corners as new points. A flat face looks up unless `flip`.
+fn quad_face(
+    image: &mut CourseImage,
+    template: FaceBytes,
+    ring_places: &[[i32; 3]],
+    flip: bool,
+) -> FaceBytes {
+    // The engine's corner order is 0, 1, 2, 3 with the triangles 0, 1, 2 and 3, 2, 1: a quad's ring
+    // runs 0, 1, 3, 2; a triangle repeats its third corner as its fourth.
+    let mut engine: [[i32; 3]; 4] = if ring_places.len() == 4 {
+        [
+            ring_places[0],
+            ring_places[1],
+            ring_places[3],
+            ring_places[2],
+        ]
+    } else {
+        [
+            ring_places[0],
+            ring_places[1],
+            ring_places[2],
+            ring_places[2],
+        ]
+    };
+    let metres_of = |c: &[[i32; 3]; 4]| c.map(|p| p.map(metres));
+    let template_flat = {
+        // Flat when the template's own normal is mostly vertical.
+        let t = face_corners(image, &template);
+        t.len() >= 3 && {
+            let tc = if t.len() == 4 {
+                [t[0], t[1], t[2], t[3]]
+            } else {
+                [t[0], t[1], t[2], t[2]]
+            };
+            up_share(&tc).abs() > 0.7
+        }
+    };
+    let up = up_share(&metres_of(&engine));
+    let turn = if template_flat { up < 0.0 } else { false } != flip;
+    if turn {
+        // Reversed: 0 and 1 swap, 2 and 3 swap.
+        engine = if ring_places.len() == 4 {
+            [engine[1], engine[0], engine[3], engine[2]]
+        } else {
+            [engine[1], engine[0], engine[2], engine[2]]
+        };
+    }
+    let mut face = template;
+    // What the file holds only for the game to work out: the normals.
+    face[0x18..0x20].fill(0);
+    face[0x30..0x40].fill(0);
+    let mut last = 0u32;
+    for (k, p) in engine.iter().enumerate() {
+        let n = if k == 3 && ring_places.len() == 3 {
+            last
+        } else {
+            let n = image.points.len() as u32;
+            image.points.push(*p);
+            n
+        };
+        last = n;
+        set_dword(&mut face, 4 + 4 * k, n);
+    }
+    face
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::course::tests::straight;
+    use super::super::join_frame::StageSpan;
+    use super::*;
+
+    /// A frame for `straight` courses: checkpoints along x at 8 m, the join between two
+    /// stages over the first 3 and last 3.
+    fn frame(n: usize) -> RouteFrame {
+        let route: Vec<(f64, f64)> = (0..n).map(|i| (i as f64 * 8.0, 0.0)).collect();
+        RouteFrame::new(
+            route,
+            vec![
+                StageSpan {
+                    number: 41,
+                    first: 0,
+                    last: 2,
+                },
+                StageSpan {
+                    number: 42,
+                    first: n - 3,
+                    last: n - 1,
+                },
+            ],
+        )
+        .unwrap()
+    }
+
+    fn tagged(n: usize) -> CourseImage {
+        let mut image = straight(n, 0, 0);
+        image.origin = (0..image.faces.len() as u32)
+            .map(|face| Some(Origin { stage: 41, face }))
+            .collect();
+        image
+    }
+
+    fn edit(edit: Edit) -> PlanEdit {
+        PlanEdit {
+            road: 0,
+            join: [41, 42],
+            line: 7,
+            edit,
+        }
+    }
+
+    fn stage_face(face: u32) -> FaceKey {
+        FaceKey::Stage {
+            stage: 41,
+            face,
+            kind: 3,
+        }
+    }
+
+    #[test]
+    fn a_face_is_hidden_and_the_ones_after_it_are_numbered_on() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let before = image.faces.len();
+        let n = apply(&mut image, &[edit(Edit::Hide(stage_face(2)))], &frame).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(image.faces.len(), before - 1);
+        assert!(
+            image
+                .origin
+                .iter()
+                .all(|o| *o != Some(Origin { stage: 41, face: 2 }))
+        );
+        // The route is still one chain.
+        assert!(image.chain().is_ok());
+    }
+
+    #[test]
+    fn a_corner_moves_alone_and_a_face_that_shared_it_stays() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        // Faces 2 and 3 are side by side: face 3's corner 0 is at x = 24, face 2's corner 1 too.
+        let before_two = face_corners(&image, &image.faces[2]);
+        let moved = Edit::Corner {
+            face: stage_face(3),
+            corner: 0,
+            by: [0.0, 1.5, 0.0],
+        };
+        apply(&mut image, &[edit(moved)], &frame).unwrap();
+        let three = image.faces[image.face_from(41, 3).unwrap()];
+        let at = face_corners(&image, &three)[0];
+        assert!((at[1] - 51.5).abs() < 1e-9 && (at[0] - 24.0).abs() < 1e-9);
+        assert_eq!(
+            face_corners(&image, &image.faces[image.face_from(41, 2).unwrap()]),
+            before_two
+        );
+    }
+
+    #[test]
+    fn a_quad_is_laid_between_corners_and_looks_up() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let before = image.faces.len();
+        // The ring of corners round a gap below faces 2 and 3, given clockwise: it still looks up.
+        let anchors = |list: &[(u32, usize)]| -> Vec<Anchor> {
+            list.iter()
+                .map(|&(face, corner)| Anchor {
+                    face: stage_face(face),
+                    corner,
+                    by: [0.0, -0.5, 0.0],
+                })
+                .collect()
+        };
+        let quad = Edit::Quad {
+            like: stage_face(2),
+            corners: anchors(&[(2, 0), (2, 2), (3, 3), (3, 1)]),
+            flip: false,
+            shape: None,
+        };
+        apply(&mut image, &[edit(quad)], &frame).unwrap();
+        assert_eq!(image.faces.len(), before + 1);
+        let made = *image.faces.last().unwrap();
+        let c = face_corners(&image, &made);
+        assert_eq!(c.len(), 4);
+        assert!(c.iter().all(|p| (p[1] - 49.5).abs() < 1e-9));
+        assert!(up_share(&[c[0], c[1], c[2], c[3]]) > 0.0, "{c:?}");
+        // It takes the template's picture and is a face the builder made.
+        assert_eq!(made[1], 3);
+        assert_eq!(*image.origin.last().unwrap(), None);
+        // Turned over on request.
+        let mut image = tagged(8);
+        let flipped = Edit::Quad {
+            like: stage_face(2),
+            corners: anchors(&[(2, 0), (2, 2), (3, 3), (3, 1)]),
+            flip: true,
+            shape: None,
+        };
+        apply(&mut image, &[edit(flipped)], &frame).unwrap();
+        let c = face_corners(&image, image.faces.last().unwrap());
+        assert!(up_share(&[c[0], c[1], c[2], c[3]]) < 0.0);
+    }
+
+    #[test]
+    fn a_triangle_repeats_its_third_corner() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let tri = Edit::Quad {
+            like: stage_face(2),
+            corners: [(2, 0), (2, 1), (2, 2)]
+                .iter()
+                .map(|&(face, corner)| Anchor {
+                    face: stage_face(face),
+                    corner,
+                    by: [0.0, 0.0, 0.0],
+                })
+                .collect(),
+            flip: false,
+            shape: Some(4),
+        };
+        apply(&mut image, &[edit(tri)], &frame).unwrap();
+        let made = image.faces.last().unwrap();
+        assert_eq!(made[0], 4);
+        assert_eq!(dword(made, 12), dword(made, 16));
+        assert_eq!(face_corners(&image, made).len(), 3);
+    }
+
+    #[test]
+    fn merged_corners_meet_at_the_middle_the_first_or_the_second() {
+        let frame = frame(8);
+        for place in [MergeAt::Middle, MergeAt::First, MergeAt::Last] {
+            let mut image = tagged(8);
+            let merge = Edit::Merge {
+                corners: vec![
+                    CornerKey {
+                        face: stage_face(1),
+                        corner: 0,
+                    },
+                    CornerKey {
+                        face: stage_face(2),
+                        corner: 1,
+                    },
+                ],
+                place,
+            };
+            apply(&mut image, &[edit(merge)], &frame).unwrap();
+            let at = |face: u32, k: usize| {
+                face_corners(&image, &image.faces[image.face_from(41, face).unwrap()])[k]
+            };
+            // Face 1 corner 0 was at x = 8; face 2 corner 1 at x = 24.
+            let want = match place {
+                MergeAt::Middle => 16.0,
+                MergeAt::First => 8.0,
+                MergeAt::Last => 24.0,
+            };
+            assert!((at(1, 0)[0] - want).abs() < 1e-9, "{place:?}");
+            assert!((at(2, 1)[0] - want).abs() < 1e-9, "{place:?}");
+            // The other corners stay.
+            assert!((at(1, 1)[0] - 16.0).abs() < 1e-9);
+        }
+        let same = Edit::Merge {
+            corners: vec![
+                CornerKey {
+                    face: stage_face(1),
+                    corner: 0,
+                },
+                CornerKey {
+                    face: stage_face(1),
+                    corner: 1,
+                },
+            ],
+            place: MergeAt::Middle,
+        };
+        let why = apply(&mut tagged(8), &[edit(same)], &frame).unwrap_err();
+        assert!(why.0.contains("different faces"), "{}", why.0);
+    }
+
+    #[test]
+    fn three_corners_meet_at_the_first_the_last_or_the_centre() {
+        let frame = frame(8);
+        let corners = [(1, 0), (2, 1), (3, 0)];
+        let x_of = |image: &CourseImage, face: u32, k: usize| {
+            face_corners(image, &image.faces[image.face_from(41, face).unwrap()])[k][0]
+        };
+        let start = tagged(8);
+        let xs = corners.map(|(face, k)| x_of(&start, face, k));
+        for place in [MergeAt::First, MergeAt::Last, MergeAt::Middle] {
+            let mut image = tagged(8);
+            let merge = Edit::Merge {
+                corners: corners
+                    .iter()
+                    .map(|&(face, corner)| CornerKey {
+                        face: stage_face(face),
+                        corner,
+                    })
+                    .collect(),
+                place,
+            };
+            apply(&mut image, &[edit(merge)], &frame).unwrap();
+            let at = |face: u32, k: usize| {
+                face_corners(&image, &image.faces[image.face_from(41, face).unwrap()])[k]
+            };
+            let want = match place {
+                MergeAt::First => xs[0],
+                MergeAt::Last => xs[2],
+                MergeAt::Middle => (xs[0] + xs[1] + xs[2]) / 3.0,
+            };
+            for &(face, corner) in &corners {
+                assert!(
+                    (at(face, corner)[0] - want).abs() < 1e-3,
+                    "{place:?} {xs:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_merge_is_read_as_a_list_or_as_a_pair_and_second_means_last() {
+        let list: MergeText = toml::from_str(
+            "place = \"last\"\n[[corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n\
+             [[corner]]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n\
+             [[corner]]\nstage = 41\nface = 3\nkind = 3\ncorner = 2\n",
+        )
+        .unwrap();
+        assert_eq!(list.corners.len(), 3);
+        assert_eq!(list.place, MergeAt::Last);
+        let pair: MergeText = toml::from_str(
+            "stage = 41\nface = 1\nkind = 3\ncorner = 0\nplace = \"second\"\n\
+             [with]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n",
+        )
+        .unwrap();
+        assert_eq!(pair.corners.len(), 2);
+        assert_eq!(pair.corners[1].corner, 1);
+        assert_eq!(pair.place, MergeAt::Last);
+        // One corner alone is no merge.
+        assert!(
+            toml::from_str::<MergeText>("[[corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_ends_of_two_fences_pair_top_with_top_and_foot_with_foot() {
+        // A fence along x from 0 to 10 and another from 11 to 20, in the engine's corner order
+        // (0 and 1 at one z... here: 0 foot start, 1 foot end, 2 top start, 3 top end).
+        let fence = |x0: f64, x1: f64| {
+            [
+                [x0, 0.0, 0.0],
+                [x1, 0.0, 0.0],
+                [x0, 4.0, 0.0],
+                [x1, 4.0, 0.0],
+            ]
+        };
+        let (a, b) = (fence(0.0, 10.0), fence(11.0, 20.0));
+        // The near ends: a's end at x = 10 (corners 1 foot, 3 top), b's at x = 11 (0 foot, 2 top).
+        assert_eq!(join_ends(&a, &b).unwrap(), [(3, 2), (1, 0)]);
+        // The other way round the nearest ends are the same, mirrored.
+        assert_eq!(join_ends(&b, &a).unwrap(), [(2, 3), (0, 1)]);
+        // A flat quad has no ends, a triangle neither.
+        let flat = [
+            [0.0, 0.0, 0.0],
+            [8.0, 0.0, 0.0],
+            [0.0, 0.0, 8.0],
+            [8.0, 0.0, 8.0],
+        ];
+        assert!(join_ends(&flat, &b).is_err());
+        assert!(join_ends(&a[..3], &b).is_err());
+    }
+
+    #[test]
+    fn a_picture_is_copied_from_another_face() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let n = image.face_from(41, 4).unwrap();
+        image.faces[n][1] = 9;
+        image.faces[n][0x21] = 5;
+        let target = image.face_from(41, 1).unwrap();
+        let texture = Edit::Texture {
+            face: stage_face(1),
+            from: FaceKey::Stage {
+                stage: 41,
+                face: 4,
+                kind: 9,
+            },
+        };
+        apply(&mut image, &[edit(texture)], &frame).unwrap();
+        assert_eq!((image.faces[target][1], image.faces[target][0x21]), (9, 5));
+    }
+
+    #[test]
+    fn a_made_face_is_found_by_where_it_is_and_a_face_not_there_is_refused() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        // Face 3 as a face the builder made.
+        let n = image.face_from(41, 3).unwrap();
+        image.origin[n] = None;
+        // Lying 3 m to the route's left.
+        for k in 0..4 {
+            let p = dword(&image.faces[n], 4 + 4 * k) as usize;
+            image.points[p][2] += 3 * UNIT;
+        }
+        let (key, join) = key_of(&image, &frame, n).unwrap();
+        assert_eq!(join, 0);
+        let FaceKey::Piece {
+            at,
+            side,
+            out,
+            up,
+            kind,
+        } = key
+        else {
+            panic!("{key:?}");
+        };
+        assert_eq!((kind, side), (3, Side::Left));
+        assert!(
+            (up - 50.0).abs() < 1e-9 && (out - 3.0).abs() < 1e-9 && at > 0.0,
+            "{key:?}"
+        );
+        apply(&mut image, &[edit(Edit::Hide(key))], &frame).unwrap();
+        assert_eq!(image.faces.len(), 8 + 8 + 1 - 1);
+        // The same name in a course that has no such face is refused with the join and the line.
+        let mut other = tagged(8);
+        let why = apply(&mut other, &[edit(Edit::Hide(key))], &frame).unwrap_err();
+        assert!(
+            why.0.contains("[41, 42]") && why.0.contains("line 7"),
+            "{}",
+            why.0
+        );
+        let missing =
+            apply(&mut tagged(8), &[edit(Edit::Hide(stage_face(99)))], &frame).unwrap_err();
+        assert!(missing.0.contains("no face 99"), "{}", missing.0);
+        let wrong = apply(
+            &mut tagged(8),
+            &[edit(Edit::Hide(FaceKey::Stage {
+                stage: 41,
+                face: 2,
+                kind: 4,
+            }))],
+            &frame,
+        )
+        .unwrap_err();
+        assert!(wrong.0.contains("picture"), "{}", wrong.0);
+    }
+
+    #[test]
+    fn a_marker_a_missing_corner_and_a_far_move_are_refused() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap();
+        image.origin[marker] = Some(Origin {
+            stage: 41,
+            face: marker as u32,
+        });
+        let kind = image.faces[marker][1];
+        let why = apply(
+            &mut image,
+            &[edit(Edit::Hide(FaceKey::Stage {
+                stage: 41,
+                face: marker as u32,
+                kind,
+            }))],
+            &frame,
+        )
+        .unwrap_err();
+        assert!(why.0.contains("not a drawn face"), "{}", why.0);
+        let why = apply(
+            &mut tagged(8),
+            &[edit(Edit::Corner {
+                face: stage_face(1),
+                corner: 4,
+                by: [0.0; 3],
+            })],
+            &frame,
+        )
+        .unwrap_err();
+        assert!(why.0.contains("no corner 4"), "{}", why.0);
+        let why = apply(
+            &mut tagged(8),
+            &[edit(Edit::Corner {
+                face: stage_face(1),
+                corner: 0,
+                by: [0.0, 500.0, 0.0],
+            })],
+            &frame,
+        )
+        .unwrap_err();
+        assert!(why.0.contains("more than"), "{}", why.0);
+    }
+
+    #[test]
+    fn a_name_reads_back_into_the_same_key() {
+        let keys = [
+            stage_face(5),
+            FaceKey::Piece {
+                at: 12.5,
+                side: Side::Right,
+                out: 3.25,
+                up: 40.0,
+                kind: 7,
+            },
+        ];
+        for key in keys {
+            assert_eq!(FaceRef::of(&key).key().unwrap(), key);
+        }
+        assert!(
+            FaceRef {
+                stage: Some(1),
+                kind: 1,
+                ..FaceRef::default()
+            }
+            .key()
+            .is_err()
+        );
+        assert!(
+            FaceRef {
+                at: Some(1.0),
+                kind: 1,
+                ..FaceRef::default()
+            }
+            .key()
+            .is_err()
+        );
+    }
+}

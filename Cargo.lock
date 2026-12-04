@@ -497,6 +497,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc2k_joined"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "rc2k_platform"
 version = "0.1.0"
 dependencies = [

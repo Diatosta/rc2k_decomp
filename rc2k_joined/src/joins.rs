@@ -1,0 +1,1238 @@
+//! The joins file: what is fixed by hand at a join between a stage and a road where the builder's
+//! rules do not do it. It holds no game data: only the places the builder leaves wrong, named by
+//! the stages' own face numbers and measured in metres from the join.
+//!
+//! The file is TOML, one `[[join]]` per road, named by the two stages' numbers (`stages`). A join
+//! may carry `ease` (the metres the stage's wall and ground take to turn into the road's: one for
+//! each end, `from` and `to`, 80 by default), and lists of:
+//!
+//! - `cut`: a face of a stage the builder keeps, taken away (`stage`, `face`, and its `kind`, the
+//!   face's type byte, which must match: it is how the file refuses a stage it was not written for);
+//! - `keep`: a face of a stage the builder's rules take away, kept;
+//! - `run`: a wall or fence run laid beside the road (`stage` whose end it is at, `side`, `from` and
+//!   `to` metres along the road from that end, `height`, the `distance` from the road's middle, and
+//!   the `picture`: `"barrier"` the stage's own barrier there (the default), `"wall"`, `"terrain"`,
+//!   or a texture number of the stage's own table);
+//! - `extend`: the stage's own barrier at the join carried on for `length` metres past where the
+//!   stage's faces end (a `run` with the barrier's own distance, height and picture);
+//! - `cut_faces`: the faces `first` to `last` of a stage (numbers in its course file; those the
+//!   stage holds), each of the type byte `kind`, taken away like `cut`;
+//! - `ground`: the road's land beside a stretch (`stage`, `side`, `from`, `to`: metres along the
+//!   road from that stage's end, as in `run`) `widen`ed by metres (0 to 60) and `lower`ed by
+//!   metres (-20 to 20, negative raises), the change easing in and out over `EASE_SPAN` metres;
+//! - `tree_wall`: the road's wall of trees and the backdrops behind it along a stretch (the same
+//!   `stage`, `side`, `from`, `to`): `action = "drop"` leaves out the `part` (`"wall"`,
+//!   `"backdrop"` or `"both"`, the default) there, `action = "move"` stands the wall (and the
+//!   backdrops with it) `distance` metres from the road's middle;
+//! - `light`: the baked light (0 to 255) of the road's land along a stretch, set to `value`,
+//!   easing in and out as `ground` does;
+//! - `start_line`: the road's end at a stage (`stage`) shifted: `heading` degrees added to the
+//!   direction it leaves or arrives in (positive turns toward the road's left), `height` metres
+//!   added to its level, easing away over `over` metres (60 by default).
+//!
+//! - `hide`, `corner`, `quad`, `texture`, `merge`: edits of the finished course's faces, written by the debug
+//!   window's join editor (`join_edit`): a face taken away; a corner moved by metres; a face laid
+//!   between the corners of others (in the picture of one); a face's picture taken from another
+//!   face; corners of two or more faces brought together (a list of `corner` tables, each a face's
+//!   name and its `corner`; `place` is `"middle"`, the centre of them, `"first"` or `"last"`; the
+//!   older form for two, a face's name, its `corner` and the other's as `with`, and `"second"` for
+//!   `"last"`, are still read). A face is named by its stage and number (`stage`, `face`) or, where the builder made it,
+//!   by its place on the road (`at` metres from the first stage's end, `side`, `out` metres to
+//!   that side, `up` metres high), with the picture byte `kind`.
+//!
+//! The file may begin with `version = 1`, the one version there is (another is refused).
+//!
+//! `face` is the face's number in the stage's own course file. The text comes with the stages' files.
+//!
+//! A join's entries apply in the direction named by `direction` (`"forward"` by default,
+//! `"backward"` for the reversed rally). Everything is applied after the builder's own rules and
+//! is deterministic. A file that does not fit the stage it names is refused with the join and the
+//! file's line.
+
+use serde::{Deserialize, Serialize};
+use toml::Spanned;
+
+use super::join_doc::{Entry, JoinEntries};
+use super::join_edit::{self, PlanEdit};
+use super::{BuildError, CUT_FROM, Direction, course::CourseImage};
+
+/// A joins file with no entries: the builder's own rules alone.
+pub const NO_JOINS: &str = "version = 1\n";
+
+/// The version of the file's format.
+pub const VERSION: u32 = 1;
+
+/// The metres a `ground`, `tree_wall` or `light` entry takes to ease in at the start of its
+/// stretch and out at its end.
+pub const EASE_SPAN: f64 = 6.0;
+
+/// The metres a `start_line` takes to ease its height away when `over` is not given.
+const START_OVER: f64 = 60.0;
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct FileText {
+    version: Option<u32>,
+    #[serde(default)]
+    join: Vec<Spanned<JoinText>>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct JoinText {
+    stages: [u32; 2],
+    #[serde(default)]
+    direction: DirectionText,
+    ease: Option<EaseText>,
+    #[serde(default)]
+    cut: Vec<Spanned<FaceText>>,
+    #[serde(default)]
+    keep: Vec<Spanned<FaceText>>,
+    #[serde(default)]
+    run: Vec<Spanned<RunText>>,
+    #[serde(default)]
+    extend: Vec<Spanned<ExtendText>>,
+    #[serde(default)]
+    cut_faces: Vec<Spanned<RangeText>>,
+    #[serde(default)]
+    ground: Vec<Spanned<GroundText>>,
+    #[serde(default)]
+    tree_wall: Vec<Spanned<TreeWallText>>,
+    #[serde(default)]
+    light: Vec<Spanned<LightText>>,
+    #[serde(default)]
+    start_line: Vec<Spanned<StartText>>,
+    #[serde(default)]
+    hide: Vec<Spanned<join_edit::HideText>>,
+    #[serde(default)]
+    corner: Vec<Spanned<join_edit::CornerText>>,
+    #[serde(default)]
+    quad: Vec<Spanned<join_edit::QuadText>>,
+    #[serde(default)]
+    texture: Vec<Spanned<join_edit::TextureText>>,
+    #[serde(default)]
+    merge: Vec<Spanned<join_edit::MergeText>>,
+}
+
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum DirectionText {
+    #[default]
+    Forward,
+    Backward,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct EaseText {
+    from: Option<f64>,
+    to: Option<f64>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct FaceText {
+    stage: u32,
+    face: usize,
+    kind: u8,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SideText {
+    Left,
+    Right,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum PictureText {
+    Named(String),
+    Texture(u8),
+}
+
+/// A `run` entry.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RunText {
+    pub stage: u32,
+    pub side: SideText,
+    pub from: f64,
+    pub to: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PictureText>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct ExtendText {
+    stage: u32,
+    side: SideText,
+    length: f64,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct RangeText {
+    stage: u32,
+    first: usize,
+    last: usize,
+    kind: u8,
+}
+
+/// A `ground` entry.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundText {
+    pub stage: u32,
+    pub side: SideText,
+    pub from: f64,
+    pub to: f64,
+    #[serde(default)]
+    pub widen: f64,
+    #[serde(default)]
+    pub lower: f64,
+}
+
+/// A `tree_wall` entry.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TreeWallText {
+    pub stage: u32,
+    pub side: SideText,
+    pub from: f64,
+    pub to: f64,
+    pub action: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f64>,
+}
+
+/// A `light` entry.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LightText {
+    pub stage: u32,
+    pub side: SideText,
+    pub from: f64,
+    pub to: f64,
+    pub value: u8,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct StartText {
+    stage: u32,
+    #[serde(default)]
+    heading: f64,
+    #[serde(default)]
+    height: f64,
+    over: Option<f64>,
+}
+
+/// The picture of a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picture {
+    /// The stage's own barrier at the join.
+    Barrier,
+    /// The stage's wall.
+    Wall,
+    /// The stage's ground.
+    Terrain,
+    /// A texture number of the stage's own table.
+    Texture(u8),
+}
+
+/// A wall or fence run laid beside a road.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Run {
+    /// Whether the run is at the road's first end (the earlier stage's finish) or its last (the
+    /// later stage's start); `from` and `to` are metres from that end.
+    pub at_first_end: bool,
+    pub left: bool,
+    pub from: f64,
+    pub to: f64,
+    pub height: Option<f64>,
+    pub distance: Option<f64>,
+    pub picture: Picture,
+    /// The stage whose table a numbered picture belongs to.
+    pub stage: u32,
+}
+
+/// A stretch of the road beside one side, in metres along the road from one of its ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    /// Whether the metres count from the road's first end (the earlier stage's finish) or from its
+    /// last (the later stage's start, backwards).
+    pub at_first_end: bool,
+    pub left: bool,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// The ease of 0 to 1 over `t` of 0 to 1.
+fn eased(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl Span {
+    /// The stretch as metres from the road's first end, on a road `total` metres long.
+    pub fn along(&self, total: f64) -> (f64, f64) {
+        if self.at_first_end {
+            (self.from, self.to)
+        } else {
+            (total - self.to, total - self.from)
+        }
+    }
+
+    /// How much of its change the stretch has at `along` metres from the road's first end: 0
+    /// outside it, easing up to 1 over `EASE_SPAN` metres from either of its ends.
+    pub fn weight(&self, total: f64, along: f64) -> f64 {
+        let (from, to) = self.along(total);
+        if along <= from || along >= to {
+            return 0.0;
+        }
+        let ramp = EASE_SPAN.min((to - from) / 2.0);
+        eased((along - from) / ramp).min(eased((to - along) / ramp))
+    }
+
+    /// Whether the stretch holds `along` (metres from the road's first end) and lies on the side.
+    pub fn holds(&self, total: f64, along: f64, left: bool) -> bool {
+        let (from, to) = self.along(total);
+        self.left == left && along >= from && along < to
+    }
+}
+
+/// Which of the road's trees a `tree_wall` entry dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WallPart {
+    Wall,
+    Backdrop,
+    Both,
+}
+
+/// What a `tree_wall` entry does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WallAction {
+    /// Leaves out the part.
+    Drop(WallPart),
+    /// Stands the wall, with its backdrops, this far from the road's middle.
+    Move(f64),
+}
+
+/// The correction of the road's land beside a stretch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundFix {
+    pub span: Span,
+    pub widen: f64,
+    pub lower: f64,
+}
+
+/// The correction of the road's tree wall beside a stretch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallFix {
+    pub span: Span,
+    pub action: WallAction,
+}
+
+/// The land's light along a stretch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightFix {
+    pub span: Span,
+    pub value: u8,
+}
+
+/// The shift of the road's line at one end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StartFix {
+    pub at_first_end: bool,
+    /// Radians added to the heading there.
+    pub heading: f64,
+    /// Metres added to the level there.
+    pub height: f64,
+    /// The metres over which the height eases away.
+    pub over: f64,
+}
+
+/// What the file corrects of one road, beyond the stages' faces.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fixes {
+    pub ground: Vec<GroundFix>,
+    pub walls: Vec<WallFix>,
+    pub lights: Vec<LightFix>,
+    pub starts: Vec<StartFix>,
+}
+
+impl Fixes {
+    /// The land's extra width and its lowering on a side at `along` metres from the road's first end.
+    pub fn land(&self, total: f64, along: f64, left: bool) -> (f64, f64) {
+        self.ground
+            .iter()
+            .filter(|g| g.span.left == left)
+            .fold((0.0, 0.0), |(widen, lower), g| {
+                let w = g.span.weight(total, along);
+                (widen + g.widen * w, lower + g.lower * w)
+            })
+    }
+
+    /// The wall's moved distance from the road's middle on a side at `along`, and how far (0 to 1)
+    /// the move has come, of the last entry that holds there.
+    pub fn moved_wall(&self, total: f64, along: f64, left: bool) -> Option<(f64, f64)> {
+        self.walls
+            .iter()
+            .filter(|f| f.span.left == left)
+            .filter_map(|f| match f.action {
+                WallAction::Move(distance) => {
+                    Some((distance, f.span.weight(total, along))).filter(|m| m.1 > 0.0)
+                }
+                WallAction::Drop(_) => None,
+            })
+            .next_back()
+    }
+
+    /// Whether a wall's (or its backdrop's) face on a side at `along` is dropped.
+    pub fn dropped(&self, total: f64, along: f64, left: bool, backdrop: bool) -> bool {
+        self.walls.iter().any(|f| match f.action {
+            WallAction::Drop(part) => {
+                f.span.holds(total, along, left)
+                    && match part {
+                        WallPart::Both => true,
+                        WallPart::Wall => !backdrop,
+                        WallPart::Backdrop => backdrop,
+                    }
+            }
+            WallAction::Move(_) => false,
+        })
+    }
+
+    /// The light the land of a side is set to at `along` where an entry holds, and the share
+    /// (0 to 1) of the set light in the result.
+    pub fn light(&self, total: f64, along: f64, left: bool) -> Option<(u8, f64)> {
+        self.lights
+            .iter()
+            .filter(|f| f.span.left == left)
+            .filter_map(|f| Some((f.value, f.span.weight(total, along))).filter(|m| m.1 > 0.0))
+            .next_back()
+    }
+
+    /// The heading added at an end of the road (radians).
+    pub fn heading(&self, first: bool) -> f64 {
+        self.starts
+            .iter()
+            .filter(|s| s.at_first_end == first)
+            .map(|s| s.heading)
+            .sum()
+    }
+
+    /// The level added at `along` metres from the road's first end on a road `total` long.
+    pub fn level(&self, total: f64, along: f64) -> f64 {
+        self.starts
+            .iter()
+            .map(|s| {
+                let metres = if s.at_first_end { along } else { total - along };
+                s.height * (1.0 - eased(metres / s.over))
+            })
+            .sum()
+    }
+}
+
+/// What one join takes from the file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JoinPlan {
+    /// The metres of easing at the road's first and last end.
+    pub ease: [Option<f64>; 2],
+    pub runs: Vec<Run>,
+    pub fixes: Fixes,
+}
+
+/// What the file does to the rally being built.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// Stage faces to take away: (stage index in the rally, face).
+    pub cut: Vec<(usize, usize)>,
+    /// Stage faces to keep.
+    pub keep: Vec<(usize, usize)>,
+    /// Per road (road `i` runs from stage `i` to `i + 1`).
+    pub roads: Vec<JoinPlan>,
+    /// The edits of the finished course's faces (`join_edit`), in the file's order.
+    pub edits: Vec<PlanEdit>,
+}
+
+/// The entries of a block of the joins file that the join editor wrote (`join_doc`): per join, the
+/// tables it writes. Refused: text that is not a joins file, or a table the editor does not write.
+pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> {
+    if block.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let file: FileText = toml::from_str(block).map_err(|e| {
+        BuildError::new(format!("the join editor's entries in the joins file: {e}"))
+    })?;
+    let mut out = Vec::new();
+    for join in &file.join {
+        let line = line_of(block, join.span().start);
+        let join = join.get_ref();
+        let other = !join.cut.is_empty()
+            || !join.keep.is_empty()
+            || !join.extend.is_empty()
+            || !join.cut_faces.is_empty()
+            || !join.start_line.is_empty()
+            || join.ease.is_some();
+        if other {
+            return Err(BuildError::new(format!(
+                "the join editor's entries (the join at line {line} of its block) hold a table the editor does not write"
+            )));
+        }
+        let bad = |what: &str, why: String| {
+            BuildError::new(format!(
+                "the join editor's entries (the join at line {line} of its block): {what}: {why}"
+            ))
+        };
+        let mut entries = Vec::new();
+        for h in &join.hide {
+            h.get_ref().key().map_err(|w| bad("a hide", w))?;
+            entries.push(Entry::Hide(h.get_ref().clone()));
+        }
+        for c in &join.corner {
+            c.get_ref().edit().map_err(|w| bad("a corner", w))?;
+            entries.push(Entry::Corner(c.get_ref().clone()));
+        }
+        for q in &join.quad {
+            q.get_ref().edit().map_err(|w| bad("a quad", w))?;
+            entries.push(Entry::Quad(q.get_ref().clone()));
+        }
+        for t in &join.texture {
+            t.get_ref().edit().map_err(|w| bad("a texture", w))?;
+            entries.push(Entry::Texture(t.get_ref().clone()));
+        }
+        for m in &join.merge {
+            m.get_ref().edit().map_err(|w| bad("a merge", w))?;
+            entries.push(Entry::Merge(m.get_ref().clone()));
+        }
+        entries.extend(join.run.iter().map(|r| Entry::Run(r.get_ref().clone())));
+        entries.extend(
+            join.ground
+                .iter()
+                .map(|r| Entry::Ground(r.get_ref().clone())),
+        );
+        entries.extend(
+            join.tree_wall
+                .iter()
+                .map(|r| Entry::TreeWall(r.get_ref().clone())),
+        );
+        entries.extend(join.light.iter().map(|r| Entry::Light(r.get_ref().clone())));
+        out.push(JoinEntries {
+            stages: join.stages,
+            backward: join.direction == DirectionText::Backward,
+            entries,
+        });
+    }
+    Ok(out)
+}
+
+/// The line of a span's start (from 1).
+fn line_of(source: &str, at: usize) -> usize {
+    1 + source[..at.min(source.len())].matches('\n').count()
+}
+
+/// Reads `source` and finds what it asks of a rally of stages `numbers` (in the order built) whose
+/// images are `images`. Joins of other rallies are left alone; one of this rally that does not fit
+/// is refused.
+pub fn plan(
+    source: &str,
+    images: &[CourseImage],
+    numbers: &[u32],
+    direction: Direction,
+) -> Result<Plan, BuildError> {
+    let file: FileText =
+        toml::from_str(source).map_err(|e| BuildError::new(format!("the joins file: {e}")))?;
+    if let Some(version) = file.version.filter(|&v| v != VERSION) {
+        return Err(BuildError::new(format!(
+            "the joins file is of version {version}; this game reads version {VERSION}"
+        )));
+    }
+    let wanted = match direction {
+        Direction::Forward => DirectionText::Forward,
+        Direction::Backward => DirectionText::Backward,
+    };
+    let mut out = Plan {
+        roads: vec![JoinPlan::default(); numbers.len().saturating_sub(1)],
+        ..Plan::default()
+    };
+    for join in &file.join {
+        let line = line_of(source, join.span().start);
+        let here = format!(
+            "the joins file, join {:?} at line {line}",
+            join.get_ref().stages
+        );
+        let join = join.get_ref();
+        let [a, b] = join.stages;
+        let Some(first) = numbers.iter().position(|&n| n == a) else {
+            continue;
+        };
+        if numbers.iter().position(|&n| n == b) != Some(first + 1) {
+            if numbers.contains(&b) || join.direction == wanted {
+                return Err(BuildError::new(format!(
+                    "{here}: stages {a} and {b} are not neighbours in this rally"
+                )));
+            }
+            continue;
+        }
+        if join.direction != wanted {
+            continue;
+        }
+        let at = |n: u32, what: &str, l: usize| -> Result<usize, BuildError> {
+            if n == a {
+                Ok(first)
+            } else if n == b {
+                Ok(first + 1)
+            } else {
+                Err(BuildError::new(format!(
+                    "{here}: {what} at line {l} names stage {n}, which is not one of the join's"
+                )))
+            }
+        };
+        let road = &mut out.roads[first];
+        if let Some(ease) = &join.ease {
+            for (k, v) in [ease.from, ease.to].into_iter().enumerate() {
+                if let Some(v) = v {
+                    if !(1.0..=400.0).contains(&v) {
+                        return Err(BuildError::new(format!(
+                            "{here}: an ease of {v} m is outside 1 to 400"
+                        )));
+                    }
+                    road.ease[k] = Some(v);
+                }
+            }
+        }
+        let faces =
+            |list: &[Spanned<FaceText>], what: &str| -> Result<Vec<(usize, usize)>, BuildError> {
+                list.iter()
+                .map(|f| {
+                    let l = line_of(source, f.span().start);
+                    let f = f.get_ref();
+                    let stage = at(f.stage, what, l)?;
+                    let index = u32::try_from(f.face)
+                        .ok()
+                        .and_then(|n| images[stage].face_from(f.stage, n))
+                        .ok_or_else(|| {
+                            BuildError::new(format!(
+                                "{here}: {what} at line {l}: stage {} has no face {}",
+                                f.stage, f.face
+                            ))
+                        })?;
+                    let face = &images[stage].faces[index];
+                    if face[1] != f.kind {
+                        return Err(BuildError::new(format!(
+                            "{here}: {what} at line {l}: face {} of stage {} is of kind {}, not {}",
+                            f.face, f.stage, face[1], f.kind
+                        )));
+                    }
+                    Ok((stage, index))
+                })
+                .collect()
+            };
+        out.cut.extend(faces(&join.cut, "a cut")?);
+        out.keep.extend(faces(&join.keep, "a keep")?);
+        let run = |stage: u32,
+                   l: usize,
+                   side: SideText,
+                   from: f64,
+                   to: f64|
+         -> Result<(bool, bool), BuildError> {
+            let s = at(stage, "a run", l)?;
+            if !(from >= 0.0 && to > from && to <= 2000.0) {
+                return Err(BuildError::new(format!(
+                    "{here}: a run at line {l} from {from} to {to} m is not a stretch of 0 to 2000 m"
+                )));
+            }
+            Ok((s == first, side == SideText::Left))
+        };
+        for r in &join.run {
+            let l = line_of(source, r.span().start);
+            let r = r.get_ref();
+            let (at_first_end, left) = run(r.stage, l, r.side, r.from, r.to)?;
+            let picture = match &r.picture {
+                None => Picture::Barrier,
+                Some(PictureText::Texture(t)) => Picture::Texture(*t),
+                Some(PictureText::Named(n)) => match n.as_str() {
+                    "barrier" => Picture::Barrier,
+                    "wall" => Picture::Wall,
+                    "terrain" => Picture::Terrain,
+                    other => {
+                        return Err(BuildError::new(format!(
+                            "{here}: a run at line {l}: picture {other:?} is not barrier, wall, terrain or a texture number"
+                        )));
+                    }
+                },
+            };
+            if r.height.is_some_and(|h| !(0.2..=40.0).contains(&h))
+                || r.distance.is_some_and(|d| !(1.0..=200.0).contains(&d))
+            {
+                return Err(BuildError::new(format!(
+                    "{here}: a run at line {l} has a height outside 0.2 to 40 m or a distance outside 1 to 200 m"
+                )));
+            }
+            road.runs.push(Run {
+                at_first_end,
+                left,
+                from: r.from,
+                to: r.to,
+                height: r.height,
+                distance: r.distance,
+                picture,
+                stage: r.stage,
+            });
+        }
+        for e in &join.extend {
+            let l = line_of(source, e.span().start);
+            let e = e.get_ref();
+            let (at_first_end, left) = run(e.stage, l, e.side, CUT_FROM, CUT_FROM + e.length)?;
+            road.runs.push(Run {
+                at_first_end,
+                left,
+                from: CUT_FROM,
+                to: CUT_FROM + e.length,
+                height: None,
+                distance: None,
+                picture: Picture::Barrier,
+                stage: e.stage,
+            });
+        }
+        for r in &join.cut_faces {
+            let l = line_of(source, r.span().start);
+            let r = r.get_ref();
+            let stage = at(r.stage, "a cut_faces", l)?;
+            if r.last < r.first || r.last - r.first > MOST_RANGE {
+                return Err(BuildError::new(format!(
+                    "{here}: a cut_faces at line {l}: faces {} to {} are not a range of at most {} faces",
+                    r.first,
+                    r.last,
+                    MOST_RANGE + 1
+                )));
+            }
+            let mut found = 0;
+            for n in r.first..=r.last {
+                let Some(index) = u32::try_from(n)
+                    .ok()
+                    .and_then(|n| images[stage].face_from(r.stage, n))
+                else {
+                    continue;
+                };
+                let kind = images[stage].faces[index][1];
+                if kind != r.kind {
+                    return Err(BuildError::new(format!(
+                        "{here}: a cut_faces at line {l}: face {n} of stage {} is of kind {kind}, not {}",
+                        r.stage, r.kind
+                    )));
+                }
+                out.cut.push((stage, index));
+                found += 1;
+            }
+            if found == 0 {
+                return Err(BuildError::new(format!(
+                    "{here}: a cut_faces at line {l}: stage {} has no face from {} to {}",
+                    r.stage, r.first, r.last
+                )));
+            }
+        }
+        let span = |stage: u32,
+                    what: &str,
+                    l: usize,
+                    side: SideText,
+                    from: f64,
+                    to: f64|
+         -> Result<Span, BuildError> {
+            let (at_first_end, left) = run(stage, l, side, from, to)
+                .map_err(|e| BuildError::new(e.0.replace("a run", what)))?;
+            Ok(Span {
+                at_first_end,
+                left,
+                from,
+                to,
+            })
+        };
+        for g in &join.ground {
+            let l = line_of(source, g.span().start);
+            let g = g.get_ref();
+            let span = span(g.stage, "a ground", l, g.side, g.from, g.to)?;
+            if !(0.0..=MOST_WIDEN).contains(&g.widen) || g.lower.abs() > MOST_LOWER {
+                return Err(BuildError::new(format!(
+                    "{here}: a ground at line {l} widens by {} m or lowers by {} m, outside 0 to {MOST_WIDEN} and -{MOST_LOWER} to {MOST_LOWER}",
+                    g.widen, g.lower
+                )));
+            }
+            road.fixes.ground.push(GroundFix {
+                span,
+                widen: g.widen,
+                lower: g.lower,
+            });
+        }
+        for w in &join.tree_wall {
+            let l = line_of(source, w.span().start);
+            let w = w.get_ref();
+            let span = span(w.stage, "a tree_wall", l, w.side, w.from, w.to)?;
+            let action = match (w.action.as_str(), w.distance, w.part.as_deref()) {
+                ("drop", None, None | Some("both")) => WallAction::Drop(WallPart::Both),
+                ("drop", None, Some("wall")) => WallAction::Drop(WallPart::Wall),
+                ("drop", None, Some("backdrop")) => WallAction::Drop(WallPart::Backdrop),
+                ("move", Some(d), None) if (1.0..=200.0).contains(&d) => WallAction::Move(d),
+                _ => {
+                    return Err(BuildError::new(format!(
+                        "{here}: a tree_wall at line {l} must be action = \"drop\" (with an optional part of \"wall\", \"backdrop\" or \"both\") or action = \"move\" with a distance of 1 to 200 m"
+                    )));
+                }
+            };
+            road.fixes.walls.push(WallFix { span, action });
+        }
+        for f in &join.light {
+            let l = line_of(source, f.span().start);
+            let f = f.get_ref();
+            let span = span(f.stage, "a light", l, f.side, f.from, f.to)?;
+            road.fixes.lights.push(LightFix {
+                span,
+                value: f.value,
+            });
+        }
+        let edit = |line: usize, edit: Result<join_edit::Edit, String>| {
+            edit.map(|edit| PlanEdit {
+                road: first,
+                join: [a, b],
+                line,
+                edit,
+            })
+            .map_err(|why| BuildError::new(format!("{here}: an entry at line {line}: {why}")))
+        };
+        for h in &join.hide {
+            let l = line_of(source, h.span().start);
+            out.edits
+                .push(edit(l, h.get_ref().key().map(join_edit::Edit::Hide))?);
+        }
+        for c in &join.corner {
+            let l = line_of(source, c.span().start);
+            out.edits.push(edit(l, c.get_ref().edit())?);
+        }
+        for q in &join.quad {
+            let l = line_of(source, q.span().start);
+            out.edits.push(edit(l, q.get_ref().edit())?);
+        }
+        for t in &join.texture {
+            let l = line_of(source, t.span().start);
+            out.edits.push(edit(l, t.get_ref().edit())?);
+        }
+        for m in &join.merge {
+            let l = line_of(source, m.span().start);
+            out.edits.push(edit(l, m.get_ref().edit())?);
+        }
+        for s in &join.start_line {
+            let l = line_of(source, s.span().start);
+            let s = s.get_ref();
+            let stage = at(s.stage, "a start_line", l)?;
+            let over = s.over.unwrap_or(START_OVER);
+            if s.heading.abs() > MOST_HEADING
+                || s.height.abs() > MOST_HEIGHT
+                || !(1.0..=400.0).contains(&over)
+            {
+                return Err(BuildError::new(format!(
+                    "{here}: a start_line at line {l} is outside a heading of -{MOST_HEADING} to {MOST_HEADING} degrees, a height of -{MOST_HEIGHT} to {MOST_HEIGHT} m or an over of 1 to 400 m"
+                )));
+            }
+            road.fixes.starts.push(StartFix {
+                at_first_end: stage == first,
+                heading: s.heading.to_radians(),
+                height: s.height,
+                over,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The most faces a `cut_faces` range holds, less one.
+const MOST_RANGE: usize = 999;
+/// The most metres a `ground` entry widens the land by.
+const MOST_WIDEN: f64 = 60.0;
+/// The most metres a `ground` entry lowers (or raises) the land by.
+const MOST_LOWER: f64 = 20.0;
+/// The most degrees a `start_line` entry turns the road's end by.
+const MOST_HEADING: f64 = 30.0;
+/// The most metres a `start_line` entry moves the road's end up or down.
+const MOST_HEIGHT: f64 = 20.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::course::tests::straight;
+
+    fn images() -> Vec<CourseImage> {
+        [41, 42]
+            .map(|number| {
+                let mut image = straight(300, 0, 0);
+                image.tag_origin(number);
+                image
+            })
+            .to_vec()
+    }
+
+    fn kind_of(image: &CourseImage, face: usize) -> u8 {
+        image.faces[face][1]
+    }
+
+    #[test]
+    fn the_shipped_file_reads() {
+        // Read as a whole, whichever rally it is asked about.
+        plan(NO_JOINS, &images(), &[51, 52], Direction::Forward).unwrap();
+    }
+
+    #[test]
+    fn a_joins_entries_are_found_for_the_stages_it_names() {
+        let images = images();
+        let kind = kind_of(&images[0], 0);
+        let text = format!(
+            "[[join]]\nstages = [41, 42]\nease = {{ from = 120.0 }}\n\
+             [[join.cut]]\nstage = 41\nface = 0\nkind = {kind}\n\
+             [[join.keep]]\nstage = 42\nface = 0\nkind = {kind}\n\
+             [[join.run]]\nstage = 42\nside = \"left\"\nfrom = 0.0\nto = 30.0\nheight = 3.0\npicture = 77\n\
+             [[join.extend]]\nstage = 41\nside = \"right\"\nlength = 20.0\n"
+        );
+        let plan = plan(&text, &images, &[41, 42], Direction::Forward).unwrap();
+        assert_eq!(plan.cut, vec![(0, 0)]);
+        assert_eq!(plan.keep, vec![(1, 0)]);
+        assert_eq!(plan.roads[0].ease, [Some(120.0), None]);
+        let runs = &plan.roads[0].runs;
+        assert_eq!(runs.len(), 2);
+        assert!(!runs[0].at_first_end && runs[0].left && runs[0].picture == Picture::Texture(77));
+        assert!(runs[1].at_first_end && !runs[1].left);
+        assert_eq!((runs[1].from, runs[1].to), (CUT_FROM, CUT_FROM + 20.0));
+    }
+
+    #[test]
+    fn the_edits_of_faces_are_read_with_their_lines_and_a_bad_name_is_refused() {
+        use crate::join_edit::{Edit, FaceKey, Side};
+        let text = "[[join]]\nstages = [41, 42]\n\
+             [[join.hide]]\nstage = 41\nface = 3\nkind = 3\n\
+             [[join.hide]]\nat = 12.5\nside = \"left\"\nout = 3.0\nup = 50.0\nkind = 3\n\
+             [[join.corner]]\nstage = 42\nface = 5\nkind = 3\ncorner = 1\nby = [0.0, -1.5, 0.25]\n\
+             [[join.merge]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\nplace = \"second\"\n\
+             [join.merge.with]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n\
+             [[join.texture]]\nstage = 42\nface = 5\nkind = 3\n\
+             [join.texture.from]\nstage = 42\nface = 6\nkind = 3\n\
+             [[join.quad]]\nflip = true\nshape = 4\n\
+             [join.quad.like]\nstage = 41\nface = 1\nkind = 3\n\
+             [[join.quad.corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n\
+             [[join.quad.corner]]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\nby = [0.0, 0.5, 0.0]\n\
+             [[join.quad.corner]]\nstage = 41\nface = 3\nkind = 3\ncorner = 3\n";
+        let made = plan(text, &images(), &[41, 42], Direction::Forward).unwrap();
+        let plan = made;
+        assert_eq!(plan.edits.len(), 6);
+        assert!(plan.edits.iter().all(|e| e.road == 0 && e.join == [41, 42]));
+        assert_eq!(plan.edits[0].line, 3);
+        assert_eq!(
+            plan.edits[0].edit,
+            Edit::Hide(FaceKey::Stage {
+                stage: 41,
+                face: 3,
+                kind: 3
+            })
+        );
+        assert_eq!(
+            plan.edits[1].edit,
+            Edit::Hide(FaceKey::Piece {
+                at: 12.5,
+                side: Side::Left,
+                out: 3.0,
+                up: 50.0,
+                kind: 3
+            })
+        );
+        assert!(
+            matches!(plan.edits[2].edit, Edit::Corner { corner: 1, by: [_, y, _], .. } if y == -1.5)
+        );
+        assert!(matches!(plan.edits[4].edit, Edit::Texture { .. }));
+        assert!(matches!(
+            plan.edits[5].edit,
+            Edit::Merge {
+                place: join_edit::MergeAt::Last,
+                ..
+            }
+        ));
+        let Edit::Quad {
+            corners,
+            flip,
+            shape,
+            ..
+        } = &plan.edits[3].edit
+        else {
+            panic!("{:?}", plan.edits[3]);
+        };
+        assert_eq!((corners.len(), *flip, *shape), (3, true, Some(4)));
+        assert_eq!(corners[1].by, [0.0, 0.5, 0.0]);
+        let parse = |text: &str| super::plan(text, &images(), &[41, 42], Direction::Forward);
+        for bad in [
+            "[[join.hide]]\nstage = 41\nkind = 3\n",
+            "[[join.hide]]\nstage = 41\nface = 3\nat = 1.0\nkind = 3\n",
+            "[[join.hide]]\nstage = 41\nface = 3\nkind = 3\nwho = 1\n",
+            "[[join.corner]]\nstage = 41\nface = 3\nkind = 3\ncorner = 1\n",
+        ] {
+            let why = parse(&format!("[[join]]\nstages = [41, 42]\n{bad}")).unwrap_err();
+            assert!(why.0.contains("joins file"), "{bad}: {}", why.0);
+        }
+    }
+
+    #[test]
+    fn joins_of_other_rallies_and_other_directions_are_left_alone() {
+        let text = "[[join]]\nstages = [51, 52]\n[[join.cut]]\nstage = 51\nface = 999999\nkind = 1\n\
+                    [[join]]\nstages = [41, 42]\ndirection = \"backward\"\n\
+                    [[join.cut]]\nstage = 41\nface = 999999\nkind = 1\n";
+        let plan = plan(text, &images(), &[41, 42], Direction::Forward).unwrap();
+        assert_eq!(
+            plan,
+            Plan {
+                roads: vec![JoinPlan::default()],
+                ..Plan::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_the_stage_is_refused_with_the_join_and_the_line() {
+        let images = images();
+        let wrong = kind_of(&images[0], 0).wrapping_add(1);
+        for (body, what) in [
+            (format!("[[join.cut]]\nstage = 41\nface = 0\nkind = {wrong}\n"), "is of kind"),
+            ("[[join.cut]]\nstage = 41\nface = 99999999\nkind = 1\n".to_string(), "has no face"),
+            ("[[join.cut]]\nstage = 43\nface = 0\nkind = 1\n".to_string(), "not one of the join's"),
+            (
+                "[[join.run]]\nstage = 41\nside = \"left\"\nfrom = 30.0\nto = 10.0\n".to_string(),
+                "not a stretch",
+            ),
+            (
+                "[[join.run]]\nstage = 41\nside = \"left\"\nfrom = 0.0\nto = 10.0\npicture = \"hedge\"\n"
+                    .to_string(),
+                "is not barrier",
+            ),
+        ] {
+            let text = format!("\n\n[[join]]\nstages = [41, 42]\n{body}");
+            let e = plan(&text, &images, &[41, 42], Direction::Forward).unwrap_err();
+            assert!(e.0.contains(what), "{what}: {e}");
+            assert!(e.0.contains("line 3") || e.0.contains("line 5") || e.0.contains("line 4"), "{e}");
+        }
+        let e = plan(
+            "[[join]]\nstages = [41, 44]\n",
+            &images,
+            &[41, 42, 44],
+            Direction::Forward,
+        )
+        .unwrap_err();
+        assert!(e.0.contains("not neighbours"), "{e}");
+        assert!(
+            plan(
+                "[[join]]\nstage = [41]\n",
+                &images,
+                &[41, 42],
+                Direction::Forward
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn faces_are_numbered_as_in_the_stages_file() {
+        let mut images = images();
+        let kind = kind_of(&images[0], 5);
+        images[0].retain_faces(|n, _| n >= 3);
+        let text = format!(
+            "[[join]]\nstages = [41, 42]\n[[join.cut]]\nstage = 41\nface = 5\nkind = {kind}\n"
+        );
+        let plan = plan(&text, &images, &[41, 42], Direction::Forward).unwrap();
+        assert_eq!(plan.cut, vec![(0, 2)]);
+        let gone = text.replace("face = 5", "face = 2");
+        let e = super::plan(&gone, &images, &[41, 42], Direction::Forward).unwrap_err();
+        assert!(e.0.contains("has no face 2"), "{e}");
+    }
+
+    #[test]
+    fn the_corrections_are_read_with_their_stretches_and_values() {
+        let images = images();
+        let kind = kind_of(&images[0], 3);
+        let text = format!(
+            "version = 1\n[[join]]\nstages = [41, 42]\n\
+             [[join.cut_faces]]\nstage = 41\nfirst = 2\nlast = 4\nkind = {kind}\n\
+             [[join.ground]]\nstage = 41\nside = \"left\"\nfrom = 10.0\nto = 50.0\nwiden = 4.0\nlower = 1.5\n\
+             [[join.tree_wall]]\nstage = 42\nside = \"right\"\nfrom = 0.0\nto = 80.0\naction = \"move\"\ndistance = 30.0\n\
+             [[join.tree_wall]]\nstage = 42\nside = \"left\"\nfrom = 0.0\nto = 80.0\naction = \"drop\"\npart = \"backdrop\"\n\
+             [[join.light]]\nstage = 41\nside = \"right\"\nfrom = 0.0\nto = 40.0\nvalue = 90\n\
+             [[join.start_line]]\nstage = 42\nheading = -2.0\nheight = 0.5\nover = 30.0\n"
+        );
+        let plan = plan(&text, &images, &[41, 42], Direction::Forward).unwrap();
+        assert_eq!(plan.cut, vec![(0, 2), (0, 3), (0, 4)]);
+        let fixes = &plan.roads[0].fixes;
+        assert_eq!(
+            fixes.ground,
+            vec![GroundFix {
+                span: Span {
+                    at_first_end: true,
+                    left: true,
+                    from: 10.0,
+                    to: 50.0
+                },
+                widen: 4.0,
+                lower: 1.5
+            }]
+        );
+        assert_eq!(fixes.walls.len(), 2);
+        assert_eq!(fixes.walls[0].action, WallAction::Move(30.0));
+        assert!(!fixes.walls[0].span.at_first_end && !fixes.walls[0].span.left);
+        assert_eq!(fixes.walls[1].action, WallAction::Drop(WallPart::Backdrop));
+        assert_eq!(fixes.lights[0].value, 90);
+        let start = fixes.starts[0];
+        assert!(!start.at_first_end && (start.heading + 2f64.to_radians()).abs() < 1e-12);
+        assert_eq!((start.height, start.over), (0.5, 30.0));
+    }
+
+    #[test]
+    fn a_correction_that_does_not_fit_is_refused_with_the_join_and_the_line() {
+        let images = images();
+        let kind = kind_of(&images[0], 3);
+        let wrong = kind.wrapping_add(1);
+        for (body, what) in [
+            (
+                format!("[[join.cut_faces]]\nstage = 41\nfirst = 2\nlast = 4\nkind = {wrong}\n"),
+                "is of kind",
+            ),
+            (
+                "[[join.cut_faces]]\nstage = 41\nfirst = 99999990\nlast = 99999999\nkind = 1\n"
+                    .to_string(),
+                "has no face from",
+            ),
+            (
+                "[[join.cut_faces]]\nstage = 41\nfirst = 9\nlast = 4\nkind = 1\n".to_string(),
+                "not a range",
+            ),
+            (
+                "[[join.ground]]\nstage = 41\nside = \"left\"\nfrom = 0.0\nto = 20.0\nwiden = 90.0\n"
+                    .to_string(),
+                "outside 0 to",
+            ),
+            (
+                "[[join.ground]]\nstage = 43\nside = \"left\"\nfrom = 0.0\nto = 20.0\n".to_string(),
+                "not one of the join's",
+            ),
+            (
+                "[[join.ground]]\nstage = 41\nside = \"left\"\nfrom = 20.0\nto = 10.0\n".to_string(),
+                "not a stretch",
+            ),
+            (
+                "[[join.tree_wall]]\nstage = 41\nside = \"left\"\nfrom = 0.0\nto = 20.0\naction = \"move\"\n"
+                    .to_string(),
+                "must be action",
+            ),
+            (
+                "[[join.tree_wall]]\nstage = 41\nside = \"left\"\nfrom = 0.0\nto = 20.0\naction = \"drop\"\npart = \"roots\"\n"
+                    .to_string(),
+                "must be action",
+            ),
+            (
+                "[[join.light]]\nstage = 41\nside = \"left\"\nfrom = 0.0\nto = 20.0\nvalue = 300\n"
+                    .to_string(),
+                "invalid value",
+            ),
+            (
+                "[[join.start_line]]\nstage = 41\nheading = 80.0\n".to_string(),
+                "outside a heading",
+            ),
+            (
+                "[[join.start_line]]\nstage = 41\nover = 0.0\n".to_string(),
+                "outside a heading",
+            ),
+        ] {
+            let text = format!("\n\n[[join]]\nstages = [41, 42]\n{body}");
+            let e = plan(&text, &images, &[41, 42], Direction::Forward).unwrap_err();
+            assert!(e.0.contains(what), "{what}: {e}");
+            assert!(e.0.contains("line"), "{e}");
+        }
+        let e = plan("version = 2\n", &images, &[41, 42], Direction::Forward).unwrap_err();
+        assert!(e.0.contains("version 2"), "{e}");
+        assert!(plan("version = 1\n", &images, &[41, 42], Direction::Forward).is_ok());
+        assert!(
+            plan(
+                "[[join]]\nstages = [41, 42]\n[[join.ground]]\nstage = 41\nside = \"left\"\nfrom = 0.0\nto = 9.0\nwider = 1.0\n",
+                &images,
+                &[41, 42],
+                Direction::Forward
+            )
+            .is_err(),
+            "an unknown field is refused"
+        );
+    }
+
+    #[test]
+    fn a_stretch_counts_from_either_end_and_eases_in_and_out() {
+        let span = |at_first_end| Span {
+            at_first_end,
+            left: true,
+            from: 10.0,
+            to: 50.0,
+        };
+        // On a road 300 m long: from the first end 10 to 50, from the last 250 to 290.
+        assert_eq!(span(true).along(300.0), (10.0, 50.0));
+        assert_eq!(span(false).along(300.0), (250.0, 290.0));
+        let first = span(true);
+        assert_eq!(first.weight(300.0, 5.0), 0.0);
+        assert_eq!(first.weight(300.0, 60.0), 0.0);
+        assert!(first.weight(300.0, 11.0) < 0.1);
+        assert_eq!(first.weight(300.0, 30.0), 1.0);
+        assert!(first.weight(300.0, 49.0) < 0.1);
+        assert!(first.holds(300.0, 10.0, true) && !first.holds(300.0, 50.0, true));
+        assert!(!first.holds(300.0, 20.0, false));
+    }
+
+    #[test]
+    fn the_fixes_add_up_where_their_stretches_meet() {
+        let ground = |from, to, widen| GroundFix {
+            span: Span {
+                at_first_end: true,
+                left: true,
+                from,
+                to,
+            },
+            widen,
+            lower: widen / 2.0,
+        };
+        let fixes = Fixes {
+            ground: vec![ground(0.0, 100.0, 4.0), ground(20.0, 100.0, 2.0)],
+            starts: vec![StartFix {
+                at_first_end: false,
+                heading: 0.1,
+                height: 3.0,
+                over: 60.0,
+            }],
+            lights: vec![LightFix {
+                span: Span {
+                    at_first_end: true,
+                    left: false,
+                    from: 0.0,
+                    to: 100.0,
+                },
+                value: 40,
+            }],
+            ..Fixes::default()
+        };
+        assert_eq!(fixes.land(300.0, 50.0, true), (6.0, 3.0));
+        assert_eq!(fixes.land(300.0, 50.0, false), (0.0, 0.0));
+        assert_eq!(fixes.land(300.0, 150.0, true), (0.0, 0.0));
+        // The last end's start line: all of the height at the end, none past `over` metres.
+        assert_eq!(fixes.level(300.0, 300.0), 3.0);
+        assert_eq!(fixes.level(300.0, 100.0), 0.0);
+        assert!((fixes.level(300.0, 270.0) - 1.5).abs() < 1e-9);
+        assert_eq!((fixes.heading(true), fixes.heading(false)), (0.0, 0.1));
+        assert_eq!(fixes.light(300.0, 50.0, false), Some((40, 1.0)));
+        assert_eq!(fixes.light(300.0, 50.0, true), None);
+        assert_eq!(fixes.light(300.0, 200.0, false), None);
+    }
+}
