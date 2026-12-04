@@ -13,6 +13,9 @@ use rc2k_joined::doc_entries;
 use rc2k_joined::inspect;
 use rc2k_joined::program::{self, JOINS_FILE, ReadError, Request, Source};
 
+/// The metres a level face of the other kind may lie from a gap for it to be a seam.
+const SEAM_REACH: f64 = 2.0;
+
 struct Files {
     record: String,
     programs: String,
@@ -69,6 +72,60 @@ fn main() {
             gaps.len()
         );
         total += gaps.len();
+        // Seams: open edges of level land (a gap on a level face) with level land of the other
+        // kind (the builder's against a stage's) lying within `SEAM_REACH` metres of the gap.
+        let is_made = |n: usize| {
+            built
+                .course
+                .origins
+                .get(n)
+                .copied()
+                .flatten()
+                .is_some_and(|o| o.stage == 0)
+        };
+        let mut level: std::collections::HashMap<(i32, i32), Vec<(bool, [[f64; 3]; 2])>> =
+            std::collections::HashMap::new();
+        let mut flat = vec![false; image.faces.len()];
+        for n in 0..image.faces.len() {
+            let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
+                continue;
+            };
+            if info.flatness.is_some_and(|f| f >= 0.5) {
+                flat[n] = true;
+                for p in &info.corners {
+                    level
+                        .entry(((p[0] / 4.0).floor() as i32, (p[2] / 4.0).floor() as i32))
+                        .or_default()
+                        .push((is_made(n), [*p, *p]));
+                }
+            }
+        }
+        let seams = gaps
+            .iter()
+            .filter(|g| flat[g.face])
+            .filter(|g| {
+                let mine = is_made(g.face);
+                let mid = [
+                    (g.from[0] + g.to[0]) / 2.0,
+                    (g.from[1] + g.to[1]) / 2.0,
+                    (g.from[2] + g.to[2]) / 2.0,
+                ];
+                [g.from, mid, g.to].iter().any(|q| {
+                    let (cx, cz) = ((q[0] / 4.0).floor() as i32, (q[2] / 4.0).floor() as i32);
+                    (cx - 1..=cx + 1).any(|x| {
+                        (cz - 1..=cz + 1).any(|z| {
+                            level.get(&(x, z)).is_some_and(|v| {
+                                v.iter().any(|(m, c)| {
+                                    *m != mine
+                                        && (c[0][0] - q[0]).hypot(c[0][2] - q[2]) < SEAM_REACH
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+            .count();
+        println!("{target}: seams {seams}");
         if let Ok(list) = std::env::var("FACES") {
             for n in list
                 .split(',')
@@ -152,8 +209,11 @@ fn main() {
         if only.is_some() && std::env::var("QUIET").is_err() {
             for g in &gaps {
                 let o = built.course.origins.get(g.face).copied().flatten();
+                let class = inspect::describe(&image, &built.course.origins, g.face)
+                    .map(|i| format!("{:?}", i.class))
+                    .unwrap_or_default();
                 println!(
-                    "gap face {} origin {:?} from {:.2},{:.2},{:.2} to {:.2},{:.2},{:.2}",
+                    "gap face {} origin {:?} class {class} from {:.2},{:.2},{:.2} to {:.2},{:.2},{:.2}",
                     g.face,
                     o.map(|o| (o.stage, o.face)),
                     g.from[0],
