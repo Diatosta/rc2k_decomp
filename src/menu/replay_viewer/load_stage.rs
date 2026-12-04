@@ -41,18 +41,6 @@ fn settings(race: &Race) -> [(Word, u32); 5] {
     ]
 }
 
-/// The car models of the viewed replay when it has more than two cars (and so every car is
-/// heard), as `rc2k_core::race::replay_v2::Extension::heard_cars` says: the original car each
-/// car's pictures and sounds are those of (a replay keeps a mod's car by its model).
-pub fn every_car_kinds(race: &Race) -> Option<Vec<u32>> {
-    race.replay
-        .v2()
-        .lock()
-        .ext
-        .as_ref()
-        .and_then(rc2k_core::race::replay_v2::Extension::heard_kinds)
-}
-
 /// The stage of a mod the replay was made on, in force for its load; the game's own stage when it
 /// was made on one. Refused, naming it, when the replay was made on a stage of a mod this
 /// install does not have switched on: its course would be another stage's.

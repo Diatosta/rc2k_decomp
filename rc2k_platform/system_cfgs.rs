@@ -60,6 +60,7 @@ fn emit_system_cfgs() -> String {
 /// repository's folder) and SDL3.dll copied next to what is built (the program and the test
 /// binaries in `deps`): Windows, and Wine running the tests, look for a program's DLLs in its own
 /// folder, not on the build's search path.
+#[allow(dead_code)] // the foundation's build script does not link SDL
 fn link_windows_sdl(root: &str) {
     // 32 or 64 bits: SDL's folder for it.
     let sdl = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
