@@ -8,9 +8,6 @@ edition = "2024"
 [dependencies]
 # What a mod's program and the game say to each other (`programs`).
 rc2k_program = { path = "../rc2k_program" }
-# The connected rally's builder: the checks of its result's parts (`programs::output`) use its sizes
-# and its fade sheets' rules, so that the program and the game agree on both.
-rc2k_joined = { path = "../rc2k_joined" }
 # SHA-256 for a program module's hash and the cache key (`programs::key`): a real hash, since the module may be hostile
 # (pure Rust, MIT / Apache-2.0).
 sha2 = { version = "0.10", default-features = false }
@@ -28,3 +25,8 @@ rqrr = { version = "0.11", default-features = false }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The connected rally's builder: only a test checks that the numbers the game keeps of its result's
+# parts are the builder's own (`programs::output`). The engine does not depend on it.
+rc2k_joined = { path = "../rc2k_joined" }

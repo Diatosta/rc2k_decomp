@@ -16,6 +16,21 @@ use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
 use rc2k_program::tags::course_builder as tag;
 
+/// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).
+const MOST_EXTRA_PICTURES: usize = 0xC0;
+/// The pictures the game makes fade sheets in, the texture kinds a picture holds, and the pixels
+/// along a sheet's side.
+const SHEET_PICTURES: std::ops::Range<u32> = 2000..2048;
+const KINDS_PER_PICTURE: u32 = 16;
+const SHEET_SIDE: usize = 256;
+
+/// The pixels a sheet row takes along one side for a texture's step `d` (65536ths of the picture
+/// space): the extent in pixels rounded up to an even number, at least 2 and at most the sheet.
+fn sheet_extent(d: i32) -> usize {
+    let pixels = ((d.unsigned_abs() as usize) + 128) >> 8;
+    ((pixels + 1) & !1).clamp(2, SHEET_SIDE)
+}
+
 /// The object slots a course may name: the stage table's 256.
 const MOST_OBJECT_SLOTS: u32 = 256;
 /// The highest object kind a model file's name can hold (four digits).
@@ -399,11 +414,11 @@ fn check_parts(parts: &built::Parts, routes: usize, places: &[Place]) -> Result<
         }
         slots_seen.push(slot);
     }
-    if parts.pictures.len() > rc2k_joined::prefs::EXTRA_KINDS {
+    if parts.pictures.len() > MOST_EXTRA_PICTURES {
         return Err(bad(format!(
             "has {} extra pictures, the game has room for {}",
             parts.pictures.len(),
-            rc2k_joined::prefs::EXTRA_KINDS
+            MOST_EXTRA_PICTURES
         )));
     }
     for (n, picture) in parts.pictures.iter().enumerate() {
@@ -424,8 +439,7 @@ fn check_parts(parts: &built::Parts, routes: usize, places: &[Place]) -> Result<
     let mut seen = Vec::new();
     for record in &parts.info_records {
         // A record is a texture kind's: of the pictures the roads' fade sheets are.
-        let sheet = rc2k_joined::blend::SHEET_FIRST..rc2k_joined::blend::SHEETS_END;
-        if !sheet.contains(&(record.texture / rc2k_joined::blend::ROWS as u32))
+        if !SHEET_PICTURES.contains(&(record.texture / KINDS_PER_PICTURE))
             || seen.contains(&record.texture)
         {
             return Err(bad(format!(
@@ -476,9 +490,8 @@ fn check_parts(parts: &built::Parts, routes: usize, places: &[Place]) -> Result<
 /// The sheets: pictures in the range the game makes sheets in, listed among the extra pictures,
 /// rows that lie inside the sheet and name textures of pictures the game has.
 fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
-    use rc2k_joined::blend::{CANVAS, Frame, SHEET_FIRST, SHEETS_END};
     for (n, sheet) in parts.sheets.iter().enumerate() {
-        if !(SHEET_FIRST..SHEETS_END).contains(&sheet.picture)
+        if !SHEET_PICTURES.contains(&sheet.picture)
             || !parts.pictures.iter().any(|p| p.picture == sheet.picture)
         {
             return Err(bad(format!(
@@ -512,17 +525,10 @@ fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
             }
             let mut turn = row.turn;
             turn.sort_unstable();
-            let first = Frame {
-                u0: row.first.u0,
-                v0: row.first.v0,
-                du: row.first.du,
-                dv: row.first.dv,
-                swap: row.first.swap,
-            };
-            let (w, h) = first.size();
+            let (w, h) = (sheet_extent(row.first.du), sheet_extent(row.first.dv));
             if turn != [0, 1, 2, 3]
-                || row.at[0] as usize + w > CANVAS
-                || row.at[1] as usize + h > CANVAS
+                || row.at[0] as usize + w > SHEET_SIDE
+                || row.at[1] as usize + h > SHEET_SIDE
             {
                 return Err(bad(format!(
                     "has a row of sheet {n} that is turned wrong or outside the sheet"
@@ -840,6 +846,26 @@ mod tests {
                 .0
                 .contains("more than")
         );
+    }
+
+    /// The game's numbers kept here agree with the builder's own (`rc2k_joined`, a dev-dependency).
+    #[test]
+    fn the_sheet_rules_agree_with_the_builder() {
+        use rc2k_joined::blend::{CANVAS, Frame, ROWS, SHEET_FIRST, SHEETS_END};
+        assert_eq!(SHEET_PICTURES, SHEET_FIRST..SHEETS_END);
+        assert_eq!(KINDS_PER_PICTURE as usize, ROWS);
+        assert_eq!(SHEET_SIDE, CANVAS);
+        assert_eq!(MOST_EXTRA_PICTURES, rc2k_joined::prefs::EXTRA_KINDS);
+        for d in [-70_000, -0x8000, -1, 0, 1, 127, 128, 300, 0x8000, 0xFFFF] {
+            let frame = Frame {
+                u0: 0,
+                v0: 0,
+                du: d,
+                dv: 1,
+                swap: false,
+            };
+            assert_eq!(sheet_extent(d), frame.size().0, "{d}");
+        }
     }
 
     /// A result's extra parts that fit the good result (a route of 6 checkpoints, places at 0, 2
