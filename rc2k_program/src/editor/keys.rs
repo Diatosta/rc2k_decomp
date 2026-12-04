@@ -1,0 +1,176 @@
+//! The keys a mod's tools and commands may take, and the ones the editor keeps for itself.
+
+use crate::block::Fields;
+use crate::wire::Out;
+
+/// A key: a letter or digit, or a function key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyCode {
+    /// An upper-case ASCII letter or a digit.
+    Char(u8),
+    /// F1 to F12.
+    Function(u8),
+}
+
+/// The modifier bits of a `Key`.
+pub const SHIFT: u8 = 1;
+pub const CTRL: u8 = 2;
+pub const ALT: u8 = 4;
+const ALL_MODIFIERS: u8 = SHIFT | CTRL | ALT;
+
+/// A key with its modifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub code: KeyCode,
+    /// `SHIFT | CTRL | ALT` bits.
+    pub modifiers: u8,
+}
+
+impl Key {
+    pub const fn plain(c: u8) -> Key {
+        Key {
+            code: KeyCode::Char(c),
+            modifiers: 0,
+        }
+    }
+
+    pub const fn with(code: KeyCode, modifiers: u8) -> Key {
+        Key { code, modifiers }
+    }
+
+    /// Whether the key is a letter, a digit or F1 to F12.
+    pub const fn is_valid(&self) -> bool {
+        let code = match self.code {
+            KeyCode::Char(c) => c.is_ascii_uppercase() || c.is_ascii_digit(),
+            KeyCode::Function(n) => n >= 1 && n <= 12,
+        };
+        code && self.modifiers & !ALL_MODIFIERS == 0
+    }
+
+    pub fn write(&self, out: &mut Out) {
+        match self.code {
+            KeyCode::Char(c) => out.u8(0).u8(c),
+            KeyCode::Function(n) => out.u8(1).u8(n),
+        };
+        out.u8(self.modifiers);
+    }
+
+    /// Reads a key; refused (`None`) when it is not a valid one.
+    pub fn read(f: &mut Fields<'_>) -> Option<Key> {
+        let kind = f.u8()?;
+        let value = f.u8()?;
+        let modifiers = f.u8()?;
+        let code = match kind {
+            0 => KeyCode::Char(value),
+            1 => KeyCode::Function(value),
+            _ => return None,
+        };
+        let key = Key { code, modifiers };
+        key.is_valid().then_some(key)
+    }
+
+    /// What the key is called on the screen: `Ctrl+Shift+J`, `F4`.
+    pub fn name(&self) -> alloc::string::String {
+        use alloc::string::String;
+        let mut name = String::new();
+        for (bit, word) in [(CTRL, "Ctrl+"), (ALT, "Alt+"), (SHIFT, "Shift+")] {
+            if self.modifiers & bit != 0 {
+                name.push_str(word);
+            }
+        }
+        match self.code {
+            KeyCode::Char(c) => name.push(char::from(c)),
+            KeyCode::Function(n) => {
+                name.push('F');
+                name.push_str(&alloc::format!("{n}"));
+            }
+        }
+        name
+    }
+}
+
+/// The function keys the game's own windows use.
+const RESERVED_FUNCTION_KEYS: [u8; 5] = [1, 9, 10, 11, 12];
+/// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, ...), with
+/// no modifier but Shift.
+const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZ";
+/// The digits of the editor's own tool keys.
+const RESERVED_DIGITS: &[u8] = b"123";
+/// The Ctrl combinations the editor keeps (save, undo, redo, close, find).
+const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWF";
+
+/// Who keeps the key, if the editor does: a mod's tool or command may not take it.
+pub fn reserved_by(key: &Key) -> Option<&'static str> {
+    match key.code {
+        KeyCode::Function(n) => RESERVED_FUNCTION_KEYS
+            .contains(&n)
+            .then_some("the game's windows"),
+        KeyCode::Char(c) => {
+            let ctrl = key.modifiers & CTRL != 0;
+            let alt = key.modifiers & ALT != 0;
+            if ctrl && RESERVED_CTRL_LETTERS.contains(&c) {
+                Some("the editor's file and history keys")
+            } else if alt && c == b'H' {
+                Some("the editor's show-hidden key")
+            } else if !ctrl && !alt && RESERVED_LETTERS.contains(&c) {
+                Some("the editor's own keys")
+            } else if !ctrl && !alt && RESERVED_DIGITS.contains(&c) {
+                Some("the editor's tool keys")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_round_trip_and_bad_ones_are_refused() {
+        for key in [
+            Key::plain(b'J'),
+            Key::with(KeyCode::Char(b'J'), CTRL),
+            Key::with(KeyCode::Function(4), SHIFT | ALT),
+            Key::plain(b'7'),
+        ] {
+            let mut out = Out::new(1);
+            key.write(&mut out);
+            let bytes = out.finish().unwrap();
+            let mut rec = crate::wire::Rec::open(&bytes).unwrap();
+            assert_eq!(Key::read(&mut rec.fields), Some(key));
+        }
+        for bad in [
+            [0u8, b'a', 0],
+            [0, b'-', 0],
+            [0, b'A', 8],
+            [1, 0, 0],
+            [1, 13, 0],
+            [2, 1, 0],
+        ] {
+            assert_eq!(Key::read(&mut Fields::new(&bad)), None, "{bad:?}");
+        }
+        assert_eq!(Key::read(&mut Fields::new(&[0, b'A'])), None);
+    }
+
+    #[test]
+    fn the_editors_keys_are_reserved_and_the_rest_free() {
+        assert!(reserved_by(&Key::plain(b'G')).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), SHIFT)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'S'), CTRL)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'H'), ALT)).is_some());
+        assert!(reserved_by(&Key::plain(b'2')).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Function(1), 0)).is_some());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'J'), CTRL)).is_none());
+        assert!(reserved_by(&Key::plain(b'J')).is_none());
+        assert!(reserved_by(&Key::plain(b'4')).is_none());
+        assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), CTRL)).is_none());
+        assert!(reserved_by(&Key::with(KeyCode::Function(4), 0)).is_none());
+        assert_eq!(
+            Key::with(KeyCode::Char(b'J'), CTRL | SHIFT).name(),
+            "Ctrl+Shift+J"
+        );
+        assert_eq!(Key::with(KeyCode::Function(4), 0).name(), "F4");
+    }
+}

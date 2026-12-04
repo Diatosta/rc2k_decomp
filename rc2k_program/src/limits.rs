@@ -102,9 +102,77 @@ pub const MAX_SKILL: u8 = 100;
 /// The most bytes of a records key.
 pub const MAX_RECORDS_KEY_BYTES: usize = 64;
 
+// ---- The editor extensions (`editor`): what a mod's editor mode registers, returns and keeps. ----
+
+/// The most bytes of a mode's help text.
+pub const MAX_EDITOR_HELP_BYTES: usize = 1024;
+/// The most characters of a tool's hint.
+pub const MAX_EDITOR_HINT_CHARS: usize = 128;
+/// The most documents, entry kinds, tools, commands, panel sections, overlays a mode has, and the
+/// most modes a program registers.
+pub const MAX_EDITOR_MODES: usize = 4;
+pub const MAX_EDITOR_DOCUMENTS: usize = 4;
+pub const MAX_EDITOR_KINDS: usize = 64;
+pub const MAX_EDITOR_TOOLS: usize = 16;
+pub const MAX_EDITOR_COMMANDS: usize = 32;
+pub const MAX_EDITOR_PANELS: usize = 8;
+pub const MAX_EDITOR_OVERLAYS: usize = 8;
+/// The most fields an entry kind has, and the most options of an enum field.
+pub const MAX_EDITOR_FIELDS: usize = 32;
+pub const MAX_EDITOR_ENUM_OPTIONS: usize = 64;
+/// The most characters of a text field.
+pub const MAX_EDITOR_TEXT_FIELD_CHARS: u16 = 256;
+/// The most decimals a metres field shows.
+pub const MAX_EDITOR_DECIMALS: u8 = 3;
+/// The most items of a popup menu.
+pub const MAX_EDITOR_POPUP_ITEMS: usize = 16;
+/// The most bytes of a document's file, of a file name template.
+pub const MAX_EDITOR_DOCUMENT_BYTES: u32 = 1 << 20;
+pub const MAX_EDITOR_TEMPLATE_BYTES: usize = 96;
+/// The most bytes of a target key (`{target}` of a file name template).
+pub const MAX_EDITOR_TARGET_BYTES: usize = 48;
+
+/// The most entries a document has, the most bytes of one entry's payload and of all of them.
+pub const MAX_DOCUMENT_ENTRIES: usize = 8192;
+pub const MAX_ENTRY_PAYLOAD_BYTES: usize = 4096;
+pub const MAX_DOCUMENT_BYTES: usize = 4 << 20;
+/// The steps of a document's history and the bytes they may keep together.
+pub const MAX_DOCUMENT_HISTORY: usize = 200;
+pub const MAX_DOCUMENT_HISTORY_BYTES: usize = 8 << 20;
+
+/// The most ops of one call (a group counts its ops), and the most bytes of one group's.
+pub const MAX_EDITOR_OPS: usize = 256;
+pub const MAX_EDITOR_GROUP_BYTES: usize = 1 << 20;
+/// The most characters of a status line, the most faces / places / entries one select op names.
+pub const MAX_EDITOR_STATUS_CHARS: usize = 128;
+pub const MAX_EDITOR_SELECTION: usize = 8192;
+/// A place's coordinates are within this either way (course units).
+pub const MAX_EDITOR_COORDINATE: i32 = 2_000_000;
+
+/// The most bytes of the output of one editor call.
+pub const MAX_EDITOR_OUTPUT_BYTES: usize = 256 << 10;
+/// A call's allowance: instructions and milliseconds, by what the call is.
+pub const EDITOR_FUEL_UI: u64 = 20_000_000;
+pub const EDITOR_MILLIS_UI: u32 = 100;
+pub const EDITOR_FUEL_OVERLAY: u64 = 5_000_000;
+pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
+pub const EDITOR_FUEL_CODEC: u64 = 100_000_000;
+pub const EDITOR_MILLIS_CODEC: u32 = 2000;
+/// The most queries and bytes of answers one editor call, and one open session, may have.
+pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 16;
+pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 1 << 20;
+pub const MAX_EDITOR_QUERIES_PER_OPEN: u32 = 4096;
+pub const MAX_EDITOR_QUERY_BYTES_PER_OPEN: usize = 64 << 20;
+/// A handler that fails this many of its last `EDITOR_FAILURE_WINDOW` calls is switched off.
+pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
+pub const EDITOR_FAILURE_WINDOW: u32 = 20;
+
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);
     assert!(MAX_OPPONENTS < MAX_HUD_CARS);
     assert!(MAX_PLAYERS <= MAX_HUD_CARS);
     assert!(MODIFIER_MIN <= MODIFIER_NEUTRAL && MODIFIER_NEUTRAL <= MODIFIER_MAX);
+    assert!(MAX_ENTRY_PAYLOAD_BYTES * MAX_DOCUMENT_ENTRIES >= MAX_DOCUMENT_BYTES);
+    assert!(MAX_EDITOR_GROUP_BYTES <= MAX_DOCUMENT_HISTORY_BYTES);
+    assert!(MAX_EDITOR_OPS <= MAX_DOCUMENT_ENTRIES);
 };
