@@ -135,6 +135,10 @@ struct RawLegacyImport {
 pub const MOST_LEGACY_IMPORTS: usize = 2;
 pub const MOST_LEGACY_TARGETS: usize = 64;
 pub const MOST_LEGACY_BYTES: u64 = 4 << 20;
+/// The files of the game's `var` folder a mod may read once: the game's own older files whose
+/// content moved into a mod. Only these, so that a mod cannot read the player's settings, records
+/// or any other file of theirs.
+pub const LEGACY_FILES: &[&str] = &["rc2k_joins.toml"];
 
 /// An old file of the player's, a file of the game's `var` folder that an earlier version of the
 /// mod's work kept (the connected rally's `rc2k_joins.toml`): the game reads it once for each of the
@@ -156,16 +160,11 @@ impl RawLegacyImport {
                 "the file is one of the game's `var` folder: `var/<name>`",
             ));
         };
-        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.".contains(c);
-        if file.is_empty()
-            || file.len() > 64
-            || file.starts_with('.')
-            || !file.chars().all(plain)
-            || ![".toml", ".txt", ".json"].iter().any(|e| file.ends_with(e))
-        {
-            return Err(bad(
-                "the name is 1 to 64 lower case letters, digits, `_`, `-` and `.`, ending in .toml, .txt or .json",
-            ));
+        if !LEGACY_FILES.contains(&file) {
+            return Err(bad(&format!(
+                "the game's old files a mod may read are {}",
+                LEGACY_FILES.join(", ")
+            )));
         }
         if self.targets.is_empty() || self.targets.len() > MOST_LEGACY_TARGETS {
             return Err(bad(&format!(
@@ -571,14 +570,17 @@ mod tests {
             import("var/.hidden.toml", "[\"a\"]"),
             import("var/x.exe", "[\"a\"]"),
             import("var/X.toml", "[\"a\"]"),
-            import("var/x.toml", "[]"),
-            import("var/x.toml", "[\"../a\"]"),
+            // The player's own files are not the game's old files.
+            import("var/rc2k.toml", "[\"a\"]"),
+            import("var/rc2k_mods.toml", "[\"a\"]"),
+            import("var/rc2k_joins.toml", "[]"),
+            import("var/rc2k_joins.toml", "[\"../a\"]"),
         ] {
             assert!(Manifest::parse(&bad).is_err(), "{bad}");
         }
         // Read by an interface program.
         let no_program =
-            format!("{GOOD}[[legacy_import]]\nfrom = \"var/x.toml\"\ntargets = [\"a\"]\n");
+            format!("{GOOD}[[legacy_import]]\nfrom = \"var/rc2k_joins.toml\"\ntargets = [\"a\"]\n");
         assert!(Manifest::parse(&no_program).is_err());
         assert!(Manifest::parse(GOOD).unwrap().legacy_imports.is_empty());
     }
