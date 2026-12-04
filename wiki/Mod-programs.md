@@ -322,6 +322,16 @@ meets) but up to a metre off its height is laid on the foot's line (`rc2k_joined
 own land is left as the original has it). Without that a thin strip showed between the land and the wall, and the
 editor's gaps view marked it in red.
 
+Where the stage's land goes on behind its fence up to a tree wall, the road's land behind its own fence is made in
+faces as wide as the stage's (8 m, up to six more stations between the wall and the backdrop), and the backdrop stands
+on the height of the stage's tree wall's foot at the join (it eases to the road's own foot as the stage's land does), not
+on the road's wall's foot below it. After the roads are made the builder's land that the car does not drive on is laid on
+the stage's own land (`rc2k_joined::stitch`): a point of it that lies under the stage's land (by the plan, up to 3 m
+below it) is raised to 10 cm under its surface, and a strip of faces is laid between each open edge of the stage's such
+land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height), with the stage's edge's
+own points on one side. The stage's land is never moved. Without that the road's floor ran on below the stage's land
+and its edge was a step with the sky showing through at its ends.
+
 ## The editor's queries and world overlays
 
 A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
