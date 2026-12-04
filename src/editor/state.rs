@@ -328,8 +328,6 @@ pub struct Editor {
     pub new_look: Look,
     /// The textures the stage's faces use.
     pub textures: Vec<TextureEntry>,
-    /// Only the textures with this surface are listed.
-    pub surface_filter: Option<u8>,
     /// The texture chosen in the list.
     pub chosen_texture: Option<u16>,
     /// The texture to add to the stage's table (a stage of the game, and the number of the texture
@@ -337,6 +335,11 @@ pub struct Editor {
     pub add_from: (i32, i32),
     /// An adding the panel asked for, to be made by the next frame.
     pub add_texture: Option<(u32, u32)>,
+    /// The texture added by the next frame (a texture of the browser that the stage's table has
+    /// not) is then put on the selected faces.
+    pub put_after_add: bool,
+    /// The texture browser's own state (the filter, the lists of favourites and collections).
+    pub browser: super::browser::Browser,
     /// The camera is to be put before this face.
     pub look_at: Option<u32>,
     /// The whole-stage view, while it is open.

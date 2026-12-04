@@ -197,6 +197,8 @@ pub fn draw(owners: &crate::owners::Owners<'static>, renderer: Renderer, window:
         io.set_display_size([w as f32, h as f32]);
         io.set_display_framebuffer_scale([pw as f32 / w as f32, ph as f32 / h as f32]);
         io.set_delta_time(delta);
+        // The stage editor's texture browser has its thumbnails made between frames.
+        crate::editor::feed_thumbnails(&mut gui.context);
         let frame = gui.context.begin_frame();
         crate::debug::ui::build(owners, frame.ui());
         let pending = frame.render(&gui.consumer);

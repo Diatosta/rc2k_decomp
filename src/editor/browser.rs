@@ -1,0 +1,936 @@
+//! The texture browser in the Item panel's "Textures" section: the picked face's pictures, then a grid
+//! of thumbnails of every texture the game has and the enabled mods' stages bring (a filter, a size,
+//! where each comes from), a click that puts a texture on the selected faces, and the user's
+//! favourites and collections (`rc2k_core::stage_edit::texture_sets`, kept in
+//! `var/rc2k_texture_sets.toml`). The thumbnails are made by `thumbs`.
+
+use super::panel::{looks_to_change, retexture_selected};
+use super::state::{Editor, Target};
+use super::thumbs::{self, Look};
+use super::{load, save};
+use crate::platform::ffi::imgui::ui::Ui;
+use rc2k_core::math::portable;
+use rc2k_core::mods::stage::PICTURES;
+use rc2k_core::race::faces::{second_texture_of, texture_of};
+use rc2k_core::stage_edit::describe::surface_name;
+use rc2k_core::stage_edit::texture_catalogue::{Catalogue, Entry, Scope, rally_of};
+use rc2k_core::stage_edit::texture_sets::{TextureId, TextureSets};
+use std::path::PathBuf;
+
+/// The file the lists are kept in, in the game's own path form.
+const SETS_FILE: &[u8] = b"var\\rc2k_texture_sets.toml";
+/// The stages looked for the game's textures: every course number a stage can have.
+const COURSE_NUMBERS: std::ops::RangeInclusive<u32> = 1..=76;
+/// A thumbnail's side in the grid, at the font size the layout is made for (13 pixels): the least,
+/// the most and the first.
+const LEAST_SIDE: f32 = 32.0;
+const MOST_SIDE: f32 = 96.0;
+const FIRST_SIDE: f32 = 56.0;
+/// The picked face's thumbnails.
+const FACE_SIDE: f32 = 64.0;
+/// The grid's height, in thumbnail sides.
+const GRID_ROWS: f32 = 4.5;
+/// The space between two thumbnails, in pixels at the layout's font size.
+const GAP: f32 = 4.0;
+/// Colours: a texture chosen, one the stage has, a missing one, the star.
+const CHOSEN: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
+const HOVERED: [f32; 4] = [0.9, 0.9, 1.0, 0.9];
+const BACK: [f32; 4] = [0.1, 0.1, 0.12, 1.0];
+const MISSING: [f32; 4] = [0.45, 0.12, 0.12, 1.0];
+const MISSING_TEXT: [f32; 4] = [1.0, 0.55, 0.5, 1.0];
+const STAR: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+const STAR_FAINT: [f32; 4] = [1.0, 1.0, 1.0, 0.55];
+const NOTICE: [f32; 4] = [1.0, 0.55, 0.45, 1.0];
+
+/// The browser's state (it lives with the editor).
+#[derive(Default)]
+pub struct Browser {
+    /// The textures listed, made when the section is first drawn.
+    catalogue: Option<Catalogue>,
+    /// The places the choice "Show" offers beside the lists.
+    rallies: Vec<u32>,
+    stages: Vec<u32>,
+    mods: Vec<String>,
+    sets: TextureSets,
+    sets_read: bool,
+    /// Why the lists' file was not read: it is left as it is, and nothing is written over it.
+    refused: Option<String>,
+    scope: Scope,
+    text: String,
+    side: f32,
+    new_name: String,
+    rename: String,
+    /// What the last thing done with the lists said.
+    note: String,
+    /// The textures shown (with their entries) for the filter they were made for.
+    shown: Vec<(TextureId, Option<Entry>)>,
+    shown_for: Option<(Scope, String, u64)>,
+    /// Changes whenever the lists change.
+    revision: u64,
+}
+
+/// The path of the lists' file.
+fn sets_path() -> PathBuf {
+    crate::files::host_path(SETS_FILE)
+}
+
+/// The lists as the file holds them, and why it was not read if it was not.
+fn read_sets() -> (TextureSets, Option<String>) {
+    let text = match std::fs::read_to_string(sets_path()) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (TextureSets::default(), None);
+        }
+        Err(e) => {
+            return (
+                TextureSets::default(),
+                Some(format!("var/rc2k_texture_sets.toml cannot be read: {e}")),
+            );
+        }
+    };
+    match TextureSets::parse(&text) {
+        Ok(sets) => (sets, None),
+        Err(why) => (
+            TextureSets::default(),
+            Some(format!("var/rc2k_texture_sets.toml is not read: {}", why.0)),
+        ),
+    }
+}
+
+/// The game's textures from the stages' settings, and the pictures of the stages of the mods in
+/// force.
+fn build_catalogue() -> Catalogue {
+    let mut tables = Vec::new();
+    for course in COURSE_NUMBERS {
+        let path = format!("files\\levels\\level{course:02}\\localdat").into_bytes();
+        if !crate::files::file_exists::file_exists(&path).unwrap_or(false) {
+            continue;
+        }
+        if let Ok(kinds) = load::texture_table(course) {
+            tables.push((course, kinds.to_vec()));
+        }
+    }
+    let mut catalogue = Catalogue::of_game(&tables);
+    // A texture whose picture the game has no file for (the first sixteen kinds are drawn by the
+    // engine itself), or whose place on the sheet no info names, has nothing to show.
+    let mut has_picture: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
+    catalogue.entries.retain(|e| {
+        let TextureId::Game(kind) = e.id else {
+            return true;
+        };
+        thumbs::names_a_part(kind)
+            && *has_picture.entry(kind / 16).or_insert_with(|| {
+                ["pcx", "png"].iter().any(|ending| {
+                    let path = format!("files\\a\\tx{:04}.{ending}", kind / 16).into_bytes();
+                    crate::files::file_exists::file_exists(&path).unwrap_or(false)
+                })
+            })
+    });
+    for stage in crate::mods::stages() {
+        for picture in PICTURES.step_by(2) {
+            let path = thumbs::picture_path(&stage, picture);
+            if crate::files::file_exists::file_exists(&path).unwrap_or(false) {
+                catalogue.add_mod(TextureId::Mod {
+                    mod_id: stage.content_id.mod_id.as_str().to_owned(),
+                    stage: stage.def.id.clone(),
+                    picture,
+                });
+            }
+        }
+    }
+    catalogue
+}
+
+impl Browser {
+    /// A browser with its lists read and its catalogue made (as the editor opens, which takes a
+    /// moment already, rather than in the frame the panel is first drawn).
+    pub fn made() -> Self {
+        let mut browser = Self::default();
+        browser.ensure();
+        browser
+    }
+
+    /// The lists read and the catalogue made, once.
+    fn ensure(&mut self) {
+        if !self.sets_read {
+            (self.sets, self.refused) = read_sets();
+            self.sets_read = true;
+            if let Some(why) = &self.refused {
+                crate::program_log::log(&format!("editor: {why}"));
+            }
+        }
+        if self.catalogue.is_none() {
+            let started = std::time::Instant::now();
+            let catalogue = build_catalogue();
+            for entry in &catalogue.entries {
+                match &entry.id {
+                    TextureId::Game(_) => {
+                        for p in &entry.places {
+                            if !self.stages.contains(&p.course) {
+                                self.stages.push(p.course);
+                            }
+                            if !self.rallies.contains(&rally_of(p.course)) {
+                                self.rallies.push(rally_of(p.course));
+                            }
+                        }
+                    }
+                    TextureId::Mod { mod_id, .. } => {
+                        if !self.mods.contains(mod_id) {
+                            self.mods.push(mod_id.clone());
+                        }
+                    }
+                }
+            }
+            self.stages.sort_unstable();
+            self.rallies.sort_unstable();
+            crate::program_log::log(&format!(
+                "editor: the texture browser lists {} textures ({} ms)",
+                catalogue.entries.len(),
+                started.elapsed().as_millis()
+            ));
+            self.catalogue = Some(catalogue);
+        }
+        if self.side == 0.0 {
+            self.side = FIRST_SIDE;
+        }
+    }
+
+    /// The lists written, unless the file was refused when it was read.
+    fn save(&mut self) {
+        self.revision += 1;
+        if self.refused.is_some() {
+            self.note = "the lists are not saved: their file is not one this program reads \
+                         (fix or delete it)"
+                .to_owned();
+            return;
+        }
+        let path = sets_path();
+        let mut temporary = path.as_os_str().to_owned();
+        temporary.push(".tmp");
+        let temporary = PathBuf::from(temporary);
+        if let Err(e) = std::fs::write(&temporary, self.sets.to_text())
+            .and_then(|()| std::fs::rename(&temporary, &path))
+        {
+            crate::program_log::log(&format!("editor: var/rc2k_texture_sets.toml: {e}"));
+            self.note = format!("the lists were not written: {e}");
+        }
+    }
+
+    /// A change to the lists (or its reason for being refused) made and kept.
+    fn change(&mut self, did: Result<String, rc2k_core::stage_edit::EditError>) {
+        match did {
+            Ok(note) => {
+                self.note = note;
+                self.save();
+            }
+            Err(why) => self.note = why.0,
+        }
+    }
+
+    /// The textures to show for the filter, made again only when the filter or the lists changed.
+    fn refresh_shown(&mut self) {
+        let key = (self.scope.clone(), self.text.clone(), self.revision);
+        if self.shown_for.as_ref() == Some(&key) {
+            return;
+        }
+        let Some(catalogue) = &self.catalogue else {
+            return;
+        };
+        self.shown = catalogue
+            .shown(&self.scope, &self.text, &self.sets)
+            .into_iter()
+            .map(|s| (s.id, s.entry.cloned()))
+            .collect();
+        self.shown_for = Some(key);
+    }
+}
+
+/// The surfaces as words.
+pub(super) fn surface_words(kinds: &[u8]) -> String {
+    if kinds.is_empty() {
+        "unknown".to_owned()
+    } else {
+        kinds
+            .iter()
+            .map(|&k| surface_name(k))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// The texture of the stage's table `texture` as the browser names it.
+pub(super) fn id_of_texture(editor: &Editor, table: &[u32], texture: u16) -> Option<TextureId> {
+    let kind = *table.get(usize::from(texture)).filter(|&&k| k != 0)?;
+    Some(match &editor.target {
+        Target::Stage(s) if PICTURES.contains(&(kind / 16)) => TextureId::Mod {
+            mod_id: editor.mod_id.clone(),
+            stage: s.name.clone(),
+            picture: kind / 16,
+        },
+        _ => TextureId::Game(kind),
+    })
+}
+
+/// The section: the picked face's pictures and the browser.
+pub(super) fn section(ui: &Ui, editor: &mut Editor) {
+    let mut browser = std::mem::take(&mut editor.browser);
+    browser.ensure();
+    let table = editor.texture_table();
+    picked_face(ui, editor, &table);
+    ui.separator();
+    controls(ui, editor, &mut browser);
+    grid(ui, editor, &mut browser, &table);
+    editor.browser = browser;
+}
+
+/// The picked face's texture (and the second one over it) as pictures, with what each is.
+fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
+    let scale = ui.current_font_size() / 13.0;
+    let Some(face) = editor
+        .picked_face()
+        .and_then(|f| editor.image.faces.get(f as usize))
+        .filter(|f| f[0] < 0x10)
+    else {
+        ui.text_disabled("Click a drawn face to see its textures.");
+        return;
+    };
+    let second = second_texture_of(face);
+    let textures = [("texture", texture_of(face)), ("over it", second)];
+    for (what, texture) in textures {
+        if texture == 0 && what == "over it" {
+            continue;
+        }
+        let _id = ui.push_id(what);
+        let side = FACE_SIDE * scale;
+        let id = id_of_texture(editor, table, texture);
+        match id.as_ref().map(thumbs::look) {
+            Some(Look::Ready {
+                page,
+                top_left,
+                bottom_right,
+            }) => ui
+                .image_config(page, [side, side])
+                .uv0(top_left)
+                .uv1(bottom_right)
+                .build(),
+            _ => placeholder(ui, [side, side], id.is_none()),
+        }
+        ui.same_line();
+        ui.group(|| {
+            ui.text(format!("Face's {what}: number {texture}"));
+            match id {
+                Some(ref id) => {
+                    let kind = table[usize::from(texture)];
+                    ui.text(format!("{} (kind {kind})", id_name(id)));
+                    let surfaces = editor
+                        .textures
+                        .iter()
+                        .find(|e| e.texture == texture)
+                        .map(|e| surface_words(&e.surfaces));
+                    ui.text(format!("Surface: {}", surfaces.unwrap_or_default()));
+                }
+                None => ui.text_disabled("Not in the stage's table."),
+            }
+        });
+    }
+}
+
+/// A grey square where a picture is not (yet) shown: crossed when the texture has none.
+fn placeholder(ui: &Ui, size: [f32; 2], none: bool) {
+    ui.dummy(size);
+    let (a, b) = (ui.item_rect_min(), ui.item_rect_max());
+    let list = ui.get_window_draw_list();
+    list.add_rect(a, b, BACK).filled(true).build();
+    if none {
+        list.add_line(a, b, MISSING).build();
+        list.add_line([a[0], b[1]], [b[0], a[1]], MISSING).build();
+    }
+}
+
+/// The words for a texture in the browser.
+fn id_name(id: &TextureId) -> String {
+    match id {
+        TextureId::Game(kind) => format!("picture {:04}, place {}", kind / 16, kind % 16),
+        TextureId::Mod {
+            mod_id,
+            stage,
+            picture,
+        } => format!("picture {picture:04} of stage {stage} of mod {mod_id}"),
+    }
+}
+
+/// The filter, the size, the lists' controls and the notices.
+fn controls(ui: &Ui, editor: &Editor, b: &mut Browser) {
+    let width = ui.current_font_size();
+    // What the "Show" choice offers: the lists, then the places the textures are from.
+    let mut offered: Vec<(String, Scope)> = vec![
+        ("All textures".to_owned(), Scope::All),
+        (
+            format!("Favourites ({})", b.sets.favourites.len()),
+            Scope::Favourites,
+        ),
+        (
+            format!("This stage ({})", editor.stage),
+            Scope::Stage(editor.stage),
+        ),
+    ];
+    for (at, c) in b.sets.collections.iter().enumerate() {
+        offered.push((
+            format!("Collection: {} ({})", c.name, c.textures.len()),
+            Scope::Collection(at),
+        ));
+    }
+    offered.extend(
+        b.rallies
+            .iter()
+            .map(|&r| (format!("Rally {r}"), Scope::Rally(r))),
+    );
+    offered.extend(
+        b.stages
+            .iter()
+            .map(|&s| (format!("Stage {s}"), Scope::Stage(s))),
+    );
+    offered.extend(
+        b.mods
+            .iter()
+            .map(|m| (format!("Mod {m}"), Scope::Mod(m.clone()))),
+    );
+    let names: Vec<String> = offered.iter().map(|(n, _)| n.clone()).collect();
+    // The first match is the one the label says ("This stage" before "Stage 41").
+    let mut at = offered.iter().position(|(_, s)| *s == b.scope).unwrap_or(0);
+    ui.set_next_item_width(width * 14.0);
+    if ui.combo_simple_string("Show", &mut at, &names) {
+        b.scope = offered[at].1.clone();
+        b.rename.clear();
+    }
+    ui.set_next_item_width(width * 14.0);
+    ui.input_text("Filter", &mut b.text).build();
+    ui.set_next_item_width(width * 14.0);
+    if let Ok(slider) = ui
+        .slider_config("Size", LEAST_SIDE, MOST_SIDE)
+        .try_display_format("%.0f")
+    {
+        slider.build(&mut b.side);
+    }
+    collection_controls(ui, b);
+    if let Some(why) = &b.refused {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(NOTICE, why);
+    }
+    if !b.note.is_empty() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(&b.note);
+    }
+}
+
+/// Making, renaming and deleting collections.
+fn collection_controls(ui: &Ui, b: &mut Browser) {
+    let width = ui.current_font_size();
+    ui.set_next_item_width(width * 10.0);
+    ui.input_text("##new collection", &mut b.new_name).build();
+    ui.same_line();
+    if ui.button("Make collection") {
+        let made = b.sets.make_collection(b.new_name.trim()).map(|at| {
+            b.scope = Scope::Collection(at);
+            b.rename.clear();
+            format!("collection \"{}\" made", b.new_name.trim())
+        });
+        if made.is_ok() {
+            b.new_name.clear();
+        }
+        b.change(made);
+    }
+    let Scope::Collection(at) = b.scope else {
+        return;
+    };
+    let Some(name) = b.sets.collections.get(at).map(|c| c.name.clone()) else {
+        b.scope = Scope::All;
+        return;
+    };
+    if b.rename.is_empty() {
+        b.rename.clone_from(&name);
+    }
+    ui.set_next_item_width(width * 10.0);
+    ui.input_text("##rename collection", &mut b.rename).build();
+    ui.same_line();
+    if ui.button("Rename") {
+        let did = b
+            .sets
+            .rename_collection(at, b.rename.trim())
+            .map(|()| format!("collection renamed \"{}\"", b.rename.trim()));
+        b.change(did);
+    }
+    ui.same_line();
+    if ui.button("Delete") {
+        ui.open_popup("Delete collection");
+    }
+    let mut deleted = false;
+    ui.popup("Delete collection", || {
+        ui.text(format!(
+            "Delete the collection \"{name}\"? Its textures stay."
+        ));
+        if ui.button("Delete it") {
+            deleted = true;
+            ui.close_current_popup();
+        }
+        ui.same_line();
+        if ui.button("Keep it") {
+            ui.close_current_popup();
+        }
+    });
+    if deleted {
+        let did = b
+            .sets
+            .delete_collection(at)
+            .map(|()| format!("collection \"{name}\" deleted"));
+        b.scope = Scope::All;
+        b.rename.clear();
+        b.change(did);
+    }
+}
+
+/// What a click on a thumbnail does.
+enum Click {
+    Apply(TextureId, Option<Entry>),
+    Star(TextureId),
+}
+
+/// The grid of thumbnails, only the rows in view drawn (and asked for).
+fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
+    b.refresh_shown();
+    ui.text(format!(
+        "{} of {} texture(s)",
+        b.shown.len(),
+        b.catalogue.as_ref().map_or(0, |c| c.entries.len())
+    ));
+    let scale = ui.current_font_size() / 13.0;
+    let side = b.side * scale;
+    let cell = side + GAP * scale;
+    let chosen = editor
+        .chosen_texture
+        .and_then(|t| id_of_texture(editor, table, t));
+    let mut clicks: Vec<Click> = Vec::new();
+    // The list is taken out while the grid is drawn: a menu in it changes the lists, not the list.
+    let shown = std::mem::take(&mut b.shown);
+    ui.child_window("texture grid")
+        .size([0.0, cell * GRID_ROWS])
+        .border(true)
+        .build(ui, || {
+            if shown.is_empty() {
+                ui.text_disabled(match b.scope {
+                    Scope::Collection(_) => {
+                        "Empty: right-click a texture of \"All textures\" to add it."
+                    }
+                    Scope::Favourites => "No favourites: click the star on a texture.",
+                    _ => "No texture matches.",
+                });
+            }
+            let origin = ui.cursor_screen_pos();
+            let columns =
+                (((ui.content_region_avail_width() + GAP * scale) / cell) as usize).max(1);
+            let rows = shown.len().div_ceil(columns);
+            let view = ui.window_size()[1];
+            let first_row = (ui.scroll_y() / cell) as usize;
+            let last_row = (((ui.scroll_y() + view) / cell) as usize + 1).min(rows);
+            for row in first_row..last_row {
+                for column in 0..columns {
+                    let at = row * columns + column;
+                    let Some((id, entry)) = shown.get(at) else {
+                        break;
+                    };
+                    let pos = [
+                        origin[0] + column as f32 * cell,
+                        origin[1] + row as f32 * cell,
+                    ];
+                    let _id = ui.push_id(at);
+                    let marked = Some(id) == chosen.as_ref();
+                    if let Some(click) = thumbnail(ui, b, id, entry.as_ref(), pos, side, marked) {
+                        clicks.push(click);
+                    }
+                    if let Some(_popup) = ui.begin_popup_context_item() {
+                        item_menu(ui, editor, b, id, entry.as_ref(), table);
+                    }
+                }
+            }
+            // The rows past the ones drawn are the grid's room, for the scrollbar.
+            ui.set_cursor_screen_pos([origin[0], origin[1] + rows as f32 * cell - 1.0]);
+            ui.dummy([1.0, 1.0]);
+        });
+    b.shown = shown;
+    for click in clicks {
+        match click {
+            Click::Apply(id, entry) => apply(editor, table, &id, entry.as_ref()),
+            Click::Star(id) => {
+                let on = !b.sets.is_favourite(&id);
+                let did = if b.sets.set_favourite(&id, on) {
+                    Ok(format!(
+                        "{} {}",
+                        id_name(&id),
+                        if on {
+                            "is a favourite now"
+                        } else {
+                            "is not a favourite any more"
+                        }
+                    ))
+                } else {
+                    Err(rc2k_core::stage_edit::EditError(
+                        "the favourites are full".to_owned(),
+                    ))
+                };
+                b.change(did);
+            }
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "Click a texture to put it on the selected faces (a texture the stage's table lacks is added \
+         to it). The star makes a favourite; right-click for the collections.",
+    );
+    chosen_buttons(ui, editor);
+    by_number(ui, editor);
+}
+
+/// One thumbnail at `pos`: drawn, with its star and its tooltip, and what a click on it was.
+fn thumbnail(
+    ui: &Ui,
+    b: &Browser,
+    id: &TextureId,
+    entry: Option<&Entry>,
+    pos: [f32; 2],
+    side: f32,
+    marked: bool,
+) -> Option<Click> {
+    ui.set_cursor_screen_pos(pos);
+    match thumbs::look(id) {
+        Look::Ready {
+            page,
+            top_left,
+            bottom_right,
+        } if entry.is_some() => {
+            ui.image_config(page, [side, side])
+                .uv0(top_left)
+                .uv1(bottom_right)
+                .build();
+        }
+        look => {
+            placeholder(
+                ui,
+                [side, side],
+                entry.is_none() || matches!(look, Look::Failed),
+            );
+        }
+    }
+    // The star's button is made before the thumbnail's: of two buttons over each other the first
+    // made is the one the mouse is on, and the star is on the thumbnail's corner.
+    let star = (side * 0.34).clamp(11.0, 22.0);
+    let corner = [pos[0] + side - star - 2.0, pos[1] + 2.0];
+    ui.set_cursor_screen_pos(corner);
+    let star_pressed = ui.invisible_button("##star", [star, star]);
+    let star_hovered = ui.is_item_hovered();
+    ui.set_cursor_screen_pos(pos);
+    let pressed = ui.invisible_button("##texture", [side, side]);
+    let picture_hovered = ui.is_item_hovered();
+    let hovered = picture_hovered || star_hovered;
+    let (a, z) = (pos, [pos[0] + side, pos[1] + side]);
+    {
+        let list = ui.get_window_draw_list();
+        if entry.is_none() {
+            list.add_rect(a, z, MISSING).thickness(2.0).build();
+            list.add_text(
+                [a[0] + side * 0.12, a[1] + side * 0.42],
+                MISSING_TEXT,
+                "missing",
+            );
+        }
+        if marked || hovered {
+            list.add_rect(a, z, if marked { CHOSEN } else { HOVERED })
+                .thickness(2.0)
+                .build();
+        }
+    }
+    if picture_hovered {
+        ui.tooltip(|| {
+            ui.text(id_name(id));
+            match entry {
+                Some(entry) => {
+                    ui.text(format!("From {}", entry.origin()));
+                    if let TextureId::Game(kind) = id {
+                        ui.text_disabled(format!("Kind {kind}"));
+                    }
+                }
+                None => ui.text_colored(
+                    NOTICE,
+                    "Missing: nothing in the game or the enabled mods has it now",
+                ),
+            }
+        });
+    }
+    // The star: always there for a favourite, and on any thumbnail the mouse is over.
+    let favourite = b.sets.is_favourite(id);
+    if favourite || hovered {
+        draw_star(
+            ui,
+            [corner[0] + star / 2.0, corner[1] + star / 2.0],
+            star / 2.0,
+            favourite,
+            star_hovered,
+        );
+    }
+    if star_hovered {
+        ui.tooltip(|| {
+            ui.text(if favourite {
+                "Not a favourite"
+            } else {
+                "Favourite"
+            });
+        });
+    }
+    if star_pressed {
+        return Some(Click::Star(id.clone()));
+    }
+    (pressed && entry.is_some()).then(|| Click::Apply(id.clone(), entry.cloned()))
+}
+
+/// A five-pointed star of radius `r` at `at`: filled for a favourite, an outline otherwise.
+fn draw_star(ui: &Ui, at: [f32; 2], r: f32, filled: bool, bright: bool) {
+    let list = ui.get_window_draw_list();
+    let points: Vec<[f32; 2]> = (0..10)
+        .map(|k| {
+            let angle = std::f32::consts::PI * (k as f32 / 5.0 - 0.5);
+            let radius = if k % 2 == 0 { r } else { r * 0.42 };
+            [
+                at[0] + radius * portable::cosf(angle),
+                at[1] + radius * portable::sinf(angle),
+            ]
+        })
+        .collect();
+    let colour = if filled || bright { STAR } else { STAR_FAINT };
+    if filled {
+        for k in 0..10 {
+            list.add_triangle(at, points[k], points[(k + 1) % 10], colour)
+                .filled(true)
+                .build();
+        }
+    }
+    for k in 0..10 {
+        list.add_line(points[k], points[(k + 1) % 10], colour)
+            .thickness(1.5)
+            .build();
+    }
+}
+
+/// The menu of a thumbnail (right-click): the star, the collections, using the texture.
+fn item_menu(
+    ui: &Ui,
+    editor: &mut Editor,
+    b: &mut Browser,
+    id: &TextureId,
+    entry: Option<&Entry>,
+    table: &[u32],
+) {
+    ui.text_disabled(id_name(id));
+    let favourite = b.sets.is_favourite(id);
+    if ui.selectable(if favourite {
+        "Take away from the favourites"
+    } else {
+        "Add to the favourites"
+    }) {
+        let on = !favourite;
+        let did = if b.sets.set_favourite(id, on) {
+            Ok(format!("{} favourite: {on}", id_name(id)))
+        } else {
+            Err(rc2k_core::stage_edit::EditError(
+                "the favourites are full".to_owned(),
+            ))
+        };
+        b.change(did);
+    }
+    ui.separator();
+    if b.sets.collections.is_empty() {
+        ui.text_disabled("No collections yet: make one above.");
+    }
+    for at in 0..b.sets.collections.len() {
+        let has = b.sets.in_collection(at, id);
+        let name = b.sets.collections[at].name.clone();
+        let label = if has {
+            format!("Take out of \"{name}\"##c{at}")
+        } else {
+            format!("Add to \"{name}\"##c{at}")
+        };
+        if ui.selectable(label) {
+            let did = if has {
+                b.sets.take_from_collection(at, id);
+                Ok(format!("taken out of \"{name}\""))
+            } else {
+                b.sets
+                    .add_to_collection(at, id)
+                    .map(|_| format!("added to \"{name}\""))
+            };
+            b.change(did);
+        }
+    }
+    if let Some(entry) = entry {
+        ui.separator();
+        if ui.selectable("Put on the selected faces") {
+            apply(editor, table, &entry.id, Some(entry));
+        }
+    }
+}
+
+/// A texture of the browser put on the selected faces: the stage's own number for it, or, when the
+/// stage's table lacks it, the texture added to the table first (as the "by number" form does).
+fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entry>) {
+    let own_picture = match (&editor.target, id) {
+        (
+            Target::Stage(s),
+            TextureId::Mod {
+                mod_id,
+                stage,
+                picture,
+            },
+        ) if *mod_id == editor.mod_id && *stage == s.name => Some(*picture),
+        _ => None,
+    };
+    let wanted = match id {
+        TextureId::Game(kind) => Some(*kind),
+        TextureId::Mod { .. } => own_picture.map(|p| p * 16),
+    };
+    let number = wanted.and_then(|kind| table.iter().skip(1).position(|&k| k == kind));
+    let faces = looks_to_change(editor);
+    if let Some(at) = number {
+        let texture = (at + 1) as u16;
+        // A texture clicked is the one new faces are made with, too.
+        editor.chosen_texture = Some(texture);
+        editor.new_look.texture = texture;
+        if faces.is_empty() {
+            editor.message = format!(
+                "texture {texture} chosen (new faces get it): select faces to put it on them"
+            );
+        } else {
+            retexture_selected(editor, texture);
+        }
+        return;
+    }
+    if faces.is_empty() {
+        editor.message = "select the faces first: a texture the stage's table lacks is added to \
+                          it when it is put on faces"
+            .to_owned();
+        return;
+    }
+    match id {
+        TextureId::Game(_) => {
+            let Some(place) = entry.and_then(|e| e.places.first()) else {
+                editor.message = "that texture is in no stage of the game".to_owned();
+                return;
+            };
+            editor.add_texture = Some((place.course, place.texture));
+            editor.put_after_add = true;
+        }
+        TextureId::Mod {
+            mod_id,
+            stage,
+            picture,
+        } => add_mod_picture(editor, mod_id, stage, *picture, faces[0]),
+    }
+}
+
+/// The picture of a stage of another mod copied into this stage of a mod as a texture, like the first
+/// selected face's texture, then put on the selected faces.
+fn add_mod_picture(editor: &mut Editor, mod_id: &str, stage: &str, picture: u32, face: u32) {
+    let Some(found) = thumbs::mod_stage(mod_id, stage) else {
+        editor.message = format!("the stage {stage} of mod {mod_id} is not in force");
+        return;
+    };
+    if found.archive {
+        editor.message =
+            "a mod kept in an archive: its pictures cannot be copied from there".to_owned();
+        return;
+    }
+    let Ok(root) = save::mods_root() else {
+        editor.message = "the mods folder is not known".to_owned();
+        return;
+    };
+    let mut path = root;
+    if !found.under.is_empty() {
+        path.push(&found.under);
+    }
+    path.push(mod_id);
+    path.push("stages");
+    path.push(stage);
+    path.push(rc2k_core::mods::stage::picture_file(picture));
+    // The new texture is made like the face's own (its surface and look).
+    let texture = editor
+        .image
+        .faces
+        .get(face as usize)
+        .map(texture_of)
+        .filter(|&t| t != 0);
+    let Some(texture) = texture else {
+        editor.message = "the selected face has no texture to be like".to_owned();
+        return;
+    };
+    editor.chosen_texture = Some(texture);
+    editor.add_picture = Some(path.to_string_lossy().into_owned());
+    editor.put_after_add = true;
+}
+
+/// "Use for new faces" and "Show a face with it" for the texture chosen.
+fn chosen_buttons(ui: &Ui, editor: &mut Editor) {
+    let chosen = editor.chosen_texture;
+    ui.text(match chosen {
+        Some(t) => format!("Chosen texture: {t}"),
+        None => "No texture chosen yet".to_owned(),
+    });
+    let _off = ui.begin_disabled_with_cond(chosen.is_none());
+    if ui.button("Use for new faces")
+        && let Some(t) = chosen
+    {
+        editor.new_look.texture = t;
+    }
+    ui.same_line();
+    if ui.button("Show a face with it") {
+        editor.look_at = chosen
+            .and_then(|t| editor.textures.iter().find(|e| e.texture == t))
+            .map(|e| e.example);
+    }
+}
+
+/// Adding a texture by its number in a stage of the game, or a picture file of one's own.
+fn by_number(ui: &Ui, editor: &mut Editor) {
+    use crate::platform::ffi::imgui::ui::TreeNodeFlags;
+    if !ui.collapsing_header("By number, or from a file", TreeNodeFlags::empty()) {
+        return;
+    }
+    ui.text(format!(
+        "{} texture(s) in the stage's table ({} past the first {})",
+        editor.texture_table().iter().filter(|&&k| k != 0).count(),
+        editor.extras.textures.len(),
+        rc2k_core::race::faces::BYTE_TEXTURES
+    ));
+    ui.set_next_item_width(ui.current_font_size() * 5.0);
+    ui.input_int("Add: stage", &mut editor.add_from.0);
+    ui.set_next_item_width(ui.current_font_size() * 5.0);
+    ui.input_int("texture", &mut editor.add_from.1);
+    if ui.button("Add to the stage") {
+        let (stage, texture) = editor.add_from;
+        editor.add_texture = Some((stage.max(0) as u32, texture.max(0) as u32));
+    }
+    ui.set_next_item_width(ui.current_font_size() * 14.0);
+    ui.input_text("Picture file", &mut editor.picture_path)
+        .build();
+    {
+        let _off = ui.begin_disabled_with_cond(
+            editor.chosen_texture.is_none() || !matches!(editor.target, Target::Stage(_)),
+        );
+        if ui.button("Add it as a texture") {
+            editor.add_picture = Some(editor.picture_path.clone());
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "Your own picture (a PCX or PNG, at most 256 x 256, named as given or inside the mod's folder) \
+         becomes a texture of a stage of the mod, with the surface of the texture chosen above. \
+         A stage of a mod may have more than 256 textures (it is then saved in the extended course \
+         format): a texture of another stage is added to the table when it is put on faces.",
+    );
+}
