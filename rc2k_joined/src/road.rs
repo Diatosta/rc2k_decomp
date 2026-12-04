@@ -808,6 +808,16 @@ fn stage_barrier(end: &Profile, left: bool) -> Option<Barrier> {
         .filter(|b| end.wall.is_some() || b.height <= FENCE_HEIGHT)
 }
 
+/// The width of the faces of the land a stage has between its fence and the tree wall behind it
+/// (the floor it ends in at the join): the floor's width in as many faces of at most `LAND_FACE`
+/// as it takes. None where the stage has no such floor.
+fn floor_face(end: &Profile, left: bool) -> Option<f64> {
+    let near = stage_barrier(end, left).filter(|b| b.height <= FENCE_HEIGHT)?;
+    let far = end.meeting.sides[usize::from(!left)].far?;
+    let width = far.distance - near.distance;
+    (width > LAND_LEAST).then(|| width / (width / LAND_FACE).ceil())
+}
+
 /// The shape of the ground beside a road, from the two ends' profiles.
 struct Terrain<'a> {
     from: &'a Profile,
@@ -899,6 +909,17 @@ impl<'a> Terrain<'a> {
             } else {
                 near.map_or(0.0, |b| b.kept)
             }
+        })
+    }
+
+    /// The metres of a side's floor between the wall and its backdrop that the stage's own faces
+    /// stand for beyond each end of the road: only the land a fence has behind it, as the stages'
+    /// tree walls have none and the road's backdrop stands behind them from the first metre.
+    fn floor_kept(&self, left: bool) -> [f64; 2] {
+        [self.from, self.to].map(|end| {
+            stage_barrier(end, left)
+                .filter(|b| b.height <= FENCE_HEIGHT)
+                .map_or(0.0, |b| b.kept)
         })
     }
 
@@ -1161,8 +1182,18 @@ impl<'a> Terrain<'a> {
         // The land between the wall and the backdrop, in faces as wide as the stages': where the
         // stage's land goes on behind its fence the stages' faces have corners at this spacing, and
         // the builder's land is laid on them from the outside (`stitch`).
+        // The faces keep the width the stages' have as the backdrop closes on the wall: the
+        // stations stay a face's width apart and the ones the backdrop has overtaken meet at its
+        // foot, where their faces have no width (squeezed over the narrowing floor they would
+        // be streaks of the picture).
+        let floor_width = (back_left - wall_left).max(LAND_LEAST);
+        let face_width = lerp(
+            floor_face(self.from, left).unwrap_or(LAND_FACE),
+            floor_face(self.to, left).unwrap_or(LAND_FACE),
+            later,
+        );
         for k in 1..=self.floor_stations {
-            let share = k as f64 / (self.floor_stations + 1) as f64;
+            let share = (k as f64 * face_width).min(floor_width) / floor_width;
             out.push(Station {
                 left: sign * lerp(wall_left, back_left, share),
                 up: lerp(foot, back_foot, share),
@@ -1527,13 +1558,26 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // The floor between a backdrop's foot and the foot before it.
             if matches!(band, Band::Gap | Band::Floor) {
                 if let Some((lo, hi)) = floor_between(&grid_sections[r], b, centre_band) {
-                    // Where the stage's wall (or the tree wall behind a fence) still stands there is
-                    // no floor behind it, as the stages have none.
+                    // Where the tree wall behind a fence still stands there is no floor behind it,
+                    // as the stages have none; a stage's wall that is its tree wall has the road's
+                    // backdrop behind it from the first metre, and the floor lies before that.
                     let behind_wall = grid_sections[r][lo].inward == Band::Gap;
-                    let kept = terrain.kept(grid_sections[r][outer].left > 0.0, behind_wall);
+                    let left = grid_sections[r][outer].left > 0.0;
+                    let kept = if behind_wall {
+                        terrain.kept(left, true)
+                    } else {
+                        terrain.floor_kept(left)
+                    };
                     let Some((from, to)) = row_clip(r, row_length, total, kept) else {
                         continue;
                     };
+                    // Stations that have met (the floor narrower than its faces) have no face.
+                    if (grid_sections[r][lo].left - grid_sections[r][hi].left).abs() < LAND_LEAST
+                        && (grid_sections[r + 1][lo].left - grid_sections[r + 1][hi].left).abs()
+                            < LAND_LEAST
+                    {
+                        continue;
+                    }
                     let quad = clip_quad(image, &grid, r, [lo, hi], (from, to));
                     image
                         .faces
@@ -3559,6 +3603,98 @@ mod tests {
                     "a floor from {near} to {far} on the side {side}: {floors:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_floor_keeps_the_width_of_the_stages_faces_as_the_backdrop_closes_on_the_wall() {
+        // The stage ends in a fence 7 m out with its tree wall 30 m out: the floor between them
+        // is three faces wide; the other end has no fence and its backdrop stands 6 m behind
+        // the wall.
+        let mut fenced = shaped(8.0);
+        fenced.meeting.sides[0].wall = Some(Barrier {
+            distance: 7.0,
+            height: 1.5,
+            foot: 0.0,
+            style: fenced.terrain,
+            kept: 0.0,
+        });
+        fenced.meeting.sides[0].far = Some(Barrier {
+            distance: 30.0,
+            height: 14.0,
+            foot: 0.0,
+            style: fenced.terrain,
+            kept: 0.0,
+        });
+        let other = shaped(8.0);
+        let terrain = Terrain::new(&fenced, &other, 2000.0, 7, [None; 2], &NO_FIXES);
+        let floor_widths = |along: f64| -> Vec<f64> {
+            let stations = terrain.side(&widths(), along, 0, true);
+            let first = stations
+                .iter()
+                .position(|s| s.inward == Band::Floor || s.inward == Band::Gap)
+                .unwrap();
+            // From the wall's foot (the station before the wall's rows) over the floors to the
+            // backdrop's foot.
+            let foot = stations[..first]
+                .iter()
+                .rposition(|s| s.inward == Band::Verge)
+                .unwrap();
+            let gap = stations.iter().position(|s| s.inward == Band::Gap).unwrap();
+            let mut at: Vec<f64> = vec![stations[foot].left];
+            at.extend(
+                stations[first..=gap]
+                    .iter()
+                    .filter(|s| s.inward == Band::Floor || s.inward == Band::Gap)
+                    .map(|s| s.left),
+            );
+            at.windows(2).map(|w| w[1] - w[0]).collect()
+        };
+        // At the join the three faces are as wide as the stage's.
+        let join = floor_widths(0.0);
+        assert_eq!(join.len(), 3, "{join:?}");
+        assert!(
+            join.iter().all(|w| (w - 23.0 / 3.0).abs() < 1e-6),
+            "{join:?}"
+        );
+        // Where the backdrop has closed to 6 m the floor is one face of that width, the stations
+        // beyond it meet at the backdrop's foot: none is a streak of the picture.
+        let closed = floor_widths(1990.0);
+        let faces: Vec<f64> = closed.iter().copied().filter(|w| *w > LAND_LEAST).collect();
+        assert_eq!(faces.len(), 1, "{closed:?}");
+        assert!((faces[0] - 6.0).abs() < 0.5, "{closed:?}");
+    }
+
+    #[test]
+    fn the_floor_before_a_backdrop_lies_behind_the_stages_tree_wall_from_the_first_row() {
+        let mut p = walled(31);
+        let tall = p.terrain;
+        for side in &mut p.meeting.sides {
+            side.up = vec![Some(0.0); 161];
+            side.wall = Some(Barrier {
+                distance: p.wall_left,
+                height: 14.0,
+                foot: 0.0,
+                style: tall,
+                kept: 20.0,
+            });
+        }
+        let (image, at) = built(&p, &p, None);
+        // Nearly level faces of the land's picture beyond the wall's foot in the road's first row
+        // (the stage's tree wall stands there, the road's backdrop behind it): the floor between.
+        let floors: Vec<[[f64; 3]; 4]> = faces_of(&image, at, p.verge.texture)
+            .into_iter()
+            .filter(|f| {
+                f.iter()
+                    .all(|c| c[0] < 481.0 && c[2].abs() > p.wall_left - 0.5)
+                    && f.iter().all(|c| (c[1] - f[0][1]).abs() < 2.0)
+            })
+            .collect();
+        for side in [1.0, -1.0] {
+            assert!(
+                floors.iter().any(|f| f.iter().all(|c| c[2] * side > 0.0)),
+                "no floor behind the tree wall on the side {side}"
+            );
         }
     }
 

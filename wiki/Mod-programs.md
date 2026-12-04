@@ -365,7 +365,11 @@ editor's gaps view marked it in red.
 Where the stage's land goes on behind its fence up to a tree wall, the road's land behind its own fence is made in
 faces as wide as the stage's (8 m, up to five more stations between the wall and the backdrop), and the backdrop stands
 on the height of the stage's tree wall's foot at the join (it eases to the road's own foot as the stage's land does), not
-on the road's wall's foot below it. Behind the one backdrop the land rises in two stretches that close the view; there
+on the road's wall's foot below it. The stations of that floor stay a face's width apart (the stage's own width at the join) as the
+backdrop closes on the wall, and the ones it has overtaken meet at its foot with no face: squeezed over the narrowing floor they
+were streaks of the picture, a metre across and eight long. Behind a stage's tree wall (one that is no fence's) the floor lies from the
+first row, before the road's backdrop that stands behind it from the first metre: it was left out as far as the stage's own wall
+stands, and a hole through which the void showed lay behind it. Behind the one backdrop the land rises in two stretches that close the view; there
 is no second backdrop (three sets of trees stood beside the road before). After the roads are made the builder's land that the car does not drive on is laid on
 the stage's own land (`rc2k_joined::stitch`): land of it that the stage's land covers ends on the stage land's front
 edge (a face wholly under it, by the plan and up to 3 m below it, is left out, and a corner under it is moved along the
