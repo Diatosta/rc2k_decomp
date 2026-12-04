@@ -9,7 +9,7 @@ use super::cut;
 use super::maths;
 use super::profile::route;
 use super::road::{CentrePoint, Place, centre_line, heading_gap};
-use super::{BuildError, SWITCH_CLEAR};
+use super::{BuildError, MIDDLE_CLEAR};
 use std::collections::{HashMap, HashSet};
 
 /// How far from the origin any point may lie, in metres: the points are 16.16 numbers, which end
@@ -616,16 +616,15 @@ fn fits(
     if total > longest {
         return None;
     }
-    // The banks switch in the middle of the road: before it no part of the road may come within
-    // `SWITCH_CLEAR` metres of the next stage's start (the stage's own faces would show there
-    // with the previous stage's pictures), after it of the previous stage's end.
+    // Before the road's middle no part of the road may come within `MIDDLE_CLEAR` metres of the
+    // next stage's start (its own faces would show there), after it of the previous stage's end.
     let apart = |p: &CentrePoint, at: (f64, f64)| maths::hypot(p.x - at.0, p.z - at.1);
     let start_at = (line[line.len() - 1].x, line[line.len() - 1].z);
     if line.iter().any(|p| {
         if p.along < total / 2.0 {
-            apart(p, start_at) < SWITCH_CLEAR
+            apart(p, start_at) < MIDDLE_CLEAR
         } else {
-            apart(p, join.a_end) < SWITCH_CLEAR
+            apart(p, join.a_end) < MIDDLE_CLEAR
         }
     }) {
         return None;

@@ -3,9 +3,9 @@
 //! every step of the road's faces has (`road::Fade`).
 
 use super::BuildError;
-use super::banks::Planner;
 use super::blend::{self, NO_TURN, Pair, RoadBlend, SHEET_FIRST, SHEETS_END};
 use super::course::dword;
+use super::entries::Planner;
 use super::prefs::{TINTS_AT, Table};
 use super::profile::{Profile, Style, pattern_place};
 use super::road::{BANDS, Fade};

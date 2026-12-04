@@ -136,10 +136,10 @@ fn faded(
 pub const ROW: f64 = 8.0;
 /// The ends of a road are at least this far apart, in metres.
 pub const LEAST_CHORD: f64 = 250.0;
-/// A road is at least this long, in metres: the banks' switch lies in its middle, clear of both
+/// A road is at least this long, in metres: its middle is clear of both
 /// stages (and a little over: the clear is measured between the checkpoints, a little inside the
 /// road's ends).
-pub const LEAST_LENGTH: f64 = 2.0 * super::SWITCH_CLEAR + 20.0;
+pub const LEAST_LENGTH: f64 = 2.0 * super::MIDDLE_CLEAR + 20.0;
 /// The most a smooth road (a cubic curve) turns in `BEND_SPAN` metres, in degrees.
 pub const MOST_BEND: f64 = 45.0;
 /// The tightest turn of a road made of arcs and straights, in metres of radius: it turns about 52
@@ -211,10 +211,9 @@ const CLEARED: [usize; 12] = [
     0x19, 0x1A, 0x1B, 0x20, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F,
 ];
 /// The part of the road over which the roadside changes from the first stage's to the second's
-/// (the shares of its length): the first stage's alone before it, the second's alone after it. The
-/// banks switch in the middle of it, and every object kind is drawn under every bank (the object
-/// slots are one table for the whole rally), so both stages' kinds stand on either side of the
-/// switch.
+/// (the shares of its length): the first stage's alone before it, the second's alone after it.
+/// Every object kind is drawn all along the route (the object slots are one table for the whole
+/// rally), so both stages' kinds may stand on either side of the middle.
 const BLEND: (f64, f64) = (0.4, 0.6);
 /// How close to a wall (metres) an object may stand.
 const WALL_CLEAR: f64 = 0.8;
@@ -1337,7 +1336,7 @@ pub struct RoadMade {
     /// All the road's checkpoints, in order.
     pub checkpoints: Vec<usize>,
     /// How many of the road's checkpoints are in its first half (the later stage's half begins
-    /// with the next): where the route's banks switch.
+    /// with the next): where the road's middle is.
     pub first_half: usize,
     /// How many faces and objects it holds.
     pub faces: usize,

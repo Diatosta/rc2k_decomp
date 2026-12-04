@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use super::BuildError;
 use super::course::{
-    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, set_dword,
+    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, second_texture_of,
+    set_dword, set_textures, texture_of,
 };
 use super::inspect::face_corners;
 use super::join_frame::RouteFrame;
@@ -39,14 +40,14 @@ pub enum Side {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FaceKey {
     /// A face of a stage's own file.
-    Stage { stage: u32, face: u32, kind: u8 },
+    Stage { stage: u32, face: u32, kind: u16 },
     /// A face the builder made.
     Piece {
         at: f64,
         side: Side,
         out: f64,
         up: f64,
-        kind: u8,
+        kind: u16,
     },
 }
 
@@ -66,7 +67,7 @@ pub struct FaceRef {
     pub out: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub up: Option<f64>,
-    pub kind: u8,
+    pub kind: u16,
 }
 
 impl FaceRef {
@@ -453,10 +454,14 @@ pub fn key_of(image: &CourseImage, frame: &RouteFrame, index: usize) -> Option<(
         .flatten()
         .filter(|o| o.stage != MADE_STAGE)
     {
-        Some(Origin { stage, face: n }) => FaceKey::Stage {
+        Some(Origin {
             stage,
             face: n,
-            kind: face[1],
+            kind,
+        }) => FaceKey::Stage {
+            stage,
+            face: n,
+            kind: u16::from(kind),
         },
         None => FaceKey::Piece {
             at: round2(place.at),
@@ -467,7 +472,7 @@ pub fn key_of(image: &CourseImage, frame: &RouteFrame, index: usize) -> Option<(
             },
             out: round2(place.side.abs()),
             up: round2(centre[1]),
-            kind: face[1],
+            kind: texture_of(face),
         },
     };
     Some((key, place.join))
@@ -487,7 +492,7 @@ type MadeCells = HashMap<(i32, i32), Vec<(usize, [f64; 3])>>;
 struct Finder<'a> {
     image: &'a CourseImage,
     frame: &'a RouteFrame,
-    by_origin: HashMap<Origin, usize>,
+    by_origin: HashMap<(u32, u32), usize>,
     made: MadeCells,
 }
 
@@ -504,7 +509,7 @@ impl<'a> Finder<'a> {
                 .filter(|o| o.stage != MADE_STAGE)
             {
                 Some(origin) => {
-                    by_origin.insert(origin, n);
+                    by_origin.insert((origin.stage, origin.face), n);
                 }
                 None if is_geometry(face) => {
                     if let Some(c) = centre_of(image, face) {
@@ -526,10 +531,10 @@ impl<'a> Finder<'a> {
     fn find(&self, key: &FaceKey, join: usize) -> Result<usize, String> {
         match *key {
             FaceKey::Stage { stage, face, kind } => {
-                let n = *self.by_origin.get(&Origin { stage, face }).ok_or_else(|| {
+                let n = *self.by_origin.get(&(stage, face)).ok_or_else(|| {
                     format!("stage {stage} has no face {face} in the built course")
                 })?;
-                let found = self.image.faces[n][1];
+                let found = self.image.origin[n].map_or(0, |o| u16::from(o.kind));
                 if found != kind {
                     return Err(format!(
                         "face {face} of stage {stage} is of picture {found}, not {kind}"
@@ -559,7 +564,7 @@ impl<'a> Finder<'a> {
                 for x in cx - 1..=cx + 1 {
                     for z in cz - 1..=cz + 1 {
                         for &(n, c) in self.made.get(&(x, z)).into_iter().flatten() {
-                            if self.image.faces[n][1] != kind {
+                            if texture_of(&self.image.faces[n]) != kind {
                                 continue;
                             }
                             let d = ((c[0] - want[0]).powi(2)
@@ -632,7 +637,7 @@ pub fn apply(
     let finder = Finder::new(image, frame);
     let mut hidden: Vec<usize> = Vec::new();
     let mut moves: Vec<(usize, usize, [i32; 3])> = Vec::new();
-    let mut textures: Vec<(usize, u8, u8)> = Vec::new();
+    let mut textures: Vec<(usize, u16, u16)> = Vec::new();
     let mut quads: Vec<(FaceBytes, Vec<[i32; 3]>, bool)> = Vec::new();
     for e in edits {
         let here = |what: &str| {
@@ -699,7 +704,11 @@ pub fn apply(
             }
             Edit::Texture { face, from } => {
                 let (n, f) = (find(face)?, find(from)?);
-                textures.push((n, image.faces[f][1], image.faces[f][0x21]));
+                textures.push((
+                    n,
+                    texture_of(&image.faces[f]),
+                    second_texture_of(&image.faces[f]),
+                ));
             }
             Edit::Quad {
                 like,
@@ -737,8 +746,7 @@ pub fn apply(
         }
     }
     for (n, texture, second) in textures {
-        image.faces[n][1] = texture;
-        image.faces[n][0x21] = second;
+        set_textures(&mut image.faces[n], texture, second);
     }
     for (template, places, flip) in quads {
         let made = quad_face(image, template, &places, flip);
@@ -851,9 +859,7 @@ mod tests {
 
     fn tagged(n: usize) -> CourseImage {
         let mut image = straight(n, 0, 0);
-        image.origin = (0..image.faces.len() as u32)
-            .map(|face| Some(Origin { stage: 41, face }))
-            .collect();
+        image.tag_origin(41);
         image
     }
 
@@ -886,7 +892,7 @@ mod tests {
             image
                 .origin
                 .iter()
-                .all(|o| *o != Some(Origin { stage: 41, face: 2 }))
+                .all(|o| o.is_none_or(|o| (o.stage, o.face) != (41, 2)))
         );
         // The route is still one chain.
         assert!(image.chain().is_ok());
@@ -1130,6 +1136,7 @@ mod tests {
         let n = image.face_from(41, 4).unwrap();
         image.faces[n][1] = 9;
         image.faces[n][0x21] = 5;
+        image.tag_origin(41);
         let target = image.face_from(41, 1).unwrap();
         let texture = Edit::Texture {
             face: stage_face(1),
@@ -1203,11 +1210,7 @@ mod tests {
         let frame = frame(8);
         let mut image = tagged(8);
         let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap();
-        image.origin[marker] = Some(Origin {
-            stage: 41,
-            face: marker as u32,
-        });
-        let kind = image.faces[marker][1];
+        let kind = u16::from(image.faces[marker][1]);
         let why = apply(
             &mut image,
             &[edit(Edit::Hide(FaceKey::Stage {

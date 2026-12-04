@@ -164,7 +164,7 @@ impl Locator {
                     .fold((f64::MIN, f64::MIN), |a, c| (a.0.max(c.0), a.1.max(c.1)));
                 (corners.len() >= 3).then_some(Kept {
                     origin,
-                    kind: f[1],
+                    kind: origin.kind,
                     corners,
                     low,
                     high,

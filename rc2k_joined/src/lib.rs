@@ -1,23 +1,24 @@
 //! A connected rally: a rally's stages built into one course, joined by generated road, so that
-//! the six stages are one continuous drive. The builder takes the stages' own course and
-//! preferences files (as the loader reads them) and gives the one course and preferences the
-//! loader takes in their place (and the banks the race reads along the route), with a report of
-//! what it built.
+//! the six stages are one continuous drive. The builder takes the stages' own course, preferences
+//! and map files (as the loader reads them), the joins file's text and the reach of each object
+//! kind's model, and gives the one course, its preferences, its one table of textures and the
+//! rally's map, with a report of what it built. It reads and writes no file and calls nothing of
+//! the game: a program that owns the files wraps it.
 //!
 //! The stages are laid out (each later one turned by whole quarter turns and moved by whole
 //! cells: `layout`), their object kinds put in one table of slots and every picture they need
 //! loaded at once (`prefs`), and between each two a road is generated (`road`) from what the two
-//! stages' own ends look like (`profile`). Each stage keeps its own texture table and look as a
-//! bank (`banks`), read along its stretch of the route. The route is one chain of checkpoints from
-//! the first stage's start to the last stage's finish.
+//! stages' own ends look like (`profile`). The stages' own texture tables are the builder's banks
+//! while it works (`entries`); the course has one table of at most 1024 textures. The route is one
+//! chain of checkpoints from the first stage's start to the last stage's finish.
 
-pub mod banks;
 pub mod blend;
 pub mod cache;
 pub mod calls;
 pub mod closure;
 pub mod course;
 pub mod cut;
+pub mod entries;
 pub mod fade;
 pub mod game;
 pub mod inspect;
@@ -77,12 +78,11 @@ impl std::fmt::Display for BuildError {
     }
 }
 
-/// The least metres the banks' switch is from either end of its road, so that neither stage's own
-/// faces are in view where the tables change: the stages draw up to 12 cells of 32 m round the
-/// camera (the widest of the six rallies; most 9 or 10), and the road bends away from the stage it
-/// leaves, so the nearest faces of the other stage stand about 500 m from the switch by the road
-/// and farther by the camera's own square. The roads' floor is twice this.
-pub const SWITCH_CLEAR: f64 = 500.0;
+/// The least metres from the middle of a road to either end of it: the road's floor is twice this
+/// (and a little more). The stages draw up to 12 cells of 32 m round the camera (the widest of the
+/// six rallies; most 9 or 10), and the road bends away from the stage it leaves, so the roads'
+/// middles are out of sight of both stages' own faces.
+pub const MIDDLE_CLEAR: f64 = 500.0;
 
 /// The most timed places a route can have: the engine's list of the places (the splits' checkpoint
 /// list, and the stage's numbers the arcade's clock reads) holds 0x100.
@@ -125,6 +125,9 @@ impl Direction {
         usize::from(self == Self::Backward)
     }
 }
+
+/// How far the model of each object kind reaches from its place, in metres, by kind.
+pub type ModelReaches = HashMap<u32, f64>;
 
 /// A stage's files as the loader reads them.
 #[derive(Clone, Debug)]
@@ -186,14 +189,10 @@ pub struct RoadReport {
     /// What the ends the road leaves and arrives at look like.
     pub from_look: String,
     pub to_look: String,
-    /// The checkpoint (along the route) where the banks switch, its metres from the road's start
-    /// and to its end, and the texture entries the road holds in both banks.
-    pub switch: usize,
-    pub switch_from_start: f64,
-    pub switch_to_end: f64,
+    /// The texture entries the road names (the stages' pictures it copies, and its own).
     pub entries: usize,
-    /// The pairs of textures that fade over the road's middle, and the entries of their steps in
-    /// the banks (counted in `entries`).
+    /// The pairs of textures that fade over the road's middle, and the entries of their steps
+    /// (counted in `entries`).
     pub fade_pairs: usize,
     pub fade_entries: usize,
     /// The sheets (pictures) of the road's fade, and the steps it has (`blend::STEP_CHOICES`).
@@ -228,6 +227,8 @@ pub struct Report {
     pub faces: usize,
     pub points: usize,
     pub records: usize,
+    /// The textures of the course's one table (its empty first entry included).
+    pub textures: usize,
     /// The solid walls (faces between which a car stops) taken from the turned stages.
     pub walls_cleared: usize,
     /// The co-driver's finish calls taken out of the stages that a road leads on from
@@ -338,18 +339,15 @@ impl Report {
             .map(|(stage, n)| format!("{stage}: {n}"))
             .collect();
         out.push(format!(
-            "  banks: {} (texture entries used {})",
-            self.stages.len(),
-            used.join(", ")
+            "  texture entries used by each stage's faces: {} ({} textures in the one table)",
+            used.join(", "),
+            self.textures
         ));
         for r in &self.roads {
             out.push(format!(
-                "  banks switch at checkpoint {} of road {} to {}: {:.0} m from its start, {:.0} m before its end; {} entries held in both ({} of them the fade's, {} textures fading in {} steps over {:.0} m, {} sheet pictures)",
-                r.switch,
+                "  road {} to {}: {} texture entries ({} of them the fade's, {} textures fading in {} steps over {:.0} m, {} sheet pictures)",
                 r.from,
                 r.to,
-                r.switch_from_start,
-                r.switch_to_end,
                 r.entries,
                 r.fade_entries,
                 r.fade_pairs,
@@ -392,10 +390,10 @@ impl Report {
     }
 }
 
-/// One stage's bank: its own preferences (the texture table and the look, `banks::REGIONS`, with
-/// the road entries) and the slot its sky's object is in.
+/// One stage's look: its own preferences (the light, the fog, the sky, the lamps: the weather
+/// mixes them along the route, `weather::overlay`) and the slot its sky's object is in.
 #[derive(Clone, Debug)]
-pub struct Bank {
+pub struct Section {
     pub prefs: Vec<u8>,
     pub sky_slot: u32,
 }
@@ -405,12 +403,15 @@ pub struct Bank {
 pub struct Built {
     /// The course, packed for the loader.
     pub course: Packed,
-    /// The preferences the race loads: the first stage's, with the object slots of all stages.
+    /// The preferences the race loads: the first stage's, with the object slots of all stages and
+    /// the first 256 entries of `textures` as its texture table.
     pub prefs: Vec<u8>,
-    /// The banks, a stage's each, in order.
-    pub banks: Vec<Bank>,
-    /// The checkpoints at which the banks after the first begin (`banks::bank_at`).
-    pub switches: Vec<u32>,
+    /// The course's one texture table: entry 0 is the empty one, and the faces name the others by
+    /// number (`course::texture_of`, `course::second_texture_of`). At most `course::MOST_TEXTURES`;
+    /// those from 256 on are the course file's extra textures (the RC2X container).
+    pub textures: Vec<entries::TextureEntry>,
+    /// The stages' looks, a stage's each, in order.
+    pub sections: Vec<Section>,
     /// Each stage's first and last checkpoint along the route (`weather::mix_at`).
     pub stage_ranges: Vec<(u32, u32)>,
     /// The kinds of the object slots beyond the stage table's: (slot, kind).
@@ -457,7 +458,7 @@ type RoadPoint = (f64, f64, f64);
 /// once, as the rules need it.
 struct Reaches<'a> {
     plan: &'a prefs::Plan,
-    model: &'a dyn Fn(u32) -> Result<f64, &'static str>,
+    model: &'a ModelReaches,
     known: std::cell::RefCell<HashMap<u8, f64>>,
 }
 
@@ -470,8 +471,11 @@ impl Reaches<'_> {
             .plan
             .kind_of(slot)
             .ok_or_else(|| BuildError::new(format!("an object of slot {slot} holds no kind")))?;
-        let reach = (self.model)(kind)
-            .map_err(|e| BuildError::new(format!("the model of object kind {kind}: {e}")))?;
+        let reach = *self.model.get(&kind).ok_or_else(|| {
+            BuildError::new(format!(
+                "the model of object kind {kind}: no reach was given"
+            ))
+        })?;
         self.known.borrow_mut().insert(slot, reach);
         Ok(reach)
     }
@@ -778,7 +782,7 @@ type Ends<'a> = [Option<fade::EndLook<'a>>; 2];
 /// The fades of road `road` (`fade::plan`) planned in `state` (the banks' planner and the sheet
 /// numbers).
 fn plan_fades(
-    state: &mut (banks::Planner, fade::SheetNumbers),
+    state: &mut (entries::Planner, fade::SheetNumbers),
     road: usize,
     (finish, start): (&Profile, &Profile),
     ends: &Ends,
@@ -801,7 +805,7 @@ fn plan_fades(
 /// roads whose steps cost the most sheets take fewer, one choice at a time. Refused: not even the
 /// fewest steps fit. Also the sheets each road's fades are reckoned to take (the ends' too).
 fn fade_steps(
-    entries: &banks::Planner,
+    entries: &entries::Planner,
     prefs: &[Vec<u8>],
     texture_info: &[u8],
     (finishes, starts): (&[Profile], &[Profile]),
@@ -909,17 +913,18 @@ fn fade_within_entries<S: Clone, T>(
 ///
 /// A backwards rally (`Direction::Backward`) is the same build of the stages' backwards routes in
 /// the same order: the first stage first, each run from its finish to its start. Everything
-/// after the courses are turned (ends, roads, banks, map, timed places) is the one build.
+/// after the courses are turned (ends, roads, textures, map, timed places) is the one build.
 ///
-/// `model_reach` says how far the model of an object kind reaches from its place, in metres
-/// (`roadside::model_reach` of its file), or why it cannot be known: the roads keep the objects
-/// they lay off the road by it.
+/// `model_reaches` says how far the model of each object kind reaches from its place, in metres
+/// (`roadside::model_reach` of its file; `prefs::object_kinds` lists the kinds the stages name):
+/// the roads keep the objects they lay off the road by it. A kind the roads need that it does not
+/// hold is refused.
 pub fn build_rally(
     files: &[StageFiles],
     texture_info: &[u8],
     direction: Direction,
     joins: &str,
-    model_reach: &dyn Fn(u32) -> Result<f64, &'static str>,
+    model_reaches: &ModelReaches,
 ) -> Result<Built, BuildError> {
     if files.len() < 2 {
         return Err(BuildError::new("a rally of fewer than two stages"));
@@ -963,10 +968,9 @@ pub fn build_rally(
         merge: plan.report.clone(),
         ..Report::default()
     };
-    let mut entries = banks::Planner::new(&prefs, plan.used.clone());
+    let mut entries = entries::Planner::new(&prefs, plan.used.clone());
     let mut sheet_numbers = fade::SheetNumbers::new(&plan.pictures);
     let (mut sheets, mut info_records) = (Vec::new(), Vec::new());
-    let mut switches: Vec<u32> = Vec::new();
     for (image, p) in images.iter_mut().zip(&placements) {
         image.transform(p.turns, p.cells_x, p.cells_z, p.up);
         if p.turns % 4 != 0 {
@@ -991,7 +995,7 @@ pub fn build_rally(
     });
     let reaches = Reaches {
         plan: &plan,
-        model: model_reach,
+        model: model_reaches,
         known: std::cell::RefCell::default(),
     };
     clear_for_roads(
@@ -1025,6 +1029,12 @@ pub fn build_rally(
     let (steps, costs) = fade_steps(&entries, &prefs, texture_info, (&finishes, &starts), room)?;
     // The one course: the first stage, then each road and stage.
     let mut combined = images[0].clone();
+    // Whose faces each part of the course is, for the one table of textures: a stage's faces name
+    // entries of its own table, a road's those that both of its stages' tables hold alike.
+    let mut owners = vec![entries::Owner {
+        bank: 0,
+        faces: 0..combined.faces.len(),
+    }];
     let mut whole: Vec<usize> = chains[0].clone();
     let mut ranges: Vec<(u32, std::ops::Range<usize>)> = vec![(numbers[0], 0..whole.len())];
     // Each road's places in the plan for its map: its stage's last checkpoint, its own, the next
@@ -1048,7 +1058,12 @@ pub fn build_rally(
         let mut next = images[i].clone();
         let start = chains[i][0];
         next.faces[start][0x26] = 0;
+        let stage_start = combined.faces.len();
         let next_chain = append(&mut combined, &next, &chains[i]);
+        owners.push(entries::Owner {
+            bank: i,
+            faces: stage_start..combined.faces.len(),
+        });
         let to_heading = heading_at(&combined, &next_chain, 0, 8);
         // The road's textures are entries both its stages' banks hold alike.
         let (mut from_profile, mut to_profile) = (finishes[i - 1].clone(), starts[i].clone());
@@ -1059,7 +1074,7 @@ pub fn build_rally(
         // the road's own pictures (its ends' and the joins') do not hold that many.
         // The middle's fade as the steps chosen and the banks' entries allow.
         let looks = end_looks(&finishes[i - 1], &starts[i], i - 1);
-        let plan_with = |state: &mut (banks::Planner, fade::SheetNumbers), steps, ends: &Ends| {
+        let plan_with = |state: &mut (entries::Planner, fade::SheetNumbers), steps, ends: &Ends| {
             plan_fades(
                 state,
                 i - 1,
@@ -1229,6 +1244,7 @@ pub fn build_rally(
             fixes: by_hand.roads[i - 1].fixes.clone(),
             reach,
         };
+        let road_start = combined.faces.len();
         let made = road::generate(&mut combined, &spec).map_err(|e| {
             BuildError::new(format!(
                 "the road from stage {} to {}: {e}",
@@ -1236,6 +1252,10 @@ pub fn build_rally(
                 numbers[i]
             ))
         })?;
+        owners.push(entries::Owner {
+            bank: i - 1,
+            faces: road_start..combined.faces.len(),
+        });
         swaps_pending.push((i - 1, made.swaps.clone()));
         report.roads.push(RoadReport {
             from: numbers[i - 1],
@@ -1246,10 +1266,6 @@ pub fn build_rally(
             objects: made.objects,
             from_look: finishes[i - 1].describe(),
             to_look: starts[i].describe(),
-            switch: whole.len() + made.first_half,
-            switch_from_start: made.length * made.first_half as f64 / made.checkpoints.len() as f64,
-            switch_to_end: made.length * (made.checkpoints.len() - made.first_half) as f64
-                / made.checkpoints.len() as f64,
             entries: entries.entries(i - 1),
             fade_pairs: fading.pairs,
             fade_entries: fading.entries,
@@ -1257,17 +1273,6 @@ pub fn build_rally(
             fade_steps: steps[i - 1],
             ends: end_reports,
         });
-        let clear = report.roads[i - 1]
-            .switch_from_start
-            .min(report.roads[i - 1].switch_to_end);
-        if clear < SWITCH_CLEAR {
-            return Err(BuildError::new(format!(
-                "the road from stage {} to {} is too short for a bank's switch: {clear:.0} m from its ends, {SWITCH_CLEAR:.0} m wanted",
-                numbers[i - 1],
-                numbers[i]
-            )));
-        }
-        switches.push((whole.len() + made.first_half) as u32);
         let place = |face: usize| {
             let p = combined.marker_place(face);
             (
@@ -1368,6 +1373,9 @@ pub fn build_rally(
             None
         }
     };
+    // The one table of textures: each entry the faces read once, the faces naming the table's.
+    let banks = entries.banks();
+    let textures = entries::unify(&banks, &owners, &mut combined.faces)?;
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
     // The joins file's edits of the finished course's faces come last of all.
@@ -1398,12 +1406,17 @@ pub fn build_rally(
     report.faces = combined.faces.len();
     report.points = combined.points.len();
     report.records = packed.records.len() / course::RECORD;
-    let banks = entries
-        .banks()
-        .into_iter()
+    report.textures = textures.len();
+    let sections = prefs
+        .iter()
         .zip(&plan.sky_slots)
-        .map(|(prefs, &sky_slot)| Bank { prefs, sky_slot })
+        .map(|(prefs, &sky_slot)| Section {
+            prefs: prefs.clone(),
+            sky_slot,
+        })
         .collect();
+    let mut base = plan.base;
+    entries::write_table(&mut base, &textures)?;
     report.fade_sheets = sheets.len();
     let mut extra_pictures = plan.extra_pictures;
     extra_pictures.extend(sheets.iter().map(|sheet| prefs::ExtraPicture {
@@ -1420,9 +1433,9 @@ pub fn build_rally(
     }
     Ok(Built {
         course: packed,
-        prefs: plan.base,
-        banks,
-        switches,
+        prefs: base,
+        textures,
+        sections,
         stage_ranges: report
             .stages
             .iter()
@@ -1613,12 +1626,18 @@ pub(crate) mod tests {
             fenced_stage(42, 7, -1100),
             fenced_stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
+        // The stages' own fence faces (they name entry 3 in their stage's table).
         let fences = image
             .faces
             .iter()
-            .filter(|f| course::is_geometry(f) && f[1] == 3 && course::switches(f) & 0x80 != 0)
+            .zip(&built.course.origins)
+            .filter(|(f, origin)| {
+                course::is_geometry(f)
+                    && origin.is_some_and(|o| o.stage != course::MADE_STAGE && o.kind == 3)
+                    && course::switches(f) & 0x80 != 0
+            })
             .count();
         // The first stage's start and the last stage's finish are not joined to a road.
         assert_eq!(fences, 6);
@@ -1665,8 +1684,8 @@ pub(crate) mod tests {
             two_way_stage(42, 7, -1100),
             two_way_stage(43, 6, -1300),
         ];
-        let forward = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
-        let built = build_rally(&files, &info(), Direction::Backward, "", &|_| Ok(2.0)).unwrap();
+        let forward = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Backward, "", &flat(&files)).unwrap();
         let numbers: Vec<u32> = built.report.stages.iter().map(|s| s.number).collect();
         assert_eq!(numbers, [41, 42, 43]);
         assert_eq!(built.report.direction, Direction::Backward);
@@ -1735,7 +1754,7 @@ pub(crate) mod tests {
             called(42, 7, -1100),
             called(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
         assert_eq!(built.report.finish_calls_dropped, 2);
         let image = CourseImage::parse(&built.course.file()).unwrap();
         let calls_left: Vec<usize> = image
@@ -1760,6 +1779,14 @@ pub(crate) mod tests {
         )
     }
 
+    /// Every object kind the files name reaching 2 m.
+    pub(crate) fn flat(files: &[StageFiles]) -> ModelReaches {
+        prefs::object_kinds(files)
+            .into_iter()
+            .map(|k| (k, 2.0))
+            .collect()
+    }
+
     /// A course info with a record for each of the stages' textures.
     fn info() -> Vec<u8> {
         let records: Vec<(u32, [u8; crate::game::KIND_RECORD])> = (41..=43)
@@ -1775,7 +1802,7 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
         let locator = locate::Locator::new(&built).unwrap();
         // The end of stage 41: the faces there are its own, and the join is the one to stage 42.
         let end = locator.route_place(built.report.stages[0].last_checkpoint);
@@ -1798,7 +1825,8 @@ pub(crate) mod tests {
             entry.starts_with("[[join]]\nstages = [41, 42]\n[[join.cut]]\nstage = 41\nface = ")
         );
         // What it writes is a file the builder takes: the face is then cut.
-        let again = build_rally(&files, &info(), Direction::Forward, &entry, &|_| Ok(2.0)).unwrap();
+        let again =
+            build_rally(&files, &info(), Direction::Forward, &entry, &flat(&files)).unwrap();
         assert!(again.report.faces < built.report.faces);
         let run = locator.run_entry(&spot);
         assert!(
@@ -1815,7 +1843,7 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
         let report = &built.report;
         assert_eq!(report.stages.len(), 3);
         assert_eq!(report.roads.len(), 2);
@@ -1833,19 +1861,27 @@ pub(crate) mod tests {
                 / f64::from(course::UNIT);
             assert!(d > 0.5 && d < 12.0, "{d}");
         }
-        // The kinds of the stages are in the table (6 and 7), and each stage has its own bank, read
-        // along its stretch of the route.
+        // The kinds of the stages are in the table (6 and 7), and each stage has its look.
         assert_eq!(report.merge.kinds, 2);
-        assert_eq!(dword(&built.prefs, 0x100 + 4 * 3), 0x1230 + 41);
-        assert_eq!(built.banks.len(), 3);
-        for (n, bank) in built.banks.iter().enumerate() {
-            assert_eq!(dword(&bank.prefs, 0x100 + 4 * 3), 0x1230 + 41 + n as u32);
+        assert_eq!(built.sections.len(), 3);
+        for (n, section) in built.sections.iter().enumerate() {
+            assert_eq!(dword(&section.prefs, 0x100 + 4 * 3), 0x1230 + 41 + n as u32);
         }
-        assert_eq!(built.switches.len(), 2);
-        assert!(built.switches[0] > report.stages[0].last_checkpoint as u32);
-        assert!(built.switches[0] < report.stages[1].first_checkpoint as u32);
-        assert!(built.switches[1] > report.stages[1].last_checkpoint as u32);
-        assert!(built.switches[1] < report.stages[2].first_checkpoint as u32);
+        // The one table has each stage's texture once, and the preferences the race loads hold it.
+        for n in 0..3u32 {
+            assert_eq!(
+                built
+                    .textures
+                    .iter()
+                    .filter(|t| t.number == 0x1230 + 41 + n)
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(report.textures, built.textures.len());
+        for (t, entry) in built.textures.iter().enumerate() {
+            assert_eq!(dword(&built.prefs, 0x100 + 4 * t), entry.number);
+        }
         // The timed places: the first stage's mark, three starts and three finishes.
         assert_eq!(report.timed.len(), 7);
         assert_eq!(
@@ -1861,37 +1897,35 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_roads_textures_read_alike_in_the_banks_either_side_of_the_switch() {
+    fn the_roads_textures_are_the_stages_in_the_one_table_or_the_fades_own() {
         let files = [
             stage(41, 6, -1200),
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
-        let number =
-            |bank: usize, t: u8| dword(&built.banks[bank].prefs, 0x100 + 4 * usize::from(t));
-        // The stages' own faces name entry 3; every other entry is a road's, which the two banks of
-        // the road's stages hold alike, as a copy of one of the stages' entry 3 or a texture of
-        // the fade's own (a picture of the sheets).
-        let mut road_entries = std::collections::BTreeSet::new();
+        // Every entry a face names is in the table, once, and is a stage's own texture or a
+        // picture of the fade's sheets.
+        let mut named = std::collections::BTreeSet::new();
         for face in image.faces.iter().filter(|f| course::is_geometry(f)) {
-            for t in [face[1], face[0x21]] {
-                if t != 0 && t != 3 {
-                    road_entries.insert(t);
+            for t in [course::texture_of(face), course::second_texture_of(face)] {
+                if t != 0 {
+                    named.insert(usize::from(t));
                 }
             }
         }
-        assert!(!road_entries.is_empty());
-        for t in road_entries {
-            let alike = (0..2).any(|road| {
-                number(road, t) != 0
-                    && number(road, t) == number(road + 1, t)
-                    && ((0x1230 + 41 + road as u32..=0x1230 + 42 + road as u32)
-                        .contains(&number(road, t))
-                        || number(road, t) >> 4 >= blend::SHEET_FIRST)
-            });
-            assert!(alike, "entry {t}");
+        assert!(named.len() > 3);
+        for &t in &named {
+            let number = built.textures[t].number;
+            assert!(
+                (0x1230 + 41..=0x1230 + 43).contains(&number) || number >> 4 >= blend::SHEET_FIRST,
+                "entry {t}: {number:#x}"
+            );
+        }
+        let mut seen = std::collections::HashSet::new();
+        for t in built.textures.iter().skip(1) {
+            assert!(seen.insert(*t), "{t:?} twice");
         }
     }
 
@@ -1902,7 +1936,7 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &|_| Ok(2.0)).unwrap();
+        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
         // The stages' textures differ, so each road fades them: eight sheets a road, each a picture
         // of the extra kinds, in the numbers past the texture info files'.
         assert_eq!(built.sheets.len(), 2 * blend::STEPS);
@@ -1923,16 +1957,18 @@ pub(crate) mod tests {
         // The road's faces name the fade's entries over its middle and the stages' own entries
         // (copies of them) before and after; the stages' own faces name entry 3.
         let image = CourseImage::parse(&built.course.file()).unwrap();
-        let faded = |bank: usize, t: u8| {
-            dword(&built.banks[bank].prefs, 0x100 + 4 * usize::from(t)) >> 4 >= blend::SHEET_FIRST
-        };
+        let faded = |t: u16| built.textures[usize::from(t)].number >> 4 >= blend::SHEET_FIRST;
         let faces = image.faces.iter().filter(|f| course::is_geometry(f));
-        let faded_faces = faces.filter(|f| faded(0, f[1])).count();
+        let faded_faces = faces.filter(|f| faded(course::texture_of(f))).count();
         assert!(faded_faces > 0);
         let stage_faces = image
             .faces
             .iter()
-            .filter(|f| course::is_geometry(f) && f[1] == 3)
+            .filter(|f| {
+                course::is_geometry(f)
+                    && (0x1230 + 41..=0x1230 + 43)
+                        .contains(&built.textures[usize::from(course::texture_of(f))].number)
+            })
             .count();
         assert!(stage_faces > 0);
     }
@@ -2000,9 +2036,241 @@ pub(crate) mod tests {
                 &info(),
                 Direction::Forward,
                 "",
-                &|_| Ok(2.0)
+                &ModelReaches::new()
             )
             .is_err()
         );
+    }
+}
+
+/// A check on the real stages, for hand runs. `RC2K_JOINED_STAGES` names a folder with the
+/// unpacked courses `cdat_41.bin` .. , `RC2K_JOINED_GAME` the game's folder (its `files`), and
+/// `RC2K_JOINED_RALLY` the rally's tens digit (4, Wales, when it is not set). The rally is built
+/// forwards and backwards; where `RC2K_JOINED_REFERENCE` names a folder (with `fwd` and `back`
+/// inside, and the `joins.toml` they were built with: the files branch `connected`'s builder wrote
+/// for the same stages) each course is
+/// compared with the reference: the same points, cells and faces but for the faces' texture
+/// numbers, which name the one table here and a stage's own table there.
+#[cfg(test)]
+mod real {
+    use super::*;
+    use crate::game::{INFO_SIZE, PREFS_SIZE, TEXTURE_INFO_A, TEXTURE_INFO_B};
+
+    fn read(path: String) -> Vec<u8> {
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    /// The course info as the game lays it from the texture info files.
+    fn course_info(game: &str) -> Vec<u8> {
+        let mut info = vec![0u8; INFO_SIZE];
+        for (part, name) in [(TEXTURE_INFO_A, "a"), (TEXTURE_INFO_B, "b")] {
+            let file = read(format!("{game}/files/{name}/TEXTINFO"));
+            let n = file.len().min(part.1);
+            info[part.0..part.0 + n].copy_from_slice(&file[..n]);
+        }
+        // The finish the game gives the info (the quirks of its data files): three line feeds,
+        // then a block copied up.
+        info[0x5_BD21..0x5_BD24].fill(0x0A);
+        info.copy_within(0x17_E800..0x17_E800 + 0x800, 0x17_F000);
+        info
+    }
+
+    /// How far each kind's model reaches, read from the game's object files.
+    fn reaches(game: &str, files: &[StageFiles]) -> ModelReaches {
+        prefs::object_kinds(files)
+            .into_iter()
+            .filter_map(|kind| {
+                let folder = match kind {
+                    0..0x190 => "a",
+                    _ => "b",
+                };
+                let name: String = [kind / 1000, kind % 1000 / 100, kind % 100 / 10, kind % 10]
+                    .map(|d| char::from(b'0' + d as u8))
+                    .iter()
+                    .collect();
+                let file = std::fs::read(format!("{game}/files/{folder}/OBJ{name}.RO3")).ok()?;
+                Some((kind, roadside::model_reach(&file).ok()?))
+            })
+            .collect()
+    }
+
+    /// FNV-1a over a face's bytes, the texture bytes of a geometry face left out.
+    fn untextured_hash(faces: &[course::FaceBytes]) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for face in faces {
+            let mut face = *face;
+            if course::is_geometry(&face) {
+                face[1] = 0;
+                face[0x21] = 0;
+                face[course::HIGH_TEXTURES_AT] = 0;
+            }
+            for b in face {
+                hash = (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        hash
+    }
+
+    fn built_course(
+        game: &str,
+        stages: &str,
+        rally: u32,
+        direction: Direction,
+        joins: &str,
+    ) -> (Built, Vec<StageFiles>) {
+        let files: Vec<StageFiles> = (rally * 10 + 1..=rally * 10 + 6)
+            .map(|n| StageFiles {
+                number: n,
+                course: read(format!("{stages}/cdat_{n}.bin")),
+                map: read(format!("{game}/files/maps/MAP{n}.SQ")),
+                prefs: {
+                    let mut p = read(format!("{game}/files/levels/LEVEL{n}/LOCALDAT"));
+                    p.resize(PREFS_SIZE, 0);
+                    p
+                },
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let built = build_rally(
+            &files,
+            &course_info(game),
+            direction,
+            joins,
+            &reaches(game, &files),
+        )
+        .unwrap();
+        eprintln!("built in {:?}", started.elapsed());
+        (built, files)
+    }
+
+    /// The reference's numbers of the textures a face can name by a byte: one table in each bank.
+    fn reference_numbers(dir: &str) -> Vec<Vec<u32>> {
+        (0..6)
+            .map(|k| {
+                let bank = read(format!("{dir}/bank{k}.bin"));
+                (0..prefs::TEXTURES)
+                    .map(|t| dword(&bank, prefs::TEXTURES_AT + 4 * t))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "reads the game's files"]
+    fn a_rally_is_built_from_the_real_files_as_branch_connected_builds_it() {
+        let (Ok(stages), Ok(game)) = (
+            std::env::var("RC2K_JOINED_STAGES"),
+            std::env::var("RC2K_JOINED_GAME"),
+        ) else {
+            return;
+        };
+        let rally: u32 = std::env::var("RC2K_JOINED_RALLY")
+            .map_or(4, |v| v.parse().expect("RC2K_JOINED_RALLY: a tens digit"));
+        let reference = std::env::var("RC2K_JOINED_REFERENCE").ok();
+        // The joins the reference was built with, where it has them.
+        let joins = reference
+            .as_ref()
+            .and_then(|r| std::fs::read_to_string(format!("{r}/joins.toml")).ok())
+            .unwrap_or_else(|| joins::NO_JOINS.to_owned());
+        for (direction, name) in [(Direction::Forward, "fwd"), (Direction::Backward, "back")] {
+            let (built, _) = built_course(&game, &stages, rally, direction, &joins);
+            for line in built.report.lines() {
+                eprintln!("{name}: {line}");
+            }
+            eprintln!(
+                "{name}: {} textures in the one table (the most is {})",
+                built.textures.len(),
+                course::MOST_TEXTURES
+            );
+            let Some(dir) = reference.as_deref().map(|r| format!("{r}/{name}")) else {
+                continue;
+            };
+            let ours = CourseImage::parse(&built.course.file()).unwrap();
+            let theirs = CourseImage::parse(&read(format!("{dir}/cdat.bin"))).unwrap();
+            assert_eq!(ours.faces.len(), theirs.faces.len(), "{name}: faces");
+            assert_eq!(ours.points, theirs.points, "{name}: points");
+            assert_eq!(
+                ours.chain().unwrap(),
+                theirs.chain().unwrap(),
+                "{name}: route"
+            );
+            assert_eq!(
+                untextured_hash(&ours.faces),
+                untextured_hash(&theirs.faces),
+                "{name}: faces but for their textures"
+            );
+            assert_eq!(
+                built.course.records,
+                CourseImage::parse(&read(format!("{dir}/cdat.bin")))
+                    .unwrap()
+                    .pack()
+                    .records,
+                "{name}: cells"
+            );
+            // A face's texture is the same picture: the number the one table gives it is the one
+            // the face's byte gives in a bank of the reference (the road's faces read alike in
+            // both banks they are in, a stage's in its own).
+            let numbers = reference_numbers(&dir);
+            let mut bad = 0;
+            for (a, b) in ours.faces.iter().zip(&theirs.faces) {
+                if !course::is_geometry(a) {
+                    continue;
+                }
+                for (id, byte) in [
+                    (course::texture_of(a), b[1]),
+                    (course::second_texture_of(a), b[0x21]),
+                ] {
+                    let number = built.textures[usize::from(id)].number;
+                    if (byte == 0) != (id == 0)
+                        || (byte != 0 && !numbers.iter().any(|t| t[usize::from(byte)] == number))
+                    {
+                        bad += 1;
+                    }
+                }
+            }
+            assert_eq!(bad, 0, "{name}: textures that are another picture");
+            // A stage's own face has exactly the picture its stage's table gave it.
+            let (mut stage_faces, mut kept) = (0, 0);
+            for (n, a) in ours.faces.iter().enumerate() {
+                let Some(origin) =
+                    built.course.origins[n].filter(|o| o.stage != course::MADE_STAGE)
+                else {
+                    continue;
+                };
+                if !course::is_geometry(a) {
+                    continue;
+                }
+                stage_faces += 1;
+                let bank = &numbers[(origin.stage - rally * 10 - 1) as usize];
+                let own = built.textures[usize::from(course::texture_of(a))].number;
+                if own == bank[usize::from(origin.kind)] {
+                    kept += 1;
+                }
+            }
+            eprintln!("{name}: {kept} of {stage_faces} stage faces keep their picture");
+            assert_eq!(
+                kept, stage_faces,
+                "{name}: stage faces with another picture"
+            );
+            // The preferences are the reference's but for the texture table.
+            let table = |mut p: Vec<u8>| {
+                for (from, to) in [
+                    (prefs::TEXTURES_AT, prefs::TEXTURES_AT + 4 * prefs::TEXTURES),
+                    (
+                        prefs::FRAMES_AT,
+                        prefs::FRAMES_AT + prefs::FRAMES * prefs::TEXTURES,
+                    ),
+                    (prefs::SPEEDS_AT, prefs::SPEEDS_AT + prefs::TEXTURES),
+                    (prefs::TINTS_AT, prefs::TINTS_AT + 4 * prefs::TEXTURES),
+                ] {
+                    p[from..to].fill(0);
+                }
+                p
+            };
+            assert!(
+                table(built.prefs.clone()) == table(read(format!("{dir}/localdat.bin"))),
+                "{name}: preferences"
+            );
+        }
     }
 }

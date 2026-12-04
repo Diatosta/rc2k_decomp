@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 
 use super::course::{
-    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, switches,
+    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, second_texture_of,
+    switches, texture_of,
 };
 
 /// A face with a height share of its normal below this stands upright.
@@ -79,8 +80,8 @@ pub struct FaceInfo {
     /// The face's shape byte (its first).
     pub shape: u8,
     /// Its picture (texture) numbers and its switches.
-    pub texture: u8,
-    pub second_texture: u8,
+    pub texture: u16,
+    pub second_texture: u16,
     pub switches: u16,
     /// The corners, in metres.
     pub corners: Vec<Metres>,
@@ -194,8 +195,8 @@ pub fn describe(image: &CourseImage, origins: &[Option<Origin>], index: usize) -
         made: tag.filter(|o| o.stage == MADE_STAGE).map(|o| o.face),
         class: classify(face, flatness),
         shape: face[0],
-        texture: face[1],
-        second_texture: face[0x21],
+        texture: texture_of(face),
+        second_texture: second_texture_of(face),
         switches: switches(face),
         corners,
         centre,

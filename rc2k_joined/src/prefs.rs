@@ -1,13 +1,12 @@
 //! What the stages' preferences (`LOCALDAT`) need of one race: the object kinds of every stage
 //! in slots of one table, and the pictures of every stage loaded at once.
 //!
-//! A face names a texture by a byte, an entry of its stage's own texture table, so the tables of
-//! the stages are not merged: each stage keeps its own as a bank (`banks`), and the race reads the
-//! one of the stretch of route it is on. What cannot differ along the route is here: the object
-//! markers carry one slot table (a marker's slot is a byte of the course, and the object models
-//! are loaded once, at the race's load), and every picture any stage's textures or models need is
-//! loaded at the race's load, after the first stage's own picture lists, so that a bank's switch
-//! only changes which table is read.
+//! A face names a texture by a byte, an entry of its stage's own texture table, so the builder
+//! works with the stages' own tables (`entries`) and puts the textures its faces read in one table
+//! at the end. What cannot differ along the route is here: the object markers carry one slot table
+//! (a marker's slot is a byte of the course, and the object models are loaded once, at the race's
+//! load), and every picture any stage's textures or models need is loaded at the race's load,
+//! after the first stage's own picture lists.
 
 use super::BuildError;
 use super::course::{
@@ -119,6 +118,11 @@ impl Table<'_> {
         self.dword(TEXTURES_AT + 4 * t)
     }
 
+    /// The tint of texture `t`.
+    pub(crate) fn tint(&self, t: usize) -> u32 {
+        self.dword(TINTS_AT + 4 * t)
+    }
+
     /// The animation speed of texture `t`.
     pub(crate) fn speed(&self, t: usize) -> u8 {
         self.bytes[SPEEDS_AT + t]
@@ -173,6 +177,24 @@ pub(crate) fn texture_uses(image: &CourseImage, prefs: &Table) -> Vec<bool> {
         }
     }
     used
+}
+
+/// The object kinds the stages' slot tables name, each once, in order: the kinds whose models the
+/// roads may need the reach of (`build_rally`'s `model_reaches`). A file that is not a stage's
+/// preferences names none.
+pub fn object_kinds(files: &[super::StageFiles]) -> Vec<u32> {
+    let mut kinds: Vec<u32> = files
+        .iter()
+        .filter(|f| f.prefs.len() == PREFS_SIZE)
+        .flat_map(|f| {
+            let table = Table { bytes: &f.prefs };
+            (usize::from(FIRST_OBJECT)..TABLE_SLOTS).map(move |slot| table.slot_kind(slot))
+        })
+        .filter(|&kind| kind != 0)
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    kinds
 }
 
 /// Where each kind the stages draw is among the object slots.
@@ -393,7 +415,7 @@ fn extra_pictures(
 
 /// Plans the race's preferences from the stages': numbers each stage's object markers by the
 /// one table of slots (the textures stay as they are: each stage keeps its own table, see
-/// `banks`). `numbers` are the stages' numbers, for the report. Refused: preferences of the wrong
+/// `entries`). `numbers` are the stages' numbers, for the report. Refused: preferences of the wrong
 /// size, no stages, or more kinds or pictures than fit.
 pub fn plan(
     images: &mut [CourseImage],

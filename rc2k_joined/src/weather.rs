@@ -1,10 +1,9 @@
 //! The weather and the time of day along a connected rally's route: the look of each stage (its
 //! light, fog, sun, lamps and rain or snow) changes gradually, from three quarters of the way
-//! through a stage to the next stage's first checkpoint, instead of all at once at the bank's
-//! switch.
+//! through a stage to the next stage's first checkpoint, instead of all at once.
 //!
-//! Which look is in force is a pure function of the player's checkpoint (`mix_at`), as the bank
-//! is (`banks::bank_at`): the same drive always reads the same numbers. What is not a number
+//! Which look is in force is a pure function of the player's checkpoint (`mix_at`): the same
+//! drive always reads the same numbers. What is not a number
 //! to mix is mixed by drawing both (the sky, `mix_skies`: the old fades out as the new fades in),
 //! or switches half way through the mix (the cars' lights flags, which only say on or off, and the
 //! shown and flat-depth switches).
@@ -94,7 +93,7 @@ const fn field(at: usize, words: usize, rule: Rule) -> Field {
 
 /// What changes with the weather and the time of day, by the places in the preferences. Not here:
 /// the rain and snow (their own rule, `Fall`). The stage's lighting switch (0x668) is left to the
-/// bank: a race's scene is always lit with the stage's own colours, whatever the switch says.
+/// race: a race's scene is always lit with the stage's own colours, whatever the switch says.
 const FIELDS: [Field; 12] = [
     // The dark, lit and fog colours.
     field(0x600, 9, Rule::Linear),
@@ -492,7 +491,7 @@ mod tests {
             end = field.at + 4 * field.words;
             assert!(end <= PREFS_SIZE);
         }
-        // Nothing of a bank's texture table, nor the
+        // Nothing of the texture table, nor the
         // scene's two sizes, nor the draw distance's own level (0x1FD0).
         for (a, b) in [(0x100, 0x500), (0x6D0, 0x1898), (0x1BCC, 0x1FCC)] {
             assert!(FIELDS.iter().all(|f| f.at + 4 * f.words <= a || f.at >= b));

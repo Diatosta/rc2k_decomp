@@ -14,12 +14,13 @@
 
 use super::blend::{Frame, Part, Sheet, Texture};
 use super::course::{Origin, Packed};
+use super::entries::TextureEntry;
 use super::layout::Placement;
 use super::prefs::{ExtraPicture, MergeReport, PictureList};
 use super::rally_map::RallyMap;
 use super::stage_map::TileMap;
 use super::{
-    Bank, Built, Direction, EndReport, Report, RoadReport, Role, StageFiles, StageReport,
+    Built, Direction, EndReport, Report, RoadReport, Role, Section, StageFiles, StageReport,
     TimedPlace,
 };
 use crate::game::KIND_RECORD;
@@ -30,7 +31,7 @@ use crate::game::KIND_RECORD;
 pub const SOURCE_HASH: &str = env!("RC2K_JOINED_SOURCE_HASH");
 
 /// The file's format number: bumped when this module's layout changes.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// The file's first bytes.
 const MAGIC: &[u8; 8] = b"RC2KCONN";
@@ -382,8 +383,8 @@ fn write_built(w: &mut Writer, built: &Built) {
     let Built {
         course,
         prefs,
-        banks,
-        switches,
+        textures,
+        sections,
         stage_ranges,
         extra_slots,
         extra_pictures,
@@ -404,17 +405,31 @@ fn write_built(w: &mut Writer, built: &Built) {
     w.bytes(faces);
     w.bytes(points);
     w.list(origins, |w, o| {
-        w.option(o, |w, &Origin { stage, face }| {
+        w.option(o, |w, &Origin { stage, face, kind }| {
             w.u32(stage);
             w.u32(face);
+            w.0.push(kind);
         });
     });
     w.bytes(prefs);
-    w.list(banks, |w, bank| {
-        w.bytes(&bank.prefs);
-        w.u32(bank.sky_slot);
+    w.list(textures, |w, t| {
+        let TextureEntry {
+            number,
+            tint,
+            speed,
+            frames,
+        } = t;
+        w.u32(*number);
+        w.u32(*tint);
+        w.0.extend_from_slice(&speed.to_le_bytes());
+        for frame in frames {
+            w.0.extend_from_slice(&frame.to_le_bytes());
+        }
     });
-    w.list(switches, |w, &v| w.u32(v));
+    w.list(sections, |w, section| {
+        w.bytes(&section.prefs);
+        w.u32(section.sky_slot);
+    });
     w.list(stage_ranges, |w, &(a, b)| {
         w.u32(a);
         w.u32(b);
@@ -499,6 +514,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         faces,
         points,
         records,
+        textures,
         walls_cleared,
         finish_calls_dropped,
         marks_cleared,
@@ -539,9 +555,6 @@ fn write_report(w: &mut Writer, report: &Report) {
             objects,
             from_look,
             to_look,
-            switch,
-            switch_from_start,
-            switch_to_end,
             entries,
             fade_pairs,
             fade_entries,
@@ -557,9 +570,6 @@ fn write_report(w: &mut Writer, report: &Report) {
         w.usize(*objects);
         w.str(from_look);
         w.str(to_look);
-        w.usize(*switch);
-        w.f64(*switch_from_start);
-        w.f64(*switch_to_end);
         for v in [entries, fade_pairs, fade_entries, fade_sheets, fade_steps] {
             w.usize(*v);
         }
@@ -613,6 +623,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         faces,
         points,
         records,
+        textures,
         walls_cleared,
         finish_calls_dropped,
         marks_cleared,
@@ -635,6 +646,7 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
             Ok(Origin {
                 stage: r.u32()?,
                 face: r.u32()?,
+                kind: r.u8()?,
             })
         })
     })?;
@@ -646,13 +658,26 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
         origins,
     };
     let prefs = r.bytes()?;
-    let banks = r.list(|r| {
-        Ok(Bank {
+    let textures = r.list(|r| {
+        Ok(TextureEntry {
+            number: r.u32()?,
+            tint: r.u32()?,
+            speed: u16::from_le_bytes(r.array()?),
+            frames: {
+                let mut frames = [0u16; 8];
+                for frame in &mut frames {
+                    *frame = u16::from_le_bytes(r.array()?);
+                }
+                frames
+            },
+        })
+    })?;
+    let sections = r.list(|r| {
+        Ok(Section {
             prefs: r.bytes()?,
             sky_slot: r.u32()?,
         })
     })?;
-    let switches = r.list(Reader::u32)?;
     let stage_ranges = r.list(|r| Ok((r.u32()?, r.u32()?)))?;
     let extra_slots = r.list(|r| Ok((r.u32()?, r.u32()?)))?;
     let extra_pictures = r.list(|r| {
@@ -704,8 +729,8 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
     Ok(Built {
         course,
         prefs,
-        banks,
-        switches,
+        textures,
+        sections,
         stage_ranges,
         extra_slots,
         extra_pictures,
@@ -757,9 +782,6 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         let objects = r.usize()?;
         let from_look = r.str()?;
         let to_look = r.str()?;
-        let switch = r.usize()?;
-        let switch_from_start = r.f64()?;
-        let switch_to_end = r.f64()?;
         let entries = r.usize()?;
         let fade_pairs = r.usize()?;
         let fade_entries = r.usize()?;
@@ -782,9 +804,6 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
             objects,
             from_look,
             to_look,
-            switch,
-            switch_from_start,
-            switch_to_end,
             entries,
             fade_pairs,
             fade_entries,
@@ -822,6 +841,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
     let faces = r.usize()?;
     let points = r.usize()?;
     let records = r.usize()?;
+    let textures = r.usize()?;
     let walls_cleared = r.usize()?;
     let finish_calls_dropped = r.usize()?;
     let marks_cleared = r.usize()?;
@@ -839,6 +859,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         faces,
         points,
         records,
+        textures,
         walls_cleared,
         finish_calls_dropped,
         marks_cleared,
@@ -858,7 +879,14 @@ mod tests {
     }
 
     fn built_of(files: &[StageFiles], info: &[u8]) -> Built {
-        super::super::build_rally(files, info, Direction::Forward, "", &|_| Ok(2.0)).unwrap()
+        super::super::build_rally(
+            files,
+            info,
+            Direction::Forward,
+            "",
+            &super::super::tests::flat(files),
+        )
+        .unwrap()
     }
 
     fn inputs<'a>(files: &'a [StageFiles], info: &'a [u8], joins: &'a str) -> Inputs<'a> {
@@ -961,8 +989,8 @@ mod tests {
         other[0] = b'X';
         assert!(why(&other, &key).contains("not a connected-rally cache"));
         let mut other = file.clone();
-        other[8] = 2;
-        assert!(why(&other, &key).contains("format 2"));
+        other[8] = FORMAT as u8 + 1;
+        assert!(why(&other, &key).contains(&format!("format {}", FORMAT + 1)));
         let mut other_key = key;
         other_key[0] ^= 1;
         assert!(why(&file, &other_key).contains("other inputs"));

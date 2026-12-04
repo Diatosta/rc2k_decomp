@@ -141,6 +141,43 @@ pub fn is_geometry(face: &FaceBytes) -> bool {
     face[0] < 0x10
 }
 
+/// The most textures a course's table holds: a face's texture number is a byte and, in a drawn
+/// face, four more high bits kept in `HIGH_TEXTURES_AT`.
+pub const MOST_TEXTURES: usize = 1024;
+
+/// Where a drawn face keeps the high four bits of its texture number (low nibble) and of its
+/// second texture's (high nibble); none of the game's own drawn faces uses the byte.
+pub const HIGH_TEXTURES_AT: usize = 0x26;
+
+/// A face's texture number: its byte and, for a geometry face, the high bits.
+pub fn texture_of(face: &FaceBytes) -> u16 {
+    if is_geometry(face) {
+        u16::from(face[1]) | u16::from(face[HIGH_TEXTURES_AT] & 0xF) << 8
+    } else {
+        u16::from(face[1])
+    }
+}
+
+/// A face's second texture number (0 for none), as `texture_of`.
+pub fn second_texture_of(face: &FaceBytes) -> u16 {
+    if is_geometry(face) {
+        u16::from(face[0x21]) | u16::from(face[HIGH_TEXTURES_AT] >> 4) << 8
+    } else {
+        u16::from(face[0x21])
+    }
+}
+
+/// A face's two texture numbers (below `MOST_TEXTURES`) put in its bytes; a face that is no
+/// geometry has the bytes alone.
+pub fn set_textures(face: &mut FaceBytes, first: u16, second: u16) {
+    debug_assert!(usize::from(first.max(second)) < MOST_TEXTURES);
+    face[1] = first as u8;
+    face[0x21] = second as u8;
+    if is_geometry(face) {
+        face[HIGH_TEXTURES_AT] = ((first >> 8) & 0xF) as u8 | (((second >> 8) & 0xF) as u8) << 4;
+    }
+}
+
 /// Whether a face is ground for the car (geometry whose switch bit 7 is clear).
 pub fn is_ground(face: &FaceBytes) -> bool {
     is_geometry(face) && switches(face) & 0x80 == 0
@@ -186,6 +223,9 @@ pub struct Origin {
     pub stage: u32,
     /// The face's number in the stage's course file.
     pub face: u32,
+    /// The face's own picture byte in that file (`face[1]`): the course names textures of its one
+    /// table, so what a joins file names a face by is kept here.
+    pub kind: u8,
 }
 
 /// A course packed for the loader: the parts a course file is taken apart into.
@@ -267,7 +307,13 @@ impl CourseImage {
     /// Notes that every face is the face of that number in the course file of stage `stage`.
     pub fn tag_origin(&mut self, stage: u32) {
         self.origin = (0..self.faces.len() as u32)
-            .map(|face| Some(Origin { stage, face }))
+            .map(|face| {
+                Some(Origin {
+                    stage,
+                    face,
+                    kind: self.faces[face as usize][1],
+                })
+            })
             .collect();
     }
 
@@ -281,6 +327,7 @@ impl CourseImage {
                 *o = Some(Origin {
                     stage: MADE_STAGE,
                     face: n as u32,
+                    kind: 0,
                 });
             }
         }
@@ -291,7 +338,7 @@ impl CourseImage {
     pub fn face_from(&self, stage: u32, face: u32) -> Option<usize> {
         self.origin
             .iter()
-            .position(|o| *o == Some(Origin { stage, face }))
+            .position(|o| o.is_some_and(|o| (o.stage, o.face) == (stage, face)))
     }
 
     /// A face's point `k`.
