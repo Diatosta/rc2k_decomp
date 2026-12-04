@@ -9,6 +9,7 @@
 //! the player about unsaved entries.
 #![deny(unsafe_code)]
 
+use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{ClickIn, EditorCallIn, ToolEvent};
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
@@ -23,12 +24,11 @@ use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, SelectionRecord, read_answer,
 };
+use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, editor_query, log};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use rc2k_program::page::{ListItem, Page, PageValue, Widget};
 use rc2k_program::registration::{InitOut, Param, Registration};
-use rc2k_program::action::Action;
-use rc2k_program::event::Event;
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use std::cell::RefCell;
 
 /// The one handler the mode's editor events go to.
@@ -99,7 +99,13 @@ fn marker_kind() -> EntryKind {
         phase: Phase::AfterBuild,
         document: DOCUMENT.into(),
         fields: vec![
-            field(F_NAME, "name", "Name", FieldType::Text { max_chars: 24 }, true),
+            field(
+                F_NAME,
+                "name",
+                "Name",
+                FieldType::Text { max_chars: 24 },
+                true,
+            ),
             field(F_AT, "at", "Place", FieldType::Place, true),
             field(
                 F_HEIGHT,
@@ -319,7 +325,8 @@ fn status(text: impl Into<String>, refused: bool) -> Op {
 /// A marker put at `at`, named after how many there are.
 fn put(at: [i32; 3]) -> Vec<Op> {
     let made = markers().and_then(|(_, total)| {
-        let (height, colour) = TASTE.with(|t| (t.borrow().height * 10, usize::from(t.borrow().colour)));
+        let (height, colour) =
+            TASTE.with(|t| (t.borrow().height * 10, usize::from(t.borrow().colour)));
         let name = format!("Marker {}", total + 1);
         payload(&name, at, height, colour).map(|p| (name, p))
     });
@@ -479,11 +486,17 @@ fn panel_event(token: u32, value: PageValue) -> Vec<Op> {
     match (token, value) {
         (T_HEIGHT, PageValue::Int(v)) => {
             TASTE.with(|t| t.borrow_mut().height = v);
-            vec![status(format!("new markers are {:.2} m tall", f64::from(v) / 100.0), false)]
+            vec![status(
+                format!("new markers are {:.2} m tall", f64::from(v) / 100.0),
+                false,
+            )]
         }
         (T_COLOUR, PageValue::Index(n)) => {
             TASTE.with(|t| t.borrow_mut().colour = n as u8);
-            vec![status(format!("new markers are {}", COLOURS[(n as usize).min(2)].0), false)]
+            vec![status(
+                format!("new markers are {}", COLOURS[(n as usize).min(2)].0),
+                false,
+            )]
         }
         (T_CLEAR, _) => clear(),
         (row, _) if row >= T_ROW => {
@@ -545,6 +558,8 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
             false,
         )],
         EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
+        // This mode keeps its document as the game writes it: nothing of its own is read from text.
+        EditorCallIn::DocParse(_) => Vec::new(),
         EditorCallIn::Command(c) => match c.command.as_str() {
             "at_corner" => at_corner(),
             "rename" => rename_menu(),

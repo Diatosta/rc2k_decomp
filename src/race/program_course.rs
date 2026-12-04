@@ -305,6 +305,7 @@ pub fn build(
 /// Starts the editor's second phase on the course that is built: the program is given the first
 /// phase's output and the entries it applies. Refused, in words: no editor build is chosen or built,
 /// or its mode has no second phase.
+#[cfg(debug_ui)]
 pub fn start_second_phase(entries: &[EntryInput]) -> Result<course_build::Building, String> {
     let (chosen, base) = {
         let kept = state();

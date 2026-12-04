@@ -1,4 +1,4 @@
-//! The player's store of a mod's documents (`var/mod_data/<mod id>/<file>`): where the editor saves
+//! The player's store of a mod's documents (`var/mods/<mod id>/<file>`): where the editor saves
 //! the documents of a mod that is an archive (a mod in a folder is saved into its folder, which is
 //! its author's), and what a build of that mod reads first, before the mod's own file of the same
 //! name. A mod only names a file of its own data area, never a path: the game puts it in the store
@@ -9,7 +9,7 @@ use rc2k_core::mods::id::ModId;
 use std::path::PathBuf;
 
 /// The folder of the store, as the game's path to it.
-const FOLDER: &str = "var\\mod_data";
+const FOLDER: &str = "var\\mods";
 
 /// The largest file the store holds.
 pub const MOST_BYTES: u64 = 1 << 20;
@@ -64,6 +64,7 @@ pub fn read(mod_id: &str, relative: &str) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// Takes the store file away; whether there was one.
+#[cfg(debug_ui)]
 pub fn remove(mod_id: &str, relative: &str) -> Result<bool, String> {
     let path = path(mod_id, relative)?;
     match std::fs::remove_file(&path) {
@@ -75,6 +76,7 @@ pub fn remove(mod_id: &str, relative: &str) -> Result<bool, String> {
 
 /// `bytes` written as the store file (the old one kept as `.bak`): to a file beside it first, then
 /// moved into place. Refused: a name that is not allowed, more bytes than the store holds.
+#[cfg(debug_ui)]
 pub fn write(mod_id: &str, relative: &str, bytes: &[u8]) -> Result<(), String> {
     if bytes.len() as u64 > MOST_BYTES {
         return Err(format!(
