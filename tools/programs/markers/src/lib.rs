@@ -23,7 +23,7 @@ use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, SelectionRecord, read_answer,
 };
-use rc2k_program::guest::{Failure, editor_query};
+use rc2k_program::guest::{Failure, Level, editor_query, log};
 use rc2k_program::page::{ListItem, Page, PageValue, Widget};
 use rc2k_program::registration::InitOut;
 use std::cell::RefCell;
@@ -207,6 +207,7 @@ fn markers() -> Result<(Vec<Marker>, u32), String> {
     let mut found = Vec::new();
     for record in records.into_iter().filter(|r| r.kind == KIND_MARKER) {
         let Ok(values) = decode_payload(&kind, &record.payload) else {
+            log(Level::Warn, "an entry of the document is not a marker");
             continue;
         };
         let mut marker = Marker {
@@ -437,7 +438,11 @@ fn panel_event(token: u32, value: PageValue) -> Vec<Op> {
 
 /// The pole of each marker, its top marked and named.
 fn pins() -> Result<Vec<Overlay3Cmd>, String> {
-    let (found, _) = markers()?;
+    // The document is the open mode's: with the mode not open the game has none to answer from,
+    // and there is nothing to draw.
+    let Ok((found, _)) = markers() else {
+        return Ok(Vec::new());
+    };
     let mut drawing = Vec::new();
     for m in found {
         let at = m.at.map(|c| c as f32 / UNITS);
@@ -468,7 +473,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
     let ops = match call {
         EditorCallIn::Open(_) => vec![status(
-            "Markers: K is the Put tool, P puts one at the picked corner, Ctrl+K renames",
+            "K is the Put tool, P puts one at the picked corner, Ctrl+K renames the chosen one",
             false,
         )],
         EditorCallIn::Tool(t) => tool(&t.tool, &t.event),

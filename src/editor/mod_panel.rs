@@ -1,0 +1,397 @@
+//! The Item panel's part of a mod's mode: the sections of the mode's panels (the program's page of
+//! widgets, drawn here) and the Entries section the editor builds itself from the kinds' fields
+//! (choose, edit in place, go to, delete). What the player does becomes a `Request` for the next
+//! frame's call of the program, or, for the Entries section, an op applied to the document.
+
+use super::mod_ui::{carry_out, counts, focus};
+use super::mode::{OpenMode, Request};
+use super::state::Editor;
+use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
+use rc2k_core::programs::editor::ui::{section_header, section_shown};
+use rc2k_core::stage_edit::document::view::{
+    fields_of, first_place, title, value_text, with_value,
+};
+use rc2k_program::editor::entry::{FieldType, Value};
+use rc2k_program::editor::ops::Op;
+use rc2k_program::page::{PageValue, Widget};
+
+/// The colour of a line about what the mod could not do.
+const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// The share of a section's width its labels take.
+const LABEL_SHARE: f32 = 0.42;
+
+/// The Item panel's sections of the open mode: the program's, and the document's entries.
+pub(super) fn sections(ui: &Ui, editor: &mut Editor) {
+    let Some(open) = editor.modes.open.as_ref() else {
+        return;
+    };
+    ui.separator();
+    let have = counts(editor);
+    let mut order: Vec<usize> = (0..open.spec.panels.len()).collect();
+    order.sort_by_key(|&n| open.spec.panels[n].order);
+    let mut asks = Vec::new();
+    for n in order {
+        let Some(open) = editor.modes.open.as_ref() else {
+            return;
+        };
+        let spec = &open.spec.panels[n];
+        if !section_shown(spec.when, have) {
+            continue;
+        }
+        let header = format!("{}##panel{n}", section_header(&open.mod_name, &spec.title));
+        if !ui.collapsing_header(header, TreeNodeFlags::DEFAULT_OPEN) {
+            continue;
+        }
+        let section = &open.sections[n];
+        if let Some(why) = &section.failure {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text_colored(WARNING, format!("not shown: {why}"));
+        }
+        if let Some(page) = &section.page {
+            for (w, widget) in page.widgets.iter().enumerate() {
+                let _id = ui.push_id(w as i32);
+                if let Some((token, value)) = widget_ui(ui, widget) {
+                    asks.push(Request::Panel {
+                        section: n,
+                        token,
+                        value,
+                    });
+                }
+            }
+        }
+    }
+    editor.modes.requests.extend(asks);
+    entries_section(ui, editor);
+}
+
+/// A widget of a program's page drawn; the change the player made, if one: the token and value.
+fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
+    let wide = ui.content_region_avail()[0];
+    match widget {
+        Widget::Text(text) => {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text(text);
+            None
+        }
+        Widget::Fact { label, value } => {
+            ui.text_disabled(label);
+            ui.same_line_with_pos(wide * LABEL_SHARE);
+            ui.text(value);
+            None
+        }
+        Widget::List(items) => {
+            let mut change = None;
+            for (n, item) in items.iter().enumerate() {
+                let _id = ui.push_id(n as i32);
+                let _off = ui.begin_disabled_with_cond(!item.enabled);
+                if ui.selectable(&item.label) {
+                    change = Some((item.token, PageValue::Index(n as u32)));
+                }
+                if !item.value.is_empty() {
+                    ui.same_line_with_pos(wide * LABEL_SHARE + 24.0);
+                    ui.text_disabled(&item.value);
+                }
+            }
+            change
+        }
+        Widget::Choice {
+            token,
+            options,
+            selected,
+        } => {
+            let mut at = *selected as usize;
+            ui.set_next_item_width(wide * 0.6);
+            (ui.combo_simple_string("##choice", &mut at, options) && at != *selected as usize)
+                .then_some((*token, PageValue::Index(at as u32)))
+        }
+        Widget::Toggle { token, label, on } => {
+            let mut now = *on;
+            ui.checkbox(label, &mut now)
+                .then_some((*token, PageValue::Bool(now)))
+        }
+        Widget::Number {
+            token,
+            label,
+            min,
+            max,
+            step: _,
+            value,
+            decimals,
+        } => {
+            let scale = 10f64.powi(i32::from(*decimals));
+            let mut typed = f64::from(*value) / scale;
+            ui.set_next_item_width(wide * 0.5);
+            let format = format!("%.{decimals}f");
+            if let Ok(field) = ui
+                .input_double_config(format!("{label}##number"))
+                .try_display_format(format)
+            {
+                field.build(&mut typed);
+            }
+            if ui.is_item_deactivated_after_edit() {
+                let v = (typed * scale)
+                    .round()
+                    .clamp(f64::from(*min), f64::from(*max)) as i32;
+                if v != *value {
+                    return Some((*token, PageValue::Int(v)));
+                }
+            }
+            None
+        }
+        Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
+    }
+}
+
+/// What the Entries section's widgets asked for.
+enum Act {
+    Choose(u32, bool),
+    Delete(u32),
+    GoTo([i32; 3]),
+    Set {
+        id: u32,
+        tag: u16,
+        value: Option<Value>,
+    },
+}
+
+/// The document's entries, listed by the editor from the kinds' fields (no call of the program):
+/// choose, edit the numbers in place, delete, go to.
+fn entries_section(ui: &Ui, editor: &mut Editor) {
+    let Some(open) = editor.modes.open.as_mut() else {
+        return;
+    };
+    let header = format!(
+        "{}##entries",
+        section_header(
+            &open.mod_name,
+            &format!("Entries ({})", open.document.len())
+        )
+    );
+    if !ui.collapsing_header(header, TreeNodeFlags::DEFAULT_OPEN) {
+        return;
+    }
+    let mut acts = Vec::new();
+    if open.document.is_empty() {
+        ui.text_disabled("The document has no entries yet.");
+    }
+    let rows: Vec<(u32, u16, String)> = open
+        .document
+        .entries()
+        .iter()
+        .map(|e| {
+            let name = open
+                .spec
+                .kinds
+                .iter()
+                .find(|k| k.id == e.kind)
+                .map_or_else(|| format!("kind {}", e.kind), |k| title(k, &e.payload));
+            (e.id, e.kind, name)
+        })
+        .collect();
+    for (id, _, name) in &rows {
+        let chosen = open.chosen.contains(id);
+        if ui
+            .selectable_config(format!("{name}##entry{id}"))
+            .selected(chosen)
+            .build()
+        {
+            acts.push(Act::Choose(*id, ui.io().key_ctrl()));
+        }
+    }
+    if let Some(id) = open.chosen.first().copied()
+        && let Some(entry) = open.document.entry(id).cloned()
+        && let Some(kind) = open.spec.kinds.iter().find(|k| k.id == entry.kind).cloned()
+    {
+        ui.separator();
+        match fields_of(&kind, &entry.payload) {
+            Ok(fields) => {
+                for f in fields {
+                    field_ui(ui, open, id, &f.field, f.value, &mut acts);
+                }
+            }
+            Err(why) => ui.text_colored(WARNING, why.0),
+        }
+        if let Some(place) = first_place(&kind, &entry.payload)
+            && ui.button("Go to")
+        {
+            acts.push(Act::GoTo(place));
+        }
+        if first_place(&kind, &entry.payload).is_some() {
+            ui.same_line();
+        }
+        if ui.button("Delete the entry") {
+            acts.push(Act::Delete(id));
+        }
+    }
+    for act in acts {
+        entry_act(editor, act);
+    }
+}
+
+/// One field of the chosen entry: a control by its type; a change becomes an `Act::Set`.
+fn field_ui(
+    ui: &Ui,
+    open: &mut OpenMode,
+    id: u32,
+    field: &rc2k_program::editor::entry::Field,
+    value: Option<Value>,
+    acts: &mut Vec<Act>,
+) {
+    let wide = ui.content_region_avail()[0];
+    let label = format!("{}##f{id}_{}", field.label, field.tag);
+    let Some(value) = value else {
+        ui.text_disabled(format!("{}: not set", field.label));
+        ui.same_line();
+        let fresh = match &field.ty {
+            FieldType::Metres { min, .. } => Some(Value::Milli(*min.max(&0))),
+            FieldType::Int { min, .. } => Some(Value::Int(*min.max(&0))),
+            FieldType::Bool => Some(Value::Bool(false)),
+            FieldType::Text { .. } => Some(Value::Text(String::new())),
+            FieldType::Enum { .. } => Some(Value::Choice(0)),
+            _ => None,
+        };
+        if let Some(fresh) = fresh
+            && ui.button(format!("Set##s{id}_{}", field.tag))
+        {
+            acts.push(Act::Set {
+                id,
+                tag: field.tag,
+                value: Some(fresh),
+            });
+        }
+        return;
+    };
+    ui.set_next_item_width(wide * 0.5);
+    match (&field.ty, &value) {
+        (FieldType::Metres { min, max, decimals }, Value::Milli(v)) => {
+            let mut typed = f64::from(*v) / 1000.0;
+            let format = format!("%.{decimals}f");
+            if let Ok(f) = ui.input_double_config(label).try_display_format(format) {
+                f.build(&mut typed);
+            }
+            if ui.is_item_deactivated_after_edit() {
+                let new = (typed * 1000.0)
+                    .round()
+                    .clamp(f64::from(*min), f64::from(*max)) as i32;
+                if new != *v {
+                    acts.push(Act::Set {
+                        id,
+                        tag: field.tag,
+                        value: Some(Value::Milli(new)),
+                    });
+                }
+            }
+        }
+        (FieldType::Int { min, max }, Value::Int(v)) => {
+            let mut typed = *v;
+            ui.input_int(label, &mut typed);
+            if ui.is_item_deactivated_after_edit() {
+                let new = typed.clamp(*min, *max);
+                if new != *v {
+                    acts.push(Act::Set {
+                        id,
+                        tag: field.tag,
+                        value: Some(Value::Int(new)),
+                    });
+                }
+            }
+        }
+        (FieldType::Bool, Value::Bool(b)) => {
+            let mut now = *b;
+            if ui.checkbox(label, &mut now) {
+                acts.push(Act::Set {
+                    id,
+                    tag: field.tag,
+                    value: Some(Value::Bool(now)),
+                });
+            }
+        }
+        (FieldType::Text { max_chars }, Value::Text(t)) => {
+            let begin = !matches!(&open.typing, Some((i, tag, _)) if *i == id && *tag == field.tag);
+            if begin {
+                open.typing = Some((id, field.tag, t.clone()));
+            }
+            if let Some((_, _, buffer)) = open.typing.as_mut() {
+                ui.input_text(label, buffer).build();
+                if ui.is_item_deactivated_after_edit() {
+                    let new: String = buffer.chars().take(usize::from(*max_chars)).collect();
+                    if new != *t {
+                        acts.push(Act::Set {
+                            id,
+                            tag: field.tag,
+                            value: Some(Value::Text(new)),
+                        });
+                    }
+                    open.typing = None;
+                }
+            }
+        }
+        (FieldType::Enum { options }, Value::Choice(n)) => {
+            let mut at = usize::from(*n);
+            if ui.combo_simple_string(label, &mut at, options) && at != usize::from(*n) {
+                acts.push(Act::Set {
+                    id,
+                    tag: field.tag,
+                    value: Some(Value::Choice(at as u8)),
+                });
+            }
+        }
+        (ty, value) => {
+            ui.text_disabled(&field.label);
+            ui.same_line_with_pos(wide * LABEL_SHARE);
+            ui.text(value_text(ty, value));
+        }
+    }
+}
+
+/// One of the Entries section's acts done: a change is an op applied to the document (one undo
+/// step), so the program is not asked.
+fn entry_act(editor: &mut Editor, act: Act) {
+    match act {
+        Act::Choose(id, add) => {
+            if let Some(open) = editor.modes.open.as_mut() {
+                if add {
+                    if let Some(at) = open.chosen.iter().position(|c| *c == id) {
+                        open.chosen.remove(at);
+                    } else {
+                        open.chosen.push(id);
+                    }
+                } else {
+                    open.chosen = vec![id];
+                }
+                open.typing = None;
+            }
+        }
+        Act::GoTo(place) => focus(editor, place),
+        Act::Delete(id) => {
+            carry_out_host(editor, vec![Op::Remove { id }]);
+            if let Some(open) = editor.modes.open.as_mut() {
+                open.chosen.retain(|c| *c != id);
+            }
+        }
+        Act::Set { id, tag, value } => {
+            let Some(open) = editor.modes.open.as_ref() else {
+                return;
+            };
+            let Some(entry) = open.document.entry(id) else {
+                return;
+            };
+            let Some(kind) = open.spec.kinds.iter().find(|k| k.id == entry.kind) else {
+                return;
+            };
+            match with_value(kind, &entry.payload, tag, value) {
+                Ok(payload) => carry_out_host(editor, vec![Op::Replace { id, payload }]),
+                Err(why) => editor.refuse(why.0),
+            }
+        }
+    }
+}
+
+/// Ops of the editor's own (the Entries section's edits), applied like a program's.
+fn carry_out_host(editor: &mut Editor, ops: Vec<Op>) {
+    let before = editor.message.clone();
+    carry_out(editor, ops);
+    if editor.message == before {
+        editor.message = "the entry changed (Ctrl+Z takes it back)".to_owned();
+    }
+}

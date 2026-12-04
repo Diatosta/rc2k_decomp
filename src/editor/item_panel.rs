@@ -26,6 +26,8 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }
+    // A mod's sections come before the long texture list, where they are seen.
+    super::mod_panel::sections(ui, editor);
     if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
         browser::section(ui, editor);
     }
@@ -38,7 +40,6 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if ui.collapsing_header(format!("{tool}##tool"), TreeNodeFlags::DEFAULT_OPEN) {
         tool_ui::options(ui, editor);
     }
-    super::mod_ui::sections(ui, editor);
     ui.separator();
     stage_ui::stage_ui(ui, editor);
 }

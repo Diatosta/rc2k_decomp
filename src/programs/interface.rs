@@ -537,7 +537,8 @@ impl InterfaceHost {
                     live.editor_off.push(handler);
                     let name = self.programs[n].spec.mod_name.clone();
                     self.notify(format!(
-                        "The mod {name}'s editor handler was switched off: it failed too often ({why}). It stays off until the mods are read again."
+                        "The mod {name}'s {} handler was switched off: it failed too often ({why}). It stays off until the mods are read again.",
+                        event.name()
                     ));
                 }
                 EditorCall::Refused(why)

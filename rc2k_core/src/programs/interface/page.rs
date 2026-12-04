@@ -222,6 +222,37 @@ mod tests {
     }
 
     #[test]
+    fn facts_and_numbers_with_decimals_pass_and_too_many_decimals_do_not() {
+        let number = |decimals| Widget::Number {
+            token: 1,
+            label: "Height".into(),
+            min: 0,
+            max: 50_000,
+            step: 25,
+            value: 1250,
+            decimals,
+        };
+        let p = page(vec![
+            Widget::Fact {
+                label: "Origin".into(),
+                value: "stage 41".into(),
+            },
+            Widget::Fact {
+                label: "Empty".into(),
+                value: String::new(),
+            },
+            number(2),
+        ]);
+        assert_eq!(decode_page(&bytes(&p)), Ok(p));
+        assert!(decode_page(&bytes(&page(vec![number(MAX_NUMBER_DECIMALS + 1)]))).is_err());
+        let blank = page(vec![Widget::Fact {
+            label: String::new(),
+            value: "x".into(),
+        }]);
+        assert!(decode_page(&bytes(&blank)).is_err());
+    }
+
+    #[test]
     fn titles_are_needed_once() {
         assert!(decode_page(&BlockWriter::new().finish()).is_err());
         let mut block = BlockWriter::new();
