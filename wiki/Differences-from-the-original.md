@@ -17,6 +17,7 @@ the switches of the command line are on [Running and options](Running-and-option
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
 - **Replacement textures of any size**: a texture's picture replaced by a larger one (`TX0900.png`, or the PCX itself at a larger size) drawn by the GPU renderer: [Graphics and the screen](#graphics-and-the-screen).
 - **Mods can draw HUD pieces** over the race for each player (flat shapes, anchored to the screen's corners and edges at any width, switched, scaled and moved on the mod's page): [Racing and the HUD](#racing-and-the-hud).
+- **Mod stages can be cut into sections** with their own look (sky, light, fog, rain or snow, changing gradually from one place to another) and their own times and progress bar parts: [Course sections](Course-sections).
 - **Mods can add entries to a page of the mods list** (a message, a change of the mod's own settings, a way to its settings), listed on the mod's page under "menu entries": [Mod programs](Mod-programs#menu-entries).
 - **The GPU renderer, a 3D resolution up to 200 %, anisotropic filtering, anti-aliasing and sharp scaling**, on a second graphics page: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
@@ -343,6 +344,9 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   pauses until a key when its window stops being the active one.
 - The race's **leave question** is drawn at the timer's size on a dark plate, with the pictures of
   the buttons that answer it.
+- A **mod stage may be cut into sections** (a `sections.toml`): each has its own look (sky, light, fog, rain or snow) that changes
+  gradually from one place to another, and its own part of the progress bar and its own time at its end ([Course sections](Course-sections));
+  the game's own stages are one section and unchanged.
 - A **course may be longer** than the game's own stages: up to 24576 checkpoints (the game's
   longest has about 5100), 2048 replay camera faces to a set (1024) and 524287 faces (the game's
   room was about 262000), and the panel's distance goes on past 65.5 km along the line instead of

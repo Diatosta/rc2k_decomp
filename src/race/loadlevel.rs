@@ -403,9 +403,13 @@ fn finish_level(
             &mut || crate::race::init_pace_notes::init_pace_notes(race),
             None,
         )?;
+        // The course's sections, if it has them: the overlay's parts follow them.
+        crate::race::sections::set_up(race)?;
         s.log(Word::InitOverlay);
         s.indent(3);
         crate::race::init_overlay::init_overlay(race, scene)?;
+    } else {
+        crate::race::sections::clear();
     }
     use crate::scene::find_object_of_kind::find_object_of_kind;
     let mut marker = find_object_of_kind(0x7A, scene);

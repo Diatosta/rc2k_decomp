@@ -9,6 +9,7 @@ use crate::race::owner_course::Course;
 use crate::race::view_state::ViewState;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::race::look::{Skies, Sky};
 use rc2k_core::scene::lamps::LightKind;
 
 /// `race::draw_distance_settings`: the draw distance's level
@@ -228,14 +229,17 @@ pub fn place_view(
     Ok(())
 }
 
-/// `race::sky_matrix`: `made_object_matrix` for the sky: a turn about y by
-/// -(`race().course.stage_prefs.sky_turn` << 8), placed at (0,
-/// `race().course.stage_prefs.sky_height` << 8, 0) (into `place` ..), the copy with the
-/// place (`turned_matrix`) scaled by (`farthest_scaled` << 4) / 16 (`size`), times
-/// `view_turn_matrix`.
-pub fn sky_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), BadInput> {
+/// `race::sky_matrix`: `made_object_matrix` for the sky: a turn about y by -(`turn` << 8), placed
+/// at (0, `height` << 8, 0) (into `place` ..), the copy with the place (`turned_matrix`) scaled by
+/// (`farthest_scaled` << 4) / 16 (`size`), times `view_turn_matrix`. The turn and height are the
+/// stage preferences' (`sky_turn`, `sky_height`), or those of a section's sky.
+pub fn sky_matrix(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    turn: u32,
+    height: u32,
+) -> Result<(), BadInput> {
     use crate::scene::matrix;
-    let angle = (ctx.reads.stage_prefs.read(|p| p.sky_turn) << 8).wrapping_neg();
+    let angle = (turn << 8).wrapping_neg();
     let mut kept = ctx.view.matrices.borrow_mut();
     let m = &mut *kept;
     matrix::set_turn_y(
@@ -244,7 +248,7 @@ pub fn sky_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Ba
         &mut m.turn_y_work,
         angle,
     );
-    let height = ctx.reads.stage_prefs.read(|p| p.sky_height) << 8;
+    let height = height << 8;
     ctx.view.object.borrow_mut().place[0] = 0u32;
     ctx.view.object.borrow_mut().place[2] = 0u32;
     ctx.view.object.borrow_mut().place[1] = height;
@@ -546,12 +550,59 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     if mode == 1 || mode == 2 {
         return Ok(());
     }
-    sky_matrix(ctx)?;
+    let (turn, height) = ctx.reads.stage_prefs.read(|p| (p.sky_turn, p.sky_height));
+    // The sky of a course made of sections is the one of the car this view shows: its section's,
+    // or between two sections' looks the old one whole and the new one drawn over it, as
+    // see-through as the change has gone.
+    let sectioned = sky_of_view(ctx)?;
+    let skies = sectioned.unwrap_or(Skies {
+        under: Sky {
+            slot: crate::race::sections::OWN_SKY_SLOT,
+            turn,
+            height,
+        },
+        over: None,
+    });
+    draw_one_sky(ctx, skies.under, None)?;
+    if let Some((sky, amount)) = skies.over {
+        draw_one_sky(ctx, sky, Some(amount))?;
+    }
+    if sectioned.is_some() {
+        // The sun's glare is turned by the matrix of the sky of the preferences in force (the
+        // look's own turn and height), as it is in a stage's own race.
+        sky_matrix(ctx, turn, height)?;
+    }
+    crate::scene::depth_buffer_on::depth_buffer(ctx.part, true);
+    ctx.view.light.borrow_mut().view_kind = 0;
+    ctx.view.face.borrow_mut().no_far_clip = 0;
+    place_sun(ctx)
+}
+
+/// The skies to draw in this view of a course made of sections, for the checkpoint of the car the
+/// view shows; `None` for any other race.
+fn sky_of_view(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<Option<Skies>, Refused> {
+    if !crate::race::sections::is_active() {
+        return Ok(None);
+    }
+    let view = ctx.view.drawn_view(ctx.race) as usize;
+    let car = ctx.reads.view.view_number(view)?;
+    let checkpoint = ctx.reads.frame_cars.car(car)?.checkpoint;
+    Ok(crate::race::sections::skies_for(checkpoint))
+}
+
+/// Draws one sky: its matrix, its object, full light, `view_kind` 4 and `no_far_clip` 1; with
+/// `amount`, every face of it see-through by that much (a byte).
+fn draw_one_sky(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    sky: Sky,
+    amount: Option<u32>,
+) -> Result<(), Refused> {
+    sky_matrix(ctx, sky.turn, sky.height)?;
     {
         let mut kept = ctx.view.matrices.borrow_mut();
         kept.object_matrix_slots = kept.made_object_matrix.map(f32::to_bits);
     }
-    ctx.view.cars.borrow_mut().object_number = 1;
+    ctx.view.cars.borrow_mut().object_number = sky.slot;
     ctx.view.light.borrow_mut().view_kind = 4;
     ctx.view.light.borrow_mut().light_lowest = 0xFF;
     ctx.view.light.borrow_mut().light_highest = 0xFF;
@@ -561,18 +612,17 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     ctx.view.face.borrow_mut().no_far_clip = 1;
     crate::scene::glow_render_states::glow_render_states(ctx.part);
     ctx.view.light.borrow_mut().light_kind = LightKind::Off;
+    ctx.view.object.borrow_mut().all_see_through = amount.unwrap_or(0);
     // The matrix is taken where its copy was left: past `made_object_matrix`.
-    crate::scene::draw_scene_object::draw_scene_object_with_steps(
+    let drawn = crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
             DescribedMatrix::SkyCopy,
         )),
-    )?;
-    crate::scene::depth_buffer_on::depth_buffer(ctx.part, true);
-    ctx.view.light.borrow_mut().view_kind = 0;
-    ctx.view.face.borrow_mut().no_far_clip = 0;
-    place_sun(ctx)
+    );
+    ctx.view.object.borrow_mut().all_see_through = 0;
+    drawn
 }
 
 /// The sun: its direction from the stage's sun angles, turned by the sky's matrix, and when it is

@@ -308,6 +308,13 @@ Not replaced:
 A sample (a gradient menu picture, a checker texture, a beep and a cube for a menu object, all made
 by a script from nothing of the game's) is how the tests prove that the files are taken.
 
+### A stage's sections
+
+A stage's folder may hold a `sections.toml` and the look files (`<name>.look`) it names: the stage is then a course
+of sections, each with its own sky, light, fog and weather (changing from one place to another) and its own time, shown in
+the progress bar. The file and the looks are part of the stage's fingerprint, as its course is. The format is on
+[Course sections](Course-sections).
+
 ### A stage's own pictures
 
 A stage's folder may hold pictures of its own: `tx0902.pcx`, `tx0904.pcx` ... `tx0988.pcx` (even numbers 902 to 988, the
