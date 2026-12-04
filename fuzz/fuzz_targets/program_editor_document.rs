@@ -111,6 +111,9 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         assert!(doc.history_len().0 <= MAX_DOCUMENT_HISTORY);
         assert!(doc.history_bytes() <= MAX_DOCUMENT_HISTORY_BYTES);
     }
+    // The newest state, whatever was undone before: undoing back to the oldest and redoing
+    // forward must meet it again.
+    while doc.redo().is_some() {}
     let end = doc.entries().to_vec();
     while doc.undo().is_some() {}
     assert!(doc.history_len().0 == 0);
