@@ -370,7 +370,11 @@ editor's gaps view marked it in red.
 Where the stage's land goes on behind its fence up to a tree wall, the road's land behind its own fence is made in
 faces as wide as the stage's (8 m, up to five more stations between the wall and the backdrop), and the backdrop stands
 on the height of the stage's tree wall's foot at the join (it eases to the road's own foot as the stage's land does), not
-on the road's wall's foot below it. Behind the one backdrop the land rises in two stretches that close the view; there
+on the road's wall's foot below it. The stations of that floor stay a face's width apart (the stage's own width at the join) as the
+backdrop closes on the wall, and the ones it has overtaken meet at its foot with no face: squeezed over the narrowing floor they
+were streaks of the picture, a metre across and eight long. Behind a stage's tree wall (one that is no fence's) the floor lies from the
+first row, before the road's backdrop that stands behind it from the first metre: it was left out as far as the stage's own wall
+stands, and a hole through which the void showed lay behind it. Behind the one backdrop the land rises in two stretches that close the view; there
 is no second backdrop (three sets of trees stood beside the road before). After the roads are made the builder's land that the car does not drive on is laid on
 the stage's own land (`rc2k_joined::stitch`): land of it that the stage's land covers ends on the stage land's front
 edge (a face wholly under it, by the plan and up to 3 m below it, is left out, and a corner under it is moved along the
@@ -383,6 +387,18 @@ and its edge was a step with the sky showing through at its ends. Last, a point 
 point of the course (a stage's, which never moves, else the builder's of the lowest number) is given up for it, except where a face
 would fold on itself, and the strips' ends within 2 cm of an end of the edge they lie on are that end: the editor takes points a
 millimetre apart as two places, so points a centimetre apart were several places on one spot.
+
+The ends of the road's walls meet the stages': after the roads are made, an end of the builder's wall (a tall upright face, 4 m or more)
+that no other wall ends at, and that lies within 4.5 m on the plan and 3 m in height of an end of a stage's wall that goes on the way back
+along it, is moved onto that end (`rc2k_joined::wall_ends`: the wall's points at the end, and a land corner at its foot, go to the stage's
+end, at its foot's height). The road's wall stands on the line the stage's measured at the route's end, not where the stage's last face
+stands, and the two ends lay a metre or three apart, with the sky showing through between them. The stage's wall never moves.
+
+A stage's land is darkened at its corners beside its tree wall (the wall's shadow). Where the road is joined the stage's walls are cut
+off and the road's stand elsewhere, so a stage's land near the join could keep dark corners with no wall beside them, a band of
+shadow across open land. Corners of the stage's land that are shaded (light below 0x80), that lie within 25 m of one of the road's
+walls and have no wall's foot within 3.5 m, are given the light of the brightest corner of their face (`rc2k_joined::shade`); shade
+beside a wall stays.
 
 ## The editor's queries and world overlays
 

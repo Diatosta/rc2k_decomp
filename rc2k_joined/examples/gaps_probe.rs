@@ -134,9 +134,11 @@ fn main() {
                 let o = built.course.origins.get(n).copied().flatten();
                 let c = inspect::face_corners(&image, &image.faces[n]);
                 println!(
-                    "face {n} origin {:?} bytes {:02x?}",
+                    "face {n} origin {:?} bytes {:02x?} light {:02x?} back light {:02x?}",
                     o.map(|o| (o.stage, o.face)),
-                    &image.faces[n][..4]
+                    &image.faces[n][..4],
+                    &image.faces[n][0x14..0x18],
+                    &image.faces[n][0x28..0x2C]
                 );
                 for (k, p) in c.iter().enumerate() {
                     println!(
@@ -168,13 +170,14 @@ fn main() {
                     .collect();
                 let o = built.course.origins.get(n).copied().flatten();
                 println!(
-                    "face {n} o{:?} {:?} tex{} sw{:04x} flat {:.2} {}",
+                    "face {n} o{:?} {:?} tex{} sw{:04x} flat {:.2} {} light {:02x?}",
                     o.map(|o| (o.stage, o.face)),
                     info.class,
                     info.texture,
                     info.switches,
                     info.flatness.unwrap_or(-1.0),
-                    ring.join(" ")
+                    ring.join(" "),
+                    &image.faces[n][0x14..0x18]
                 );
             }
         }
