@@ -10,7 +10,7 @@ use super::course::{
 };
 
 /// A face with a height share of its normal below this stands upright.
-const UPRIGHT_BELOW: f64 = 0.5;
+pub const UPRIGHT_BELOW: f64 = 0.5;
 
 /// The switches bit of a face the car does not drive on.
 const NOT_DRIVEN_ON: u16 = 0x80;

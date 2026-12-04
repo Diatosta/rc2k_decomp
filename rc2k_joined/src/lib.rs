@@ -22,6 +22,7 @@ pub mod doc_entries;
 pub mod editor_mode;
 pub mod entries;
 pub mod fade;
+pub mod foot;
 pub mod game;
 pub mod inspect;
 pub mod join_doc;
@@ -1379,6 +1380,12 @@ pub fn build_rally(
     // The one table of textures: each entry the faces read once, the faces naming the table's.
     let banks = entries.banks();
     let textures = entries::unify(&banks, &owners, &mut combined.faces)?;
+    // The builder's land is laid on the feet of the walls it stands against: a corner a little off
+    // a wall's foot leaves a strip the sky shows through.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    foot::lay_on_feet(&mut combined, |face| made[face]);
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
     // The joins file's edits of the finished course's faces come last of all, applied to the course
