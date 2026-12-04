@@ -1,0 +1,477 @@
+//! The look of a course at a place: the light, fog, sun, lamps, rain or snow and sky a stage's
+//! preferences hold, and how one look turns into another between two places.
+//!
+//! A look is a stage's preferences file (`race::stage_files`). `overlay` writes the look that is
+//! `t` of the way from one to another into a race's own preferences, field by field with the
+//! rule of each; what is not a number to mix is mixed by drawing both (the sky, `mix_skies`: the
+//! old fades out as the new fades in) or switches half way (the flags that only say on or off).
+//! At `t` 0 and 1 the result is the look's own, to the byte.
+
+use crate::race::stage_files::PREFS_SIZE;
+
+/// The dword at `at` of a preferences file.
+pub fn dword(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn set_dword(bytes: &mut [u8], at: usize, value: u32) {
+    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+// The places in a stage's preferences of what is mixed.
+const SKY_HEIGHT_AT: usize = 0x664;
+const SKY_TURN_AT: usize = 0x680;
+const PRECIPITATION_AT: usize = 0x690;
+const NOISE_PICK_AT: usize = 0x698;
+const LAMP_TABLES_AT: usize = 0x1898;
+const GLARE_END: usize = 0x18C8;
+/// A face's see-through value of full opacity (a byte).
+const OPAQUE: u32 = 0xFF;
+/// The most rain or snow the engine tells apart: an amount is held to a byte.
+const MOST_FALL: u32 = 0xFF;
+/// A turn's whole circle: the sun's turn is a byte.
+const TURN: i32 = 256;
+
+/// How a run of dwords changes from one look's to the next's.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// Each dword, as a signed number, moves in proportion.
+    Linear,
+    /// A turn (a byte), moving the short way round.
+    Turn,
+    /// The first stage's until half way, then the next's.
+    Switch,
+}
+
+/// A run of `words` dwords from `at`, with its rule.
+struct Field {
+    at: usize,
+    words: usize,
+    rule: Rule,
+}
+
+const fn field(at: usize, words: usize, rule: Rule) -> Field {
+    Field { at, words, rule }
+}
+
+/// What changes with the weather and the time of day, by the places in the preferences. Not here:
+/// the rain and snow (their own rule, `Fall`). The stage's lighting switch (0x668) is left to the
+/// race: a race's scene is always lit with the stage's own colours, whatever the switch says.
+const FIELDS: [Field; 12] = [
+    // The dark, lit and fog colours.
+    field(0x600, 9, Rule::Linear),
+    // The light's level and strength.
+    field(0x630, 2, Rule::Linear),
+    // The fog's low, end and near figures.
+    field(0x654, 3, Rule::Linear),
+    // The sky's height (each sky is drawn at its own; the mixed one only turns the sun's glare).
+    field(0x664, 1, Rule::Linear),
+    // The fog's high figure, the shine and the shadow.
+    field(0x66C, 3, Rule::Linear),
+    // The flat-depth and shown switches.
+    field(0x678, 2, Rule::Switch),
+    // The sky's turn (the sun's glare is drawn at the sun's turn and the sky's together, turned by
+    // the sky's own turn, so the mixed figure keeps it from stepping), the sun's turn and height.
+    field(0x680, 2, Rule::Turn),
+    field(0x688, 1, Rule::Linear),
+    // The flags of the cars' lights, marks and lamps.
+    field(0x69C, 2, Rule::Switch),
+    // The fog's start, the objects' light strength and the fog's far figure.
+    field(0x6A4, 3, Rule::Linear),
+    // The lamps', the car's light and the glare's colours.
+    field(
+        LAMP_TABLES_AT,
+        (GLARE_END - LAMP_TABLES_AT) / 4,
+        Rule::Linear,
+    ),
+    // The tables the draw distance picks its figures from: the reach, the fog's end, start, low
+    // and high figures and the nearer figure, five levels each.
+    field(0x1FD4, 30, Rule::Linear),
+];
+
+/// A look's sky: the object it is drawn from (a slot of the race's object table), and its turn
+/// and height as the preferences hold them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sky {
+    pub slot: u32,
+    pub turn: u32,
+    pub height: u32,
+}
+
+impl Sky {
+    /// The sky of a stage's preferences, drawn from `slot`.
+    pub fn of(prefs: &[u8], slot: u32) -> Self {
+        Self {
+            slot,
+            turn: dword(prefs, SKY_TURN_AT),
+            height: dword(prefs, SKY_HEIGHT_AT),
+        }
+    }
+}
+
+/// The skies drawn at one place of the route: `under` whole, and over it, when the look is
+/// between two stages', the next stage's, `amount` of 255 opaque.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Skies {
+    pub under: Sky,
+    pub over: Option<(Sky, u32)>,
+}
+
+/// The skies `t` of the way from one stage's look to the next's: the old sky whole with the new
+/// one drawn over it `t` as opaque, which is the old fading out and the new fading in. One sky
+/// alone at the ends, and when the two are the same.
+pub fn mix_skies(from: Sky, to: Sky, t: f64) -> Skies {
+    let amount = (t * f64::from(OPAQUE))
+        .round()
+        .clamp(0.0, f64::from(OPAQUE)) as u32;
+    match amount {
+        _ if from == to => Skies {
+            under: if t < 0.5 { from } else { to },
+            over: None,
+        },
+        0 => Skies {
+            under: from,
+            over: None,
+        },
+        OPAQUE => Skies {
+            under: to,
+            over: None,
+        },
+        _ => Skies {
+            under: from,
+            over: Some((to, amount)),
+        },
+    }
+}
+
+/// A rain or snow fall: the range its amount is scaled into (the amount at a place is a noise map
+/// scaled into it) and whether it is snow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fall {
+    pub range: [u32; 2],
+    pub snow: bool,
+}
+
+impl Fall {
+    /// The fall a look's preferences hold.
+    pub fn of(prefs: &[u8]) -> Self {
+        Self::read(prefs)
+    }
+
+    fn read(prefs: &[u8]) -> Self {
+        Self {
+            range: [
+                dword(prefs, PRECIPITATION_AT),
+                dword(prefs, PRECIPITATION_AT + 4),
+            ],
+            snow: dword(prefs, NOISE_PICK_AT) != 0,
+        }
+    }
+
+    fn write(self, prefs: &mut [u8]) {
+        set_dword(prefs, PRECIPITATION_AT, self.range[0]);
+        set_dword(prefs, PRECIPITATION_AT + 4, self.range[1]);
+        set_dword(prefs, NOISE_PICK_AT, u32::from(self.snow));
+    }
+
+    fn none(self) -> bool {
+        self.range == [0, 0]
+    }
+
+    /// The range with amounts held to what the engine tells apart, each bound `by` as much.
+    fn held_by(self, by: f64) -> [u32; 2] {
+        self.range.map(|bound| scale(bound.min(MOST_FALL), by))
+    }
+}
+
+fn scale(value: u32, by: f64) -> u32 {
+    (f64::from(value) * by).round() as u32
+}
+
+/// A fall `t` of the way from one look's to the next's. Amounts are held to the byte the engine
+/// holds them to, so that a heavy fall (999) does not reach its full amount a quarter of the way
+/// in. A stage with no fall takes the other's kind and the fall grows from, or fades to, nothing;
+/// rain into snow (or snow into rain) fades the first out by half way and the second in after it.
+pub fn mix_fall(from: Fall, to: Fall, t: f64) -> Fall {
+    let lerp = |a: [u32; 2], b: [u32; 2]| {
+        [0, 1].map(|n| (f64::from(a[n]) + (f64::from(b[n]) - f64::from(a[n])) * t).round() as u32)
+    };
+    match (from.none(), to.none()) {
+        (true, true) => Fall {
+            range: [0, 0],
+            snow: if t < 0.5 { from.snow } else { to.snow },
+        },
+        (true, false) => Fall {
+            range: lerp([0, 0], to.held_by(1.0)),
+            snow: to.snow,
+        },
+        (false, true) => Fall {
+            range: lerp(from.held_by(1.0), [0, 0]),
+            snow: from.snow,
+        },
+        (false, false) if from.snow == to.snow => Fall {
+            range: lerp(from.held_by(1.0), to.held_by(1.0)),
+            snow: from.snow,
+        },
+        (false, false) if t < 0.5 => Fall {
+            range: from.held_by(1.0 - 2.0 * t),
+            snow: from.snow,
+        },
+        (false, false) => Fall {
+            range: to.held_by(2.0 * t - 1.0),
+            snow: to.snow,
+        },
+    }
+}
+
+/// A turn (a byte) `t` of the way from `a` to `b`, the short way round.
+fn mix_turn(a: u32, b: u32, t: f64) -> u32 {
+    let (a, b) = ((a & 0xFF) as i32, (b & 0xFF) as i32);
+    let short = (b - a + TURN / 2).rem_euclid(TURN) - TURN / 2;
+    ((f64::from(a) + f64::from(short) * t).round() as i32).rem_euclid(TURN) as u32
+}
+
+/// Writes the look of a stage's preferences `from` that is `t` of the way to the preferences `to`
+/// into `into` (a race's own, which keeps the rest). At `t` 0 and 1 it is the stage's own look to
+/// the byte.
+pub fn overlay(into: &mut [u8], from: &[u8], to: &[u8], t: f64) {
+    if t <= 0.0 || t >= 1.0 {
+        let stage = if t <= 0.0 { from } else { to };
+        for field in &FIELDS {
+            let at = field.at;
+            into[at..at + 4 * field.words].copy_from_slice(&stage[at..at + 4 * field.words]);
+        }
+        Fall::read(stage).write(into);
+        return;
+    }
+    for field in &FIELDS {
+        for word in 0..field.words {
+            let at = field.at + 4 * word;
+            let (x, y) = (dword(from, at), dword(to, at));
+            let value = match field.rule {
+                Rule::Linear => {
+                    let (x, y) = (f64::from(x as i32), f64::from(y as i32));
+                    (x + (y - x) * t).round() as i32 as u32
+                }
+                Rule::Turn => mix_turn(x, y, t),
+                Rule::Switch => {
+                    if t < 0.5 {
+                        x
+                    } else {
+                        y
+                    }
+                }
+            };
+            set_dword(into, at, value);
+        }
+    }
+    mix_fall(Fall::read(from), Fall::read(to), t).write(into);
+}
+
+/// The preferences `own` with the look of the file `file` (a stage's settings file) laid over
+/// them: the fields `overlay` mixes come from the file, the rest stay. Refused: either is not the
+/// size of a stage's preferences.
+pub fn laid_over(own: &[u8], file: &[u8]) -> Result<Vec<u8>, String> {
+    for (what, bytes) in [("the stage's own settings", own), ("the look's file", file)] {
+        if bytes.len() != PREFS_SIZE {
+            return Err(format!(
+                "{what} are {} bytes, not the {PREFS_SIZE} of a stage's settings",
+                bytes.len()
+            ));
+        }
+    }
+    let mut laid = own.to_vec();
+    overlay(&mut laid, file, file, 0.0);
+    Ok(laid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prefs(level: u32) -> Vec<u8> {
+        let mut p = vec![0u8; PREFS_SIZE];
+        set_dword(&mut p, 0x630, level);
+        p
+    }
+
+    fn at(p: &[u8], at: usize) -> u32 {
+        dword(p, at)
+    }
+
+    #[test]
+    fn the_ends_are_the_stages_own_look_to_the_byte() {
+        let mut a = prefs(100);
+        let mut b = prefs(200);
+        set_dword(&mut a, 0x618, 30);
+        set_dword(&mut b, 0x618, 90);
+        set_dword(&mut b, PRECIPITATION_AT, 5);
+        set_dword(&mut b, NOISE_PICK_AT, 1);
+        let mut live = prefs(7);
+        overlay(&mut live, &a, &b, 0.0);
+        assert_eq!(live, a);
+        overlay(&mut live, &a, &b, 1.0);
+        assert_eq!(live, b);
+    }
+
+    #[test]
+    fn colours_and_figures_move_in_proportion() {
+        let mut a = prefs(100);
+        let mut b = prefs(200);
+        set_dword(&mut a, 0x618, 30);
+        set_dword(&mut b, 0x618, 90);
+        // A signed figure (the fog's end is negative).
+        set_dword(&mut a, 0x658, (-100i32) as u32);
+        set_dword(&mut b, 0x658, (-300i32) as u32);
+        let mut live = prefs(0);
+        overlay(&mut live, &a, &b, 0.25);
+        assert_eq!(at(&live, 0x630), 125);
+        assert_eq!(at(&live, 0x618), 45);
+        assert_eq!(at(&live, 0x658) as i32, -150);
+    }
+
+    #[test]
+    fn the_skies_cross_fade_with_the_look() {
+        let old = Sky {
+            slot: 70,
+            turn: 10,
+            height: 0,
+        };
+        let new = Sky {
+            slot: 77,
+            turn: 200,
+            height: 5,
+        };
+        assert_eq!(mix_skies(old, new, 0.0).over, None);
+        assert_eq!(mix_skies(old, new, 0.0).under, old);
+        assert_eq!(mix_skies(old, new, 0.001).under, old);
+        assert_eq!(mix_skies(old, new, 0.001).over, None);
+        let half = mix_skies(old, new, 0.5);
+        assert_eq!((half.under, half.over), (old, Some((new, 128))));
+        let late = mix_skies(old, new, 0.999);
+        assert_eq!((late.under, late.over), (new, None));
+        assert_eq!(mix_skies(old, new, 1.0).under, new);
+        // The same sky on both sides is drawn once.
+        assert_eq!(mix_skies(old, old, 0.5).over, None);
+        // The new sky's opacity only grows.
+        let mut last = 0;
+        for step in 1..100 {
+            let amount = mix_skies(old, new, f64::from(step) / 100.0)
+                .over
+                .map_or(OPAQUE, |(_, a)| a);
+            assert!(amount >= last);
+            last = amount;
+        }
+    }
+
+    #[test]
+    fn a_sky_is_read_from_the_preferences() {
+        let mut p = prefs(0);
+        set_dword(&mut p, SKY_TURN_AT, 110);
+        set_dword(&mut p, SKY_HEIGHT_AT, (-30i32) as u32);
+        let sky = Sky::of(&p, 3);
+        assert_eq!((sky.slot, sky.turn, sky.height as i32), (3, 110, -30));
+    }
+
+    #[test]
+    fn the_sun_turns_the_short_way_and_switches_change_at_half() {
+        assert_eq!(mix_turn(250, 10, 0.5), 2);
+        assert_eq!(mix_turn(10, 250, 0.5), 2);
+        assert_eq!(mix_turn(100, 200, 0.5), 150);
+        assert_eq!(mix_turn(0, 0, 0.7), 0);
+        let mut a = prefs(0);
+        let mut b = prefs(0);
+        set_dword(&mut a, 0x6A0, 0);
+        set_dword(&mut b, 0x6A0, 1);
+        let mut live = prefs(0);
+        overlay(&mut live, &a, &b, 0.49);
+        assert_eq!(at(&live, 0x6A0), 0);
+        overlay(&mut live, &a, &b, 0.5);
+        assert_eq!(at(&live, 0x6A0), 1);
+    }
+
+    #[test]
+    fn snow_grows_from_nothing_over_the_whole_mix() {
+        let none = Fall {
+            range: [0, 0],
+            snow: true,
+        };
+        let heavy = Fall {
+            range: [999, 999],
+            snow: true,
+        };
+        assert_eq!(mix_fall(none, heavy, 0.5).range, [128, 128]);
+        assert!(mix_fall(none, heavy, 0.5).snow);
+        assert_eq!(mix_fall(heavy, none, 0.25).range, [191, 191]);
+        // A stage with no fall takes the other's kind, whatever it has itself.
+        let dry = Fall {
+            range: [0, 0],
+            snow: false,
+        };
+        assert!(mix_fall(dry, heavy, 0.1).snow);
+        assert!(!mix_fall(dry, dry, 0.1).snow);
+        // Two falls of one kind move in proportion.
+        let light = Fall {
+            range: [10, 150],
+            snow: true,
+        };
+        assert_eq!(mix_fall(heavy, light, 0.5).range, [133, 203]);
+    }
+
+    #[test]
+    fn rain_into_snow_stops_before_the_snow_starts() {
+        let rain = Fall {
+            range: [100, 200],
+            snow: false,
+        };
+        let snow = Fall {
+            range: [50, 100],
+            snow: true,
+        };
+        let early = mix_fall(rain, snow, 0.25);
+        assert!(!early.snow);
+        assert_eq!(early.range, [50, 100]);
+        assert_eq!(mix_fall(rain, snow, 0.5).range, [0, 0]);
+        let late = mix_fall(rain, snow, 0.75);
+        assert!(late.snow);
+        assert_eq!(late.range, [25, 50]);
+    }
+
+    #[test]
+    fn a_look_file_is_laid_over_the_stages_own_settings() {
+        let mut own = prefs(100);
+        set_dword(&mut own, 0x100, 77);
+        let mut file = prefs(200);
+        set_dword(&mut file, 0x100, 88);
+        set_dword(&mut file, SKY_TURN_AT, 9);
+        let laid = laid_over(&own, &file).unwrap();
+        assert_eq!(at(&laid, 0x630), 200);
+        assert_eq!(at(&laid, SKY_TURN_AT), 9);
+        // What is not a look stays the stage's.
+        assert_eq!(at(&laid, 0x100), 77);
+        assert!(laid_over(&own, &file[1..]).is_err());
+        assert!(laid_over(&own[1..], &file).is_err());
+    }
+
+    #[test]
+    fn the_fields_are_ordered_apart_inside_the_preferences() {
+        let mut end = 0;
+        for field in &FIELDS {
+            assert!(field.at >= end && field.words > 0);
+            end = field.at + 4 * field.words;
+            assert!(end <= PREFS_SIZE);
+        }
+        // Nothing of the texture table, nor the
+        // scene's two sizes, nor the draw distance's own level (0x1FD0).
+        for (a, b) in [(0x100, 0x500), (0x6D0, 0x1898), (0x1BCC, 0x1FCC)] {
+            assert!(FIELDS.iter().all(|f| f.at + 4 * f.words <= a || f.at >= b));
+        }
+        for kept in [0x668, 0x64C, 0x650, 0x1FD0] {
+            assert!(
+                FIELDS
+                    .iter()
+                    .all(|f| kept < f.at || kept >= f.at + 4 * f.words)
+            );
+        }
+    }
+}

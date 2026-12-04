@@ -1,0 +1,218 @@
+//! The sections of a mod's stage: `stages/<id>/sections.toml`.
+//!
+//! ```text
+//! [[section]]
+//! name = "Coast"            (optional: shown as "Section 1" when left out)
+//! start = 0                 the checkpoint the section begins at; the first one's is 0
+//!
+//! [[section]]
+//! name = "Mountain"
+//! start = 400
+//! look = "night.look"       (optional) a file of the stage's folder, in the stage settings' format
+//!                           (`localdat`): the light, fog, sun, lamps, rain / snow and sky turn
+//!                           it holds are the section's look; left out, the stage's own look
+//! sky = 2                   (optional) the object slot of the sky, as the stage's table has it;
+//!                           left out, the stage's own sky (slot 1)
+//! blend = [300, 400]        (optional) the look changes from the section before's to this one's
+//!                           between these two checkpoints; left out, all at once at `start`
+//! ```
+//!
+//! A stage with no `sections.toml` is one section. The looks are the mod's data files, so they are
+//! part of its fingerprint.
+
+use super::rally::MOST_NAME_LEN;
+use crate::race::sections::{Blend, OWN_SKY_SLOT, SKY_SLOTS, places_problem};
+use serde::Deserialize;
+
+/// The file inside a stage's folder.
+pub const FILE: &str = "sections.toml";
+/// The ending of a look's file.
+pub const LOOK_ENDING: &str = ".look";
+/// The most characters of a look's file name before its ending.
+const MOST_LOOK_NAME: usize = 24;
+
+/// A section, as the file says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionDef {
+    pub name: Option<String>,
+    pub start: u32,
+    pub blend: Option<Blend>,
+    /// The look's file in the stage's folder.
+    pub look: Option<String>,
+    pub sky_slot: u32,
+}
+
+/// A stage's sections, checked as far as the file alone can be (the checkpoints against the course
+/// and the looks' contents are checked where the course is).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionsDef {
+    pub sections: Vec<SectionDef>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Raw {
+    section: Vec<RawSection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSection {
+    name: Option<String>,
+    start: u32,
+    look: Option<String>,
+    sky: Option<u32>,
+    blend: Option<[u32; 2]>,
+}
+
+/// Whether `file` is the name of a look's file.
+pub fn is_look_file(file: &str) -> bool {
+    file.strip_suffix(LOOK_ENDING).is_some_and(|stem| {
+        !stem.is_empty()
+            && stem.len() <= MOST_LOOK_NAME
+            && stem
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    })
+}
+
+impl SectionsDef {
+    /// The sections `text` (the file `stages/<stage>/sections.toml`) describes; the reason in
+    /// words when it is not a table of sections.
+    pub fn parse(stage: &str, text: &str) -> Result<SectionsDef, String> {
+        let file = format!("stages/{stage}/{FILE}");
+        let fail = |why: String| format!("{file}: {why}");
+        let raw: Raw = toml::from_str(text).map_err(|e| {
+            let message = e.message();
+            fail(message.lines().next().unwrap_or(message).to_owned())
+        })?;
+        let mut sections = Vec::with_capacity(raw.section.len());
+        for (n, s) in raw.section.into_iter().enumerate() {
+            let which = |why: &str| fail(format!("section {}: {why}", n + 1));
+            let name = match s.name.map(|name| name.trim().to_owned()) {
+                Some(name) if name.is_empty() => return Err(which("`name` is empty")),
+                Some(name) if name.chars().count() > MOST_NAME_LEN => {
+                    return Err(which(&format!(
+                        "`name` is longer than {MOST_NAME_LEN} characters"
+                    )));
+                }
+                name => name,
+            };
+            if let Some(look) = &s.look
+                && !is_look_file(look)
+            {
+                return Err(which(&format!(
+                    "`look` is `{look}`: a file name of lower-case letters, digits, `_` and `-` ending in {LOOK_ENDING}"
+                )));
+            }
+            let sky_slot = s.sky.unwrap_or(OWN_SKY_SLOT);
+            if !SKY_SLOTS.contains(&sky_slot) {
+                return Err(which(&format!(
+                    "`sky` is {sky_slot}: an object slot from {} to {}",
+                    SKY_SLOTS.start(),
+                    SKY_SLOTS.end()
+                )));
+            }
+            sections.push(SectionDef {
+                name,
+                start: s.start,
+                blend: s.blend.map(|[from, to]| Blend { from, to }),
+                look: s.look,
+                sky_slot,
+            });
+        }
+        let places: Vec<_> = sections.iter().map(|s| (s.start, s.blend)).collect();
+        if let Some(why) = places_problem(&places) {
+            return Err(fail(why));
+        }
+        Ok(SectionsDef { sections })
+    }
+
+    /// The look files the sections name, each once.
+    pub fn look_files(&self) -> Vec<&str> {
+        let mut files: Vec<&str> = Vec::new();
+        for file in self.sections.iter().filter_map(|s| s.look.as_deref()) {
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+        files
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = r#"
+[[section]]
+name = "Coast"
+start = 0
+
+[[section]]
+name = "Mountain"
+start = 400
+look = "night.look"
+sky = 2
+blend = [300, 400]
+"#;
+
+    #[test]
+    fn a_file_of_two_sections_is_read() {
+        let def = SectionsDef::parse("hills", TEXT).unwrap();
+        assert_eq!(def.sections.len(), 2);
+        assert_eq!(def.sections[0].sky_slot, OWN_SKY_SLOT);
+        assert_eq!(def.sections[0].look, None);
+        let second = &def.sections[1];
+        assert_eq!(second.name.as_deref(), Some("Mountain"));
+        assert_eq!(second.blend, Some(Blend { from: 300, to: 400 }));
+        assert_eq!(
+            (second.look.as_deref(), second.sky_slot),
+            (Some("night.look"), 2)
+        );
+        assert_eq!(def.look_files(), ["night.look"]);
+    }
+
+    #[test]
+    fn what_cannot_be_a_course_of_sections_is_refused_naming_the_file() {
+        for (text, wanted) in [
+            ("", "section"),
+            ("[[section]]\nstart = 3\n", "checkpoint 0"),
+            ("[[section]]\nstart = 0\nname = \"\"\n", "`name` is empty"),
+            ("[[section]]\nstart = 0\nlook = \"../x.look\"\n", "`look`"),
+            ("[[section]]\nstart = 0\nlook = \"Night.look\"\n", "`look`"),
+            ("[[section]]\nstart = 0\nsky = 0\n", "`sky`"),
+            ("[[section]]\nstart = 0\nsky = 64\n", "`sky`"),
+            ("[[section]]\nstart = 0\nblend = [0, 1]\n", "no blend"),
+            (
+                "[[section]]\nstart = 0\n[[section]]\nstart = 0\n",
+                "not after",
+            ),
+            ("[[section]]\nstart = 0\nsize = 3\n", "size"),
+            (
+                "[[section]]\nstart = 0\n[[section]]\nstart = 9\nblend = [7, 5]\n",
+                "backwards",
+            ),
+        ] {
+            let why = SectionsDef::parse("hills", text).unwrap_err();
+            assert!(why.starts_with("stages/hills/sections.toml: "), "{why}");
+            assert!(why.contains(wanted), "{text:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn look_files_are_named_plainly() {
+        assert!(is_look_file("night.look"));
+        assert!(is_look_file("a_b-1.look"));
+        for bad in [
+            ".look",
+            "night",
+            "Night.look",
+            "a b.look",
+            "a/b.look",
+            "night.look.txt",
+        ] {
+            assert!(!is_look_file(bad), "{bad}");
+        }
+    }
+}

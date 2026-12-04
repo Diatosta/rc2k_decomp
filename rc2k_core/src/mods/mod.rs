@@ -20,6 +20,7 @@ pub mod play_set;
 pub mod rally;
 pub mod rally_records;
 pub mod record;
+pub mod sections;
 pub mod setting_def;
 pub mod setting_values;
 pub mod settings;
