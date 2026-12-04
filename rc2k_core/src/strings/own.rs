@@ -404,6 +404,11 @@ pub mod id {
     pub const MODS_MENU: u32 = FIRST + 0x1F6;
     pub const MODS_MENU_COUNT: u32 = FIRST + 0x1F7;
     pub const MODS_MENU_HELP: u32 = FIRST + 0x1F8;
+    /// The stage page of a mod's rally of one drive: what the best time and top speed rows say when no
+    /// drive has been recorded, and the line that names the drive's stages when the rally has no
+    /// description of its own.
+    pub const DRIVE_NO_RECORD: u32 = FIRST + 0x1F9;
+    pub const DRIVE_STAGES: u32 = FIRST + 0x1FA;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -598,6 +603,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_menu", id::MODS_MENU),
     ("advanced.mods_menu_count", id::MODS_MENU_COUNT),
     ("advanced.mods_menu_help", id::MODS_MENU_HELP),
+    ("stage_page.drive_no_record", id::DRIVE_NO_RECORD),
+    ("stage_page.drive_stages", id::DRIVE_STAGES),
     (
         "advanced.mods_settings_help_hud",
         id::MODS_SETTINGS_HELP_HUD,

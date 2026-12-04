@@ -9,7 +9,7 @@ use crate::errors::{BadInput, Refused};
 use crate::owners::Owners;
 use crate::records::mod_rallies::ModRallyTable;
 use crate::records::stages_store::RecordTable;
-use rc2k_core::mods::rally::STAGES;
+use rc2k_core::mods::rally::{Direction, STAGES};
 use rc2k_core::mods::rally_records::{
     HOLDER_WORDS, RallyRecords, RecordsFile, SCORES_LEN, SETS, SectionDrive, StageRecords,
 };
@@ -232,9 +232,21 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
             Ok(record)
         })
         .collect::<Result<Vec<_>, BadInput>>()?;
-    let six: [_; STAGES] = six
+    let mut six: [_; STAGES] = six
         .try_into()
         .map_err(|_| BadInput("a mod rally without its six stages"))?;
+    if table.stage_count == 1 {
+        // The one drive covers all six stages: its made-up times are those of their sum, not of a
+        // first stage that no whole drive could ever beat.
+        let mut drive = 0u32;
+        for stage in &table.rally.stages {
+            let set = stage.track as usize / STAGES
+                + usize::from(stage.direction == Direction::Forward) * 6;
+            let row = RecordTable::Event(set).row(stages, 1 + stage.track % STAGES as u32)?;
+            drive = drive.saturating_add(read_record(stages, row)?.length);
+        }
+        six[0].length = drive;
+    }
     let mut filled = rc2k_core::saves::defaults::stage_times(
         &mut GameSource {
             log: &mut to_nowhere,

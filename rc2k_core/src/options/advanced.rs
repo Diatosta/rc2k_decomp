@@ -270,6 +270,22 @@ pub fn shorten(text: &str, most: usize) -> String {
     format!("{kept}..")
 }
 
+/// `text` in lines of at most `width` characters (broken at spaces, a word wider than a line cut),
+/// at most `most` of them: when the text does not fit, the last line ends in `..`.
+pub fn wrap_note(text: &str, width: usize, most: usize) -> Vec<String> {
+    let mut lines =
+        crate::fatal::wrap_lines(text, width as i32, &|line| line.chars().count() as i32);
+    lines.retain(|line| !line.is_empty());
+    if lines.len() > most {
+        lines.truncate(most);
+        if let Some(last) = lines.last_mut() {
+            let kept: String = last.chars().take(width.saturating_sub(2)).collect();
+            *last = format!("{}..", kept.trim_end());
+        }
+    }
+    lines
+}
+
 /// The characters the right half of a mods' row has room for (the page is 800 pixels wide): the
 /// version and the state (or a setting's value).
 pub const MOD_LINE_CHARS: usize = 27;
@@ -425,6 +441,16 @@ mod mods_part_tests {
             "\u{e9}\u{e9}.."
         );
         assert_eq!(shorten("abc", 0), "..");
+    }
+
+    #[test]
+    fn a_note_wraps_and_ends_in_dots_when_cut() {
+        assert_eq!(wrap_note("one two three", 7, 3), vec!["one two", "three"]);
+        assert_eq!(
+            wrap_note("one two three four", 7, 2),
+            vec!["one two", "three.."]
+        );
+        assert!(wrap_note("", 7, 2).is_empty());
     }
 
     #[test]

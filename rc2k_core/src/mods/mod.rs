@@ -10,6 +10,7 @@
 
 pub mod assess;
 pub mod depends;
+pub mod drive_figures;
 pub mod fingerprint;
 pub mod id;
 pub mod install;

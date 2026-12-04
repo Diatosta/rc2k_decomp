@@ -49,6 +49,9 @@ pub const STAGES: usize = 6;
 pub const COURSE_STAGES: usize = 1;
 /// The longest name (what the stage choice's title has room for), in characters.
 pub const MOST_NAME_LEN: usize = 28;
+/// The longest description of a rally of one drive, in characters (what the stage page has room
+/// for, a little over).
+pub const MOST_DESCRIPTION_LEN: usize = 400;
 /// The folder, in a mod, whose files are rallies.
 pub const FOLDER: &str = "rallies/";
 /// The ending of a rally file.
@@ -257,6 +260,9 @@ pub struct Rally {
     pub stages: [Stage; STAGES],
     /// The program that builds the rally's course from its stages, when the rally names one.
     pub course: Option<CourseProgram>,
+    /// What the stage choice says of the drive of a rally with a course program (none: a line
+    /// naming its stages).
+    pub description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -288,6 +294,7 @@ struct RawRules {
 #[serde(deny_unknown_fields)]
 struct Raw {
     name: String,
+    description: Option<String>,
     course: Option<RawCourse>,
     #[serde(default)]
     stage: Vec<RawStage>,
@@ -490,11 +497,31 @@ impl Rally {
                 "a rally with a course program has its stages all go one way".into(),
             ));
         }
+        let description = match raw.description.as_deref().map(str::trim) {
+            None => None,
+            Some(_) if course.is_none() => {
+                return Err(fail(
+                    "`description` is for a rally with a course program (the others show their stages' own)"
+                        .into(),
+                ));
+            }
+            Some("") => return Err(fail("`description` is empty".into())),
+            Some(text) if text.chars().count() > MOST_DESCRIPTION_LEN => {
+                return Err(fail(format!(
+                    "`description` is longer than {MOST_DESCRIPTION_LEN} characters"
+                )));
+            }
+            Some(text) if text.chars().any(|c| c.is_control() && c != '\n') => {
+                return Err(fail("`description` holds a control character".into()));
+            }
+            Some(text) => Some(text.to_owned()),
+        };
         Ok(Rally {
             id: id.to_owned(),
             name,
             stages: stages.try_into().expect("six stages"),
             course,
+            description,
         })
     }
 
@@ -676,6 +703,40 @@ mod tests {
             "{name}\n[course]\nprogram = \"joined:course_builder\"\n{rules}\n{}",
             rest.replace("direction = \"reverse\"\n", "")
         )
+    }
+
+    #[test]
+    fn a_description_is_for_a_rally_with_a_course_program_and_is_checked() {
+        let with = |text: &str| {
+            let (name, rest) = program_rally("")
+                .split_once('\n')
+                .map(|(a, b)| (a.to_owned(), b.to_owned()))
+                .unwrap();
+            Rally::parse(&modid(), "grand", &format!("{name}\n{text}\n{rest}"))
+        };
+        let good = with("description = \"  Two stages, one drive.  \"").unwrap();
+        assert_eq!(good.description.as_deref(), Some("Two stages, one drive."));
+        assert_eq!(
+            Rally::parse(&modid(), "grand", &program_rally(""))
+                .unwrap()
+                .description,
+            None
+        );
+        for (text, why) in [
+            ("description = \"\"", "is empty"),
+            ("description = \"\\u0007\"", "control character"),
+        ] {
+            assert!(with(text).unwrap_err().contains(why), "{text}");
+        }
+        let long = format!("description = \"{}\"", "x".repeat(MOST_DESCRIPTION_LEN + 1));
+        assert!(with(&long).unwrap_err().contains("longer than"));
+        // The six stages of a rally without a program show their own.
+        let plain = GOOD.replacen('\n', "\ndescription = \"x\"\n", 1);
+        assert!(
+            Rally::parse(&modid(), "grand", &plain)
+                .unwrap_err()
+                .contains("course program")
+        );
     }
 
     fn rules_of(rules: &str) -> Result<CourseRules, String> {

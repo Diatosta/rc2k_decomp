@@ -124,6 +124,22 @@ pub fn built() -> Option<Arc<Prepared>> {
     state().built.clone()
 }
 
+impl Chosen {
+    /// What names the course this asks for, whatever the rules of play on it: the rally, the
+    /// program, its arguments and the stages.
+    pub fn course_key(&self) -> String {
+        format!(
+            "{}|{}|{:?}|{:?}",
+            self.rally, self.mod_id, self.args, self.stages
+        )
+    }
+}
+
+/// The key (`Chosen::course_key`) of the course chosen for the race, when one is.
+pub fn chosen_key() -> Option<String> {
+    state().chosen.as_ref().map(Chosen::course_key)
+}
+
 /// The program, inputs and course hash of the built course, for a replay to keep.
 pub fn record() -> Option<ProgramRecord> {
     if !is_active() {
