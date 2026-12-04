@@ -154,7 +154,7 @@ pub const MAX_EDITOR_COORDINATE: i32 = 1 << 30;
 pub const MAX_EDITOR_OUTPUT_BYTES: usize = 256 << 10;
 /// A call's allowance: instructions and milliseconds, by what the call is.
 pub const EDITOR_FUEL_UI: u64 = 20_000_000;
-pub const EDITOR_MILLIS_UI: u32 = 100;
+pub const EDITOR_MILLIS_UI: u32 = 1000;
 pub const EDITOR_FUEL_OVERLAY: u64 = 5_000_000;
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 pub const EDITOR_FUEL_CODEC: u64 = 100_000_000;

@@ -142,6 +142,9 @@ pub(crate) enum OverlayResult {
     Drawing(Overlay3),
     /// The call failed or the drawing was refused (the reason); nothing is drawn.
     Refused(String),
+    /// The call ran out of time (the reason): nothing is drawn this frame, and the handler is not
+    /// held to account for it.
+    Skipped(String),
     /// The program is not running, or the handler was switched off.
     Off,
 }
@@ -153,6 +156,9 @@ pub(crate) enum EditorCall<T> {
     Done(T),
     /// The call failed or the reply was refused (the reason); nothing was done.
     Refused(String),
+    /// The call ran out of time (the reason): nothing is done this time, and the handler is not
+    /// held to account for it (only an overlay's call is skipped so).
+    Skipped(String),
     /// The program is not running, or the handler was switched off.
     Off,
 }
@@ -454,6 +460,7 @@ impl InterfaceHost {
         ) {
             EditorCall::Done(drawing) => OverlayResult::Drawing(drawing),
             EditorCall::Refused(why) => OverlayResult::Refused(why),
+            EditorCall::Skipped(why) => OverlayResult::Skipped(why),
             EditorCall::Off => OverlayResult::Off,
         }
     }
@@ -502,9 +509,13 @@ impl InterfaceHost {
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, &block);
         live.editor.end_call();
+        let mut late = None;
         let (reply, lines) = match run {
             Ok(output) => (decode(&output.bytes), output.log),
             Err(e) => {
+                if skips_late_call(event, &e) {
+                    late = Some(format!("{e}"));
+                }
                 let lines = live.instance.host().take_log();
                 if is_fatal(&e) {
                     let id = self.programs[n].spec.mod_id.clone();
@@ -529,6 +540,10 @@ impl InterfaceHost {
                 &mut live.editor_health.last_mut().expect("just pushed").1
             }
         };
+        if let Some(why) = late {
+            // Not counted against the handler: only the call is skipped.
+            return EditorCall::Skipped(why);
+        }
         let off = window.record(reply.is_err());
         match reply {
             Ok(reply) => EditorCall::Done(reply),
@@ -699,6 +714,13 @@ fn outcome_of(e: &ProgramError) -> Outcome {
     } else {
         Outcome::Bad(e.to_string())
     }
+}
+
+/// Whether a failed call of an editor event is only skipped: an overlay that ran out of time (the
+/// machine may be busy, and the next frame asks again) is not held against its handler. Running
+/// out of instructions or any misbehaviour still is.
+pub(super) fn skips_late_call(event: EditorEvent, e: &ProgramError) -> bool {
+    event == EditorEvent::Overlay && matches!(e, ProgramError::TookTooLong(_))
 }
 
 /// Whether a failed call is the program's fault for good (a trap, memory that ran out, a host

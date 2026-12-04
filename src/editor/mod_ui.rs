@@ -465,7 +465,7 @@ fn call_for_ops(
             carry_out(editor, ops);
             true
         }
-        EditorCall::Refused(why) => {
+        EditorCall::Refused(why) | EditorCall::Skipped(why) => {
             editor.refuse(format!("{who}: its {} {why}", event.name()));
             false
         }
@@ -878,7 +878,7 @@ fn refresh_sections(o: &Owners<'static>, screen: &Screen, editor: &mut Editor) {
                 section.page = Some(page);
                 section.failure = None;
             }
-            EditorCall::Refused(why) => {
+            EditorCall::Refused(why) | EditorCall::Skipped(why) => {
                 section.page = None;
                 section.failure = Some(why);
             }

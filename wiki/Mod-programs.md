@@ -340,6 +340,18 @@ editor projects the drawing with its own view (a line or polygon that crosses th
 draws it under its windows, and asks again only when the drawing's validity is over. Blending is alpha only. A handler that fails
 3 of its last 20 calls is switched off for the session, with a notice naming the mod.
 
+An editor call has a wall-time limit as well as its instructions (a limit is told in milliseconds when it is passed):
+
+| Call | Instructions | Wall time |
+| --- | --- | --- |
+| Overlay (`editor.overlay`) | 5 000 000 | 20 ms |
+| The other events (commands, menus, the panel, clicks) | 20 000 000 | 1000 ms |
+| A document's reading and writing | 100 000 000 | 2000 ms |
+
+Time the game spends answering the program's queries counts. An overlay that runs out of *time* is not held against its handler:
+that frame's drawing is skipped (the one before stays) and the next frame asks again; running out of instructions, or any other
+failure, still counts toward the switch-off above.
+
 ## The editor on a course a program builds
 
 A mod's editor mode may name a course builder of the mod as its source (`ModeSpec::course_handler`, and `edit_handler` for the
