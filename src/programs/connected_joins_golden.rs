@@ -9,10 +9,14 @@
 //! cargo test --release --lib connected_joins_golden -- --ignored --nocapture
 //! ```
 
+use super::course_build;
 use super::game_files::GameFiles;
+use super::runtime::Limits;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
-use rc2k_core::programs::output::{StageInput, course_builder_input};
+use rc2k_core::programs::output::{
+    EditorInput, EntryInput, StageInput, course_builder_input, course_builder_input_for,
+};
 use rc2k_joined::Direction;
 use rc2k_joined::course::CourseImage;
 use rc2k_joined::doc_entries::{self, DocEntry};
@@ -369,4 +373,93 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
     assert_eq!(mode.kinds.len(), 9);
+}
+
+/// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the
+/// rally of the largest course): the same bytes as the native second phase that keeps the numbers,
+/// and how long it takes.
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL), a joins file (RC2K_JOINS) and the built program (RC2K_CONNECTED_WASM)"]
+fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
+    let _lock = crate::test_support::test_lock();
+    let install = env("RC2K_GOLDEN_INSTALL");
+    let joins = std::fs::read(env("RC2K_JOINS")).unwrap();
+    let module = std::fs::read(env("RC2K_CONNECTED_WASM")).unwrap();
+    let target = std::env::var("RC2K_TARGET").unwrap_or_else(|_| "kielder_fwd".to_owned());
+    let base = format!("{}/", install.trim_end_matches('/'));
+    let before = crate::files::state::directory_text(0, "test").unwrap();
+    crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
+    let (places, direction) = doc_entries::stages_of(&target).unwrap();
+    let backward = direction == Direction::Backward;
+    let request = Request {
+        places: places.clone(),
+        direction,
+    };
+    let mut native = Mod {
+        joins: joins.clone(),
+        docs: HashMap::new(),
+    };
+    let first = program::output(&program::build(&mut native, &request, "").unwrap()).unwrap();
+    let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
+    let mut resolves = |_: &FaceRef| true;
+    let entries = after_entries(&image, &frame, &mut resolves);
+    let after_text = doc_entries::joins_text(&entries, backward, |_| true);
+    let begun = Instant::now();
+    let expected =
+        program::second(&mut native, &first, &request, &after_text, Finish::Keep).unwrap();
+    let native_time = begun.elapsed();
+    let inputs: Vec<EntryInput> = entries
+        .iter()
+        .enumerate()
+        .map(|(n, e)| {
+            let (kind, payload) = doc_entries::encode(e).unwrap();
+            EntryInput {
+                phase: 1,
+                kind,
+                id: n as u32,
+                payload,
+            }
+        })
+        .collect();
+    let stages = [StageInput {
+        place: places[0],
+        backwards: false,
+    }];
+    let editor = EditorInput {
+        target: &target,
+        handler: rc2k_joined::editor_mode::EDIT,
+        base: Some(&first),
+        entries: &inputs,
+    };
+    let input = course_builder_input_for(program::REVISION, &stages, &[], Some(&editor)).unwrap();
+    let begun = Instant::now();
+    let built = course_build::run(
+        "connected",
+        module,
+        1,
+        input,
+        Box::new(Mod {
+            joins,
+            docs: HashMap::new(),
+        }),
+        Limits::standard(),
+    )
+    .unwrap_or_else(|e| panic!("the program was refused: {e}"));
+    let wasm_time = begun.elapsed();
+    println!(
+        "{target}: {} entries; native second phase {:.3} s, in the interpreter {:.3} s ({} instructions, {} MB, {} reads), {}",
+        entries.len(),
+        native_time.as_secs_f64(),
+        wasm_time.as_secs_f64(),
+        built.stats.fuel,
+        built.stats.memory >> 20,
+        built.stats.reads,
+        if built.output == expected {
+            "SAME"
+        } else {
+            "DIFFERENT"
+        }
+    );
+    crate::files::state::write_directory(0, &before, true, "test").unwrap();
+    assert!(built.output == expected, "the interpreter's course differs");
 }
