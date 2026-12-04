@@ -11,6 +11,7 @@
 
 mod merge;
 mod ranges;
+mod route;
 
 use merge::{CornerAt, merge_places};
 use ranges::runs;
@@ -43,6 +44,11 @@ use std::collections::HashMap;
 /// The handlers of the menu's entries and picks (the mode's own are `editor_mode`'s).
 const ENTRIES: u32 = 2;
 const PICK: u32 = 3;
+/// The handlers of the rolling progress bar's HUD piece and of the debug window's section.
+const ROUTE_BAR: u32 = 6;
+const DEBUG: u32 = 7;
+/// The piece's id in the mod's manifest.
+const ROUTE_BAR_PIECE: &str = "route_bar";
 
 /// Room for an answer to a query.
 const ROOM: usize = 192 << 10;
@@ -132,6 +138,16 @@ fn init() -> Result<InitOut, Failure> {
             Registration {
                 event: Event::MenuPick,
                 handler: PICK,
+                param: Param::None,
+            },
+            Registration {
+                event: Event::HudFrame,
+                handler: ROUTE_BAR,
+                param: Param::Piece(ROUTE_BAR_PIECE.into()),
+            },
+            Registration {
+                event: Event::DebugSection,
+                handler: DEBUG,
                 param: Param::None,
             },
         ],
@@ -870,6 +886,8 @@ fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
         editor_mode::EDITOR => answer(input).map_err(Failure),
         ENTRIES => entries(input),
         PICK => pick(input),
+        ROUTE_BAR => route::hud_piece(input),
+        DEBUG => route::debug_section(input),
         other => {
             log(Level::Warn, &format!("no handler {other}"));
             Err(Failure(format!("no handler {other}")))

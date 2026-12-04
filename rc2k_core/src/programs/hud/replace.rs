@@ -2,7 +2,9 @@
 //!
 //! A `[[hud_pieces]]` entry of a mod's manifest may say `replaces = "progress_bar"`. While the
 //! mod is in force, its program runs and the player has the piece switched on, the game does not
-//! draw the piece it replaces and the mod's piece is drawn in its place. The ids are the ones
+//! draw the piece it replaces and the mod's piece is drawn in its place. This is only on a course
+//! a program builds, of the mod itself or of a mod that needs it (`mods::depends::is_or_needs`):
+//! never on the game's own stages. The ids are the ones
 //! in `REPLACEABLE`; more pieces of the game's HUD are added there, each with an id that stays.
 
 /// A piece of the game's HUD a mod may replace.

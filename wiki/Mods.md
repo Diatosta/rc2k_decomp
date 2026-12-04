@@ -207,6 +207,9 @@ left out, **the mod is left out** (it shows as refused on the page, with the rea
 which is off`), and it comes back when the need is met. A mod is always **loaded after the mods it needs**, whatever the
 list's order is (the list's order decides the rest), so its files come after theirs and its rallies can name their stages.
 Mods that need each other in a ring are all left out, with the ring named (`a -> b -> a`). A mod cannot need itself.
+A mod's pieces of HUD that replace one of the game's (`Mod-programs`) and its section of the debug window reach the courses of
+the mod itself and of every mod that needs it, directly or through others: depending on a mod is also taking its progress bar on
+one's own courses. They never reach the game's own stages or the courses of unrelated mods.
 The manifest is not part of a mod's fingerprint: `game` and `depends` decide whether a mod is in force, and what it
 holds decides how it plays.
 

@@ -24,6 +24,23 @@ impl Out {
         }
     }
 
+    /// Starts the contents again at `version`, keeping the room already made (a program that writes
+    /// many records, as a draw list does, pays for allocations once).
+    pub fn reset(&mut self, version: u16) {
+        self.bytes.clear();
+        self.bytes.extend_from_slice(&version.to_le_bytes());
+        self.too_long = false;
+    }
+
+    /// The contents so far. Refused: a field that did not fit.
+    pub fn bytes(&self) -> Result<&[u8], BlockError> {
+        if self.too_long {
+            Err(BlockError::TooLong)
+        } else {
+            Ok(&self.bytes)
+        }
+    }
+
     pub fn u8(&mut self, v: u8) -> &mut Self {
         self.bytes.push(v);
         self
