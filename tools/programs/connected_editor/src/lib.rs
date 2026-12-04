@@ -22,6 +22,7 @@ use rc2k_joined::join_edit::{
 };
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
+use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, OpenIn};
 use rc2k_program::editor::ops::{Op, ParsedEntry, PopupItem, entries_reply, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
@@ -39,13 +40,19 @@ use rc2k_program::page::{Page, PageValue, Widget};
 use rc2k_program::registration::{InitOut, Param, Registration};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// The handlers of the menu's entries and picks (the mode's own are `editor_mode`'s).
 const ENTRIES: u32 = 2;
 const PICK: u32 = 3;
 
-/// Room for an answer to a query.
+/// Room for an answer that is a document's entries.
 const ROOM: usize = 192 << 10;
+/// Room for the answer to the questions that give a few records (counts, the selection).
+const SMALL_ROOM: usize = 16 << 10;
+/// Room for each record of a run of faces or points an answer may have (with its header besides).
+const FACE_ROOM: usize = 64;
+const POINT_ROOM: usize = 24;
 /// The most faces one command works on.
 const MOST_FACES: usize = 12;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
@@ -54,6 +61,8 @@ const NEAR_MM: i64 = 40;
 const POINT_SPAN: u32 = 2048;
 /// The most faces one question asks for.
 const FACE_SPAN: u32 = 64;
+/// The questions kept for the corners of the faces whose centres a drawing asks.
+const MOST_POINT_QUESTIONS: usize = 3;
 /// The most places one command works on: each takes a question of the call's few.
 const MOST_PLACES: usize = 8;
 /// Course units in a metre.
@@ -81,7 +90,14 @@ fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
         return Err("the command needs more questions than the game allows a call".into());
     }
     ASKED.with(|a| a.set(a.get() + 1));
-    editor_query(query, ROOM).map_err(|e| e.to_string())
+    let room = match query {
+        EditorQuery::Document { .. } => ROOM,
+        EditorQuery::Faces { count, .. } => SMALL_ROOM + *count as usize * FACE_ROOM,
+        EditorQuery::Points { count, .. } => SMALL_ROOM + *count as usize * POINT_ROOM,
+        // These give the faces within a few millimetres of a place: a handful.
+        _ => SMALL_ROOM * 4,
+    };
+    editor_query(query, room).map_err(|e| e.to_string())
 }
 
 /// The panel's tokens.
@@ -99,10 +115,6 @@ struct Taste {
     by: [i32; 3],
 }
 
-/// Where faces' centres found for the overlay are kept, by stage and face, with the revision of the
-/// course they are of.
-type CentreCache = (u32, HashMap<(u32, u32), Option<[f32; 3]>>);
-
 /// A picked place and the corners of the faces that have one there.
 type PlaceCorners = (Vec<(FaceRecord, usize)>, [i32; 3]);
 
@@ -110,8 +122,14 @@ thread_local! {
     static TASTE: RefCell<Taste> = const { RefCell::new(Taste { by: [0, 25, 0] }) };
     /// The target the mode is open on.
     static TARGET: RefCell<String> = const { RefCell::new(String::new()) };
-    /// What the overlay has found out about faces' centres, for the course revision it is of.
-    static CENTRES: RefCell<CentreCache> = RefCell::new((u32::MAX, HashMap::new()));
+    /// What the overlay has found out about stage faces' centres, for the stages in `SOURCES`.
+    static CENTRES: RefCell<Centres> = RefCell::new(HashMap::new());
+    /// The sources (the stages) of the course the centres are of.
+    static SOURCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The marks the entries' texts give, by the entries' kind and payload.
+    static READ: RefCell<HashMap<u16, HashMap<Vec<u8>, Rc<RefCell<Read>>>>> = RefCell::new(HashMap::new());
+    /// How many times centres were found or dropped (the entries' records are made again after).
+    static CENTRES_MADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 fn status(text: impl Into<String>, refused: bool) -> Op {
@@ -329,29 +347,37 @@ impl Points {
     }
 }
 
-/// A face's centre in metres, rounded to hundredths (how the builder finds a face it made again).
-fn centre_of(f: &FaceRecord, points: &Points) -> Result<[f64; 3], String> {
-    let corners = corners_of(f);
+/// A face's centre in metres, rounded to hundredths (how the builder finds a face it made again),
+/// from the places of its corners.
+fn centre_from(corners: &[[i32; 3]]) -> [f64; 3] {
     let mut sum = [0.0f64; 3];
-    for c in &corners {
-        let p = points.get(*c).ok_or("a corner's point is not known")?;
+    for p in corners {
         for k in 0..3 {
             sum[k] += f64::from(p[k]) / UNITS;
         }
     }
     let n = corners.len().max(1) as f64;
-    Ok(sum.map(|s| (s / n * 100.0).round() / 100.0))
+    sum.map(|s| (s / n * 100.0).round() / 100.0)
+}
+
+/// A face's centre in metres, rounded to hundredths, from the points the command has asked for.
+fn centre_of(f: &FaceRecord, points: &Points) -> Result<[f64; 3], String> {
+    let corners = corners_of(f)
+        .iter()
+        .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(centre_from(&corners))
 }
 
 /// How a face is named in the document: a stage's face by its stage and number, a face the builder
-/// made by where its centre is and its picture.
-fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRef, String> {
+/// made by where its centre is (as its corners are now, `corners`) and its picture.
+fn name_at(f: &FaceRecord, sources: &[String], corners: &[[i32; 3]]) -> FaceRef {
     let stage = (f.origin_source != 0)
         .then(|| sources.get(usize::from(f.origin_source)))
         .flatten()
         .and_then(|s| s.strip_prefix("stage "))
         .and_then(|s| s.parse::<u32>().ok());
-    Ok(match stage {
+    match stage {
         Some(stage) => FaceRef {
             stage: Some(stage),
             face: Some(f.origin_number),
@@ -359,11 +385,20 @@ fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRe
             ..FaceRef::default()
         },
         None => FaceRef {
-            centre: Some(centre_of(f, points)?),
+            centre: Some(centre_from(corners)),
             kind: f.texture,
             ..FaceRef::default()
         },
-    })
+    }
+}
+
+/// How a face is named in the document as the course is now.
+fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRef, String> {
+    let corners = corners_of(f)
+        .iter()
+        .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(name_at(f, sources, &corners))
 }
 
 /// The join an entry about faces named `names` is filed under: the first stage of the pair of stages
@@ -535,21 +570,63 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
             .map(|(f, _)| f)
             .find(|f| f.number as usize == number)
     };
+    // The faces' corners as they are while the entries are applied one after the other: an entry
+    // moves corners, so the faces a later entry names (by their centres) are named as they will
+    // then be, not as they are now.
+    let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
+    for (here, _) in &places {
+        for (f, _) in here {
+            if let std::collections::hash_map::Entry::Vacant(slot) =
+                geometry.entry(f.number as usize)
+            {
+                let corners = corners_of(f)
+                    .iter()
+                    .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                slot.insert(corners);
+            }
+        }
+    }
     let mut ops = Vec::new();
     for group in &groups {
         let mut corners = Vec::new();
         let mut names = Vec::new();
+        let mut at = Vec::new();
         for &(number, corner) in group {
             let f = find(number).ok_or("a face of a group is not known")?;
-            let name = name_of(f, &sources, &points)?;
+            let current = geometry
+                .get(&number)
+                .ok_or("a face of a group has no corners")?;
+            let place = *current
+                .get(corner)
+                .ok_or("a corner of a group is not there")?;
+            at.push(place);
+            let name = name_at(f, &sources, current);
             corners.push(CornerRefText {
                 face: name.clone(),
                 corner,
             });
             names.push(name);
         }
+        // Where the builder will bring them, as it works it out (in metres, back to whole units).
+        let metres: Vec<[f64; 3]> = at.iter().map(|p| p.map(|v| f64::from(v) / UNITS)).collect();
+        let to = place.place(&metres).map(|m| (m * UNITS).round() as i32);
+        if at.iter().all(|p| *p == to) {
+            // Corners already one place: the entry would change nothing.
+            continue;
+        }
+        for &(number, corner) in group {
+            if let Some(slot) = geometry.get_mut(&number).and_then(|c| c.get_mut(corner)) {
+                *slot = to;
+            }
+        }
         let refs: Vec<&FaceRef> = names.iter().collect();
         ops.push(entry_op(Entry::Merge(MergeText { corners, place }), &refs)?);
+    }
+    if ops.is_empty() {
+        return Err(
+            "the picked corners are already at one place: merging them would change nothing".into(),
+        );
     }
     let n = ops.len();
     Ok(vec![
@@ -710,96 +787,240 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
     }
 }
 
-/// Where a name's face is, in metres, if it can be told cheaply: a made face by its centre, a stage's
-/// face by asking the game (up to `budget` such faces a drawing, and while the call has questions
-/// left).
-fn centre_at(name: &FaceRef, info: &Info, revision: u32, budget: &mut u32) -> Option<[f32; 3]> {
-    if let Some(c) = name.centre {
-        return Some(c.map(|v| v as f32));
+/// Where a stage face's centre is, in metres, once asked of the game: a face the course does not
+/// have is kept as nothing, so it is not asked again.
+type Centres = HashMap<(u32, u32), Option<[f32; 3]>>;
+
+/// What the overlay says of the faces an entry names, as it was worked out from the entry's text.
+type Marks = Vec<(&'static str, FaceRef, [u8; 4])>;
+
+/// The entries' texts the overlay keeps the reading of (the document's own limit is far below it;
+/// a bigger memory is dropped and read again).
+const MOST_READ: usize = 2048;
+/// The most entries one drawing reads from their texts, and the most stage faces it asks the game
+/// for: an entry or a face not reached is dealt with by a later drawing. A call may run only so many
+/// instructions, and these are what costs them (reading an entry about 90 000, finding a face about
+/// 500 000); the entries made last come first.
+const MOST_NEW_READS: usize = 6;
+const MOST_NEW_FACES: usize = 3;
+/// The most entries of the document a drawing marks, the newest of them.
+const MOST_ENTRIES_MARKED: usize = 160;
+
+/// What the overlay keeps of an entry: the marks its text gives, and the records that draw them
+/// (made again when more centres are known).
+struct Read {
+    marks: Marks,
+    drawn: Option<(u32, Vec<u8>)>,
+}
+
+/// The entry of `kind` whose payload is `payload`, if it has been read; read now when the call has
+/// not read `reads` of them yet.
+fn read_of(kind: u16, payload: &[u8], reads: &mut usize) -> Option<Rc<RefCell<Read>>> {
+    if let Some(found) = READ.with(|r| r.borrow().get(&kind).and_then(|m| m.get(payload)).cloned())
+    {
+        return Some(found);
     }
-    let (stage, number) = (name.stage?, name.face?);
-    if let Some(known) = CENTRES.with(|c| c.borrow().1.get(&(stage, number)).copied()) {
-        return known;
-    }
-    // A face takes a question, and one more for its points (a few when they are far apart).
-    if *budget == 0 || questions_left() < 2 {
+    if *reads == MOST_NEW_READS {
         return None;
     }
-    *budget -= 1;
-    let source = info
-        .sources
+    *reads += 1;
+    let marks = match doc_entries::decode(kind, payload) {
+        Ok(doc) => names_of(&doc.entry),
+        Err(_) => Vec::new(),
+    };
+    let read = Rc::new(RefCell::new(Read { marks, drawn: None }));
+    READ.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.values().map(HashMap::len).sum::<usize>() >= MOST_READ {
+            r.clear();
+        }
+        r.entry(kind)
+            .or_default()
+            .insert(payload.to_vec(), Rc::clone(&read));
+    });
+    Some(read)
+}
+
+/// The stage and number of the face a mark names, when its place is to be asked of the game.
+fn to_ask(name: &FaceRef) -> Option<(u32, u32)> {
+    match (name.centre, name.stage, name.face) {
+        (None, Some(stage), Some(number)) => Some((stage, number)),
+        _ => None,
+    }
+}
+
+/// Finds the centres of the stage faces `wanted` (as many as the game's questions allow), keeping
+/// what is found for the next drawings.
+fn find_centres(wanted: &[(u32, u32)], course: &Info) {
+    // Each face takes a question, and the corners of all of them a few more together.
+    let faces_at_most = questions_left().saturating_sub(MOST_POINT_QUESTIONS);
+    let mut asked: Vec<((u32, u32), Option<FaceRecord>)> = Vec::new();
+    for &(stage, number) in wanted.iter().take(faces_at_most) {
+        let name = format!("stage {stage}");
+        let source = course
+            .sources
+            .iter()
+            .position(|s| *s == name)
+            .and_then(|k| u16::try_from(k).ok());
+        let face = source.and_then(|source| {
+            let bytes = ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
+            let (_, faces) = read_answer(&bytes, EditorTopic::FacesOfOrigin, FaceRecord::read)?;
+            faces.first().copied()
+        });
+        asked.push(((stage, number), face));
+    }
+    let mut points = Points::default();
+    let corners: Vec<u32> = asked
         .iter()
-        .position(|s| *s == format!("stage {stage}"))? as u16;
-    let found = (|| {
-        let bytes = ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
-        let (_, faces) = read_answer(&bytes, EditorTopic::FacesOfOrigin, FaceRecord::read)?;
-        let f = faces.first()?;
-        let mut points = Points::default();
-        points.fetch(&corners_of(f)).ok()?;
-        centre_of(f, &points).ok().map(|c| c.map(|v| v as f32))
-    })();
-    // A face the call had no questions left for is asked again by the next drawing.
-    if found.is_none() && questions_left() == 0 {
-        return None;
+        .filter_map(|(_, f)| f.as_ref())
+        .flat_map(corners_of)
+        .collect();
+    // Corners too far apart to ask for leave the faces unfound for now: they are asked again.
+    if points.fetch(&corners).is_err() {
+        return;
     }
     CENTRES.with(|c| {
         let mut c = c.borrow_mut();
-        if c.0 != revision {
-            *c = (revision, HashMap::new());
+        for (key, face) in asked {
+            let centre = face
+                .and_then(|f| centre_of(&f, &points).ok())
+                .map(|c| c.map(|v| v as f32));
+            c.insert(key, centre);
         }
-        c.1.insert((stage, number), found);
     });
-    found
+    CENTRES_MADE.with(|g| g.set(g.get() + 1));
 }
 
-/// A marker and a word over each face an entry names.
-fn drawing() -> Result<Vec<Overlay3Cmd>, String> {
+/// Where the face a mark names is, in metres, when it is known.
+fn place_of(name: &FaceRef) -> Option<[f32; 3]> {
+    match name.centre {
+        Some(c) => Some(c.map(|v| v as f32)),
+        None => {
+            to_ask(name).and_then(|key| CENTRES.with(|c| c.borrow().get(&key).copied().flatten()))
+        }
+    }
+}
+
+/// The block of records that mark the faces of `marks`, those whose place is known.
+fn marks_block(marks: &Marks) -> Result<Vec<u8>, String> {
+    let mut commands = Vec::new();
+    for (word, name, rgba) in marks {
+        let Some(at) = place_of(name) else { continue };
+        let top = [at[0], at[1] + 1.5, at[2]];
+        commands.push(Overlay3Cmd::Line {
+            a: at,
+            b: top,
+            width: 2,
+            rgba: *rgba,
+        });
+        commands.push(Overlay3Cmd::Marker {
+            at: top,
+            shape: MarkerShape::Diamond,
+            size: 10,
+            rgba: *rgba,
+        });
+        commands.push(Overlay3Cmd::Label {
+            at: top,
+            text: (*word).into(),
+            rgba: [255, 255, 255, 255],
+        });
+    }
+    overlay_reply(&commands).map_err(|e| format!("the drawing does not fit: {e:?}"))
+}
+
+/// A marker and a word over each face an entry names: the reply of an overlay call.
+fn drawing() -> Result<Vec<u8>, String> {
     let bytes = ask(&EditorQuery::Document {
         name: doc_entries::DOCUMENT.into(),
         start: 0,
         count: 512,
     })
     .map_err(|e| format!("the document: {e}"))?;
-    let (header, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
+    let (_, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
         .ok_or("the document does not read")?;
     let course = info()?;
-    CENTRES.with(|c| {
-        let mut c = c.borrow_mut();
-        if c.0 != header.course_revision {
-            *c = (header.course_revision, HashMap::new());
+    // The centres are of the stages the course has now: a face is the same one however the
+    // document changes the course (its entries move a corner by a few metres at most), but other
+    // stages have other faces.
+    let stages: Vec<String> = course
+        .sources
+        .iter()
+        .filter(|s| s.starts_with("stage "))
+        .cloned()
+        .collect();
+    SOURCES.with(|s| {
+        if *s.borrow() != stages {
+            *s.borrow_mut() = stages;
+            CENTRES.with(|c| c.borrow_mut().clear());
+            CENTRES_MADE.with(|g| g.set(g.get() + 1));
         }
     });
-    let mut budget = 6;
-    let mut out = Vec::new();
-    for record in records {
-        let Ok(doc) = doc_entries::decode(record.kind, &record.payload) else {
-            continue;
-        };
-        for (word, name, rgba) in names_of(&doc.entry) {
-            let Some(at) = centre_at(&name, &course, header.course_revision, &mut budget) else {
-                continue;
-            };
-            let top = [at[0], at[1] + 1.5, at[2]];
-            out.push(Overlay3Cmd::Line {
-                a: at,
-                b: top,
-                width: 2,
-                rgba,
-            });
-            out.push(Overlay3Cmd::Marker {
-                at: top,
-                shape: MarkerShape::Diamond,
-                size: 10,
-                rgba,
-            });
-            out.push(Overlay3Cmd::Label {
-                at: top,
-                text: word.into(),
-                rgba: [255, 255, 255, 255],
-            });
+    // The newest entries first: they are what the player has just made.
+    let first = records.len().saturating_sub(MOST_ENTRIES_MARKED);
+    let mut reads = 0;
+    let mut read: Vec<Option<Rc<RefCell<Read>>>> = records
+        .iter()
+        .skip(first)
+        .rev()
+        .map(|r| read_of(r.kind, &r.payload, &mut reads))
+        .collect();
+    let mut wanted: Vec<(u32, u32)> = Vec::new();
+    for entry in read.iter().flatten() {
+        for (_, name, _) in &entry.borrow().marks {
+            if let Some(key) = to_ask(name)
+                && !wanted.contains(&key)
+                && CENTRES.with(|c| !c.borrow().contains_key(&key))
+            {
+                wanted.push(key);
+            }
         }
     }
-    Ok(out)
+    wanted.truncate(MOST_NEW_FACES);
+    if !wanted.is_empty() {
+        find_centres(&wanted, &course);
+    }
+    read.reverse();
+    let generation = CENTRES_MADE.with(std::cell::Cell::get);
+    let mut block = BlockWriter::new();
+    let mut unmarked = first;
+    for entry in &read {
+        let Some(entry) = entry else {
+            unmarked += 1;
+            continue;
+        };
+        let mut entry = entry.borrow_mut();
+        if entry.drawn.as_ref().is_none_or(|(g, _)| *g != generation) {
+            let marked = marks_block(&entry.marks)?;
+            entry.drawn = Some((generation, marked));
+        }
+        if let Some((_, marked)) = &entry.drawn {
+            block
+                .append_block(marked)
+                .map_err(|e| format!("the drawing does not fit: {e:?}"))?;
+        }
+    }
+    // What was not marked is said where the newest mark is, so that it is not taken for nothing to
+    // mark: the next change of the document (or of the course) marks more.
+    if unmarked > 0 {
+        let anchor = read
+            .iter()
+            .rev()
+            .flatten()
+            .find_map(|e| e.borrow().marks.iter().find_map(|(_, n, _)| place_of(n)))
+            .unwrap_or_default();
+        let note = overlay_reply(&[Overlay3Cmd::Label {
+            at: [anchor[0], anchor[1] + 3.0, anchor[2]],
+            text: format!(
+                "{unmarked} older entries not marked yet (edit the document to mark more)"
+            ),
+            rgba: [255, 160, 60, 255],
+        }])
+        .map_err(|e| format!("the drawing does not fit: {e:?}"))?;
+        block
+            .append_block(&note)
+            .map_err(|e| format!("the drawing does not fit: {e:?}"))?;
+    }
+    Ok(block.finish())
 }
 
 // ---- the old joins file ---------------------------------------------------------------------------------
@@ -856,10 +1077,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
                 .map_err(|e| format!("the panel does not fit: {e:?}"))?;
             return Ok(block.finish());
         }
-        EditorCallIn::Overlay(_) => {
-            return overlay_reply(&drawing()?)
-                .map_err(|e| format!("the drawing does not fit: {e:?}"));
-        }
+        EditorCallIn::Overlay(_) => return drawing(),
     };
     ops_reply(&ops).map_err(|e| format!("the ops do not fit: {e:?}"))
 }
