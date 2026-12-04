@@ -620,7 +620,15 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.extras = race.course.extras().clone();
         editor.textures = stage_textures(race, &editor.image, &editor.texture_table());
         if !std::mem::take(&mut editor.keep_message) {
-            editor.message = "the scene was made again with the edits".to_owned();
+            let skipped = editor
+                .modes
+                .open
+                .as_ref()
+                .map_or(0, |open| open.skipped.len());
+            editor.message = match super::program::skipped_note(skipped) {
+                Some(note) => format!("the scene was made again with the edits; {note}"),
+                None => "the scene was made again with the edits".to_owned(),
+            };
         }
     } else {
         let mut editor = begin(race, opening)?;
