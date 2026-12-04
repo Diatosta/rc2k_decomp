@@ -401,9 +401,9 @@ pub mod id {
     pub const MODS_SETTINGS_HELP_HUD: u32 = FIRST + 0x1E3;
     /// A mod's page, on a mod whose program adds menu entries: the row that opens them, its value
     /// ("{}" entries) and the help line of the page of the entries.
-    pub const MODS_MENU: u32 = FIRST + 0x1EB;
-    pub const MODS_MENU_COUNT: u32 = FIRST + 0x1EC;
-    pub const MODS_MENU_HELP: u32 = FIRST + 0x1ED;
+    pub const MODS_MENU: u32 = FIRST + 0x1F6;
+    pub const MODS_MENU_COUNT: u32 = FIRST + 0x1F7;
+    pub const MODS_MENU_HELP: u32 = FIRST + 0x1F8;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
