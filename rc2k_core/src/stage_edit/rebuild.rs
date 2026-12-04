@@ -7,7 +7,7 @@
 //! that does not keep the numbers is not an edit list: the editor then begins again from its course.
 
 use super::EditError;
-use super::edits::{Base, EditList, LookChange, PointMove, can_remove, removal_key};
+use super::edits::{Base, EditList, LookChange, PointMove, removal_key};
 use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, is_drawn};
 use super::look::{AddedFace, Look};
 
@@ -75,11 +75,12 @@ pub fn edits_between(base: &CourseImage, edited: &CourseImage) -> Result<EditLis
     Ok(list)
 }
 
-/// Whether `to` is `from` taken away: the same face with the type byte nothing draws.
+/// Whether `to` is `from` taken away: the same face with a type byte nothing draws and no marker
+/// uses (the editor's own scene hides faces so).
 fn is_hidden_copy(from: &FaceBytes, to: &FaceBytes) -> bool {
     let mut hidden = *from;
-    hidden[0] = MARKER;
-    can_remove(from) && is_drawn(from) && *to == hidden
+    hidden[0] = to[0];
+    is_drawn(from) && to[0] >= DRAWN_BELOW && to[0] != MARKER && *to == hidden
 }
 
 /// The look change that turns `from` into `to`, when the look is all that differs.
@@ -117,7 +118,7 @@ mod tests {
         let base = course();
         let mut edited = base.clone();
         edited.faces[1][1] = 9;
-        edited.faces[2][0] = MARKER;
+        edited.faces[2][0] = 0x80;
         edited.points[3][1] += UNIT;
         let list = edits_between(&base, &edited).unwrap();
         assert_eq!(list.changed.keys().copied().collect::<Vec<_>>(), [1]);
@@ -164,6 +165,9 @@ mod tests {
         let mut object_gone = base.clone();
         let last = object_gone.faces.len() - 1;
         object_gone.faces[last][1] = 6;
+        // A face made a marker is not a hidden face: markers mean objects.
+        let mut made_marker = base.clone();
+        made_marker.faces[0][0] = MARKER;
         let mut added_far = base.clone();
         let mut face = base.faces[0];
         set_dword(&mut face, 4, 9999);
@@ -172,6 +176,7 @@ mod tests {
             (fewer, "left"),
             (other_corner, "more than its look"),
             (object_gone, "more than its look"),
+            (made_marker, "more than its look"),
             (added_far, "added face"),
         ] {
             let why = edits_between(&base, &edited).unwrap_err().0;

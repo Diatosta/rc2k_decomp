@@ -28,6 +28,8 @@ pub(crate) mod interface;
 mod interface_tests;
 pub(crate) mod interpreter;
 pub(crate) mod menus;
+#[cfg(test)]
+mod rebuild_test;
 pub(crate) mod runtime;
 pub(crate) mod session;
 #[cfg(test)]

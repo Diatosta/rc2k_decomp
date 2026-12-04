@@ -65,6 +65,7 @@ fn select_replays_stage(race: &Race) -> Result<(), Refused> {
             stages: program.stages.clone(),
             // The rules the race was driven under, not the settings in force now.
             rules: program.rules,
+            editor: None,
             expect: Some(program),
         }));
         return Ok(());

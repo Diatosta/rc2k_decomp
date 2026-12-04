@@ -132,6 +132,132 @@ pub fn ask() {
     WANTED.store(true, Ordering::Relaxed);
 }
 
+/// A mod's mode on a course its program builds, asked for by the mod's menu entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramRequest {
+    pub mod_id: String,
+    /// The mode's id (`modid:name`).
+    pub mode: String,
+    /// The target's key.
+    pub target: String,
+}
+
+static PROGRAM: std::sync::Mutex<Option<ProgramRequest>> = std::sync::Mutex::new(None);
+
+/// Asks for the editor on a mod's mode and target at the menu's next frame.
+pub fn ask_program(request: ProgramRequest) {
+    *PROGRAM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(request);
+    ask();
+}
+
+/// The entries of the mode's document files that are inputs of the first phase.
+fn document_entries(
+    request: &ProgramRequest,
+    spec: &rc2k_program::editor::mode::ModeSpec,
+) -> Result<Vec<rc2k_core::programs::output::EntryInput>, String> {
+    use rc2k_core::stage_edit::document::Schema;
+    use rc2k_program::editor::entry::Phase;
+    let schema = Schema::from_mode(spec).map_err(|e| e.0)?;
+    let mut entries = Vec::new();
+    let mut id = 0u32;
+    for (_, parsed) in
+        super::document_file::read_documents(&request.mod_id, &request.target, spec, &schema)?
+    {
+        for entry in parsed {
+            id += 1;
+            if schema.phase_of(entry.kind) == Some(Phase::BeforeBuild) {
+                entries.push(rc2k_core::programs::output::EntryInput {
+                    phase: Phase::BeforeBuild.code(),
+                    kind: entry.kind,
+                    id,
+                    payload: entry.payload,
+                });
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// What the editor is opened on.
+struct Opening {
+    /// The game's stage the scene is of.
+    stage: u32,
+    target: Target,
+    /// The mod the edits are saved into.
+    mod_id: Option<String>,
+    /// A new stage of a mod is being made.
+    new_stage: bool,
+    /// The mode of a mod and its target, when the course is one the mod's program builds.
+    program: Option<ProgramRequest>,
+}
+
+/// The stage choice of a mod's mode: the first stage of the game the player has (the course is the
+/// program's, the stage only carries the scene), after the course the program builds for the
+/// target is chosen. `None`: told to the player, nothing opens.
+fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Opening> {
+    let refuse = |why: &str| {
+        crate::program_log::log(&format!(
+            "editor: {} on {}: {why}",
+            request.mode, request.target
+        ));
+        crate::error_dialog::notice(&format!("The editor does not open: {why}"));
+        None
+    };
+    let Some(spec) = crate::programs::session::editor_modes(o)
+        .into_iter()
+        .find(|(mod_id, spec)| *mod_id == request.mod_id && spec.id == request.mode)
+        .map(|(_, spec)| spec)
+    else {
+        return refuse("the mod's mode is not there (is the mod on?)");
+    };
+    if spec.course_handler == 0 {
+        return refuse("the mode has no course of its own to open");
+    }
+    let present = present_courses(o);
+    let Some(stage) = rc2k_core::mods::rally::COURSES
+        .iter()
+        .copied()
+        .find(|&n| present(n))
+    else {
+        return refuse("no stage of the game was found for the scene");
+    };
+    // The entries of the document's files that take part before the build are the first phase's.
+    let entries = match document_entries(request, &spec) {
+        Ok(entries) => entries,
+        Err(why) => return refuse(&format!("the document's files are not read: {why}")),
+    };
+    crate::mods::stage_redirect::clear();
+    crate::race::program_course::choose(Some(crate::race::program_course::Chosen {
+        rally: format!("the editor's {}", request.mode),
+        mod_id: request.mod_id.clone(),
+        args: Vec::new(),
+        stages: vec![rc2k_core::programs::output::StageInput {
+            place: stage,
+            backwards: false,
+        }],
+        expect: None,
+        rules: rc2k_core::mods::rally::ResolvedRules {
+            damage: rc2k_core::mods::rally::Damage::AsStage,
+            tyres: false,
+        },
+        editor: Some(crate::race::program_course::EditorBuild {
+            target: request.target.clone(),
+            course_handler: spec.course_handler,
+            edit_handler: spec.edit_handler,
+            entries,
+        }),
+    }));
+    Some(Opening {
+        stage,
+        target: Target::Program,
+        mod_id: Some(request.mod_id.clone()),
+        new_stage: false,
+        program: Some(request.clone()),
+    })
+}
+
 /// Whether any of the game's courses the editor opens is known to be there (the menus do not look
 /// for them: a race's start does).
 fn courses_known(o: Owners<'static>) -> bool {
@@ -160,56 +286,69 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if !WANTED.swap(false, Ordering::Relaxed) {
         return Ok(false);
     }
-    let last = *LAST
+    let asked = PROGRAM
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(choice) = list::pick(o, present_courses(o), last)? else {
-        return Ok(true);
-    };
-    *LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
-    let new_stage = choice == list::Choice::New;
-    let (stage, target, mod_id) = match choice {
-        list::Choice::Game(course) => {
-            LOOK.store(course, Ordering::Relaxed);
-            (course, Target::Edits, None)
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    let opening = if let Some(request) = asked {
+        let Some(opening) = program_opening(o, &request) else {
+            return Ok(true);
+        };
+        opening
+    } else {
+        let last = *LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(choice) = list::pick(o, present_courses(o), last)? else {
+            return Ok(true);
+        };
+        *LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
+        let new_stage = choice == list::Choice::New;
+        let (stage, target, mod_id) = match choice {
+            list::Choice::Game(course) => {
+                LOOK.store(course, Ordering::Relaxed);
+                (course, Target::Edits, None)
+            }
+            list::Choice::New => (LOOK.load(Ordering::Relaxed), Target::Edits, None),
+            list::Choice::Mod(k) => {
+                let Some(made) = crate::mods::stages().into_iter().nth(k) else {
+                    crate::program_log::log(
+                        "editor: the stage chosen is not among the mods' any more",
+                    );
+                    return Ok(true);
+                };
+                // The mod's course is read where the game's base stage's would be.
+                crate::race::program_course::finish();
+                crate::mods::stage_redirect::select(Some(&made));
+                let target = Target::Stage(StageTarget {
+                    name: made.def.id.clone(),
+                    display: made.def.name.clone(),
+                });
+                (
+                    made.def.base_course,
+                    target,
+                    Some(made.content_id.mod_id.to_string()),
+                )
+            }
+        };
+        Opening {
+            stage,
+            target,
+            mod_id,
+            new_stage,
+            program: None,
         }
-        list::Choice::New => (LOOK.load(Ordering::Relaxed), Target::Edits, None),
-        list::Choice::Mod(k) => {
-            let Some(made) = crate::mods::stages().into_iter().nth(k) else {
-                crate::program_log::log("editor: the stage chosen is not among the mods' any more");
-                return Ok(true);
-            };
-            // The mod's course is read where the game's base stage's would be.
-            crate::race::program_course::finish();
-            crate::mods::stage_redirect::select(Some(&made));
-            let target = Target::Stage(StageTarget {
-                name: made.def.id.clone(),
-                display: made.def.name.clone(),
-            });
-            (
-                made.def.base_course,
-                target,
-                Some(made.content_id.mod_id.to_string()),
-            )
-        }
     };
+    let stage = opening.stage;
     crate::program_log::log(&format!("editor: stage {stage} opened"));
     load::hold_raw(true);
     let mut resume = false;
     let result = loop {
         RELOAD.store(false, Ordering::Relaxed);
         let done = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| {
-            open(
-                race,
-                o,
-                stage,
-                &target,
-                mod_id.as_deref(),
-                resume,
-                new_stage,
-            )
+            open(race, o, &opening, resume)
         });
         if done.is_err() || !RELOAD.load(Ordering::Relaxed) {
             break done;
@@ -287,23 +426,25 @@ fn base_table(race: &Race) -> [u32; BYTE_TEXTURES] {
 
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
 /// image (a whole stage of a mod has none: its course file has everything).
-fn begin(
-    race: &Race,
-    stage: u32,
-    target: &Target,
-    mod_id: Option<&str>,
-) -> Result<Editor, Refused> {
+fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
+    let Opening {
+        stage,
+        target,
+        mod_id,
+        ..
+    } = opening;
+    let (stage, mod_id) = (*stage, mod_id.as_deref());
     let raw = load::take_raw().ok_or(crate::errors::BadInput(
         "the stage's course file was not kept for the editor",
     ))?;
-    let (mut image, _) = CourseImage::parse_file(&raw).map_err(|e| {
+    let (mut image, file_extras) = CourseImage::parse_file(&raw).map_err(|e| {
         crate::program_log::log(&format!("editor: the course file: {e}"));
         crate::errors::Recover("The course of the stage cannot be edited (see rc2k.log).")
     })?;
     let base = Base::of(&image);
     let built = Built::of_file(&image);
     let list = match target {
-        Target::Stage(_) => EditList::new(stage),
+        Target::Stage(_) | Target::Program => EditList::new(stage),
         Target::Edits => {
             let list_path = load::list_path(&race.course.level_paths().cdat_src_text());
             let list = load::read_list(&list_path)?.unwrap_or_else(|| EditList::new(stage));
@@ -414,7 +555,25 @@ fn begin(
         course_revision: 0,
         mod_overlays: super::mod_overlays::ModOverlays::default(),
         modes: super::mode::ModState::default(),
+        program: None,
     };
+    if let Some(request) = &opening.program {
+        let origins = crate::race::program_course::built()
+            .and_then(|built| built.result.parts.origins.clone());
+        editor.program = Some(super::program::ProgramCourse::new(
+            request.mod_id.clone(),
+            request.mode.clone(),
+            request.target.clone(),
+            editor.image.clone(),
+            file_extras,
+            origins,
+        ));
+        editor.message = format!(
+            "the course of {} was built by the mod's program ({} faces)",
+            request.target,
+            editor.image.faces.len()
+        );
+    }
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
         editor.message = format!(
@@ -429,15 +588,7 @@ fn begin(
     Ok(editor)
 }
 
-fn open(
-    race: &Race,
-    o: Owners<'static>,
-    stage: u32,
-    target: &Target,
-    mod_id: Option<&str>,
-    resume: bool,
-    new_stage: bool,
-) -> Result<(), Refused> {
+fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Result<(), Refused> {
     if resume {
         // The stage has been loaded again from the editor's course: the scene is numbered as that file is.
         let mut guard = state::lock();
@@ -466,11 +617,12 @@ fn open(
             editor.message = "the scene was made again with the edits".to_owned();
         }
     } else {
-        let mut editor = begin(race, stage, target, mod_id)?;
-        if new_stage {
+        let mut editor = begin(race, opening)?;
+        if opening.new_stage {
             editor.form.show = true;
             editor.message = format!(
-                "a new stage of a mod: name it in the panel's form (its road and ground are stage {stage}'s)"
+                "a new stage of a mod: name it in the panel's form (its road and ground are stage {}'s)",
+                opening.stage
             );
         }
         state::open(editor);
@@ -632,6 +784,13 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
             }
             .to_owned(),
         );
+    }
+    if let Some(line) = editor
+        .program
+        .as_ref()
+        .and_then(|p| p.origin_line(face_number))
+    {
+        lines.push(line);
     }
     Some(Facts {
         face: face_number,
@@ -1442,6 +1601,7 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             {
                 return Ok(());
             }
+            super::program::poll(editor);
             editor.refresh_nearby();
             if editor.check_structure {
                 editor.check_structure = false;

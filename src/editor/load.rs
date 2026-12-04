@@ -64,6 +64,26 @@ pub fn take_raw() -> Option<Vec<u8>> {
         .take()
 }
 
+/// The course a program built, as the next load reads it. While the editor is open the load keeps it
+/// as it is (`take_raw`) and reads the editor's own course in its place when it has made one
+/// (`give_engine_file`).
+pub fn program_course(built: &[u8]) -> Vec<u8> {
+    #[cfg(debug_ui)]
+    if RAW.load(Ordering::Relaxed) {
+        *LOADED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(built.to_vec());
+        let given = ENGINE_FILE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(given) = given {
+            return given;
+        }
+    }
+    built.to_vec()
+}
+
 /// The path of the edit list of the course at `course_path` (the game's own style of path).
 #[cfg(debug_ui)]
 pub fn list_path(course_path: &[u8]) -> Vec<u8> {

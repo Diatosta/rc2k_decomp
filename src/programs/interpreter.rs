@@ -16,7 +16,7 @@ use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramR
 use rc2k_core::programs::host::{Host, OutputError, guest_range, output_at};
 use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
-    FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_INPUT_BYTES, MAX_MEMORIES,
+    FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_EDITOR_INPUT_BYTES, MAX_MEMORIES,
     MAX_MODULE_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
 };
 use rc2k_program::api::{
@@ -493,9 +493,9 @@ impl Running {
     }
 
     fn check_input(&self, input: &[u8]) -> Result<(), ProgramError> {
-        if input.len() > MAX_INPUT_BYTES {
+        if input.len() > MAX_EDITOR_INPUT_BYTES {
             return Err(ProgramError::Internal(format!(
-                "an input of {} bytes, more than {MAX_INPUT_BYTES}",
+                "an input of {} bytes, more than {MAX_EDITOR_INPUT_BYTES}",
                 input.len()
             )));
         }

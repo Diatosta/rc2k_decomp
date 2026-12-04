@@ -7,7 +7,8 @@
 use super::Refusal;
 use super::course::{CourseContext, CourseSummary, validate_course_with};
 use super::limits::{
-    MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_REPORT_BYTES, MOST_BANKS, MOST_PLACES, MOST_SECTIONS,
+    MAX_EDITOR_INPUT_BYTES, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_REPORT_BYTES, MOST_BANKS,
+    MOST_PLACES, MOST_SECTIONS,
 };
 use crate::race::extended_course;
 use crate::race::faces::BYTE_TEXTURES;
@@ -127,7 +128,7 @@ pub fn course_builder_input_for(
     let most = match editor {
         Some(editor) => {
             write_editor_records(&mut block, editor)?;
-            MAX_INPUT_BYTES + MAX_OUTPUT_BYTES
+            MAX_EDITOR_INPUT_BYTES
         }
         None => MAX_INPUT_BYTES,
     };

@@ -340,6 +340,41 @@ editor projects the drawing with its own view (a line or polygon that crosses th
 draws it under its windows, and asks again only when the drawing's validity is over. Blending is alpha only. A handler that fails
 3 of its last 20 calls is switched off for the session, with a notice naming the mod.
 
+## The editor on a course a program builds
+
+A mod's editor mode may name a course builder of the mod as its source (`ModeSpec::course_handler`, and `edit_handler` for the
+second phase). The player opens it from a menu entry of the mod: the entry's pick returns the verb `OpenEditor { mode, target }`
+(only from the pick of a menu entry, only a mode of the mod's own, a target that is a key of `a-z 0-9 _ -`, 48 characters at
+most). The game builds the course on the programs' worker (the loading bar shows how far the program says it is), keeps the
+build on disk like a race's, and opens the stage editor on it at the editor's camera. No race, replay or network game is
+involved: the menus are the only way in.
+
+**Two phases.** The course builder is called twice over the same program, the editor's records added to its input
+(`IN_TARGET`, `IN_HANDLER`, `IN_ENTRY`, and for the second phase `IN_EDIT_BASE`, read by `EditorBuildIn::parse`):
+
+- *The first phase* is the heavy build, from the target and the entries of the document that are inputs of the build (entries
+  of kind phase `BeforeBuild`). Its result is kept on disk by the programs' cache (the key holds the target and the entries).
+  A result may carry an `Origins` part (`OUT_ORIGINS`): a table of up to 64 sources (stage, road, ...) and, for each face in the
+  course's order, its source and number there. The editor shows it in the picked face's facts, and the queries answer with it.
+- *The second phase* is given the first phase's whole output and the entries of the document that are applied to the finished
+  course (`AfterBuild`), and answers with a full result. It runs again at every change of such an entry, on the worker, 150 ms
+  after the last change; a newer change cancels the build that is running. It must keep the first phase's numbers: a face it
+  takes away keeps its place and is given a type byte nothing draws (not a marker), a texture or a lift changes the face or
+  its points in place, new faces and points stand after the last. The game says what the second phase did as an edit list over
+  the first (`rc2k_core::stage_edit::rebuild`): looks, moved points and hidden faces change the scene as it is, with the
+  camera and the selection kept; added faces make the scene again at the same camera. A second phase that does not keep the
+  numbers (or changes the textures past the 256th) is not an edit list: the editor begins again from its course, which costs
+  the selection and a scene made again. A second phase the game refuses (a trap, a time out, a result that does not check)
+  undoes the document's last step and says why in red; the scene keeps the last course that was good.
+
+The editor's own tools (moving, taking faces away, new faces, looks) are refused on such a course: the mod's document is what
+changes it. What is saved is the document, never the course: each document is a TOML file `<template>` of the mod's folder with
+`{target}` replaced by the target's key, written by the game (`kind = <number>` and a key for each field; lengths in thousandths of a
+metre, places in course units, a choice by its option's name), read back and compared before the file is written, the old one
+kept as `.bak`, the new one moved into place. A mod in an archive is read, not saved to. `tools/programs/rebuild_test` is a mod made
+to show it (hide a face, change a texture, lift a face, add a quad: keys 4 to 7), and the markers sample has a second mode on the
+course of a stage of the game.
+
 ## What exists, and what comes next
 
 - `rc2k_program`: the block, the kinds, the API names and signatures, the typed errors and the `guest` side.

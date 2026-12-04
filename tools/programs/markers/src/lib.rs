@@ -25,11 +25,23 @@ use rc2k_program::editor::query::{
 };
 use rc2k_program::guest::{Failure, Level, editor_query, log};
 use rc2k_program::page::{ListItem, Page, PageValue, Widget};
-use rc2k_program::registration::InitOut;
+use rc2k_program::registration::{InitOut, Param, Registration};
+use rc2k_program::action::Action;
+use rc2k_program::event::Event;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
 use std::cell::RefCell;
 
 /// The one handler the mode's editor events go to.
 const EDITOR: u32 = 1;
+/// The handlers of the menu's entries and picks, and the numbers the course mode's two phases are
+/// asked for by (the course builder the mod ships reads them from its input).
+const ENTRIES: u32 = 2;
+const PICK: u32 = 3;
+const COURSE: u32 = 4;
+const EDIT: u32 = 5;
+/// The course mode's id and the target its menu entry opens it on.
+const COURSE_MODE: &str = "markers:course";
+const COURSE_TARGET: &str = "course";
 /// The entry kind of a marker, and its fields' tags.
 const KIND_MARKER: u16 = 1;
 const F_NAME: u16 = 1;
@@ -176,11 +188,67 @@ fn mode() -> ModeSpec {
     }
 }
 
+/// The same mode on a course the mod's builder makes (the course of a stage of the game): the
+/// markers are the document's, the second phase has nothing to change in the course.
+fn course_mode() -> ModeSpec {
+    let mut mode = mode();
+    mode.id = COURSE_MODE.into();
+    mode.label = "Markers (built course)".into();
+    mode.course_handler = COURSE;
+    mode.edit_handler = Some(EDIT);
+    mode.documents[0].template = "markers/course-{target}.toml".into();
+    mode
+}
+
 fn init() -> Result<InitOut, Failure> {
     Ok(InitOut {
-        modes: vec![mode()],
+        registrations: vec![
+            Registration {
+                event: Event::MenuEntries,
+                handler: ENTRIES,
+                param: Param::Place(Place::ModsPages),
+            },
+            Registration {
+                event: Event::MenuPick,
+                handler: PICK,
+                param: Param::None,
+            },
+        ],
+        modes: vec![mode(), course_mode()],
         ..Default::default()
     })
+}
+
+/// The mod's page lists one entry: the editor on the built course.
+fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
+    EntriesOut {
+        add: vec![Entry {
+            key: "edit_course".into(),
+            label: "Edit markers on a built course".into(),
+            order: Order::Last,
+            enabled: true,
+            visibility: Visibility::Shown,
+        }],
+        ..Default::default()
+    }
+    .block()
+    .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+}
+
+fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let pick =
+        PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
+    let action = match pick.pick.key.as_str() {
+        "edit_course" => Action::OpenEditor {
+            mode: COURSE_MODE.into(),
+            target: COURSE_TARGET.into(),
+        },
+        _ => Action::Nothing,
+    };
+    action
+        .block()
+        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
 }
 
 /// A marker of the document: its entry's id and what its fields say.
@@ -502,6 +570,8 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
 fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
     match handler {
         EDITOR => answer(input).map_err(Failure),
+        ENTRIES => entries(input),
+        PICK => pick(input),
         other => Err(Failure(format!("no handler {other}"))),
     }
 }

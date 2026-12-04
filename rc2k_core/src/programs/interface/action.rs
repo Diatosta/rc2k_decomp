@@ -62,8 +62,26 @@ fn check_action(action: &Action) -> Result<(), Refusal> {
         }
         Action::SetOwnSetting { name, .. } => check_name("a setting name", name)?,
         Action::StartRace(spec) => check_spec(spec)?,
+        Action::OpenEditor { mode, target } => {
+            check_id("an editor mode id", mode, MAX_ID_BYTES)?;
+            if !is_target_key(target) {
+                return Err(Refusal::new(format!(
+                    "opens the editor on the target {target:?}, which is not a key of 1 to {} lower-case letters, digits, _ and -",
+                    rc2k_program::limits::MAX_EDITOR_TARGET_BYTES
+                )));
+            }
+        }
     }
     Ok(())
+}
+
+/// Whether `key` can name a target of an editor mode: what its document's file name is made with.
+pub fn is_target_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= rc2k_program::limits::MAX_EDITOR_TARGET_BYTES
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
 /// Checks a race's description: the counts, the ids, the numbers against the outer bounds. The
@@ -217,12 +235,38 @@ mod tests {
                 value: 1,
             },
             Action::StartRace(Box::new(spec())),
+            Action::OpenEditor {
+                mode: "markers:place".into(),
+                target: "plain-1".into(),
+            },
         ] {
             assert_eq!(
                 decode_action(&bytes(&action), Event::MenuPick),
                 Ok(action.clone())
             );
             assert_eq!(decode_action(&bytes(&action), Event::PageEvent), Ok(action));
+        }
+    }
+
+    #[test]
+    fn the_editor_opens_only_from_a_pick_and_only_on_a_plain_target() {
+        let open = |target: &str| Action::OpenEditor {
+            mode: "markers:place".into(),
+            target: target.into(),
+        };
+        assert!(decode_action(&bytes(&open("plain-1")), Event::MenuPick).is_ok());
+        for event in [
+            Event::RaceFinished,
+            Event::ProfileLoaded,
+            Event::MenuEntries,
+        ] {
+            assert!(decode_action(&bytes(&open("plain-1")), event).is_err());
+        }
+        for target in ["", "Plain", "a b", "../x", "é", &"a".repeat(49)] {
+            assert!(
+                decode_action(&bytes(&open(target)), Event::MenuPick).is_err(),
+                "{target:?}"
+            );
         }
     }
 

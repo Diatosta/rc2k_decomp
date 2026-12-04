@@ -117,6 +117,9 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
 
 /// The picked face taken away, or put back if it is away.
 pub(super) fn toggle_removed(editor: &mut Editor) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let Some(face) = editor.picked_face() else {
         editor.message = "no face picked".to_owned();
         return;
@@ -159,6 +162,17 @@ pub(super) fn redo(editor: &mut Editor) {
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
 /// whole course of a stage of the mod's.
 pub(super) fn save_now(editor: &mut Editor) -> bool {
+    if editor.program.is_some() {
+        // The course is the program's: what is saved is the mode's document.
+        let saved = super::document_file::save(editor);
+        let worked = saved.is_ok();
+        editor.message = match saved {
+            Ok(done) => done,
+            Err(why) => format!("not saved: {why}"),
+        };
+        crate::program_log::log(&format!("editor: {}", editor.message));
+        return worked;
+    }
     let document = editor.modes.document_dirty();
     if document && !editor.session.changed() {
         editor.refuse(
@@ -172,6 +186,7 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
             let (name, display) = (stage.name.clone(), stage.display.clone());
             save_stage(editor, &name, &display, false)
         }
+        Target::Program => unreachable!("a program's course saves its document above"),
     };
     let worked = saved.is_ok() && !document;
     editor.message = match saved {
@@ -262,6 +277,9 @@ pub(super) fn next_hit(editor: &mut Editor) {
 /// The selected faces' (or the corner's) points nudged one step along `direction` (each part -1, 0
 /// or 1), `coarse` ten steps.
 pub(super) fn nudge(editor: &mut Editor, direction: [i32; 3], coarse: bool) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let points = editor.moving_points();
     if points.is_empty() {
         editor.message = match editor.mode {
@@ -688,6 +706,9 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
 
 /// A drag of the handle begun at the mouse on `axis`, if the line of sight can say where along it.
 fn begin_drag(editor: &mut Editor, screen: &Screen, view: &HandleView, axis: Axis, at: [f32; 2]) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let game = [
         f64::from(at[0] / screen.scale[0]),
         f64::from(at[1] / screen.scale[1]),
@@ -826,6 +847,9 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
 
 /// The merge menu's choice made: the corners picked go to the merged place, one step of the session.
 fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
+    if editor.host_edits_refused() {
+        return;
+    }
     use rc2k_core::stage_edit::selection::{COINCIDENT, coincident, with_coincident};
     use rc2k_core::stage_edit::weld::merge_places;
     if editor.merge_picks.len() < 2 {
@@ -865,6 +889,9 @@ fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
 
 /// G: the selection (the corner or the faces) grabbed at the mouse.
 fn begin_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let points: Vec<(u32, Point)> = editor
         .moving_points()
         .into_iter()
@@ -1309,6 +1336,9 @@ fn new_look(editor: &mut Editor) -> Option<Look> {
 
 /// A plan added to the course as one step; what it made is selected.
 fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let before = editor.image.faces.len();
     match editor
         .session
@@ -1410,6 +1440,9 @@ pub(super) fn looks_to_change(editor: &Editor) -> Vec<u32> {
 
 /// The switches `set` put on the selected faces and `clear` taken off them.
 pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
@@ -1426,6 +1459,9 @@ pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
 
 /// The texture put on the selected faces.
 pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
+    if editor.host_edits_refused() {
+        return;
+    }
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();

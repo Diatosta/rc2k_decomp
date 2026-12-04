@@ -239,6 +239,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             let what = match editor.target {
                 Target::Edits => "Save",
                 Target::Stage(_) => "Save stage",
+                Target::Program => "Save the document",
             };
             if ui.button_with_size(
                 if editor.unsaved() {
