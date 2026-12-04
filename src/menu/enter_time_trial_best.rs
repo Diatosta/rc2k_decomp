@@ -65,7 +65,7 @@ fn keep_drive(
     let Some(slot) = record
         .record(&system.records().stage_tables())
         .ok()
-        .map(|r| r.event_slot())
+        .map(crate::records::stages_store::Record::event_slot)
     else {
         return;
     };
