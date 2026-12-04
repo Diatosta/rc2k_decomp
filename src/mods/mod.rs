@@ -931,6 +931,8 @@ pub struct ModStage {
     pub under: String,
     /// Whether the stage has settings of its own (`localdat`) to lay over its base stage's.
     pub has_prefs: bool,
+    /// Whether the stage is cut into sections (`sections.toml`).
+    pub has_sections: bool,
     /// The pictures of the stage that a variant in force stands in for: the picture's file name
     /// and the folder it is in instead of the stage's own, as a path from the mod's folder
     /// (`variants/night/stages/flat/`).
@@ -977,6 +979,10 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
                 has_prefs: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,
                     rc2k_core::mods::stage::PREFS,
+                )),
+                has_sections: accepted.keys.contains(&rc2k_core::mods::stage::key(
+                    &def.id,
+                    rc2k_core::mods::sections::FILE,
                 )),
                 pictures: stage_pictures(accepted, def, values),
             })

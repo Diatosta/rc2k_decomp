@@ -26,9 +26,20 @@ pub(super) fn init_overlay(race: &Race, scene: &crate::scene::owner::Scene) -> R
         // Logic in `rc2k_core::race::panel::{overlay_parts, half_length, OVERLAY_SIZES,
         // OVERLAY_CLEARED}`; the miles the x87's.
         use rc2k_core::race::panel::{OVERLAY_CLEARED, OVERLAY_SIZES, half_length, overlay_parts};
-        let (found, parts) = overlay_parts(race.shared.vars().checkpoint_count, || {
-            race.physics.split_tables().split_colour_count
-        })?;
+        // A course made of sections has a part for each of them, from the first place the engine
+        // times to the finish; the others the stretches between the places the engine lists.
+        let first = race.physics.split_tables().checkpoints[0];
+        let sections = if (race.shared.vars().checkpoint_count.wrapping_sub(2) as i32) < 0 {
+            None
+        } else {
+            crate::race::sections::part_spans(race, first)?
+        };
+        let (found, parts) = match &sections {
+            Some(spans) => (Some(spans.len() as u32), Some(spans.len() as u32)),
+            None => overlay_parts(race.shared.vars().checkpoint_count, || {
+                race.physics.split_tables().split_colour_count
+            })?,
+        };
         if let Some(count) = found {
             race.frame.panel.borrow_mut().overlay_parts = count;
         }
@@ -55,9 +66,10 @@ pub(super) fn init_overlay(race: &Race, scene: &crate::scene::owner::Scene) -> R
                         ))
                 };
                 for n in 0..count {
-                    let end = distance(n as usize + 1)?;
-                    let start = distance(n as usize)?;
-                    let half = half_length(end, start);
+                    let half = match &sections {
+                        Some(spans) => half_length(spans[n as usize], 0),
+                        None => half_length(distance(n as usize + 1)?, distance(n as usize)?),
+                    };
                     scene.draw_work_mut().scratch = half;
                     let miles = x87::int_div_div_doubled(half as i32, scale, mile);
                     race.frame.overlay_mut().overlay_part_miles[n as usize] = miles;

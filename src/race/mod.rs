@@ -116,6 +116,7 @@ pub(crate) mod scene_points;
 pub(crate) mod scratch_store;
 mod seal_store;
 mod seal_tables;
+pub(crate) mod sections;
 mod set_all_plates;
 mod set_up_credits_race;
 pub(crate) mod settings_copy;
