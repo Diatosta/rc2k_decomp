@@ -218,13 +218,61 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
         len,
         race.shared.vars().stage_number,
     )?;
+    let numbers = course_numbers(race).unwrap_or(found.numbers);
     let mut total = 0u32;
-    for (k, &n) in found.numbers.iter().enumerate() {
+    for (k, &n) in numbers.iter().enumerate() {
         physics.split_tables_mut().stage_numbers[k] = n;
         total = total.wrapping_add(n);
     }
     physics.split_tables_mut().stage_car_total = total;
     Ok(())
+}
+
+/// A course made of several stages has one clock for its drive (`rc2k_core::race::route_clock`):
+/// its numbers, worked out from each stage's own line of the cars data text and its difficulty's
+/// time percentage. `None` for any other race.
+fn course_numbers(race: &Race) -> Option<Vec<u32>> {
+    use rc2k_core::race::route_clock::{StageClock, arcade_numbers};
+    use rc2k_core::race::stage::{difficulty, rally_of, stage_car_numbers};
+    let places = crate::race::course_splits::places()?;
+    let text = text_data(&race.shared);
+    let percentages = race.shared.tables().time_percentages;
+    let mut stages: Vec<StageClock> = Vec::new();
+    for (k, place) in places.places.iter().enumerate() {
+        match stages.iter_mut().find(|s| s.number == place.stage) {
+            Some(known) => {
+                // The stage's length: from its first place to its last.
+                known.length_metres = (places.at[k] - first_metres(&places, place.stage)) as u64;
+            }
+            None => {
+                let numbers = stage_car_numbers(&text, TEXT_LEN as u32, place.stage)
+                    .ok()?
+                    .numbers;
+                let level = difficulty(place.stage, rally_of(place.stage)?) as usize;
+                stages.push(StageClock {
+                    number: place.stage,
+                    numbers,
+                    extra_percentage: percentages.get(level).copied()?,
+                    length_metres: 0,
+                });
+            }
+        }
+    }
+    let numbers = arcade_numbers(&places.places, &places.at, &stages)?;
+    crate::program_log::log(&format!(
+        "race::race_cars: the course's clock: {} s in all, numbers {numbers:?}",
+        numbers.iter().sum::<u32>()
+    ));
+    Some(numbers)
+}
+
+/// The metres along the course of `stage`'s first place.
+fn first_metres(places: &crate::race::course_splits::Places, stage: u32) -> f64 {
+    places
+        .places
+        .iter()
+        .position(|p| p.stage == stage)
+        .map_or(0.0, |k| places.at[k])
 }
 
 /// Sets up car block `b`: `brake_balance`, `steering_sensitivity`, `ride_height` and
@@ -449,9 +497,15 @@ pub fn set_car_times(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
         number(percentage, false);
         scene.draw_work_mut().scratch = percentage;
         let total: i32 = race.physics.split_tables().stage_car_total as i32;
-        let extra = bh::to_int(
-            bh::int(percentage as i32) * bh::int(total) / race.course.numbers.hundred.ld(),
-        );
+        // A course of several stages has its start times in its clock already (each stage's,
+        // with its own difficulty's percentage).
+        let extra = if crate::race::course_splits::places().is_some() {
+            0
+        } else {
+            bh::to_int(
+                bh::int(percentage as i32) * bh::int(total) / race.course.numbers.hundred.ld(),
+            )
+        };
         race.physics.split_tables_mut().extra_time = extra as u32;
         text(w(3), false);
         number(total as u32, false);
@@ -530,7 +584,10 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     use rc2k_core::race::cars::{
         arcade_number, arcade_start_is_last, arcade_swap_draw, arcade_type_draw,
     };
-    if arcade_start_is_last(race.physics.split_tables().arcade_kind, stage_in) {
+    // A course of one drive is driven from the back of the field, whole.
+    if arcade_start_is_last(race.physics.split_tables().arcade_kind, stage_in)
+        || crate::race::program_course::is_active()
+    {
         race.shared.tables_mut().start_place = cars;
     }
     race.shared.tables_mut().best_place = pick(Listed::BestPlaceByStage, stage_in)?;

@@ -93,6 +93,11 @@ pub trait Arcade {
     /// What the race left for the first player's car.
     fn race_outcome(&mut self) -> RaceOutcome;
     fn step(&mut self, s: Step) -> Result<(), Self::Error>;
+    /// How many stages the level being played has: six, or the one drive of a mod's rally whose
+    /// course a program builds.
+    fn stages(&mut self) -> i32 {
+        STAGES
+    }
 
     fn yes(&mut self) -> bool {
         self.get(Var::Answer) == 1
@@ -174,7 +179,8 @@ fn stage<A: Arcade>(e: &mut A) -> Result<At, A::Error> {
     }
     let next = e.get(Var::Stage).wrapping_add(1);
     e.set(Var::Stage, next);
-    if e.get(Var::Stage) as i32 <= STAGES {
+    let stages = e.stages();
+    if e.get(Var::Stage) as i32 <= stages {
         if e.get(Var::Failed) == 1 {
             return Ok(At::Retry);
         }
@@ -282,6 +288,8 @@ mod tests {
         outcome: Option<RaceOutcome>,
         switch_script: HashMap<String, Vec<Vec<(Switch, bool)>>>,
         calls: HashMap<String, usize>,
+        /// The level's stages when it is not six.
+        stages: Option<i32>,
     }
 
     impl Arcade for Log {
@@ -306,6 +314,9 @@ mod tests {
         }
         fn race_outcome(&mut self) -> RaceOutcome {
             self.outcome.unwrap_or(RaceOutcome::Finished(0))
+        }
+        fn stages(&mut self) -> i32 {
+            self.stages.unwrap_or(STAGES)
         }
         fn step(&mut self, s: Step) -> Result<(), Invalid> {
             let name = format!("{s:?}");
@@ -367,6 +378,21 @@ mod tests {
         assert_eq!(count(&log, "LevelEnd"), 1);
         // No level after it is offered.
         assert_eq!(count(&log, "NextLevelReview"), 0);
+        assert!(log.flag(Switch::EventOver));
+    }
+
+    #[test]
+    fn a_level_of_one_drive_is_one_race() {
+        let mut log = Log {
+            stages: Some(1),
+            ..Log::default()
+        };
+        log.set(Var::Level, 6);
+        arcade_event(&mut log).unwrap();
+        assert_eq!(count(&log, "Race"), 1);
+        assert_eq!(count(&log, "StageReview"), 0);
+        assert_eq!(count(&log, "CheckLevelScore"), 1);
+        assert_eq!(count(&log, "LevelEnd"), 1);
         assert!(log.flag(Switch::EventOver));
     }
 

@@ -140,11 +140,7 @@ pub(super) fn next_stage_number(menus: &Menus, stages: u32, draw: Draw) -> Resul
 }
 
 /// `menu::previous_stage_number`: below 2 (signed) to the rally's stages, else back one.
-pub(super) fn previous_stage_number(
-    menus: &Menus,
-    stages: u32,
-    draw: Draw,
-) -> Result<(), Refused> {
+pub(super) fn previous_stage_number(menus: &Menus, stages: u32, draw: Draw) -> Result<(), Refused> {
     step(
         &menus.screens.event,
         EventWord::StageNumber,

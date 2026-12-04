@@ -483,11 +483,11 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
                 stage_choice::draw_stage_map(o)
             })
         }
-        ItemFn::PreviousStageNumber => {
-            stage_choice::previous_stage_number(menus, stage_choice::stages_of_choice(o), &mut || {
-                stage_choice::draw_stage_map(o)
-            })
-        }
+        ItemFn::PreviousStageNumber => stage_choice::previous_stage_number(
+            menus,
+            stage_choice::stages_of_choice(o),
+            &mut || stage_choice::draw_stage_map(o),
+        ),
         ItemFn::ArcadeSelectLevelLoop => arcade_select_level_loop::run(o),
         ItemFn::StartArcade => item_actions::start_arcade(o),
         ItemFn::TimeTrialSelectPlayersLoop => time_trial_select_players_loop::run(o),

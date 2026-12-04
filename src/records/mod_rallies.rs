@@ -136,21 +136,39 @@ impl StageTables {
     /// mod's rally shows.
     pub fn stages_in(&self, group: u32, sub: u32) -> u32 {
         match self.group_event_table(group, sub) {
-            Ok(RecordTable::Mod(k)) => self
-                .mod_rallies()
-                .get(k)
-                .map_or(STAGES, |t| t.stage_count) as u32,
+            Ok(RecordTable::Mod(k)) => {
+                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
+            }
             _ => STAGES as u32,
         }
+    }
+
+    /// How many stages the rally `record` is a stage of has: six, or what a mod's rally shows.
+    pub fn stages_of(&self, record: RecordRef) -> u32 {
+        match record.table {
+            RecordTable::Mod(k) => {
+                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
+            }
+            _ => STAGES as u32,
+        }
+    }
+
+    /// The text id of the rally's name, when `record` is the one stage of a mod's rally of one
+    /// drive: its heading shows the rally's name in place of a stage's.
+    pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
+        let RecordTable::Mod(k) = record.table else {
+            return None;
+        };
+        let table = self.mod_rallies().get(k)?;
+        (table.stage_count == 1 && record.index == 1).then_some(table.name_id)
     }
 
     /// How many stages arcade level `level` has: six, or what the level's mod rally shows.
     pub fn stages_in_level(&self, level: u32) -> u32 {
         match self.level_table(level) {
-            Ok(RecordTable::Mod(k)) => self
-                .mod_rallies()
-                .get(k)
-                .map_or(STAGES, |t| t.stage_count) as u32,
+            Ok(RecordTable::Mod(k)) => {
+                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
+            }
             _ => STAGES as u32,
         }
     }

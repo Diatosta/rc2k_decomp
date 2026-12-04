@@ -486,7 +486,6 @@ const RALLIES: u32 = 6;
 /// The stage screen's two sets (its groups): the simulation's and the arcade's, which runs each
 /// stage the other way.
 const SETS: u32 = 2;
-const STAGES: u32 = 6;
 
 /// A name the launch matches: its English one by the game's text number, else the game's text,
 /// so that a launch reads the same whatever language the game runs in.
@@ -560,12 +559,17 @@ fn find_stage(o: Owners<'static>, launch: &Launch) -> Result<Place, Refused> {
     let mut names = Vec::new();
     for sub in 0..RALLIES + stages.mod_rally_count() as u32 {
         let table = stages.group_event_table(group, sub)?;
-        for number in 1..=STAGES {
+        for number in 1..=stages.stages_in(group, sub) {
             // The stage's name is its track's (the record's own is the event's title).
             let name = || -> Result<Vec<u8>, Refused> {
                 let record = crate::records::stages_store::row(stages, table, number)?;
-                let track = crate::records::trakpak_entry::track_of(stages, record)?;
-                Ok(name(o, track.name(stages)?)?)
+                let id = match stages.course_name_of(record) {
+                    Some(id) => id,
+                    None => {
+                        crate::records::trakpak_entry::track_of(stages, record)?.name(stages)?
+                    }
+                };
+                Ok(name(o, id)?)
             };
             places.push(Place { group, sub, number });
             names.push((format!("{}-{number}", sub + 1), name().ok()));

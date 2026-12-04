@@ -172,17 +172,18 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     Ok(())
 }
 
-/// A stage line: string `label`, " ", the stage's number of 6, ": ", the stage's name (string
+/// A stage line: string `label`, " ", the stage's number of `of` (6, or 1 for a mod's rally of one drive), ": ", the stage's name (string
 /// `name`, looked up in the track pack after the rest), without a NUL.
 pub fn stage_line<E>(
     strings: &mut dyn FnMut(u32) -> Vec<u8>,
     label: u32,
     number: u32,
+    of: u32,
     name: &dyn Fn() -> Result<u32, E>,
 ) -> Result<Vec<u8>, E> {
     let mut line = strings(label);
     line.push(b' ');
-    line.extend(fraction(number, 6));
+    line.extend(fraction(number, of));
     line.extend(b": ");
     let name = name()?;
     line.extend(strings(name));
@@ -194,9 +195,10 @@ pub fn stage_line<E>(
 pub fn heading<S: Screen<Font = Font>>(
     s: &mut S,
     number: u32,
+    of: u32,
     name: &dyn Fn() -> Result<u32, S::Error>,
 ) -> Result<bool, S::Error> {
-    let line = stage_line(&mut |id| s.string_bytes(id), 0x481, number, name)?;
+    let line = stage_line(&mut |id| s.string_bytes(id), 0x481, number, of, name)?;
     Ok(s.line(Font::Title, &line, 0x2EB, 0x91)?.too_wide)
 }
 
@@ -344,7 +346,7 @@ mod tests {
     #[test]
     fn records_and_heading() {
         let mut s = Record::default();
-        heading(&mut s, 3, &|| Ok(0x99)).unwrap();
+        heading(&mut s, 3, 6, &|| Ok(0x99)).unwrap();
         assert_eq!(s.0, ["Title \"<481> 3/6: <99>\\0\" 0x2eb 0x91"]);
         let best = Holder {
             nation: 1,

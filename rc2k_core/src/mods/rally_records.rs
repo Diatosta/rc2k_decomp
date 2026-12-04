@@ -326,10 +326,7 @@ impl RecordsFile {
                         .drive
                         .iter()
                         .map(|d| {
-                            if d.set >= SETS
-                                || d.times.is_empty()
-                                || d.times.len() > MOST_PLACES
-                            {
+                            if d.set >= SETS || d.times.is_empty() || d.times.len() > MOST_PLACES {
                                 return Err(bad("a drive is not of a table of times and places"));
                             }
                             Ok(SectionDrive {
