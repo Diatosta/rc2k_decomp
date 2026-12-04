@@ -448,7 +448,7 @@ course of a stage of the game.
 
 ## The connected rally's join editor
 
-`tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`tools/programs/connected_builder/mod`),
+`tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`mods/connected`),
 the join editor of the old debug window made a mode of the stage editor. It is opened from the mod's page on the mods list (one entry for
 each rally and way: "Joins: Wales, forwards"), builds the rally's course with the mod's own builder (`tools/programs/connected_builder`,
 10 to 25 s the first time) and opens the stage editor on it. A document is a rally driven one way, `programs/joins/<rally>_<fwd|back>.toml`

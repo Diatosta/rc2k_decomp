@@ -1,0 +1,19 @@
+id = "sample_track"
+name = "Sample track"
+version = "1.0.0"
+author = "Sample"
+description = "One short flat stage made with the stage editor, with a texture of its own."
+game = ">= 0.1"
+
+# A switch that picks the stage's texture: with it on, the picture in variants/blue is used in
+# place of stages/flat/tx0902.pcx. A stage's pictures are part of the stage, so the switch changes how the game plays.
+[[settings]]
+id = "blue"
+label = "Blue texture"
+kind = "switch"
+default = false
+
+[[files_if]]
+setting = "blue"
+value = true
+folder = "variants/blue"
