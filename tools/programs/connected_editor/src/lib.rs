@@ -946,12 +946,15 @@ fn marks_block(marks: &Marks) -> Result<Vec<u8>, String> {
 
 /// A marker and a word over each face an entry names: the reply of an overlay call.
 fn drawing() -> Result<Vec<u8>, String> {
-    let bytes = ask(&EditorQuery::Document {
+    // With no document to name faces from (the mode is not open) there is nothing to draw: the
+    // overlay is empty, not an error that stops the program.
+    let Ok(bytes) = ask(&EditorQuery::Document {
         name: doc_entries::DOCUMENT.into(),
         start: 0,
         count: 512,
-    })
-    .map_err(|e| format!("the document: {e}"))?;
+    }) else {
+        return overlay_reply(&[]).map_err(|e| format!("the drawing does not fit: {e:?}"));
+    };
     let (_, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
         .ok_or("the document does not read")?;
     let course = info()?;

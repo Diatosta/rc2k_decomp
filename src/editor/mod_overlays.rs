@@ -78,9 +78,12 @@ impl ModOverlays {
         }
     }
 
-    /// Whether any mod offers an overlay.
-    pub fn any(&self) -> bool {
-        !self.entries.is_empty()
+    /// Whether the mode that is open (`open`, its id) offers an overlay. A mode's overlays belong to
+    /// it: with no mode open, or another, they are neither listed nor asked for.
+    pub fn any(&self, open: Option<&str>) -> bool {
+        self.entries
+            .iter()
+            .any(|e| Some(e.mode_id.as_str()) == open)
     }
 
     /// The entries made again when the mods' programs were put again; a switch kept for an overlay
@@ -132,7 +135,13 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
     let mut state = std::mem::take(&mut editor.mod_overlays);
     state.load(o);
     state.watch_selection(editor);
-    if state.shown && state.entries.iter().any(|e| e.on) {
+    let open = editor.modes.open.as_ref().map(|o| o.spec.id.clone());
+    if state.shown
+        && state
+            .entries
+            .iter()
+            .any(|e| e.on && Some(&e.mode_id) == open.as_ref())
+    {
         let document = editor
             .modes
             .open
@@ -145,7 +154,11 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
             camera: editor.camera.place,
         };
         let selection = state.selection_revision;
-        for entry in state.entries.iter_mut().filter(|e| e.on) {
+        for entry in state
+            .entries
+            .iter_mut()
+            .filter(|e| e.on && Some(&e.mode_id) == open.as_ref())
+        {
             let good = entry
                 .drawn
                 .as_ref()
@@ -302,14 +315,19 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn]) {
 /// The shelf's box of the mod overlays: the master switch and a box for each overlay, with why one
 /// failed. Nothing when no mod offers any.
 pub(super) fn shelf_box(ui: &Ui, editor: &mut Editor) {
+    let open = editor.modes.open.as_ref().map(|o| o.spec.id.clone());
     let overlays = &mut editor.mod_overlays;
-    if !overlays.any() {
+    if !overlays.any(open.as_deref()) {
         return;
     }
     ui.separator();
     ui.text("Mod overlays");
     ui.checkbox("Shown (O)", &mut overlays.shown);
-    for entry in &mut overlays.entries {
+    for entry in overlays
+        .entries
+        .iter_mut()
+        .filter(|e| Some(&e.mode_id) == open.as_ref())
+    {
         let label = format!(
             "{}##overlay_{}_{}",
             entry.spec.label, entry.mod_id, entry.spec.id

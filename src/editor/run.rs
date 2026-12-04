@@ -1331,7 +1331,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::H) {
             editor.asks.hide = Some(!down(key::ALT));
         }
-        if pressed(key::O) && editor.mod_overlays.any() {
+        if pressed(key::O)
+            && editor
+                .mod_overlays
+                .any(editor.modes.open.as_ref().map(|o| o.spec.id.as_str()))
+        {
             editor.message = editor.mod_overlays.toggle().to_owned();
         }
         if editor.grab.is_some() {

@@ -270,8 +270,15 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
                 join: frame_first_stage(&frame),
                 entry: Entry::Hide(name.clone()),
             }];
-            let text = doc_entries::joins_text(&one, backward, |_| true);
-            program::second(&mut native, &first, &request, &text, Finish::Keep).is_ok()
+            let text = doc_entries::joins_text_numbered(&one, &[0], backward, |_| true);
+            // A name that finds no face leaves the entry out: the result lists it as skipped.
+            program::second_numbered(&mut native, &first, &request, &text, Finish::Keep)
+                .ok()
+                .and_then(|out| {
+                    let block = Block::parse(&out).ok()?;
+                    rc2k_program::built::Parts::read(&block).ok()
+                })
+                .is_some_and(|parts| parts.skipped.is_empty())
         };
         all.extend(after_entries(&image, &frame, &mut resolves));
         // The document's way: the file is the game's text, the builder reads it.
