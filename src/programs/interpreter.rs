@@ -28,8 +28,9 @@ use rc2k_program::kind::Kind;
 use rc2k_program::tags::general::OUT_HANDLER;
 use std::time::Instant;
 use wasmi::{
-    Caller, Config, EnforcedLimits, Engine, Error, ExternType, FuncType, Linker, Memory, Module,
-    Store, StoreLimits, StoreLimitsBuilder, TrapCode, TypedFunc, TypedResumableCall, ValType,
+    Caller, CompilationMode, Config, EnforcedLimits, Engine, Error, ExternType, FuncType, Linker,
+    Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode, TypedFunc,
+    TypedResumableCall, ValType,
 };
 
 /// A WebAssembly page.
@@ -45,6 +46,11 @@ impl Interpreter {
         let mut config = Config::default();
         config
             .consume_fuel(true)
+            // Translated whole when the module is made, not charged to the call that first runs a
+            // function: a lazily translated function that needs more fuel than the slice has left
+            // ends the call with an error that cannot be resumed, and which calls that is depends
+            // on where the slices fall.
+            .compilation_mode(CompilationMode::Eager)
             .allow_start_fn(false)
             .ignore_custom_sections(true)
             .wasm_mutable_global(true)

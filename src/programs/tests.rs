@@ -8,6 +8,7 @@ use super::worker::{Job, Running};
 use rc2k_core::programs::control::Control;
 use rc2k_core::programs::host::{FileError, Files, Host};
 use rc2k_core::programs::key::Digest;
+use rc2k_core::programs::limits::FUEL_SLICE;
 use rc2k_program::api::HostError;
 use rc2k_program::block::Block;
 use rc2k_program::kind::Kind;
@@ -669,4 +670,30 @@ fn a_course_builder_that_loops_hits_its_fuel() {
     )
     .unwrap_err();
     assert_eq!(why, ProgramError::OutOfFuel);
+}
+
+/// A call that runs `spin` loop turns, then (when `big`) a function of a hundred and fifty
+/// thousand bytes of code.
+fn spinner(spin: u32, big: bool) -> Vec<u8> {
+    let body = format!(
+        "(local $i i32) (local.set $i (i32.const {spin}))
+         (loop $l (local.set $i (i32.sub (local.get $i) (i32.const 1))) (br_if $l (local.get $i)))
+         {} (i32.const 0)",
+        if big { "(drop (call $big))" } else { "" }
+    );
+    let adds = "(i32.const 1) i32.add ".repeat(50_000);
+    let extra = format!("(func $big (result i32) (i32.const 0) {adds})");
+    module(INIT_OK, &body, &extra)
+}
+
+#[test]
+fn a_function_first_run_at_the_end_of_a_slice_is_not_refused_for_its_translation() {
+    let fuel_of = |spin| run(&spinner(spin, false), b"", quick()).unwrap().stats.fuel;
+    let (low, high) = (fuel_of(1_000), fuel_of(2_000));
+    let per_turn = (high - low) / 1_000;
+    // The loop ends a hundred instructions short of the first slice's end, where the big function
+    // is first called.
+    let spin = (FUEL_SLICE - 100 - (low - 1_000 * per_turn)) / per_turn;
+    let out = run(&spinner(spin as u32, true), b"", quick()).unwrap();
+    assert!(out.stats.fuel > FUEL_SLICE, "{:?}", out.stats);
 }
