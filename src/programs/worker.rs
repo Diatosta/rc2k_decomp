@@ -43,6 +43,11 @@ pub struct Running {
     thread: JoinHandle<Result<Finished, ProgramError>>,
 }
 
+/// The program thread's own stack: the interpreter's dispatch is deep in builds whose code is not
+/// inlined across crates (no link-time optimisation), and a program's long run overflowed the
+/// default 2 MiB there, ending the game; the guest's own calls are bounded by the runtime's limits.
+const PROGRAM_STACK_BYTES: usize = 64 << 20;
+
 impl Running {
     /// Starts `job` on a thread with `runtime`.
     pub fn start(
@@ -53,6 +58,7 @@ impl Running {
         let shared = control.clone();
         let thread = std::thread::Builder::new()
             .name("program".into())
+            .stack_size(PROGRAM_STACK_BYTES)
             .spawn(move || {
                 let id = job.mod_id.clone();
                 std::panic::catch_unwind(AssertUnwindSafe(|| run(&*runtime, job, shared)))

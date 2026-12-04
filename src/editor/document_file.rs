@@ -6,6 +6,7 @@
 
 use super::save::{open_mod, set_wrote};
 use super::state::Editor;
+use rc2k_core::programs::editor::registration::document_path;
 use rc2k_core::stage_edit::document::Schema;
 use rc2k_core::stage_edit::document::text::{parse_text, write_text};
 use rc2k_program::editor::mode::ModeSpec;
@@ -16,11 +17,18 @@ use std::path::PathBuf;
 const BACKUP: &str = ".bak";
 const TEMPORARY: &str = ".tmp";
 
-/// The path of a document's file under the mod's folder: the template with the target in it.
-fn path_of(root: &std::path::Path, mod_id: &str, template: &str, target: &str) -> PathBuf {
+/// The path of a document's file under the mod's folder: the template with the target in it, both
+/// checked again here (a plain relative path that cannot climb out of the mod's folder).
+fn path_of(
+    root: &std::path::Path,
+    mod_id: &str,
+    template: &str,
+    target: &str,
+) -> Result<PathBuf, String> {
+    let relative = document_path(template, target).map_err(|e| e.to_string())?;
     let mut path = root.join(mod_id);
-    path.extend(template.replace("{target}", target).split('/'));
-    path
+    path.extend(relative.split('/'));
+    Ok(path)
 }
 
 /// Whether the mod `mod_id` is a folder of the mods folder (not an archive).
@@ -31,7 +39,7 @@ fn mod_is_folder(mod_id: &str) -> bool {
 /// The text of a document's file, if the mod has one: from its folder, or from its archive.
 fn read(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, String> {
     let file = template.replace("{target}", target);
-    let folder = super::save::mods_root().map(|root| path_of(&root, mod_id, template, target));
+    let folder = super::save::mods_root().and_then(|root| path_of(&root, mod_id, template, target));
     // A mod that is a folder is read from its folder (a file missing is a document with no entries).
     if let Ok(path) = &folder
         && path.parent().is_some_and(|_| mod_is_folder(mod_id))
@@ -135,7 +143,7 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
                 &faces,
             )
             .map_err(|e| e.0)?;
-        let path = path_of(&mod_folder.root, &mod_id, &spec.template, &target);
+        let path = path_of(&mod_folder.root, &mod_id, &spec.template, &target)?;
         write_file(&path, &text)?;
         open.document.mark_saved(&spec.name).map_err(|e| e.0)?;
         saved.push(spec.template.replace("{target}", &target));
@@ -175,8 +183,12 @@ mod tests {
         let root = std::path::Path::new("/mods");
         assert_eq!(
             path_of(root, "markers", "markers/course-{target}.toml", "plain-1"),
-            std::path::Path::new("/mods/markers/markers/course-plain-1.toml")
+            Ok(std::path::PathBuf::from(
+                "/mods/markers/markers/course-plain-1.toml"
+            ))
         );
+        assert!(path_of(root, "markers", "../{target}.toml", "plain-1").is_err());
+        assert!(path_of(root, "markers", "edits/{target}.toml", "../up").is_err());
     }
 
     #[test]
