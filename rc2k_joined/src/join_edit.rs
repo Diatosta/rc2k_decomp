@@ -514,16 +514,16 @@ const GRID: f64 = 8.0;
 /// The made faces' centres by the cell of the plan they are in.
 type MadeCells = HashMap<(i32, i32), Vec<(usize, [f64; 3])>>;
 
-/// What finds faces by their names in one course.
+/// What finds faces by their names in a course that changes as the edits are applied: a made face
+/// is found by where its centre is now.
 struct Finder<'a> {
-    image: &'a CourseImage,
     frame: &'a RouteFrame,
     by_origin: HashMap<(u32, u32), usize>,
     made: MadeCells,
 }
 
 impl<'a> Finder<'a> {
-    fn new(image: &'a CourseImage, frame: &'a RouteFrame) -> Self {
+    fn new(image: &CourseImage, frame: &'a RouteFrame) -> Self {
         let mut by_origin = HashMap::new();
         let mut made = MadeCells::new();
         for (n, face) in image.faces.iter().enumerate() {
@@ -546,21 +546,41 @@ impl<'a> Finder<'a> {
             }
         }
         Self {
-            image,
             frame,
             by_origin,
             made,
         }
     }
 
+    /// Face `n` of `image` has moved a corner, its centre having been at `was`: a face the builder
+    /// made is found by its new centre from now on.
+    fn moved(&mut self, image: &CourseImage, n: usize, was: Option<[f64; 3]>) {
+        let Some(was) = was else { return };
+        let Some(here) = self.made.get_mut(&cell(was[0], was[2])) else {
+            return;
+        };
+        let before = here.len();
+        here.retain(|(m, _)| *m != n);
+        if here.len() != before {
+            self.add(image, n);
+        }
+    }
+
+    /// Face `n` of `image`, a made one, is found from now on.
+    fn add(&mut self, image: &CourseImage, n: usize) {
+        if let Some(c) = centre_of(image, &image.faces[n]) {
+            self.made.entry(cell(c[0], c[2])).or_default().push((n, c));
+        }
+    }
+
     /// The face a name means in the road of join `join`.
-    fn find(&self, key: &FaceKey, join: usize) -> Result<usize, String> {
+    fn find(&self, image: &CourseImage, key: &FaceKey, join: usize) -> Result<usize, String> {
         match *key {
             FaceKey::Stage { stage, face, kind } => {
                 let n = *self.by_origin.get(&(stage, face)).ok_or_else(|| {
                     format!("stage {stage} has no face {face} in the built course")
                 })?;
-                let found = self.image.origin[n].map_or(0, |o| u16::from(o.kind));
+                let found = image.origin[n].map_or(0, |o| u16::from(o.kind));
                 if kind != ANY_KIND && found != kind {
                     return Err(format!(
                         "face {face} of stage {stage} is of picture {found}, not {kind}"
@@ -585,14 +605,14 @@ impl<'a> Finder<'a> {
                     up,
                     centre.1 + left.1 * sign * out,
                 ];
-                self.nearest(want, kind).ok_or_else(|| {
+                self.nearest(image, want, kind).ok_or_else(|| {
                     format!(
                         "no face of picture {kind} made by the builder at {at} m, {out} m to the {} of the route, {up} m high (within {FIND_WITHIN} m)",
                         if side == Side::Left { "left" } else { "right" }
                     )
                 })
             }
-            FaceKey::Centre { at, kind } => self.nearest(at, kind).ok_or_else(|| {
+            FaceKey::Centre { at, kind } => self.nearest(image, at, kind).ok_or_else(|| {
                 format!(
                     "no face of picture {kind} made by the builder with its centre at ({}, {}, {}) m (within {FIND_WITHIN} m)",
                     at[0], at[1], at[2]
@@ -603,13 +623,13 @@ impl<'a> Finder<'a> {
 
     /// The face the builder made, of picture `kind`, whose centre is nearest `want` (metres), if one
     /// is within `FIND_WITHIN` of it.
-    fn nearest(&self, want: [f64; 3], kind: u16) -> Option<usize> {
+    fn nearest(&self, image: &CourseImage, want: [f64; 3], kind: u16) -> Option<usize> {
         let (cx, cz) = cell(want[0], want[2]);
         let mut best: Option<(f64, usize)> = None;
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
                 for &(n, c) in self.made.get(&(x, z)).into_iter().flatten() {
-                    if texture_of(&self.image.faces[n]) != kind {
+                    if texture_of(&image.faces[n]) != kind {
                         continue;
                     }
                     let d = ((c[0] - want[0]).powi(2)
@@ -691,13 +711,11 @@ pub fn apply_hiding(
     if edits.is_empty() {
         return Ok(0);
     }
-    // Everything is found and measured in the course as the builder left it, then changed, so
-    // that the order of the edits does not matter.
-    let finder = Finder::new(image, frame);
+    // The edits are applied in their order, each found and measured in the course the edits before
+    // it left: a face the editor names is named as the editor shows it, and the editor shows the
+    // course with every entry before the new one applied.
+    let mut finder = Finder::new(image, frame);
     let mut hidden: Vec<usize> = Vec::new();
-    let mut moves: Vec<(usize, usize, [i32; 3])> = Vec::new();
-    let mut textures: Vec<(usize, u16, u16)> = Vec::new();
-    let mut quads: Vec<(FaceBytes, Vec<[i32; 3]>, bool)> = Vec::new();
     for e in edits {
         let here = |what: &str| {
             format!(
@@ -705,16 +723,21 @@ pub fn apply_hiding(
                 e.join, e.line
             )
         };
-        let find = |key: &FaceKey| -> Result<usize, BuildError> {
-            let n = finder
-                .find(key, e.road)
-                .map_err(|why| BuildError::new(here(&why)))?;
-            if !is_geometry(&image.faces[n]) {
-                return Err(BuildError::new(here("the face named is not a drawn face")));
-            }
-            Ok(n)
-        };
-        let corner = |face: usize, k: usize, by: [f64; 3]| -> Result<[i32; 3], BuildError> {
+        let find =
+            |image: &CourseImage, finder: &Finder, key: &FaceKey| -> Result<usize, BuildError> {
+                let n = finder
+                    .find(image, key, e.road)
+                    .map_err(|why| BuildError::new(here(&why)))?;
+                if !is_geometry(&image.faces[n]) {
+                    return Err(BuildError::new(here("the face named is not a drawn face")));
+                }
+                Ok(n)
+            };
+        let corner = |image: &CourseImage,
+                      face: usize,
+                      k: usize,
+                      by: [f64; 3]|
+         -> Result<[i32; 3], BuildError> {
             if by.iter().any(|v| !v.is_finite() || v.abs() > MOST_MOVE) {
                 return Err(BuildError::new(here(&format!(
                     "a move of more than {MOST_MOVE} m"
@@ -729,27 +752,28 @@ pub fn apply_hiding(
             ])
         };
         match &e.edit {
-            Edit::Hide(key) => hidden.push(find(key)?),
+            Edit::Hide(key) => hidden.push(find(image, &finder, key)?),
             Edit::Corner {
                 face,
                 corner: k,
                 by,
             } => {
-                let n = find(face)?;
-                moves.push((n, *k, corner(n, *k, *by)?));
+                let n = find(image, &finder, face)?;
+                let to = corner(image, n, *k, *by)?;
+                move_corner(image, &mut finder, n, *k, to);
             }
             Edit::Merge { corners, place } => {
                 let mut faces = Vec::with_capacity(corners.len());
                 let mut at = Vec::with_capacity(corners.len());
                 for c in corners {
-                    let n = find(&c.face)?;
+                    let n = find(image, &finder, &c.face)?;
                     if faces.contains(&n) {
                         return Err(BuildError::new(here(
                             "a merge joins corners of different faces",
                         )));
                     }
                     faces.push(n);
-                    at.push(corner(n, c.corner, [0.0; 3])?.map(metres));
+                    at.push(corner(image, n, c.corner, [0.0; 3])?.map(metres));
                 }
                 if faces.len() < 2 {
                     return Err(BuildError::new(here(
@@ -758,16 +782,16 @@ pub fn apply_hiding(
                 }
                 let to = place.place(&at).map(units);
                 for (&n, c) in faces.iter().zip(corners) {
-                    moves.push((n, c.corner, to));
+                    move_corner(image, &mut finder, n, c.corner, to);
                 }
             }
             Edit::Texture { face, from } => {
-                let (n, f) = (find(face)?, find(from)?);
-                textures.push((
-                    n,
+                let (n, f) = (find(image, &finder, face)?, find(image, &finder, from)?);
+                let (texture, second) = (
                     texture_of(&image.faces[f]),
                     second_texture_of(&image.faces[f]),
-                ));
+                );
+                set_textures(&mut image.faces[n], texture, second);
             }
             Edit::Quad {
                 like,
@@ -778,7 +802,7 @@ pub fn apply_hiding(
                 if !(3..=4).contains(&corners.len()) {
                     return Err(BuildError::new(here("a quad has three or four corners")));
                 }
-                let mut template = image.faces[find(like)?];
+                let mut template = image.faces[find(image, &finder, like)?];
                 if let Some(s) = shape {
                     if *s >= 0x10 {
                         return Err(BuildError::new(here("a shape is a number below 16")));
@@ -787,32 +811,17 @@ pub fn apply_hiding(
                 }
                 let places = corners
                     .iter()
-                    .map(|a| corner(find(&a.face)?, a.corner, a.by))
+                    .map(|a| corner(image, find(image, &finder, &a.face)?, a.corner, a.by))
                     .collect::<Result<Vec<_>, _>>()?;
-                quads.push((template, places, *flip));
+                let made = quad_face(image, template, &places, *flip);
+                image.origin.resize(image.faces.len(), None);
+                image.faces.push(made);
+                image.origin.push(None);
+                finder.add(image, image.faces.len() - 1);
             }
         }
     }
     let applied = edits.len();
-    for (n, k, at) in moves {
-        let point = image.points.len() as u32;
-        image.points.push(at);
-        // A triangle's fourth corner repeats its third: the copy follows.
-        let triangle = dword(&image.faces[n], 16) == dword(&image.faces[n], 12);
-        set_dword(&mut image.faces[n], 4 + 4 * k, point);
-        if k == 2 && triangle {
-            set_dword(&mut image.faces[n], 16, point);
-        }
-    }
-    for (n, texture, second) in textures {
-        set_textures(&mut image.faces[n], texture, second);
-    }
-    for (template, places, flip) in quads {
-        let made = quad_face(image, template, &places, flip);
-        image.origin.resize(image.faces.len(), None);
-        image.faces.push(made);
-        image.origin.push(None);
-    }
     if !hidden.is_empty() {
         hidden.sort_unstable();
         hidden.dedup();
@@ -826,6 +835,21 @@ pub fn apply_hiding(
         }
     }
     Ok(applied)
+}
+
+/// Face `n`'s corner `k` goes to `to`: the corner is a point of its own (the faces that shared the
+/// old one keep it) and a face the builder made is found by its centre as it now is.
+fn move_corner(image: &mut CourseImage, finder: &mut Finder, n: usize, k: usize, to: [i32; 3]) {
+    let was = centre_of(image, &image.faces[n]);
+    let point = image.points.len() as u32;
+    image.points.push(to);
+    // A triangle's fourth corner repeats its third: the copy follows.
+    let triangle = dword(&image.faces[n], 16) == dword(&image.faces[n], 12);
+    set_dword(&mut image.faces[n], 4 + 4 * k, point);
+    if k == 2 && triangle {
+        set_dword(&mut image.faces[n], 16, point);
+    }
+    finder.moved(image, n, was);
 }
 
 /// A face of `template`'s picture, light and switches over `ring_places` (listed round the
@@ -1101,6 +1125,50 @@ mod tests {
         };
         let why = apply(&mut tagged(8), &[edit(same)], &frame).unwrap_err();
         assert!(why.0.contains("different faces"), "{}", why.0);
+    }
+
+    #[test]
+    fn a_made_face_is_named_by_its_centre_in_the_course_the_entries_before_it_left() {
+        let frame = frame(8);
+        // The faces of the straight course are the builder's own: named by their centres.
+        let mut image = straight(8, 0, 0);
+        let named = |image: &CourseImage, n: usize| {
+            let face = &image.faces[n];
+            FaceKey::Centre {
+                at: centre_of(image, face).unwrap(),
+                kind: texture_of(face),
+            }
+        };
+        let (one, two) = (named(&image, 1), named(&image, 2));
+        let merge = Edit::Merge {
+            corners: vec![
+                CornerKey {
+                    face: one,
+                    corner: 0,
+                },
+                CornerKey {
+                    face: two,
+                    corner: 1,
+                },
+            ],
+            place: MergeAt::First,
+        };
+        // Face 2, as the merge leaves it, is named as the editor shows it.
+        let mut merged = image.clone();
+        apply(&mut merged, &[edit(merge.clone())], &frame).unwrap();
+        let moved_two = named(&merged, 2);
+        assert_ne!(moved_two, two);
+        let lift = Edit::Corner {
+            face: moved_two,
+            corner: 0,
+            by: [0.0, 2.0, 0.0],
+        };
+        let before = face_corners(&merged, &merged.faces[2])[0][1];
+        apply(&mut image, &[edit(merge), edit(lift)], &frame).unwrap();
+        let after = face_corners(&image, &image.faces[2]);
+        assert!((after[0][1] - before - 2.0).abs() < 1e-9, "{after:?}");
+        // The merge's own move stands.
+        assert!((after[1][0] - 8.0).abs() < 1e-9);
     }
 
     #[test]
