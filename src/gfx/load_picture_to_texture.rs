@@ -19,6 +19,9 @@ pub struct TexturePicture {
     pub pixels: u32,
     pub width: u32,
     pub height: u32,
+    /// The picture is as the texture wants it already (its alpha made, graded: a picture made from
+    /// others, `scene::load_blend_sheet`), not to be made ready again.
+    pub ready: bool,
 }
 
 /// The picture at `path` read for `texture` (`second` is the alpha picture).
@@ -37,6 +40,7 @@ pub fn read_picture_for_texture(
         pixels,
         width,
         height,
+        ready: false,
     })
 }
 
@@ -50,6 +54,7 @@ pub fn upload_picture(
         picture.pixels,
         picture.width,
         picture.height,
+        picture.ready,
         &mut GameSurfaces(gfx),
         gfx,
     )

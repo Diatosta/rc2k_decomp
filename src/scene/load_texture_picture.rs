@@ -72,6 +72,14 @@ pub fn load_texture_picture(
     Refused,
 > {
     let (course, shared) = (&race.course, &race.shared);
+    // A built course's fade picture is made of others.
+    let kind = scene.texture_places().texture_of[texture as usize];
+    if let Some(sheet) = crate::race::program_course::sheet(number, kind) {
+        let made = crate::scene::load_blend_sheet::load_blend_sheet(
+            race, gfx, &sheet, texture, scene, system,
+        )?;
+        return Ok((made, None));
+    }
     write_names(course, number)?;
     // The names as the numbers just made them: copied, so no borrow is held while files are read.
     let paths = course.level_paths().clone();

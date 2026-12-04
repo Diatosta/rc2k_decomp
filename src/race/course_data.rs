@@ -122,9 +122,18 @@ fn load_log(n: usize) {
 /// faces and the cell records put in their places (everything the ground search, the contacts and the
 /// drawing read the stage from). A course of the plain format (`extended` false) has no high texture
 /// bits: what its drawn faces keep in their byte is cleared. Refused: a file that is not a course.
-fn take_course_apart(course: &Course, data: &[u8], extended: bool) -> Result<(), Refused> {
-    let mut parts =
-        rc2k_core::race::loading::read_course(data).map_err(|e| crate::errors::Recover(e.0))?;
+fn take_course_apart(
+    course: &Course,
+    data: &[u8],
+    extended: bool,
+    wide: bool,
+) -> Result<(), Refused> {
+    let read = if wide {
+        rc2k_core::race::loading::read_wide_course(data)
+    } else {
+        rc2k_core::race::loading::read_course(data)
+    };
+    let mut parts = read.map_err(|e| crate::errors::Recover(e.0))?;
     if !extended {
         rc2k_core::race::faces::clear_high_textures(&mut parts.faces);
     }
@@ -143,6 +152,20 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     use crate::files::read_level_file;
     set_cdat_number(course, 0);
+    // A course a program built is in memory.
+    if let Some(built) = crate::race::program_course::built() {
+        let parts = rc2k_core::race::extended_course::split(&built.file).map_err(|e| {
+            crate::program_log::log(&format!("race::load_level: the built course: {}", e.0));
+            NOT_READ
+        })?;
+        *course.extras_mut() = parts.extras;
+        *course.pending_file() = Some(PendingCourse {
+            length: built.file.len(),
+            data: built.file.clone(),
+            wide: true,
+        });
+        return Ok(());
+    }
     let mut data = vec![0u8; FIRST_PART];
     crate::logfile::load_times::mark("read_level_file");
     let read = read_level_file::read_level_file(&course.level_paths().cdat_src_text(), &mut data)?;
@@ -167,7 +190,11 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
         NOT_READ
     })?;
     *course.extras_mut() = parts.extras;
-    *course.pending_file() = Some(PendingCourse { data, length });
+    *course.pending_file() = Some(PendingCourse {
+        data,
+        length,
+        wide: false,
+    });
     Ok(())
 }
 
@@ -179,7 +206,7 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
     set_cdat_number(course, 0);
     load_log(0);
     let pending = course.pending_file().take();
-    let PendingCourse { data, length } = match pending {
+    let PendingCourse { data, length, wide } = match pending {
         Some(read) => read,
         None => {
             read_ahead(race)?;
@@ -197,7 +224,7 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
     } else {
         &data[..]
     };
-    take_course_apart(course, whole, parts.extended)?;
+    take_course_apart(course, whole, parts.extended, wide)?;
     drop(data);
     load_log(3);
     load_log(4);
@@ -269,7 +296,7 @@ mod tests {
     fn ground_under(file: &[u8], places: &[(f64, f64)]) -> Vec<Option<Found>> {
         let _lock = crate::test_support::test_lock();
         let race = crate::test_support::own::race();
-        take_course_apart(&race.course, file, false).unwrap();
+        take_course_apart(&race.course, file, false, false).unwrap();
         // As the stage load goes on: the cell records put in order of kind, which the search reads them by.
         group_records_by_kind(&race.course).unwrap();
         let own = crate::race::scene_points::no_own();
@@ -321,7 +348,7 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let race = crate::test_support::own::race();
         let parts = rc2k_core::race::extended_course::split(file).unwrap();
-        take_course_apart(&race.course, parts.course, parts.extended).unwrap();
+        take_course_apart(&race.course, parts.course, parts.extended, false).unwrap();
         let found = (0..2)
             .map(|n| {
                 crate::race::course_places::drawn_face_texture(race.course.reads(), n).unwrap()

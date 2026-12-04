@@ -64,6 +64,11 @@ fn other(scene: &crate::scene::owner::Scene) -> bool {
     scene.texture_levels().other_levels != 0
 }
 
+/// The tag, level, other level and slot step of the extra pictures of each list: those of the
+/// last block of the stage's own pictures of it, by the list's number in the built course's parts
+/// (0 objects, 1 faces, 2 sky).
+const EXTRA_LISTS: [(u32, u32, u32, u32); 3] = [(0x01, 0, 2, 4), (0x15, 1, 2, 1), (0x3D, 0, 1, 4)];
+
 const COUNT_TEXT: &std::ffi::CStr = c"NUM DIFFERENT CARS/OBJECTS/TEXTURE SETS ";
 
 /// `scene::init_texture_levels`, see the header: the number of cars held to 1 ..= 8 (by the
@@ -86,7 +91,7 @@ pub fn init_texture_levels(race: &Race, o: crate::owners::Owners<'static>) -> Re
     log_int(cars as i32, true, 1);
     scene.texture_levels_mut().other_levels = 0;
     crate::input::keys::update_input(o);
-    let kinds: Vec<(KindSlots, Vec<u32>)> = BLOCKS
+    let mut kinds: Vec<(KindSlots, Vec<u32>)> = BLOCKS
         .iter()
         .map(
             |&(_, list, from, first, count, tag, level, other_level, step)| {
@@ -102,6 +107,27 @@ pub fn init_texture_levels(race: &Race, o: crate::owners::Owners<'static>) -> Re
             },
         )
         .collect();
+    // A built course's pictures beyond the first stage's lists: a kind each, its slot as the
+    // stage's own pictures of the same list have theirs.
+    for (n, extra) in crate::race::program_course::extra_pictures()
+        .iter()
+        .enumerate()
+    {
+        let &(tag, level, other_level, step) =
+            EXTRA_LISTS
+                .get(usize::from(extra.list))
+                .ok_or(crate::errors::BadInput(
+                    "an extra picture of a list there is not",
+                ))?;
+        let k = KindSlots {
+            first: rc2k_core::programs::prepared::EXTRA_FIRST_KIND + n as u32,
+            tag,
+            level,
+            other_level,
+            step,
+        };
+        kinds.push((k, vec![extra.picture]));
+    }
     let other_levels = other(scene);
     let set = {
         let levels = &mut *scene.texture_levels_mut();

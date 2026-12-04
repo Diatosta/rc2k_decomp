@@ -156,6 +156,11 @@ fn begin_level(
     if [0x1F, 0x22, 0x51].contains(&race.shared.vars().stage_number) {
         direction ^= 1;
     }
+    // A built course is built already running the way it is driven, so the engine runs it as a
+    // forwards stage.
+    if crate::race::program_course::is_active() {
+        direction = 0;
+    }
     race.shared.work_mut().stage_direction = direction;
     race.course.set_in_race(true);
     crate::scene::workers::set_game_part_racing(&scene.scratch, true);

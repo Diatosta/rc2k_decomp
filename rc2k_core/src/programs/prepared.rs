@@ -13,6 +13,22 @@ use crate::race::stage_files::PREFS_SIZE;
 /// the next one's, which it reaches at the next stretch's first checkpoint.
 const LOOK_HOLDS: f64 = 0.75;
 
+/// The kinds the pictures a course loads beyond the stage's lists are loaded as (the engine's
+/// texture kinds 0x140 .. 0x200 are the game's own for nothing else): the first, and how many.
+pub const EXTRA_FIRST_KIND: u32 = 0x140;
+pub const EXTRA_KINDS: usize = 0xC0;
+
+/// Whether `kind` is one of the first `extras` extra pictures' kinds. Only such a kind's picture
+/// can be a fade sheet: every other kind's picture is read from its file whatever its number.
+pub fn is_extra_kind(kind: u32, extras: usize) -> bool {
+    kind.checked_sub(EXTRA_FIRST_KIND)
+        .is_some_and(|n| (n as usize) < extras.min(EXTRA_KINDS))
+}
+
+/// The first object slot of the car blocks, and the slots a block has.
+const CAR_BLOCK_FIRST: u32 = 0x50;
+const CAR_BLOCK_SLOTS: u32 = 0x14;
+
 /// A built course for a race.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prepared {
@@ -26,6 +42,19 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// The most cars a race on this course may hold: the object slots the course adds beyond the
+    /// stage table's may be in the blocks of cars, and a block is free only when its car is not
+    /// in the race (`None`: no slot of a car block is used).
+    pub fn most_cars(&self) -> Option<u32> {
+        self.result
+            .parts
+            .slots
+            .iter()
+            .filter_map(|&(slot, _)| slot.checked_sub(CAR_BLOCK_FIRST))
+            .map(|n| n / CAR_BLOCK_SLOTS)
+            .min()
+    }
+
     /// The course's sections for the race (`race::sections::offer`): each stretch of the result
     /// with its bank's look, changing into the next stretch's look over the last quarter of the
     /// stretch. The first section starts at checkpoint 0.
@@ -154,6 +183,26 @@ mod tests {
                 frames: [k as u16 % 256; 8],
             })
             .collect()
+    }
+
+    #[test]
+    fn slots_in_car_blocks_limit_the_cars() {
+        let mut r = result(None, None);
+        assert_eq!(Prepared::new(r.clone()).unwrap().most_cars(), None);
+        // Slot 0x4F is below the car blocks; 0xAB is in block 7, 0x64 in block 1.
+        r.parts.slots = vec![(0x4F, 5), (0xAB, 6)];
+        assert_eq!(Prepared::new(r.clone()).unwrap().most_cars(), Some(7));
+        r.parts.slots.push((0x64, 7));
+        assert_eq!(Prepared::new(r).unwrap().most_cars(), Some(1));
+    }
+
+    #[test]
+    fn extra_kinds_are_the_first_pictures_beyond_the_lists() {
+        assert!(is_extra_kind(0x140, 1));
+        assert!(!is_extra_kind(0x141, 1));
+        assert!(!is_extra_kind(0x13F, 5));
+        assert!(is_extra_kind(0x140 + 0xBF, 0xC0 + 9));
+        assert!(!is_extra_kind(0x140 + 0xC0, 0xC0 + 9));
     }
 
     #[test]

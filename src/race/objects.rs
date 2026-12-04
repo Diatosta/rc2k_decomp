@@ -3,6 +3,10 @@
 //! sorted by four quicksorts (each step kept as is: the left side moves one place a pass, keys
 //! compared unsigned), turned to floats (/ 65536) into the car's block, two points put in at 4.
 
+/// Why a race of more cars than a built course allows is refused.
+const MOST_CARS_WITH_COURSE: &str =
+    "a built course's objects use the slots of the car blocks of more cars than the race holds";
+
 use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 
@@ -196,12 +200,22 @@ fn set_object_kinds(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(
         scene.texture_levels_mut().slot_kinds[n as usize] = default;
     }
 
+    // A built course's slots beyond the stage table's.
+    for (slot, kind) in crate::race::program_course::extra_slots() {
+        scene.texture_levels_mut().slot_kinds[slot as usize] = kind;
+    }
     scene.texture_levels_mut().slot_kinds[64] = race.shared.switches.borrow().kept_kind;
     let cars: u32 = race.shared.view().race_cars;
     if cars == 0 {
         return Ok(());
     }
     check_object_cars(cars)?;
+    // A built course's objects borrow slots of the car blocks no race of its cars uses.
+    if let Some(most) = crate::race::program_course::built().and_then(|b| b.most_cars())
+        && cars > most
+    {
+        return Err(BadInput(MOST_CARS_WITH_COURSE).into());
+    }
     let mut slots = car_slot(0);
     for n in 0..cars {
         for (kind, slot) in CAR_KINDS {

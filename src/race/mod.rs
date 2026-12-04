@@ -96,6 +96,7 @@ pub(crate) mod panel_store;
 mod part_notices;
 pub(crate) mod plain_slot;
 pub(crate) mod prefs_store;
+pub(crate) mod program_course;
 mod put_mud_texel;
 mod quad_work;
 pub(crate) mod race_cars;

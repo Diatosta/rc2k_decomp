@@ -28,10 +28,15 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile};
     let course = &race.course;
     let mut prefs = StagePrefsFile::from_held(&course.stage_prefs.borrow().to_le_bytes())?;
-    for path in prefs_paths(course)? {
-        let mut file = vec![0u8; PREFS_SIZE];
-        let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
-        prefs.overlay(&file[..read]);
+    if let Some(built) = crate::race::program_course::built() {
+        // A built course's preferences were made from its stages' own.
+        prefs.overlay(&built.prefs);
+    } else {
+        for path in prefs_paths(course)? {
+            let mut file = vec![0u8; PREFS_SIZE];
+            let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
+            prefs.overlay(&file[..read]);
+        }
     }
     let stage = race.shared.vars().stage_number;
     prefs.swap_stage_texture(stage);

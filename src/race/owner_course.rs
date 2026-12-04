@@ -19,6 +19,9 @@ use std::cell::{Ref, RefCell, RefMut};
 pub struct PendingCourse {
     pub data: Vec<u8>,
     pub length: usize,
+    /// A course a program built, held whole: longer than a file's room, taken apart as that is
+    /// (`rc2k_core::race::loading::read_wide_course`).
+    pub wide: bool,
 }
 
 /// The race's course state.

@@ -377,6 +377,13 @@ pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
 /// 0, creates `var\tmprpl` and writes the header. A failed open or write closes it
 /// (`race::close_replay`).
 pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    if crate::race::program_course::is_active() {
+        // A replay would load the first stage alone: a race on a built course keeps none yet.
+        crate::program_log::log(
+            "race::open_replay: a race on a course a program built is not recorded (no replays yet)",
+        );
+        return Ok(());
+    }
     let data = o.data;
     let shared = &race.shared;
     let replay = &race.replay;
