@@ -143,6 +143,17 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
             leading_time(frame, hud, pen, field, [0x43, 0x57, 0x6B], y)?;
         }
     }
+    if !crate::hud::replaced::progress_bar() {
+        bar_clocks(frame, hud, pen)?;
+    }
+    Ok(())
+}
+
+/// The four clocks on the progress bar's end caps. A mod's bar that replaces the game's is drawn
+/// over them, so they are drawn again after it (`hud::bar_clocks`).
+pub(super) fn bar_clocks(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    let panel = *frame.panel.borrow();
+    let f1 = panel.hud_flags[0];
     let left = [8, 0x16, 0x23, 0x2A, 0x38, 0x45, 0x4C, 0x5A];
     let right = [0x2B7, 0x2C5, 0x2D2, 0x2D9, 0x2E7, 0x2F4, 0x2FB, 0x309];
     keep(hud, Keep::Bar);

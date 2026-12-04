@@ -32,7 +32,7 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     }
     keep(hud, Keep::Middle);
     black_divider(frame, hud, pen, [0x18F, 0, 0x191, 0x258])?;
-    // The one progress bar runs over the whole width of the screen, as one player's does.
+    // The one progress bar runs over the HUD's box, as one player's does.
     keep(hud, Keep::Bar);
     if has(f1, PROGRESS_BAR) {
         draw_stage_bars::draw_stage_bars(frame, hud, pen, 0)?;
@@ -103,21 +103,9 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
             leading_time(frame, hud, pen, field, xs, 0x245)?;
         }
     }
-    let left = [8, 0x16, 0x23, 0x2A, 0x38, 0x45, 0x4C, 0x5A];
-    let right = [0x2B7, 0x2C5, 0x2D2, 0x2D9, 0x2E7, 0x2F4, 0x2FB, 0x309];
-    keep(hud, Keep::Bar);
-    for (times, y) in [
-        ([hud.block.times[0], hud.block.times[1]], 2u32),
-        ([hud.block.times[3], hud.block.times[4]], 0x11),
-    ] {
-        if has(f1, PROGRESS_BAR) && panel.view_a.back.is_some() {
-            for (time, xs) in [(times[0], left), (times[1], right)] {
-                let t = time;
-                clock_panel(frame, hud, pen, t, xs, y)?;
-            }
-        }
+    if !crate::hud::replaced::progress_bar() {
+        bar_clocks(frame, hud, pen)?;
     }
-    keep_layout(hud);
     let laps = [
         (
             f1,
@@ -153,5 +141,28 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         let t = time;
         lap_panel(frame, hud, pen, t, xs, row(frame, 0x51))?;
     }
+    Ok(())
+}
+
+/// The four clocks on the progress bar's end caps. A mod's bar that replaces the game's is drawn
+/// over them, so they are drawn again after it (`hud::bar_clocks`).
+pub(super) fn bar_clocks(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    let panel = *frame.panel.borrow();
+    let f1 = panel.hud_flags[0];
+    let left = [8, 0x16, 0x23, 0x2A, 0x38, 0x45, 0x4C, 0x5A];
+    let right = [0x2B7, 0x2C5, 0x2D2, 0x2D9, 0x2E7, 0x2F4, 0x2FB, 0x309];
+    keep(hud, Keep::Bar);
+    for (times, y) in [
+        ([hud.block.times[0], hud.block.times[1]], 2u32),
+        ([hud.block.times[3], hud.block.times[4]], 0x11),
+    ] {
+        if has(f1, PROGRESS_BAR) && panel.view_a.back.is_some() {
+            for (time, xs) in [(times[0], left), (times[1], right)] {
+                let t = time;
+                clock_panel(frame, hud, pen, t, xs, y)?;
+            }
+        }
+    }
+    keep_layout(hud);
     Ok(())
 }

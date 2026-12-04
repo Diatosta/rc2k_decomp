@@ -156,27 +156,45 @@ fn kinds(figures: &[u32]) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// The strip's frame, as the game's one-player strip has it.
-fn frame(c: &mut Canvas) {
+/// The strip's frame, as the game's one-player strip has it: its end pieces and the black line under
+/// it reach the screen's edges (`edges`, left and right from the view's centre, the anchor).
+fn frame(c: &mut Canvas, (edge_left, edge_right): (f32, f32)) {
     let left = BAR_LEFT;
     let right = 0x2AF as f32 - 400.0;
     c.rect(
-        -400.0,
+        edge_left,
         0.0,
-        left + 400.0,
+        left - edge_left,
         STRIP_BOTTOM,
         alpha_of(FRAME, SOLID),
     );
     c.rect(
         right,
         0.0,
-        400.0 - right,
+        edge_right - right,
         STRIP_BOTTOM,
         alpha_of(FRAME, SOLID),
     );
     c.rect(left, 0.0, right - left, BAND_TOP, alpha_of(FRAME, SOLID));
     c.rect(left, 0x1D as f32, right - left, 3.0, alpha_of(FRAME, SOLID));
-    c.rect(-400.0, STRIP_BOTTOM - 1.0, 800.0, 1.0, BLACK);
+    c.rect(
+        edge_left,
+        STRIP_BOTTOM - 1.0,
+        edge_right - edge_left,
+        1.0,
+        BLACK,
+    );
+}
+
+/// The screen's left and right edges in units from the view's centre (where the list's anchor
+/// puts its zero): never inside the 800 units the bar's frame spans.
+fn screen_edges(input: &HudFrameIn) -> (f32, f32) {
+    let (screen, view) = (&input.screen, &input.view);
+    let middle = view.width / 2.0;
+    (
+        (screen.left - middle).min(-400.0),
+        (screen.left + screen.width - middle).max(400.0),
+    )
 }
 
 fn alpha_of(c: Rgba, a: u8) -> Rgba {
@@ -363,7 +381,7 @@ pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
                 cmds: Vec::new(),
                 rects: 0,
             };
-            frame(&mut c);
+            frame(&mut c, screen_edges(&input));
             let at = main_band(&mut c, &route, window, metres, &kinds, stripes);
             thin_bar(&mut c, &route, window, metres);
             let fits = c.rects < MAX_RECTS;

@@ -30,7 +30,7 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
 use rc2k_core::race::view::{PlayerPart, Split};
 use rc2k_program::course::{CarCourse, CourseIn, CoursePlace};
 use rc2k_program::event::Event;
-use rc2k_program::hud::{HudFrameIn, HudView, INPUT_COURSE, ViewMode};
+use rc2k_program::hud::{HudFrameIn, HudScreen, HudView, INPUT_COURSE, ViewMode};
 use rc2k_program::limits::MAX_COURSE_PLACES;
 use rc2k_program::registration::Param;
 use std::collections::{HashMap, HashSet};
@@ -377,6 +377,15 @@ pub(crate) fn draw(
                         weather: weather_code(snapshot.view.weather),
                     },
                     viewed: snapshot.view.car,
+                    screen: {
+                        let [left, top, width, height] = view.screen_units();
+                        HudScreen {
+                            left,
+                            top,
+                            width,
+                            height,
+                        }
+                    },
                     course: if piece.inputs & INPUT_COURSE != 0 {
                         course_of(&cars)
                     } else {
