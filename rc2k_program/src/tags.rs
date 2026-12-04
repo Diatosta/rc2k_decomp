@@ -129,8 +129,20 @@ pub mod interface {
     pub const OUT_DRAW_END_CLIP: u16 = 0x0299;
     pub const OUT_DRAW_META: u16 = 0x029A;
 
+    /// Output of `rc2k_init`, once per editor mode the program registers (`editor::mode`).
+    pub const OUT_EDITOR_MODE: u16 = 0x02A0;
+    /// Output of the editor events that take ops, once per top-level op (`editor::ops`).
+    pub const OUT_EDITOR_OP: u16 = 0x02A1;
+    /// Output of `editor.doc_parse`, once per entry, in the document's order.
+    pub const OUT_EDITOR_ENTRY: u16 = 0x02A2;
+    /// Output of `editor.doc_write`, once: the document's text (UTF-8).
+    pub const OUT_EDITOR_TEXT: u16 = 0x02A3;
+
     /// Every tag a program may output, by the reply it belongs to.
-    pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_RESOURCE];
+    pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_RESOURCE, OUT_EDITOR_MODE];
+    pub const EDITOR_OPS_TAGS: &[u16] = &[OUT_EDITOR_OP];
+    pub const EDITOR_PARSE_TAGS: &[u16] = &[OUT_EDITOR_ENTRY];
+    pub const EDITOR_WRITE_TAGS: &[u16] = &[OUT_EDITOR_TEXT];
     pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD, OUT_ENTRY_HIDE, OUT_ENTRY_REPLACE];
     pub const ACTION_TAGS: &[u16] = &[OUT_ACTION];
     pub const PAGE_TAGS: &[u16] = &[
@@ -231,6 +243,9 @@ mod tests {
             ACTION_TAGS,
             PAGE_TAGS,
             DRAW_TAGS,
+            EDITOR_OPS_TAGS,
+            EDITOR_PARSE_TAGS,
+            EDITOR_WRITE_TAGS,
         ] {
             outputs.extend_from_slice(set);
         }

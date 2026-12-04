@@ -181,3 +181,38 @@ path = "fuzz_targets/program_conditions.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program_editor_mode"
+path = "fuzz_targets/program_editor_mode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_ops"
+path = "fuzz_targets/program_editor_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_codec"
+path = "fuzz_targets/program_editor_codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_payload"
+path = "fuzz_targets/program_editor_payload.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_document"
+path = "fuzz_targets/program_editor_document.rs"
+test = false
+doc = false
+bench = false
