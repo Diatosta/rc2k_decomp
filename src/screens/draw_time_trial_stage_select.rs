@@ -36,7 +36,7 @@ pub fn draw_time_trial_stage_select(
         return Err(BadInput("there is no current menu: the original writes through null").into());
     };
     item_0.set(group_title);
-    race.shared.state.settings.direction.set(sel.group);
+    race.shared.state.data_mut().settings.direction = sel.group;
     item_1.set(table_title);
 
     let table = if sel.group == 1 {
@@ -52,7 +52,7 @@ pub fn draw_time_trial_stage_select(
     let best = crate::screens::stage_panel::best_of(
         table,
         sel.record
-            .record(&system.records().stage_tables)?
+            .record(&system.records().stage_tables())?
             .event_slot(),
     )?;
     draw_records_rows(o, system, &best, &TIME_TRIAL_ROWS, canvas)

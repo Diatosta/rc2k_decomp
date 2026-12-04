@@ -4,56 +4,31 @@
 //! switches, steering) with the HUD bits -1. Stage 0 becomes 0x29 with direction 0.
 
 use crate::errors::Refused;
-use crate::memory::session::DwordLike;
+use crate::game_data::player::Player;
+use crate::game_data::players_store::PlayerSlots;
 use crate::menu::options_store::OptionsSnapshot;
-use crate::menu::player::Player;
-use crate::menu::players_store::PlayerSlots;
 use crate::net::owner::Net;
 use crate::race::owner::Race;
+use crate::race::state_store::RaceCar;
 use rc2k_core::net::record;
 
-/// A setting copied: (to, from player 1's record).
-type Setting<'a> = (&'a dyn DwordLike, fn(&Player) -> u32);
-
-/// The settings copied.
-fn settings(race: &Race) -> [Setting<'_>; 13] {
-    [
-        (&race.shared.state.settings.cars[0].codriver_sex, |p| {
-            p.codriver_sex
-        }),
-        (&race.shared.state.settings.cars[0].race_number, |p| {
-            p.race_number
-        }),
-        (&race.shared.state.settings.cars[0].view, |p| p.view),
-        (&race.shared.state.settings.cars[0].map_area, |p| p.map_area),
-        (&race.shared.state.settings.cars[0].rear_mirror, |p| {
-            p.rear_mirror
-        }),
-        (&race.shared.state.settings.cars[0].rev_counter, |p| {
-            p.rev_counter
-        }),
-        (&race.shared.state.settings.cars[0].message_display, |p| {
-            p.message_display
-        }),
-        (&race.shared.state.settings.cars[0].car_info, |p| p.car_info),
-        (&race.shared.state.settings.cars[0].driver_info, |p| {
-            p.driver_info
-        }),
-        (&race.shared.state.settings.cars[0].progress_bar, |p| {
-            p.progress_bar
-        }),
-        (&race.shared.state.settings.cars[0].pace_notes, |p| {
-            p.pace_notes
-        }),
-        (&race.shared.state.settings.cars[0].metric_units, |p| {
-            p.metric_units
-        }),
-        (
-            &race.shared.state.settings.cars[0].steering_sensitivity,
-            |p| p.steering_sensitivity,
-        ),
-    ]
+/// The settings copied: player 1's record into the race's first car.
+fn take_settings(car: &mut RaceCar, p: &Player) {
+    car.codriver_sex = p.codriver_sex;
+    car.race_number = p.race_number;
+    car.view = p.view;
+    car.map_area = p.map_area;
+    car.rear_mirror = p.rear_mirror;
+    car.rev_counter = p.rev_counter;
+    car.message_display = p.message_display;
+    car.car_info = p.car_info;
+    car.driver_info = p.driver_info;
+    car.progress_bar = p.progress_bar;
+    car.pace_notes = p.pace_notes;
+    car.metric_units = p.metric_units;
+    car.steering_sensitivity = p.steering_sensitivity;
 }
+
 /// Fills the own player's lobby record from the first player's slot and its name.
 pub fn fill_own_player(
     race: &Race,
@@ -73,8 +48,8 @@ pub fn fill_own_player(
         player.car_number as u8,
         player.gearing as u8,
         player.nationality as u8,
-        race.shared.state.settings.stage.get() as u8,
-        race.shared.state.settings.direction.get() as u8,
+        race.shared.state.data().settings.stage as u8,
+        race.shared.state.data().settings.direction as u8,
         player.race_number as u8,
     );
     net.vars.own.update(|r| {
@@ -88,14 +63,12 @@ pub fn fill_own_player(
         r.set_race_time(0);
         r.set_total(0);
     });
-    for (to, from) in settings(race) {
-        to.set(from(&player));
+    {
+        let mut data = race.shared.state.data_mut();
+        take_settings(&mut data.settings.cars[0], &player);
+        data.results.hud_bits_current = u32::MAX;
+        data.settings.set_visual_options(&options.visual());
+        data.results.finished = 0;
     }
-    race.shared.state.results.hud_bits_current.set(u32::MAX);
-    race.shared
-        .state
-        .settings
-        .set_visual_options(&options.visual());
-    race.shared.state.results.finished.set(0);
     Ok(())
 }

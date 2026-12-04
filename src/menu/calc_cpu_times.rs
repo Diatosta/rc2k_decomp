@@ -3,7 +3,7 @@
 //! `state.menus.class_times` and are scaled (`menu::scale_stage_times`); its track entry's length
 //! goes into `track_length[0]` and that x 100 / 0x96A into `track_length[1]`. Then for each class
 //! and each driver of it: half the class's time / its driver count is the gap, a random number
-//! under 3000 (plus, when `service.spread_first` is not 1, one under 1000 times
+//! under 3000 (plus, unless `service.spread_first`, one under 1000 times
 //! `service.spread_step`) is added, and a driver still in the event gets the class's time plus the
 //! gaps so far as its stage `time`, added to its event `total`.
 //!
@@ -11,8 +11,9 @@
 //! or a half time of 0 (before anything); refuses a record past the table, a class count of 0
 //! or past 4, a class's driver count of 0, and a drivers table without its end.
 use crate::errors::{BadInput, FatalError, Refused};
-use crate::menu::drivers_store::{Driver, IN_EVENT};
-use crate::menu::owner::{Cars, Screens};
+use crate::game_data::drivers_store::{Driver, IN_EVENT};
+use crate::game_data::owner::Cars;
+use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 use crate::race::owner::Race;
 use crate::records::stages_store::RecordRef;
@@ -55,13 +56,13 @@ pub fn record(
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<RecordRef, BadInput> {
     current_event(screens, system, tables)?;
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let (section, index): (u32, u32) = (
         screens.event.read().section,
         screens.event.read().stage_in_section,
     );
     crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         index as i32,
         section,
@@ -79,10 +80,10 @@ pub fn check(
 ) -> Result<(u32, usize, u32), Refused> {
     let classes = crate::menu::event_store::CLASSES;
     let count = walked(cars)?;
-    let times = rec.record(&system.records().stage_tables)?.class_times();
+    let times = rec.record(&system.records().stage_tables())?.class_times();
     let (times, _) = scaled(race, times, held_section(screens));
-    let length = crate::records::trakpak_entry::track_of(&system.records().stage_tables, rec)?
-        .length(&system.records().stage_tables)?;
+    let length = crate::records::trakpak_entry::track_of(&system.records().stage_tables(), rec)?
+        .length(&system.records().stage_tables())?;
     if length.wrapping_mul(100) == 0 {
         return Err(DIVIDE_BY_ZERO.into());
     }
@@ -117,7 +118,7 @@ pub fn calc_cpu_times(
     let (classes, count, length) = check(cars, screens, system, race, rec)?;
     crate::logfile::log_write::log_nul(&TEXTS[0], true, 1);
     for (k, t) in rec
-        .record(&system.records().stage_tables)?
+        .record(&system.records().stage_tables())?
         .class_times()
         .into_iter()
         .enumerate()
@@ -126,7 +127,7 @@ pub fn calc_cpu_times(
     }
     crate::menu::scale_stage_times::scale_stage_times(
         screens,
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         rec,
         race,
     )?;

@@ -145,8 +145,8 @@ pub const TEXTURE_ROW_AT: u32 = 0x80;
 
 /// `swap_mask`: with the settings' switch not the one last seen, which mask goes into the
 /// texture: the second with the switch set; None when it has not changed.
-pub fn swapped(switch: u32, seen: u32) -> Option<bool> {
-    (switch != seen).then_some(switch != 0)
+pub fn swapped(switch: u32, seen: Option<u32>) -> Option<bool> {
+    (Some(switch) != seen).then_some(switch != 0)
 }
 
 /// Refuses a locked texture wider than a mask's row (its rows would be read past them).
@@ -246,9 +246,9 @@ mod tests {
 
     #[test]
     fn swaps() {
-        assert_eq!(swapped(1, 1), None);
-        assert_eq!(swapped(2, 0), Some(true));
-        assert_eq!(swapped(0, 2), Some(false));
+        assert_eq!(swapped(1, Some(1)), None);
+        assert_eq!(swapped(2, Some(0)), Some(true));
+        assert_eq!(swapped(0, Some(2)), Some(false));
         assert!(check_width(0x101).is_err() && check_width(0x100).is_ok());
         let p: Vec<_> = texture_pixels(0).collect();
         assert_eq!((p.len(), p[1]), (0x7E, (1, 0, 0x100)));

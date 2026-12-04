@@ -1,4 +1,7 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "pixel_names.glsl"
+#include "pixel_rules.glsl"
 // What `rasteriser::Triangle` does to a pixel, before the blending.
 layout(location = 0) noperspective in vec4 colour;
 layout(location = 1) noperspective in float fog;
@@ -12,11 +15,14 @@ layout(set = 2, binding = 2) uniform sampler2D paint_cover;
 layout(set = 3, binding = 0) uniform Pixel {
     vec4 fog_colour;
     float alpha_reference;
-    int alpha_function; // Direct3D's comparison; 0: no alpha test
-    int mixing;         // state 0x15
-    int flags;          // 1 textured, 2 the texture has alpha, 4 fog, 0x10 painted over (layers bound),
-                        // 0x20 the paint is a tint, drawn as specks; the diagnostic cuts from bit 8
+    int alpha_function; // Direct3D's comparison (`ALPHA_*`); 0: no alpha test
+    int mixing;         // `MIXING_*`
+    int flags;          // `FLAG_*`, `FLAG_PAINTED`, `FLAG_PAINT_TINT`; the diagnostic cuts from bit 8
 };
+// The flags the draw sets when the batch's texture has paint over its big picture (the paint's
+// textures are bound).
+#define FLAG_PAINTED 0x10
+#define FLAG_PAINT_TINT 0x20
 // `gpu_cut`'s shader cuts, one flag bit each (all clear: the shader as it always was).
 bool cut(int n) { return (flags & (0x100 << n)) != 0; }
 // A number in [0, 1) from a cell of the big picture: the same cell always the same number.
@@ -30,7 +36,7 @@ float cell_noise(ivec2 cell) {
 // as specks one big-picture texel each (their number follows the picture's size); seen from far,
 // where a pixel is more than a texel of the big picture, it is the mean of them.
 vec4 painted_over(vec4 texel, vec2 coord, vec2 slope_x, vec2 slope_y) {
-    if ((flags & 0x20) == 0) {
+    if ((flags & FLAG_PAINT_TINT) == 0) {
         float cover = texture(paint_cover, coord).r;
         return mix(texel, texture(paint_colour, coord), cover);
     }
@@ -46,19 +52,8 @@ vec4 painted_over(vec4 texel, vec2 coord, vec2 slope_x, vec2 slope_y) {
     float share = mix(here, cover, smoothstep(0.7, 1.4, footprint));
     return vec4(mix(texel.rgb, speck, share), texel.a);
 }
-bool passes(float value) {
-    switch (alpha_function) {
-    case 1: return false;
-    case 2: return value < alpha_reference;
-    case 3: return value == alpha_reference;
-    case 4: return value <= alpha_reference;
-    case 5: return value > alpha_reference;
-    case 6: return value != alpha_reference;
-    case 7: return value >= alpha_reference;
-    default: return true;
-    }
-}
 void main() {
+    // The slopes are taken before any branch: derivatives need uniform control flow.
     vec2 slope_x = dFdx(uv);
     vec2 slope_y = dFdy(uv);
     vec4 out_colour = colour;
@@ -66,17 +61,12 @@ void main() {
         result = out_colour;
         return;
     }
-    if ((flags & 1) != 0) {
+    if ((flags & FLAG_TEXTURED) != 0) {
         vec4 texel = cut(2) ? vec4(0.5) : texture(picture, cut(3) ? vec2(0.5) : uv); // tex, texhot
-        if ((flags & 0x10) != 0) texel = painted_over(texel, uv, slope_x, slope_y);
-        if (mixing == 1 || mixing == 7) out_colour = texel;
-        else if (mixing == 4) out_colour = texel * colour;
-        else out_colour = vec4(texel.rgb * colour.rgb, (flags & 2) != 0 ? texel.a : colour.a);
+        if ((flags & FLAG_PAINTED) != 0) texel = painted_over(texel, uv, slope_x, slope_y);
+        out_colour = mixed(colour, texel, mixing, flags);
     }
-    if (alpha_function != 0 && !cut(1) && !passes(out_colour.a)) discard;
-    if ((flags & 4) != 0 && !cut(0)) { // fog
-        float kept = clamp(fog, 0.0, 1.0);
-        out_colour.rgb = out_colour.rgb * kept + fog_colour.rgb * (1.0 - kept);
-    }
+    if (alpha_function != 0 && !cut(1) && !alpha_passes(alpha_function, alpha_reference, out_colour.a)) discard;
+    if (!cut(0)) out_colour = fogged(out_colour, fog, fog_colour, flags); // fog
     result = out_colour;
 }

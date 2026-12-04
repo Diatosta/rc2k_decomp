@@ -1,6 +1,6 @@
 // The web build's importer (a worker): the game folder's zip files unpacked into the origin's
 // private storage (OPFS) under `source/`, where the game finds them as `/opfs/source`
-// (`src/platform/web.rs`). A folder that is already an installed game (it holds `var/install.cfg`
+// (`rc2k_platform/src/ffi/web.rs`). A folder that is already an installed game (it holds `var/install.cfg`
 // or `var/ral.zog`) goes straight to the installed place instead, `home/.local/share/
 // rally-championship`: it is played there with its saves and settings, with no installer. Takes {files: [File, ..]} (zips) or {folder: [{file, path}, ..]} (a
 // picked folder's files, `path` below the folder), picked by the player. Posts {progress, text}
@@ -25,7 +25,7 @@ async function* chunks(stream) {
   }
 }
 
-// Where the installer puts the game (`tools/web/index.html`, `src/platform/web.rs`).
+// Where the installer puts the game (`tools/web/index.html`, `rc2k_platform/src/ffi/web.rs`).
 const INSTALLED = ["home", ".local", "share", "rally-championship"];
 
 // Whether the paths (below the game folder) are those of an installed game.

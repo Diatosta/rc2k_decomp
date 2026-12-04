@@ -6,7 +6,7 @@
 #[derive(Clone, Copy)]
 pub struct Finish {
     /// Set while the race has no place or panel to draw.
-    pub no_place: u32,
+    pub no_place: bool,
     /// The stage number for each finish stage index.
     pub finish_stages: [u32; 7],
     /// How far the lead car is lifted at the finish's start (x 65536 added to the car's height).
@@ -101,7 +101,7 @@ impl Finish {
 
     pub const fn new() -> Self {
         Self {
-            no_place: 0,
+            no_place: false,
             finish_stages: [6, 5, 4, 3, 1, 2, 0],
             car_lift: 0.6,
             finish_lengths: [52.0, 99.0],

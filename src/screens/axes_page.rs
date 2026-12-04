@@ -28,8 +28,9 @@ struct Shown {
 }
 
 fn shown(o: crate::owners::Owners<'static>, input: &Input) -> Result<Option<Shown>, Refused> {
+    let data = o.data;
     let menus = o.menus;
-    let player = controller_page_refuses(menus, input)?;
+    let player = controller_page_refuses(menus, data)?;
     let controller = player.get().controller;
     let current = menus.screens.event.read().current_player;
     let kind = crate::input::profiles::controller_kind(input, controller);
@@ -144,7 +145,7 @@ pub fn draw_axis_page(
         .controls
         .axis
         .get()
-        .min(rows(now.axes).max(1) as u32 - 1);
+        .min(rows(now.axes).max(1) as u8 - 1);
     let label_base = if now.kind == Kind::Pad {
         id::PAD_AXIS
     } else {
@@ -172,7 +173,7 @@ pub fn draw_axis_page(
         None,
     ];
     let page = AxisPage {
-        axis: own_text(o.strings, label_base + axis),
+        axis: own_text(o.strings, label_base + u32::from(axis)),
         values: Column::ALL.map(|c| value_text(&settings, c, rotation, &words)),
         levels,
         at: position(&now.profile, axis as u8, now.raw[axis as usize]),

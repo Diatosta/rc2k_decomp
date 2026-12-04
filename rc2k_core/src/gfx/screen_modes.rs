@@ -10,7 +10,7 @@ use crate::system::tables::{Entry, with_any_bit, with_bits};
 /// The mode table's room, in entries.
 pub const MODES_ROOM: u32 = 0x20;
 /// A mode Direct3D can draw in.
-pub(crate) const DRAWS_3D: u32 = 0x10_0000;
+pub const DRAWS_3D: u32 = 0x10_0000;
 /// A mode with extra flags in its second dword.
 pub(crate) const HAS_EXTRA: u32 = 0x20_0000;
 

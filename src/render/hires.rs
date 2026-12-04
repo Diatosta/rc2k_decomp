@@ -397,7 +397,7 @@ pub fn painted(id: TextureId) {
     }
     if let Some(found) = with_map(|map| map.get(&id).cloned())
         && found.baseline.get().is_none()
-        && let Some(bytes) = crate::d3d::device::level_copy(id)
+        && let Some(bytes) = crate::draw_calls::texture_store::levels::level_copy(id)
     {
         let _ = found.baseline.set(Arc::new(bytes));
     }

@@ -5,15 +5,12 @@
 //! installation. Started from somewhere that is no installation (a CD), there is no record to
 //! find: the installer offers a new installation.
 
+use rc2k_core::install::state::InstallState;
 use std::io;
 use std::path::Path;
 
 /// The record, relative to an installation's folder.
 pub const FILE: &str = "var\\install.cfg";
-
-/// The most bytes of the installed folder's text the installer's source place holds (its NUL
-/// included).
-const SOURCE_ROOM: u32 = 0xFF;
 
 /// Whether the program runs in the game's download folder (the CD's files, as it is
 /// bundled), not an installation: the game's data (`files\d\gfx\jade.bun`) but neither
@@ -24,7 +21,7 @@ pub fn is_source_folder() -> bool {
     if cfg!(phone) {
         return false;
     }
-    let here = |p: &str| crate::files::host_path(p.as_bytes()).exists();
+    let here = |p: &str| crate::files::host_path_text(p).exists();
     here("files\\d\\gfx\\jade.bun") && !here("var\\ral.zog") && !here(FILE)
 }
 
@@ -70,10 +67,10 @@ impl InstallRecord {
 }
 
 /// The current directory with a `\` after it.
-fn here() -> Option<Vec<u8>> {
-    let mut d = crate::install::normalise_path::current_directory().ok()??;
-    if !matches!(d.last(), Some(b'\\' | b'/')) {
-        d.push(b'\\');
+fn here() -> Option<String> {
+    let mut d = crate::install::folders::current_directory()?;
+    if !d.ends_with(['\\', '/']) {
+        d.push('\\');
     }
     Some(d)
 }
@@ -81,38 +78,33 @@ fn here() -> Option<Vec<u8>> {
 /// What the installation's record says, put in the installer's names: the status and the
 /// source, which is the folder the program runs in (with its NUL). Nothing changes without a
 /// record, or without a status in it.
-pub(super) fn read_installed(install: &crate::install::owner::Install) {
+pub(crate) fn read_installed(install: &crate::install::owner::Install) {
     let names = &install.names;
-    if !crate::files::host_path(FILE.as_bytes()).exists() {
+    if !crate::files::host_path_text(FILE).exists() {
         return;
     }
-    let Some(record) = InstallRecord::load(&crate::files::host_path(FILE.as_bytes())) else {
+    let Some(record) = InstallRecord::load(&crate::files::host_path_text(FILE)) else {
         return;
     };
-    names.status.set(record.status);
-    let Some(mut folder) = here() else {
+    names.status.set(InstallState::from_record(record.status));
+    let Some(folder) = here() else {
         return;
     };
-    folder.push(0);
-    if folder.len() as u32 <= SOURCE_ROOM {
-        // Fits: its length is under the place's.
-        let _ = names.source.set(&folder);
-    }
+    names.source.set(&folder);
 }
 
 /// The installer's status written as the record: in the folder installed from, else in the
 /// current one, if that folder has a `var\` (an installation's). The result is logged.
 pub(super) fn write_installed(install: &crate::install::owner::Install) {
     let names = &install.names;
-    let status = names.status.get();
+    let status = names.status.get().record_status();
     let folder = names.source.text();
     let mut var = folder.clone();
-    if !var.is_empty() && !var.ends_with(b"\\") {
-        var.push(b'\\');
+    if !var.is_empty() && !var.ends_with('\\') {
+        var.push('\\');
     }
-    var.extend(b"var");
-    let var = crate::files::host_path(&var);
-    let folder = crate::files::ansi_text(&folder);
+    var.push_str("var");
+    let var = crate::files::host_path_text(&var);
     let what = if var.is_dir() {
         match (InstallRecord { status }).save(&var.join("install.cfg")) {
             Ok(()) => "written".to_string(),

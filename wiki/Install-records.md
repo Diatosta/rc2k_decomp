@@ -2,8 +2,8 @@
 
 *Category: [Data formats](Data-formats)*
 
-A handful of small text files tell the game whether and how it is installed, which languages
-its data has, and which edition of the game the data is. All of them use the text format of
+A handful of small text files tell the game whether and how it is installed and which languages
+its data has. All of them use the text format of
 `var/ral.cfg`, described under [Settings files](Settings-files#the-text-format): one
 `key=value` to a line.
 
@@ -12,7 +12,6 @@ its data has, and which edition of the game the data is. All of them use the tex
 | `var/install.cfg` | this project's installer | That this folder is an installation. |
 | `var/ral.zog` | the installer (the original's and this one) | Where the game's data is and how much of it was copied. |
 | `lang.cfg` | nobody; it comes with the game's data | The languages on the disc. |
-| `files/d/gfx/sku` | nobody; it comes with the game's data | The edition. |
 
 Paths are relative to the folder the program runs in. For the installer that is the folder of
 the CD's files, which is where `lang.cfg` matters.
@@ -96,25 +95,7 @@ what ends up as `language` in `var/ral.zog`.
 
 With no more than one language listed, the installer does not show its language page.
 
-## `files/d/gfx/sku`
-
-One key, `sku`, naming the edition of the game the data belongs to.
-
-```
-sku=dvd:2:1.4
-```
-
-| Part of the value | Meaning |
-| --- | --- |
-| `oem:` | Optional mark: an OEM edition. |
-| `dvd:` | Optional mark: a DVD edition. The two marks may come in either order. |
-| a number | The edition's number. |
-| `:` and a number | Optional: a second number (one byte). |
-| `.` and a number | Optional: a third number (one byte). |
-
-Without the file, or without the key, the game keeps its built-in edition.
-
 Code: `src/install/record.rs` (`var/install.cfg`, and the test for a download folder),
-`src/install/read_record.rs`, `src/install/write_record.rs`, `src/install/read_languages.rs`,
-`src/install/read_sku.rs`, `rc2k_core/src/install/config.rs` (the rules of the three older
-files, with tests).
+`src/install/config_files.rs` (reading and writing the other two), `rc2k_core/src/install/config.rs`
+(the rules of the two older files, with tests). The original also read an edition file,
+`files/d/gfx/sku`, and kept nothing of it; this program does not read it.

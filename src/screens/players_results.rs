@@ -3,6 +3,7 @@
 //! of `results.order`, one per player; the differences are the `Layout`.
 
 use crate::errors::{BadInput, Refused};
+use crate::game_data::players_store::PlayerSlots;
 use crate::menu::owner::Menus;
 use crate::menu::owner::Screens;
 use crate::menu::results_store::Results;
@@ -21,15 +22,15 @@ fn offset(results: &Results, row: usize) -> u32 {
 
 /// The row's player record, refused for an offset past the four or a missing record or name.
 fn player<'a>(
-    menus: &'a Menus,
+    slots: &'a PlayerSlots,
     results: &Results,
     row: usize,
-) -> Result<crate::menu::standings::PlayerCell<'a>, Refused> {
+) -> Result<crate::game_data::players_store::PlayerCell<'a>, Refused> {
     let o = offset(results, row);
     if o >= 16 || !o.is_multiple_of(4) {
         return Err(BadInput("a row's offset past the four players").into());
     }
-    let p = &menus.play.slots.records[(o / 4) as usize];
+    let p = &slots.records[(o / 4) as usize];
     if p.get().name_player().is_none() {
         return Err(BadInput("a row's player without its name").into());
     }
@@ -59,7 +60,7 @@ fn records(
 
 /// The rows' players, the section's first record, the stage line and the speeds.
 struct Prepared<'a> {
-    players: Vec<crate::menu::standings::PlayerCell<'a>>,
+    players: Vec<crate::game_data::players_store::PlayerCell<'a>>,
     base: RecordTable,
     stage: Vec<u8>,
     speeds: Vec<Vec<u8>>,
@@ -74,9 +75,10 @@ fn prepare<'a>(
     layout: &Layout,
     stages: &crate::records::stages_store::StageTables,
 ) -> Result<Prepared<'a>, Refused> {
+    let data = o.data;
     let n = rows(menus);
     let players = (0..n)
-        .map(|row| player(menus, results, row))
+        .map(|row| player(&data.slots, results, row))
         .collect::<Result<Vec<_>, _>>()?;
     if layout.points {
         for row in 0..n {
@@ -84,11 +86,7 @@ fn prepare<'a>(
         }
     }
     let (base, record) = records(&menus.screens, stages)?;
-    let stage = crate::screens::page_settings::stage_line_bytes(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        0x482,
-        record,
-    )?;
+    let stage = crate::screens::page_settings::stage_line_bytes(o, 0x482, record)?;
     if stage.len() > 0x100 {
         return Err(BadInput("a stage line past the line buffer").into());
     }
@@ -96,7 +94,7 @@ fn prepare<'a>(
     let mut speeds = Vec::new();
     for p in &players {
         let s = crate::strings::append_speed::append_speed(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             p.get().figure,
             false,
             units,
@@ -131,12 +129,12 @@ pub fn draw_players_results(
             base,
             stage,
             speeds,
-        } = prepare(o, menus, results, layout, &system.records().stage_tables)?;
+        } = prepare(o, menus, results, layout, &system.records().stage_tables())?;
         let mut rows = Vec::new();
         for (row, (p, speed)) in players.iter().zip(speeds).enumerate() {
             rows.push(Row {
                 name: crate::screens::game_screen::player_name_of(
-                    crate::menu::player_names::name_of(&p.get())?,
+                    crate::game_data::player_names::name_of(&p.get())?,
                 ),
                 nation: p.get().nationality,
                 car: p.get().car_number,
@@ -150,7 +148,7 @@ pub fn draw_players_results(
             });
         }
         let page = Page {
-            section: base.title(&system.records().stage_tables)?,
+            section: base.title(&system.records().stage_tables())?,
             stage,
             units_set: crate::strings::units::units(o.strings) != 0,
             show_hours: crate::strings::append_time::show_hours(o.strings),

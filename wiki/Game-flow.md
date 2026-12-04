@@ -27,7 +27,7 @@ folder on its own, see the [module reference](Modules). Words such as *step*, *b
    command list, the three renderers, the 2D layer, and views drawn side by side on several
    threads.
 6. [Sound and music](Sound-and-music): the commands the game sends to the audio thread, voices
-   and channels, placing sounds in 3D, music, the co-driver's speech, the sound modes.
+   and channels, placing sounds in plain stereo, music, the co-driver's speech, the sound modes.
 7. [Input](Input): keys, controllers through SDL, force feedback, how inputs reach a car, the
    handheld's controls.
 8. [Threads and shared state](Threads-and-shared-state): each thread's job, what the threads

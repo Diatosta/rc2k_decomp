@@ -24,12 +24,12 @@ fn step_made(
     paths: &Paths,
     half: u32,
 ) -> Result<(), Refused> {
-    let marks = effects.settings()?;
+    let mut marks = effects.settings_mut()?;
     {
         let mut m = paths.spline_head.borrow().made as i32;
         let h = half as i32;
-        if marks.spline_handbrake.get() != 0 {
-            marks.spline_gear_changed.set(0);
+        if marks.spline_handbrake != 0 {
+            marks.spline_gear_changed = 0;
             if m < 0x80 {
                 m = m.wrapping_add(h);
                 if m > 0x80 {
@@ -41,10 +41,10 @@ fn step_made(
                     m = 0x80;
                 }
             }
-        } else if marks.spline_gear_changed.get() != 0 {
+        } else if marks.spline_gear_changed != 0 {
             m = m.wrapping_add(h);
             if m > 0xFF {
-                marks.spline_gear_changed.set(0);
+                marks.spline_gear_changed = 0;
                 m = 0;
             }
         } else if m != 0 {
@@ -67,8 +67,7 @@ fn step_made(
 
 pub fn run_splines(paths: &Paths, effects: &crate::effects::owner::Effects) -> Result<(), Refused> {
     let setup = &effects.setup;
-    let settings: u32 = setup.settings.is_set.get();
-    if settings == 0 {
+    if !setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     let places = paths.spline_work.borrow().place as i32;
@@ -77,13 +76,7 @@ pub fn run_splines(paths: &Paths, effects: &crate::effects::owner::Effects) -> R
     }
     {
         step_made(effects, paths, setup.clock.borrow().frame_ticks >> 1)?;
-        let s = setup
-            .work
-            .borrow()
-            .seed
-            .wrapping_mul(0x9D)
-            .wrapping_add(0x47);
-        setup.work.borrow_mut().seed = s;
+        let s = setup.work.borrow_mut().draw_seed();
         let k = paths.spline_constants.wave_k;
         let previous = paths.spline_head.borrow().angle;
         let (angle, wave) = x87::angle_and_wave(

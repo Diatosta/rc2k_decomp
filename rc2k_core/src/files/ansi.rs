@@ -6,7 +6,7 @@ const CP1252_HIGH: [char; 32] = [
     '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
 ];
 
-/// The game's bytes as text, read the way the Win32 `A` functions read them (the ANSI code
+/// The game's bytes as text, read the way the system's ANSI functions read them (the ANSI code
 /// page, Windows-1252).
 pub fn ansi_text(bytes: &[u8]) -> String {
     bytes

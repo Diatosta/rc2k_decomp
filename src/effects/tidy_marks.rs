@@ -13,7 +13,7 @@ use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
 use crate::memory::HeldList;
 use crate::memory::free_list::free_list;
-use crate::memory::session::PlainDword;
+use crate::race::effects_settings_store::CarPointsList;
 
 // The cars' loop starts from the first car's record.
 const MOST_CARS: i32 = 8;
@@ -34,18 +34,17 @@ fn with_lists<R>(effects: &Effects, f: impl FnOnce([&dyn HeldList; 6]) -> R) -> 
     ])
 }
 /// Each car's list, worked out without writing (none for a count past the refusals).
-fn car_lists(effects: &Effects) -> Result<Vec<&[PlainDword; 4]>, BadInput> {
-    let marks = effects.settings()?;
-    let count = (marks.cars_copy.get() as i32).clamp(0, MOST_CARS) as u32;
-    Ok((0..count)
-        .map(|n| &marks.cars[n as usize].points_list)
-        .collect())
+fn car_lists(effects: &Effects) -> Result<Vec<CarPointsList<'static>>, BadInput> {
+    let count = (effects.settings()?.cars_copy as i32).clamp(0, MOST_CARS) as u32;
+    (0..count)
+        .map(|n| effects.car_points_list(n as usize))
+        .collect()
 }
 
 /// Whether any list it frees holds blocks, the cars' first.
 fn any_holds_blocks(effects: &Effects) -> Result<bool, Refused> {
     Ok(
-        crate::effects::try_any(car_lists(effects)?.iter(), |&l| Ok(l.get().head != 0))?
+        crate::effects::try_any(car_lists(effects)?.iter(), |l| Ok(l.get().head != 0))?
             || with_lists(effects, |lists| {
                 crate::effects::try_any(lists.iter(), |&l| Ok(l.get().head != 0))
             })?,
@@ -54,8 +53,7 @@ fn any_holds_blocks(effects: &Effects) -> Result<bool, Refused> {
 
 pub fn tidy_marks(effects: &Effects) -> Result<(), Refused> {
     let (paths, ring, masks) = (&effects.paths, &effects.ring, &effects.masks);
-    let marks = effects.settings()?;
-    let count = marks.cars_copy.get() as i32;
+    let count = effects.settings()?.cars_copy as i32;
     if !(0..=MOST_CARS).contains(&count) {
         return Err(BadInput("a cars' count below 0 or above 8").into());
     }
@@ -63,12 +61,11 @@ pub fn tidy_marks(effects: &Effects) -> Result<(), Refused> {
         return Err(BadInput("a memory list holding a block").into());
     }
     for n in 0..count as u32 {
-        let car = &marks.cars[n as usize];
-        free_list(&car.points_list)?;
+        free_list(&effects.car_points_list(n as usize)?)?;
         if let Some(points) = paths.block_points.get(n as usize) {
             points.give_back();
         }
-        car.point_block.set(paths.morph_taken.get());
+        effects.settings_mut()?.cars[n as usize].point_block = paths.morph_taken.get();
     }
     with_lists(effects, |lists| {
         for list in lists {

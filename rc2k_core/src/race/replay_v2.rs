@@ -26,6 +26,8 @@
 
 use crate::mods::id::ContentId;
 use crate::mods::record::{self, ModRecord};
+use crate::race::layouts;
+use crate::race::lights::PlayerCars;
 use crate::race::replay::HEADER_MAGIC;
 
 /// The header's first dword of a replay of this format, "RC2R".
@@ -40,6 +42,17 @@ pub const VERSION_MODDED: u32 = 0x0002_0001;
 pub fn is_own_version(version: u32) -> bool {
     version == VERSION || version == VERSION_MODDED
 }
+/// Where the header keeps its magic.
+pub const MAGIC_AT: usize = 0;
+/// Where the header keeps its version.
+pub const VERSION_AT: usize = 8;
+/// Where the header keeps the date the replay was made (packed local time).
+pub const DATE_AT: usize = 0xC;
+/// Where the header keeps the replay's name.
+pub const NAME_AT: usize = 0x10;
+/// Where the header keeps the cars' header (`viewer_flow::CAR_HEADER_LEN` bytes of the race's
+/// settings, the sealed part and the physics switches).
+pub const CARS_AT: usize = 0x30;
 /// Where the header keeps the extension's length (the first format's header has zero there).
 pub const EXT_LEN_AT: usize = 0x1B0;
 /// The header's bytes before the extension.
@@ -503,7 +516,39 @@ pub struct Extension {
     /// The rally of a mod the race was made in (none: a rally of the game's, or a stage chosen by
     /// itself).
     pub rally: Option<ContentId>,
+    /// The rivals a split's place was ranked against in the race (`RIVL`); none in a file
+    /// written before it was kept.
+    pub rivals: Option<Vec<Rival>>,
+    /// The league table a split's time was compared against in the race (`LEAG`); none in a
+    /// file written before it was kept.
+    pub league: Option<LeagueTable>,
 }
+
+/// The ten drivers a car's time at a split is compared against (a time trial's or a
+/// championship's): their names (as the best-times files number them) and, for each of the
+/// sixteen splits, their ten times.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeagueTable {
+    pub names: [u32; LEAGUE_DRIVERS],
+    pub rows: [u32; LEAGUE_DRIVERS * LEAGUE_SPLITS],
+}
+
+/// The league table's drivers.
+pub const LEAGUE_DRIVERS: usize = 10;
+/// The league table's splits.
+pub const LEAGUE_SPLITS: usize = 16;
+
+/// One of the rivals a car's time at a split is ranked against: its name (as the best-times
+/// files number it), car and time over the stage in hundredths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rival {
+    pub name: u32,
+    pub car: u32,
+    pub time: u32,
+}
+
+/// The most rivals a file's table holds.
+pub const MOST_RIVALS: usize = 0x5A;
 
 const TAG_CARS: [u8; 4] = *b"CARS";
 const TAG_BLKS: [u8; 4] = *b"BLKS";
@@ -515,6 +560,8 @@ const TAG_ADDED: [u8; 4] = *b"CARX";
 /// A car a mod adds in the `CARX` section: its place among the cars, then its content id padded
 /// with zeros.
 const ADDED_ID_LEN: usize = 96;
+const TAG_RIVL: [u8; 4] = *b"RIVL";
+const TAG_LEAG: [u8; 4] = *b"LEAG";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -557,6 +604,24 @@ impl Extension {
             blks.extend(v.to_le_bytes());
         }
         put_section(&mut out, TAG_BLKS, &blks);
+        if let Some(rivals) = &self.rivals {
+            let mut body = (rivals.len() as u32).to_le_bytes().to_vec();
+            for r in rivals {
+                for v in [r.name, r.car, r.time] {
+                    body.extend(v.to_le_bytes());
+                }
+            }
+            put_section(&mut out, TAG_RIVL, &body);
+        }
+        if let Some(league) = &self.league {
+            let body: Vec<u8> = league
+                .names
+                .iter()
+                .chain(&league.rows)
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
+            put_section(&mut out, TAG_LEAG, &body);
+        }
         put_section(&mut out, TAG_NEXT, NEXT_TEXT);
         if !self.mods.is_empty() {
             put_section(&mut out, TAG_MODS, &record::to_bytes(&self.mods));
@@ -602,6 +667,7 @@ impl Extension {
         let mut at = 0;
         let (mut cars, mut layout_ok, mut mods, mut stage, mut rally) =
             (None, false, Vec::new(), None, None);
+        let (mut rivals, mut league) = (None, None);
         let mut added = Vec::new();
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
@@ -625,6 +691,9 @@ impl Extension {
                         && w(2) as usize == STEPS
                         && w(4) as usize == STATES_CAP;
                 }
+                // A damaged table is left out: the race's own rivals are used, as for an older file.
+                TAG_RIVL => rivals = parse_rivals(body),
+                TAG_LEAG => league = parse_league(body),
                 _ => {}
             }
         }
@@ -637,6 +706,8 @@ impl Extension {
             mods,
             stage,
             rally,
+            rivals,
+            league,
         };
         layout_ok.then_some(ext)
     }
@@ -648,6 +719,14 @@ impl Extension {
             .enumerate()
             .filter(|(_, c)| c.is_recorded_by_states())
             .fold(0, |m, (n, _)| m | 1 << n)
+    }
+
+    /// A network race's (one with cars recorded by their states: driven on other machines) human
+    /// players' cars, bit n for car n (at most `MAX_CARS`, as read); none for a race of one
+    /// machine.
+    pub fn network_players(&self) -> Option<PlayerCars> {
+        (self.state_mask() != 0)
+            .then(|| PlayerCars(self.player_cars().into_iter().fold(0, |m, n| m | 1 << n)))
     }
 
     /// The car numbers of the human players, in order.
@@ -669,18 +748,16 @@ impl Extension {
             .then(|| self.cars.iter().map(|c| c.kind).collect())
     }
 
-    /// How many players a split-screen replay shows at once (each in a part of the screen as in
-    /// the race): the players of a local split-screen race of three or four, else none. Cars
-    /// recorded by their states (another machine's) are not shown together.
+    /// How many players the first group of a split-screen replay shows at once (each in a part
+    /// of the screen as in the race): the players of a replay of three to eight, up to four, when
+    /// the players come first among the cars (the views show the cars of the same numbers, as in
+    /// the race); else none. Players on other machines (cars recorded by their motion) are shown
+    /// together too.
     pub fn split_players(&self) -> u32 {
         let players = self.player_cars();
-        let local = players
-            .iter()
-            .all(|&n| !self.cars[n].is_recorded_by_states());
-        // The views show the cars of the same numbers, as in the race: the players come first.
         let first = players.iter().enumerate().all(|(k, &n)| k == n);
-        if (3..=4).contains(&players.len()) && local && first {
-            players.len() as u32
+        if (layouts::GROUP_LEAST..=MAX_CARS).contains(&players.len()) && first {
+            players.len().min(layouts::GROUP_MOST) as u32
         } else {
             0
         }
@@ -704,48 +781,79 @@ impl Extension {
         self.player_cars().len() >= 2
     }
 
-    /// The layout after `old` in the cycle the viewer's car item goes through: each player alone
-    /// (`layout_of_player`), from two players on the first two together (2 side by side, 3 one
-    /// above the other), and after the single players, for a local split-screen race, all the
-    /// players as the race showed them (`SPLIT_LAYOUT`); never a computer car. Wraps to the first.
-    pub fn next_layout(&self, old: u8) -> u8 {
-        let players = self.player_cars().len() as u32;
-        let split = self.split_players() != 0;
-        let valid = |l: u32| {
-            (0..players).any(|k| layout_of_player(k) == l)
-                || (players >= 2 && (l == 2 || l == 3))
-                || (split && l == SPLIT_LAYOUT)
-        };
-        (u32::from(old) + 1..=SPLIT_LAYOUT)
-            .chain(0..=u32::from(old))
-            .find(|&l| valid(l))
-            .map_or(0, |l| l as u8)
+    /// What `layout` shows of this replay's players (`layouts::shown`); the groups only where
+    /// the players can be split (`split_players`).
+    pub fn shows(&self, layout: u8) -> Option<layouts::Shown> {
+        let shown = layouts::shown(layout, self.player_cars().len())?;
+        let group = matches!(shown, layouts::Shown::Group { .. });
+        (!group || self.split_players() != 0).then_some(shown)
     }
 
-    #[cfg(test)]
-    /// The car a layout's player is. The head byte of a block names the cars shown: 0 and 1 the
-    /// first and the second player alone, 2 and 3 both, and from 4 the third player on (4 the
-    /// third, 5 the fourth ... 9 the eighth), as the extra tape's replays name cars 2 and 3.
-    pub(crate) fn layout_player(&self, layout: u32) -> Option<usize> {
-        let player = match layout {
-            0 | 1 => layout as usize,
-            4..=9 => layout as usize - 2,
-            _ => return None,
-        };
-        self.player_cars().get(player).copied()
+    /// The layout after `old` in the cycle the viewer's car item goes through (`layouts::CYCLE`,
+    /// the layouts this replay shows): each player alone, for a replay of two players the two
+    /// together (2 side by side, 3 one above the other), and after the single players the first
+    /// group of players in each of its arrangements (10, 13, 14, 15), then the players after the
+    /// fourth: a pair side by side and one above the other when they are two (11, 12), a group in
+    /// each arrangement when they are three or four (11, 16, 17, 18); never a computer car. Wraps
+    /// to the first; a byte of no layout goes to the first.
+    pub fn next_layout(&self, old: u8) -> u8 {
+        let after = layouts::CYCLE
+            .iter()
+            .position(|&l| l == old)
+            .map_or(0, |at| at + 1);
+        let (before, rest) = layouts::CYCLE.split_at(after);
+        rest.iter()
+            .chain(before)
+            .copied()
+            .find(|&l| self.shows(l).is_some())
+            .unwrap_or(0)
     }
 }
 
-/// The head byte (layout) that shows every player of a local split-screen race at once, each in
-/// the part of the screen the race gave it.
-pub const SPLIT_LAYOUT: u32 = 10;
-/// `SPLIT_LAYOUT` as the head byte.
-pub const SPLIT_LAYOUT_BYTE: u8 = SPLIT_LAYOUT as u8;
+/// The head byte (layout) that shows the first group of players (every player of a local
+/// split-screen race of three or four) at once, each in a part of the screen, in the default
+/// arrangement (a race records the arrangement it is split in: `layouts::Shown::layout`).
+pub const SPLIT_LAYOUT: u32 = layouts::FIRST_GROUP as u32;
 
 /// The head byte (layout) that shows player `k` alone: 0 and 1 the first two players, then 4 on
 /// (the same numbers as the extra tape's replays use for the third and fourth car).
 pub fn layout_of_player(k: u32) -> u32 {
-    if k < 2 { k } else { k + 2 }
+    u32::from(layouts::layout_of_player(k as usize))
+}
+
+/// `len` bytes of `data` from `place`: the file supplies both numbers, so the end is not added
+/// up (it would wrap), and `None` is what runs past the data.
+fn bytes_at(data: &[u8], place: usize, len: usize) -> Option<&[u8]> {
+    data.get(place..)?.get(..len)
+}
+
+fn parse_rivals(body: &[u8]) -> Option<Vec<Rival>> {
+    let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
+    if n > MOST_RIVALS || body.len() < 4 + 12 * n {
+        return None;
+    }
+    let dword = |at: usize| u32::from_le_bytes(body[at..at + 4].try_into().expect("4"));
+    Some(
+        (0..n)
+            .map(|k| Rival {
+                name: dword(4 + 12 * k),
+                car: dword(8 + 12 * k),
+                time: dword(12 + 12 * k),
+            })
+            .collect(),
+    )
+}
+
+fn parse_league(body: &[u8]) -> Option<LeagueTable> {
+    let (words, rest) = body.as_chunks::<4>();
+    let words: Vec<u32> = words.iter().map(|w| u32::from_le_bytes(*w)).collect();
+    if !rest.is_empty() || words.len() != LEAGUE_DRIVERS * (1 + LEAGUE_SPLITS) {
+        return None;
+    }
+    Some(LeagueTable {
+        names: words[..LEAGUE_DRIVERS].try_into().ok()?,
+        rows: words[LEAGUE_DRIVERS..].try_into().ok()?,
+    })
 }
 
 /// The cars a mod adds in a `CARX` section: each car's place and content id.
@@ -811,7 +919,7 @@ pub struct ReplayFile {
 }
 
 fn dword_at(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(bytes_at(data, at, 4)?.try_into().ok()?))
 }
 
 impl ReplayFile {
@@ -834,7 +942,7 @@ impl ReplayFile {
         };
         let extension = if format == FileFormat::Own {
             let len = dword_at(data, EXT_LEN_AT)? as usize;
-            Some(Extension::parse(data.get(HEADER_LEN..HEADER_LEN + len)?)?)
+            Some(Extension::parse(bytes_at(data, HEADER_LEN, len)?)?)
         } else {
             None
         };
@@ -843,7 +951,7 @@ impl ReplayFile {
             FileFormat::Original { .. } => (INDEX_LEN, crate::race::replay::MOST_BLOCKS as usize),
         };
         let index = data.len().checked_sub(index_len)?;
-        if data.get(index..index + 4)? != b"RCIB" {
+        if bytes_at(data, index, 4)? != b"RCIB" {
             return None;
         }
         let count = dword_at(data, index + 8)? as usize;
@@ -855,7 +963,7 @@ impl ReplayFile {
             let place = dword_at(data, index + 16 + 8 * k)? as usize;
             let size = dword_at(data, index + 20 + 8 * k)? as i32;
             let block = if size < 0 {
-                let packed = data.get(place..place + size.unsigned_abs() as usize)?;
+                let packed = bytes_at(data, place, size.unsigned_abs() as usize)?;
                 let mut out = vec![0u8; block_len];
                 let n = crate::drive::rle::unpack_rle(&packed, |at, b| {
                     if let Some(slot) = out.get_mut(at as usize) {
@@ -865,7 +973,7 @@ impl ReplayFile {
                 .ok()?;
                 (n as usize == block_len).then_some(out)?
             } else {
-                data.get(place..place + size as usize)
+                bytes_at(data, place, size as usize)
                     .filter(|b| b.len() == block_len)?
                     .to_vec()
             };
@@ -1089,6 +1197,8 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1106,8 +1216,50 @@ mod tests {
         assert_eq!(Extension::parse(&more), Some(ext.clone()));
         assert_eq!(ext.state_mask(), 0b110);
         assert_eq!(ext.player_cars(), vec![0, 1]);
+        // A network race: its players' cars, not the computer's.
+        assert_eq!(ext.network_players(), Some(PlayerCars(0b11)));
         assert!(!ext.old_format_holds());
         assert_eq!(Extension::parse(&bytes[..bytes.len() - 40]), None);
+    }
+
+    #[test]
+    fn the_rival_tables_round_trip_and_a_damaged_one_is_left_out() {
+        let rivals: Vec<Rival> = (0..MOST_RIVALS as u32)
+            .map(|c| Rival {
+                name: 0x5A5 + c,
+                car: c % 23,
+                time: 5000 + 7 * c,
+            })
+            .collect();
+        let ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+            stage: None,
+            rally: None,
+            rivals: Some(rivals),
+            league: Some(LeagueTable {
+                names: std::array::from_fn(|n| 0x5A5 + n as u32),
+                rows: std::array::from_fn(|n| 1000 + n as u32),
+            }),
+        };
+        let bytes = ext.to_bytes();
+        assert_eq!(Extension::parse(&bytes), Some(ext.clone()));
+        // A file without the table (written before it was kept) has none.
+        let without = Extension {
+            rivals: None,
+            league: None,
+            ..ext.clone()
+        };
+        assert_eq!(Extension::parse(&without.to_bytes()), Some(without.clone()));
+        // A count past the table's room: the table is left out, the rest is read.
+        let mut damaged = bytes.clone();
+        let at = damaged.windows(4).position(|w| w == b"RIVL").expect("RIVL") + 8;
+        damaged[at..at + 4].copy_from_slice(&(MOST_RIVALS as u32 + 1).to_le_bytes());
+        assert_eq!(Extension::parse(&damaged).map(|e| e.rivals), Some(None));
+        // A league table of the wrong size: left out too.
+        let mut short = without.to_bytes();
+        put_section(&mut short, TAG_LEAG, &[0; 8]);
+        assert_eq!(Extension::parse(&short), Some(without));
     }
 
     #[test]
@@ -1116,6 +1268,8 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1124,15 +1278,21 @@ mod tests {
                 entry(4, flag::PLAYER, "E"),
             ],
         };
-        assert_eq!(ext.layout_player(0), Some(1));
-        assert_eq!(ext.layout_player(1), Some(3));
-        assert_eq!(ext.layout_player(4), Some(4));
-        assert_eq!(ext.layout_player(5), None);
-        // Three players: each alone, then the first two together, round and round.
+        // The players are cars 1, 3 and 4 (a layout names the player, not the car); three
+        // players have the layouts of the first three alone, not a fourth's.
+        assert_eq!(ext.player_cars(), [1, 3, 4]);
+        assert_eq!(ext.shows(0), Some(layouts::Shown::Player(0)));
+        assert_eq!(ext.shows(1), Some(layouts::Shown::Player(1)));
+        assert_eq!(ext.shows(4), Some(layouts::Shown::Player(2)));
+        assert_eq!(ext.shows(5), None);
+        // Three players who are not the first cars: each alone, round and round (no group, as
+        // the views show cars by number, and from three players no pair either).
         let three = Extension {
             mods: vec![],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1146,14 +1306,13 @@ mod tests {
             l = three.next_layout(l);
             seen.push(l);
         }
-        assert_eq!(seen, [0, 1, 2, 3, 4, 0]);
+        assert_eq!(seen, [0, 1, 4, 0, 1, 4]);
         assert_eq!(ext.next_layout(0), 1);
         assert!(three.layouts_choosable());
         assert_eq!(
             (0..8).map(layout_of_player).collect::<Vec<_>>(),
             [0, 1, 4, 5, 6, 7, 8, 9]
         );
-        assert_eq!(ext.layout_player(2), None);
         assert!(!ext.old_format_holds() || ext.player_cars().len() <= 2);
     }
 
@@ -1163,6 +1322,8 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1171,25 +1332,112 @@ mod tests {
         let four = local(4, 2);
         assert_eq!(four.split_players(), 4);
         assert_eq!(local(3, 0).split_players(), 3);
-        // Two players, or players on other machines, have no such layout.
+        // Two players have no such layout; players on other machines have it too.
         assert_eq!(local(2, 3).split_players(), 0);
         let mut net = local(3, 1);
         net.cars[1].flags = flag::PLAYER | flag::STATES;
+        assert_eq!(net.split_players(), 3);
+        assert_eq!(net.network_players(), Some(PlayerCars(0b111)));
+        assert_eq!(four.network_players(), None);
+        // Players that are not the first cars cannot be split (the views show cars by number).
+        net.cars.swap(0, 3);
         assert_eq!(net.split_players(), 0);
+        net.cars.swap(0, 3);
         let mut l = 0u8;
         let mut seen = vec![l];
         for _ in 0..8 {
             l = four.next_layout(l);
             seen.push(l);
         }
-        assert_eq!(seen, [0, 1, 2, 3, 4, 5, 10, 0, 1]);
+        // The first two together only in the group, with the third and fourth: in each of the
+        // group's three arrangements, the default first.
+        assert_eq!(seen, [0, 1, 4, 5, 10, 13, 14, 0, 1]);
         assert_eq!(four.next_layout(5), SPLIT_LAYOUT as u8);
+        // Three players: the group in four arrangements.
+        let three = local(3, 0);
+        let mut l = 0u8;
+        let mut seen = vec![l];
+        for _ in 0..7 {
+            l = three.next_layout(l);
+            seen.push(l);
+        }
+        assert_eq!(seen, [0, 1, 4, 10, 13, 14, 15, 0]);
+        // A byte of no layout goes to the first; one of a layout this replay has not (the fourth
+        // arrangement, three players' only) to the next it has.
+        assert_eq!(four.next_layout(0xFF), 0);
+        assert_eq!(four.next_layout(15), 0);
+        assert_eq!(three.next_layout(2), 4);
         // Every car of a replay of more than two that the first format's format cannot hold is
         // heard; one it holds sounds as before.
         assert_eq!(four.heard_kinds().map(|k| k.len()), Some(6));
         assert_eq!(local(2, 3).heard_kinds(), None);
         assert!(net.heard_kinds().is_some());
         assert_eq!(local(2, 0).heard_kinds(), None);
+    }
+
+    #[test]
+    fn five_to_eight_players_have_a_second_split() {
+        let players = |n: usize| Extension {
+            mods: vec![],
+            stage: None,
+            rally: None,
+            rivals: None,
+            league: None,
+            cars: (0..n)
+                .map(|k| entry(k as u32, flag::PLAYER | flag::STATES, "p"))
+                .collect(),
+        };
+        let cycle = |ext: &Extension| {
+            let mut l = 0u8;
+            let mut seen = vec![l];
+            loop {
+                l = ext.next_layout(l);
+                if l == 0 {
+                    return seen;
+                }
+                seen.push(l);
+            }
+        };
+        // Five: the singles and the first group of four in its three arrangements (the fifth has
+        // nobody to split with; the first two are together only in the group); six: also the
+        // fifth and sixth as a pair, side by side (11) and stacked (12); seven: a group of three
+        // in its four arrangements (11, 16, 17, 18); eight: of four in its three.
+        let first_four = [10, 13, 14];
+        let singles = |n: u8| (0..n).map(|k| if k < 2 { k } else { k + 2 });
+        let expected = |n: u8, second: &[u8]| -> Vec<u8> {
+            singles(n)
+                .chain(first_four)
+                .chain(second.iter().copied())
+                .collect()
+        };
+        assert_eq!(cycle(&players(5)), expected(5, &[]));
+        assert_eq!(cycle(&players(6)), expected(6, &[11, 12]));
+        assert_eq!(cycle(&players(7)), expected(7, &[11, 16, 17, 18]));
+        assert_eq!(cycle(&players(8)), expected(8, &[11, 16, 17]));
+        use crate::race::view::Split;
+        let group = |first, count, split| {
+            Some(layouts::Shown::Group {
+                first,
+                count,
+                split,
+            })
+        };
+        assert_eq!(players(8).shows(11), group(4, 4, Split::Quarters));
+        assert_eq!(players(8).shows(17), group(4, 4, Split::Columns));
+        assert_eq!(players(7).shows(11), group(4, 3, Split::WideTop));
+        assert_eq!(players(7).shows(18), group(4, 3, Split::Quarters));
+        assert_eq!(players(5).shows(14), group(0, 4, Split::Columns));
+        assert_eq!(
+            players(6).shows(12),
+            Some(layouts::Shown::Pair {
+                first: 4,
+                stacked: true
+            })
+        );
+        assert_eq!(players(5).shows(11), None);
+        assert_eq!(players(7).shows(12), None);
+        // Two players: just the singles and the pair.
+        assert_eq!(cycle(&players(2)), [0, 1, 2, 3]);
     }
 
     /// A block of `len` bytes with runs and noise in it, as a block's are.
@@ -1219,6 +1467,8 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1255,6 +1505,8 @@ mod tests {
                 mods: vec![],
                 stage: None,
                 rally: None,
+                rivals: None,
+                league: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1331,6 +1583,8 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
         };
         let bytes = ext.to_bytes();
         assert!(!bytes.windows(4).any(|w| w == b"MODS"));
@@ -1346,6 +1600,8 @@ mod tests {
             mods: vec![mod_record("wales", &[Area::Tables])],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
         };
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"RALY"));
         ext.rally = Some("wales:tour".parse().unwrap());
@@ -1370,6 +1626,8 @@ mod tests {
             mods: vec![mod_record("wales", &[Area::Tables])],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
         };
         // Nothing but the game's cars: no section, so the file is as it always was.
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"CARX"));
@@ -1399,6 +1657,8 @@ mod tests {
             mods: vec![mod_record("skins", &[Area::Pictures, Area::Sounds])],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
         };
         // Looks only: the first version stays, so an older program still plays it.
         assert_eq!(ext.version(), VERSION);
@@ -1423,6 +1683,8 @@ mod tests {
             mods: vec![],
             stage: Some("flats:flat".parse().unwrap()),
             rally: None,
+            rivals: None,
+            league: None,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -1448,6 +1710,8 @@ mod tests {
             mods: vec![mod_record("wales", &[Area::Courses])],
             stage: None,
             rally: None,
+            rivals: None,
+            league: None,
         };
         let file = ReplayFile {
             format: FileFormat::Own,
@@ -1459,5 +1723,44 @@ mod tests {
         assert_eq!(dword_at(&back.header, 8), Some(VERSION_MODDED));
         assert_eq!(back.extension, file.extension);
         assert!(is_own_version(VERSION_MODDED) && !is_own_version(0x0002_0002));
+    }
+
+    /// A file whose index points past its end (or whose numbers would wrap when added) is
+    /// refused, whatever its place and size.
+    #[test]
+    fn an_index_entry_past_the_file_is_refused() {
+        let one = ReplayFile {
+            format: FileFormat::Own,
+            header: header(MAGIC, VERSION),
+            extension: Some(Extension {
+                rivals: None,
+                league: None,
+                mods: vec![],
+                stage: None,
+                rally: None,
+                cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            }),
+            blocks: vec![vec![0u8; BLOCK_BYTES]],
+        };
+        let good = one.to_bytes();
+        assert!(ReplayFile::parse(&good).is_some());
+        let index = good.len() - OWN_INDEX_LEN;
+        for (place, size) in [
+            (u32::MAX, 1u32),
+            (u32::MAX, u32::MAX),
+            (u32::MAX, (-1i32) as u32),
+            (0, i32::MAX as u32),
+            (0, i32::MIN as u32 + 1),
+            (good.len() as u32, 1),
+        ] {
+            let mut bytes = good.clone();
+            bytes[index + 16..index + 20].copy_from_slice(&place.to_le_bytes());
+            bytes[index + 20..index + 24].copy_from_slice(&size.to_le_bytes());
+            assert_eq!(ReplayFile::parse(&bytes), None, "{place:#x} {size:#x}");
+        }
+        // An extension longer than the file.
+        let mut bytes = good.clone();
+        bytes[EXT_LEN_AT..EXT_LEN_AT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(ReplayFile::parse(&bytes), None);
     }
 }

@@ -10,7 +10,7 @@ use crate::math::x87;
 
 /// `colour` is the vertices' colour, `size` the half side.
 pub fn draw_particle(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     view_matrix: &crate::scene::matrix::Matrix,
     place: [[u8; 10]; 3],
     colour: u32,
@@ -32,11 +32,12 @@ pub fn draw_particle(
         .view_k(scene.scratch.front_end_polygon());
     let sq = x87::particle_square_floats(turned, k, size as i32);
     for n in 0..4 {
-        let v = &buffer.vertices[n];
-        v.colour.set(colour);
-        v.z.set(sq[1]);
-        v.x.set(sq[6 + n]);
-        v.y.set(sq[2 + n]);
+        let mut vertices = buffer.write();
+        let v = &mut vertices[n];
+        v.colour = colour;
+        v.z = sq[1];
+        v.x = sq[6 + n];
+        v.y = sq[2 + n];
     }
     effects_frame.draw_work.borrow_mut().half[0] = sq[0];
     effects_frame.draw_work.borrow_mut().half[1] = sq[0];

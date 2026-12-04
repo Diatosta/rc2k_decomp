@@ -35,7 +35,7 @@ fn plane() {
 fn surface() {
     assert_eq!(
         (0..5).map(surface_flag).collect::<Vec<_>>(),
-        [0, 0, 1, 1, 0]
+        [false, false, true, true, false]
     );
 }
 
@@ -53,7 +53,7 @@ fn skid() {
             from: 4,
             pending: 0,
             step: 77,
-            on: 1,
+            on: true,
             switch_length: 10,
             switch_share: 0
         }

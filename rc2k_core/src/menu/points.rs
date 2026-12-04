@@ -1,13 +1,19 @@
 //! The championship's points: handed out in the standings' order from 0x14 down by one, kept or
 //! not, and each entry's total of its six sections.
 
+/// The points of a section not scored yet (-1; the totals leave it out).
+pub const NOT_SCORED: u32 = u32::MAX;
+
+/// The points of a section's winner.
+pub const WINNER_POINTS: u32 = 0x14;
+
 /// What is handed out (`seconds`): from 0x14 down by one, not below 0 (signed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Points(pub u32);
 
 impl Default for Points {
     fn default() -> Self {
-        Points(0x14)
+        Points(WINNER_POINTS)
     }
 }
 
@@ -40,7 +46,10 @@ pub fn total(sections: [u32; 6]) -> u32 {
 /// `menu::find_section_player`: the first of the four players whose points for the section are 0x14
 /// (a reading: the section's winner).
 pub fn section_player(points: [u32; 4]) -> Option<u32> {
-    points.iter().position(|&p| p == 0x14).map(|n| n as u32)
+    points
+        .iter()
+        .position(|&p| p == WINNER_POINTS)
+        .map(|n| n as u32)
 }
 
 #[cfg(test)]

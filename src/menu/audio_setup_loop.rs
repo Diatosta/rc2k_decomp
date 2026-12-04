@@ -7,7 +7,7 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::owner::Screens;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, Frames, List, Screen, ScreenVar, Step, screen_entry};
+use crate::menu::screen_loop::{Callee, Frames, List, Screen, ScreenFlag, Step, screen_entry};
 
 fn before(screens: &Screens) -> Result<(), Refused> {
     screens
@@ -35,11 +35,11 @@ pub const SCREEN: Screen = Screen {
         },
     ],
     before: &[Step::DoScreens(before)],
-    set_up_first: &[Step::Write(ScreenVar::Quiet, 0x1)],
+    set_up_first: &[Step::WriteFlag(ScreenFlag::Quiet, true)],
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.audio_setup_picture
     }))],
-    after: &[Step::Write(ScreenVar::Quiet, 0x0)],
+    after: &[Step::WriteFlag(ScreenFlag::Quiet, false)],
     frames: Frames {
         first_frame_lists: Some(&[
             List {

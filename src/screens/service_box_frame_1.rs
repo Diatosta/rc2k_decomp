@@ -6,7 +6,7 @@ use crate::owners::Owners;
 use crate::screens::service_boxes::{ORANGE, cell_frame};
 
 pub(super) fn service_box_frame_1(o: Owners<'static>) -> Result<(), Refused> {
-    let installed = o.menus.service.setups[0].installed.get();
+    let installed = o.data.service.setups[0].installed.get();
     if installed < 5 {
         cell_frame(o, 0x44, 0x42, installed, ORANGE)?;
     }

@@ -191,7 +191,7 @@ mod tests {
 /// What a log call does with a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
-    /// Logging is off (`enabled` 0 or less): nothing changes.
+    /// Logging is off (`enabled` false): nothing changes.
     Off,
     /// The log level is 0: nothing is written.
     Skipped,
@@ -199,9 +199,9 @@ pub enum Entry {
     Written,
 }
 
-/// The gate of a log call: `enabled` (signed) first, then the level (asked only then).
-pub fn entry(enabled: i32, level: impl FnOnce() -> u32) -> Entry {
-    if enabled <= 0 {
+/// The gate of a log call: `enabled` first, then the level (asked only then).
+pub fn entry(enabled: bool, level: impl FnOnce() -> u32) -> Entry {
+    if !enabled {
         Entry::Off
     } else if level() == 0 {
         Entry::Skipped
@@ -213,18 +213,18 @@ pub fn entry(enabled: i32, level: impl FnOnce() -> u32) -> Entry {
 /// The most bytes a log line keeps: bytes are stored while the line is no longer than this.
 pub(crate) const LINE_LIMIT: usize = 0x93E42C - 0x93E080;
 
-/// A line and the new line-start flag: at a line's start (flag 1) `indent` spaces (0 .. 80),
+/// A line and the new line-start flag: at a line's start (flag set) `indent` spaces (0 .. 80),
 /// then the message (cut at `LINE_LIMIT`), then "\r\n" (a new line starts) or a space.
 pub(crate) fn format_line(
     msg: &[u8],
     newline: bool,
     indent: i32,
-    line_start: u32,
-) -> (Vec<u8>, u32) {
+    line_start: bool,
+) -> (Vec<u8>, bool) {
     let mut out = Vec::new();
     let mut flag = line_start;
-    if flag == 1 {
-        flag = 0;
+    if flag {
+        flag = false;
         out.resize(indent.clamp(0, 80) as usize, b' ');
     }
     for &c in msg {
@@ -235,7 +235,7 @@ pub(crate) fn format_line(
     }
     if newline {
         out.extend_from_slice(b"\r\n");
-        flag = 1;
+        flag = true;
     } else {
         out.push(b' ');
     }
@@ -340,8 +340,14 @@ mod head_tests {
 
     #[test]
     fn lines() {
-        assert_eq!(format_line(b"ab", true, 2, 1), (b"  ab\r\n".to_vec(), 1));
-        assert_eq!(format_line(b"ab", false, 2, 0), (b"ab ".to_vec(), 0));
+        assert_eq!(
+            format_line(b"ab", true, 2, true),
+            (b"  ab\r\n".to_vec(), true)
+        );
+        assert_eq!(
+            format_line(b"ab", false, 2, false),
+            (b"ab ".to_vec(), false)
+        );
         let h = head(&Machine::default());
         assert_eq!(h[0], (Message::Text(b"Log started".to_vec()), false));
         assert_eq!(h.len(), 37);
@@ -353,24 +359,23 @@ mod head_tests {
 
     #[test]
     fn gate() {
-        assert_eq!(entry(0, || unreachable!()), Entry::Off);
-        assert_eq!(entry(-1, || unreachable!()), Entry::Off);
-        assert_eq!(entry(1, || 0), Entry::Skipped);
-        assert_eq!(entry(10, || 2), Entry::Written);
+        assert_eq!(entry(false, || unreachable!()), Entry::Off);
+        assert_eq!(entry(true, || 0), Entry::Skipped);
+        assert_eq!(entry(true, || 2), Entry::Written);
     }
 }
 
 /// The log's state: whether it is on, its level, indent and line-start flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogState {
-    /// On while above 0 (signed).
-    pub enabled: i32,
+    /// Whether logging is on.
+    pub enabled: bool,
     /// The highest level logged; 0 logs nothing.
     pub level: u32,
     /// Spaces before a line (0 .. 80 used).
     pub indent: i32,
-    /// 1 when the next text starts a line.
-    pub line_start: u32,
+    /// Whether the next text starts a line.
+    pub line_start: bool,
 }
 
 /// What one call of the log does with a text.
@@ -408,25 +413,20 @@ mod line_tests {
 
     fn on(level: u32) -> LogState {
         LogState {
-            enabled: 1,
+            enabled: true,
             level,
             indent: 2,
-            line_start: 1,
+            line_start: true,
         }
     }
 
     #[test]
     fn gates() {
         let mut off = LogState {
-            enabled: 0,
+            enabled: false,
             ..on(2)
         };
         assert_eq!(log_line(&mut off, b"x", true, 1), Logged::Off);
-        let mut negative = LogState {
-            enabled: -1,
-            ..on(2)
-        };
-        assert_eq!(log_line(&mut negative, b"x", true, 1), Logged::Off);
         let mut silent = on(0);
         assert_eq!(log_line(&mut silent, b"x", true, 1), Logged::Off);
         let mut one = on(1);
@@ -443,12 +443,12 @@ mod line_tests {
             log_line(&mut s, b"cpu=", false, 1),
             Logged::Line(b"  cpu= ".to_vec())
         );
-        assert_eq!(s.line_start, 0);
+        assert!(!s.line_start);
         assert_eq!(
             log_line(&mut s, b"6", true, 2),
             Logged::Line(b"6\r\n".to_vec())
         );
-        assert_eq!(s.line_start, 1);
+        assert!(s.line_start);
         assert_eq!(
             log_line(&mut s, b"", true, 1),
             Logged::Line(b"  \r\n".to_vec())

@@ -4,9 +4,9 @@ use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::with_runs;
 
 pub struct StartTexts {
-    /// "$VER: Rally 5.30 (4.8.2000)" (`system::read_command_line`, `install::check_at_start`).
+    /// "$VER: Rally 5.30 (4.8.2000)" (`system::read_command_line`, `install::start_checks`).
     pub version: PlainBuffer<28>,
-    /// The copyright text, "Copyright (c) Magnetic Fields .." (`install::check_installed_version`
+    /// The copyright text, "Copyright (c) Magnetic Fields .." (`install::installed_folder`
     /// looks for it in the program).
     pub copyright: PlainBuffer<91>,
 }

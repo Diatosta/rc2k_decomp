@@ -35,7 +35,7 @@ pub fn placed(request: &mut SoundRequest, sound: &Sound, audio: &Audio) -> Resul
 /// `sound::step_race_clock`: true when a turn is due.
 pub fn step_clock(sound: &Sound, picture_clock: &crate::clock::tick_count::PictureClock) -> bool {
     crate::sound::race_clock::step_race_clock(
-        crate::clock::tick_count::tick_count(picture_clock),
+        crate::clock::tick_count::tick_count(picture_clock).get(),
         sound,
     )
 }

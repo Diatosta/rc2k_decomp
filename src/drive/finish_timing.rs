@@ -47,7 +47,7 @@ fn timing_from(race: &Race, now: u32, scene: &crate::scene::owner::Scene) {
         let numbers = race.course.numbers;
         (numbers.thousand.get(), numbers.half.get())
     };
-    let finished = race.shared.state.results.finished.get() != 0;
+    let finished = race.shared.state.data().results.finished != 0;
     let late = {
         let mut finish = race.replay.finish_mut();
         let since = now.wrapping_sub(finish.start_clock);
@@ -71,7 +71,7 @@ fn timing_from(race: &Race, now: u32, scene: &crate::scene::owner::Scene) {
         late
     };
     if late && finished {
-        race.effects_settings().race_done.set(1);
+        race.effects_settings_mut().race_done = 1;
     }
 }
 
@@ -83,7 +83,7 @@ pub fn finish_timing(
 ) {
     let now = crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(picture_clock),
+        crate::clock::tick_count::tick_count(picture_clock).get(),
     );
     timing_from(race, now, scene);
 }

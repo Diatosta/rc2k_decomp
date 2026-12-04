@@ -11,33 +11,35 @@ use crate::menu::owner::Menus;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Flow, List, Screen, SetUp, Step, quitting};
 use crate::system::owner::System;
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
+    let data = set_up.data;
     let menus = set_up.menus;
     let screens = &menus.screens;
     // The current player's gearing, shown first.
     let current: u32 = screens.event.read().current_player;
-    let Some(player) = crate::menu::player::player(menus, current) else {
+    let Some(player) = crate::game_data::player::player(&data.slots, current) else {
         return Err(crate::errors::BadInput("a current player past the four").into());
     };
     screens.flow.write().shown_gearing = player.get().gearing;
-    screens.flow.write().turning = 0x1u32;
-    screens.carousel.write().menu = 0xDu32;
+    screens.flow.write().turning = true;
+    screens.carousel.write().menu = CarouselMenu::GivenCars;
     set_up.carousel()?;
     let item = screens.items.current(slot::SELECT_CAR);
     screens.loop_flags.write().item = item;
     screens.carousel.write().front = item.wrapping_sub(1);
-    screens.flow.write().turning = 0x0u32;
+    screens.flow.write().turning = false;
     screens.carousel.write().front = 0x0u32;
     screens.event.write().shown.car = 0x0u32;
-    crate::menu::car_choice::find_player_car(menus)?;
+    crate::menu::car_choice::find_player_car(menus, data)?;
     set_up.set_view(7, -50, 0x100);
     set_up.prepare_scene();
     Ok(())
 }
 
 fn after_first_frame(system: &System) -> Result<Flow, Refused> {
-    if quitting(system) as u32 == 0x1 {
+    if quitting(system) {
         return Ok(Flow::Leave);
     }
     Ok(Flow::On)

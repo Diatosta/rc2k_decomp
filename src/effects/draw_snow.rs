@@ -39,7 +39,7 @@ fn fade(weather: &Weather, effects: &crate::effects::owner::Effects) {
 /// The projected square, its depth and u.
 fn square(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
     i: u32,
 ) {
@@ -53,12 +53,12 @@ fn square(
         &weather.snow_light.borrow(),
     );
     // The scratch holds four vertices' records, eight dwords each.
-    for (vertex, w) in buffer.vertices.iter().zip(w.as_chunks::<8>().0) {
+    for (vertex, w) in buffer.write().iter_mut().zip(w.as_chunks::<8>().0) {
         let w = w.map(f32::from_bits);
-        vertex.x.set(w[0]);
-        vertex.y.set(w[1]);
-        vertex.z.set(w[2]);
-        vertex.u.set(w[6]);
+        vertex.x = w[0];
+        vertex.y = w[1];
+        vertex.z = w[2];
+        vertex.u = w[6];
     }
 }
 
@@ -96,14 +96,14 @@ fn refusal(weather: &Weather, effects: &crate::effects::owner::Effects) -> Optio
     if n > MOST {
         return Some("more than 0x800 snowflakes");
     }
-    if n > 0 && effects.setup.settings.is_set.get() == 0 {
+    if n > 0 && !effects.setup.settings.is_set.get() {
         return Some("no marks settings");
     }
     None
 }
 
 pub(super) fn draw_snow(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
@@ -135,14 +135,14 @@ pub(super) fn draw_snow(
                         return Err(BadInput("a snow fade index past the table").into());
                     }
                     let colour = snow_light.borrow().fade_colours[index as usize];
-                    for item in buffer.vertices.iter().take(4) {
-                        item.colour.set(colour);
+                    for item in buffer.write().iter_mut().take(4) {
+                        item.colour = colour;
                     }
                 }
                 square(scene.scratch.front_end_polygon(), buffer, weather, 4 * k);
                 let [top, bottom] = snow_light.borrow().v;
-                for (n, vertex) in buffer.vertices.iter().enumerate().take(4) {
-                    vertex.v.set(if n < 2 { top } else { bottom });
+                for (n, vertex) in buffer.write().iter_mut().enumerate().take(4) {
+                    vertex.v = if n < 2 { top } else { bottom };
                 }
                 if !clip_quad(buffer, scene, effects)? {
                     draw_fan(buffer, scene);
@@ -161,73 +161,41 @@ pub(super) fn draw_snow(
     Ok(())
 }
 
+use crate::effects::turn_point::{by_columns, on_screen};
 use crate::math::x87_float as bh;
 use crate::math::x87_mem::{Base, fild as ldi, fld as ld, fstp as st};
 
 /// `turn`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn turn_x87(v: impl Base, s: &mut SnowState) {
-    let t0 = ldi(v, 0);
-    let t1 = ldi(v, 0x4);
-    let t2 = ldi(v, 0x8);
-    let t3 = t1 * bh::ld(s.matrix_copy[0]);
-    let t4 = t0 * bh::ld(s.matrix_copy[3]);
-    let t5 = t2 * bh::ld(s.matrix_copy[6]);
-    let t6 = t4 + t5;
-    let t7 = t3 + t6;
-    let t8 = t7 + bh::int(s.point[0] as i32);
-    s.turned[0] = f32::from_bits(bh::st(t8));
-    let t9 = t1 * bh::ld(s.matrix_copy[1]);
-    let t10 = t0 * bh::ld(s.matrix_copy[4]);
-    let t11 = t2 * bh::ld(s.matrix_copy[7]);
-    let t12 = t10 + t11;
-    let t13 = t9 + t12;
-    let t14 = t13 + bh::int(s.point[1] as i32);
-    s.turned[1] = f32::from_bits(bh::st(t14));
-    let t15 = t1 * bh::ld(s.matrix_copy[2]);
-    let t16 = t0 * bh::ld(s.matrix_copy[5]);
-    let t17 = t2 * bh::ld(s.matrix_copy[8]);
-    let t18 = t16 + t17;
-    let t19 = t15 + t18;
-    let t20 = t19 + bh::int(s.point[2] as i32);
-    s.depth = bh::to_int(t20) as u32;
-    s.turned[2] = f32::from_bits(bh::st(t20));
+    let [y, x, z] = [ldi(v, 0), ldi(v, 0x4), ldi(v, 0x8)];
+    let [turned_x, turned_y, depth] = by_columns(&s.matrix_copy, [x, y, z], s.point);
+    s.turned[0] = bh::stf(turned_x);
+    s.turned[1] = bh::stf(turned_y);
+    s.depth = bh::to_int(depth) as u32;
+    s.turned[2] = bh::stf(depth);
 }
 
 /// `fade`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn fade_x87(s: &SnowState, l: &mut SnowLight, f: &MarksFloats) {
-    {
-        let t0 = bh::ld(s.turned[0]);
-        let t1 = t0 - bh::ld(l.light_place[0]);
-        l.fade_delta[0] = f32::from_bits(bh::st(t1));
-        let t2 = t1 * t1;
-        let t3 = bh::ld(s.turned[1]);
-        let t4 = t3 - bh::ld(l.light_place[1]);
-        l.fade_delta[1] = f32::from_bits(bh::st(t4));
-        let t5 = t4 * t4;
-        let t6 = bh::ld(s.turned[2]);
-        let t7 = t6 - bh::ld(l.light_place[2]);
-        l.fade_delta[2] = f32::from_bits(bh::st(t7));
-        let t8 = t7 * t7;
-        let t9 = t5 + t8;
-        let t10 = t2 + t9;
-        let t11 = t10.sqrt();
-        let t12 = bh::ld(f.one) / t11;
-        let t13 = t12 * bh::ld(l.fade_delta[0]);
-        l.fade_unit[0] = f32::from_bits(bh::st(t13));
-        let t14 = t13 * bh::ld(l.light_way[0]);
-        let t15 = t12 * bh::ld(l.fade_delta[1]);
-        l.fade_unit[1] = f32::from_bits(bh::st(t15));
-        let t16 = t15 * bh::ld(l.light_way[1]);
-        let t17 = t12 * bh::ld(l.fade_delta[2]);
-        l.fade_unit[2] = f32::from_bits(bh::st(t17));
-        let t18 = t17 * bh::ld(l.light_way[2]);
-        let t19 = t14 + t18;
-        let t20 = t16 + t19;
-        l.dot = f32::from_bits(bh::st(t20));
-        let t21 = t20 * t20;
-        let t22 = t21 * bh::ld(f.sixteen);
-        l.fade_index = bh::to_int(t22) as u32;
+    let delta = [0, 1, 2].map(|axis| bh::ld(s.turned[axis]) - bh::ld(l.light_place[axis]));
+    for (kept, d) in l.fade_delta.iter_mut().zip(delta) {
+        *kept = bh::stf(d);
     }
+    let distance = bh::X::length_of(delta);
+    let inverse_distance = bh::ld(f.one) / distance;
+    let unit_x = inverse_distance * bh::ld(l.fade_delta[0]);
+    l.fade_unit[0] = bh::stf(unit_x);
+    let along_x = unit_x * bh::ld(l.light_way[0]);
+    let unit_y = inverse_distance * bh::ld(l.fade_delta[1]);
+    l.fade_unit[1] = bh::stf(unit_y);
+    let along_y = unit_y * bh::ld(l.light_way[1]);
+    let unit_z = inverse_distance * bh::ld(l.fade_delta[2]);
+    l.fade_unit[2] = bh::stf(unit_z);
+    let along_z = unit_z * bh::ld(l.light_way[2]);
+    let dot = along_y + (along_x + along_z);
+    l.dot = bh::stf(dot);
+    let dot_squared = dot * dot;
+    l.fade_index = bh::to_int(dot_squared * bh::ld(f.sixteen)) as u32;
 }
 
 /// `square`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -239,42 +207,38 @@ fn square_x87(
     s: &mut SnowState,
     l: &SnowLight,
 ) {
-    let t0 = bh::ld(s.turned[2]);
-    let t1 = crate::math::x87_float::ld(front.window.borrow().view_scale) / t0;
-    s.depth = bh::st(t1);
-    let t2 = bh::ld(s.turned[1]);
-    let t3 = t2 * t1;
-    let t4 = t1 * bh::ld(s.turned[0]);
-    let t5 = -t3;
-    let t6 = t5 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    st(vt, 0x4, t6);
-    let t7 = t4 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    st(vt, 0x0, t7);
-    let t8 = bh::ld(l.side);
-    let t9 = t8 * bh::ld(s.depth);
-    let t10 = ld(vt, 0x0);
-    let t11 = t10 + t9;
-    st(vt, 0x20, t11);
-    st(vt, 0x40, t11);
-    let t12 = t11 - t9;
-    st(vt, 0x60, t12);
-    let t13 = ld(vt, 0x4);
-    st(vt, 0x24, t13);
-    let t14 = t9 + t13;
-    st(vt, 0x44, t14);
-    st(vt, 0x64, t14);
-    let t15 = bh::ld(s.turned[2]);
-    let t16 = t15 * bh::ld(s.inverse);
-    st(vt, 0x8, t16);
-    st(vt, 0x28, t16);
-    st(vt, 0x48, t16);
-    st(vt, 0x68, t16);
-    let t17 = bh::ld(t.spreads[i / 4]);
-    st(vt, 0x18, t17);
-    st(vt, 0x78, t17);
-    let t18 = t17 + bh::ld(l.u_offset);
-    st(vt, 0x38, t18);
-    st(vt, 0x58, t18);
+    let window = *front.window.borrow();
+    let screen = on_screen(
+        &window,
+        bh::ld(s.turned[0]),
+        bh::ld(s.turned[1]),
+        bh::ld(s.turned[2]),
+    );
+    s.depth = bh::st(screen.scale);
+    st(vt, 0x4, screen.y);
+    st(vt, 0x0, screen.x);
+    let half_side = bh::ld(l.side) * bh::ld(s.depth);
+    let right = ld(vt, 0x0) + half_side;
+    st(vt, 0x20, right);
+    st(vt, 0x40, right);
+    let left = right - half_side;
+    st(vt, 0x60, left);
+    let top = ld(vt, 0x4);
+    st(vt, 0x24, top);
+    let bottom = half_side + top;
+    st(vt, 0x44, bottom);
+    st(vt, 0x64, bottom);
+    let depth = bh::ld(s.turned[2]) * bh::ld(s.inverse);
+    st(vt, 0x8, depth);
+    st(vt, 0x28, depth);
+    st(vt, 0x48, depth);
+    st(vt, 0x68, depth);
+    let spread = bh::ld(t.spreads[i / 4]);
+    st(vt, 0x18, spread);
+    st(vt, 0x78, spread);
+    let spread_end = spread + bh::ld(l.u_offset);
+    st(vt, 0x38, spread_end);
+    st(vt, 0x58, spread_end);
 }
 
 #[cfg(test)]

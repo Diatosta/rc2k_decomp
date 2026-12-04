@@ -14,41 +14,26 @@ use crate::physics::car_store::Car;
 use crate::physics::figures::{OFF_LINE_DISTANCE, OFF_LINE_WORD};
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::frame_store::FrameWorkStore;
-use crate::race::replay_file_store::ReplayFileBlock;
 use crate::race::work_store::RaceWork;
 use rc2k_core::physics::progress::{
     LAST_CHECKPOINT, OFF_LINE_CUE, TURNED_CUE, Warnings, cue_due, off_line, spread,
 };
 use rc2k_core::physics::x87::below as x87_below;
 
-/// The counters: off, turned, their times.
-fn counters(car: &Car) -> [&crate::memory::session::PlainDword; 4] {
-    [
-        &car.off_line_steps,
-        &car.turned_steps,
-        &car.off_line_cue_time,
-        &car.turned_cue_time,
-    ]
-}
-
 fn load(car: &Car) -> Warnings {
-    let [off, turned, off_time, turned_time] =
-        counters(car).map(crate::memory::session::PlainDword::get);
     Warnings {
-        off,
-        turned,
-        off_time,
-        turned_time,
+        off: car.off_line_steps,
+        turned: car.turned_steps,
+        off_time: car.off_line_cue_time,
+        turned_time: car.turned_cue_time,
     }
 }
 
-fn store(car: &Car, w: &Warnings) {
-    for (c, v) in counters(car)
-        .into_iter()
-        .zip([w.off, w.turned, w.off_time, w.turned_time])
-    {
-        c.set(v);
-    }
+fn store(car: &mut Car, w: &Warnings) {
+    car.off_line_steps = w.off;
+    car.turned_steps = w.turned;
+    car.off_line_cue_time = w.off_time;
+    car.turned_cue_time = w.turned_time;
 }
 
 /// The steps.
@@ -60,43 +45,43 @@ fn store(car: &Car, w: &Warnings) {
 pub fn off_line_warnings(
     frame_work: &FrameWorkStore,
     work: &RaceWork,
-    replay_file: &ReplayFileBlock,
+    hold_car_revs: bool,
     physics_tables: &PhysicsTables,
     checkpoints: crate::race::checkpoints_store::CheckpointsRef,
-    car: &Car,
+    car: &mut Car,
     sound: &crate::sound::owner::Sound,
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
-    if car.finish_flag.get() != 0 || car.go_stand_timer.get() != 0 {
+    if car.finish_flag != 0 || car.go_stand_timer != 0 {
         return Ok(());
     }
-    let cp = car.checkpoint.get();
+    let cp = car.checkpoint;
     if cp > LAST_CHECKPOINT {
         return Err(BadInput("a checkpoint past the checkpoint tables").into());
     }
     let near = x87_below(
-        physics_tables.nearest_checkpoint_distance.get() as f64,
+        physics_tables.nearest_checkpoint_distance as f64,
         OFF_LINE_DISTANCE as f64,
     );
     let mut w = load(car);
-    w.count_off(off_line(near, || spread(cp, car.reset_checkpoint.get())));
+    w.count_off(off_line(near, || spread(cp, car.reset_checkpoint)));
     w.count_turned(
         spread(
-            car.car_heading.get(),
+            car.car_heading,
             crate::race::checkpoints_store::angle_run_on(checkpoints, cp as usize),
         ),
         OFF_LINE_WORD,
     );
     store(car, &w);
-    if replay_file.hold_car_revs.get() != 0 {
+    if hold_car_revs {
         return Ok(());
     }
     for (count, time, cue) in [
-        (&car.turned_steps, &car.turned_cue_time, TURNED_CUE),
-        (&car.off_line_steps, &car.off_line_cue_time, OFF_LINE_CUE),
+        (car.turned_steps, &mut car.turned_cue_time, TURNED_CUE),
+        (car.off_line_steps, &mut car.off_line_cue_time, OFF_LINE_CUE),
     ] {
-        if let Some(next) = cue_due(count.get(), time.get()) {
-            time.set(next);
+        if let Some(next) = cue_due(count, *time) {
+            *time = next;
             crate::physics::cue_listed_car_sound::cue_listed_car_sound(
                 frame_work, work, cue, sound, audio,
             )?;

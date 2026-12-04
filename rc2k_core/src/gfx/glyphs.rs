@@ -454,9 +454,9 @@ pub fn backdrop_of(sheet: &Sheet) -> u32 {
 
 /// The transparent colour: magenta, or in a palette the first entry that is
 /// magenta, or the backdrop if none is.
-pub fn transparent_of(flags: u32, backdrop: u32, palette: &[u32; 256]) -> u32 {
+pub fn transparent_of(direct_colour: bool, backdrop: u32, palette: &[u32; 256]) -> u32 {
     const MAGENTA: u32 = 0xFF_00FF;
-    if flags & DIRECT_COLOUR != 0 {
+    if direct_colour {
         return MAGENTA;
     }
     (0..256u32)
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(sheet.backdrop, 9);
         let mut palette = [0u32; 256];
         palette[5] = 0xFF_00FF;
-        sheet.transparent = transparent_of(0, 9, &palette);
+        sheet.transparent = transparent_of(false, 9, &palette);
         assert_eq!(sheet.transparent, 5);
         let glyphs = sheet.glyphs().unwrap();
         assert_eq!(glyphs.len(), 1);

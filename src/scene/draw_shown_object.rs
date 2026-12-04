@@ -17,6 +17,7 @@
 use crate::errors::{BadInput, Refused};
 
 // ---- game data ----
+use crate::race::work_store::RaceWorkReads;
 use rc2k_core::scene::shown::OBJECTS;
 
 /// The game's variables for the race's tests.
@@ -31,7 +32,7 @@ impl rc2k_core::scene::shown::RaceObject for Game<'_> {
         self.0.borrow().object_number
     }
     fn kind_switch(&self) -> bool {
-        self.2.work.in_credits.is_set()
+        self.2.work.in_credits()
     }
     fn kind_mode(&self) -> u32 {
         self.2.vars.run_kind()
@@ -39,14 +40,14 @@ impl rc2k_core::scene::shown::RaceObject for Game<'_> {
     fn kind(&self, object: u32) -> u32 {
         self.2.object_tables.object_kind(object)
     }
-    fn other_way(&self) -> u32 {
+    fn other_way(&self) -> bool {
         self.2.switches.scene_set_up()
     }
     fn shown(&self) -> u32 {
         self.2.stage_prefs.read(|p| p.shown)
     }
     fn which(&self) -> u32 {
-        self.2.work.stage_direction.get()
+        self.2.work.borrow().stage_direction
     }
     fn only(&self) -> u32 {
         self.1.borrow().only_object
@@ -68,7 +69,7 @@ pub fn draw_shown_object(
     if in_race && cars.borrow().object_number >= OBJECTS {
         return Err(BadInput("an object's number past the tables").into());
     }
-    object.borrow_mut().drawing_object = 1u32;
+    object.borrow_mut().drawing_object = true;
     let show = if in_race {
         rc2k_core::scene::shown::race_shown(&Game(cars, object, reads))
     } else {
@@ -78,6 +79,6 @@ pub fn draw_shown_object(
     if show {
         draw()?;
     }
-    object.borrow_mut().drawing_object = 0u32;
+    object.borrow_mut().drawing_object = false;
     Ok(show)
 }

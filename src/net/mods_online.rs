@@ -143,7 +143,7 @@ fn not_joined(why: &str) {
 /// lacks taken from the host first if the player agrees. `None` when the game is not to go on
 /// (the player has been told why; nothing of the player's mods has changed).
 pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
-    let Some(session) = crate::net::dp_objects::session_of(o.net.link.dplay()) else {
+    let Some(session) = o.net.link.transport().and_then(|t| t.open_session()) else {
         return Ok(Some(InForce { o, begun: false }));
     };
     let key = session.host_key();

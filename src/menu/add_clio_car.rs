@@ -6,18 +6,17 @@
 //! lists are followed by -1 up to the next one). Refuses a list without its end within its room.
 
 use crate::errors::BadInput;
-use crate::menu::owner::Menus;
 use crate::menu::remove_secret_cars::{List, first, read_list};
 use rc2k_core::menu::car_lists::place_if_missing;
 
 /// The three lists, with the room each has before the next variable.
-pub fn add_clio_car(menus: &Menus) -> Result<(), BadInput> {
+pub fn add_clio_car(data: &crate::game_data::owner::GameData) -> Result<(), BadInput> {
     let lists: [List<'_>; 3] = [
-        (&menus.cars.lists.cars_first, 0x22),
-        first(&menus.cars.lists),
-        (&menus.cars.lists.cars_with_clio, 0x3E),
+        (&data.cars.lists.cars_first, 0x22),
+        first(&data.cars.lists),
+        (&data.cars.lists.cars_with_clio, 0x3E),
     ];
-    let clio = crate::menu::cars_store::car_handle(33);
+    let clio = crate::game_data::cars_store::car_handle(33);
     let mut ends = Vec::new();
     for list in lists {
         if let Some(n) = place_if_missing(&read_list(list)?, clio) {

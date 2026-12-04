@@ -1,7 +1,7 @@
 //! Decodes a PCX file of one plane, 8 bits a pixel with a palette, into the picture buffer as
 //! 32-bit pixels.
 //! Opens the file as the stream `stream`; reads the palette, the last 0x300 bytes of the file, with
-//! a seek and a plain read on the stream's handle, and seeks back to the start; reads the header
+//! a seek and a plain read on the stream's file, and seeks back to the start; reads the header
 //! through the stream; sets the picture flags to 0x800 and calls `lay_out_pcx`. Then the rows: for
 //! each of the row's bytes (the header's count, which may be more than the width) the next palette
 //! number, whose dword is stored if the byte is within the decoded width. A run goes on across the
@@ -12,26 +12,36 @@
 //! decoded height of 0 and what `open_stream` refuses.
 
 use crate::errors::BadInput;
-use crate::files::handle::{read_slice, seek};
+use crate::files::handle::{FileId, read_slice, seek};
 use crate::files::read_stream_byte::{ByteRead, read_stream_byte};
 use crate::files::stream::Stream;
 use crate::gfx::lay_out_pcx::lay_out_pcx;
 use crate::gfx::pcx::{FILE_PALETTE_LEN, on_stream, read_stream_header};
 use crate::gfx::picture::{put, with_buffer};
+use crate::gfx::picture_error::{PictureError, PictureFailure};
 
-/// The file's palette read with a seek and a plain read on the stream's handle, and the handle back
-/// at the start: whether it worked.
-pub(super) fn read_file_palette(stream: &Stream, gfx: &crate::gfx::owner::Gfx) -> bool {
-    let file = stream.file;
-    seek(file, -(FILE_PALETTE_LEN as i32), 2).is_some()
-        && read_palette(file, &gfx.pictures.pcx.file_palette)
-        && seek(file, 0, 0).is_some()
+/// The file's palette read with a seek and a plain read on the stream's file, and the file back
+/// at the start; fails when one of them does.
+pub(super) fn read_file_palette(
+    stream: &Stream,
+    gfx: &crate::gfx::owner::Gfx,
+) -> Result<(), PictureError> {
+    let worked = stream.file.is_some_and(|file| {
+        seek(file, -(FILE_PALETTE_LEN as i32), 2).is_some()
+            && read_palette(file, &gfx.pictures.pcx.file_palette)
+            && seek(file, 0, 0).is_some()
+    });
+    if worked {
+        Ok(())
+    } else {
+        Err(PictureFailure::PaletteUnreadable.into())
+    }
 }
 
 /// The palette's bytes read from `file` into `palette` (those the file has): whether the read
 /// worked.
 fn read_palette(
-    file: u32,
+    file: FileId,
     palette: &crate::memory::plain_buffer::PlainBuffer<FILE_PALETTE_LEN>,
 ) -> bool {
     let mut bytes = [0u8; FILE_PALETTE_LEN];
@@ -42,12 +52,11 @@ fn read_palette(
     ok
 }
 
-/// The part between the open and the close: whether it worked.
-fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+/// The part between the open and the close.
+fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     let pictures = &gfx.pictures;
-    if !read_file_palette(stream, gfx) || !read_stream_header(stream, gfx)? {
-        return Ok(false);
-    }
+    read_file_palette(stream, gfx)?;
+    read_stream_header(stream, gfx)?;
     pictures.picture.flags.set(0x800u32);
     let layout = lay_out_pcx(gfx)?;
     let palette: [u32; 256] = pictures.decoder.palette();
@@ -68,11 +77,11 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
     })??
     .ok_or(BadInput("a PCX picture without rows"))?;
     if past.get() {
-        return Err(BadInput("a decoded pixel past the picture buffer"));
+        return Err(BadInput("a decoded pixel past the picture buffer").into());
     }
-    Ok(true)
+    Ok(())
 }
 
-pub(super) fn read_pcx_8bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+pub(super) fn read_pcx_8bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     on_stream(path, |stream| read_rows(stream, gfx))
 }

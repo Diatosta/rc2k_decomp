@@ -8,19 +8,19 @@
 //! numbers' room, and a null entry.
 
 use crate::errors::BadInput;
+use crate::game_data::owner::Cars;
 use crate::memory::session::CarEntries;
-use crate::menu::owner::Menus;
 use crate::system::checked_reads::CheckedReads;
 
 /// How many dwords of each list of numbers are filled.
 const FILLED: usize = 0x28;
 /// (the numbers, the pointers)
-fn lists(menus: &Menus) -> [&dyn CarEntries; 2] {
-    [&menus.cars.lists.cars_second, &menus.cars.lists.shown_cars]
+fn lists(cars: &Cars) -> [&dyn CarEntries; 2] {
+    [&cars.lists.cars_second, &cars.lists.shown_cars]
 }
 
-pub fn list_car_numbers_in(menus: &Menus) -> Result<(), BadInput> {
-    let lists = lists(menus);
+pub fn list_car_numbers_in(cars: &Cars) -> Result<(), BadInput> {
+    let lists = lists(cars);
     // Both lists are worked out before either is written.
     {
         let mut found = Vec::new();
@@ -29,13 +29,13 @@ pub fn list_car_numbers_in(menus: &Menus) -> Result<(), BadInput> {
             let reads = CheckedReads::new();
             let answer = rc2k_core::saves::cars::numbers(&list, |car| {
                 reads.value(
-                    crate::menu::cars_store::description(&menus.cars.table, car).map(|d| d.car),
+                    crate::game_data::cars_store::description(&cars.table, car).map(|d| d.car),
                 )
             });
             found.push(reads.finish(answer)??);
         }
         let [first, second] = <[_; 2]>::try_from(found).expect("two lists");
-        let mut numbers = menus.cars.numbers.write();
+        let mut numbers = cars.numbers.write();
         for (n, v) in first.into_iter().enumerate() {
             numbers.first_numbers[n] = v;
         }

@@ -10,32 +10,27 @@ fn shaded(
     texel: [f32; 4],
 ) -> Option<([f32; 4], bool)> {
     let mut c = colour;
-    if flags & 1 != 0 {
-        c = if mixing == 1 || mixing == 7 {
-            texel
-        } else if mixing == 4 {
-            [0, 1, 2, 3].map(|n| texel[n] * colour[n])
-        } else {
-            let alpha = if flags & 2 != 0 { texel[3] } else { colour[3] };
-            [
-                texel[0] * colour[0],
-                texel[1] * colour[1],
-                texel[2] * colour[2],
-                alpha,
-            ]
+    if flags & TEXTURED != 0 {
+        c = match Mixing::of(mixing as u32) {
+            Mixing::Texel => texel,
+            Mixing::Product => [0, 1, 2, 3].map(|n| texel[n] * colour[n]),
+            Mixing::Modulate => {
+                let alpha = if flags & TEXTURE_HAS_ALPHA != 0 {
+                    texel[3]
+                } else {
+                    colour[3]
+                };
+                [
+                    texel[0] * colour[0],
+                    texel[1] * colour[1],
+                    texel[2] * colour[2],
+                    alpha,
+                ]
+            }
         };
     }
-    let passes = match function {
-        1 => false,
-        2 => c[3] < reference,
-        3 => c[3] == reference,
-        4 => c[3] <= reference,
-        5 => c[3] > reference,
-        6 => c[3] != reference,
-        7 => c[3] >= reference,
-        _ => true,
-    };
-    (function == 0 || passes).then_some((c, flags & 4 != 0))
+    let passes = Comparison::of(function as u32).keeps(c[3], reference);
+    (function == 0 || passes).then_some((c, flags & FOG != 0))
 }
 
 fn values(alpha_function: i32, mixing: i32, flags: i32) -> PixelValues {
@@ -65,8 +60,8 @@ fn a_pass_made_for_its_kind_shades_as_one_that_reads_its_values() {
                 kinds.insert(kind);
                 let read = (alpha_function, mixing, flags);
                 let made = (
-                    i32::from(kind.alpha_function),
-                    i32::from(kind.mixing),
+                    i32::from(kind.alpha_code()),
+                    i32::from(kind.mixing.code()),
                     kind.flags(),
                 );
                 for (colour, texel) in samples {
@@ -89,19 +84,19 @@ fn a_pass_made_for_its_kind_shades_as_one_that_reads_its_values() {
 #[test]
 fn a_test_that_keeps_every_pixel_is_no_test_in_the_kind() {
     let kind = PassKind::of(&values(5, 4, TEXTURED), true);
-    assert_eq!(kind.alpha_function, 0);
+    assert_eq!(kind.alpha_test, None);
     assert_eq!(
-        PassKind::of(&values(5, 4, TEXTURED), false).alpha_function,
-        5
+        PassKind::of(&values(5, 4, TEXTURED), false).alpha_test,
+        Some(Comparison::Greater)
     );
     // Comparisons the shader does not know keep every pixel too.
     assert_eq!(
-        PassKind::of(&values(8, 4, TEXTURED), false).alpha_function,
-        0
+        PassKind::of(&values(8, 4, TEXTURED), false).alpha_test,
+        None
     );
     assert_eq!(
-        PassKind::of(&values(0, 4, TEXTURED), false).alpha_function,
-        0
+        PassKind::of(&values(0, 4, TEXTURED), false).alpha_test,
+        None
     );
 }
 
@@ -111,8 +106,8 @@ fn a_batchs_kind_is_its_passes_kinds() {
         first_vertex: 0,
         vertices: 3,
         pipeline: PipelineKey {
-            cull: 1,
-            depth_function: 4,
+            cull: Culling::Off,
+            depth_function: Comparison::LessOrEqual,
             depth_write: true,
             blend: None,
             colour: true,
@@ -127,8 +122,8 @@ fn a_batchs_kind_is_its_passes_kinds() {
         discard_free: true,
     };
     let first = PassKind {
-        alpha_function: 0,
-        mixing: 4,
+        alpha_test: None,
+        mixing: Mixing::Product,
         textured: true,
         texel_alpha: false,
         fog: true,
@@ -137,7 +132,9 @@ fn a_batchs_kind_is_its_passes_kinds() {
         ShaderKind::of(&batch),
         ShaderKind {
             first,
-            second: None
+            second: None,
+            first_blend: None,
+            second_adds: false,
         }
     );
     // A second pass's test is kept whatever the first's is: only the first's is known to
@@ -148,10 +145,12 @@ fn a_batchs_kind_is_its_passes_kinds() {
         linear: true,
         clamp: false,
         mips: false,
+        first_blend: None,
+        blend: ShaderBlend::ByAlpha,
     });
     let second = PassKind {
-        alpha_function: 5,
-        mixing: 0,
+        alpha_test: Some(Comparison::Greater),
+        mixing: Mixing::Modulate,
         textured: true,
         texel_alpha: true,
         fog: false,
@@ -160,9 +159,55 @@ fn a_batchs_kind_is_its_passes_kinds() {
         ShaderKind::of(&batch),
         ShaderKind {
             first,
-            second: Some(second)
+            second: Some(second),
+            first_blend: None,
+            second_adds: false,
         }
     );
+    // A first pass the shader blends onto the target is a kind of its own.
+    batch.second = batch.second.map(|second| Second {
+        first_blend: Some(ShaderBlend::ByAlpha),
+        ..second
+    });
+    assert_eq!(
+        ShaderKind::of(&batch),
+        ShaderKind {
+            first,
+            second: Some(second),
+            first_blend: Some(ShaderBlend::ByAlpha),
+            second_adds: false,
+        }
+    );
+}
+
+/// `defines` without the numbers' names every program starts with.
+fn without_constants(defines: String) -> String {
+    defines
+        .strip_prefix(&pixel_constants())
+        .expect("the names of the numbers come first")
+        .to_string()
+}
+
+#[test]
+fn the_shaders_names_for_numbers_are_the_enums_and_the_flags() {
+    let constants = pixel_constants();
+    for (name, number) in [
+        ("ALPHA_NEVER", 1),
+        ("ALPHA_GREATER", 5),
+        ("ALPHA_GREATER_OR_EQUAL", 7),
+        ("MIXING_MODULATE", 0),
+        ("MIXING_TEXEL", 1),
+        ("MIXING_PRODUCT", 4),
+        ("FLAG_TEXTURED", TEXTURED),
+        ("FLAG_TEXTURE_HAS_ALPHA", TEXTURE_HAS_ALPHA),
+        ("FLAG_FOG", FOG),
+        ("FLAG_SECOND", SECOND),
+    ] {
+        assert!(
+            constants.contains(&format!("#define {name} {number}\n")),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -171,10 +216,12 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
     let alone = ShaderKind {
         first,
         second: None,
+        first_blend: None,
+        second_adds: false,
     };
     assert_eq!(
-        alone.defines(),
-        "#define MADE_FOR_KIND\n#define ALPHA_FUNCTION 5\n#define MIXING 4\n#define FLAGS 5\n\
+        without_constants(alone.defines()),
+        "#define ALPHA_FUNCTION 5\n#define MIXING 4\n#define FLAGS 5\n\
          #define FIRST_TEXTURE\n#define FIRST_FOG\n"
     );
     let with_second = ShaderKind {
@@ -183,18 +230,35 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
             &values(7, 2, TEXTURED | TEXTURE_HAS_ALPHA),
             false,
         )),
+        first_blend: None,
+        second_adds: false,
     };
     assert_eq!(
-        with_second.defines(),
-        "#define MADE_FOR_KIND\n#define ALPHA_FUNCTION 0\n#define MIXING 0\n#define FLAGS 8\n\
+        without_constants(with_second.defines()),
+        "#define ALPHA_FUNCTION 0\n#define MIXING 0\n#define FLAGS 8\n\
          #define NO_DISCARD\n#define SECOND\n#define SECOND_TEXTURE\n\
          #define ALPHA_FUNCTION2 7\n#define MIXING2 0\n#define FLAGS2 3\n"
     );
-    assert_eq!(
-        ShaderKind::defines_for_any(true),
-        "#define FIRST_TEXTURE\n#define FIRST_FOG\n#define SECOND\n#define SECOND_TEXTURE\n\
-         #define SECOND_FOG\n#define NO_DISCARD\n"
-    );
+    // A first pass blended in the shader onto the target: it reads the target, by alpha or not.
+    let by_alpha = ShaderKind {
+        first_blend: Some(ShaderBlend::ByAlpha),
+        ..with_second
+    };
+    let replacing = ShaderKind {
+        first_blend: Some(ShaderBlend::Replace),
+        ..with_second
+    };
+    let defines = |kind: ShaderKind| without_constants(kind.defines());
+    assert!(defines(by_alpha).contains("#define FETCH_FIRST\n#define FIRST_BLEND_BY_ALPHA\n"));
+    assert!(defines(replacing).contains("#define FETCH_FIRST\n"));
+    assert!(!defines(replacing).contains("FIRST_BLEND_BY_ALPHA"));
+    assert!(!defines(with_second).contains("FETCH_FIRST"));
+    let adds = ShaderKind {
+        second_adds: true,
+        ..with_second
+    };
+    assert!(defines(adds).contains("#define SECOND_ADDS\n"));
+    assert!(!defines(with_second).contains("SECOND_ADDS"));
 }
 
 #[test]
@@ -207,4 +271,16 @@ fn defines_go_after_the_version_line() {
         "#version 300 es\n#define A\n#define B 1\nvoid main() {}\n"
     );
     assert_eq!(with_defines("no line end", "#define A\n"), "no line end");
+}
+
+#[test]
+fn the_precompiled_shaders_names_are_the_gl_shaders() {
+    // `scene.frag` includes the file; its compiled forms are made by tools/compile_shaders.sh.
+    let file = include_str!("../shaders/pixel_names.glsl");
+    let defines: String = file
+        .lines()
+        .filter(|line| !line.starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(defines, pixel_constants());
 }

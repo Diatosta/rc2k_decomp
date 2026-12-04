@@ -27,8 +27,8 @@ static INSTALLER_TAP: Mutex<Option<(f32, f32)>> = Mutex::new(None);
 /// The menu on show when the fingers in progress (or the tap waiting for its window) went down.
 static DOWN_ON: Mutex<Option<crate::menu::menus_store::MenuId>> = Mutex::new(None);
 
-/// When the Escape key held for a double tap during a replay is let go (0: none held).
-static ESCAPE_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// When the Escape key held for a double tap during a replay is let go (none: not held).
+static ESCAPE_UNTIL: Mutex<Option<u64>> = Mutex::new(None);
 
 /// How long a double tap holds Escape down during a replay: the race's loop reads the key's
 /// state at its own pace, as it does a key on a keyboard.
@@ -44,23 +44,23 @@ static QUEUED: Mutex<
 /// The most keys kept waiting (a long swipe's steps; more are dropped).
 const QUEUE_ROOM: usize = 8;
 
-/// The game's key code of Escape.
-const ESCAPE_KEY: u8 = 0x01;
-
-/// When a dropped or ignored touch was last logged (ms; 0: never) and how many were left out
+/// When a dropped or ignored touch was last logged (ms; none: never) and how many were left out
 /// since: a phone's log shows why the menus stopped answering without one line a touch.
-static NOTED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NOTED_AT: Mutex<Option<u64>> = Mutex::new(None);
 static NOTED: AtomicUsize = AtomicUsize::new(0);
 
 /// Notes that a touch was dropped or ignored for `reason`, at most one log line every 2 s
 /// (with how many came before it).
 fn note(reason: &str, now: u64) {
     let count = NOTED.fetch_add(1, Relaxed) + 1;
-    let last = NOTED_AT.load(Relaxed);
-    if last != 0 && now.saturating_sub(last) < 2000 {
+    let mut noted_at = NOTED_AT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if noted_at.is_some_and(|last| now.saturating_sub(last) < 2000) {
         return;
     }
-    NOTED_AT.store(now.max(1), Relaxed);
+    *noted_at = Some(now);
+    drop(noted_at);
     NOTED.store(0, Relaxed);
     crate::program_log::log(&format!(
         "touch menu: {reason} ({count} such since the last line)"
@@ -122,10 +122,20 @@ pub fn finger(
 /// Called every turn of the event loop: the single tap whose double-tap window is over is chosen.
 pub fn tick(o: &Owners<'static>, window: sdl::Window, now: u64) {
     hand_over_queued(o);
-    let until = ESCAPE_UNTIL.load(Relaxed);
-    if until != 0 && now >= until {
-        ESCAPE_UNTIL.store(0, Relaxed);
-        o.input.devices.set_key_state(ESCAPE_KEY, 0);
+    let release_escape = {
+        let mut held = ESCAPE_UNTIL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let due = held.is_some_and(|until| now >= until);
+        if due {
+            *held = None;
+        }
+        due
+    };
+    if release_escape {
+        o.input
+            .devices
+            .set_key_state(rc2k_core::input::scan_codes::ESCAPE, 0);
     }
     let menu = o.menus.screens.loop_flags.menu.get().ok();
     let mut recogniser = GESTURES
@@ -166,8 +176,14 @@ fn act(o: &Owners<'static>, window: sdl::Window, gestures: Vec<Gesture>, now: u6
                 // A replay being shown reads Escape's state, not the key taken: the double tap
                 // also holds the key down a moment, as a keyboard's Escape does.
                 if o.race.course.in_race() {
-                    o.input.devices.set_key_state(ESCAPE_KEY, 0xFF);
-                    ESCAPE_UNTIL.store(now + ESCAPE_HOLD_MS, Relaxed);
+                    o.input.devices.set_key_state(
+                        rc2k_core::input::scan_codes::ESCAPE,
+                        crate::input::key_table::DOWN,
+                    );
+                    *ESCAPE_UNTIL
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(now + ESCAPE_HOLD_MS);
                 }
             }
             Gesture::Tap { x, y } => tap(o, window, x, y),
@@ -251,7 +267,7 @@ fn tap(o: &Owners<'static>, window: sdl::Window, x: f32, y: f32) {
     }
 
     // The one mapping from the window to the frame (`platform::safe_area`).
-    let frame = crate::platform::SCREEN.lock().ok().and_then(|screen| {
+    let frame = crate::shell::screen::SCREEN.lock().ok().and_then(|screen| {
         screen
             .as_ref()
             .map(|s| ((s.width as u32, s.height as u32), s.menu))

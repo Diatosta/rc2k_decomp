@@ -1,19 +1,18 @@
 //! The championships' welcomes: the picture, a key, and Escape asking about leaving, a no starting
 //! over; the championship's with its speech.
 
-use super::flow::{Call, Game, Picture, Var};
+use super::flow::{Call, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
+use crate::input::scan_codes;
 
 /// The picture that cannot be read: fatal error 0x80712345, no message.
 pub(crate) const NO_PICTURE: (u32, &str) = (0x8071_2345, "");
-/// Escape's key code.
-pub const ESCAPE: u8 = 1;
 /// How long the championship's picture waits for a key before the speech is watched (ms).
 pub(crate) const FIRST_WAIT: u32 = 0xBB8;
 
 /// The picture loaded and converted.
 fn picture<G: Game>(e: &mut G, p: Picture) -> Result<(), G::Error> {
-    if !e.load_picture(p)? {
+    if e.load_picture(p)? == PictureRead::Unreadable {
         return Err(e.fatal(NO_PICTURE.0, NO_PICTURE.1));
     }
     e.run(Call::ConvertPicture)
@@ -51,7 +50,7 @@ pub fn championship_welcome<G: Game>(e: &mut G) -> Result<(), G::Error> {
                 }
             }
         }
-        if key != Some(ESCAPE) {
+        if key != Some(scan_codes::ESCAPE) {
             break;
         }
         e.run(Call::StopStream)?;
@@ -74,7 +73,7 @@ pub fn a8_welcome<G: Game>(e: &mut G) -> Result<(), G::Error> {
                 break key;
             }
         };
-        if key != ESCAPE {
+        if key != scan_codes::ESCAPE {
             break;
         }
         e.run(Call::ConfirmLeaving)?;
@@ -105,7 +104,7 @@ mod tests {
 
         // Escape at the wait, a no, then the speech's end.
         let mut log = Log::default()
-            .reply("WaitOrKey", vec![key(ESCAPE)])
+            .reply("WaitOrKey", vec![key(scan_codes::ESCAPE)])
             .reply("StreamPlaying", vec![Said::Playing(false)]);
         championship_welcome(&mut log).unwrap();
         assert_eq!(log.count("ConfirmLeaving"), 1);
@@ -113,7 +112,7 @@ mod tests {
         assert_eq!(log.count("StartStream { channel: 0 }"), 2);
 
         // A key while the speech plays.
-        let mut log = Log::default().reply("TakeKey", vec![key(0), NO_KEY, key(0x1C)]);
+        let mut log = Log::default().reply("TakeKey", vec![key(0), NO_KEY, key(scan_codes::ENTER)]);
         championship_welcome(&mut log).unwrap();
         assert_eq!(log.steps.last().unwrap(), "StopStream");
 
@@ -124,7 +123,10 @@ mod tests {
     #[test]
     fn a8() {
         let mut log = Log::default()
-            .reply("TakeKey", vec![NO_KEY, key(ESCAPE), key(5), key(0)])
+            .reply(
+                "TakeKey",
+                vec![NO_KEY, key(scan_codes::ESCAPE), key(5), key(0)],
+            )
             .on("ConfirmLeaving", vec![vec![(Var::Answer, 0)]]);
         a8_welcome(&mut log).unwrap();
         assert_eq!(log.count("RunFrame"), 3);

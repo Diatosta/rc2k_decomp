@@ -3,6 +3,7 @@
 //! cars 4 .. 7 and the cars recorded by their states add. The tail is gathered while a second
 //! is recorded and written with the block; a block played has its tail read into the same place.
 
+use rc2k_core::race::lights::PlayerCars;
 use rc2k_core::race::replay_v2::{Extension, Tail};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
@@ -16,6 +17,12 @@ impl V2 {
     /// The cars recorded by their states, bit n for car n; 0 without an extension.
     pub fn state_mask(&self) -> u8 {
         self.ext.as_ref().map_or(0, Extension::state_mask)
+    }
+
+    /// A network race's players' cars (`Extension::network_players`); none for a race of one
+    /// machine or without an extension.
+    pub fn network_players(&self) -> Option<PlayerCars> {
+        self.ext.as_ref().and_then(Extension::network_players)
     }
 }
 

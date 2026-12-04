@@ -1,6 +1,6 @@
-//! DirectPlay's `EnumSessions` callback: logs the session; a time-out or no session stops the
-//! enumeration, a session whose `dwUser2` bit 0 is clear is passed over, else (up to 0x100) a
-//! record is added. Returns 1 to go on, 0 to stop.
+//! The callback for each session the transport hears and for the time-out that ends the hearing:
+//! logs it; a time-out stops the walk, a session whose `dwUser2` bit 0 is clear is passed over,
+//! else (up to 0x100) a record is added.
 
 use crate::errors::Refused;
 use crate::net::dp_session::Desc;
@@ -8,29 +8,44 @@ use crate::net::link::Link;
 use crate::net::lobby::{log_bytes, log_hex};
 use crate::net::tables::{copy_printable_into, with_session};
 use crate::race::viewer_screen_store::{NetTexts, texts};
-use rc2k_core::net::lists::{self, Found};
+use rc2k_core::net::lists::{self, Flow, Found};
 
-/// The session (none at the end) and the flags.
+/// What the enumeration of sessions has to say.
+#[derive(Clone, Copy)]
+pub enum Sighting<'a> {
+    /// A session answered.
+    Session(&'a Desc),
+    /// No more will.
+    TimedOut,
+}
+
+/// The flags the log shows for a sighting: 1 for the time-out.
+fn logged_flags(sighting: Sighting<'_>) -> u32 {
+    match sighting {
+        Sighting::Session(_) => 0,
+        Sighting::TimedOut => 1,
+    }
+}
+
 pub fn session_found(
     link: &Link,
     lines: &NetTexts,
-    desc: Option<&Desc>,
-    flags: u32,
-) -> Result<u32, Refused> {
+    sighting: Sighting<'_>,
+) -> Result<Flow, Refused> {
     log_bytes(&lines.text(texts::NET_FOUND), false, 2);
-    log_hex(flags, false);
-    if let Some(d) = desc {
+    log_hex(logged_flags(sighting), false);
+    if let Sighting::Session(d) = sighting {
         log_bytes(d.name.as_bytes(), false, 2);
     }
     log_bytes(b"", true, 2);
-    let user2 = || desc.map_or(0, |d| d.user[1]);
-    let count = match lists::session_found(flags, desc.is_some(), user2, || link.sessions().get()) {
-        Found::Stop => return Ok(0),
-        Found::Pass => return Ok(1),
-        Found::List(n) => n,
+    // The time-out ends the enumeration.
+    let Sighting::Session(d) = sighting else {
+        return Ok(Flow::Stop);
     };
-    let Some(d) = desc else {
-        return Ok(0);
+    let count = match lists::session_found(d.user[1], || link.sessions().get()) {
+        Found::Stop => return Ok(Flow::Stop),
+        Found::Pass => return Ok(Flow::Continue),
+        Found::List(n) => n,
     };
     link.sessions().set(count + 1);
     let mut name = with_session(link, count, |s| s.name)?;
@@ -47,11 +62,11 @@ pub fn session_found(
         s.user = user;
         s.locked = d.flags & crate::net::dp_session::DPSESSION_PASSWORDREQUIRED != 0;
     })?;
-    Ok(1)
+    Ok(Flow::Continue)
 }
 
-pub fn callback(link: &Link, lines: &NetTexts, desc: Option<&Desc>, flags: u32) -> u32 {
+pub fn callback(link: &Link, lines: &NetTexts, sighting: Sighting<'_>) -> Flow {
     crate::net::lobby::callback_entry("net::session_found", || {
-        session_found(link, lines, desc, flags)
+        session_found(link, lines, sighting)
     })
 }

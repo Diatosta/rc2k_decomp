@@ -1,0 +1,27 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct _70
+{
+    float4 _m0;
+};
+
+struct main0_out
+{
+    float4 m_87 [[color(0)]];
+};
+
+fragment main0_out main0(constant _70& _72 [[buffer(0)]], texture2d<float> _91 [[texture(0)]], sampler _91Smplr [[sampler(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float2 _113 = _72._m0.xy / _72._m0.zw;
+    float2 _118 = (floor(gl_FragCoord.xy) + float2(0.5)) / _113;
+    float2 _120 = floor(_118);
+    float2 _123 = float2(0.5) / _113;
+    float2 _130 = (_118 - _120) - float2(0.5);
+    out.m_87 = _91.sample(_91Smplr, (fast::clamp((_120 + float2(0.5)) + ((_130 - fast::clamp(_130, _123 - float2(0.5), float2(0.5) - _123)) * _113), float2(0.5), _72._m0.zw - float2(0.5)) / float2(int2(_91.get_width(), _91.get_height()))));
+    return out;
+}
+

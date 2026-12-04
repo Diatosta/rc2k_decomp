@@ -4,31 +4,26 @@ use super::*;
 
 /// What the batches before the one being drawn left set, so that a batch sets only what differs,
 /// and the counts the frame's statistics take.
+#[derive(Default)]
 struct BatchState {
     last_pipeline: Option<PipelineKey>,
     /// The program in use and what it is for.
-    in_use: Option<(ProgramKind, usize)>,
+    in_use: Option<(ShaderKind, usize)>,
     last_second: Option<crate::render::batches::Second>,
     free_draws: u64,
     switches: u64,
     last_arrays: Option<ArrayClass>,
-    last_sampler: u32,
+    last_sampler: Option<u32>,
     scissored: bool,
 }
 
-impl Default for BatchState {
-    fn default() -> BatchState {
-        BatchState {
-            last_pipeline: None,
-            in_use: None,
-            last_second: None,
-            free_draws: 0,
-            switches: 0,
-            last_arrays: None,
-            last_sampler: u32::MAX,
-            scissored: false,
-        }
-    }
+/// The buffers `fill_vertex_layers` works in, kept from one flush to the next.
+#[derive(Default)]
+pub(super) struct LayerScratch {
+    /// Each batch texture's array and layer, packed.
+    places: Vec<u32>,
+    /// Each vertex's two passes' places.
+    layers: Vec<[u32; 2]>,
 }
 
 impl Gpu {
@@ -63,12 +58,13 @@ impl Gpu {
     pub(super) fn draw(&mut self, batched: Batched) {
         let Batched {
             part,
-            batches,
+            mut batches,
             quad_vertices,
-            opaque,
         } = batched;
         let size = part.size;
         self.take_cuts();
+        self.apply_sampling_choices();
+        self.cuts.apply(&mut batches);
         if let Err(why) = self.set_size(size.0, size.1) {
             crate::fatal::raise::end(
                 "render::gles",
@@ -78,15 +74,12 @@ impl Gpu {
         self.send_part(&part, &quad_vertices, &batches);
         self.begin_target(size);
         self.draw_overlays(
-            part.background.is_some(),
+            part.background.drawn(),
             &part.written,
             quad_vertices.len(),
             size,
         );
         self.draw_scene(&batches, size, part.scale, part.high);
-        if bench::due(batches.batches.len()) {
-            self.bench(&part.commands, &batches, &opaque, size.1);
-        }
         crate::render::give_back(part.commands);
         crate::render::batches::give_back_batches(batches);
     }
@@ -121,13 +114,17 @@ impl Gpu {
             started,
             uploads.iter().map(|(_, b)| b.len()).sum(),
         );
-        crate::render::GPU_DRAWS.fetch_add(
+        crate::render::COUNTERS.gpu_draws.fetch_add(
             batches.batches.len() as u64,
             std::sync::atomic::Ordering::Relaxed,
         );
-        crate::render::GPU_FLUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .gpu_flushes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !written.is_empty() {
-            crate::render::CANVAS_UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::render::COUNTERS
+                .canvas_uploads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let started = std::time::Instant::now();
         if !written.is_empty() {
@@ -135,7 +132,8 @@ impl Gpu {
         }
         for w in written {
             self.upload_canvas_rows(&w.bytes, width, w.first, w.last);
-            crate::render::CANVAS_UPLOAD_BYTES
+            crate::render::COUNTERS
+                .canvas_upload_bytes
                 .fetch_add(w.bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
         }
         note_if_slow(
@@ -151,9 +149,7 @@ impl Gpu {
             quads.uploads.iter().map(|u| u.texels.len() * 4).sum(),
         );
         let started = std::time::Instant::now();
-        if let Some(background) = background {
-            self.send_background(background, (width, height));
-        }
+        self.send_background(background, (width, height));
         note_if_slow("background", started, 0);
         let started = std::time::Instant::now();
         self.send_quad_vertices(quad_vertices);
@@ -214,30 +210,57 @@ impl Gpu {
 
     /// The part's 3D: larger than the frame for a menu, at a share of it for a race, else whole
     /// (half under the `half` cut).
-    fn draw_scene(&mut self, batches: &Batches, size: (i32, i32), scale: u32, high: u32) {
+    fn draw_scene(&mut self, batches: &Batches, size: (i32, i32), scale: u32, high: Option<u32>) {
         if batches.batches.is_empty() || self.cuts.scene {
             return;
         }
-        if high > 100 && scale == 100 && !self.cuts.half {
-            if let Err(why) = self.draw_batches_high(batches, size, high) {
-                crate::fatal::raise::end(
-                    "render::gles",
-                    crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-                );
+        let screen = FrameSize::new(size.0 as u32, size.1 as u32);
+        let frame = ScaledFrame::plan(&scaled_frame::Request {
+            screen,
+            share: scale,
+            menu_high: high,
+            through_targets: !self.cuts.half,
+            sharp: crate::render::sampling::sharp_scaling(),
+        });
+        let made = match frame {
+            ScaledFrame::Whole => {
+                let through = Through {
+                    slot: Slot::Screen,
+                    framebuffer: self.framebuffer,
+                    colour: self.colour,
+                    size,
+                    viewport: if self.cuts.half {
+                        (size.0 / 2, size.1 / 2)
+                    } else {
+                        size
+                    },
+                    percent: if self.cuts.half { 50 } else { 100 },
+                };
+                self.draw_through_or_fatal(batches, size, &through);
+                return;
             }
-        } else if scale != 100 && !self.cuts.half {
-            if let Err(why) = self.draw_batches_small(batches, size, scale) {
-                crate::fatal::raise::end(
-                    "render::gles",
-                    crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-                );
-            }
-        } else {
-            self.draw_batches(
-                batches,
-                size.0,
-                size.1,
-                if self.cuts.half { 50 } else { 100 },
+            ScaledFrame::Small(small) => self.ensure_small(small),
+            ScaledFrame::High(large) => self.ensure_high(large, screen),
+        };
+        if let Err(why) = made.and_then(|()| self.draw_scaled(batches, screen, frame)) {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+            );
+        }
+    }
+
+    /// `draw_batches_through`, the program ending with the reason when it fails.
+    pub(super) fn draw_through_or_fatal(
+        &mut self,
+        batches: &Batches,
+        frame: (i32, i32),
+        through: &Through,
+    ) {
+        if let Err(why) = self.draw_batches_through(batches, frame, through) {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
             );
         }
     }
@@ -252,36 +275,38 @@ impl Gpu {
         percent: u32,
     ) {
         self.send_scene_vertices(batches);
-        if !self.cuts.depth {
-            self.gl.enable(DEPTH_TEST);
-        }
+        self.gl.enable(DEPTH_TEST);
+        // Anisotropic filtering needs the smaller levels made too (a driver ignores it for a
+        // filter that does not read levels).
         if !self.mip_levels
-            && batches
-                .batches
-                .iter()
-                .any(|b| b.mips || b.second.is_some_and(|s| s.mips))
+            && (self.anisotropy > 1
+                || batches
+                    .batches
+                    .iter()
+                    .any(|b| b.mips || b.second.is_some_and(|s| s.mips)))
         {
             self.level_arrays();
         }
         let mut state = BatchState::default();
         for batch in &batches.batches {
-            if self.cuts.drops(batch.pipeline.blend.is_some()) {
-                continue;
-            }
             self.draw_batch(batch, batches, &mut state, (width, height), percent);
         }
         let gl = &self.gl;
         for unit in 0..6 {
             gl.bind_sampler(unit, 0);
         }
-        crate::render::GPU_FREE_DRAWS
+        crate::render::COUNTERS
+            .gpu_free_draws
             .fetch_add(state.free_draws, std::sync::atomic::Ordering::Relaxed);
-        crate::render::GPU_PROGRAM_SWITCHES
+        crate::render::COUNTERS
+            .gpu_program_switches
             .fetch_add(state.switches, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The batches' vertices, second passes and layers sent to their buffers.
-    fn send_scene_vertices(&self, batches: &Batches) {
+    fn send_scene_vertices(&mut self, batches: &Batches) {
+        let mut scratch = std::mem::take(&mut self.layer_scratch);
+        self.fill_vertex_layers(batches, &mut scratch);
         let gl = &self.gl;
         gl.bind_vertex_array(self.scene_array);
         gl.bind_buffer(ARRAY_BUFFER, self.vertices);
@@ -289,7 +314,8 @@ impl Gpu {
         gl.bind_buffer(ARRAY_BUFFER, self.seconds);
         gl.buffer_data(ARRAY_BUFFER, &batches.seconds, 0x88E0);
         gl.bind_buffer(ARRAY_BUFFER, self.layers);
-        gl.buffer_data(ARRAY_BUFFER, &self.vertex_layers(batches), 0x88E0);
+        gl.buffer_data(ARRAY_BUFFER, &scratch.layers, 0x88E0);
+        self.layer_scratch = scratch;
     }
 
     /// One batch drawn: its pipeline's states, its program and values, its textures and
@@ -302,12 +328,12 @@ impl Gpu {
         (width, height): (i32, i32),
         percent: u32,
     ) {
-        let for_any = !kinds_wanted();
         if state.last_pipeline != Some(batch.pipeline) {
             self.set_pipeline(&batch.pipeline, state.last_pipeline.as_ref());
             state.last_pipeline = Some(batch.pipeline);
         }
-        let number = self.select_program(batch, state, for_any);
+        let kind = ShaderKind::of(batch);
+        let number = self.select_program(kind, state);
         let gl = &self.gl;
         let program = &mut self.programs[number];
         if program.size != Some((width, height)) {
@@ -315,7 +341,7 @@ impl Gpu {
             program.size = Some((width, height));
         }
         if batch.scissor.is_none() {
-            state.free_draws += u64::from(ProgramKind::of(batch, for_any).discard_free());
+            state.free_draws += u64::from(kind.first.alpha_test.is_none());
         }
         set_values(
             gl,
@@ -361,19 +387,19 @@ impl Gpu {
         gl.draw_arrays(TRIANGLES, batch.first_vertex as i32, batch.vertices as i32);
     }
 
-    /// The program for the batch's kind, in use after this (the one already in use when it is
-    /// the same kind); its number.
-    fn select_program(&mut self, batch: &Batch, state: &mut BatchState, for_any: bool) -> usize {
-        let kind = match state.in_use {
-            // A depth clear draws nothing a program for every kind decides once its values
-            // are set: it keeps the one in use.
-            Some((kind, _)) if for_any && batch.scissor.is_some() => kind,
-            _ => ProgramKind::of(batch, for_any),
-        };
+    /// The program for `kind`, in use after this (the one already in use when it is the same
+    /// kind); its number.
+    fn select_program(&mut self, kind: ShaderKind, state: &mut BatchState) -> usize {
         match state.in_use {
             Some((was, number)) if was == kind => number,
             _ => {
-                let number = self.program_number(self.cuts, kind);
+                let number = match self.program_number(self.cuts, kind) {
+                    Ok(number) => number,
+                    Err(why) => crate::fatal::raise::end(
+                        "render::gles",
+                        crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+                    ),
+                };
                 self.gl.use_program(self.programs[number].name);
                 state.switches += u64::from(state.in_use.is_some());
                 state.in_use = Some((kind, number));
@@ -384,7 +410,7 @@ impl Gpu {
 
     /// The batch's textures and samplers bound, where they differ from the batch before; what is
     /// painted over its first texture's big picture (0 none, 1 as painted, 2 a tint as specks)
-    /// bound too.
+    /// bound too, and which it is returned.
     fn bind_batch_textures(
         &mut self,
         batch: &Batch,
@@ -400,8 +426,7 @@ impl Gpu {
                 self.bind_arrays(2, class);
                 self.gl.active_texture(TEXTURE0);
             }
-            let sampler = self.samplers
-                [second.linear as usize + 2 * second.clamp as usize + 4 * second.mips as usize];
+            let sampler = self.samplers[second.sampler_index()];
             self.gl.bind_sampler(2, sampler);
             self.gl.bind_sampler(3, sampler);
             state.last_second = Some(*second);
@@ -416,12 +441,11 @@ impl Gpu {
             state.last_arrays = Some(class);
         }
         let gl = &self.gl;
-        let sampler = self.samplers
-            [batch.linear as usize + 2 * batch.clamp as usize + 4 * batch.mips as usize];
-        if sampler != state.last_sampler {
+        let sampler = self.samplers[batch.sampler_index()];
+        if state.last_sampler != Some(sampler) {
             gl.bind_sampler(0, sampler);
             gl.bind_sampler(1, sampler);
-            state.last_sampler = sampler;
+            state.last_sampler = Some(sampler);
         }
         // What is painted over a big picture that is up.
         let Some(ArrayClass::Big {
@@ -430,51 +454,57 @@ impl Gpu {
             ..
         }) = first
         else {
-            return 0;
+            return PAINT_NONE;
         };
         let Some((colour, cover, tint)) = self
             .bigs
             .get(&texture)
             .and_then(big_pictures::BigState::paint)
         else {
-            return 0;
+            return PAINT_NONE;
         };
-        let filtered = self.samplers[batch.linear as usize + 2 * batch.clamp as usize];
+        let filtered =
+            self.samplers[crate::render::batches::sampler_index(batch.linear, batch.clamp, false)];
         for (unit, name) in PAINT_UNITS.into_iter().zip([colour, cover]) {
             gl.active_texture(TEXTURE0 + unit);
             gl.bind_texture(TEXTURE_2D, name);
             gl.bind_sampler(unit, filtered);
         }
         gl.active_texture(TEXTURE0);
-        if tint { 2 } else { 1 }
+        if tint { PAINT_TINT } else { PAINT_AS_PAINTED }
     }
 
     /// Each vertex's passes' arrays and layers (`unit_of`, the texture's layer), two
-    /// sixteen-bit numbers each, as the scene's attribute 7 reads them.
-    pub(super) fn vertex_layers(&self, batches: &Batches) -> Vec<[u32; 2]> {
-        let places: Vec<u32> = batches
-            .textures
-            .iter()
-            .zip(&batches.texture_classes)
-            .map(|(note, class)| {
-                // A texture with its big picture up is read from the first array's one layer;
-                // until then, as any other, from its copy's layer.
-                if let ArrayClass::Big { texture, .. } = class
-                    && self.bigs.get(texture).is_some_and(|s| s.array().is_some())
-                {
-                    return 0;
-                }
-                self.textures.get(&note.pixels).map_or(0, |t| {
-                    let unit = match class {
-                        ArrayClass::Main => unit_of((t.width, t.height)),
-                        ArrayClass::Sized(..) => 0,
-                        // The copy's array is the second of the two bound.
-                        ArrayClass::Big { .. } => 1,
-                    };
-                    u32::from(unit) | (t.layer as u32) << 16
-                })
-            })
-            .collect();
+    /// sixteen-bit numbers each, as the scene's attribute 7 reads them, written into `scratch`.
+    fn fill_vertex_layers(&self, batches: &Batches, scratch: &mut LayerScratch) {
+        scratch.places.clear();
+        scratch
+            .places
+            .extend(
+                batches
+                    .textures
+                    .iter()
+                    .zip(&batches.texture_classes)
+                    .map(|(note, class)| {
+                        // A texture with its big picture up is read from the first array's one layer;
+                        // until then, as any other, from its copy's layer.
+                        if let ArrayClass::Big { texture, .. } = class
+                            && self.bigs.get(texture).is_some_and(|s| s.array().is_some())
+                        {
+                            return 0;
+                        }
+                        self.textures.get(&note.pixels).map_or(0, |t| {
+                            let unit = match class {
+                                ArrayClass::Main => unit_of((t.width, t.height)),
+                                ArrayClass::Sized(..) => 0,
+                                // The copy's array is the second of the two bound.
+                                ArrayClass::Big { .. } => 1,
+                            };
+                            u32::from(unit) | (t.layer as u32) << 16
+                        })
+                    }),
+            );
+        let places = &scratch.places;
         let place = |n: u16| {
             if n == NO_TEXTURE {
                 0
@@ -482,11 +512,13 @@ impl Gpu {
                 places.get(n as usize).copied().unwrap_or(0)
             }
         };
-        batches
-            .vertex_textures
-            .iter()
-            .map(|&[first, second]| [place(first), place(second)])
-            .collect()
+        scratch.layers.clear();
+        scratch.layers.extend(
+            batches
+                .vertex_textures
+                .iter()
+                .map(|&[first, second]| [place(first), place(second)]),
+        );
     }
 
     /// The key's states that differ from `was`'s (all of them without one).
@@ -512,8 +544,6 @@ impl Gpu {
         }
         if change.blend {
             match key.blend {
-                // `blend` cut: never on.
-                Some(_) if self.cuts.blend => gl.disable(BLEND),
                 Some((source, target)) => {
                     if was.is_none_or(|w| w.blend.is_none()) {
                         gl.enable(BLEND);

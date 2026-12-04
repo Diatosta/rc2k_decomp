@@ -23,7 +23,7 @@ const STATES: [(u32, u32); 5] = [(4, 0x15), (5, 0x13), (6, 0x14), (1, 0x1C), (1,
     reason = "the effects' groups, the owners and the view's fog"
 )]
 pub(super) fn ring_frame(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     weather: &crate::effects::rain_store::Weather,
     particles: &Particles,
@@ -47,9 +47,9 @@ pub(super) fn ring_frame(
         crate::scene::depth_test_off::depth_test_off(part);
         // SurfaceTables.lives_by_level[8]: the ninth of `lives_by_level`.
         // The ring's colour: the first car record's tag.
-        masks.surface.borrow_mut().lives_by_level[8] = marks.cars[0].tag.get() & 0xFF_FFFF;
+        masks.surface.borrow_mut().lives_by_level[8] = marks.cars[0].tag & 0xFF_FFFF;
         let drops = weather.rain.borrow().drops;
-        particles.kind1_choice.set(drops);
+        particles.rated_rolling_choice.set(drops != 0);
         crate::effects::run_ring::run_ring(buffer, masks, ring, scene, effects, view)?;
         set_render_state(part, 2, 0x14);
         crate::effects::run_ribbons::run_ribbons(buffer, ring, scene, effects, view)?;

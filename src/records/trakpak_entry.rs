@@ -12,7 +12,7 @@ use crate::errors::{BadInput, FatalError, Refused};
 use crate::records::stages_store::{Piece, RecordRef, StageTables, TrackEntry, TrackField};
 
 fn loaded_pack_id(stages: &StageTables) -> u32 {
-    stages.trak_pak.pack_id.get()
+    stages.trak_pak.pack_id
 }
 
 /// Reported when a record belongs to another track pack.
@@ -95,11 +95,11 @@ mod tests {
     /// is refused.
     #[test]
     fn track_numbers_run_on_to_the_end_of_the_tables() {
-        let stages = Box::new(StageTables::new());
+        let mut stages = Box::new(StageTables::new());
         let r = RecordTable::Championship.row(&stages, 2).unwrap();
         let mut refused = 0;
         for index in 0..=(END - ENTRIES) / 0x40 + 1 {
-            r.record(&stages).unwrap().track.set(index as u32);
+            r.record_mut(&mut stages).unwrap().track = index as u32;
             let track = track_of(&stages, r).expect("the pack's id is the loaded one");
             for field in [TrackField::Name, TrackField::Length, TrackField::Stage] {
                 let address = ENTRIES + 0x40 * index + 4 * field.word();
@@ -115,17 +115,11 @@ mod tests {
         }
         assert!(refused >= 1);
         // The 32-bit address wraps: 2^26 entries on is the same entry.
-        r.record(&stages)
-            .unwrap()
-            .track
-            .set(ENTRIES_IN_ADDRESS_SPACE + 3);
+        r.record_mut(&mut stages).unwrap().track = ENTRIES_IN_ADDRESS_SPACE + 3;
         let track = track_of(&stages, r).unwrap();
-        assert_eq!(
-            track.name(&stages),
-            Ok(stages.trak_pak.tracks[3].name.get())
-        );
+        assert_eq!(track.name(&stages), Ok(stages.trak_pak.tracks[3].name));
         // Another pack's record is a fatal error.
-        r.record(&stages).unwrap().pack_id.set(7);
+        r.record_mut(&mut stages).unwrap().pack_id = 7;
         assert!(track_of(&stages, r).is_err());
     }
 }

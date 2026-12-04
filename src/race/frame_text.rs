@@ -20,7 +20,8 @@ pub(super) fn draw_frame_rate(
     // Logic in `rc2k_core::race::frame_rate::{shown_rate, fps_text}`.
     use rc2k_core::race::frame_rate::{fps_text, shown_rate};
     let rate = shown_rate(race.shared.switches.borrow().frame_rate);
-    if rate == 0 || frame.counter().show == 0 {
+    // A rendered video shows the replay, not the speed it was drawn at.
+    if rate == 0 || frame.counter().show == 0 || crate::video::active() {
         return Ok(());
     }
     let t = crate::strings::text_from_ids::text_at(strings);
@@ -48,7 +49,7 @@ fn credit_line(
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
     // Logic in `rc2k_core::race::credits::shown`.
-    if !rc2k_core::race::credits::shown(y, system.session.screen.get().height.get()) {
+    if !rc2k_core::race::credits::shown(y, system.session.screen.copied().height) {
         return Ok(());
     }
     draw_string_by_id_at(so, id, font, x, y, canvas)?;
@@ -140,10 +141,10 @@ pub(super) fn roll_credits(
 ) -> Result<(), Refused> {
     let session = &system.session;
     // Logic in `rc2k_core::race::credits::{start_top, lay_out, catch_up, rolled_off}`.
-    let tick_count = || crate::clock::tick_count::tick_count(&session.picture_clock);
+    let tick_count = || crate::clock::tick_count::tick_count(&session.picture_clock).get();
     use rc2k_core::race::credits::{Font, catch_up, lay_out, rolled_off, start_top};
-    let width = session.screen.get().width.get() as i32;
-    let height: u32 = session.screen.get().height.get();
+    let width = session.screen.copied().width as i32;
+    let height: u32 = session.screen.copied().height;
     if eax == 0 {
         frame.credits_mut().clock = tick_count();
         let top = start_top(height);
@@ -178,7 +179,7 @@ pub(super) fn roll_credits(
         },
         width,
         frame.credits().top as i32,
-        |f| font_of(f).object(typefaces).line_height.get() as i32,
+        |f| font_of(f).object(typefaces).line_height() as i32,
     );
     trap.finish()?;
     for line in lines {

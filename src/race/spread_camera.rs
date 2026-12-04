@@ -21,7 +21,6 @@ pub fn spread_camera(race: &Race, byte: CameraByte, old: u8) -> Result<(), Refus
         .replay_file()
         .index
         .block_count
-        .get()
         .wrapping_sub(replay.replay_view().replay_block.get());
     // How far it goes is worked out first.
     let trap = Trap::new();

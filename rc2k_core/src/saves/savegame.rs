@@ -51,9 +51,6 @@ pub fn resume(state: u32) -> Resume {
     }
 }
 
-/// The event's mode whose loop is the A8 championship's.
-pub const A8_MODE: u32 = 0x13;
-
 #[cfg(test)]
 mod tests {
     use super::*;

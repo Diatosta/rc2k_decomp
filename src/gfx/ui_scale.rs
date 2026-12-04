@@ -36,8 +36,8 @@ impl View {
 
     /// The virtual screen for the game's screen now.
     pub fn now(o: Owners<'static>) -> Self {
-        let screen = o.system.session.screen.get();
-        Self::of(screen.width.get() as i32, screen.height.get() as i32)
+        let screen = o.system.session.screen.copied();
+        Self::of(screen.width as i32, screen.height as i32)
     }
 
     /// The panel of `w` x `h` virtual pixels: laid out at `Panel::origin`, centred on the real

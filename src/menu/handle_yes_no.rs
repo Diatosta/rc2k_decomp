@@ -2,7 +2,7 @@
 //! answer it.
 //!
 //! Only while `flow.asking` is 1. A key that `input::yes_no_for_key` takes for yes stores 1 in
-//! `pages.yes_no_answer`, one for no stores 0; either also sets `captions.left_by_key` to 1 and
+//! `pages.said_yes`, one for no stores 0; either also sets `captions.left_by_key` to 1 and
 //! leaves the screen with `menu::go_back`. Refuses what the yes/no
 //! functions refuse.
 

@@ -15,6 +15,7 @@ struct Entries<'a>(
     &'a System,
     &'a crate::race::owner::Race,
     &'a crate::saves::best_times::BestTables,
+    &'a crate::game_data::owner::GameData,
 );
 
 impl rc2k_core::menu::bests::RecordEntries for Entries<'_> {
@@ -35,14 +36,14 @@ impl rc2k_core::menu::bests::RecordEntries for Entries<'_> {
 
     fn beats(&mut self, n: u32) -> Result<bool, Refused> {
         let _ = n;
-        crate::menu::beat_target_time::beat_target_time(self.0, self.1, self.3)?;
-        Ok({ self.0.screens.event.read().trial.qualifies } == 1)
+        crate::menu::beat_target_time::beat_target_time(self.0, self.1, self.3, self.4)?;
+        Ok(self.0.screens.event.read().trial.qualifies)
     }
 
     fn enter(&mut self, n: u32) -> Result<(), Refused> {
         let menus = self.0;
         let _ = n;
-        crate::menu::enter_record_entry::enter_record_entry(menus, self.1, self.2, self.3)
+        crate::menu::enter_record_entry::enter_record_entry(menus, self.1, self.2, self.3, self.4)
     }
 }
 
@@ -51,15 +52,16 @@ pub fn record_entries_pass(
     system: &System,
     race: &crate::race::owner::Race,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
-    let players = counted_players(&menus.screens, &menus.play)?;
+    let players = counted_players(&menus.screens, &data.slots)?;
     current_event(screens, system, tables)?;
     if any_unnamed(&players)? {
         return Err(BadInput("a player without a name").into());
     }
     rc2k_core::menu::bests::record_entries(
         players.len() as u32,
-        &mut Entries(menus, system, race, tables),
+        &mut Entries(menus, system, race, tables, data),
     )
 }

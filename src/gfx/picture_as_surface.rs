@@ -17,6 +17,16 @@ use crate::gfx::set_clip::set_clip;
 const SURFACE_DWORDS: usize = 12;
 const SIZE_COUNT: u32 = 8;
 const PIXEL_KIND_COUNT: u32 = 2;
+/// The bits of the screen mode's flags a picture keeps: its size and pixel kind.
+const MODE_BITS_KEPT: u32 = 0xFFF;
+
+/// Gives the picture buffer the size and pixel kind of the screen mode.
+pub fn take_mode_flags(gfx: &crate::gfx::owner::Gfx) {
+    gfx.pictures
+        .picture
+        .flags
+        .set(gfx.display.mode.mode_flags.get() & MODE_BITS_KEPT);
+}
 
 /// The surface block for a picture with these flags, from its third dword on (the corner is not
 /// touched).
@@ -44,7 +54,11 @@ fn surface_of(
 pub fn picture_as_surface(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
     // The surface is the picture buffer by its number (`gfx::surface::Target::Picture`),
     // the surface's pixels 0 (no address).
-    let block = surface_of(&gfx.display.modes, gfx.pictures.picture.flags.get(), 0)?;
+    let block = surface_of(
+        &gfx.display.modes.borrow(),
+        gfx.pictures.picture.flags.get(),
+        0,
+    )?;
     let s = &gfx.drawing.draw_surface;
     s.width.set(block[0]);
     s.height.set(block[1]);
@@ -55,10 +69,9 @@ pub fn picture_as_surface(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
     s.format.set(block[6]);
     s.pitch.set(block[7]);
     s.pixels.set(block[8]);
-    gfx.drawing.on_picture.store(
-        gfx.pictures.picture.buffer.get(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    gfx.drawing
+        .on_picture
+        .set(Some(gfx.pictures.picture.buffer.get()).filter(|&n| n != 0));
     s.row_gap.set(block[9]);
     set_clip([s.x.get(), s.y.get(), s.width.get(), s.height.get()], gfx);
     Ok(())

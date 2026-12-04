@@ -5,6 +5,9 @@
 use crate::errors::Refused;
 use crate::text::draw_text::Canvas;
 
+/// The fault flags' end mark.
+const FAULTS_END: u32 = u32::MAX;
+
 /// (id, x, y, font) of the page's lines.
 pub fn draw_options_checklist(
     o: crate::owners::Owners<'static>,
@@ -18,7 +21,7 @@ pub fn draw_options_checklist(
         let faults = menus.lists.read().inspection_faults;
         let end = faults
             .iter()
-            .position(|f| *f == u32::MAX)
+            .position(|f| *f == FAULTS_END)
             .ok_or(crate::errors::BadInput("the fault flags without their end"))?;
         let ticks: Vec<u32> = faults[..end].to_vec();
         rc2k_core::screens::settings_pages::options_checklist(

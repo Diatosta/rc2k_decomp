@@ -32,14 +32,14 @@ fn put_leaving(menus: &Menus, l: &Leaving) {
 pub fn question(flow: &ScreenFlow, pages: &MenuPages, captions: &CaptionTables) -> Question {
     Question {
         asking: flow.read().asking,
-        answer: pages.read().yes_no_answer,
+        yes: pages.read().said_yes,
         answered: captions.read().left_by_key,
     }
 }
 
 fn put_question(flow: &ScreenFlow, pages: &MenuPages, captions: &CaptionTables, q: &Question) {
     flow.write().asking = q.asking;
-    pages.write().yes_no_answer = q.answer;
+    pages.write().said_yes = q.yes;
     captions.write().left_by_key = q.answered;
 }
 

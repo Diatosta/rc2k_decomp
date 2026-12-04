@@ -113,7 +113,11 @@ In the game's options, each player has a controller page, an axes list with a pa
   from where it rests or a side of an axis). Then the rows learnt with a button or a hat
   direction: steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera,
   pause, lights and reset car (the game has no wipers: the original reads no wipers key). An axis row and a button row of the same control both
-  count. With the H shifter switched on the buttons page has a page of rows for the
+  count. A button or hat direction learnt for one of these rows that another of them already has
+  swaps places with it (the other row gets what the learnt row had, or nothing), so one input never
+  drives two actions; the gears of the H shifter and the menu controls are groups of their own
+  and swap the same way inside them, while a driving action and a menu control may share an
+  input. With the H shifter switched on the buttons page has a page of rows for the
   shifter's gears (see "The H shifter"). The last page, "menus: ...", sets what the menus take from
   this controller: enter, back, up, down, left, right, third answer and Tab. Each row learns a
   button or a hat direction as the others do. A control left unbound keeps the controller's own
@@ -122,7 +126,10 @@ In the game's options, each player has a controller page, an axes list with a pa
   the default for that control stops working. The menus take the profile of whichever player has
   used the controller (a controller in the menus belongs to no player). The left stick of a
   gamepad, Start leaving a race and the keyboard are not changed. "Undo changes" puts the page's profile back as it was
-  when the page was entered.
+  when the page was entered. "Default controls" puts the player's profile for this controller
+  back to what a newly chosen controller of its kind gets (the bindings, axis settings, wheel
+  switch, shifter switch and button pictures of [Profiles](#profiles)); "Undo changes" then brings
+  back what the page was entered with.
 
 The texts of the axes pages and of the new rows are not in the language file: the game reads
 them from a file of its own for each language, `assets/locale/<language>.rc2k.toml`, built into
@@ -143,8 +150,9 @@ old texts; the keyboard always has its own).
 - Automatic follows SDL's gamepad type: Xbox 360 and Xbox One pads get the Xbox pictures, PS3,
   PS4 and PS5 pads the PlayStation ones, any other gamepad the Xbox look. A Steam Deck (USB id
   28DE:1205), a Steam controller, and any Valve pad when the program was started by Steam on a
-  Deck (`SteamDeck=1`) get the Steam Deck pictures. A joystick or wheel that is not a gamepad
-  shows numbers until the player picks a family.
+  Deck (`SteamDeck=1`) get the Steam Deck pictures. A joystick or wheel known by name (see
+  "Profiles") gets its own family (the FANATEC Wheel the PlayStation one); any other that is not
+  a gamepad shows numbers until the player picks a family.
 - A gamepad's buttons are bound by position (south, east, west, north, shoulders, back, start,
   the sticks' presses; SDL's own mapping puts the physical button there), so the picture is the
   one on the real button: south is A on an Xbox pad and the cross on a PlayStation one.
@@ -174,8 +182,8 @@ old texts; the keyboard always has its own).
   button actions of the race ends the gauge, so the first one the profile binds, gear up first,
   is shown); with the keyboard, numbers or the switch off the prompt is the original's text.
 
-The pictures are blended over the screen as white shapes with soft edges (16 and 32 bits, in
-the menus and over a race's frame), scaled down from the atlas's 128 px cells to the size drawn
+The pictures are blended over the screen as white shapes with soft edges (in the menus and
+over a race's frame), scaled down from the atlas's 128 px cells to the size drawn
 with an area filter (each pixel the mean of the cell pixels it covers, weighted by how much of
 each it covers) so the circles stay smooth. Where the GPU's own picture shows through a pixel the
 canvas has not written, the pixel is written white with the picture's alpha in its top byte
@@ -210,9 +218,10 @@ Learning a button, a hat direction or an axis (the page asks for the control for
 takes what moves from where the controller rests when the learning starts, so a pedal that rests
 at the end of its travel, a clutch for one, is not taken for the axis you moved. A button held
 when the learning starts (the one that opened it) counts only once it has been let go and
-pressed again. When nothing comes in five seconds, or space is pressed, or a gamepad's Back
-(Select) is held for a second, the control stays as it was; Back let go sooner is learnt like
-another button.
+pressed again. When nothing comes in five seconds, or space is pressed, the control stays as it
+was. Delete or Backspace, or a gamepad's Back (Select) held for a second, clears the row's
+binding instead (a digital row its button or hat direction, an axis row its axis; a cleared menu
+control is the controller's default again); Back let go sooner is learnt like another button.
 
 ### Profiles
 
@@ -226,6 +235,12 @@ made the first time a player uses a controller:
 - a wheel (SDL's type says so): the first axis steers; the pedals are learnt;
 - any other joystick: the first axis steers, the second accelerates up and brakes down, the
   buttons as above.
+- a controller known by name (`rc2k_core/src/input/known_devices.rs`, the one table of
+  per-controller defaults) starts with its own bindings instead. Known now: the **FANATEC Wheel**
+  (a Fanatec base with a PlayStation rim): the wheel over 270 degrees of its 900, the throttle and
+  brake pedals (both resting high), the paddles for gear up and down, circle the handbrake,
+  triangle the camera, options the pause, share the lights, the H shifter on, and in the menus
+  cross enters, circle goes back, square is the third answer and the D-pad moves.
 
 Steering, accelerating and braking can be bound to an **axis**: the whole of a centred axis
 (steering), a pedal (from the end it rests at), or one side of a centred axis. Every control can

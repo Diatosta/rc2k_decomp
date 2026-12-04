@@ -2,7 +2,7 @@
 //!
 //! It goes through the menu's items (0x5C bytes each after a 4-byte head, ended by -1) until
 //! one's type (its first field) is the highlighted item `loop_flags.item`. For that one it stores the
-//! item's action value in `draw_work.action_mode`, calls the item's action with that
+//! whether the item's action value is the staying one in `draw_work.action_stays`, calls the item's action with that
 //! value, and then sets `loop_flags.item` to the item's type again, whatever the action did to
 //! it. No item is found: nothing happens. The first item is looked at without being checked
 //! for the end mark. Refuses a menu without an end in its first 256 items.
@@ -38,8 +38,8 @@ pub fn run_item_action(
     )?;
     if let Some(n) = found {
         let item = &items[n as usize];
-        let value = item.fixed().action_value;
-        screens.draw_work.write().action_mode = value;
+        screens.draw_work.write().action_stays =
+            item.fixed().action_value == rc2k_core::menu::tables::STAYING_ACTION;
         let action = item.fixed().action;
         if menu == menus.tables.menus.main_menu.id() {
             // The main menu's items run the whole game (an event, a race, a viewer): a trouble
@@ -61,6 +61,6 @@ pub fn run_item_action(
         event_over: screens.event.read().event_over,
         leave_screen: screens.loop_flags.read().leave_screen,
         event_left: screens.loop_flags.read().event_left,
-        action_mode: screens.draw_work.read().action_mode,
+        stays: screens.draw_work.read().action_stays,
     })
 }

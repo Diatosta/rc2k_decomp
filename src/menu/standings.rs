@@ -5,33 +5,50 @@
 //! Also the drivers (-1 at the end) and the players.
 
 use crate::errors::{BadInput, FatalError, Refused};
-use crate::menu::owner::Play;
+use crate::game_data::drivers_store::END as DRIVERS_END;
+use crate::game_data::owner::Cars;
+use crate::game_data::players_store::PlayerSlots;
 use crate::menu::owner::Screens;
-use crate::menu::owner::{Cars, Menus};
 pub use crate::system::owner::System;
 use rc2k_core::menu::standings::{self, NAME_LEN};
 
 use crate::saves::best_times::BestTables;
-use rc2k_core::saves::rankings::{BKey, ChampHistory, HistoryEntry, RankedTimes};
+use rc2k_core::saves::rankings::{BKey, ChampHistory, HistoryEntry, Racer, RankedTimes};
 /// "Any group" for the first-player searches.
 pub const ANY_GROUP: u32 = standings::ANY_GROUP;
 
-/// A player's record, typed.
-pub type PlayerCell<'a> = &'a crate::menu::players_store::PlayerRecord;
+pub use crate::game_data::players_store::PlayerCell;
 
 /// Whether any of the players has no name (a null name place).
 pub(super) fn any_unnamed(players: &[PlayerCell]) -> Result<bool, crate::errors::BadInput> {
     Ok(players.iter().any(|p| p.get().name_player().is_none()))
 }
 
-/// Player `n`'s record (`n` one of the four).
-pub fn player(menus: &Menus, n: u32) -> PlayerCell<'_> {
-    &menus.play.slots.records[n as usize]
+/// An entry's computer driver or player.
+#[derive(Clone, Copy)]
+pub(super) enum Owner<'a> {
+    Driver(usize),
+    Player(PlayerCell<'a>),
 }
 
-/// `player` for a caller that holds only the players' slots.
-pub(super) fn player_in(play: &Play, n: u32) -> PlayerCell<'_> {
-    &play.slots.records[n as usize]
+/// The driver (computer, by `find_cpu_team`) or player of a history entry; refused for a player
+/// past the fourth.
+pub(super) fn owner<'a>(
+    e: &HistoryEntry,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<Owner<'a>, Refused> {
+    match e.racer() {
+        Some(Racer::Computer) => Ok(Owner::Driver(crate::menu::find_cpu_team::find_cpu_team(
+            e.first, data,
+        )?)),
+        Some(Racer::Player(n)) => Ok(Owner::Player(player(&data.slots, n))),
+        None => Err(BadInput("a player past 4 or missing").into()),
+    }
+}
+
+/// Player `n`'s record (`n` one of the four).
+pub fn player(slots: &PlayerSlots, n: u32) -> PlayerCell<'_> {
+    &slots.records[n as usize]
 }
 
 /// How many drivers a `do .. while` walks: the first always, then each while its first dword
@@ -42,9 +59,9 @@ pub fn walked(cars: &Cars) -> Result<usize, BadInput> {
     let all = &tables.drivers;
     let count = 1 + all[1..]
         .iter()
-        .take_while(|d| d.name_entry != u32::MAX)
+        .take_while(|d| d.name_entry != DRIVERS_END)
         .count();
-    if count == all.len() && tables.end != u32::MAX {
+    if count == all.len() && tables.end != DRIVERS_END {
         return Err(BadInput("the drivers without their end entry"));
     }
     Ok(count)
@@ -162,7 +179,7 @@ pub(super) fn walked_drivers(
 /// A player as a stage record's holder: the `figure`, nationality, car and the name's
 /// 0x20 bytes (copied past the NUL too).
 pub(super) fn as_holder(
-    play: &Play,
+    slots: &PlayerSlots,
     p: &rc2k_core::menu::player::Player,
 ) -> Result<
     (
@@ -176,16 +193,16 @@ pub(super) fn as_holder(
         car: p.car_number,
         speed: p.figure,
     };
-    Ok((row, name_of(play, p)?))
+    Ok((row, name_of(slots, p)?))
 }
 
 /// The player's name, `N` bytes from its start (bounded by the names' store: a name that lacks
 /// its end is read on past it).
 pub fn name_of<const N: usize>(
-    play: &Play,
+    slots: &PlayerSlots,
     p: &rc2k_core::menu::player::Player,
 ) -> Result<[u8; N], BadInput> {
-    let bytes = crate::menu::player_names::NameAt::of(name_player(p)?).tail(play);
+    let bytes = crate::game_data::player_names::NameAt::of(name_player(p)?).tail(slots);
     bytes
         .get(..N)
         .map(|b| std::array::from_fn(|i| b[i]))
@@ -194,7 +211,7 @@ pub fn name_of<const N: usize>(
 
 /// Whose name the player has; refused without one.
 pub fn name_player(p: &rc2k_core::menu::player::Player) -> Result<usize, BadInput> {
-    crate::menu::player_names::name_of(p)
+    crate::game_data::player_names::name_of(p)
 }
 
 /// The player's name as the entries carry it.
@@ -207,24 +224,27 @@ pub(super) fn name_id_of(
 }
 
 /// Runs `f` on the kept player name, the sorts' swap buffer (a copy of it, put back after).
-pub(super) fn with_kept_name<R>(play: &Play, f: impl FnOnce(&mut [u8; NAME_LEN]) -> R) -> R {
-    let mut all = play.slots.names.kept_name.read();
+pub(super) fn with_kept_name<R>(
+    slots: &PlayerSlots,
+    f: impl FnOnce(&mut [u8; NAME_LEN]) -> R,
+) -> R {
+    let mut all = slots.names.kept_name.read();
     let [kept @ .., _] = &mut all;
     let r = f(kept);
-    play.slots.names.kept_name.write(&all);
+    slots.names.kept_name.write(&all);
     r
 }
 
 /// The players `0 .. Event.player_count`: refused at 0, past 4 or with one missing.
 pub(super) fn counted_players<'a>(
     screens: &Screens,
-    play: &'a Play,
+    slots: &'a PlayerSlots,
 ) -> Result<Vec<PlayerCell<'a>>, BadInput> {
     let n: u32 = screens.event.read().player_count;
     if n == 0 || n > 4 {
         return Err(BadInput("a player count of 0 or past 4"));
     }
-    Ok((0..n).map(|k| player_in(play, k)).collect())
+    Ok((0..n).map(|k| player(slots, k)).collect())
 }
 
 /// The current record's event (the record table, `section`, `index`; its `event_slot`): its place
@@ -235,13 +255,13 @@ pub(super) fn current_event(
     system: &System,
     tables: &BestTables,
 ) -> Result<usize, BadInput> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section: u32 = screens.event.read().section;
     let index: u32 = screens.event.read().stage_in_section;
     if section >= 64
         || index >= 64
         || !crate::records::find_record::has_section(
-            &system.records().stage_tables,
+            &system.records().stage_tables(),
             table,
             section,
             600,
@@ -250,12 +270,14 @@ pub(super) fn current_event(
         return Err(BadInput("a record past the table"));
     }
     let record = crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         index as i32,
         section,
     )?;
-    let event = record.record(&system.records().stage_tables)?.event_slot() as usize;
+    let event = record
+        .record(&system.records().stage_tables())?
+        .event_slot() as usize;
     if !tables.stage_times.with(|t| event < t.stages.len())? {
         return Err(BadInput("an event past the stages' best times"));
     }
@@ -289,12 +311,12 @@ const SORTED: u32 = standings::SORTED as u32;
 /// Refused without a table.
 pub(super) fn sort_table_a(
     screens: &Screens,
-    play: &Play,
+    slots: &PlayerSlots,
     tables: &BestTables,
     key: rc2k_core::saves::entries::Field,
 ) -> Result<(), BadInput> {
     with_a(tables, |t| {
-        with_kept_name(play, |kept| {
+        with_kept_name(slots, |kept| {
             rc2k_core::saves::rankings::sort_a(t, SORTED as usize, key, kept);
         });
     })?;
@@ -311,7 +333,7 @@ pub(super) fn sort_table_a(
 /// no table or a group past 4.
 pub fn enter_best(
     screens: &Screens,
-    play: &Play,
+    slots: &PlayerSlots,
     tables: &BestTables,
     group: Option<u32>,
     score: fn(&rc2k_core::menu::player::Player) -> u32,
@@ -320,7 +342,7 @@ pub fn enter_best(
     if n >= 4 {
         return Err(BadInput("a current player past 3 or missing"));
     }
-    let p = player_in(play, n);
+    let p = player(slots, n);
     let group = group.unwrap_or(p.get().class);
     let scores = &tables.scores;
     let (true, true, false) = (
@@ -339,10 +361,10 @@ pub fn enter_best(
         car: p.get().car_number,
         group: p.get().class,
         name_id,
-        name: name_of(play, &p.get())?,
+        name: name_of(slots, &p.get())?,
     };
     scores.with(|t| {
-        with_kept_name(play, |kept| {
+        with_kept_name(slots, |kept| {
             s::enter_best(&mut t.groups[group as usize], &best, kept);
         });
     })?;
@@ -354,13 +376,13 @@ pub fn enter_best(
 /// entry not below one moves up). Refused without a table.
 pub(super) fn sort_table_b(
     screens: &Screens,
-    play: &Play,
+    slots: &PlayerSlots,
     tables: &BestTables,
     key: BKey,
     down: bool,
 ) -> Result<(), BadInput> {
     with_b(tables, |t| {
-        with_kept_name(play, |kept| {
+        with_kept_name(slots, |kept| {
             rc2k_core::saves::rankings::sort_b(t, SORTED as usize, key, down, kept);
         });
     })?;
@@ -388,7 +410,7 @@ pub struct Numbered {
 /// `number` field. Refused, before any write, when a counted entry's player is past 4 or
 /// not there.
 pub(super) fn number_table(
-    play: &Play,
+    slots: &PlayerSlots,
     tables: &BestTables,
     table: Which,
     which: rc2k_core::menu::standings::Numbering,
@@ -418,7 +440,7 @@ pub(super) fn number_table(
         };
         last_number = n;
         if p != 0 {
-            let record = player_in(play, p - 1);
+            let record = player(slots, p - 1);
             record.update(|q| *number(q) = n);
         }
     }

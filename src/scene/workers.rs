@@ -43,7 +43,7 @@ pub use list_runs::{draw_list_in_runs, list_runs_wanted};
 /// reads it: its own copy (`set_game_part_racing` for the game's part, `draw_parts` for every
 /// part when a scope opens).
 pub fn in_race(part: &PartScratch) -> bool {
-    part.in_race.is_set()
+    part.in_race.get()
 }
 
 /// The game's part is told a race has begun or ended, on the game's thread, where the race flag
@@ -55,17 +55,13 @@ pub fn set_game_part_racing(scratch: &DrawingScratch, racing: bool) {
 /// The game's part is told the screen's figures, on the game's thread, where a screen mode is
 /// set; every other part gets them when a drawing scope opens.
 pub fn set_game_part_screen(scratch: &DrawingScratch, width: u32, height: u32, bits: u32) {
-    for (cell, figure) in scratch
+    scratch
         .game_scratch()
         .screen_size
-        .iter()
-        .zip([width, height, bits])
-    {
-        cell.set(figure);
-    }
+        .set([width, height, bits]);
 }
 
-/// The owners whose draw-shared stores a drawing reads: lent to the parts of a drawing scope
+/// The owners whose drawing stores a drawing reads: lent to the parts of a drawing scope
 /// (`draw_parts`), or read from on the game's thread (`DrawReads::on_game_thread`).
 #[derive(Clone, Copy)]
 pub struct LentOwners<'a> {
@@ -113,18 +109,17 @@ pub struct Lent<'s> {
     shadow_skids: crate::memory::session::ArcRead<crate::race::shadow_skids_store::ShadowSkids>,
     light_records: crate::memory::session::ArcRead<crate::race::light_records_store::LightRecords>,
     /// The finish state's "no place" switch as the frame began.
-    no_place: u32,
+    no_place: bool,
     // The frame's work and the panel.
     frame_work: crate::memory::session::PlainRead<crate::race::frame_store::FrameWork>,
-    frame_cars: &'s crate::race::frame_view::FrameCars,
+    frame_cars: crate::race::frame_view::LentCars,
     panel: crate::memory::session::PlainRead<crate::race::panel_store::Panel>,
     // The cars' blocks and the view variables.
-    car_blocks: crate::memory::session::PhaseRead<'s, crate::race::blocks_store::CarBlocks>,
-    car_parts: crate::memory::session::PhaseRead<'s, crate::race::car_parts_store::CarParts>,
-    view_and_records:
-        crate::memory::session::PhaseRead<'s, crate::race::groups_store::ViewAndRecords>,
+    car_blocks: crate::memory::session::ArcRead<crate::race::blocks_store::CarBlocks>,
+    car_parts: crate::memory::session::ArcRead<crate::race::car_parts_store::CarParts>,
+    view_and_records: crate::memory::session::ArcRead<crate::race::groups_store::ViewAndRecords>,
     // The system's screen.
-    screen: crate::memory::session::PhaseRead<'s, crate::memory::session::Screen>,
+    screen: crate::memory::session::PlainRead<crate::memory::session::Screen>,
     net_race: &'s rc2k_core::net::net_race::NetRaceSlot,
     // The course's groups.
     course_lists: crate::memory::session::PlainRead<crate::race::course_lists_store::CourseLists>,
@@ -138,9 +133,8 @@ pub struct Lent<'s> {
     checkpoints: crate::memory::session::ArcRead<crate::race::checkpoints_store::Checkpoints>,
     vars: crate::race::vars_store::DrawnVars,
     view: crate::race::view_store::DrawnView,
-    work: crate::memory::session::PhaseRead<'s, crate::race::work_store::RaceWork>,
-    physics_tables:
-        crate::memory::session::PhaseRead<'s, crate::physics::tables_store::PhysicsTables>,
+    work: crate::memory::session::ArcRead<crate::race::work_store::RaceWork>,
+    physics_tables: crate::memory::session::ArcRead<crate::physics::tables_store::PhysicsTables>,
     // The frame's matrices and the physics' contact work.
     matrices: crate::memory::session::PlainRead<crate::race::matrices_store::SceneMatrices>,
     lit_faces: crate::memory::session::PlainRead<crate::physics::lit_faces_store::LitFaces>,
@@ -152,7 +146,6 @@ pub struct Lent<'s> {
 
 impl<'s> Lent<'s> {
     fn new(scope: &'s DrawScope<'_>, owners: LentOwners<'s>) -> Self {
-        use crate::memory::session::PhaseRead;
         let LentOwners {
             race,
             scene,
@@ -182,14 +175,17 @@ impl<'s> Lent<'s> {
             no_place: race.replay.no_place(),
             // The frame's work and the panel.
             frame_work: crate::memory::session::PlainRead::lend(&race.frame.frame_work, scope),
-            frame_cars: &race.frame.cars,
+            frame_cars: race.frame.cars.lend(),
             panel: crate::memory::session::PlainRead::lend(&race.frame.panel, scope),
             // The cars' blocks and the view variables.
-            car_blocks: PhaseRead::lend(&race.shared.car_blocks, scope),
-            car_parts: PhaseRead::lend(&race.shared.car_parts, scope),
-            view_and_records: PhaseRead::lend(&race.frame.view_and_records, scope),
+            car_blocks: crate::memory::session::ArcRead::lend(&race.shared.car_blocks, scope),
+            car_parts: crate::memory::session::ArcRead::lend(&race.shared.car_parts, scope),
+            view_and_records: crate::memory::session::ArcRead::lend(
+                &race.frame.view_and_records,
+                scope,
+            ),
             // The system's screen.
-            screen: PhaseRead::lend(&system.session.screen, scope),
+            screen: crate::memory::session::PlainRead::lend(&system.session.screen, scope),
             net_race: &net.race_slot,
             // The course's groups.
             course_lists: crate::memory::session::PlainRead::lend(&race.course.lists, scope),
@@ -204,10 +200,13 @@ impl<'s> Lent<'s> {
             number_vars: crate::memory::session::PlainRead::lend(&race.course.number_vars, scope),
             switches: crate::memory::session::PlainRead::lend(&race.shared.switches, scope),
             checkpoints: crate::memory::session::ArcRead::lend(&race.shared.checkpoints, scope),
-            vars: race.shared.vars.get().drawn(),
-            view: race.shared.view.get().drawn(),
-            work: PhaseRead::lend(&race.shared.work, scope),
-            physics_tables: PhaseRead::lend(&race.shared.physics_tables, scope),
+            vars: race.shared.vars().drawn(),
+            view: race.shared.view().drawn(),
+            work: crate::memory::session::ArcRead::lend(&race.shared.work, scope),
+            physics_tables: crate::memory::session::ArcRead::lend(
+                &race.shared.physics_tables,
+                scope,
+            ),
             // The frame's matrices and the physics' contact work.
             matrices: crate::memory::session::PlainRead::lend(&race.frame.matrices, scope),
             lit_faces: crate::memory::session::PlainRead::lend(&race.physics.lit_faces, scope),
@@ -245,14 +244,14 @@ impl<'s> Lent<'s> {
             no_place: self.no_place,
             // The frame's work and the panel.
             frame_work: (&self.frame_work).into(),
-            frame_cars: self.frame_cars,
+            frame_cars: (&self.frame_cars).into(),
             panel: (&self.panel).into(),
             // The cars' blocks and the view variables.
-            car_blocks: &self.car_blocks,
-            car_parts: &self.car_parts,
-            view_and_records: &self.view_and_records,
+            car_blocks: (&self.car_blocks).into(),
+            car_parts: (&self.car_parts).into(),
+            view_and_records: (&self.view_and_records).into(),
             // The system's screen.
-            screen: &self.screen,
+            screen: *self.screen,
             net_race: self.net_race,
             // The course's groups.
             course_lists: (&self.course_lists).into(),
@@ -266,8 +265,8 @@ impl<'s> Lent<'s> {
             checkpoints: (&self.checkpoints).into(),
             vars: crate::race::vars_store::DrawnVarsRef::Copy(&self.vars),
             view: crate::race::view_store::DrawnViewRef::Copy(&self.view),
-            work: &self.work,
-            physics_tables: &self.physics_tables,
+            work: (&self.work).into(),
+            physics_tables: (&self.physics_tables).into(),
             // The frame's matrices and the physics' contact work.
             matrices: (&self.matrices).into(),
             lit_faces: (&self.lit_faces).into(),
@@ -279,7 +278,7 @@ impl<'s> Lent<'s> {
     }
 }
 
-/// The draw-shared stores as a drawing reads them: a part's from the scope's `Lent` (handed to
+/// The drawing stores as a drawing reads them: a part's from the scope's `Lent` (handed to
 /// it by `draw_parts`), or the game's thread's from their owners outside a drawing scope
 /// (`on_game_thread`). Read only: no drawing writes them.
 #[derive(Clone, Copy)]
@@ -313,25 +312,28 @@ pub struct DrawReads<'a> {
     /// The models' light records (`race::owner_frame::Frame::light_records`).
     pub light_records: crate::race::light_records_store::LightRecordsRef<'a>,
     /// The finish state's "no place" switch (`race::owner_replay::Replay::no_place`).
-    pub no_place: u32,
+    pub no_place: bool,
     // The frame's work and the panel.
     /// The frame's draw work (`race::owner_frame::Frame::frame_work`).
     pub frame_work: crate::race::frame_store::FrameWorkRef<'a>,
     /// The cars' snapshot for this frame's drawing (`race::frame_view`).
-    pub frame_cars: &'a crate::race::frame_view::FrameCars,
+    pub frame_cars: crate::race::frame_view::FrameCarsRef<'a>,
     /// The hud's panel (`race::owner_frame::Frame::panel`).
     pub panel: crate::race::panel_store::PanelRef<'a>,
     // The cars' blocks and the view variables.
     /// The cars' blocks (`race::owner_replay::Replay::car_blocks`).
-    pub car_blocks: &'a crate::race::blocks_store::CarBlocks,
+    pub car_blocks:
+        crate::memory::drawn_table::DrawnTable<'a, crate::race::blocks_store::CarBlocks>,
     /// What the drawing keeps of each car (`race::owner_shared::RaceShared::car_parts`).
-    pub car_parts: &'a crate::race::car_parts_store::CarParts,
+    pub car_parts:
+        crate::memory::drawn_table::DrawnTable<'a, crate::race::car_parts_store::CarParts>,
     /// The shared view variables and the view records
     /// (`race::owner_frame::Frame::view_and_records`).
-    pub view_and_records: &'a crate::race::groups_store::ViewAndRecords,
+    pub view_and_records:
+        crate::memory::drawn_table::DrawnTable<'a, crate::race::groups_store::ViewAndRecords>,
     // The system's screen.
     /// The screen's figures (`system::owner::Session::screen`).
-    pub screen: &'a crate::memory::session::Screen,
+    pub screen: crate::memory::session::Screen,
     /// The network game's slot: whether one is on, this machine's car and the players' count
     /// (`net::owner::Net::race_slot`), read live: the receiving thread can end the game.
     pub net_race: &'a rc2k_core::net::net_race::NetRaceSlot,
@@ -367,10 +369,11 @@ pub struct DrawReads<'a> {
     pub view: crate::race::view_store::DrawnViewRef<'a>,
     /// The race's work variables (`race::owner_shared::RaceShared::work`): the cars' block
     /// handles, the number textures, the loose parts' slots, the credits flag.
-    pub work: &'a crate::race::work_store::RaceWork,
+    pub work: crate::race::work_store::RaceWorkRef<'a>,
     /// The physics' tables and work variables (`race::owner_shared::RaceShared::physics_tables`):
     /// the ground kinds, the scene's clock, the drops the models are placed by.
-    pub physics_tables: &'a crate::physics::tables_store::PhysicsTables,
+    pub physics_tables:
+        crate::memory::drawn_table::DrawnTable<'a, crate::physics::tables_store::PhysicsTables>,
     // The frame's matrices and the physics' contact work.
     /// The frame's matrices (`race::owner_frame::Frame::matrices`): the identity and the work
     /// matrices the views are made from, the fourth columns the views hold from.
@@ -442,14 +445,16 @@ impl<'a> DrawReads<'a> {
             no_place: race.replay.no_place(),
             // The frame's work and the panel.
             frame_work: (&race.frame.frame_work).into(),
-            frame_cars: &race.frame.cars,
+            frame_cars: (&race.frame.cars).into(),
             panel: (&race.frame.panel).into(),
             // The cars' blocks and the view variables.
-            car_blocks: race.shared.car_blocks.get(),
-            car_parts: race.shared.car_parts.get(),
-            view_and_records: race.frame.view_and_records.get(),
+            car_blocks: crate::memory::drawn_table::DrawnTable::Store(&race.shared.car_blocks),
+            car_parts: crate::memory::drawn_table::DrawnTable::Store(&race.shared.car_parts),
+            view_and_records: crate::memory::drawn_table::DrawnTable::Store(
+                &race.frame.view_and_records,
+            ),
             // The system's screen.
-            screen: system.session.screen.get(),
+            screen: system.session.screen.copied(),
             net_race: &net.race_slot,
             // The course's groups.
             course_lists: crate::race::course_lists_store::CourseListsRef::Store(
@@ -465,10 +470,12 @@ impl<'a> DrawReads<'a> {
             number_vars: crate::race::numbers_store::NumberVarsRef::Store(&race.course.number_vars),
             switches: crate::race::switches_store::FrameSwitchesRef::Store(&race.shared.switches),
             checkpoints: race.shared.checkpoints(),
-            vars: crate::race::vars_store::DrawnVarsRef::Store(race.shared.vars.get()),
-            view: crate::race::view_store::DrawnViewRef::Store(race.shared.view.get()),
-            work: race.shared.work.get(),
-            physics_tables: race.shared.physics_tables.get(),
+            vars: crate::race::vars_store::DrawnVarsRef::Store(race.shared.vars_cell()),
+            view: crate::race::view_store::DrawnViewRef::Store(race.shared.view_cell()),
+            work: crate::race::work_store::RaceWorkRef::Store(&race.shared.work),
+            physics_tables: crate::memory::drawn_table::DrawnTable::Store(
+                &race.shared.physics_tables,
+            ),
             // The frame's matrices and the physics' contact work.
             matrices: (&race.frame.matrices).into(),
             lit_faces: (&race.physics.lit_faces).into(),
@@ -617,7 +624,7 @@ pub struct PartRun<'a> {
 }
 
 /// Parts 0 .. `slots.len()` (`part(run, reads)`, at most `COUNT`, each on its own scratch and the
-/// view slot `slots[n]`, which are distinct, reading the draw-shared stores of `owners` through
+/// view slot `slots[n]`, which are distinct, reading the drawing stores of `owners` through
 /// `reads`) drawn beside each other as `draw_beside` draws two: the first on the game's thread,
 /// each other on a drawing thread, each from the working state as it is now; their drawing put
 /// together and their changes put back in their order. `after(n)` runs on the game's thread once
@@ -663,7 +670,7 @@ pub fn players_beside() -> bool {
 /// drawing thread with its own copy of the working state, all set from the game's own at the
 /// start; the other parts' noted drawing put after part 0's in their order, and each copy's
 /// changes put into the game's own in that order, `after(n)` run after part `n`'s (part 0's
-/// once all have ended). While the parts are drawn (a `DrawScope`) the draw-shared stores are lent
+/// once all have ended). While the parts are drawn (a `DrawScope`) the drawing stores are lent
 /// to them (`Lent`): each part reads them through the `DrawReads` it is handed, which lives
 /// only for its call.
 fn draw_parts(
@@ -679,7 +686,7 @@ fn draw_parts(
     // The render states' cache as the list began, what each other part starts from.
     let scratch_owner = &owners.scene.scratch;
     let first_cache = &scratch_owner.game_scratch().cache;
-    let cache_start = crate::d3d::render_cache::current(first_cache);
+    let cache_start = crate::draw_calls::states::render_cache::current(first_cache);
     // The held matrix columns likewise (`scene::view_matrices::Held`), in the race's
     // matrices; every part, the first too, holds its own while the scope is open.
     let point_count = owners.race.course.course.borrow().scene_point_count;
@@ -689,15 +696,13 @@ fn draw_parts(
     let control = crate::math::x87::control_word();
     // Whether a race is on, as the parts' noted drawing reads it inside the scope (`in_race`).
     let racing = owners.race.course.in_race();
-    let screen = owners.system.session.screen.get();
-    let screen_size = [screen.width.get(), screen.height.get(), screen.bits.get()];
+    let screen = owners.system.session.screen.copied();
+    let screen_size = [screen.width, screen.height, screen.bits];
     for scratch in scratch_owner.all_parts_on_game_thread() {
         scratch.in_race.set(racing);
-        for (cell, figure) in scratch.screen_size.iter().zip(screen_size) {
-            cell.set(figure);
-        }
+        scratch.screen_size.set(screen_size);
     }
-    // The parts are drawn from here until every one has ended: the draw-shared stores
+    // The parts are drawn from here until every one has ended: the drawing stores
     // lent.
     let scope = DrawScope::open(scratch_owner);
     let lent = Lent::new(&scope, owners);
@@ -711,7 +716,7 @@ fn draw_parts(
         let view = scratch_owner.claim_view(slots[n], &turn);
         scratch.points.begin_run(point_count);
         crate::math::x87::set_control_word(control);
-        crate::d3d::run_states::begin_run(scratch, &cache_start);
+        crate::draw_calls::states::run_states::begin_run(scratch, &cache_start);
         crate::scene::view_matrices::begin_part(scratch, columns_start);
         let result = part(
             PartRun {
@@ -722,11 +727,11 @@ fn draw_parts(
             },
             lent.reads(),
         );
-        let states = crate::d3d::run_states::end_run(scratch);
+        let states = crate::draw_calls::states::run_states::end_run(scratch);
         let columns = crate::scene::view_matrices::end_part(scratch).unwrap_or(columns_start);
         ended(n);
         scratch.points.end_run();
-        let noted = crate::d3d::device::take_noted(scratch);
+        let noted = crate::draw_calls::fans::noted::take_noted(scratch);
         set_index(0);
         OtherRun {
             result,
@@ -799,19 +804,23 @@ fn draw_parts(
     for (n, mut run) in others.into_iter().enumerate() {
         result = result.and(run.result);
         // Its fans before it set a state draw with what the earlier runs left.
-        let carried = crate::d3d::run_states::carried(first_cache);
-        crate::d3d::run_states::patch(&mut run.noted.commands, &run.states, &carried);
-        crate::d3d::device::put_noted(scratch_owner.game_scratch(), run.noted);
-        crate::d3d::run_states::carry(first_cache, &run.states, &cache_start);
+        let carried = crate::draw_calls::states::run_states::carried(first_cache);
+        crate::draw_calls::states::run_states::patch(
+            &mut run.noted.commands,
+            &run.states,
+            &carried,
+        );
+        crate::draw_calls::fans::noted::put_noted(scratch_owner.game_scratch(), run.noted);
+        crate::draw_calls::states::run_states::carry(first_cache, &run.states, &cache_start);
         crate::scene::view_matrices::merge_columns(matrices, &columns_start, &run.columns);
         if result.is_ok() {
             // What it draws takes the merged states.
-            crate::d3d::device::forget_states(scratch_owner.game_scratch());
+            crate::draw_calls::fans::noted::forget_states(scratch_owner.game_scratch());
             result = after(n + 1);
         }
     }
     // The game's thread drew run 0 with its own states: the next fan takes the merged ones.
-    crate::d3d::device::forget_states(scratch_owner.game_scratch());
+    crate::draw_calls::fans::noted::forget_states(scratch_owner.game_scratch());
     result
 }
 
@@ -820,7 +829,7 @@ struct OtherRun {
     result: Result<(), Refused>,
     noted: crate::render::CommandList,
     /// Where it set the render states.
-    states: crate::d3d::run_states::RunStates,
+    states: crate::draw_calls::states::run_states::RunStates,
     /// The held matrix columns it left.
     columns: crate::scene::view_matrices::Columns,
 }
@@ -885,7 +894,7 @@ impl<'a> Helper<'a> {
 /// What a part's state was as it handed a piece aside: what the piece starts from.
 struct AsideStart {
     point_count: u32,
-    cache: crate::d3d::render_cache::Cache,
+    cache: crate::draw_calls::states::render_cache::Cache,
     columns: Option<crate::scene::view_matrices::Columns>,
     control: u16,
     in_race: bool,
@@ -899,7 +908,7 @@ struct AsideStart {
 pub struct AsideRun {
     pub result: Result<(), Refused>,
     pub noted: crate::render::CommandList,
-    states: crate::d3d::run_states::RunStates,
+    states: crate::draw_calls::states::run_states::RunStates,
     /// The held matrix columns it left, if it held any.
     columns: Option<crate::scene::view_matrices::Columns>,
 }
@@ -914,17 +923,15 @@ fn run_aside(
     scratch.points.begin_run(start.point_count);
     scratch.in_race.set(start.in_race);
     scratch.records_taken.set(start.records_taken);
-    for (cell, figure) in scratch.screen_size.iter().zip(start.screen_size) {
-        cell.set(figure);
-    }
+    scratch.screen_size.set(start.screen_size);
     crate::math::x87::set_control_word(start.control);
-    crate::d3d::run_states::begin_run(scratch, &start.cache);
+    crate::draw_calls::states::run_states::begin_run(scratch, &start.cache);
     crate::scene::view_matrices::set_part_columns(scratch, start.columns);
     let result = piece(scratch, reads);
-    let states = crate::d3d::run_states::end_run(scratch);
+    let states = crate::draw_calls::states::run_states::end_run(scratch);
     let columns = crate::scene::view_matrices::end_part(scratch);
     scratch.points.end_run();
-    let noted = crate::d3d::device::take_noted(scratch);
+    let noted = crate::draw_calls::fans::noted::take_noted(scratch);
     AsideRun {
         result,
         noted,
@@ -974,11 +981,17 @@ impl Aside<'_> {
                 run_aside(&scratch, &self.start, lent.reads(), piece)
             }
         };
-        let carried = crate::d3d::run_states::carried(&self.part.cache);
-        crate::d3d::run_states::patch(&mut run.noted.commands, &run.states, &carried);
-        let now = crate::d3d::render_cache::current(&self.part.cache);
-        if crate::d3d::run_states::drew_before_texture(&run.noted.commands, &run.states)
-            && !crate::d3d::render_cache::same_texture(&now, &self.start.cache)
+        let carried = crate::draw_calls::states::run_states::carried(&self.part.cache);
+        crate::draw_calls::states::run_states::patch(
+            &mut run.noted.commands,
+            &run.states,
+            &carried,
+        );
+        let now = crate::draw_calls::states::render_cache::current(&self.part.cache);
+        if crate::draw_calls::states::run_states::drew_before_texture(
+            &run.noted.commands,
+            &run.states,
+        ) && !crate::draw_calls::states::render_cache::same_texture(&now, &self.start.cache)
         {
             crate::program_log::log(
                 "workers: a piece drawn aside drew before setting its texture (not as one thread)",
@@ -994,8 +1007,8 @@ impl Aside<'_> {
             std::ptr::eq(self.part, self.scratch.game_scratch()),
             "a piece drawn aside of a part other than the first"
         );
-        crate::d3d::device::put_noted(self.part, run.noted);
-        crate::d3d::run_states::carry_set(&self.part.cache, &run.states);
+        crate::draw_calls::fans::noted::put_noted(self.part, run.noted);
+        crate::draw_calls::states::run_states::carry_set(&self.part.cache, &run.states);
         // The point records it wrote, as the part would have them after it; the piece's own
         // set back to 0 for the next piece.
         {
@@ -1003,7 +1016,7 @@ impl Aside<'_> {
             crate::scene::point_records::put_written(&scratch, self.part);
             crate::scene::point_records::clear_written(&scratch);
         }
-        crate::d3d::device::forget_states(self.part);
+        crate::draw_calls::fans::noted::forget_states(self.part);
         run.result
     }
 
@@ -1048,15 +1061,12 @@ pub fn draw_aside<'a, R>(
 ) -> R {
     let start = AsideStart {
         point_count,
-        cache: crate::d3d::render_cache::current(&part.cache),
+        cache: crate::draw_calls::states::render_cache::current(&part.cache),
         columns: crate::scene::view_matrices::part_columns(part),
         control: crate::math::x87::control_word(),
-        in_race: part.in_race.is_set(),
-        records_taken: part.records_taken.is_set(),
-        screen_size: part
-            .screen_size
-            .each_ref()
-            .map(crate::memory::session::PlainDword::get),
+        in_race: part.in_race.get(),
+        records_taken: part.records_taken.get(),
+        screen_size: part.screen_size.get(),
     };
     set_aside_turn(false);
     let Some(pool) = helper.pool else {

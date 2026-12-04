@@ -6,24 +6,42 @@ use crate::errors::Refused;
 use crate::race::owner::Race;
 use crate::race::replay_work_store::ReplayWork;
 use rc2k_core::audio::commands::Command;
+use rc2k_core::race::outcome::RaceOutcome;
+use std::sync::atomic::Ordering::Relaxed;
 
-/// Where a header setting lives in the race's variables (its first place).
-pub(super) fn setting_cell(
-    race: &Race,
-    s: rc2k_core::race::replay::Setting,
-) -> &dyn crate::memory::session::DwordLike {
+/// The race's variable a header setting lives in (its first place).
+pub(super) fn setting_get(race: &Race, s: rc2k_core::race::replay::Setting) -> u32 {
     let shared = &race.shared;
     use rc2k_core::race::replay::Setting::*;
     match s {
-        Seed => &shared.tables().noise_seed,
-        StartPlace => &shared.tables().start_place,
-        ArcadeCars => &shared.tables().arcade_cars,
-        Stage => &shared.vars.get().stage_number,
-        Mode => &shared.vars.get().run_kind,
-        Players => &shared.view.get().players,
-        Cars => &shared.view.get().race_cars,
-        Kind(n) => &race.car_blocks().cars[n as usize].car_kind,
-        GameOver(n) => &race.car_blocks().cars[n as usize].stop_state,
+        Seed => shared.tables().noise_seed,
+        StartPlace => shared.tables().start_place,
+        ArcadeCars => shared.tables().arcade_cars,
+        Stage => shared.vars().stage_number,
+        Mode => shared.vars().run_kind,
+        Players => shared.view().players,
+        Cars => shared.view().race_cars,
+        Kind(n) => race.car_blocks().cars[n as usize].car_kind,
+        GameOver(n) => race.car_blocks().cars[n as usize].stop_state.word(),
+    }
+}
+
+/// A header setting put into the place it lives in.
+pub(super) fn setting_set(race: &Race, s: rc2k_core::race::replay::Setting, value: u32) {
+    let shared = &race.shared;
+    use rc2k_core::race::replay::Setting::*;
+    match s {
+        Seed => shared.tables_mut().noise_seed = value,
+        StartPlace => shared.tables_mut().start_place = value,
+        ArcadeCars => shared.tables_mut().arcade_cars = value,
+        Stage => shared.vars_mut().stage_number = value,
+        Mode => shared.vars_mut().run_kind = value,
+        Players => shared.view_mut().players = value,
+        Cars => shared.view_mut().race_cars = value,
+        Kind(n) => race.car_blocks_mut().cars[n as usize].car_kind = value,
+        GameOver(n) => {
+            race.car_blocks_mut().cars[n as usize].stop_state = RaceOutcome::from_word(value);
+        }
     }
 }
 
@@ -77,7 +95,7 @@ pub fn record_replay_header(race: &Race) {
     // Logic in `rc2k_core::race::replay::HEADER_SETTINGS`.
     use rc2k_core::race::replay::HEADER_SETTINGS;
     for s in HEADER_SETTINGS {
-        let value = setting_cell(race, s).get();
+        let value = setting_get(race, s);
         *header_field(&mut race.replay_work_mut(), s) = value;
     }
     for (n, &s) in HEADER_SETTINGS.iter().enumerate() {
@@ -87,24 +105,24 @@ pub fn record_replay_header(race: &Race) {
 }
 
 /// An object's variables reset for a race: the six timed slots' start and playing flags and the
-/// other slots', the hit and cue sounds none (-2), the cue queue's place none, the object not in
+/// other slots', the hit and cue sounds none, the cue queue's place none, the object not in
 /// use, the revs, throttle, speed and the wheels' first shares 0.
 fn reset_object(o: &crate::sound::store::SoundObjectCell) {
     let mut guard = o.borrow_mut();
     let o = &mut *guard;
     for slot in &mut o.slots {
-        slot.start = 0;
-        slot.playing = 0;
+        slot.start = false;
+        slot.playing = false;
     }
     for slot in [&mut o.gear_slot, &mut o.slot_b, &mut o.slot_c] {
-        slot.start = 0;
-        slot.playing = 0;
+        slot.start = false;
+        slot.playing = false;
     }
-    o.hit_sound = 0xFFFF_FFFE;
-    o.cue_sound = 0xFFFF_FFFE;
+    o.hit_sound = None;
+    o.cue_sound = None;
     o.cue_queue.count = 0;
-    o.cue_queue.place = 0xFFFF_FFFF;
-    o.in_use = 0;
+    o.cue_queue.place = None;
+    o.in_use = false;
     o.revs = 0;
     o.throttle = 0;
     o.speed = 0.0;
@@ -116,20 +134,20 @@ fn reset_object(o: &crate::sound::store::SoundObjectCell) {
 /// The race sound stage's flags (the run of dwords in the stage block): all set to 0.
 fn clear_stage_flags(sound: &crate::sound::owner::Sound) {
     let mut s = sound.race.stage.get().borrow_mut();
-    s.once = [0; 3];
-    s.timed_arm = 0;
-    s.timed_waiting = 0;
+    s.once = [false; 3];
+    s.timed_arm = false;
+    s.timed_waiting = false;
     s.loop_volume_a = 0;
     s.loop_volume_b = 0;
-    s.random = [0; 2];
+    s.random = [false; 2];
     let mut slot = sound.race.timed_slot.get().borrow_mut();
-    slot.start = 0;
-    slot.playing = 0;
+    slot.start = false;
+    slot.playing = false;
 }
 
 /// Waits until the sound command queue has run out.
 pub fn wait_for_commands(o: crate::owners::Owners<'static>) {
-    crate::sound::wait_for_commands::wait_in_game(o);
+    crate::sound::wait_for_commands::wait_for_sound_commands(o);
 }
 
 /// Resets the race's sounds: waits for the sound commands, sends command 7 and waits again, holds
@@ -148,7 +166,7 @@ pub fn reset_race_sounds(
     wait_for_commands(o);
     crate::sound::hold_sounds_back::hold_sounds_back(audio);
     crate::sound::race_clock::start_race_clock(
-        crate::clock::tick_count::tick_count(&o.system.session.picture_clock),
+        crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get(),
         sound,
     );
     for o in sound.race.objects.get() {
@@ -156,18 +174,17 @@ pub fn reset_race_sounds(
     }
     clear_stage_flags(sound);
     for voice in v.voices.borrow_mut().iter_mut() {
-        voice.id = crate::sound::spot_voices::SpotVoice::FREE_ID;
-        voice.sound = 0xFFFF_FFFE;
+        voice.id = rc2k_core::sound::spot_voices::FREE;
+        voice.sound = None;
     }
     sound.race.stage.get().borrow_mut().shared_count = 0;
-    crate::sound::queue::send_command_in(audio, Command::Room(3));
-    sound.race.clock.get().borrow_mut().started = 0;
+    sound.race.clock.get().borrow_mut().started = false;
     Ok(())
 }
 
 /// Where `reset_race_sounds` finds the voices (the game's, or a test's).
 pub struct SoundVars<'a> {
-    pub voices: &'a std::cell::RefCell<[crate::sound::spot_voices::SpotVoice; 72]>,
+    pub voices: &'a std::cell::RefCell<[rc2k_core::sound::spot_voices::Voice; 72]>,
 }
 
 impl<'a> SoundVars<'a> {
@@ -236,7 +253,6 @@ impl Tidy {
 
     fn indent(&self, by: i32) {
         crate::logfile::write_line::state::INDENT
-            .atomic()
             .fetch_add(by as u32, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -275,10 +291,9 @@ fn tidy_stage(
     s.log(STAGE_WORDS[2]);
     s.indent(3);
     let enabled = crate::logfile::write_line::state::ENABLED
-        .atomic()
-        .swap(0, std::sync::atomic::Ordering::Relaxed);
+        .swap(false, std::sync::atomic::Ordering::Relaxed);
     let marks = crate::effects::tidy_marks::tidy_marks(effects);
-    crate::logfile::write_line::state::ENABLED.set(enabled);
+    crate::logfile::write_line::state::ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     s.indent(-3);
     s.forgive(marks)?;
     s.step(STAGE_WORDS[3], || free_game_fonts(gfx))?;
@@ -297,12 +312,12 @@ fn tidy_stage(
     race.course.set_in_race(false);
     crate::scene::workers::set_game_part_racing(&scene.scratch, false);
     audio.racing.set(false);
+    let kept_scale = race.shared.vars().kept_scale;
     race.frame
         .view_and_records
-        .get()
+        .borrow_mut()
         .view_vars
-        .view_scale
-        .set(race.shared.vars.get().kept_scale.get());
+        .view_scale = kept_scale;
     s.indent(-3);
     s.log(STAGE_WORDS[9]);
     Ok(())
@@ -339,8 +354,8 @@ fn tidy_everything_as(
     s.log(EVERYTHING_WORDS[5]);
     s.indent(3);
     reset_race_sounds(&SoundVars::game(sound), o)?;
-    shared.view.get().view_on[0].set(1u32);
-    shared.view.get().view_on[1].set(1u32);
+    shared.view_mut().view_on[0] = 1u32;
+    shared.view_mut().view_on[1] = 1u32;
     s.indent(-3);
     s.log(EVERYTHING_WORDS[6]);
     s.log(EVERYTHING_WORDS[7]);
@@ -359,25 +374,22 @@ fn tidy_everything_as(
 pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let race = o.race;
     race.physics.split_tables_mut().arcade_kind = 1;
-    crate::logfile::write_line::state::INDENT.set(0);
-    if race.shared.state.results.race_stage.get() == 0
-        && race.shared.state.settings.run_kind.get() == 2
+    crate::logfile::write_line::state::INDENT.store(0, Relaxed);
+    if race.shared.state.data().results.race_stage == 0
+        && race.shared.state.data().settings.run_kind == 2
     {
-        race.shared
-            .tables()
-            .noise_seed
-            .set(race.shared.random.next_random());
+        race.shared.tables_mut().noise_seed = race.shared.random.next_random();
     }
-    race.shared.switches.borrow_mut().editor_mode = 0u32;
+    race.shared.switches.borrow_mut().editor_mode = false;
     race.course.set_replay_mode(1u32);
     crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
-    race.shared.vars.get().settings_words[1].set(1u32);
+    race.shared.vars_mut().graphics.reflections = 1u32;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     crate::race::stage_loading::load_stage(race, o)?;
     record_replay_header(race);
     crate::race::replay::open_replay(race, o)?;
-    race.shared.view.get().after_credits.set(0u32);
+    race.shared.view_mut().after_credits = 0u32;
     crate::drive::play_race::play_race(race, o)?;
     crate::race::replay::close_replay(race, o.system)?;
     tidy_everything(race, o)?;

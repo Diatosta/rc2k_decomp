@@ -1,10 +1,11 @@
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::DwordLike;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
-use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::finish::{self, Racer, Step, Var};
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::menu::stage_screens::SimulationSwitch;
 
 /// The game for `rc2k_core::menu::finish`: the variables, the finders and the steps. `racer` is
 /// the record the racer fields are read through: a player's.
@@ -59,16 +60,19 @@ impl Game<'_> {
     }
 }
 
-/// The variables that are in static cells.
-fn cell(race: &Race, v: Var) -> Option<&dyn DwordLike> {
+/// The variables that are words of the race's state.
+fn word(v: Var) -> Option<Word> {
     Some(match v {
-        Var::On => &race.shared.state.results.finished,
-        Var::Kept => &race.shared.state.settings.kept,
-        Var::Leader => &race.shared.state.settings.a8_game,
-        Var::SetUpCar => &race.shared.state.results.finish_player,
-        Var::SetUpDriver => &race.shared.state.results.finish_kind,
-        Var::SetUpDriver2 => &race.shared.state.settings.car_kind_current,
-        Var::SetUpSection => &race.shared.state.results.stage_index,
+        Var::On => state_word!(results.finished),
+        Var::Kept => state_word!(settings.kept),
+        Var::Leader => Word {
+            get: |data| data.settings.a8_game.word(),
+            set: |data, value| data.settings.a8_game = SimulationSwitch::from_word(value),
+        },
+        Var::SetUpCar => state_word!(results.finish_player),
+        Var::SetUpDriver => state_word!(results.finish_kind),
+        Var::SetUpDriver2 => state_word!(settings.car_kind_current),
+        Var::SetUpSection => state_word!(results.stage_index),
         _ => return None,
     })
 }
@@ -81,9 +85,9 @@ impl finish::Finish for Game<'_> {
         match v {
             Var::RacerNumber | Var::RacerCar => self.racer_get(v),
             Var::Section => menus.screens.event.read().section,
-            Var::EventMode => menus.play.champ_view.read().event_mode,
-            _ => match cell(self.owners.race, v) {
-                Some(cell) => cell.get(),
+            Var::EventMode => menus.play.champ_view.read().event_mode.word(),
+            _ => match word(v) {
+                Some(word) => self.owners.race.shared.state.word(word),
                 None => unreachable!("the racer's fields are not at an address"),
             },
         }
@@ -94,9 +98,15 @@ impl finish::Finish for Game<'_> {
         match v {
             Var::RacerNumber | Var::RacerCar => self.fault.ok(Err(RACER_SET)),
             Var::Section => menus.screens.event.write().section = value,
-            Var::EventMode => menus.play.champ_view.write().event_mode = value,
-            _ => match cell(self.owners.race, v) {
-                Some(cell) => cell.set(value),
+            Var::EventMode => {
+                self.fault.ok(EventMode::from_word(value)
+                    .map_err(BadInput::from)
+                    .map(|mode| {
+                        menus.play.champ_view.write().event_mode = mode;
+                    }));
+            }
+            _ => match word(v) {
+                Some(word) => self.owners.race.shared.state.set_word(word, value),
                 None => unreachable!("the racer's fields are not at an address"),
             },
         }
@@ -114,9 +124,10 @@ impl finish::Finish for Game<'_> {
     }
 
     fn find_done(&mut self) -> Result<Option<u32>, Refused> {
-        let found = crate::menu::find_section_player::find_section_player(self.menus)?;
+        let found =
+            crate::menu::find_section_player::find_section_player(self.menus, self.owners.data)?;
         self.racer = RacerAt::Player(found.record);
-        Ok((found.index != u32::MAX).then_some(found.index))
+        Ok(found.index)
     }
 
     fn racer(&mut self, r: Racer) -> Result<(), Refused> {
@@ -126,9 +137,9 @@ impl finish::Finish for Game<'_> {
                 if n >= 4 {
                     return Err(BadInput("a leader past the players").into());
                 }
-                self.racer = RacerAt::Player(player(self.menus, n));
+                self.racer = RacerAt::Player(player(&self.owners.data.slots, n));
             }
-            Racer::Done(n) => self.racer = RacerAt::Player(player(self.menus, n)),
+            Racer::Done(n) => self.racer = RacerAt::Player(player(&self.owners.data.slots, n)),
         }
         Ok(())
     }
@@ -163,7 +174,7 @@ impl finish::Finish for Game<'_> {
                 crate::sound::stop_music::stop_music(self.owners);
             }
             Step::MenuScreenMode => {
-                crate::platform::set_menu_mode_now(self.owners.gfx, self.owners.system);
+                crate::shell::screen::set_menu_mode_now(self.owners.gfx, self.owners.system);
             }
             Step::SetUpEngine => {
                 crate::scene::set_up_engine::set_up_engine_in(race, self.owners.scene)?;

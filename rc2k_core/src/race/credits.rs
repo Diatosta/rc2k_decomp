@@ -97,8 +97,8 @@ pub fn catch_up(mut top: u32, mut clock: u32, mut now: impl FnMut() -> u32) -> (
 }
 
 /// Whether the credits are over: below the last line at or above -0xAF and the music stopped.
-pub fn rolled_off(below_last: i32, playing: u32) -> bool {
-    below_last <= -0xAF && playing != 1
+pub fn rolled_off(below_last: i32, playing: bool) -> bool {
+    below_last <= -0xAF && !playing
 }
 
 /// The stages the credits' race is drawn from.
@@ -169,6 +169,6 @@ mod tests {
         let mut t = [100u32, 100, 100].into_iter();
         assert_eq!(catch_up(50, 60, || t.next().unwrap()), (48, 96, 4));
         assert_eq!(catch_up(50, 60, || 70), (50, 60, 10));
-        assert!(rolled_off(-0xAF, 0) && !rolled_off(-0xAE, 0) && !rolled_off(-0x100, 1));
+        assert!(rolled_off(-0xAF, false) && !rolled_off(-0xAE, false) && !rolled_off(-0x100, true));
     }
 }

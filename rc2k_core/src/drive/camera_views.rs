@@ -12,7 +12,7 @@ pub struct CameraView {
     /// The step count when it was taken.
     pub taken_at: u32,
     /// Held (no change).
-    pub held: u32,
+    pub held: bool,
     /// Not known; cleared when a view is taken.
     pub w698: u32,
     /// The share of the switch to the view made (a float).
@@ -28,7 +28,7 @@ impl CameraView {
     /// Takes the wanted view at step count `step` and gives `step` back.
     pub fn take_wanted(&mut self, step: u32) -> u32 {
         self.view = self.wanted;
-        self.held = 0;
+        self.held = false;
         self.switch_share = 0.0;
         self.w698 = 0;
         self.taken_at = step;
@@ -81,7 +81,7 @@ mod tests {
         let mut v = CameraView {
             view: 1,
             wanted: 5,
-            held: 1,
+            held: true,
             w698: 40,
             ..Default::default()
         };

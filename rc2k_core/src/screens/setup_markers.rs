@@ -53,7 +53,7 @@ pub fn plan<E>(
     menu: Menu,
     percent: &dyn Fn() -> Result<i32, E>,
     installed: &dyn Fn() -> i32,
-    repair_flag: &dyn Fn() -> u32,
+    repair_flag: &dyn Fn() -> bool,
 ) -> Result<(Plan, bool), E> {
     let editing = |item: u32| menu.edit_mode && menu.item == item;
     match marker {
@@ -75,7 +75,7 @@ pub fn plan<E>(
                 }
             } else if installed() == chosen {
                 looked = true;
-                if repair_flag() != 1 {
+                if !repair_flag() {
                     return Ok((Plan::Hidden { item }, true));
                 }
             }
@@ -123,7 +123,7 @@ mod tests {
             blink_on: false,
         };
         assert_eq!(
-            plan(lower, menu, &ok(40), &|| 40, &|| 0),
+            plan(lower, menu, &ok(40), &|| 40, &|| false),
             Ok((Plan::Hidden { item: 0x12 }, false))
         );
         let menu = Menu {
@@ -131,11 +131,11 @@ mod tests {
             ..menu
         };
         assert_eq!(
-            plan(lower, menu, &ok(40), &|| 40, &|| 0),
+            plan(lower, menu, &ok(40), &|| 40, &|| false),
             Ok((Plan::Hidden { item: 0x12 }, true))
         );
         assert_eq!(
-            plan(lower, menu, &ok(40), &|| 30, &|| 0),
+            plan(lower, menu, &ok(40), &|| 30, &|| false),
             Ok((
                 Plan::Draw {
                     x: LEFT_X,
@@ -150,6 +150,6 @@ mod tests {
             item: 0x10,
             x: RIGHT_X,
         };
-        assert_eq!(plan(upper, menu, &|| Err(()), &|| 0, &|| 0), Err(()));
+        assert_eq!(plan(upper, menu, &|| Err(()), &|| 0, &|| false), Err(()));
     }
 }

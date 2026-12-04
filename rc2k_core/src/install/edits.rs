@@ -1,31 +1,21 @@
-//! The installer's edit items (kind 4) being edited. An edit's record: +0 flags (bit 0 being
-//! edited), +1 most bytes of its text, +2 default text (a string id), +4 kind, +6 widest text.
+//! The installer's edit items being edited: what a key does to the text, and the limits on it.
 
 use crate::Invalid;
+use crate::input::key_meaning::KeyMeaning;
 use crate::strings::bytes::Bytes;
-
-/// A record's flag: being edited.
-pub const EDITING: u8 = 1;
-
-/// An edit begun: the record's flags with `EDITING`, and the text (`most` + 2 bytes) cut at
-/// `most` (a NUL there); the backup kept for Escape is what the text then is.
-pub fn start_edit(flags: u8, most: u8, text: &mut [u8]) -> u8 {
-    text[most as usize] = 0;
-    flags | EDITING
-}
 
 /// What a key does to an edit being edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditKey {
-    /// 1: the edit ended and the text put back from the backup.
+    /// Escape: the edit ended and the text put back from the backup.
     Escape,
-    /// 0x1C: the edit ended; a blank text gets the record's default.
+    /// Enter: the edit ended; a blank text gets the record's default.
     Enter,
-    /// 0x6E: the text cleared.
+    /// Delete: the text cleared.
     Clear,
-    /// 0xE: its last byte cut.
+    /// Backspace: its last byte cut.
     Backspace,
-    /// 0x66, 0x6B, 0x68, 0x69: nothing.
+    /// The arrows: nothing.
     Arrow,
     /// Any other: the key made a character (`input::key_to_char`).
     Other,
@@ -34,15 +24,26 @@ pub enum EditKey {
 impl EditKey {
     /// The key's way, for a key that is not a character itself (bit 8 of the key code clear).
     pub fn of(key: u8) -> EditKey {
-        match key {
-            1 => EditKey::Escape,
-            0x1C => EditKey::Enter,
-            0x6E => EditKey::Clear,
-            0xE => EditKey::Backspace,
-            0x66 | 0x6B | 0x68 | 0x69 => EditKey::Arrow,
+        match KeyMeaning::of(key) {
+            KeyMeaning::Escape => EditKey::Escape,
+            KeyMeaning::Enter => EditKey::Enter,
+            KeyMeaning::Delete => EditKey::Clear,
+            KeyMeaning::Backspace => EditKey::Backspace,
+            KeyMeaning::Up | KeyMeaning::Down | KeyMeaning::Left | KeyMeaning::Right => {
+                EditKey::Arrow
+            }
             _ => EditKey::Other,
         }
     }
+}
+
+/// How an edit ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditEnd {
+    /// Escape: the text was put back.
+    Escape,
+    /// Enter: the text was kept (a blank one replaced).
+    Enter,
 }
 
 /// Whether a text (to its NUL) is nothing but spaces and control bytes: Enter clears it
@@ -77,15 +78,13 @@ pub fn too_wide(width: u32, widest: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn editing() {
-        let mut text = *b"abcdef\0\0";
-        assert_eq!(start_edit(0x84, 4, &mut text), 0x85);
-        assert_eq!(&text[..6], b"abcd\0f");
-        assert_eq!(EditKey::of(1), EditKey::Escape);
-        assert_eq!(EditKey::of(0x6B), EditKey::Arrow);
-        assert_eq!(EditKey::of(0x20), EditKey::Other);
+        assert_eq!(EditKey::of(scan_codes::ESCAPE), EditKey::Escape);
+        assert_eq!(EditKey::of(scan_codes::DOWN), EditKey::Arrow);
+        assert_eq!(EditKey::of(scan_codes::D), EditKey::Other);
         assert_eq!(blank(b"  \t\0x"), Ok((true, 4)));
         assert_eq!(blank(b" a\0"), Ok((false, 1)));
         assert!(blank(b"  ").is_err());

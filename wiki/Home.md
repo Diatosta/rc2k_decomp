@@ -22,6 +22,7 @@ read and write the game's files.
   straight into a race), options, environment variables, logs.
 - [Controllers](Controllers): keyboard, pads, wheels, force feedback.
 - [Network play](Network-play): a game between machines.
+- [Discord status](Discord-status): what Discord shows while you play on a desktop.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
 - [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page; [Car files](Car-files): a mod changes a car's figures; [Making a mod](Making-a-mod): a walkthrough with three samples.
 - [Mod programs](Mod-programs): the sandboxed programs a mod will be able to bring (what exists so far: the format, the checks, the cache key).

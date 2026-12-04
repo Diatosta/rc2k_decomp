@@ -11,6 +11,7 @@
 //! pixels.
 
 use crate::errors::{BadInput, FatalError, Refused};
+use crate::gfx::pcx::PictureLimit;
 use crate::gfx::pixel_format::PixelFormat;
 use crate::race::game_map_store::{GameMap, LoadedMap, SIDE, TILES, Tile};
 use crate::race::owner::Race;
@@ -243,13 +244,11 @@ pub fn load_game_map(
         frame.map_key_list(),
         0x100_0000,
     )?;
-    let kept: [u32; 3] = [
-        pictures.pcx.width_limit.get(),
-        pictures.pcx.height_limit.get(),
-        pictures.picture.buffer.get(),
-    ];
-    pictures.pcx.width_limit.set(KEY_SIDE);
-    pictures.pcx.height_limit.set(KEY_SIDE);
+    let kept_buffer = pictures.picture.buffer.get();
+    let kept_limit = pictures.pcx.limit.replace(PictureLimit {
+        width: KEY_SIDE,
+        height: KEY_SIDE,
+    });
     pictures.picture.width.set(KEY_SIDE);
     pictures.picture.height.set(KEY_SIDE);
     pictures.picture.row_bytes.set(KEY_ROW_BYTES);
@@ -352,9 +351,8 @@ pub fn load_game_map(
     })();
     // A fatal error or a refusal leaves everything as it stood.
     built?;
-    pictures.picture.buffer.set(kept[2]);
-    pictures.pcx.height_limit.set(kept[1]);
-    pictures.pcx.width_limit.set(kept[0]);
+    pictures.picture.buffer.set(kept_buffer);
+    pictures.pcx.limit.set(kept_limit);
     crate::gfx::picture::give_back(&gfx.pictures.buffers, crate::gfx::picture::Buffer::Key);
     crate::memory::free_list::free_list(frame.map_key_list())?;
     Ok(loaded)

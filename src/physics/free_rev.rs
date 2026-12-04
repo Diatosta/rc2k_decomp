@@ -6,7 +6,7 @@
 //!
 //! The x87 run is plain Rust over `X` (`math/x87_float.rs`).
 
-use crate::math::cell_x87::CellX87;
+use crate::math::cell_x87::PlainX87;
 use crate::math::x87;
 use crate::math::x87_float::int;
 use crate::physics::car_store::Car;
@@ -18,39 +18,39 @@ use crate::race::owner_course::Course;
 use crate::race::owner_shared::RaceShared;
 
 /// The drag and the engine speed's step.
-fn run(numbers: &Numbers, physics_tables: &PhysicsTables, car: &Car, gear: &GearFigures) -> u32 {
+fn run(
+    numbers: &Numbers,
+    physics_tables: &mut PhysicsTables,
+    car: &mut Car,
+    gear: &GearFigures,
+) -> u32 {
     x87_1(numbers, physics_tables, car, gear)
 }
 
 /// The exact version, for `physics::free_rev_in_neutral`, `free_rev_clutch` and their callers.
-pub fn free_rev(
-    course: &Course,
-    shared: &RaceShared,
-    gear: &GearFigures,
-    scene: &crate::scene::owner::Scene,
-) {
-    engine_torque(course, shared, scene);
+pub fn free_rev(course: &Course, shared: &RaceShared, gear: &GearFigures) {
+    engine_torque(course, shared);
     let drag = run(
         &course.numbers,
-        shared.physics_tables.get(),
-        shared.car(),
+        &mut shared.physics_tables_mut(),
+        &mut shared.car_mut(),
         gear,
     );
-    let e = shared.car().engine_speed.get();
+    let e = shared.car().engine_speed;
     if e == 0.0 || e.is_nan() {
         return;
     }
     if e < 0.0 {
         let y = x87::add(e, drag);
-        shared.car().engine_speed.set(y);
+        shared.car_mut().engine_speed = y;
         if !below(y, 0.0) {
-            shared.car().engine_speed.set(0.0);
+            shared.car_mut().engine_speed = 0.0;
         }
     } else {
         let y = x87::sub(e, drag);
-        shared.car().engine_speed.set(y);
+        shared.car_mut().engine_speed = y;
         if below(y, 0.0) {
-            shared.car().engine_speed.set(0.0);
+            shared.car_mut().engine_speed = 0.0;
         }
     }
 }
@@ -58,33 +58,23 @@ pub fn free_rev(
 // ---- the x87 arithmetic ----
 
 /// One straight x87 run as plain Rust over `X`; the drag's float bits.
-fn x87_1(numbers: &Numbers, physics_tables: &PhysicsTables, car: &Car, gear: &GearFigures) -> u32 {
-    let t0 = physics_tables.drive_ratio.ld();
-    let t1 = gear.drive_torque_figure.ld();
-    let t2 = t0 * t1;
-    let t3 = physics_tables.gear_ratios[1].ld();
-    let t4 = t2 / t3;
-    let t5 = numbers.k10000.ld();
-    let t6 = t4 / t5;
-    let t7 = int(car.throttle.get() as i32);
-    let t8 = t6 * t7;
-    let t9 = numbers.k256.ld();
-    let t10 = t8 / t9;
-    physics_tables.drive_torque.st(t10);
-    let t11 = physics_tables.drive_torque.ld();
-    let t12 = numbers.step_time.ld();
-    let t13 = t11 * t12;
-    let t14 = physics_tables.gear_ratios[1].ld();
-    let t15 = t13 / t14;
-    let t16 = car.engine_speed.ld();
-    let t17 = t15 + t16;
-    car.engine_speed.st(t17);
-    let t18 = car.engine_speed.ld();
-    let t19 = numbers.free_rev_scale.ld();
-    let t20 = t18 * t19;
-    let t21 = numbers.free_rev_add.ld();
-    let t22 = t20 + t21;
-    crate::math::x87_float::st(t22)
+fn x87_1(
+    numbers: &Numbers,
+    physics_tables: &mut PhysicsTables,
+    car: &mut Car,
+    gear: &GearFigures,
+) -> u32 {
+    let drive_torque = physics_tables.drive_ratio.ld() * gear.drive_torque_figure.ld()
+        / physics_tables.gear_ratios[1].ld()
+        / numbers.k10000.ld()
+        * int(car.throttle as i32)
+        / numbers.k256.ld();
+    physics_tables.drive_torque.st(drive_torque);
+    let engine_step = physics_tables.drive_torque.ld() * numbers.step_time.ld()
+        / physics_tables.gear_ratios[1].ld();
+    car.engine_speed.st(engine_step + car.engine_speed.ld());
+    let drag = car.engine_speed.ld() * numbers.free_rev_scale.ld() + numbers.free_rev_add.ld();
+    crate::math::x87_float::st(drag)
 }
 
 #[cfg(test)]
@@ -116,9 +106,9 @@ mod reference_vectors {
             plain: |_| {
                 let drag = x87_1(
                     &crate::test_support::race_places::numbers(),
-                    race().shared.physics_tables.get(),
-                    race().shared.car(),
-                    race().gear(),
+                    &mut race().shared.physics_tables_mut(),
+                    &mut race().shared.car_mut(),
+                    &race().gear(),
                 );
                 crate::test_support::own::scene().draw_work_mut().scratch = drag;
             },

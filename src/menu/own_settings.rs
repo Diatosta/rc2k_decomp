@@ -8,9 +8,8 @@
 //! (`saves::gather_savegame` runs inside it).
 
 use crate::errors::Refused;
-use crate::menu::owner::Menus;
-use crate::menu::player::{PLAYERS, Player};
-use crate::menu::player_names::{NAME_LEN, cars, name_bytes, set_name_bytes};
+use crate::game_data::player::{PLAYERS, Player};
+use crate::game_data::player_names::{NAME_LEN, cars, name_bytes, set_name_bytes};
 
 /// The four players' records and names, as they were before a championship.
 struct Kept {
@@ -18,32 +17,32 @@ struct Kept {
     names: [[u8; NAME_LEN]; PLAYERS as usize],
 }
 
-fn keep(menus: &Menus) -> Kept {
-    let records = cars(&menus.play);
+fn keep(data: &crate::game_data::owner::GameData) -> Kept {
+    let records = cars(&data.slots);
     Kept {
         players: std::array::from_fn(|n| records[n].get()),
-        names: std::array::from_fn(|n| name_bytes(menus, n)),
+        names: std::array::from_fn(|n| name_bytes(&data.slots, n)),
     }
 }
 
-fn put_back(menus: &Menus, kept: &Kept) {
-    for (record, player) in cars(&menus.play).iter().zip(kept.players) {
+fn put_back(kept: &Kept, data: &crate::game_data::owner::GameData) {
+    for (record, player) in cars(&data.slots).iter().zip(kept.players) {
         record.set(player);
     }
     for (n, name) in kept.names.iter().enumerate() {
-        set_name_bytes(menus, n, name);
+        set_name_bytes(&data.slots, n, name);
     }
 }
 
 /// `championship` run with the players' own settings put back afterwards, whether it
 /// ends, is left or refuses.
 pub fn around_championship(
-    menus: &Menus,
     championship: impl FnOnce() -> Result<(), Refused>,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    let kept = keep(menus);
+    let kept = keep(data);
     let result = championship();
-    put_back(menus, &kept);
+    put_back(&kept, data);
     result
 }
 
@@ -56,24 +55,28 @@ mod tests {
     /// ends or refuses.
     #[test]
     fn a_championship_leaves_the_players_own_settings() {
+        let data = crate::test_support::own::data();
         let _g = crate::test_support::test_lock();
-        let menus = crate::test_support::own::menus();
-        let before = keep(menus);
+        let _menus = crate::test_support::own::menus();
+        let before = keep(data);
         let change = || {
-            let player = &cars(&menus.play)[0];
+            let player = &cars(&data.slots)[0];
             player.update(|p| p.gearing = (p.gearing + 1) % 3);
-            set_name_bytes(menus, 1, &[b'X'; NAME_LEN]);
+            set_name_bytes(&data.slots, 1, &[b'X'; NAME_LEN]);
         };
         for refuses in [false, true] {
-            let result = around_championship(menus, || {
-                change();
-                if refuses {
-                    return Err(BadInput("a refusal inside").into());
-                }
-                Ok(())
-            });
+            let result = around_championship(
+                || {
+                    change();
+                    if refuses {
+                        return Err(BadInput("a refusal inside").into());
+                    }
+                    Ok(())
+                },
+                data,
+            );
             assert_eq!(result.is_err(), refuses);
-            let after = keep(menus);
+            let after = keep(data);
             assert_eq!(after.players[0].gearing, before.players[0].gearing);
             assert_eq!(after.names, before.names);
         }

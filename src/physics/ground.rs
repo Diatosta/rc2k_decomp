@@ -99,12 +99,15 @@ fn face_under_point_at(
         side,
     );
     trap.finish()?;
-    let (half, corners) = match test {
+    let (second_half, corners) = match test {
         FaceTest::Kind | FaceTest::Flags(_) | FaceTest::Edge => return Ok(false),
-        FaceTest::Inside { half, corners } => (half, corners),
+        FaceTest::Inside {
+            second_half,
+            corners,
+        } => (second_half, corners),
     };
     q.slot = number;
-    q.half = half;
+    q.second_half = second_half;
     for (k, &o) in corners.iter().enumerate() {
         q.corner_numbers[k] = f.dword_at(o);
     }
@@ -194,7 +197,7 @@ pub fn ground_search_at(env: GroundEnv<'_>, q: &mut GroundSearch) -> Result<bool
         },
         |x, z| search_cell_at(env, &mut q.borrow_mut(), x, z),
     )?;
-    q.borrow_mut().found = u32::from(found);
+    q.borrow_mut().found = found;
     crate::debug::timing::note_ground_search(found);
     Ok(found)
 }

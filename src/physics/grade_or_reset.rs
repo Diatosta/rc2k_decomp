@@ -6,17 +6,15 @@ use crate::physics::reset_car_grades::reset_grades_at;
 use crate::physics::store::DamageModel;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::race::cars::DriverKind;
 
-/// `CAR.driver_kind` 2 resets the grades.
+/// A computer's car resets the grades.
 pub fn grade_or_reset(damage: &mut DamageModel, numbers: &Numbers, shared: &RaceShared) {
-    if shared.car().driver_kind.get() == 2 {
-        reset_grades_at(
-            numbers,
-            shared.car(),
-            &shared.car().suspension_stiffness,
-            &shared.car().ride_height,
-        );
+    let mut car = shared.car_mut();
+    if car.driver_kind == DriverKind::Computer {
+        let (stiffness, ride_height) = (car.suspension_stiffness, car.ride_height);
+        reset_grades_at(numbers, &mut car, stiffness, ride_height);
     } else {
-        rate_damage(shared.car(), damage);
+        rate_damage(&mut car, damage);
     }
 }

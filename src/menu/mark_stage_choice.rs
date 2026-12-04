@@ -1,8 +1,7 @@
-//! `menu::mark_stage_choice`: `champ_view.stage_mode` 1 (the stage screens' map then takes
-//! the choice's stage; 2 a championship's, 3 a record's).
+//! `menu::mark_stage_choice`: the stage screens' map takes the stage being chosen.
 
 use crate::menu::champ_store::ChampView;
 
 pub fn mark_stage_choice(champ: &ChampView) {
-    champ.write().stage_mode = rc2k_core::menu::event::MapStage::Choice as u32;
+    champ.write().stage_mode = rc2k_core::menu::event::MapStage::Choice;
 }

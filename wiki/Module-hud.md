@@ -35,7 +35,7 @@ The sizes and rules without state are in `rc2k_core/src/hud/`.
 
 ## Calls and callers
 
-It draws through [`d3d`](Module-d3d) (`draw_hud_batch`) and uses textures set up by
+It draws through [`draw_calls`](Module-draw-calls) (`draw_hud_batch`) and uses textures set up by
 [`scene`](Module-scene). It is called from the race's drawing (`race::draw_race_scene`).
 The map and the pace-note arrows are drawn by [`race`](Module-race).
 

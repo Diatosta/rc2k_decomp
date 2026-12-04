@@ -33,7 +33,7 @@ pub const SECOND: Slot = Slot {
 /// The object's play switch, set to `PLAY` last.
 pub const PLAYING: u32 = 0x10;
 /// The value that tells the object to play.
-pub const PLAY: u32 = 1;
+pub const PLAY: bool = true;
 /// The first slot's sound.
 pub const SOUND_E1: u32 = 0xE1;
 /// The second slot's sound.

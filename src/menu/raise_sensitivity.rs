@@ -4,16 +4,28 @@
 //! pages.
 
 use crate::errors::Refused;
+use crate::game_data::player::Player;
 use crate::menu::owner::Menus;
-use crate::menu::player::Player;
 use crate::menu::player_settings::*;
 
 fn field(player: &mut Player) -> &mut u32 {
     &mut player.controller_sensitivity
 }
 
-pub fn raise_sensitivity(menus: &Menus) -> Result<(), Refused> {
-    change(menus, field, |value| {
-        rc2k_core::menu::player::stepped(rc2k_core::menu::player::Setting::Sensitivity, value, true)
-    })
+pub fn raise_sensitivity(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    change(
+        menus,
+        field,
+        |value| {
+            rc2k_core::menu::player::stepped(
+                rc2k_core::menu::player::Setting::Sensitivity,
+                value,
+                true,
+            )
+        },
+        data,
+    )
 }

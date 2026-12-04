@@ -30,6 +30,18 @@ pub fn classify(has: impl Fn(&str) -> bool) -> Kind {
     }
 }
 
+/// How far along the marker's path a folder gets, `has` saying whether a path under it exists:
+/// the longest leading part of `MARKER` it holds (`"files/d"`), or none when it has not even
+/// the first folder. Says why a folder is not the game's.
+pub fn marker_reach(has: impl Fn(&str) -> bool) -> Option<&'static str> {
+    MARKER
+        .match_indices('/')
+        .map(|(at, _)| &MARKER[..at])
+        .chain([MARKER])
+        .take_while(|part| has(part))
+        .last()
+}
+
 #[cfg(test)]
 /// The folder among `candidates` (paths under the unpacked zip, `""` its root, shallowest
 /// first) that holds the game, with its kind: the first that is not `Nothing`.
@@ -145,6 +157,20 @@ pub fn data_start(entry: &Entry, local: &[u8]) -> Result<u64, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reach_is_the_longest_part_of_the_marker_held() {
+        let held = |files: &'static [&'static str]| move |p: &str| files.contains(&p);
+        assert_eq!(marker_reach(held(&[])), None);
+        assert_eq!(marker_reach(held(&["files"])), Some("files"));
+        assert_eq!(marker_reach(held(&["files", "files/d"])), Some("files/d"));
+        // A deeper part without the one before it does not count.
+        assert_eq!(marker_reach(held(&["files", "files/d/gfx"])), Some("files"));
+        assert_eq!(
+            marker_reach(held(&["files", "files/d", "files/d/gfx", MARKER])),
+            Some(MARKER)
+        );
+    }
 
     #[test]
     fn folders_are_told_apart_by_their_marks() {

@@ -1,0 +1,26 @@
+//! What the device functions share (`acquire_device`, `list_joysticks`, `joystick_found`,
+//! `begin_force`, `end_force`, `make_effect`, `effect_objects`): the controllers' table and the
+//! game's fatal errors.
+
+use crate::errors::FatalError;
+use crate::input::store::Devices;
+use crate::input::types::{Controller, InputDevice};
+
+pub const CONTROLLERS: u32 = rc2k_core::input::joystick::CONTROLLERS;
+
+/// The controller's entry for a record; a number past the table is refused.
+pub fn entry_of(
+    devices: &Devices,
+    record: &InputDevice,
+) -> Result<Controller, crate::errors::BadInput> {
+    devices
+        .controller(record.controller as usize)
+        .ok_or(crate::errors::BadInput(
+            "a controller number past the table's 16",
+        ))
+}
+
+/// The game's fatal error `code` with no message.
+pub const fn fatal(code: u32) -> FatalError {
+    FatalError { code, message: "" }
+}

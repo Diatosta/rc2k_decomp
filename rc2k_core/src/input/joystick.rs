@@ -1,23 +1,10 @@
 //! A joystick as the input thread reads it.
 //!
-//! DirectInput's state of a joystick (`DIJOYSTATE`: six axes, two sliders, four hats as dwords,
-//! then 32 buttons as bytes) is read into a device record's three axes and its buttons' bits;
-//! the record's selector bytes say which state dwords make the axes (`& 7` the dword, bit 0x10
-//! the sign or a half's offset).
+//! A pad's six axes (and two sliders, which read 0) are read into a device record's three axes;
+//! the record's selector bytes say which of the eight make them (`& 7` the axis, bit 0x10 the
+//! sign or a half's offset).
 
-use crate::input::force::Guid;
-
-/// The six axes' bits in a controller's entry, in the order of their GUIDs.
-pub const AXES: u32 = 6;
-
-/// `input::axis_found`: the bits a controller's axes have once an object of type
-/// `object_type` is listed: its axis's bit added when it is one of the six.
-pub fn axis_bits(bits: u32, object_type: &Guid, axes: &[Guid; AXES as usize]) -> u32 {
-    axes.iter()
-        .enumerate()
-        .filter(|(_, axis)| *axis == object_type)
-        .fold(bits, |bits, (n, _)| bits | 1 << n)
-}
+use super::devices::DeviceKind;
 
 /// The most controllers the list holds.
 pub const CONTROLLERS: u32 = 16;
@@ -25,27 +12,22 @@ pub const CONTROLLERS: u32 = 16;
 /// What a found joystick's entry gets from its capabilities.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Found {
-    pub caps_flags: u32,
     pub axes: u32,
     pub buttons: u32,
-    pub hats: u32,
-    /// 1 when attached.
-    pub attached: u32,
-    /// 1 with force feedback (`DIDC_FORCEFEEDBACK`); not written when the configuration
+    pub attached: bool,
+    /// Whether it has force feedback; not given when the configuration
     /// turned force feedback off.
-    pub force_feedback: Option<u32>,
+    pub force_feedback: Option<bool>,
 }
 
-/// The entry from the capabilities' flags, axes, buttons and hats; `no_force` (not 0) turns
-/// force feedback off.
-pub fn found(flags: u32, axes: u32, buttons: u32, hats: u32, no_force: u32) -> Found {
+/// The entry of a plugged-in pad with `axes` axes and `buttons` buttons, with force feedback or
+/// not; `no_force` turns force feedback off.
+pub fn found(axes: u32, buttons: u32, force_feedback: bool, no_force: bool) -> Found {
     Found {
-        caps_flags: flags,
         axes,
         buttons,
-        hats,
-        attached: u32::from(flags & 1 != 0),
-        force_feedback: (no_force == 0).then_some(u32::from(flags & 0x100 != 0)),
+        attached: true,
+        force_feedback: (!no_force).then_some(force_feedback),
     }
 }
 
@@ -74,18 +56,22 @@ fn positive(v: u32) -> u32 {
     if (v as i32) < 0 { v.wrapping_neg() } else { v }
 }
 
-/// A record's three axes for a `kind` from the state's dwords (`state`) by its selector bytes
-/// (`selector`, by place), each asked for only when used. Kinds up to 2: x and y the selected
+/// A record's three axes for a record of `two_axes` (kinds up to 2) from the pad's axes (`state`: the eight as words) by its selector bytes
+/// (`selector`, by place), each asked for only when used. With two axes: x and y the selected
 /// dwords (negated with bit 0x10), a y below 0 being the third axis (made positive) and the second
-/// 0; above 2: x the first dword, the others the selected (plus 0x100 with bit 0x10). The second
+/// 0; otherwise: x the first dword, the others the selected (plus 0x100 with bit 0x10). The second
 /// and third are made positive.
-pub fn poll_axes(kind: u32, selector: impl Fn(u32) -> u8, state: impl Fn(u32) -> u32) -> [u32; 3] {
+pub fn poll_axes(
+    two_axes: bool,
+    selector: impl Fn(u32) -> u8,
+    state: impl Fn(u32) -> u32,
+) -> [u32; 3] {
     let selected = |place: u32| {
         let b = selector(place);
         (state(u32::from(b & 7)), b & 0x10 != 0)
     };
     let (x, mut y, mut z);
-    if kind <= 2 {
+    if two_axes {
         let (v, n) = selected(SELECT_X);
         x = if n { v.wrapping_neg() } else { v };
         let (v, n) = selected(SELECT_Y);
@@ -105,23 +91,14 @@ pub fn poll_axes(kind: u32, selector: impl Fn(u32) -> u8, state: impl Fn(u32) ->
     [x, positive(y), positive(z)]
 }
 
-/// The 32 buttons' bits: a button is down with its byte's bit 7.
-pub fn poll_buttons(buttons: &[u8; 32]) -> u32 {
-    buttons
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| *b & 0x80 != 0)
-        .fold(0, |bits, (k, _)| bits | 1 << k)
-}
-
 /// What `input::request_device_setup` gives the first device record (the input thread then
 /// gives the device back and acquires it again with these).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceSetup {
     pub controller: u32,
     pub sensitivity: u32,
-    /// The kind: the sensitivity, 2 for 0.
-    pub kind: u32,
+    /// The kind the sensitivity gives (`DeviceKind::from_level`).
+    pub kind: DeviceKind,
     pub axis_code: u32,
     /// No force feedback asked.
     pub strength: u32,
@@ -129,34 +106,28 @@ pub struct DeviceSetup {
     pub end_zone: u32,
 }
 
+/// The set-up for `controller`; refused: a sensitivity past 3.
 pub fn device_setup(
     controller: u32,
     sensitivity: u32,
     axis_code: u32,
     dead_zone: u32,
     end_zone: u32,
-) -> DeviceSetup {
-    DeviceSetup {
+) -> Result<DeviceSetup, crate::Invalid> {
+    Ok(DeviceSetup {
         controller,
         sensitivity,
-        kind: if sensitivity == 0 { 2 } else { sensitivity },
+        kind: DeviceKind::from_level(sensitivity)?,
         axis_code,
         strength: 0,
         dead_zone,
         end_zone,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn axes_listed() {
-        let axes: [Guid; 6] = std::array::from_fn(|n| [n as u8 + 1; 16]);
-        assert_eq!(axis_bits(1, &[3; 16], &axes), 5);
-        assert_eq!(axis_bits(1, &[9; 16], &axes), 1);
-    }
 
     #[test]
     fn polling() {
@@ -167,41 +138,41 @@ mod tests {
             SELECT_Y => 1,
             _ => unreachable!(),
         };
-        assert_eq!(poll_axes(2, sel, state), [(-7i32) as u32, 0, 0x10]);
+        assert_eq!(poll_axes(true, sel, state), [(-7i32) as u32, 0, 0x10]);
         let sel = |p: u32| match p {
             SELECT_SECOND => 0x13,
             SELECT_THIRD => 1,
             _ => unreachable!(),
         };
-        assert_eq!(poll_axes(3, sel, state), [5, 0x180, 0x10]);
-        let mut b = [0u8; 32];
-        b[0] = 0x80;
-        b[31] = 0xFF;
-        b[2] = 0x7F;
-        assert_eq!(poll_buttons(&b), 0x8000_0001);
+        assert_eq!(poll_axes(false, sel, state), [5, 0x180, 0x10]);
     }
 
     #[test]
     fn setup() {
-        assert_eq!(device_setup(1, 0, 2, 3, 4).kind, 2);
-        assert_eq!(device_setup(1, 3, 2, 3, 4).kind, 3);
+        assert_eq!(
+            device_setup(1, 0, 2, 3, 4).map(|s| s.kind),
+            Ok(DeviceKind::Combined)
+        );
+        assert_eq!(
+            device_setup(1, 3, 2, 3, 4).map(|s| s.kind),
+            Ok(DeviceKind::Separate)
+        );
+        assert!(device_setup(1, 9, 2, 3, 4).is_err());
     }
 
     #[test]
     fn found_entries() {
         assert_eq!(
-            found(0x101, 3, 8, 1, 0),
+            found(3, 8, true, false),
             Found {
-                caps_flags: 0x101,
                 axes: 3,
                 buttons: 8,
-                hats: 1,
-                attached: 1,
-                force_feedback: Some(1),
+                attached: true,
+                force_feedback: Some(true),
             }
         );
-        assert_eq!(found(0x100, 0, 0, 0, 1).force_feedback, None);
-        assert_eq!(found(0x100, 0, 0, 0, 1).attached, 0);
+        assert_eq!(found(0, 0, true, true).force_feedback, None);
+        assert_eq!(found(0, 0, false, false).force_feedback, Some(false));
         assert_eq!(name_prefix(0), b"(1) ");
         assert_eq!(name_prefix(11), b"(12) ");
     }

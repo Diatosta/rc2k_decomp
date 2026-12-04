@@ -5,6 +5,7 @@
 
 use super::x87::{abs, below, equal, fistp64, loaded, negated};
 use crate::Invalid;
+use crate::race::outcome::RaceOutcome;
 
 /// The terms' sum over the divisors.
 pub fn sum_over(terms: &[f32], divisors: &[f32]) -> f32 {
@@ -241,12 +242,16 @@ pub fn count_down(c: &mut StepCounters, f: &StepFacts) -> Option<u32> {
     last
 }
 
-/// The three stop counters in turn; one that is not 0: at 300 the result (-1 for the first
-/// two, 2 for the third) and done; else while `speed` is below `one` (or unordered) it goes up,
+/// The three stop counters in turn; one that is not 0: at 300 the car's outcome (no result for
+/// the first two, the line crossed for the third) and done; else while `speed` is below `one` (or unordered) it goes up,
 /// and on reaching 300 (unsigned) the same.
-pub fn stop_timers(counters: &mut [u32; 3], speed: f32, one: f32) -> Option<u32> {
+pub fn stop_timers(counters: &mut [u32; 3], speed: f32, one: f32) -> Option<RaceOutcome> {
     let slow = below(speed as f64, one as f64);
-    for (c, result) in counters.iter_mut().zip([u32::MAX, u32::MAX, 2]) {
+    for (c, result) in counters.iter_mut().zip([
+        RaceOutcome::NoResult,
+        RaceOutcome::NoResult,
+        RaceOutcome::CROSSED_THE_LINE,
+    ]) {
         if *c == 0 {
             continue;
         }
@@ -265,8 +270,8 @@ pub fn stop_timers(counters: &mut [u32; 3], speed: f32, one: f32) -> Option<u32>
 }
 
 /// Whether the car's angles are made: forced, or the wheels are not all off.
-pub fn angles_wanted(force: u32, hold: u32) -> bool {
-    force != 0 || hold == 0
+pub fn angles_wanted(force: bool, hold: bool) -> bool {
+    force || !hold
 }
 
 #[cfg(test)]

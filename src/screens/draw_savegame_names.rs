@@ -1,6 +1,6 @@
 //! The names of the saved games on the page shown (`pages.save_page`), ten in two columns of
-//! five. The twin of `screens::draw_setup_slot_names`. Refuses a page past the tenth (the list has
-//! 100 names).
+//! five. The twin of `screens::draw_setup_slot_names`. Refuses a page past the eleventh, the Auto
+//! one (the list has 100 names and the page's ten).
 
 use crate::errors::Refused;
 use crate::text::draw_text::Canvas;

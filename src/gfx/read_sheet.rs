@@ -11,15 +11,15 @@ use crate::files::stream::Stream;
 use crate::gfx::lay_out_pcx::lay_out_pcx;
 use crate::gfx::pcx::{HEADER_PLANES, on_stream, read_header, read_stream_header};
 use crate::gfx::picture::{put_or_end, with_buffer};
+use crate::gfx::picture_error::{PictureError, PictureFailure, was_read};
 use crate::gfx::read_pcx_8bit::read_file_palette;
 use crate::gfx::read_pcx_24bit::read_pcx_24bit;
 
-/// The part between the open and the close: whether it worked.
-fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+/// The part between the open and the close.
+fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     let pictures = &gfx.pictures;
-    if !read_file_palette(stream, gfx) || !read_stream_header(stream, gfx)? {
-        return Ok(false);
-    }
+    read_file_palette(stream, gfx)?;
+    read_stream_header(stream, gfx)?;
     pictures.picture.flags.set(0x100u32);
     lay_out_pcx(gfx)?;
 
@@ -29,7 +29,7 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
         pictures.pcx.line_bytes.get(),
     );
     if height == 0 {
-        return Err(BadInput("a PCX picture without rows"));
+        return Err(BadInput("a PCX picture without rows").into());
     }
     let gap: u32 = pictures.decoder.row_gap.get();
     // The byte offset in the decoded buffer.
@@ -41,8 +41,8 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
         pictures.decoder.pixels.get(),
         |pixels| -> Result<(), BadInput> {
             for _ in 0..height {
-                let mut column = 0u32;
-                loop {
+                // A line of no bytes still takes one turn.
+                for column in 0..line_bytes.max(1) {
                     if run == 0 {
                         byte = read_stream_byte(stream)?.value();
                         run = 1;
@@ -56,32 +56,30 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
                         to = to.wrapping_add(1);
                     }
                     run = run.wrapping_sub(1);
-                    column = column.wrapping_add(1);
-                    if column >= line_bytes {
-                        break;
-                    }
                 }
                 to = to.wrapping_add(gap as usize);
             }
             Ok(())
         },
     )??;
-    Ok(true)
+    Ok(())
 }
 
-/// Returns whether the picture was read.
-fn read_pcx_indexed(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+fn read_pcx_indexed(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     on_stream(path, |stream| read_rows(stream, gfx))
 }
 
-/// Returns whether the picture was read.
-pub fn read_sheet(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
-    if !read_header(path, gfx)? {
-        return Ok(false);
-    }
+/// Reads the sheet; says why when it cannot.
+fn read_sheet_or_why(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
+    read_header(path, gfx)?;
     match gfx.pictures.pcx.header.get(HEADER_PLANES) {
         1 => read_pcx_indexed(path, gfx),
         3 => read_pcx_24bit(path, gfx),
-        _ => Ok(false),
+        _ => Err(PictureFailure::UnsupportedPlanes.into()),
     }
+}
+
+/// Returns whether the picture was read (a failure is logged, as a picture's is).
+pub fn read_sheet(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+    was_read(read_sheet_or_why(path, gfx), path)
 }

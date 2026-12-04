@@ -67,9 +67,12 @@ fn allowed() {
 
 #[test]
 fn changes() {
-    assert_eq!(gear_change(1), Some(GearChange::Up));
-    assert_eq!(gear_change(-1), Some(GearChange::Down));
-    assert_eq!(gear_change(2), None);
+    assert_eq!(GearChange::from_word(1), Some(GearChange::Up));
+    assert_eq!(GearChange::from_word(u32::MAX), Some(GearChange::Down));
+    assert_eq!(GearChange::from_word(2), None);
+    for change in [None, Some(GearChange::Up), Some(GearChange::Down)] {
+        assert_eq!(GearChange::from_word(GearChange::word(change)), change);
+    }
 }
 
 #[test]
@@ -83,7 +86,7 @@ fn input_rules() {
     };
     let mut gear = 0;
     let both = GearCar {
-        box_mode: 2,
+        box_mode: GearboxKind::Automatic,
         timer: 0x320,
         ..car
     };
@@ -123,13 +126,46 @@ fn input_rules() {
 
 #[test]
 fn turns() {
-    let t = |f, m, tm, g, i, k| gearbox_turn(f, || m, || tm, || g, || i, || k);
-    assert_eq!(t(1, 1, 0, 0, 0, 0), GearboxTurn::Idle);
-    assert_eq!(t(0, 0, 0x31F, 0, 0, 0), GearboxTurn::Idle);
-    assert_eq!(t(0, 1, 0, 2, 0, 0), GearboxTurn::Manual);
-    assert_eq!(t(0, 0, 0x320, 0, 0x300, 0), GearboxTurn::Asked);
-    assert_eq!(t(0, 0, 0x320, 0, 0xE00, 2), GearboxTurn::Auto);
-    assert_eq!(t(0, 0, 0x320, 0, 0xE00, 1), GearboxTurn::Manual);
+    let t =
+        |f, m, tm, g: DriverKind, i, k: GearboxKind| gearbox_turn(f, || m, || tm, || g, || i, || k);
+    assert_eq!(
+        t(1, 1, 0, DriverKind::Empty, 0, GearboxKind::Manual),
+        GearboxTurn::Idle
+    );
+    assert_eq!(
+        t(0, 0, 0x31F, DriverKind::Empty, 0, GearboxKind::Manual),
+        GearboxTurn::Idle
+    );
+    assert_eq!(
+        t(0, 1, 0, DriverKind::Computer, 0, GearboxKind::Manual),
+        GearboxTurn::Manual
+    );
+    assert_eq!(
+        t(0, 0, 0x320, DriverKind::Empty, 0x300, GearboxKind::Manual),
+        GearboxTurn::Asked
+    );
+    assert_eq!(
+        t(
+            0,
+            0,
+            0x320,
+            DriverKind::Empty,
+            0xE00,
+            GearboxKind::Automatic
+        ),
+        GearboxTurn::Auto
+    );
+    assert_eq!(
+        t(
+            0,
+            0,
+            0x320,
+            DriverKind::Empty,
+            0xE00,
+            GearboxKind::SemiAutomatic
+        ),
+        GearboxTurn::Manual
+    );
     assert_eq!(asked_gear(0xF00), -1);
     assert_eq!(asked_gear(0x700), 7);
     assert_eq!(asked_gear(0x800), -8);

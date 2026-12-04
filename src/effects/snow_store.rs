@@ -63,8 +63,6 @@ pub struct SnowState {
     pub minus_ones: [f32; 4],
     /// The scene clock at the last snow frame.
     pub last_clock: u32,
-    /// 0 with no flakes (and after `effects::make_noise_curve`).
-    pub flag: u32,
     /// The settings' `listener_place`, the view's place.
     pub view_place: [u32; 3],
     /// The settings' `listener_turn`, the view's 3 x 3 matrix.
@@ -104,7 +102,6 @@ impl SnowState {
             quad_c: [0.0, 0.0, 0.0, 0.0],
             minus_ones: [-1.0, -1.0, -1.0, -1.0],
             last_clock: 0x0,
-            flag: 0x0,
             view_place: [0x0, 0x0, 0x0],
             view_matrix: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
             fall: 0x0,

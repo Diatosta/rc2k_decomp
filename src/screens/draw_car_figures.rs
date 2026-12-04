@@ -22,12 +22,13 @@ pub fn draw_car_figures(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     let page: u32 = menus.screens.event.read().shown.car_page;
     if page >= PAGES {
         return Err(BadInput("a page past the four").into());
     }
-    draw_car_page(o, page, shown_description(menus)?, canvas)
+    draw_car_page(o, page, shown_description(menus, data)?, canvas)
 }
 
 /// One page (0 to 3) of the record at `record`; returns whether the last text drawn was too wide
@@ -39,10 +40,11 @@ fn draw_car_page(
     record: u32,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     use crate::screens::game_screen::GameScreen;
     use rc2k_core::screens::car_pages::{Font, Work};
     {
-        let before = read(o.menus, record)?;
+        let before = read(record, data)?;
         let mut d = before;
         let notice = crate::strings::locale::notice_kind(o.strings);
         let too_wide = rc2k_core::screens::car_pages::page(
@@ -53,7 +55,7 @@ fn draw_car_page(
             crate::strings::units::units(o.strings),
         );
         if d != before {
-            crate::menu::cars_store::set_description(&o.menus.cars.table, record, d)?;
+            crate::game_data::cars_store::set_description(&o.data.cars.table, record, d)?;
         }
         too_wide
     }

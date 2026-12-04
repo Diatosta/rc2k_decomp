@@ -41,16 +41,16 @@ pub struct FlowValues {
     pub kept: u32,
     /// True on a yes / no screen (`menu::leaving`).
     pub asking: bool,
-    /// 1 = left and right do not click (`menu::navigation`).
-    pub quiet: u32,
-    /// 1 picks the first list of cars (`menu::event_flow`).
-    pub car_list_kind: u32,
-    /// 0 on the service area's screen, 1 after it (`draw_background_band`).
-    pub left_service: u32,
+    /// True: left and right do not click (`menu::navigation`).
+    pub quiet: bool,
+    /// True picks the first list of cars (`menu::event_flow`).
+    pub first_car_list: bool,
+    /// False on the service area's screen, true after it (`draw_background_band`).
+    pub left_service: bool,
     /// The menu sounds' second volume (`sound::play_menu_sound`).
     pub menu_sounds_volume: u32,
-    /// 1 = left and right turn the counter (`menu::navigation`).
-    pub turning: u32,
+    /// True: left and right turn the counter (`menu::navigation`).
+    pub turning: bool,
     /// The gearing shown (`screens::gearing_text`).
     pub shown_gearing: u32,
 }
@@ -63,11 +63,11 @@ impl ScreenFlow {
                 start_section_a8: 0x0,
                 kept: 0x1,
                 asking: false,
-                quiet: 0x0,
-                car_list_kind: 0x0,
-                left_service: 0x1,
+                quiet: false,
+                first_car_list: false,
+                left_service: true,
                 menu_sounds_volume: 0x0,
-                turning: 0x1,
+                turning: true,
                 shown_gearing: 0x1,
             })),
             unread_list: ListCell::new(),

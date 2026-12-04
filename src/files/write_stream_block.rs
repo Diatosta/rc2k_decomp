@@ -3,9 +3,10 @@
 
 use crate::errors::BadInput;
 use crate::files::stream::Stream;
+use rc2k_core::files::io::Io;
 
-/// All of `bytes` written: whether it worked.
-pub fn write_stream_all(stream: &mut Stream, bytes: &[u8]) -> Result<bool, BadInput> {
+/// All of `bytes` written; what stopped it, if something did.
+pub fn write_stream_all(stream: &mut Stream, bytes: &[u8]) -> Result<Io<()>, BadInput> {
     Ok(rc2k_core::files::io::write_stream_all(
         &mut crate::files::handle::GameFiles::new(),
         stream,

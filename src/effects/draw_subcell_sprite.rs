@@ -13,33 +13,22 @@
 use crate::effects::clip_quad::{clip_quad, draw_fan};
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_store::Ring;
-use crate::effects::ring_store::RingWork;
+use crate::effects::turn_place::turn_place;
+use crate::effects::turn_point::on_screen;
 use crate::errors::{BadInput, Refused};
 use crate::scene::fog_at::fog_at;
+
+/// The quads of the cells, before the sub-cells' in the surface's table.
+const CELLS_IN_TABLE: usize = 0x40;
 
 /// The sub-cell places in the surface's table. The bursts, the only entries drawn this way,
 /// number theirs below 0x3F7.
 const SUBCELLS: u32 = 0x400;
 
-/// The place turned by the view.
-fn turn(
-    view_matrix: &crate::scene::matrix::Matrix,
-    ring: &Ring,
-    p: &[[u8; 10]; 3],
-    effects: &crate::effects::owner::Effects,
-) {
-    turn_x87(
-        view_matrix,
-        p,
-        &mut ring.work.borrow_mut(),
-        &mut effects.frame.draw_work.borrow_mut(),
-    );
-}
-
 /// The square about the projected place.
 fn square(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     effects: &crate::effects::owner::Effects,
 ) {
     square_x87(front, buffer, &mut effects.frame.draw_work.borrow_mut());
@@ -51,7 +40,7 @@ fn square(
     reason = "the original's registers, the effects' groups and the owners"
 )]
 pub(super) fn draw_subcell_sprite(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
@@ -69,10 +58,10 @@ pub(super) fn draw_subcell_sprite(
         return Err(BadInput("a null ring entry").into());
     }
     fog_at(view.fog, 0)?;
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
-    turn(&view.view_matrix, ring, &place, effects);
+    turn_place(&view.view_matrix, ring, &place, effects);
     if crate::math::x87::bits_at_or_below(
         effects.frame.draw_work.borrow().turned[2],
         effects.frame.draw_work.borrow().near,
@@ -80,29 +69,23 @@ pub(super) fn draw_subcell_sprite(
         return Ok(());
     }
     let fogged = fog_at(view.fog, ring.work.borrow().whole)?;
-    let colour = crate::effects::ring_entries::entry(ring, entry)?.car_tag | 0xFF00_0000;
-    for item in buffer.vertices.iter().take(4) {
-        item.specular.set(fogged);
-        item.colour.set(colour);
+    let colour = crate::effects::ring_entries::get(ring, entry, |en| en.car_tag)? | 0xFF00_0000;
+    for item in buffer.write().iter_mut().take(4) {
+        item.specular = fogged;
+        item.colour = colour;
     }
     effects.frame.draw_work.borrow_mut().half[0] = f32::from_bits(size);
-    let at = subcell << 4;
-    let place = |n: usize| {
-        f32::from_bits(
-            masks
-                .surface
-                .borrow()
-                .places
-                .get_u32(0x400 + at as usize + 4 * n),
-        )
-    };
-    let [u0, v0, u1, v1] = [place(0), place(1), place(2), place(3)];
+    let [u0, v0, u1, v1] = masks
+        .surface
+        .borrow()
+        .places
+        .quad(CELLS_IN_TABLE + subcell as usize)?;
     for (n, (u, v)) in [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
         .into_iter()
         .enumerate()
     {
-        buffer.vertices[n].u.set(u);
-        buffer.vertices[n].v.set(v);
+        buffer.write()[n].u = u;
+        buffer.write()[n].v = v;
     }
     square(scene.scratch.front_end_polygon(), buffer, effects);
     if clip_quad(buffer, scene, effects)? {
@@ -119,92 +102,35 @@ pub(super) fn draw_subcell_sprite(
 }
 
 use crate::effects::frame_state_store::DrawWork;
-use crate::effects::plain::st_cell;
 use crate::math::x87_float as bh;
-use crate::math::x87_float::ld;
 
-/// `turn`'s arithmetic as plain Rust on the x87 model, in the same order.
-fn turn_x87(
-    view_matrix: &crate::scene::matrix::Matrix,
-    p: &[[u8; 10]; 3],
-    w: &mut RingWork,
-    dw: &mut DrawWork,
-) {
-    let t0 = bh::from_f80(p[2]);
-    let t1 = bh::from_f80(p[1]);
-    let t2 = bh::from_f80(p[0]);
-    let t3 = bh::ld(view_matrix[0]);
-    let t4 = t3 * t2;
-    let t5 = bh::ld(view_matrix[4]);
-    let t6 = t5 * t1;
-    let t7 = bh::ld(view_matrix[8]);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = t10 + bh::ld(view_matrix[12]);
-    let t12 = bh::ld(view_matrix[1]);
-    let t13 = t12 * t2;
-    let t14 = bh::ld(view_matrix[5]);
-    let t15 = t14 * t1;
-    let t16 = bh::ld(view_matrix[9]);
-    let t17 = t16 * t0;
-    let t18 = t15 + t17;
-    let t19 = t13 + t18;
-    let t20 = t19 + bh::ld(view_matrix[13]);
-    let t21 = bh::ld(view_matrix[2]);
-    let t22 = t2 * t21;
-    let t23 = bh::ld(view_matrix[6]);
-    let t24 = t1 * t23;
-    let t25 = bh::ld(view_matrix[10]);
-    let t26 = t0 * t25;
-    let t27 = t26 + t24;
-    let t28 = t22 + t27;
-    let t29 = t28 + bh::ld(view_matrix[14]);
-    dw.turned[0] = bh::stf(t11);
-    dw.turned[1] = bh::stf(t20);
-    w.whole = bh::to_int(t29) as u32;
-    dw.turned[2] = bh::stf(t29);
-}
-
-/// `square`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `square`'s arithmetic as plain Rust on the x87 model, in the same order: the turned place
+/// projected, the half side scaled by the depth, and the four vertices' corners about the place.
 fn square_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     dw: &mut DrawWork,
 ) {
-    let t0 = ld(front.window.borrow().view_scale);
-    let t1 = t0 / bh::ld(dw.turned[2]);
-    let t2 = bh::ld(dw.turned[2]);
-    let t3 = t2 * bh::ld(dw.z_k);
-    st_cell(&buffer.vertices[0].z, t3);
-    st_cell(&buffer.vertices[1].z, t3);
-    st_cell(&buffer.vertices[2].z, t3);
-    st_cell(&buffer.vertices[3].z, t3);
-    let t4 = bh::ld(dw.half[0]);
-    let t5 = t4 * t1;
-    dw.half[0] = bh::stf(t5);
-    dw.half[1] = bh::stf(t5);
-    let t6 = t1 * bh::ld(dw.turned[0]);
-    let t7 = t1 * bh::ld(dw.turned[1]);
-    let t8 = -t7;
-    let t9 = t8 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    let t10 = t9 - bh::ld(dw.half[1]);
-    st_cell(&buffer.vertices[0].y, t10);
-    let t11 = t9 - bh::ld(dw.half[1]);
-    st_cell(&buffer.vertices[1].y, t11);
-    let t12 = t9 + bh::ld(dw.half[1]);
-    st_cell(&buffer.vertices[2].y, t12);
-    let t13 = t9 + bh::ld(dw.half[1]);
-    st_cell(&buffer.vertices[3].y, t13);
-    let t14 = t6 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    let t15 = t14 - bh::ld(dw.half[0]);
-    st_cell(&buffer.vertices[0].x, t15);
-    let t16 = t14 + bh::ld(dw.half[0]);
-    st_cell(&buffer.vertices[1].x, t16);
-    let t17 = t14 + bh::ld(dw.half[0]);
-    st_cell(&buffer.vertices[2].x, t17);
-    let t18 = t14 - bh::ld(dw.half[0]);
-    st_cell(&buffer.vertices[3].x, t18);
+    let [x, y, depth] = dw.turned.map(bh::ld);
+    let screen = on_screen(&front.window.borrow(), x, y, depth);
+    let mut vertices = buffer.write();
+    let z = bh::stf(depth * bh::ld(dw.z_k));
+    for vertex in vertices.iter_mut().take(4) {
+        vertex.z = z;
+    }
+    let half = bh::stf(bh::ld(dw.half[0]) * screen.scale);
+    dw.half = [half; 2];
+    let half = bh::ld(half);
+    let (left, right) = (screen.x - half, screen.x + half);
+    let (above, below) = (screen.y - half, screen.y + half);
+    for (vertex, (x, y)) in
+        vertices
+            .iter_mut()
+            .zip([(left, above), (right, above), (right, below), (left, below)])
+    {
+        vertex.x = bh::stf(x);
+        vertex.y = bh::stf(y);
+    }
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use crate::race::owner::Race;
 use crate::saves::owner::Saves;
 use crate::service::state::menu_item;
 
-pub const NAME_LEN: usize = 0x20;
+pub const NAME_LEN: usize = crate::saves::owner::SLOT_NAME_LEN;
 const NAMES: u32 = 100;
 
 const SAVEGAMES_PER_PAGE: u32 = 10;

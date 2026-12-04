@@ -1,28 +1,31 @@
 //! One of the installer's pages (a list menu) run until it is left: the page is told the start
-//! (state 0), the items are marked, the highlight moved past items that cannot be chosen, the
-//! backdrop shown; then each frame: the pieces laid out, measured, placed, the page drawn, a key
-//! taken. A key goes to the item (`install::page_key`); if it did nothing, to the page's own
-//! keys; if that did nothing either, it moves the highlight (`menu::replay_viewer::list_step`). Leaving tells
-//! the page the end (state -1). The game quitting ends it.
+//! (`install::page_actions`), the items are marked, the highlight moved past items that cannot
+//! be chosen, the backdrop shown; then each frame: the pieces laid out, measured, placed, the
+//! page drawn, a key taken. A key goes to the item (`install::page_key`); if it did nothing, to
+//! the page's own keys; if that did nothing either, an arrow moves the highlight
+//! (`rc2k_core::install::highlight`), which then passes the items that cannot be chosen. Leaving
+//! tells the page the end. The game quitting ends it.
 //!
-//! Returns the answer (`list_answer`). Refused: a page whose every item cannot be chosen.
+//! Returns the answer, or None when the game was quitting. Refused: a page whose every item
+//! cannot be chosen.
 
 use crate::errors::{BadInput, Refused};
-use crate::install::installer::{copy_picture, list_take_key, lock, run_frame, show, unlock};
-use rc2k_core::install::flow::Page;
-use rc2k_core::install::model::{self, Kind, List, PageDef};
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::install::installer::{copy_picture, run_frame};
+use crate::install::page_key::PAST_ITEMS;
+use crate::shell::frame::show_frame_now;
+use rc2k_core::install::flow::{Answer, Page};
+use rc2k_core::install::highlight::{self, Direction};
+use rc2k_core::install::items::{self, Arrow};
+use rc2k_core::install::model::{self, Kind, List, PageDef, PathProblem};
+use std::sync::atomic::Ordering::Relaxed;
 
 const NO_CHOICE: BadInput = BadInput("a page whose every item cannot be chosen");
 
-const PAST_ITEMS: BadInput = BadInput("an item past the items of a list");
-
-/// Whether the highlighted item cannot be chosen.
-fn unusable(
-    list_state: &crate::menu::list_state::ListState,
-    def: &PageDef,
-) -> Result<bool, BadInput> {
+/// Whether item `item` cannot be chosen.
+fn unusable(def: &PageDef, item: usize) -> Result<bool, BadInput> {
     def.items
-        .get(list_state.read().choice as usize)
+        .get(item)
         .map(model::Item::unusable)
         .ok_or(PAST_ITEMS)
 }
@@ -32,48 +35,40 @@ fn mark(
     list_state: &crate::menu::list_state::ListState,
     facts: &model::Facts,
     def: &mut PageDef,
+    highlight: usize,
 ) -> Result<(), Refused> {
     def.clear_marks();
     def.apply_marks(facts)?;
-    mark_highlight(list_state, def);
+    mark_highlight(list_state, def, highlight);
     Ok(())
 }
 
 /// The highlighted item lit (by the blink clock) unless it has marks.
-fn mark_highlight(list_state: &crate::menu::list_state::ListState, def: &mut PageDef) {
+fn mark_highlight(
+    list_state: &crate::menu::list_state::ListState,
+    def: &mut PageDef,
+    highlight: usize,
+) {
     let clock = list_state
         .read()
         .frame_clock
         .wrapping_sub(list_state.read().move_clock);
-    def.mark_highlight(list_state.read().choice, clock);
+    def.mark_highlight(highlight, clock);
 }
 
-/// `key` moving the highlight of a page of `count` items (a neighbours table the pages have
-/// none of); whether it moved.
-fn step_highlight(list_state: &crate::menu::list_state::ListState, key: u32, count: u8) -> bool {
-    use rc2k_core::menu::list_menu::{MOVES, Step, step};
-    let key = key as u8;
-    if !MOVES.contains(&key) {
-        return false;
-    }
-    let choice = list_state.read().choice;
-    let Step::Moved(item) = step(key, choice as u8, count, false, |_| 0) else {
-        return false;
-    };
-    // Only the low byte is the item; the rest is kept.
-    list_state.write().choice = choice & !0xFF | item as u32;
-    true
+/// `highlight`, or the first item after it in `direction` that can be chosen; refused: none can.
+fn settle(def: &PageDef, highlight: usize, direction: Direction) -> Result<usize, BadInput> {
+    highlight::first_usable(highlight, def.items.len(), direction, |item| {
+        unusable(def, item).map(|unusable| !unusable)
+    })?
+    .ok_or(NO_CHOICE)
 }
-
-/// The Enter key.
-#[cfg(touch_screen)]
-const ENTER: u32 = 0x1C;
 
 /// The item (its number in the list) a tap on the page since the last frame landed on, if it can
 /// be chosen: the piece the tap is in belongs to it.
 #[cfg(touch_screen)]
-fn tapped_item(def: &PageDef, laid: &[crate::install::lay_out_pieces::Piece]) -> Option<u32> {
-    use crate::install::lay_out_pieces::Piece;
+fn tapped_item(def: &PageDef, laid: &[crate::install::page_pieces::Piece]) -> Option<usize> {
+    use crate::install::page_pieces::Piece;
     use rc2k_core::install::model::Owner;
     let (x, y) = crate::shell::touch_menu::take_installer_tap()?;
     let inside = |piece: &Piece| {
@@ -88,184 +83,110 @@ fn tapped_item(def: &PageDef, laid: &[crate::install::lay_out_pieces::Piece]) ->
     let Some(Owner::Item(found)) = piece.item else {
         return None;
     };
-    let usable = def
-        .items
-        .get(found as usize)
-        .is_some_and(|item| !item.unusable());
+    let found = found as usize;
+    let usable = def.items.get(found).is_some_and(|item| !item.unusable());
     if usable {
         crate::shell::touch_menu::tap_used();
     }
     usable.then_some(found)
 }
 
-/// `page` run until it is left; its answer.
+/// `page` run until it is left; its answer, or None when the game was quitting. The folder
+/// page says what is wrong with the folder in `path_problem`, which leaving the drive or the
+/// folder page clears.
 pub fn run_page(
     install: &'static crate::install::owner::Install,
     o: crate::owners::Owners<'static>,
     page: Page,
-) -> Result<u32, Refused> {
+    path_problem: &mut PathProblem,
+) -> Result<Option<Answer>, Refused> {
     let list_state = &o.menus.list;
     use crate::install as i;
     let (strings, system) = (o.strings, o.system);
-    let facts = i::page_state::facts(install);
-    let list = List::of(page, facts.drives);
-    let mut def = model::build(list, &facts)?;
+    let facts = i::page_state::facts(install, *path_problem);
+    let mut def = model::build(List::of(page, facts.drives), &facts)?;
     if page == Page::Folder {
         // The folder typed is the edit's text while the page is shown.
         if let Some(Kind::Edit(edit)) = def.items.get_mut(1).map(|item| &mut item.kind) {
             edit.text = i::page_state::typed_text(install);
         }
     }
-    list_state.write().list_answer = 1;
-    list_state.write().list_leave = 0;
-    list_state.write().move_clock = system.session.key_clock.ticks.get();
-    list_state.write().key_clock = system.session.key_clock.ticks.get();
-    list_state.write().choice = install.highlights.get(list);
-    let count = def.items.len() as u32;
-    let round = 2 * count as usize + 2;
-    i::page_actions::start(install, list_state, page, &mut def);
+    // The answer a key leaves the page with; the page is shown until there is one.
+    let mut left = None;
+    list_state.write().move_clock = system.session.key_clock.ticks.load(Relaxed);
+    list_state.write().key_clock = system.session.key_clock.ticks.load(Relaxed);
+    let mut highlight =
+        i::page_actions::start(install, page, &mut def, install.highlights.get(page))?;
     // A tap on the page is for its items (`shell::touch_menu`).
     #[cfg(touch_screen)]
     let _taps = crate::shell::touch_menu::InstallerPage::begin();
     'page: {
-        mark_highlight(list_state, &mut def);
-        let mut steps = 0;
-        while unusable(list_state, &def)? {
-            steps += 1;
-            if steps > round {
-                return Err(NO_CHOICE.into());
-            }
-            let value = list_state.read().choice.wrapping_add(1);
-            list_state.write().choice = value;
-            if count == list_state.read().choice {
-                list_state.write().choice = 0;
-            }
-        }
-        i::show_backdrop::show_backdrop(o)?;
+        mark_highlight(list_state, &mut def, highlight);
+        highlight = settle(&def, highlight, Direction::Forward)?;
+        i::backdrop::show_backdrop(o)?;
         loop {
-            let mut laid = i::lay_out_pieces::lay_out_pieces(install, &def)?;
-            i::measure_pieces::measure_pieces(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                install,
-                &def,
-                &mut laid,
-                strings,
-                o.gfx,
-            )?;
-            i::place_pieces::place_pieces(&def, &mut laid)?;
+            let mut laid = def.lay_out();
+            i::page_pieces::measure_pieces(o.string_owners(), &def, &mut laid, strings, o.gfx)?;
+            i::page_pieces::place_pieces(&def, &mut laid)?;
             run_frame(o, None)?;
-            if lock(o.gfx, system) {
+            if draw_locked(o.gfx, system, || {
                 copy_picture(o.gfx, system)?;
-                i::draw_pieces::draw_pieces(
-                    crate::strings::append_string_by_id::StringOwners::of(o),
-                    install,
-                    &def,
-                    &laid,
-                    strings,
-                    o.gfx,
-                )?;
-                unlock(o.gfx);
-                show(o);
+                i::draw_pieces::draw_pieces(o.string_owners(), &def, &laid, strings, o.gfx)?;
+                Ok(())
+            })?
+            .is_some()
+            {
+                show_frame_now(o);
             }
-            list_state.write().frame_clock = system.session.key_clock.ticks.get();
-            let value = list_state.read().choice;
-            list_state.write().choice_before = value;
-            // The key, as the callees leave it (an edit changes it).
-            let mut key = list_take_key(list_state, o.input)? as u32;
+            list_state.write().frame_clock = system.session.key_clock.ticks.load(Relaxed);
+            let key = crate::menu::list_take_key::list_take_key(list_state, o.input);
             if system.session.flags.quitting.is_set() {
                 break 'page;
             }
             // A tap on an item highlights it and chooses it, as Enter does.
             #[cfg(touch_screen)]
-            if let Some(chosen) = tapped_item(&def, &laid) {
-                list_state.write().choice = chosen;
-                key = ENTER;
-            }
-            i::page_key::type_into_edit(o, install, &mut def)?;
-            if key as u8 != 0 && key & 0x80 == 0 {
-                let mut again = 0;
-                loop {
-                    let (left, took) = i::page_key::page_key(o, install, page, &mut def, key)?;
-                    key = left;
-                    let moved = took || step_highlight(list_state, key, count as u8);
-                    if moved {
-                        let value = list_state.read().frame_clock;
-                        list_state.write().move_clock = value;
-                    }
-                    mark(list_state, &facts, &mut def)?;
-                    if !unusable(list_state, &def)? {
-                        break;
-                    }
-                    let arrow = matches!(key as u8, 0x66 | 0x6B | 0x68 | 0x69);
-                    if arrow && list_state.read().choice != list_state.read().choice_before {
-                        again += 1;
-                        if again > round {
-                            return Err(NO_CHOICE.into());
-                        }
-                        continue;
-                    }
-                    let mut steps = 0;
-                    loop {
-                        let k = key as u8;
-                        if k == 0x66 || k == 0x68 {
-                            let c = list_state.read().choice.wrapping_sub(1);
-                            list_state.write().choice = c;
-                            if (c as i32) < 0 {
-                                list_state.write().choice = count.wrapping_sub(1);
-                            }
-                        } else {
-                            let c = list_state.read().choice.wrapping_add(1);
-                            list_state.write().choice = c;
-                            if count == c {
-                                list_state.write().choice = 0;
-                            }
-                        }
-                        if !unusable(list_state, &def)? {
-                            break;
-                        }
-                        steps += 1;
-                        if steps > round {
-                            return Err(NO_CHOICE.into());
-                        }
-                    }
-                    break;
+            let key = match tapped_item(&def, &laid) {
+                Some(chosen) => {
+                    highlight = chosen;
+                    rc2k_core::input::scan_codes::ENTER
                 }
-            } else {
-                mark(list_state, &facts, &mut def)?;
-                if unusable(list_state, &def)? {
-                    let arrow = matches!(key as u8, 0x66 | 0x6B | 0x68 | 0x69);
-                    if arrow && list_state.read().choice != list_state.read().choice_before {
-                        return Err(BadInput("an arrow that is no key").into());
-                    }
-                    let mut steps = 0;
-                    loop {
-                        let c = list_state.read().choice.wrapping_add(1);
-                        list_state.write().choice = c;
-                        if count == c {
-                            list_state.write().choice = 0;
-                        }
-                        if !unusable(list_state, &def)? {
-                            break;
-                        }
-                        steps += 1;
-                        if steps > round {
-                            return Err(NO_CHOICE.into());
-                        }
-                    }
+                None => key,
+            };
+            i::page_key::type_into_edit(o, &mut def, highlight)?;
+            let arrow = Arrow::of(key);
+            if items::page_key(key).is_some() {
+                let keyed = i::page_key::page_key(o, install, page, &mut def, highlight, key)?;
+                left = keyed.leave.or(left);
+                // A key the item did nothing with moves the highlight, if it is an arrow that does.
+                let stepped = if keyed.taken {
+                    None
+                } else {
+                    arrow.and_then(|arrow| highlight::moved_by(arrow, highlight, def.items.len()))
+                };
+                if let Some(item) = stepped {
+                    highlight = item;
+                }
+                if keyed.taken || stepped.is_some() {
+                    let frame_clock = list_state.read().frame_clock;
+                    list_state.write().move_clock = frame_clock;
                 }
             }
-            if list_state.read().list_leave == 1 {
+            // Whatever the key did, the highlight moves on in the arrow's direction (forward for any
+            // other key) past an item that can no longer be chosen.
+            mark(list_state, &facts, &mut def, highlight)?;
+            highlight = settle(&def, highlight, Direction::of(arrow))?;
+            if left.is_some() {
                 break;
             }
         }
-        i::show_backdrop::show_backdrop(o)?;
-        i::page_actions::end(install, o, page)?;
+        i::backdrop::show_backdrop(o)?;
+        i::page_actions::end(install, o, page, left, highlight, path_problem)?;
     }
     if page == Page::Folder
         && let Some(Kind::Edit(edit)) = def.items.get(1).map(|item| &item.kind)
     {
         i::page_state::store_typed_text(install, &edit.text);
     }
-    install.highlights.set(list, list_state.read().choice);
-    Ok(u32::from(list_state.read().list_answer))
+    install.highlights.set(page, highlight);
+    Ok(left)
 }

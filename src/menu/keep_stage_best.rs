@@ -16,24 +16,25 @@ use crate::records::stages_store::Holder;
 pub fn keep_stage_best(
     menus: &Menus,
     system: &crate::system::owner::System,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::bests;
     let record = stage_record(menus, system)?;
-    let p = current_player(menus)?;
+    let p = current_player(menus, data)?;
     let figure = p.get().figure;
     if !bests::takes_record(
         figure,
         record
-            .record(&system.records().stage_tables)?
+            .record(&system.records().stage_tables())?
             .holder(Holder::TimeTrial)
             .speed,
     ) {
         return Ok(());
     }
     name_player(&p.get())?;
-    let (row, name) = crate::menu::standings::as_holder(&menus.play, &p.get())?;
+    let (row, name) = crate::menu::standings::as_holder(&data.slots, &p.get())?;
     record
-        .record(&system.records().stage_tables)?
+        .record_mut(&mut system.records().stage_tables_mut())?
         .set_holder(Holder::TimeTrial, &row, &name);
     Ok(())
 }

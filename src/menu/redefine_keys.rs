@@ -17,7 +17,6 @@ use crate::menu::owner::Keys;
 use crate::menu::owner::Menus;
 
 pub use rc2k_core::menu::player::{KEYS, Redefined};
-const NO_PLACE: u32 = 999;
 /// The reserved list's length is not known; the game's has 18 keys.
 const RESERVED_ROOM: usize = 0x100;
 
@@ -43,10 +42,10 @@ pub(super) fn redefine_key(
     let Some(player) = player else {
         return Err(BadInput("no player").into());
     };
-    let place: u32 = menus.screens.entry.read().redefined_key_place;
-    if place as usize >= KEYS {
-        return Err(BadInput("a key's place of 12 or more").into());
-    }
+    let place = match menus.screens.entry.read().redefined_key_place {
+        Some(place) if (place as usize) < KEYS => place,
+        _ => return Err(BadInput("a key's place of 12 or more").into()),
+    };
     let Some(reserved) = reserved(&menus.keys) else {
         return Err(BadInput("a reserved list without its end").into());
     };
@@ -59,7 +58,7 @@ pub(super) fn redefine_key(
     menus.keys.tables_mut().redefined_keys[..KEYS].copy_from_slice(&keys);
     // Escape ends the redefining too: the place is cleared either way, so no key goes on
     // blinking on the page.
-    menus.screens.entry.write().redefined_key_place = NO_PLACE;
+    menus.screens.entry.write().redefined_key_place = None;
     player.update(|p| p.keys = keys);
     menus.screens.entry.write().redefining_key = false;
 

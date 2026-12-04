@@ -3,6 +3,7 @@
 
 use crate::net::inbox::{self, Inbox, RECORD, RECORDS_LEN};
 use crate::net::messages::{self, Kind};
+use crate::net::players::State;
 use crate::net::race;
 use crate::net::record;
 
@@ -165,7 +166,7 @@ fn the_players_record_bytes_are_frozen() {
         [0, 0x0B, 0x22, 0x33, 0x29, 0, 0x0C]
     );
     assert_eq!(record::DEFAULT_STAGE, 0x29);
-    assert!(record::is_host(0x10) && !record::is_host(0x0F));
+    assert!(State::from_byte(0x10).is_host() && !State::from_byte(0x0F).is_host());
     // The offsets of the record's fields.
     assert_eq!(
         [

@@ -9,6 +9,7 @@ use crate::effects::windscreen_drop_vars_store::WindscreenDrops;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{extended, rounded_value};
 use crate::math::x87;
+use rc2k_core::effects::noise::next_seed;
 
 /// The pixel table `n` (0 or 1, the shape's: `MaskPicks.pixel_table_a`, `_b`).
 fn pixel_table(
@@ -60,10 +61,6 @@ const HALVES: [Half; 2] = [
         bytes: 0,
     },
 ];
-
-fn next_seed(s: u32) -> u32 {
-    s.wrapping_mul(0x9D).wrapping_add(0x47)
-}
 
 /// What every pixel of a quad shares in one half of `map_pixel`: the line's turn (forward and
 /// back), the line's start, the other line's ends turned into the line's frame, and the span
@@ -164,7 +161,7 @@ pub fn map_pixel(
             seed & 0x3FFF,
             setup.mask_constants.borrow().pixel_constants[half.constants],
         );
-        if status != 0x100 {
+        if status != crate::math::x87::C0 {
             seed = next_seed(seed);
             (r, c) = (
                 seed & 0xFFFF,

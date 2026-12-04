@@ -15,11 +15,11 @@ pub fn reset_marks(race: &Race, system: &System) -> Result<(), Refused> {
         // Logic in `rc2k_core::race::viewer::reset_marks`.
         let (block, mark_in, mark_out) = rc2k_core::race::viewer::reset_marks(
             replay.replay_view().replay_block.get(),
-            race.shared.replay_file().index.block_count.get(),
+            race.shared.replay_file().index.block_count,
         );
         replay.replay_view().replay_block.set(block);
-        race.viewer_buffers().mark_in.set(mark_in);
-        race.viewer_buffers().mark_out.set(mark_out);
+        race.viewer_buffers_mut().mark_in = mark_in;
+        race.viewer_buffers_mut().mark_out = mark_out;
         {
             crate::drive::read_replay_frame_0::read_replay_frame_0(
                 race,

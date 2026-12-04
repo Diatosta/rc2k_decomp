@@ -22,6 +22,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::scene::carousel::own_place_number;
 
 // ---- game data ----
 
@@ -94,8 +95,7 @@ fn settings(
         kind: screens.carousel.read().kinds[entry as usize],
         object: 0,
     };
-    if set.kind as i32 > 0x258 {
-        let own = set.kind - 0x259;
+    if let Some(own) = own_place_number(set.kind) {
         if own >= OWN {
             return Err(BadInput("a kind past the records of the kinds' own places"));
         }

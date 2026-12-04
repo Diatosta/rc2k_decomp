@@ -19,33 +19,33 @@ pub fn object_turn_matrix(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
     contact: &RefCell<ContactWork>,
     matrices: &DrawPlain<SceneMatrices>,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    let work = scene.object_work();
-    let object = contact.borrow().face_object;
+    let (object, angles, figure) = {
+        let work = contact.borrow();
+        (work.face_object, work.object_angles, work.object_size)
+    };
     if object > 0xFF {
         return Err(BadInput("an object past 0xFF").into());
     }
     // Each turn starts from its base (a turn leaves the floats it does not set as they were).
-    let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, work.angles[0].wrapping_neg());
+    let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, angles[0].wrapping_neg());
     let mut out = turn_y;
-    if work.angles[1] != 0 {
-        let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, work.angles[2].wrapping_neg());
+    if angles[1] != 0 {
+        let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, angles[2].wrapping_neg());
         let lit = {
             let mut kept = matrices.borrow_mut();
             kept.lit_matrix = product(&out, &turn_y, kept.lit_matrix);
             kept.lit_matrix
         };
-        let (turn_x, _) = turned_x(engine_tables, TURN_X_BASE, work.angles[1].wrapping_neg());
+        let (turn_x, _) = turned_x(engine_tables, TURN_X_BASE, angles[1].wrapping_neg());
         let turned = {
             let mut kept = matrices.borrow_mut();
             kept.turned_matrix = product(&lit, &turn_x, kept.turned_matrix);
             kept.turned_matrix
         };
-        let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, work.angles[2]);
+        let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, angles[2]);
         out = product(&turned, &turn_y, out);
     }
-    let figure = work.size;
     let share = ext_div2(int_80(figure as i32, false), 16.0f32, 1.0f32);
     matrices.borrow_mut().object_turn_matrix = scaled(out, share);
     Ok(())

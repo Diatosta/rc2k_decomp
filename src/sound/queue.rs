@@ -46,7 +46,7 @@ pub fn send_with_eax_in(audio: &Audio, command: Command, first_word: Option<u32>
         registers[0],
         number == END_OF_TURN.record_words().0,
     );
-    if audio.state.no_audio.is_set() {
+    if audio.state.settings.no_audio.is_set() {
         locked(audio).clear();
     } else {
         locked(audio).send(command);
@@ -93,7 +93,7 @@ fn all_taken(audio: &Audio, queue: &Queue) -> bool {
 /// queued. Without audio the queue is emptied and there is nothing to wait for.
 pub fn wait_a_while(audio: &Audio, longest: Duration) -> bool {
     let mut queue = locked(audio);
-    if audio.state.no_audio.is_set() {
+    if audio.state.settings.no_audio.is_set() {
         queue.clear();
         return true;
     }
@@ -150,7 +150,7 @@ mod tests {
             }
         }
         // As the audio thread at its end.
-        audio.state.no_audio.set(1);
+        audio.state.settings.no_audio.set(true);
     }
 
     #[test]
@@ -195,7 +195,7 @@ mod tests {
     fn without_audio_there_is_nothing_to_wait_for() {
         let audio = crate::test_support::own::audio();
         send_command_in(audio, Command::StopAll);
-        audio.state.no_audio.set(1);
+        audio.state.settings.no_audio.set(true);
         assert!(wait_a_while(audio, Duration::from_secs(20)));
         assert!(locked(audio).is_empty());
     }

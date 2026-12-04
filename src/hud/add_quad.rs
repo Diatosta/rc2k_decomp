@@ -14,13 +14,12 @@ pub fn add_quad(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
     let q: [u32; quads::RECORD] = hud.block.quad.words();
     let (a, b) = (hud.block.uv_scale_x, hud.block.uv_scale_y);
     let (vertices, _, _) = quads::quad_vertices(&q, a, b);
-    for (n, v) in vertices.into_iter().enumerate() {
-        let at = &pen.vertices.vertices[n];
-        at.x.set(v.x);
-        at.y.set(v.y);
-        at.colour.set(v.colour);
-        at.u.set(v.u);
-        at.v.set(v.v);
+    for (at, v) in pen.vertices.write().iter_mut().zip(vertices) {
+        at.x = v.x;
+        at.y = v.y;
+        at.colour = v.colour;
+        at.u = v.u;
+        at.v = v.v;
     }
     pen.polygons.scalars.borrow_mut().polygon_vertex_count = 4u32;
     crate::hud::add_polygon::add_polygon(frame, hud, pen)

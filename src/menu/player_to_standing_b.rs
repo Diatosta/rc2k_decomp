@@ -9,17 +9,17 @@ use crate::menu::standings::*;
 
 /// `e` the entry of table B, `p` the player's record, `index` the player's index.
 pub fn player_to_standing_b(
-    menus: &crate::menu::owner::Menus,
     e: usize,
     p: PlayerCell,
     index: u32,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     name_player(&p.get())?;
     use rc2k_core::menu::standings::PlayerB;
     let source = PlayerB {
         index,
-        name: name_of(&menus.play, &p.get())?,
+        name: name_of(&data.slots, &p.get())?,
         nationality: p.get().nationality,
         car: p.get().car_number,
         group: p.get().class,

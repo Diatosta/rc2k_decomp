@@ -11,7 +11,8 @@ use crate::sound::store::{
     EngineVoice, SoundObject, SoundObjectCell, SoundSlot, SurfaceConstants, SurfaceSounds,
     SurfaceWork,
 };
-use rc2k_core::sound::cars::{Cue, CueQueue};
+use rc2k_core::sound::cars::{Cue, CueQueue, sound_from_word, sound_to_word};
+use rc2k_core::sound::engine::{EngineState, ThrottleDirection};
 use std::cell::RefCell;
 
 /// A run of fields that were next to each other in the 1999 layout.
@@ -59,6 +60,45 @@ impl Words for f32 {
     }
 }
 
+/// A flag, as the 0 or 1 the 1999 layout keeps it as.
+impl Words for bool {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.push(u32::from(*self));
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        *self = from.next().expect("a word") != 0;
+    }
+}
+
+impl Words for EngineState {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.push(self.word());
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        *self = EngineState::from_word(from.next().expect("a word")).expect("an engine state");
+    }
+}
+
+impl Words for ThrottleDirection {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.push(self.word());
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        *self = ThrottleDirection::from_word(from.next().expect("a word"))
+            .expect("a throttle direction");
+    }
+}
+
+/// An optional sound, as the word the 1999 layout keeps it as.
+impl Words for Option<u32> {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.push(sound_to_word(*self));
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        *self = sound_from_word(from.next().expect("a word"));
+    }
+}
+
 impl<T: Words, const N: usize> Words for [T; N] {
     fn put(&self, out: &mut Vec<u32>) {
         self.iter().for_each(|x| x.put(out));
@@ -72,10 +112,10 @@ macro_rules! words_of {
     ($t:ty { $($f:ident),* $(,)? }) => {
         impl Words for $t {
             fn put(&self, out: &mut Vec<u32>) {
-                $(self.$f.put(out);)*
+                $(Words::put(&self.$f, out);)*
             }
             fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
-                $(self.$f.take(from);)*
+                $(Words::take(&mut self.$f, from);)*
             }
         }
     };
@@ -100,31 +140,33 @@ words_of!(Cue {
     count,
     sounds
 });
-words_of!(CueQueue {
-    first,
-    place,
-    due,
-    count,
-    cues
-});
+impl Words for CueQueue {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.extend(self.to_words());
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        let words: Vec<u32> = from.take(0x84).collect();
+        *self = CueQueue::from_words(&words.try_into().expect("a queue's words"));
+    }
+}
 words_of!(SoundObject {
     sound_offset,
     kind,
     in_use,
-    view_flag,
+    other_view,
     new_revs,
     revs,
     throttle,
     speed,
     gear_event,
-    no_gear,
+    neutral,
     place,
     motion,
     voices,
     reading_times,
     reading_revs,
-    reserved_a4,
-    flag_ac,
+    padding_after_reading_revs,
+    wheels_off,
     effect_in,
     knock,
     knock_in,
@@ -168,7 +210,7 @@ words_of!(SoundObject {
     slot_c,
     landed,
     last_forward_speed,
-    reserved_280,
+    padding_after_last_forward_speed,
     sum_a,
     sum_b,
     sum_c,
@@ -197,10 +239,18 @@ fn word_count() -> usize {
     to_words(&crate::sound::store::initial_object(0)).len()
 }
 
-/// The place in the object's words (in field order) of the field `first` names.
-pub fn typed_start(first: fn(&SoundObject) -> u32) -> usize {
-    let probe: Vec<u32> = (0..word_count() as u32).collect();
-    first(&from_words(&probe)) as usize
+/// The place in the object's words (in field order) of the field `get` reads: the first word
+/// that changes what it reads when it is 1 instead of 0.
+pub fn typed_start<W: PartialEq>(get: fn(&SoundObject) -> W) -> usize {
+    let zeros = vec![0; word_count()];
+    let base = get(&from_words(&zeros));
+    (0..zeros.len())
+        .find(|&at| {
+            let mut words = zeros.clone();
+            words[at] = 1;
+            get(&from_words(&words)) != base
+        })
+        .expect("the field is one of the object's words")
 }
 
 /// The length of the 1999 object, gaps included.
@@ -232,8 +282,8 @@ pub fn with_object<R>(base: usize, f: impl FnOnce(&SoundObjectCell) -> R) -> R {
 }
 
 /// The offset in the 1999 layout of the word the field `first` names.
-pub fn image_offset(first: fn(&SoundObject) -> u32) -> usize {
-    let typed = typed_start(first);
+pub fn image_offset<W: PartialEq>(get: fn(&SoundObject) -> W) -> usize {
+    let typed = typed_start(get);
     let mut from = 0;
     for r in RUNS {
         if typed < from + r.len / 4 {
@@ -269,7 +319,7 @@ pub fn with_surface<R>(base: usize, f: impl FnOnce(&SurfaceSounds) -> R) -> R {
             revs_gain: float(0x28),
         },
         work: RefCell::new(SurfaceWork {
-            tables_done: word(bytes, 0),
+            tables_done: word(bytes, 0) != 0,
             across: float(0x34),
             along: float(0x3C),
             volume: float(0x40),
@@ -277,7 +327,7 @@ pub fn with_surface<R>(base: usize, f: impl FnOnce(&SurfaceSounds) -> R) -> R {
     };
     let out = f(&local);
     let work = local.work.borrow();
-    bytes[0..4].copy_from_slice(&work.tables_done.to_le_bytes());
+    bytes[0..4].copy_from_slice(&u32::from(work.tables_done).to_le_bytes());
     bytes[0x34..0x38].copy_from_slice(&work.across.to_bits().to_le_bytes());
     bytes[0x3C..0x40].copy_from_slice(&work.along.to_bits().to_le_bytes());
     bytes[0x40..0x44].copy_from_slice(&work.volume.to_bits().to_le_bytes());
@@ -423,40 +473,45 @@ mod tests {
     /// The engine's dwords sit where the core's offsets had them in the sound object.
     #[test]
     fn the_engine_words_sit_where_the_offsets_were() {
-        let at = image_offset;
+        // A field of any type: the place it reads from.
+        macro_rules! at {
+            ($field:expr) => {
+                image_offset($field)
+            };
+        }
         assert_eq!(
             [
-                at(|o| o.new_revs),
-                at(|o| o.revs),
-                at(|o| o.throttle),
-                at(|o| o.gear_event),
-                at(|o| o.no_gear),
-                at(|o| o.reading_times[0]),
-                at(|o| o.reading_times[1]),
-                at(|o| o.reading_revs[0]),
-                at(|o| o.reading_revs[1]),
-                at(|o| o.gear),
-                at(|o| o.last_gear),
-                at(|o| o.gear_notice),
-                at(|o| o.countdown),
-                at(|o| o.drop_latched),
-                at(|o| o.last_direction),
-                at(|o| o.state),
-                at(|o| o.last_state),
-                at(|o| o.smooth_throttle),
-                at(|o| o.throttle_lead),
-                at(|o| o.turns_up),
-                at(|o| o.direction),
-                at(|o| o.turns_down),
-                at(|o| o.slots[5].sound),
-                at(|o| o.slots[5].start),
-                at(|o| o.slots[6].start),
-                at(|o| o.slots[6].playing),
-                at(|o| o.slots[6].volume),
-                at(|o| o.backfire_wait),
-                at(|o| o.gear_slot.start),
-                at(|o| o.voices[2].surface),
-                at(|o| o.surface),
+                at!(|o| o.new_revs),
+                at!(|o| o.revs),
+                at!(|o| o.throttle),
+                at!(|o| o.gear_event),
+                at!(|o| o.neutral),
+                at!(|o| o.reading_times[0]),
+                at!(|o| o.reading_times[1]),
+                at!(|o| o.reading_revs[0]),
+                at!(|o| o.reading_revs[1]),
+                at!(|o| o.gear),
+                at!(|o| o.last_gear),
+                at!(|o| o.gear_notice),
+                at!(|o| o.countdown),
+                at!(|o| o.drop_latched),
+                at!(|o| o.last_direction),
+                at!(|o| o.state),
+                at!(|o| o.last_state),
+                at!(|o| o.smooth_throttle),
+                at!(|o| o.throttle_lead),
+                at!(|o| o.turns_up),
+                at!(|o| o.direction),
+                at!(|o| o.turns_down),
+                at!(|o| o.slots[5].sound),
+                at!(|o| o.slots[5].start),
+                at!(|o| o.slots[6].start),
+                at!(|o| o.slots[6].playing),
+                at!(|o| o.slots[6].volume),
+                at!(|o| o.backfire_wait),
+                at!(|o| o.gear_slot.start),
+                at!(|o| o.voices[2].surface),
+                at!(|o| o.surface),
             ],
             [
                 0x10,

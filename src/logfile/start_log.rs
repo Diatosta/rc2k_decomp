@@ -9,8 +9,9 @@ use crate::logfile::date_text::write_date_text;
 use crate::logfile::log_hex8::log_hex8;
 use crate::logfile::log_int::log_int;
 use crate::logfile::write_line::{LOG_PATH, level};
-use crate::memory::session::PlainDword;
 use crate::system::owner::System;
+use std::cell::Cell;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The version's text.
 pub const VERSION: &[u8] = b"$VER: Rally 5.30 (4.8.2000)\0";
@@ -41,11 +42,11 @@ pub fn start_log(system: &System) -> Result<(), BadInput> {
     let _ = std::fs::remove_file(crate::files::host_path(&LOG_PATH[..LOG_PATH.len() - 1]));
     use rc2k_core::files::log::{Machine, Message, head};
     let machine = system.machine();
-    let le_bytes = |words: &[PlainDword]| -> Vec<u8> {
+    let le_bytes = |words: &[Cell<u32>]| -> Vec<u8> {
         words.iter().flat_map(|w| w.get().to_le_bytes()).collect()
     };
     let runs_bytes =
-        |runs: &[&[PlainDword]]| -> Vec<u8> { runs.iter().flat_map(|run| le_bytes(run)).collect() };
+        |runs: &[&[Cell<u32>]]| -> Vec<u8> { runs.iter().flat_map(|run| le_bytes(run)).collect() };
     // The vendor's text is read on through the fields after it, to the record's end.
     let vendor_run = runs_bytes(&[
         &machine.cpu_vendor[..],
@@ -71,7 +72,7 @@ pub fn start_log(system: &System) -> Result<(), BadInput> {
         cpu_flags: system.machine().cpu_signature.get(),
         // Twelve characters; the end follows the field (read on to the record's end).
         cpu_name: crate::files::cstring_in(&vendor_run)?,
-        fpu: system.session.host.has_fpu.get() as i32,
+        fpu: system.session.host.has_fpu.load(Relaxed) as i32,
         mmx: system.machine().found_mmx.get() as i32,
         has_3dnow: system.machine().found_3dnow.get() as i32,
         katmai: system.machine().found_sse.get() as i32,

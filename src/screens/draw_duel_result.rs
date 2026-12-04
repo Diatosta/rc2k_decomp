@@ -42,21 +42,18 @@ pub fn draw_duel_result(
     results: &Results,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
     let (p1, p2) = (
-        crate::menu::standings::player(menus, 0),
-        crate::menu::standings::player(menus, 1),
+        crate::menu::standings::player(&data.slots, 0),
+        crate::menu::standings::player(&data.slots, 1),
     );
     if p1.get().name_player().is_none() || p2.get().name_player().is_none() {
         return Err(BadInput("player 1 or 2 without a name").into());
     }
-    let (base, record) = records(screens, &system.records().stage_tables)?;
-    let stage = crate::screens::page_settings::stage_line_bytes(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        0x482,
-        record,
-    )?;
+    let (base, record) = records(screens, &system.records().stage_tables())?;
+    let stage = crate::screens::page_settings::stage_line_bytes(o, 0x482, record)?;
     if stage.len() > 0x100 {
         return Err(BadInput("a stage line past the line buffer").into());
     }
@@ -67,14 +64,14 @@ pub fn draw_duel_result(
     // The logic is in `rc2k_core::screens::duel_result`.
     use rc2k_core::screens::player_result::Player;
     let units = crate::strings::units::units(o.strings);
-    let player = |p: crate::menu::standings::PlayerCell| -> Result<Player<crate::screens::game_screen::HeldText>, Refused> {
+    let player = |p: crate::game_data::players_store::PlayerCell| -> Result<Player<crate::screens::game_screen::HeldText>, Refused> {
         let p = p.get();
         Ok(Player {
-            name: crate::screens::game_screen::player_name_of(crate::menu::player_names::name_of(&p)?),
+            name: crate::screens::game_screen::player_name_of(crate::game_data::player_names::name_of(&p)?),
             nation: p.nationality,
             car: p.car_number,
             time: p.time,
-            speed: crate::strings::append_speed::append_speed(crate::strings::append_string_by_id::StringOwners::of(o), p.figure, true, units)?,
+            speed: crate::strings::append_speed::append_speed(o.string_owners(), p.figure, true, units)?,
         })
     };
     let players = [player(p1)?, player(p2)?];
@@ -89,7 +86,7 @@ pub fn draw_duel_result(
     rc2k_core::screens::duel_result::duel_result(
         &mut crate::screens::game_screen::GameScreen::<_, _, crate::screens::game_screen::HeldText>::new(canvas, o),
         &players,
-        base.title(&system.records().stage_tables)?,
+        base.title(&system.records().stage_tables())?,
         &stage,
         &figures,
         crate::strings::append_time::show_hours(o.strings),

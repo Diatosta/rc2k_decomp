@@ -6,17 +6,17 @@
 //! is kept, the record saying "none" meanwhile, so the player has it back when it comes.
 
 use crate::input::owner::Input;
-use crate::menu::owner::Menus;
 use rc2k_core::input::device_id::{DeviceId, Listed, find, id_of};
 use std::sync::atomic::Ordering;
 
 /// The controllers' table as names and serial numbers, in its order.
 pub(crate) fn listed(input: &Input) -> Vec<Listed> {
-    let count = input.devices.controller_count.get() as usize;
-    input.devices.controllers[..count.min(input.devices.controllers.len())]
+    input
+        .devices
+        .listed_controllers()
         .iter()
         .map(|entry| {
-            let info = crate::input::di_objects::device_info(&entry.instance.read());
+            let info = crate::input::pad::info_of(&entry.instance);
             Listed {
                 name: info.as_ref().map_or_else(String::new, |i| i.name.clone()),
                 serial: info.and_then(|i| i.serial),
@@ -59,11 +59,11 @@ pub fn note_choice(input: &Input, player: u32, controller: u32) {
 /// table now (none while it is not plugged in). A record whose controller has no kept choice
 /// (a saved game's, or the first start) has it kept from the number when that is in the table,
 /// and none when it is past the table's end (as the game itself does).
-pub fn give_chosen(menus: &Menus, input: &Input) {
+pub fn give_chosen(input: &Input, data: &crate::game_data::owner::GameData) {
     let list = listed(input);
     let mut chosen = chosen(input);
     for (n, slot) in chosen.iter_mut().enumerate() {
-        let Some(record) = crate::menu::player::player(menus, n as u32) else {
+        let Some(record) = crate::game_data::player::player(&data.slots, n as u32) else {
             continue;
         };
         let now = record.get().controller;
@@ -103,9 +103,9 @@ pub fn give_chosen(menus: &Menus, input: &Input) {
 }
 
 /// When the input thread has listed controllers since the last call: the players given theirs.
-pub fn after_listing(menus: &Menus, input: &Input) {
+pub fn after_listing(input: &Input, data: &crate::game_data::owner::GameData) {
     if input.devices_listed.swap(false, Ordering::AcqRel) {
-        give_chosen(menus, input);
+        give_chosen(input, data);
     }
 }
 
@@ -126,17 +126,17 @@ pub fn keep(input: &Input, ids: [Option<DeviceId>; 4]) {
 /// again, the old device given back), so no pedal stays held.
 #[cfg(phone)]
 pub fn source_changed(
-    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
     input: &Input,
     race: &crate::race::owner::Race,
     in_race: bool,
 ) {
-    give_chosen(menus, input);
-    if !in_race || input.devices.race_players.get() > 1 {
+    give_chosen(input, data);
+    if !in_race || input.devices.race_player_count() > 1 {
         return;
     }
-    let controls = &race.shared.state.car(0).controls;
-    let now = controls.controller.get();
+    let controls = &race.shared.state.controls[0];
+    let now = controls.controller();
     let wanted = crate::platform::touch::player_one_controller(&listed(input), now);
     if wanted == now {
         return;
@@ -144,12 +144,10 @@ pub fn source_changed(
     crate::program_log::log(&format!(
         "input: the race's player 1 switches from controller {now} to {wanted}"
     ));
-    controls.controller.set(wanted);
+    controls.set_controller(wanted);
     // Only when no other command waits for the input thread.
-    let _ = input.devices.input_command.atomic().compare_exchange(
-        0,
-        rc2k_core::input::devices::SWITCH_COMMAND,
-        Ordering::SeqCst,
-        Ordering::SeqCst,
-    );
+    input
+        .devices
+        .commands
+        .post_if_idle(rc2k_core::input::devices::DeviceCommand::SwitchPlayerOne);
 }

@@ -22,7 +22,7 @@ It is the page to read before changing anything that more than one thread touche
 | Drawing helpers | `src/scene/workers.rs` (a thread pool) | parts of a frame | Draw a view, a mirror, the player's car or a run of the course's faces at the same time as the game thread draws another part. |
 | Rasteriser | `src/render/software.rs` (a thread pool) | tiles of the picture | The software renderer's triangle filling, split over the cores. |
 | GL and GL batches | `src/render/gles.rs` | the handheld's renderer | One holds the OpenGL ES context and talks to the driver; one prepares batches a part ahead (`src/render/gl_batching.rs`). |
-| Sound mixer | SDL | `src/platform/sound.rs` | SDL calls in when the output needs more sound. |
+| Sound mixer | SDL | `rc2k_platform/src/sound.rs` | SDL calls in when the output needs more sound. |
 | Helpers | various | | A watchdog for the fault reporter (Windows), a safety net after the window is closed (`src/shell/events.rs`), the handheld's profiler when asked for. |
 
 ### Thread slots
@@ -34,7 +34,7 @@ routine is running. `SlotThread::start` starts a thread, named `input`, `audio`,
 or `shutdown` (the names a debugger, a profiler and the log show); `SlotThread::run` is what it
 runs.
 The threads themselves, and the events and waits they use, are built on the standard library
-(`src/platform/sync.rs`).
+(`rc2k_platform/src/sync.rs`).
 
 A slot thread is given `SlotOwners`: the owners it may work with. It contains no state that
 belongs to the game thread alone, so such state cannot even be named from a slot thread.
@@ -56,15 +56,17 @@ is shown when the program has shut down (`src/fatal/`).
 
 ## What the threads share
 
-The game's state lives in the twelve owners (see [State and memory](State-and-memory)). They
+The game's state lives in the thirteen owners (see [State and memory](State-and-memory)). They
 are created once and live for the whole run, so every thread can hold plain references to
 them. What matters is the *type* of each field, because the type decides who may touch it.
 
 ### 1. Atomic cells: anyone, any time
 
 Values that more than one of the original's threads read or write are **atomic cells**:
-`Dword`, `Word`, `Byte`, `Flag`, `Float`, `Int`, `Bytes<N>` (`src/memory/session.rs`). Each is a
-thin wrapper round a standard atomic integer. Reading or writing one is always safe; there is
+`AtomicU32` (the standard one) and, in `rc2k_base/src/memory/session.rs`, `Word`, `Byte`, `Flag`, `Float`, `Int` and `Bytes<N>`. Each is a
+thin wrapper round a standard atomic integer. A small record of several numbers two threads
+share (the joystick settings, the audio options, a stream player) is a `SharedRecord`: copied out
+and in whole under a lock. Reading or writing one is always safe; there is
 no lock and no tearing of a single value.
 
 Examples: the quit flag, the window-active flag, the key table and the pending key, the key
@@ -77,8 +79,8 @@ consistency *between* two values. Where that matters, there is a lock (below).
 ### 2. Game-thread state: one thread only
 
 Most of the game's state is only ever touched by the game thread: the menus, the saves, the
-installer, most of the race. It is made of **plain cells** (`PlainDword`, `PlainFloat`,
-`Plain<T>` and so on: ordinary `Cell`s, cheaper than atomics) wrapped in `GameThread<T>`.
+installer, most of the race. It is made of **plain values** (`Plain<T>`, `PlainFloat`, or ordinary
+fields of a record held in a `RefCell`: cheaper than atomics) wrapped in `GameThread<T>`.
 
 `GameThread<T>` is the promise "only the game thread reads or writes this". Its `get` returns
 the inside; in debug builds it checks that the caller really is the game thread
@@ -90,9 +92,9 @@ the inside; in debug builds it checks that the caller really is the game thread
 | --- | --- | --- |
 | The sound command queue | a mutex (`src/sound/queue.rs`) | game thread (send), audio thread (take) |
 | The network inboxes | a lock; the game copies them out under it (`net::copy_received`) | receive thread (store), game thread (apply) |
-| A table Rust owns in place of a heap block, such as the best times | `Owned<T>::with` lends it for one step (`src/memory/owned.rs`) | mostly the game thread |
+| A large table, such as the best times | `Owned<T>::with` lends it for one step (`rc2k_base/src/memory/owned.rs`) | mostly the game thread |
 | The game's log file | a lock in `src/logfile/` | every thread that logs |
-| The handles of threads and events | a table under a mutex (`src/platform/sync.rs`) | all |
+| The handles of threads and events | a table under a mutex (`rc2k_platform/src/sync.rs`) | all |
 
 The rule of thumb in the code: hold a lock for a short copy in or out, never across a wait or
 a call into another subsystem.
@@ -100,8 +102,8 @@ a call into another subsystem.
 ### 4. Records shared by raw copy
 
 A few records are copied whole between the audio thread and the game thread (a voice, a
-channel, a stream player): `Shared<T>` in `src/memory/session.rs`. Byte-wise copies between
-shared memory go through `src/memory/shared_memory.rs`, which copies through atomics so that
+channel, a stream player): `Shared<T>` in `rc2k_base/src/memory/session.rs`. Byte-wise copies between
+shared memory go through `rc2k_base/src/memory/shared_memory.rs`, which copies through atomics so that
 a copy racing a write is still defined behaviour.
 
 ## Drawing on several threads
@@ -116,12 +118,12 @@ A frame's parallel stretch is a **drawing scope**, opened by `draw_parts` in
 
 | Kind of state | Type | Rule |
 | --- | --- | --- |
-| A part's own working state | `PartCell<PartScratch>`, `PartCell<ViewScratch>` (`src/memory/part_cell.rs`) | Claimed by exactly one thread for the scope. A debug build stops if it is claimed twice, or reached by the game thread while a helper holds it. |
-| State every part reads | `DrawShared<T>` | Lent read-only to all parts as a `PhaseRead` for the length of the scope. A debug build stops at any write to it during the scope. |
+| A part's own working state | `PartCell<PartScratch>`, `PartCell<ViewScratch>` (`rc2k_base/src/memory/part_cell.rs`) | Claimed by exactly one thread for the scope. A debug build stops if it is claimed twice, or reached by the game thread while a helper holds it. |
+| State every part reads | `DrawPlain<T>`, `DrawArc<T>` (`rc2k_base/src/memory/session.rs`) | Plain values; the parts read a copy of the record made when the scope opened (`PlainRead`, `ArcRead`), never the store itself. A debug build stops at any access to the store by its owner during the scope. |
 | Everything else game-thread | `GameThread<T>` | Not reachable from a helper. |
 | The noted drawing | each part's own command list | Joined on the game thread, in the parts' fixed order, after the scope. |
 
-Outside a scope, `DrawShared` state is ordinary game-thread state and the game thread writes
+Outside a scope, `DrawPlain` and `DrawArc` state is ordinary game-thread state and the game thread writes
 it freely (between frames, during the simulation).
 
 The outcome is that a helper thread can only *read* shared things and *write* its own. What it
@@ -141,7 +143,7 @@ draws it:
 
 ## The audio output
 
-SDL calls the mixer in `src/platform/sound.rs` on its own thread. The mixer reads the playing
+SDL calls the mixer in `rc2k_platform/src/sound.rs` on its own thread. The mixer reads the playing
 buffers; the audio thread changes them (volume, position, new data). The buffers' table is
 under a lock, held briefly by each side.
 
@@ -165,9 +167,9 @@ If you add or change shared state:
 | To change or understand | Start in |
 | --- | --- |
 | Starting and ending the game's threads | `src/threading/` |
-| Threads, events and waits underneath | `src/platform/sync.rs` |
-| Atomic and plain cells, `GameThread`, `DrawShared` | `src/memory/session.rs` |
-| Per-part state and its checks | `src/memory/part_cell.rs` |
+| Threads, events and waits underneath | `rc2k_platform/src/sync.rs` |
+| Atomic and plain cells, `GameThread`, `DrawPlain`, `DrawArc` | `rc2k_base/src/memory/session.rs` |
+| Per-part state and its checks | `rc2k_base/src/memory/part_cell.rs` |
 | The drawing scope and helper threads | `src/scene/workers.rs` |
 | The sound command queue | `src/sound/queue.rs` |
 | Network inboxes | `src/net/store_received.rs`, `copy_received.rs` |

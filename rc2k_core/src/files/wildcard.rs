@@ -42,10 +42,15 @@ fn matches_from(pattern: &[u8], name: &[u8]) -> bool {
     }
 }
 
-/// Names in the order NTFS lists them (by their upper case), which the game's searches met;
-/// a folder's own order (Wine's, Linux's) is not kept.
+/// How NTFS orders two names: by their upper case.
+pub fn name_order(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
+    a.iter().map(|&c| upper(c)).cmp(b.iter().map(|&c| upper(c)))
+}
+
+/// Names in the order NTFS lists them, which the game's searches met; a folder's own order
+/// (Wine's, Linux's) is not kept.
 pub fn sort_names(names: &mut [Vec<u8>]) {
-    names.sort_by(|a, b| a.iter().map(|&c| upper(c)).cmp(b.iter().map(|&c| upper(c))));
+    names.sort_by(|a, b| name_order(a, b));
 }
 
 #[cfg(test)]

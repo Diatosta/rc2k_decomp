@@ -12,12 +12,14 @@ pub fn draw_player_stage_result(
     system: &crate::system::owner::System,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
-    let player = crate::menu::player_settings::current(menus)?.get();
-    let name = crate::screens::game_screen::player_name_of(crate::menu::player_name::name(menus)?);
+    let player = crate::menu::player_settings::current(menus, data)?.get();
+    let name =
+        crate::screens::game_screen::player_name_of(crate::menu::player_name::name(menus, data)?);
     let top_speed = player.figure;
     let mut speed = crate::strings::append_speed::append_speed(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         top_speed,
         true,
         crate::strings::units::units(o.strings),

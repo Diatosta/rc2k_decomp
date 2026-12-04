@@ -96,7 +96,8 @@ pub struct DamageModel {
     /// Copy of the car's `drive_kind` (a whole number): picks the entry of the two kind tables (the
     /// kind must be 0 or 1 there), and a car with 0 has no turbo damage.
     pub drive_kind: u32,
-    /// Copy of the car's `tyre_kind`: the row of `wear_table` (16 dwords a row).
+    /// Copy of the car's `tyre_kind` as its word (all ones for none): the row of `wear_table` (16
+    /// dwords a row), none the row before it.
     pub tyre_kind: u32,
     /// Copy of the centre point's surface kind (`wheel_surface_a[4]`): its low four bits pick the
     /// wear table's columns.
@@ -234,7 +235,7 @@ pub struct DamageModel {
     pub wheel_roughness_rate: f32,
     /// More hit figures and thresholds (`physics::damage_gauges`, `rate_damage`).
     pub figures: [f32; 33],
-    /// The row of figures a car with no tyre kind set (`tyre_kind` -1) gets; one row before
+    /// The row of figures a car with no tyre kind set (`tyre_kind` none) gets; one row before
     /// `wear_table`, as the index runs.
     pub wear_unset_row: [u32; 16],
     /// The wear table, a row of 16 whole numbers per `DamageModel.tyre_kind` 0 ..= 5.
@@ -247,11 +248,15 @@ pub struct DamageModel {
 }
 
 impl DamageModel {
-    /// The wear table's figure in `column` of the row for `tyre_kind` (-1 is the row of a car with
-    /// none set). The table is indexed by dwords from the unset row on, so a column past 15 reads
+    /// The wear table's figure in `column` of the row for `tyre_kind` (none is the row of a car
+    /// with none set). The table is indexed by dwords from the unset row on, so a column past 15 reads
     /// the next row; past the last row it reads whatever follows the table, which is refused.
-    pub(super) fn wear_figure_entry(&self, tyre_kind: u32, column: u32) -> Result<u32, BadInput> {
-        let rows = (tyre_kind as i32).wrapping_add(1);
+    pub(super) fn wear_figure_entry(
+        &self,
+        tyre_kind: Option<u32>,
+        column: u32,
+    ) -> Result<u32, BadInput> {
+        let rows = tyre_kind.map_or(0, |kind| (kind as i32).wrapping_add(1));
         if !(0..=6).contains(&rows) {
             return Err(BadInput("a tyre kind outside the wear table"));
         }
@@ -466,25 +471,6 @@ impl DamageModel {
     }
 }
 
-/// The offset (from the image's start) at which the recorded vectors of the damage tests place a
-/// figure: the recorded layout's, less the four unreferenced bytes the struct has dropped before
-/// it. The vectors' buffers hold the struct, so the places move with it.
-#[cfg(test)]
-pub const fn laid_offset(image_offset: usize) -> usize {
-    /// The image offsets of the dropped single-dword gaps.
-    const DROPPED: [usize; 5] = [0x35B358, 0x35B374, 0x35B384, 0x35B4A4, 0x35B674];
-    let mut dropped = 0;
-    let mut i = 0;
-    while i < DROPPED.len() {
-        assert!(image_offset != DROPPED[i], "a dropped gap has no place");
-        if image_offset > DROPPED[i] {
-            dropped += 4;
-        }
-        i += 1;
-    }
-    image_offset - dropped
-}
-
 /// The damage model as a block vector's test buffer holds it: the buffer at `base` holds the
 /// image's bytes from its start, the model at its place in the image. Buffer operands only (a race
 /// block operand's `base` is 0).
@@ -493,7 +479,7 @@ pub(crate) fn model_in_test_buffer(base: usize) -> &'static mut DamageModel {
     use crate::test_support::vectors::block_vectors::{LAID_ROOM, at};
     const { assert!(size_of::<DamageModel>() <= LAID_ROOM) };
     assert!(base != 0, "the damage model in a race block operand");
-    let model = at(base + 0x35B340).cast::<DamageModel>();
+    let model = at(base + MODEL_PLACE_IN_TEST_BUFFER).cast::<DamageModel>();
     assert!(model.is_aligned(), "the damage model on an odd place");
     // SAFETY: the buffer holds every place the block lists and `LAID_ROOM` bytes past the last
     // (`block_vectors`), and the model starts at or below its first listed place, so all of its
@@ -532,15 +518,44 @@ pub(crate) fn words_of_mut(model: &mut DamageModel) -> &mut [u32] {
     }
 }
 
-/// `laid_offset(..)` as a constant, for the vectors' `&'static` place lists.
+/// Where the vectors' buffers hold the model: the buffers hold the recorded layout's bytes from its
+/// start, the model's first field at this offset.
 #[cfg(test)]
-macro_rules! laid {
-    ($image_offset:expr) => {
-        const { $crate::physics::store::laid_offset($image_offset) }
+pub(crate) const MODEL_PLACE_IN_TEST_BUFFER: usize = 0x35B340;
+
+/// The place, in a vector's buffer, of the model's field `field` (a figure of an array: `field[i]`,
+/// of a table of rows: `field[row][column]`), for the vectors' `&'static` place lists.
+#[cfg(test)]
+macro_rules! place {
+    ($field:ident) => {
+        const {
+            $crate::physics::store::MODEL_PLACE_IN_TEST_BUFFER
+                + core::mem::offset_of!($crate::physics::store::DamageModel, $field)
+        }
+    };
+    ($field:ident[$index:expr]) => {
+        const {
+            $crate::physics::store::MODEL_PLACE_IN_TEST_BUFFER
+                + core::mem::offset_of!($crate::physics::store::DamageModel, $field)
+                + $index
+                    * core::mem::size_of_val(&$crate::physics::store::DamageModel::new().$field[0])
+        }
+    };
+    ($field:ident[$row:expr][$column:expr]) => {
+        const {
+            $crate::physics::store::MODEL_PLACE_IN_TEST_BUFFER
+                + core::mem::offset_of!($crate::physics::store::DamageModel, $field)
+                + $row
+                    * core::mem::size_of_val(&$crate::physics::store::DamageModel::new().$field[0])
+                + $column
+                    * core::mem::size_of_val(
+                        &$crate::physics::store::DamageModel::new().$field[0][0],
+                    )
+        }
     };
 }
 #[cfg(test)]
-pub(crate) use laid;
+pub(crate) use place;
 
 #[cfg(test)]
 mod tests {
@@ -553,10 +568,7 @@ mod tests {
             .iter()
             .flat_map(|word| word.to_le_bytes())
             .collect();
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        for byte in &bytes {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-        }
+        let hash = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!(bytes.len(), 1516);
         assert_eq!(hash, 0x3064_78b9_a437_1b37);
     }
@@ -572,17 +584,17 @@ mod tests {
             .copied()
             .collect();
         assert_eq!(flat.len(), 112);
-        for kind in [u32::MAX, 0, 1, 2, 3, 4, 5] {
+        for kind in [None, Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)] {
             for column in 0..40u32 {
-                let at = (kind.wrapping_add(1) * 16 + column) as usize;
+                let at = (kind.map_or(0, |kind: u32| kind + 1) * 16 + column) as usize;
                 match flat.get(at) {
                     Some(&figure) => assert_eq!(m.wear_figure_entry(kind, column), Ok(figure)),
                     None => assert!(m.wear_figure_entry(kind, column).is_err()),
                 }
             }
         }
-        assert!(m.wear_figure_entry(6, 0).is_err());
-        assert!(m.wear_figure_entry(u32::MAX - 1, 0).is_err());
+        assert!(m.wear_figure_entry(Some(6), 0).is_err());
+        assert!(m.wear_figure_entry(Some(u32::MAX - 1), 0).is_err());
         // The shipped columns all stay within the row.
         assert!(m.wear_columns.iter().flatten().all(|&c| c < 16));
     }

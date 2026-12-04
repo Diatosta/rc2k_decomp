@@ -28,11 +28,10 @@ replays and save files. Where the original had bugs, they are fixed (see below).
 ## What works
 
 - The whole game: menus, every stage, single rallies, championships, the arcade mode,
-  split screen, replays, pace notes, the intro films, 3D sound, controllers.
+  split screen, replays, pace notes, the intro films, sound and music, controllers.
 - Network play, standalone to standalone, over TCP/IP or through Steam (lobbies, friends'
-  invites, no ports to open; needs Valve's Steam library beside the program (from [the Steamworks SDK](https://partner.steamgames.com/downloads/list),
-  free with a Steam account, folder `redistributable_bin`) and the Steam
-  client running: see the wiki's Network play page). The original's DirectPlay is replaced by a
+  invites, no ports to open; needs one file from Valve beside the program, see
+  [Playing over Steam](#playing-over-steam) below, and the Steam client running). The original's DirectPlay is replaced by a
   protocol of our own, so it does not play against the original program.
 - The installer and uninstaller, working from the files of the CD (or of a download of
   it).
@@ -83,7 +82,7 @@ Measured figures:
 
 Graphics: on the desktop the GPU renderer goes through SDL's GPU device with Vulkan
 (Windows, Linux) or Metal (macOS). Where no such device starts, OpenGL 3.3 draws the 3D
-(shown on a window of its own), and where that does not start either, the software rasteriser
+(its context on a hidden window of its own), and where that does not start either, the software rasteriser
 draws the game and needs no GPU. On the handheld the GPU renderer needs OpenGL ES 3.0
 (the system's `libmali`), with the same fallback.
 
@@ -134,7 +133,8 @@ experimental ones. A 32-bit Windows program is not released: build it yourself.
    application is the entry) and starts the installed copy.
 
 The program can also be started anywhere else: in a folder with no game data it opens a
-page that asks for the game's folder or a zip of it (pick one, or drop it on the window).
+page that asks for the game's folder or a zip of it (pick one, or drop it on the window;
+the game's folder may lie up to three folders inside what is picked).
 `--game-data <folder or zip>` names it on the command line.
 
 The folder offered by default:
@@ -154,6 +154,24 @@ program into the folder that holds `files` and `var` and start it there.
 
 On macOS the application is signed ad hoc and not notarised, so the first start may have
 to be allowed in the system's security settings.
+
+### Playing over Steam
+
+Network play through Steam needs Valve's Steam library in the same folder as the game's
+program (`rc2k` or `rc2k.exe`). Download the one file for your system (no sign-in needed) and
+put it there:
+
+| System | File to download |
+| --- | --- |
+| Linux | [libsteam_api.so](https://raw.githubusercontent.com/Noxime/steamworks-rs/v0.13.0/steamworks-sys/lib/steam/redistributable_bin/linux64/libsteam_api.so) |
+| Windows (64-bit, the usual build) | [steam_api64.dll](https://raw.githubusercontent.com/Noxime/steamworks-rs/v0.13.0/steamworks-sys/lib/steam/redistributable_bin/win64/steam_api64.dll) |
+| Windows (32-bit build) | [steam_api.dll](https://raw.githubusercontent.com/Noxime/steamworks-rs/v0.13.0/steamworks-sys/lib/steam/redistributable_bin/steam_api.dll) |
+| macOS | [libsteam_api.dylib](https://raw.githubusercontent.com/Noxime/steamworks-rs/v0.13.0/steamworks-sys/lib/steam/redistributable_bin/osx/libsteam_api.dylib) |
+
+Use these links rather than a newer copy: they are the version the game is written for. (They
+come from the `steamworks-rs` project's copy of Valve's Steamworks SDK, release 0.13.0; the same
+files are in the SDK's `redistributable_bin` folder.) The Steam client must be running and
+signed in. See the wiki's Network play page for the rest.
 
 ### Steam Deck
 
@@ -179,6 +197,8 @@ tar cf - files var savedata | ssh root@address 'mkdir -p /userdata/roms/ports/ra
 scp rc2k root@address:/userdata/roms/ports/rally/
 scp Rally.sh root@address:/userdata/roms/ports/
 ```
+
+`rally-image.png`, the entry's picture in the menu, is optional (the wiki says where it goes).
 
 The game then appears under Ports as "Rally"; MENU + START leaves it. More:
 [Installing the game](wiki/Installing-the-game.md#anbernic-rg34xxsp-knulli) and
@@ -245,7 +265,7 @@ repository's top folder:
 | Windows, either | `build` (64 bits) or `build windows` (32 bits) | Windows | the same folders |
 | macOS | `./build.sh mac` | a Mac (or Linux, on a Mac over SSH) | `dist/mac/Rally Championship.app` |
 | Steam Deck (and older Linux systems) | `./build.sh deck` | Linux (Docker) | `dist/deck/`: `rc2k`, `rally.sh` |
-| Anbernic RG34XXSP | `./build.sh handheld` | Linux (Docker) | `dist/handheld/`: `rc2k`, `Rally.sh` |
+| Anbernic RG34XXSP | `./build.sh handheld` | Linux (Docker) | `dist/handheld/`: `rc2k`, `Rally.sh`, `rally-image.png` |
 | Android | `tools/android/build.sh arm64` | Linux (Android SDK and NDK) | `dist/android/rc2k-arm64.apk` (`x86_64` for the emulator) |
 | iPhone / iPad | `./build.sh ios` | Linux with the iOS SDK, or a Mac | `dist/ios/Rally Championship.ipa`, unsigned |
 | Web (experimental) | `./build.sh web` | Linux (Emscripten) | `dist/web/`: `rc2k.js`, `rc2k.wasm`, the page, `serve.py` |
@@ -295,8 +315,7 @@ What each target needs:
 - **iPhone / iPad**: on Linux, clang, lld, cmake and Apple's iOS SDK taken from an Xcode
   download; on a Mac, Xcode. See [tools/ios/README.md](tools/ios/README.md).
 - **Handheld**: Docker. The build runs in a container of the handheld's stock system
-  (`tools/anbernic/Dockerfile`; `tools/anbernic/run.sh` runs a command in it). `--pgo`
-  builds with the profile `tools/anbernic/pgo.sh` made.
+  (`tools/anbernic/Dockerfile`; `tools/anbernic/run.sh` runs a command in it).
 - **Web**: the Emscripten SDK in `~/emsdk` and a nightly toolchain with the
   `wasm32-unknown-emscripten` target and `rust-src`. Serve it with
   `python3 dist/web/serve.py dist/web`. This build is unfinished.
@@ -329,9 +348,9 @@ zips as a release: a stable one from `main`, an experimental one from any other 
 cargo fmt
 cargo clippy --target i686-pc-windows-msvc
 cargo clippy --target i686-pc-windows-msvc --tests -p rc2k_decomp
-CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests
-cargo test -p rc2k_core
-cargo xwin test -p rc2k_core --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
+CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests --features remote
+cargo test -p rc2k_core -p rc2k_base -p rc2k_platform
+cargo xwin test -p rc2k_core -p rc2k_base -p rc2k_platform --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
 CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc2k_decomp
 ```
 
@@ -346,9 +365,11 @@ files, texts, network messages). `tools/remote.py` drives a build made with
 
 | Path | What it holds |
 | --- | --- |
-| `src/` | The game: one folder per area (`race`, `physics`, `scene`, `menu`, `screens`, `hud`, `effects`, `audio`, `sound`, `net`, `saves`, `install`, `gfx`, `files`, ...), the renderers in `render/`, each system's own code in `platform/`, the debug window in `debug/`. The program's entry is `src/bin/rc2k.rs`. |
+| `src/` | The game: one folder per area (`race`, `physics`, `scene`, `menu`, `screens`, `hud`, `effects`, `audio`, `sound`, `net`, `saves`, `install`, `gfx`, `files`, ...), the renderers in `render/`, the debug window in `debug/`. The program's entry is `src/bin/rc2k.rs`. |
 | `rc2k_core/` | The game's logic with no platform and no `unsafe`; most unit tests are here. |
-| `rc2k_derive/` | Derive macros for the typed cells and byte views the game's records use. |
+| `rc2k_platform/` | The platform under the game: SDL3 and the system's services (sound output, controllers, events, pacing, threads, system facts) and the C libraries' wrappers; `src/lib.rs` re-exports it as `platform`. It uses `rc2k_base` and `rc2k_core`. |
+| `rc2k_base/` | The foundation the rest of the program stands on: the typed cells and stores, the x87-exact arithmetic, text building, the refusal types and the log. It uses only `rc2k_core` and `rc2k_derive`. |
+| `rc2k_derive/` | Derive macros for the game's records (plain records, typed cells, byte views). |
 | `tools/` | Build scripts (SDL, shaders), each platform's tooling (`windows`, `mac`, `ios`, `android`, `deck`, `anbernic`, `web`), the installer tests, the remote test driver. |
 | `fuzz/` | Fuzz targets for `rc2k_core`'s readers. |
 | `data/vectors/` | Recorded inputs and results that the tests compare against. |

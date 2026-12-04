@@ -4,8 +4,8 @@
 
 `var/ral.cfg` is a small text file of switches that the game reads once at start-up. It is the
 1999 game's way of turning features on and off without a menu: the log, screenshots, the frame
-counter, and a set of physics tuning switches among them. The game never writes it; you make and
-edit it by hand. Without the file every switch has its built-in value.
+counter, and a set of physics tuning switches among them. You make and edit it by hand; the only
+thing the game writes in it is a switch changed on the advanced page of the options menu. Without the file every switch has its built-in value.
 
 `var/name.cfg`, also optional, gives the computer drivers other names.
 
@@ -15,7 +15,7 @@ project's own switches are on the command line: see [Running and options](Runnin
 ## The text format
 
 The same format is used by `var/ral.cfg`, `var/name.cfg` and the install records
-(`var/ral.zog`, `lang.cfg`, `files/d/gfx/sku`; see [Install records](Install-records)).
+(`var/ral.zog`, `lang.cfg`; see [Install records](Install-records)).
 
 - The file is plain text, one setting to a line, as `key=value` or `key value`. Lines may end
   in CR LF or LF. At most `0xFFFF` (65535) bytes are read.
@@ -36,7 +36,7 @@ next `"` instead and may hold tabs.
 
 ## `var/ral.cfg`
 
-The "advanced" page of the options menu shows seven of these switches (`framecounter`, `nofmv`, `screensnapshot`, `nonlinearsteering`, `noautoneutral`, `sensiblesaving`, `usesavegamekeys`; `noprecipitation`, rain and snow, is on the graphics page instead, and written back the same way; `nojoy`, `nomusic` and `noforcefeedback` are read but not shown (the sound page's music sliders at 0 do what `nomusic` does, the controller page's force feedback strength at 0 what `noforcefeedback` does); its other rows, the drawing threads, the renderer, the quit question's pictures, the smooth frames and the split screen for three and four players, are kept in `rc2k.toml`) and writes a changed one back: its first line is replaced by `key=number` (the line's ending and every other line stay), a key that was not there is added at the end. See [Differences from the original](Differences-from-the-original).
+The "advanced" page of the options menu shows seven of these switches (`framecounter`, `nofmv`, `screensnapshot`, `nonlinearsteering`, `noautoneutral`, `sensiblesaving`, `usesavegamekeys`; `noprecipitation`, rain and snow, is on the graphics page instead, and written back the same way; `nojoy`, `nomusic` and `noforcefeedback` are read but not shown (the sound page's music sliders at 0 do what `nomusic` does, the controller page's force feedback strength at 0 what `noforcefeedback` does); its other rows, the drawing threads, the renderer, the quit question's pictures, the smooth frames and the two auto-saving rows, are kept in `rc2k.toml`) and writes a changed one back: its first line is replaced by `key=number` (the line's ending and every other line stay), a key that was not there is added at the end. See [Differences from the original](Differences-from-the-original).
 
 
 Every value is a number. Most switches are 0 (off, the default) or 1 (on).
@@ -87,17 +87,18 @@ each key in this table was not tried one by one for this page.
 | `nomusic` | 1 turns the music off. |
 | `noprecipitation` | 1 turns rain and snow off. |
 | `allsecretcars`, `secretcar` | 1 makes every car available (two names for one switch). |
-| `sensiblesaving` | 1 offers saving after every stage of a championship, not only before a service. Shown on the advanced page as "saving after every stage" (on = 1), which writes it here; it counts from the next stage's end. |
+| `sensiblesaving` | 1 offers saving after every stage of a championship, not only before a service. Shown on the advanced page as "saving after every stage" (on = 1), which writes it here; it counts from the next stage's end. The advanced page's "auto-saving progress" follows it: it saves only where the game offers a save (before a service, at a section's end, and after every stage with this switch on). |
 | `noautoneutral`, `nonlinearsteering` | Driving aids: the automatic neutral, and steering that is finer near the centre. |
 | `nojoy`, `noforcefeedback`, `joyffgain`, `joylowerdz`, `joyupperdz`, `mergejoy`, `joymode`, `joycode`, `alt2axcode` | Controllers: off altogether, force feedback off and its strength, the sticks' dead zones, one player on two devices, axis layouts. |
 | `nonetwork`, `inetport` | Network play off, and its port. |
 | `videomodemain`, `videomodegame` | The screen modes of the menus and of the race (the options files hold the same two values). The screen always has 32 bits a pixel: a 16-bit mode is taken as the same size at 32 bits, and a first start picks 800 × 600 at 32 bits. The window has the race's size from the start to the end: the menus are always drawn at 800 × 600 and shown scaled in it ([Differences from the original](Differences-from-the-original)), so a menu mode other than 800 × 600 in the files changes nothing. |
 | `lexcontrol`, `sparksmode`, `textflashmode` | Developers' switches for the texts and the menus. |
 | `notaskswitch` | Windows task switching. |
-| `noprichange`, `nocdaudio`, `forceno3dcard`, `ignoreprimary`, `ignoresecondary`, `ignoremmx`, `ignorekatmai`, `ignoreamdk3d`, `ignorea3d` | Read and not used: the process's priority is left alone, there is no CD audio, there is one display card, and the game's arithmetic has one path whatever the processor; the game has no A3D sound. |
-| `altmemenable`, `altmemheapsize`, `wavheapsize`, `bundleheapsize`, `imageheapsize`, `gamegfxheapsize` | Sizes of the 1999 game's memory pools. |
-| `audiobasefreq`, `ignoreds3d`, `ignoredsv`, `ignoreeax` | Sound hardware: the mixing rate, 3D sound systems. |
-| `forcedx5`, `agpmode`, `force3dtrans`, `force3dalpha`, `force3dshadow`, `force3dfogging`, `v3driverfix`, `nopngdecode` | Display cards and drawing work-arounds. |
+| `noprichange`, `nocdaudio`, `forceno3dcard`, `ignoreprimary`, `ignoresecondary`, `ignoremmx`, `ignorekatmai`, `ignoreamdk3d`, `ignorea3d`, `ignoreds3d`, `ignoredsv`, `ignoreeax`, `forcedx5`, `agpmode`, `force3dtrans`, `force3dalpha`, `force3dshadow`, `force3dfogging` | Read and not used: the process's priority is left alone, there is no CD audio, there is one display card, and the game's arithmetic has one path whatever the processor; the game has no A3D, 3D sound, voice manager or EAX and no Direct3D switches to force. |
+| `wavheapsize` | Used, unlike those below it: the size, in kilobytes, of the buffer a sound effect is read into (1024 unless set; a longer file is cut off there: [Sound samples](Sound-samples)). |
+| `altmemenable`, `altmemheapsize`, `bundleheapsize`, `imageheapsize`, `gamegfxheapsize` | Sizes of the 1999 game's memory pools. |
+| `audiobasefreq` | Sound hardware: the mixing rate. |
+| `v3driverfix`, `nopngdecode` | Display cards and drawing work-arounds. |
 
 A made-up `var/ral.cfg`:
 
@@ -126,10 +127,10 @@ with a 5-second countdown and cannot be chosen until it ends), and then closes t
 - everything under `savedata/`: saved games (`savegame/`), car set-ups (`carsetup/`),
   replays (`replay/`), screenshots (`snapshot/`), rendered videos (`videos/`) and any other file
   or folder in it; the four folders the game expects stay, empty;
-- every file in `var/` except the three below: `ral.cfg`, `name.cfg`, `ral.dat`, `rc2k.toml`
-  (the options, the last host, the lobby password, the render dialog's choices), `hst.dat` (best
-  times), `imgui.ini`, `tmprpl` and `tmprpl.2` (the replay in progress), and whatever else the
-  game wrote there.
+- every file in `var/` but the three that stay (below): `ral.cfg`, `name.cfg`, `ral.dat`,
+  `rc2k.toml` (the options, the last host, the lobby password, the render dialog's choices),
+  `hst.dat` (best times), `imgui.ini`, `tmprpl` and `tmprpl.2` (the replay in progress), and
+  whatever else the game wrote there.
 
 What stays: `var/ral.zog` and `var/install.cfg` (the installation's records; without them the
 program takes the folder for a download and starts the installer), `var/logfile.txt` (the log

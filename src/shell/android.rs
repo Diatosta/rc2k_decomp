@@ -8,7 +8,7 @@ pub fn main() -> i32 {
     if let Err(code) = crate::platform::android::prepare() {
         return code;
     }
-    let args = &crate::platform::os::program_args()[1..];
+    let args = &crate::platform::os::switches_given();
     if let Some(code) = crate::standalone::answer_command_line(args) {
         return code;
     }

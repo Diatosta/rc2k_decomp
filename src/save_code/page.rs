@@ -16,25 +16,16 @@
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::platform::ffi::sdl_clipboard;
+use crate::platform::pointer::{self, Style};
 use crate::save_code::apply::{self, Plan};
 use crate::save_code::page_draw as draw;
 use crate::save_code::{gather, scan};
+use rc2k_core::input::scan_codes;
 use rc2k_core::saves::code::parts::Density;
 use rc2k_core::saves::code::qr::{self, Modules};
 use rc2k_core::saves::code::{PlayerState, Summary, parts};
 use rc2k_core::strings::own::id;
 
-const KEY_ENTER: u8 = 0x1C;
-const KEY_PAD_ENTER: u8 = 0x60;
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_UP: u8 = 0x66;
-const KEY_DOWN: u8 = 0x6B;
-const KEY_LEFT: u8 = 0x68;
-const KEY_RIGHT: u8 = 0x69;
-const KEY_PAGE_UP: u8 = 0x67;
-const KEY_PAGE_DOWN: u8 = 0x6C;
-/// The shoulder buttons of a pad give this key (`Input::take_shoulder` says which).
-const KEY_TAB: u8 = 0x0F;
 /// The right stick scrolls a line, then again after this long, then every `STICK_EVERY`.
 const STICK_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
 const STICK_EVERY: std::time::Duration = std::time::Duration::from_millis(70);
@@ -87,7 +78,7 @@ impl Page {
         let small = parts::split(&text, Density::Small).unwrap_or_default();
         let (w, h) = draw::screen_size(o);
         let side = large.first().and_then(|t| qr::encode(t)).map(|m| m.side);
-        let fits = layout(w, h, side).scale >= LEAST_LARGE_SCALE;
+        let fits = layout(pointer::style(), w, h, side).scale >= LEAST_LARGE_SCALE;
         let (codes, other, density) = if fits || small.is_empty() {
             (large, small, Density::Dense)
         } else {
@@ -202,11 +193,12 @@ struct Layout {
     keys_y: i32,
 }
 
-fn layout(w: i32, h: i32, side: Option<usize>) -> Layout {
+/// The page laid out for a screen of `w` x `h` with the buttons sized for `style`.
+fn layout(style: Style, w: i32, h: i32, side: Option<usize>) -> Layout {
     let m = draw::MARGIN;
     let lh = draw::LINE_H;
     let keys_y = h - m - lh / 2 - (KEYS_LINES - 1) * lh;
-    let buttons_y = keys_y - lh / 2 - m / 2 - draw::BUTTON_H;
+    let buttons_y = keys_y - lh / 2 - m / 2 - draw::BUTTON_H.of(style);
     let top = m + lh + m / 2;
     let body_h = (buttons_y - m / 2 - top).max(lh);
     // The QR code takes as much of the right as whole pixels to a module allow.
@@ -220,7 +212,7 @@ fn layout(w: i32, h: i32, side: Option<usize>) -> Layout {
     };
     let notes_h = NOTE_LINES * lh;
     let text_h = (body_h - notes_h - m / 2).max(lh);
-    let each = (w - 2 * m - (BUTTONS as i32 - 1) * draw::BUTTON_GAP) / BUTTONS as i32;
+    let each = (w - 2 * m - (BUTTONS as i32 - 1) * draw::BUTTON_GAP.of(style)) / BUTTONS as i32;
     Layout {
         text: [m, top, left_w, text_h],
         code: [w - m - code_w, top, code_w, code_w],
@@ -228,10 +220,10 @@ fn layout(w: i32, h: i32, side: Option<usize>) -> Layout {
         notes: [m, top + text_h + m / 2, left_w, notes_h],
         buttons: std::array::from_fn(|n| {
             [
-                m + n as i32 * (each + draw::BUTTON_GAP),
+                m + n as i32 * (each + draw::BUTTON_GAP.of(style)),
                 buttons_y,
                 each,
-                draw::BUTTON_H,
+                draw::BUTTON_H.of(style),
             ]
         }),
         keys_y,
@@ -253,7 +245,7 @@ fn paragraph(o: Owners<'static>, text: &str, rect: [i32; 4]) {
 
 fn draw_page(o: Owners<'static>, page: &Page) {
     let (w, h) = draw::screen_size(o);
-    let l = layout(w, h, page.box_side);
+    let l = layout(pointer::style(), w, h, page.box_side);
     crate::input::osk_draw::fill(o, [0, 0, w, h], draw::SCREEN);
     draw::text(
         o,
@@ -338,9 +330,7 @@ fn frame(o: Owners<'static>, draw_it: impl FnOnce()) -> bool {
     if o.system.session.flags.quitting.is_set() {
         return false;
     }
-    if o.gfx.locked.surface.get() == 1 {
-        crate::platform::unlock_surface(o.gfx);
-    }
+    crate::shell::screen::unlock_surface(o.gfx);
     let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
         return false;
     };
@@ -391,7 +381,7 @@ pub fn run(o: Owners<'static>) -> Result<(), Refused> {
             return Ok(());
         }
         let (w, h) = draw::screen_size(o);
-        let l = layout(w, h, page.box_side);
+        let l = layout(pointer::style(), w, h, page.box_side);
         let visible = (l.text[3] / draw::LINE_H).max(1) as usize;
         let per_line = draw::letters_per_line(o, l.text[2] - 16);
         let lines = page.text.len().div_ceil(per_line);
@@ -405,15 +395,15 @@ pub fn run(o: Owners<'static>) -> Result<(), Refused> {
             if let Some(n) = tapped(&l.buttons, &usable, x, y) {
                 crate::shell::touch_menu::tap_used();
                 page.chosen = n;
-                key = KEY_ENTER;
+                key = scan_codes::ENTER;
             }
         }
         // The pad's left shoulder pages up and its right one down (a keyboard's Tab, down).
-        if key == KEY_TAB {
+        if key == scan_codes::TAB {
             key = if o.input.take_shoulder() == 1 {
-                KEY_PAGE_UP
+                scan_codes::PAGE_UP
             } else {
-                KEY_PAGE_DOWN
+                scan_codes::PAGE_DOWN
             };
         }
         // The right stick scrolls line by line, repeating while it is held.
@@ -437,14 +427,16 @@ pub fn run(o: Owners<'static>) -> Result<(), Refused> {
             page.message.clear();
         }
         match key {
-            KEY_ESCAPE => return Ok(()),
-            KEY_LEFT if page.codes.len() > 1 => page.step_code(-1),
-            KEY_RIGHT if page.codes.len() > 1 => page.step_code(1),
-            KEY_LEFT | KEY_UP => page.step_choice(-1),
-            KEY_RIGHT | KEY_DOWN => page.step_choice(1),
-            KEY_PAGE_UP => page.scroll = page.scroll.saturating_sub(jump),
-            KEY_PAGE_DOWN => page.scroll = (page.scroll + jump).min(lines.saturating_sub(visible)),
-            KEY_ENTER | KEY_PAD_ENTER => match page.chosen {
+            scan_codes::ESCAPE => return Ok(()),
+            scan_codes::LEFT if page.codes.len() > 1 => page.step_code(-1),
+            scan_codes::RIGHT if page.codes.len() > 1 => page.step_code(1),
+            scan_codes::LEFT | scan_codes::UP => page.step_choice(-1),
+            scan_codes::RIGHT | scan_codes::DOWN => page.step_choice(1),
+            scan_codes::PAGE_UP => page.scroll = page.scroll.saturating_sub(jump),
+            scan_codes::PAGE_DOWN => {
+                page.scroll = (page.scroll + jump).min(lines.saturating_sub(visible));
+            }
+            scan_codes::ENTER | scan_codes::PAD_ENTER => match page.chosen {
                 BACK => return Ok(()),
                 COPY => {
                     page.message = if sdl_clipboard::set_text(&page.text) {
@@ -575,13 +567,20 @@ fn rows(o: Owners<'static>, code: &Summary, now: &Summary) -> Vec<(String, Strin
 
 /// The question's two buttons (Yes, No), one above the other near the bottom of a screen of
 /// `w` x `h`: the rectangles both the drawing and the taps use.
-fn question_ways(w: i32, h: i32) -> [[i32; 4]; 2] {
+fn question_ways(style: Style, w: i32, h: i32) -> [[i32; 4]; 2] {
     let m = draw::MARGIN;
     let inner = w - 4 * m;
     let keys_y = h - 2 * m - draw::LINE_H / 2;
-    let pitch = draw::BUTTON_H - 6 + draw::WAYS_GAP;
+    let pitch = draw::BUTTON_H.of(style) - 6 + draw::WAYS_GAP.of(style);
     let ways_y = keys_y - draw::LINE_H / 2 - m / 2 - 2 * pitch;
-    std::array::from_fn(|n| [2 * m, ways_y + n as i32 * pitch, inner, draw::BUTTON_H - 6])
+    std::array::from_fn(|n| {
+        [
+            2 * m,
+            ways_y + n as i32 * pitch,
+            inner,
+            draw::BUTTON_H.of(style) - 6,
+        ]
+    })
 }
 
 fn draw_question(o: Owners<'static>, rows: &[(String, String, String)], chosen: usize) {
@@ -612,7 +611,7 @@ fn draw_question(o: Owners<'static>, rows: &[(String, String, String)], chosen: 
         [2 * m, y + m / 2, inner, 3 * draw::LINE_H],
     );
     let keys_y = h - 2 * m - draw::LINE_H / 2;
-    for (n, (rect, label)) in question_ways(w, h)
+    for (n, (rect, label)) in question_ways(pointer::style(), w, h)
         .into_iter()
         .zip([id::SAVE_CODE_YES, id::SAVE_CODE_NO])
         .enumerate()
@@ -639,16 +638,16 @@ fn ask(o: Owners<'static>, plan: &Plan) -> bool {
         #[cfg(touch_screen)]
         if let Some((x, y)) = crate::shell::touch_menu::take_installer_tap() {
             let (w, h) = draw::screen_size(o);
-            if let Some(n) = tapped(&question_ways(w, h), &[true; 2], x, y) {
+            if let Some(n) = tapped(&question_ways(pointer::style(), w, h), &[true; 2], x, y) {
                 crate::shell::touch_menu::tap_used();
                 return n == 0;
             }
         }
         match take_key(o) {
-            KEY_UP => chosen = chosen.saturating_sub(1),
-            KEY_DOWN => chosen = (chosen + 1).min(1),
-            KEY_ENTER | KEY_PAD_ENTER => return chosen == 0,
-            KEY_ESCAPE => return false,
+            scan_codes::UP => chosen = chosen.saturating_sub(1),
+            scan_codes::DOWN => chosen = (chosen + 1).min(1),
+            scan_codes::ENTER | scan_codes::PAD_ENTER => return chosen == 0,
+            scan_codes::ESCAPE => return false,
             _ => {}
         }
     }
@@ -668,41 +667,45 @@ fn tapped(rects: &[[i32; 4]], usable: &[bool], x: f32, y: f32) -> Option<usize> 
 #[cfg(test)]
 mod tests {
     use super::date_text;
-    use super::{BUTTONS, draw, layout, question_ways, tapped};
+    use super::{BUTTONS, Style, draw, layout, question_ways, tapped};
 
     /// The buttons keep clear of each other, of the notes above and of the screen's edges, at
     /// the sizes the page is shown at (800 x 600, a phone's wide screen, a tall one).
     #[test]
     fn buttons_fit_and_do_not_touch() {
-        for (w, h) in [(800, 600), (1300, 600), (1000, 600), (640, 480)] {
-            let l = layout(w, h, Some(41));
+        for (style, (w, h)) in Style::ALL.into_iter().flat_map(|style| {
+            [(800, 600), (1300, 600), (1000, 600), (640, 480)].map(|size| (style, size))
+        }) {
+            let l = layout(style, w, h, Some(41));
             for (n, b) in l.buttons.iter().enumerate() {
                 assert!(b[0] >= 0 && b[0] + b[2] <= w && b[1] >= 0 && b[1] + b[3] <= h);
-                assert!(b[3] == draw::BUTTON_H);
+                assert!(b[3] == draw::BUTTON_H.of(style));
                 if n + 1 < BUTTONS {
                     let next = l.buttons[n + 1];
-                    assert!(next[0] - (b[0] + b[2]) >= draw::BUTTON_GAP, "{w}x{h}");
+                    assert!(
+                        next[0] - (b[0] + b[2]) >= draw::BUTTON_GAP.of(style),
+                        "{w}x{h}"
+                    );
                 }
                 // The notes (five lines) end above the buttons.
                 assert!(l.notes[1] + l.notes[3] <= b[1], "{w}x{h}");
                 assert!(l.text[3] >= draw::LINE_H);
             }
-            let [yes, no] = question_ways(w, h);
+            let [yes, no] = question_ways(style, w, h);
             assert!(
-                no[1] - (yes[1] + yes[3]) >= draw::WAYS_GAP.min(6),
+                no[1] - (yes[1] + yes[3]) >= draw::WAYS_GAP.of(style).min(6),
                 "{w}x{h}"
             );
             assert!(no[1] + no[3] <= h);
         }
     }
 
-    #[cfg(touch_screen)]
     #[test]
     fn touch_buttons_are_tall_and_far_apart() {
-        let [yes, no] = question_ways(800, 600);
+        let [yes, no] = question_ways(Style::Touch, 800, 600);
         assert!(yes[3] * 2 >= draw::LINE_H * 3);
         assert!((no[1] - (yes[1] + yes[3])) * 2 >= yes[3]);
-        assert!(layout(800, 600, Some(41)).buttons[0][3] * 2 >= draw::LINE_H * 3);
+        assert!(layout(Style::Touch, 800, 600, Some(41)).buttons[0][3] * 2 >= draw::LINE_H * 3);
     }
 
     #[test]

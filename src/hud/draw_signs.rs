@@ -7,6 +7,7 @@ use crate::errors::Refused;
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
 use crate::race::owner_frame::Frame;
+use rc2k_core::hud::icons::{LEFT_HALF_SHIFT, RIGHT_HALF_SHIFT};
 
 /// The row: `y`, or 0x20 higher with `Panel::flat` 0.
 pub fn row(frame: &Frame, y: u32) -> u32 {
@@ -40,14 +41,14 @@ pub(super) static LAYOUT_0: SignStyle = SignStyle {
 /// The first player's signs in layout 1.
 pub(super) static LAYOUT_1A: SignStyle = SignStyle {
     view: 0,
-    shift: 0xFFFFFF38,
+    shift: LEFT_HALF_SHIFT,
     y: 0x70,
     lift: 0x20,
 };
 /// The second player's signs in layout 1.
 pub(super) static LAYOUT_1B: SignStyle = SignStyle {
     view: 1,
-    shift: 0xC8,
+    shift: RIGHT_HALF_SHIFT,
     y: 0x70,
     lift: 0x20,
 };

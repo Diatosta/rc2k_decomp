@@ -4,53 +4,51 @@
 //! the table), through the fields in the record's order (`Modes::dword`).
 
 use crate::errors::BadInput;
-use crate::gfx::plain_dwords;
-use crate::memory::session::PlainDword;
-use crate::memory::session::Run;
-use std::cell::Cell;
 
 /// The modes the table holds (32 of 8 bytes).
 pub const TABLE_ROOM: usize = 0x20;
 
-/// The screen mode tables.
+/// The screen mode tables: plain values the game's thread alone reads and writes, held in a
+/// `RefCell` by the display (each borrow lasts one statement or one loop, with no call that
+/// borrows the tables again inside it).
 pub struct Modes {
     /// The two pixel kinds' bits (the mode flags' 0x1000, 0x2000: the card).
-    pub kind_bits: [PlainDword; 2],
+    pub kind_bits: [u32; 2],
     /// The two thirds' bits.
-    pub third_bits: [PlainDword; 2],
+    pub third_bits: [u32; 2],
     /// Two of (key, bits a pixel): (0x200, 16), (0x800, 32).
-    pub pixel_kinds: [PlainDword; 4],
+    pub pixel_kinds: [u32; 4],
     /// Eight of (key, width and height as words).
-    pub sizes: [PlainDword; 16],
+    pub sizes: [u32; 16],
     /// Three of (key, kind's number): the screen's kind.
-    pub kinds: [PlainDword; 6],
+    pub kinds: [u32; 6],
     /// More (key, figure) tables of pairs; nothing ported reads or writes them.
-    pub other_tables: [PlainDword; 36],
+    pub other_tables: [u32; 36],
     /// The modes in the table.
-    pub count: Cell<u32>,
+    pub count: u32,
     /// The modes, 8 bytes each (the mode, then its flags), room for 32.
-    pub table: [PlainDword; 2 * TABLE_ROOM],
+    pub table: [u32; 2 * TABLE_ROOM],
 }
 
 impl Modes {
     /// The tables.
     pub const fn new() -> Self {
         Modes {
-            kind_bits: plain_dwords([0x1000, 0x2000]),
-            third_bits: plain_dwords([0x20000, 0x40000]),
-            pixel_kinds: plain_dwords([0x200, 0x10, 0x800, 0x20]),
-            sizes: plain_dwords([
+            kind_bits: [0x1000, 0x2000],
+            third_bits: [0x20000, 0x40000],
+            pixel_kinds: [0x200, 0x10, 0x800, 0x20],
+            sizes: [
                 0x1, 0x1e00280, 0x2, 0x2580320, 0x4, 0x2d003c0, 0x8, 0x3000400, 0x10, 0x3600480,
                 0x20, 0x4000500, 0x40, 0x4b00640, 0x80, 0x5000780,
-            ]),
-            kinds: plain_dwords([0x10000, 0x0, 0x20000, 0x1, 0x40000, 0x2]),
-            other_tables: plain_dwords([
+            ],
+            kinds: [0x10000, 0x0, 0x20000, 0x1, 0x40000, 0x2],
+            other_tables: [
                 0x200, 0x10, 0x400, 0x18, 0x800, 0x20, 0x100, 0x8, 0x0, 0x0, 0x800, 0x20, 0x400,
                 0x18, 0x200, 0x10, 0x100, 0x8, 0x0, 0x0, 0x400, 0x10, 0x200, 0x18, 0x100, 0x20,
                 0x800, 0x8, 0x4000, 0x1, 0x2000, 0x2, 0x1000, 0x4, 0x0, 0x0,
-            ]),
-            count: Cell::new(0),
-            table: [const { PlainDword::new(0) }; 2 * TABLE_ROOM],
+            ],
+            count: 0,
+            table: [0; 2 * TABLE_ROOM],
         }
     }
 }
@@ -64,24 +62,27 @@ impl Modes {
 }
 
 impl Modes {
-    /// The fields in the order of the record, each a run of dwords.
-    fn runs(&self) -> [&dyn Run; 8] {
-        [
+    /// Dword `n` of the record. A table that is walked to the key it does not hold (`kinds`) goes
+    /// on into the field after it; past the last field is refused.
+    pub fn dword(&self, n: usize) -> Result<u32, BadInput> {
+        let runs: [&[u32]; 8] = [
             &self.kind_bits,
             &self.third_bits,
             &self.pixel_kinds,
             &self.sizes,
             &self.kinds,
             &self.other_tables,
-            &self.count,
+            std::slice::from_ref(&self.count),
             &self.table,
-        ]
-    }
-
-    /// Dword `n` of the record. A table that is walked to the key it does not hold (`kinds`) goes
-    /// on into the field after it; past the last field is refused.
-    pub fn dword(&self, n: usize) -> Result<u32, BadInput> {
-        crate::memory::session::read_runs(&self.runs(), n, "a screen mode table's dword")
+        ];
+        let mut left = n;
+        for run in runs {
+            if let Some(&value) = run.get(left) {
+                return Ok(value);
+            }
+            left -= run.len();
+        }
+        Err(BadInput("a screen mode table's dword"))
     }
 
     /// The `count` entries of two dwords from dword `at` of the record (the tables are walked past
@@ -112,7 +113,7 @@ impl Modes {
 
     /// Whether one of the `count` modes listed has all of `bits`.
     pub fn lists_bits(&self, bits: u32) -> bool {
-        rc2k_core::system::tables::with_bits(self.entries(Self::TABLE_AT, self.count.get()), bits)
+        rc2k_core::system::tables::with_bits(self.entries(Self::TABLE_AT, self.count), bits)
             .is_some()
     }
 }
@@ -141,15 +142,22 @@ mod tests {
     /// refused.
     #[test]
     fn dwords_read_in_field_order() {
-        let m = Modes::new();
-        for (n, d) in m.table.iter().enumerate() {
-            d.set(0x1000_0001 + n as u32);
+        let mut m = Modes::new();
+        for (n, d) in m.table.iter_mut().enumerate() {
+            *d = 0x1000_0001 + n as u32;
         }
-        m.count.set(7);
-        let mut expected = Vec::new();
-        for run in m.runs() {
-            expected.extend((0..run.count()).map(|i| run.bits(i)));
-        }
+        m.count = 7;
+        let expected: Vec<u32> = [
+            &m.kind_bits[..],
+            &m.third_bits,
+            &m.pixel_kinds,
+            &m.sizes,
+            &m.kinds,
+            &m.other_tables,
+            &[m.count],
+            &m.table,
+        ]
+        .concat();
         for (n, want) in expected.iter().enumerate() {
             assert_eq!(m.dword(n).ok(), Some(*want), "dword {n}");
         }

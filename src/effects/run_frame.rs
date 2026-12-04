@@ -2,7 +2,7 @@
 //! `effects::tick_clock`, the render states, `effects::run_rain`, `effects::run_snow`,
 //! `effects::draw_frame`, `effects::ring_frame`, `effects::flare_frame`,
 //! `effects::draw_mark_slots`, `effects::run_particles`, `effects::stage_record`,
-//! `effects::draw_glow`, then the depth buffer and test on. Three shares of the frame's time (the
+//! then the depth buffer and test on. Three shares of the frame's time (the
 //! cycle count over the frame's cycles, times three constants) go into the draw's, the ring's and
 //! the whole's shares.
 
@@ -82,7 +82,7 @@ impl<'a> EffectsView<'a> {
     reason = "the owners one frame of the effects reads, as they are lent"
 )]
 pub fn run_frame(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
@@ -136,7 +136,6 @@ pub fn run_frame(
         )?;
         share(2, whole, effects);
         stage_record::stage_record(&race.frame)?;
-        draw_glow::draw_glow(view.engine_tables, buffer, scene, effects)?;
         crate::scene::depth_buffer_on::depth_buffer(part, true);
         crate::scene::depth_test_on::depth_test_on(part);
     }

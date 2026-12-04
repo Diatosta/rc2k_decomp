@@ -13,19 +13,6 @@ use crate::math::x87;
 use crate::math::x87_float as bh;
 use crate::race::owner::Race;
 
-/// The marks' random: times 0x9D plus 0x47.
-fn next_seed(effects: &crate::effects::owner::Effects) -> u32 {
-    let setup = &effects.setup;
-    let s = setup
-        .work
-        .borrow()
-        .seed
-        .wrapping_mul(0x9D)
-        .wrapping_add(0x47);
-    setup.work.borrow_mut().seed = s;
-    s
-}
-
 pub(super) fn drift_offsets(
     race: &Race,
     weather: &Weather,
@@ -35,14 +22,14 @@ pub(super) fn drift_offsets(
     {
         let since = race.shared.run().scene_clock.wrapping_sub(r.drift_since);
         if since >= r.drift_wait {
-            let s = next_seed(effects);
+            let s = effects.setup.work.borrow_mut().draw_seed();
             let x = (s & 0xFFF).wrapping_sub(0x7FF);
             r.drift_target[0] = x87::int_times(x as i32, k.target_scale[0]);
             let y = ((s >> 12) & 0xFFF).wrapping_sub(0x7FF);
             r.drift_target[2] = x87::int_times(y as i32, k.target_scale[1]);
             r.drift_wait = ((s >> 24) + 0x40) * 5;
             r.drift_since = race.shared.run().scene_clock;
-            let s = next_seed(effects);
+            let s = effects.setup.work.borrow_mut().draw_seed();
             r.drift_halves[0] = (s & 0xFFFF) << 8;
             r.drift_halves[2] = (s >> 16) << 8;
         }

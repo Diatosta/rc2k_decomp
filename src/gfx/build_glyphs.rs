@@ -36,38 +36,30 @@ use crate::logfile::log_hex8::log_hex8;
 use crate::logfile::log_int::log_int;
 use crate::logfile::log_int_fmt::log_int_fmt;
 use crate::logfile::write_line::level;
+use rc2k_core::strings::format::Pad;
 use std::cell::Cell;
 
 use crate::memory::take_from_list::{rewind_list, take_from_list};
 
 /// The sheet and table being built.
 pub struct SheetVars {
-    /// The sheet's table.
-    pub sheet_table: Cell<u32>,
     /// The table being built.
     pub table: Cell<u32>,
     /// Its size so far.
     pub table_size: Cell<u32>,
-    /// The sheet's glyph count.
-    pub glyph_count: Cell<u32>,
-    /// The bytes of the sheet's glyph records.
-    pub glyph_bytes: Cell<u32>,
     pub pixel_size: Cell<u32>,
-    /// 1 = the sheet read last was an alpha sheet, kept for the next one.
-    pub alpha_loaded: Cell<u32>,
+    /// The sheet read last was an alpha sheet, kept for the next one.
+    pub alpha_loaded: Cell<bool>,
 }
 
 impl SheetVars {
     /// The sheet builder's variables (all zero).
     pub const fn new() -> Self {
         SheetVars {
-            sheet_table: Cell::new(0),
             table: Cell::new(0),
             table_size: Cell::new(0),
-            glyph_count: Cell::new(0),
-            glyph_bytes: Cell::new(0),
             pixel_size: Cell::new(0),
-            alpha_loaded: Cell::new(0),
+            alpha_loaded: Cell::new(false),
         }
     }
 }
@@ -112,7 +104,7 @@ fn log_sheet(
 
 /// The line about a glyph, the `number`th of its sheet.
 fn log_glyph(glyph: &Glyph, number: u32, flags: u32, pixel_size: u32) {
-    let padded = |value: u32| log_int_fmt(value as i32, 0x13, false, 1);
+    let padded = |value: u32| log_int_fmt(value as i32, Pad::Zeros(3), false, 1);
     text(b"\0", false);
     padded(number);
     text(b"(\0", false);
@@ -132,7 +124,7 @@ fn log_glyph(glyph: &Glyph, number: u32, flags: u32, pixel_size: u32) {
         };
         head.into_iter().for_each(padded);
         let size = glyph.data.len() as u32;
-        log_int_fmt(size as i32, 0x27, false, 1);
+        log_int_fmt(size as i32, Pad::Spaces(7), false, 1);
         let plain = glyph
             .width
             .wrapping_mul(glyph.height)
@@ -198,7 +190,7 @@ fn read_alpha_sheet(
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
     let pictures = &gfx.pictures;
-    vars.alpha_loaded.set(0u32);
+    vars.alpha_loaded.set(false);
     let flags: u32 = pictures.decoder.builder_flags.get();
     if flags & ONE_FILE != 0 {
         return Err(fatal(0x80E4_F411, ""));
@@ -239,14 +231,16 @@ fn read_alpha_sheet(
             }
             Ok(backdrop_of(&sheet))
         })??;
-        pictures.decoder.backdrop.set(backdrop);
-        let transparent = transparent_of(flags, backdrop, &pictures.decoder.palette);
-        pictures.decoder.transparent.set(transparent);
+        let transparent = transparent_of(
+            flags & DIRECT_COLOUR != 0,
+            backdrop,
+            &pictures.decoder.palette,
+        );
         if level() as i32 >= 3 {
             let path = numbered_path_bytes(template, number)?;
             log_sheet(&path, false, backdrop, transparent, gfx);
         }
-        vars.alpha_loaded.set(1u32);
+        vars.alpha_loaded.set(true);
         let half = 4 * HALF_PICTURE_DWORDS;
         with_picture(pictures, |b| {
             (b.len() >= 2 * half).then(|| b.copy_within(..half, half))
@@ -321,7 +315,7 @@ pub fn build_glyphs(
         if width == 0 {
             return Err(BadInput("a sheet without columns").into());
         }
-        let soften = flags & WITH_ALPHA != 0 && vars.alpha_loaded.get() != 1;
+        let soften = flags & WITH_ALPHA != 0 && !vars.alpha_loaded.get();
         // The sheet, its pixels the decoded buffer's bytes, lent for one step at a time.
         let backdrop = with_buffer(&pictures.buffers, pictures.decoder.pixels.get(), |pixels| {
             backdrop_of(&Sheet {
@@ -336,9 +330,11 @@ pub fn build_glyphs(
                 soften,
             })
         })?;
-        pictures.decoder.backdrop.set(backdrop);
-        let transparent = transparent_of(flags, backdrop, &pictures.decoder.palette);
-        pictures.decoder.transparent.set(transparent);
+        let transparent = transparent_of(
+            flags & DIRECT_COLOUR != 0,
+            backdrop,
+            &pictures.decoder.palette,
+        );
         let logging = level() as i32 >= 3;
         if logging {
             // The path is made anew for the line.
@@ -348,7 +344,7 @@ pub fn build_glyphs(
             };
             log_sheet(&path, true, backdrop, transparent, gfx);
         }
-        if flags & WITH_ALPHA != 0 && vars.alpha_loaded.get() == 1 {
+        if flags & WITH_ALPHA != 0 && vars.alpha_loaded.get() {
             // The kept sheet's low four bits become the top four here.
             if flags & DIRECT_COLOUR != 0 {
                 return Err(fatal(
@@ -387,19 +383,15 @@ pub fn build_glyphs(
             }
             .glyphs()
         })??;
-        let mut bytes = 0u32;
         for (number, glyph) in glyphs.iter().enumerate() {
             let record = glyph.data.len() as u32;
             if take_from_list(work, record.wrapping_add(RECORD_HEAD))?.is_none() {
                 return Err(fatal(0x80E4_8001, ""));
             }
-            bytes = bytes.wrapping_add(record);
             if logging {
                 log_glyph(glyph, number as u32 + 1, flags, pixel_size);
             }
         }
-        vars.glyph_count.set(glyphs.len() as u32);
-        vars.glyph_bytes.set(bytes);
 
         let table = table_of(&glyphs);
         let size = table.len() as u32;
@@ -408,7 +400,6 @@ pub fn build_glyphs(
         };
         // The sheet's table is counted off the work memory (`place` is that list's cursor, logged
         // as an address), and appended from Rust's bytes (`gfx::glyph_store`).
-        vars.sheet_table.set(place);
         if take_from_list(list, size)?.is_none() {
             return Err(fatal(0x80E4_8012, ""));
         }

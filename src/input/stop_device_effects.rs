@@ -1,17 +1,17 @@
-//! The six effects of the record asked to
-//! stop (`input::set_effect` with 4, effects 0 .. 5).
+//! The six effects of the device asked to
+//! stop (`input::set_effect` with the stop change, effects 0 .. 5).
 //!
-//! See `input/effects.rs` and `start_device_effects` (the same loop with 2).
+//! See `input/effects.rs` and `start_device_effects` (the same loop with start).
 
 use crate::errors::Refused;
 use crate::input::start_device_effects::all_six;
-use crate::input::store::ForceFeedback;
-use crate::input::types::InputDevice;
+use crate::input::store::{DeviceLink, ForceFeedback};
+use rc2k_core::input::effects::Change;
 
-/// The device `record`'s effects stopped.
+/// The device's effects stopped.
 pub(super) fn stop_device_effects(
     feedback: &ForceFeedback,
-    record: &InputDevice,
+    link: &DeviceLink,
 ) -> Result<(), Refused> {
-    all_six(feedback, record, 4)
+    all_six(feedback, link, Change::Stop)
 }

@@ -28,13 +28,16 @@
 //! vertices or of more than 256, a list entry past the work table and an entry without its
 //! vertex.
 
-use crate::d3d::NO_TEXTURE;
-use crate::d3d::vertices_store::PolygonVertices;
+use crate::draw_calls::fans::vertices_store::PolygonVertices;
+use crate::draw_calls::texture_store::NO_TEXTURE;
 use crate::errors::BadInput;
 use crate::math::x87;
 use crate::math::x87_float;
 use crate::scene::polygon_store::PolygonEntry;
+use crate::scene::polygon_work_store::Kept;
 use crate::scene::submit_polygon::{self, submit_polygon};
+use rc2k_core::scene::polygon_mode::{FADE_PASS_WORD, PolygonMode};
+use rc2k_core::scene::textures::Page;
 
 // ---- game data ----
 
@@ -72,7 +75,7 @@ enum Set {
 /// mode's own), the set, render state 0x0E cleared around it, the states set before
 /// it, and those after it.
 struct Pass {
-    as_mode: Option<u32>,
+    as_mode: Option<PolygonMode>,
     set: Set,
     no_depth: bool,
     states: &'static [(u32, u32)],
@@ -94,8 +97,8 @@ const fn pass(set: Set, states: &'static [(u32, u32)]) -> Pass {
 }
 
 /// The shading and the passes of a mode, once its fallbacks are taken.
-fn passes(mode: u32) -> Option<(Shade, smallvec::SmallVec<[Pass; 2]>)> {
-    let first_of_two = |mode: u32| Pass {
+fn passes(mode: PolygonMode) -> (Shade, smallvec::SmallVec<[Pass; 2]>) {
+    let first_of_two = |mode: PolygonMode| Pass {
         as_mode: Some(mode),
         ..pass(Set::A, BLENDED)
     };
@@ -103,8 +106,8 @@ fn passes(mode: u32) -> Option<(Shade, smallvec::SmallVec<[Pass; 2]>)> {
         no_depth: true,
         ..pass(Set::B, states)
     };
-    Some(match mode {
-        0 => (
+    match mode {
+        PolygonMode::Plain => (
             Shade::Plain,
             smallvec::smallvec![Pass {
                 states: &[(0x15, 2), (0x1B, 0), (0x1C, 0), (0x0F, 0)],
@@ -112,54 +115,48 @@ fn passes(mode: u32) -> Option<(Shade, smallvec::SmallVec<[Pass; 2]>)> {
                 ..pass(Set::A, &[])
             }],
         ),
-        2 => (Shade::Lit, smallvec::smallvec![pass(Set::A, BLENDED)]),
-        3 => (
+        PolygonMode::Lit => (Shade::Lit, smallvec::smallvec![pass(Set::A, BLENDED)]),
+        PolygonMode::Blended => (
             Shade::LitAndSecond(true),
-            smallvec::smallvec![first_of_two(2), second(BLENDED)],
+            smallvec::smallvec![first_of_two(PolygonMode::Lit), second(BLENDED)],
         ),
-        4 => (
+        PolygonMode::Added => (
             Shade::LitAndSecond(false),
-            smallvec::smallvec![first_of_two(2), second(ADDED)],
+            smallvec::smallvec![first_of_two(PolygonMode::Lit), second(ADDED)],
         ),
-        5 => (
+        PolygonMode::Glossed => (
             Shade::LitAndGrey,
-            smallvec::smallvec![first_of_two(2), pass(Set::B, GLOSS)],
+            smallvec::smallvec![first_of_two(PolygonMode::Lit), pass(Set::B, GLOSS)],
         ),
-        6 => (
+        PolygonMode::Translucent => (
             Shade::WithAlpha,
             smallvec::smallvec![pass(
                 Set::A,
                 &[(0x15, 4), (0x1B, 1), (0x13, 5), (0x14, 6), (0x1C, 0)],
             )],
         ),
-        8 => (
+        PolygonMode::BlendedAlone => (
             Shade::LitAndSecond(true),
             smallvec::smallvec![pass(Set::B, BLENDED)],
         ),
-        9 => (
+        PolygonMode::AddedAlone => (
             Shade::LitAndSecond(false),
             smallvec::smallvec![pass(Set::B, ADDED)],
         ),
-        0xA => (
+        PolygonMode::GlossedAlone => (
             Shade::LitAndGrey,
             smallvec::smallvec![Pass {
                 after: BLENDED,
                 ..pass(Set::B, GLOSS)
             }],
         ),
-        _ => return None,
-    })
+    }
 }
 
 /// What the function asks of the code around it.
 pub trait Outside: submit_polygon::Outside {
-    /// `d3d::set_render_state`.
+    /// `draw_calls::states::set_render_state`.
     fn state(&mut self, state: u32, value: u32);
-}
-
-/// The vertex buffer's vertex `n` (the polygon has at most as many vertices: checked).
-fn out(buffer: &PolygonVertices, n: usize) -> &crate::d3d::vertices_store::Vertex {
-    &buffer.vertices[n]
 }
 
 /// An entry of the polygon: its number in the work table and the entry.
@@ -182,24 +179,28 @@ fn faded(from: u32, to: u32, by: u32) -> u32 {
     })
 }
 
-/// The polygon's entries, in the list's order.
-fn entries(
-    polygon_work: &crate::scene::polygon_store::PolygonWork,
+/// A polygon's entries, each with its number in the work table.
+type Numbered<'w> = smallvec::SmallVec<[Listed<'w>; 32]>;
+
+/// The polygon's entries, in the list's order, pushed on `entries` (empty): the caller's list,
+/// as with `polygon::list_into`.
+fn list_numbered_into<'w>(
+    polygon_work: &'w crate::scene::polygon_store::PolygonWork,
     count: u32,
-) -> Result<smallvec::SmallVec<[Listed<'_>; 32]>, BadInput> {
-    (0..count as usize)
-        .map(|n| {
-            let number: u32 = crate::scene::polygon::list_cell(polygon_work, n).get();
-            if number >= ENTRIES {
-                return Err(BadInput("a list entry past the work table"));
-            }
-            let entry = crate::scene::polygon::entry(polygon_work, number as usize)?;
-            if entry.record.get() == 0 {
-                return Err(BadInput("an entry without its vertex"));
-            }
-            Ok((number, entry))
-        })
-        .collect()
+    entries: &mut Numbered<'w>,
+) -> Result<(), BadInput> {
+    for n in 0..count as usize {
+        let number: u32 = crate::scene::polygon::list_cell(polygon_work, n).get();
+        if number >= ENTRIES {
+            return Err(BadInput("a list entry past the work table"));
+        }
+        let entry = crate::scene::polygon::entry(polygon_work, number as usize)?;
+        if !entry.has_record() {
+            return Err(BadInput("an entry without its vertex"));
+        }
+        entries.push((number, entry));
+    }
+    Ok(())
 }
 
 /// The sun's hit test.
@@ -213,7 +214,7 @@ fn hit_test(
         let sun = sun.borrow();
         (sun.on_screen, sun.hit)
     };
-    if on_screen == 0 {
+    if !on_screen {
         return;
     }
     let point = hit.map(|v| v as i32);
@@ -240,7 +241,7 @@ fn hit_test(
             return;
         }
     }
-    sun.borrow_mut().on_screen = 0;
+    sun.borrow_mut().on_screen = false;
 }
 
 /// The positions into the vertex buffer, mirrored for a mirrored view.
@@ -272,21 +273,20 @@ fn place_with<R: x87_float::Rounds>(
     let mirror_at = window.borrow().view_centre[0];
     for (n, &(_, entry)) in entries.iter().enumerate() {
         let vertex = entry.record.get();
-        let out = out(buffer, n);
         let field = |offset: u32| crate::scene::point_records::vertex(part, quad, vertex, offset);
         let mut x = x87::add_with(r, field(0x0C), x_offset);
         let depth = x87::mul_with(r, field(0x18), depth_factor);
-        out.y.set(x87::add_with(r, field(0x1C), y_offset));
-        out.z.set(depth);
-        out.rhw.set(x87::reciprocal_times_with(
-            r,
-            depth,
-            crate::race::overlay_store::W_FACTOR,
-        ));
+        let y = x87::add_with(r, field(0x1C), y_offset);
+        let rhw = x87::reciprocal_times_with(r, depth, crate::race::overlay_store::W_FACTOR);
         if mirrored && entries.len() > 2 {
             x = x87::mirrored_with(r, x, mirror_at, x_offset);
         }
-        out.x.set(x);
+        // The polygon has at most as many vertices as the buffer: checked.
+        let out = &mut buffer.write()[n];
+        out.y = y;
+        out.z = depth;
+        out.rhw = rhw;
+        out.x = x;
     }
 }
 
@@ -297,11 +297,11 @@ fn copy_set(buffer: &PolygonVertices, entries: &[Listed], set: Set) {
         Set::B => (0x10, 0x2C),
     };
     for (n, &(_, entry)) in entries.iter().enumerate() {
-        let out = out(buffer, n);
-        out.u.set(x87::loaded(entry.word(uv)));
-        out.v.set(x87::loaded(entry.word(uv + 4)));
-        out.colour.set(entry.word(colour));
-        out.specular.set(entry.word(colour + 4));
+        let out = &mut buffer.write()[n];
+        out.u = x87::loaded(entry.word(uv));
+        out.v = x87::loaded(entry.word(uv + 4));
+        out.colour = entry.word(colour);
+        out.specular = entry.word(colour + 4);
     }
 }
 
@@ -310,23 +310,19 @@ fn copy_set(buffer: &PolygonVertices, entries: &[Listed], set: Set) {
 fn choose_texture(
     poly: &crate::scene::polygon_work_store::PolygonWork,
     outside: &mut dyn Outside,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
 ) {
-    let smooth = poly.scalars.borrow().smooth == 1;
+    let smooth = poly.scalars.borrow().filter.smooth;
     outside.state(3, if smooth { 3 } else { 1 });
     let number: u32 = poly.scalars.borrow().texture_page;
     let loaded: u32 = reads.place_slots.video_textures();
-    let texture = match number {
-        u32::MAX => None,
-        0x8000_0000.. => {
-            let number = number & 0x7FFF_FFFF;
-            if number < 0xFA0 {
-                reads.place_slots.place_slot(number as usize)
-            } else {
-                None
-            }
+    let texture = match Page::of(number) {
+        Page::Nothing => None,
+        Page::Place(place) if place < Page::PLACES => reads.place_slots.place_slot(place as usize),
+        Page::Place(_) => None,
+        Page::Kind(kind) => {
+            (kind < Page::KINDS).then(|| reads.kind_textures.first_slot(kind as usize))
         }
-        _ => (number < 0x400).then(|| reads.kind_textures.first_slot(number as usize)),
     };
     let texture = texture.filter(|&texture: &u32| texture < loaded);
     poly.scalars.borrow_mut().polygon_texture = texture.unwrap_or(NO_TEXTURE);
@@ -339,7 +335,8 @@ fn clear_a_switch(
     face: &crate::race::face_work::FaceWork,
     entries: &[Listed],
 ) -> Result<(), BadInput> {
-    if poly.scalars.borrow().polygon_sides[0] == 0 || poly.scalars.borrow().polygon_sides[1] == 0 {
+    let sides = poly.scalars.borrow().polygon_sides;
+    if !sides.first || !sides.second {
         return Ok(());
     }
     let bytes = entries.iter().map(|&(_, entry)| entry.amount.get());
@@ -351,10 +348,10 @@ fn clear_a_switch(
             .ok_or(BadInput("a texture past the records"))?;
         // the third byte of the record's word 0xB
         if word.to_le_bytes()[2] == 0 {
-            poly.scalars.borrow_mut().polygon_sides[0] = 0u32;
+            poly.scalars.borrow_mut().polygon_sides.first = false;
         }
     } else if any == 0 {
-        poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
+        poly.scalars.borrow_mut().polygon_sides.second = false;
     }
     Ok(())
 }
@@ -391,7 +388,7 @@ fn shade(
                 put(0x30, 0xFF00_0000);
             }
             Shade::LitAndSecond(fogged) => {
-                put(0x2C, lit & 0xFF_FFFF | other << 24);
+                put(0x2C, lit & rc2k_core::scene::lamps::RGB_MASK | other << 24);
                 put(0x30, if fogged { fog << 24 } else { 0xFF00_0000 });
             }
             _ => {}
@@ -404,7 +401,7 @@ pub fn draw_polygon(
     part: &crate::scene::scratch_store::PartScratch,
     face: &crate::race::face_work::FaceWork,
     outside: &mut dyn Outside,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     screen: &crate::memory::session::Screen,
 ) -> Result<(), BadInput> {
     let count: u32 = poly.scalars.borrow().polygon_vertex_count;
@@ -412,21 +409,21 @@ pub fn draw_polygon(
         return Err(BadInput("a polygon of no vertices, or of too many"));
     }
     let buffer = &part.vertices;
-    if count as usize > buffer.vertices.len() {
+    if count as usize > buffer.read().len() {
         return Err(BadInput(
             "a polygon of more vertices than the vertex buffer holds",
         ));
     }
-    let mut entries = entries(&part.polygon, count)?;
+    let mut entries = Numbered::new();
+    list_numbered_into(&part.polygon, count, &mut entries)?;
     // Nothing has been written up to here.
     hit_test(part, &poly.quads, &poly.sun, &entries);
-    let kept: [u32; 3] = [
-        poly.scalars.borrow().polygon_sides[0],
-        poly.scalars.borrow().polygon_sides[1],
-        face.borrow().polygon_mode,
-    ];
+    let kept = Kept {
+        sides: poly.scalars.borrow().polygon_sides,
+        mode: face.borrow().polygon_mode,
+    };
     poly.scalars.borrow_mut().polygon_kept = kept;
-    let mirrored = poly.scalars.borrow().view_mirrored != 0;
+    let mirrored = poly.scalars.borrow().view_mirrored;
     if mirrored && count > 2 {
         // The list's entries after the first, turned round.
         entries[1..].reverse();
@@ -436,7 +433,7 @@ pub fn draw_polygon(
     }
     place(part, &poly.quads, &entries, mirrored, &poly.window);
 
-    if face.borrow().faded != 0 {
+    if face.borrow().faded {
         let (mode, texture): (u32, u32) = (
             face.borrow().polygon_mode,
             poly.scalars.borrow().texture_page,
@@ -445,16 +442,15 @@ pub fn draw_polygon(
         let (from, alpha): (u32, u32) = (poly.scalars.borrow().fade_from, face.borrow().fade_alpha);
         let uv = crate::race::vars_store::FADE_UV;
         for (n, &(_, entry)) in entries.iter().enumerate() {
-            let out = out(buffer, n);
+            let out = &mut buffer.write()[n];
             let by = entry.fog.get() as u32;
-            out.colour
-                .set(faded(from, 0x10, by) & 0xFF_FFFF | alpha << 24);
-            out.specular.set(0xFF00_0000);
-            out.u.set(f32::from_bits(uv[0]));
-            out.v.set(f32::from_bits(uv[1]));
+            out.colour = faded(from, 0x10, by) & rc2k_core::scene::lamps::RGB_MASK | alpha << 24;
+            out.specular = 0xFF00_0000;
+            out.u = f32::from_bits(uv[0]);
+            out.v = f32::from_bits(uv[1]);
         }
         poly.scalars.borrow_mut().texture_page = FADE_TEXTURE;
-        face.borrow_mut().polygon_mode = 7u32;
+        face.borrow_mut().polygon_mode = FADE_PASS_WORD;
         choose_texture(poly, outside, reads);
         for (state, value) in [(0x15, 4), (0x13, 5), (0x14, 6), (0x1B, 1), (0x1C, 0)] {
             outside.state(state, value);
@@ -471,38 +467,34 @@ pub fn draw_polygon(
     }
 
     // The mode, with its fallbacks.
-    let mut mode: u32 = face.borrow().polygon_mode;
-    if mode == 3 && reads.draw_switches.clears_switch != 0 {
+    let mut mode_word: u32 = face.borrow().polygon_mode;
+    let mut mode = PolygonMode::from_word(mode_word);
+    if mode == Some(PolygonMode::Blended) {
         clear_a_switch(reads.polygon_tables, poly, face, &entries)?;
     }
-    if matches!(mode, 3..=5) {
-        let fallback = if poly.scalars.borrow().polygon_sides[1] == 0 {
-            Some(2)
-        } else if poly.scalars.borrow().polygon_sides[0] == 0 {
-            Some([8, 9, 0xA][mode as usize - 3])
-        } else {
-            None
-        };
-        if let Some(fallback) = fallback {
-            mode = fallback;
-            face.borrow_mut().polygon_mode = mode;
-        }
+    let sides = poly.scalars.borrow().polygon_sides;
+    if let Some(fallback) =
+        mode.and_then(|mode| mode.without_missing_texture(sides.first, sides.second))
+    {
+        mode = Some(fallback);
+        mode_word = fallback.word();
+        face.borrow_mut().polygon_mode = mode_word;
     }
-    if let Some((how, passes)) = passes(mode) {
+    if let Some((how, passes)) = mode.map(passes) {
         shade(poly, &reads.scene_draw, &entries, how);
         for pass in passes {
             {
                 let mut scalars = poly.scalars.borrow_mut();
                 let (texture, smooth) = match pass.set {
-                    Set::A => (scalars.polygon_textures[0], scalars.plain_first),
-                    Set::B => (scalars.polygon_textures[1], scalars.plain_second),
+                    Set::A => (scalars.polygon_textures[0], scalars.filter.first_plain),
+                    Set::B => (scalars.polygon_textures[1], scalars.filter.second_plain),
                 };
                 scalars.texture_page = texture;
-                scalars.smooth = smooth;
+                scalars.filter.smooth = smooth;
             }
             copy_set(buffer, &entries, pass.set);
             if let Some(as_mode) = pass.as_mode {
-                face.borrow_mut().polygon_mode = as_mode;
+                face.borrow_mut().polygon_mode = as_mode.word();
             }
             if pass.no_depth {
                 outside.state(0x0E, 0);
@@ -519,7 +511,7 @@ pub fn draw_polygon(
                 screen,
             );
             if pass.as_mode.is_some() {
-                face.borrow_mut().polygon_mode = mode;
+                face.borrow_mut().polygon_mode = mode_word;
             }
             if pass.no_depth {
                 outside.state(0x0E, 1);
@@ -530,9 +522,8 @@ pub fn draw_polygon(
         }
     }
     // The switches and the mode as they were.
-    poly.scalars.borrow_mut().polygon_sides[0] = kept[0];
-    poly.scalars.borrow_mut().polygon_sides[1] = kept[1];
-    face.borrow_mut().polygon_mode = kept[2];
+    poly.scalars.borrow_mut().polygon_sides = kept.sides;
+    face.borrow_mut().polygon_mode = kept.mode;
     Ok(())
 }
 
@@ -549,7 +540,7 @@ impl submit_polygon::Outside for Game<'_> {
     fn set_texture(&mut self, texture: u32) {
         submit_polygon::Game(self.0, self.1).set_texture(texture);
     }
-    fn draw_fan(&mut self, vertices: &[crate::d3d::Vertex]) {
+    fn draw_fan(&mut self, vertices: &[crate::draw_calls::fans::Vertex]) {
         submit_polygon::Game(self.0, self.1).draw_fan(vertices);
     }
     fn bad_vertex(&mut self, buffer: &PolygonVertices, screen: &crate::memory::session::Screen) {
@@ -559,16 +550,16 @@ impl submit_polygon::Outside for Game<'_> {
 
 impl Outside for Game<'_> {
     fn state(&mut self, state: u32, value: u32) {
-        crate::d3d::set_render_state::set_render_state(self.0, value, state);
+        crate::draw_calls::states::set_render_state::set_render_state(self.0, value, state);
     }
 }
 
 /// `draw_polygon` with the game's Direct3D layer (`scene::submit_polygon`'s), for Rust
 /// callers.
-pub fn draw_polygon_in_game(
+pub fn draw_polygon_with_steps(
     view: &crate::race::view_scratch::ViewScratch,
     part: &crate::scene::scratch_store::PartScratch,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     screen: &crate::memory::session::Screen,
 ) -> Result<(), BadInput> {
     draw_polygon(

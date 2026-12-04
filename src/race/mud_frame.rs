@@ -16,21 +16,15 @@ pub(super) fn mud_frame(
     // Logic in `rc2k_core::race::mud::{count_frame, texture_turn, next_texture}`.
     use crate::race::mud_texture_turn::mud_texture_turn;
     use rc2k_core::race::mud::{count_frame, next_texture, texture_turn};
-    let (frames, due) = count_frame(race.shared.vars.get().mud_frames.get());
-    race.shared.vars.get().mud_frames.set(frames);
+    let (frames, due) = count_frame(race.shared.vars().mud_frames);
+    race.shared.vars_mut().mud_frames = frames;
     if !due {
         return Ok(());
     }
-    race.shared
-        .vars
-        .get()
-        .mud_texture
-        .set(texture_turn(race.shared.vars.get().mud_texture.get()));
+    let texture = texture_turn(race.shared.vars().mud_texture);
+    race.shared.vars_mut().mud_texture = texture;
     mud_texture_turn(race, scene, gfx, system)?;
-    race.shared
-        .vars
-        .get()
-        .mud_texture
-        .set(next_texture(race.shared.vars.get().mud_texture.get()));
+    let texture = next_texture(race.shared.vars().mud_texture);
+    race.shared.vars_mut().mud_texture = texture;
     Ok(())
 }

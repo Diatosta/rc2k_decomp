@@ -66,13 +66,28 @@ prepared on several threads at once, and many smaller savings in the game's own 
 rule throughout was that the picture and the simulation stay identical.
 
 The ports to the Anbernic RG34XXSP handheld and to macOS, and the experimental web build, were
-made in this stage ([Platforms](Platforms)).
+made in this stage (Android and iOS followed in the next one) ([Platforms](Platforms)).
 
 ## 5. Improvements
 
-The current stage. So far: a build script for Windows itself, starting straight into a race
-from the command line, and a start-up without the original's pauses. New features come here;
-the game as the player knows it stays the default.
+The current stage. The game as the player knows it stays the default; what is new is added beside
+it. So far:
+
+- a build script for every system (`build.sh`, and `build.cmd` on Windows), starting straight into
+  a race from the command line, and a start-up without the original's pauses;
+- wide screens, a resizable window, a 3D resolution, anisotropic filtering, anti-aliasing and
+  sharp scaling, and frame rates above 100;
+- play with a pad, wheels and the touch screen, and the ports to Android, iOS and the web;
+- network play beyond one local network (finding hosts over Tailscale, Steam), auto-saving of replays and progress, the save code,
+  and replays rendered to a video;
+- plain stereo as the one way sound is placed, and an installer and uninstaller that work from one
+  listed plan.
+
+Underneath, the code was split into crates (`rc2k_base` for the foundation, `rc2k_platform` for
+the platform layer, `rc2k_core` for the pure rules), the original's loose numbers and flags became
+types, DirectInput and DirectPlay stand-ins became a pad API and a typed transport, and a first
+survey of where the time goes was followed by a round of speed work in the drawing and the
+physics. The checks stayed the same: replays, held races and screenshots identical.
 
 ## What the checks were
 

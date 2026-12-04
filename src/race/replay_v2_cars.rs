@@ -3,7 +3,7 @@
 //! or the computer drives it, and how it is recorded. In a network race the cars of the other
 //! machines (their players and the computer drivers) are recorded by their motion at each step,
 //! as this machine showed them; every car this machine drives keeps its inputs and its state at
-//! each second.
+//! each second. With them, the two tables the race ranks split times against.
 
 use crate::net::owner::Net;
 use crate::race::owner::Race;
@@ -20,20 +20,22 @@ fn held(name: &[u8]) -> Vec<u8> {
 pub(super) fn cars_of_race(
     race: &Race,
     net: &Net,
+    saves: &crate::saves::owner::Saves,
+    data: &crate::game_data::owner::GameData,
     menus: &crate::menu::owner::Menus,
     stages: &crate::records::stages_store::StageTables,
 ) -> Extension {
-    let view = race.shared.view.get();
-    let cars = (view.race_cars.get() as usize).clamp(1, MAX_CARS);
+    let view = race.shared.view();
+    let cars = (view.race_cars as usize).clamp(1, MAX_CARS);
     let network = net.race_slot.is_on();
     let players = if network {
         net.race_slot.players() as usize
     } else {
-        view.players.get() as usize
+        view.players as usize
     };
     let mut entries = Vec::with_capacity(cars);
     for car in 0..cars {
-        let number = race.shared.vars.get().race_car_kinds[car].get();
+        let number = race.shared.vars().race_car_kinds[car];
         // A car a mod adds is kept by its model and its content id.
         let (kind, added) = match crate::race::active_cars::active().added_car(number) {
             Some(added) => (added.car.model as u32, Some(added.id.clone())),
@@ -55,7 +57,10 @@ pub(super) fn cars_of_race(
                 };
             (flags, name)
         } else if player {
-            let name = held(&crate::menu::player_names::name_bytes(menus, car));
+            let name = held(&crate::game_data::player_names::name_bytes(
+                &data.slots,
+                car,
+            ));
             let own = if car == 0 { flag::OWN } else { 0 };
             (flag::PLAYER | flag::LOCAL | own, name)
         } else {
@@ -72,11 +77,24 @@ pub(super) fn cars_of_race(
             name,
         });
     }
+    // The rivals the race ranks split times against, for a replay played back later.
+    let rivals =
+        crate::physics::fill_rival_table::race_rivals(&race.shared.vars(), &saves.best_tables).ok();
+    // The league table the race compares split times against (a time trial's, a championship's).
+    let league = {
+        let league = race.course.league();
+        rc2k_core::race::replay_v2::LeagueTable {
+            names: league.names,
+            rows: league.rows,
+        }
+    };
     Extension {
         cars: entries,
         mods: crate::mods::records(),
         stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
         rally: crate::records::mod_rallies::rally_of_event(menus, stages),
+        rivals,
+        league: Some(league),
     }
 }
 

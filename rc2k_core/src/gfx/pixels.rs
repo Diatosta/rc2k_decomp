@@ -170,7 +170,7 @@ pub fn palette_entry([first, second, third]: [u8; 3]) -> u32 {
     (first as u32) << 16 | (second as u32) << 8 | third as u32
 }
 
-/// n / 3 (as the thirds table holds it, n up to 0x2FF).
+/// n / 3, the mean of three components by their sum (n up to 0x2FF).
 fn thirds(n: u32) -> u32 {
     n / 3
 }
@@ -319,11 +319,6 @@ pub fn halve(pixels: &mut [u32], width: u32, height: u32, times: u32) -> Option<
 
 /// The masks of the components format (bytes 0 .. 3).
 pub const COMPONENT_MASKS: [u32; 4] = [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000];
-
-/// The table of n / 3 for n = 0 .. 0x2FF.
-pub fn thirds_table() -> [u8; 0x300] {
-    std::array::from_fn(|n| (n / 3) as u8)
-}
 
 /// `count` pixels of three bytes turned into dwords in place, from the last down (the first byte
 /// up 16, the second up 8, the top byte 0). `None` if the buffer is shorter than the dwords.
@@ -481,7 +476,6 @@ mod tests {
         rgb_to_dwords(&mut rgb, 2).unwrap();
         assert_eq!(rgb, [3, 2, 1, 0, 6, 5, 4, 0]);
         assert_eq!(rgb_to_dwords(&mut [0u8; 7], 2), None);
-        assert_eq!(thirds_table()[0x2FF], 0xFF);
         let format = PixelFormat {
             layout: 0x8000_0000,
             masks: [0xFF, 0xFF00, 0xFF_0000, 0],

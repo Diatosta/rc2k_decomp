@@ -18,12 +18,12 @@ fn box_values(place: [f32; 2], size: [f32; 2]) -> [[u8; 10]; 4] {
 }
 
 pub(super) fn run_pong(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &crate::race::owner::Race,
     pong: &Pong,
     fl: &WindscreenFlakes,
     scene: &crate::scene::owner::Scene,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     use crate::effects::draw_pong_box::draw_pong_box;
@@ -33,11 +33,7 @@ pub(super) fn run_pong(
             return Ok(());
         }
         crate::effects::pong_setup::pong_setup(buffer, pong, fl, scene);
-        let steer = race
-            .shared
-            .race_car_or(0, "player 1's car")?
-            .input_steering
-            .get() as i32;
+        let steer = race.shared.race_car_or(0, "player 1's car")?.input_steering as i32;
         move_pong_bat(pong, effects, steer);
         let steps = pong.state.borrow().steps as i32;
         for _ in 0..steps.max(0) {

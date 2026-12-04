@@ -7,7 +7,7 @@ use crate::net::messages::{
     ALL_DONE, ALL_READY, BOT_RACE, CHAT, CHAT_RELAYED, DONE_ANSWER, LOADING, PROGRESS, RACE_BIT,
     READY_ANSWER,
 };
-use crate::net::players::System;
+use crate::net::players::{Subject, System};
 use crate::net::protocol::MESSAGE_MOST;
 use crate::net::race::Kind;
 
@@ -121,6 +121,15 @@ pub enum Message {
 }
 
 impl Message {
+    /// Whether only the session's host sends this kind (the calls to wait, the host's order
+    /// for a chat line, the bots' race messages): taken from any other machine it is dropped.
+    pub fn host_only(&self) -> bool {
+        matches!(
+            self,
+            Message::Call { .. } | Message::ChatRelayed { .. } | Message::BotRace { .. }
+        )
+    }
+
     pub fn parse(bytes: &[u8]) -> Message {
         let Some((&first, rest)) = bytes.split_first() else {
             return Message::Unknown(Vec::new());
@@ -228,10 +237,8 @@ impl Message {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SystemMessage {
     pub kind: System,
-    /// The first dword: the system message's own kind number.
-    pub number: u32,
-    /// The player type of a destroyed player or group (`A_PLAYER` for a player).
-    pub player_type: u32,
+    /// What a destroyed player or group was.
+    pub subject: Subject,
     /// The id of what was destroyed.
     pub id: u32,
 }
@@ -247,8 +254,7 @@ impl SystemMessage {
         };
         SystemMessage {
             kind: System::of(dword(0)),
-            number: dword(0),
-            player_type: dword(4),
+            subject: Subject::of(dword(4)),
             id: dword(8),
         }
     }
@@ -256,6 +262,25 @@ impl SystemMessage {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_calls_relayed_chat_and_bot_races_are_the_hosts_only() {
+        use super::Message;
+        let call = Message::Call {
+            ready: true,
+            round: 1,
+        };
+        assert!(call.host_only());
+        assert!(!Message::Chat(Vec::new()).host_only());
+        assert!(!Message::Loading { share: 3 }.host_only());
+        assert!(
+            !Message::Answer {
+                ready: true,
+                round: 1
+            }
+            .host_only()
+        );
+    }
+
     use super::*;
 
     /// Bytes from a fixed generator, so every run sees the same ones.
@@ -456,8 +481,7 @@ mod tests {
             m,
             SystemMessage {
                 kind: System::Destroyed,
-                number: 5,
-                player_type: 1,
+                subject: Subject::Player,
                 id: 77
             }
         );

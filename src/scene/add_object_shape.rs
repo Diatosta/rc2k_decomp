@@ -11,7 +11,7 @@
 use crate::errors::BadInput;
 use crate::scene::objects::{FACES, SLOTS};
 use crate::scene::owner::Scene;
-use rc2k_core::scene::object_shape::{MARKS, ObjectShape, Parsed};
+use rc2k_core::scene::object_shape::{MARKS, NO_LOWEST_TEXTURE, ObjectShape, Parsed};
 
 /// Where the shape goes, checked for room.
 struct Room {
@@ -61,7 +61,7 @@ pub fn add_object_shape(
 ) -> Result<(), BadInput> {
     let course = &race.course;
     scene.object_work_mut().loading_slot = slot;
-    scene.object_work_mut().shape_counts[5..7].copy_from_slice(&[u32::MAX, 0]);
+    scene.object_work_mut().shape_counts[5..7].copy_from_slice(&[NO_LOWEST_TEXTURE, 0]);
     let shape = match parsed {
         Parsed::Shape(shape) => shape,
         Parsed::Empty { points } => {

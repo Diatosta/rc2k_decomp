@@ -77,15 +77,18 @@ pub fn folder(number: u32, gravel: bool) -> usize {
     }
 }
 
-/// The picture to load into a texture, unless it wants none (-1 or 0) or holds it already
+/// No picture: what a texture's place or a kind's picture holds when it wants none.
+pub const NONE: u32 = u32::MAX;
+
+/// The picture to load into a texture, unless it wants none (`NONE` or 0) or holds it already
 /// (`loaded` asked only then).
 pub fn changed_picture(wanted: u32, loaded: impl FnOnce() -> u32) -> Option<u32> {
-    (wanted != u32::MAX && wanted != 0 && wanted != loaded()).then_some(wanted)
+    (wanted != NONE && wanted != 0 && wanted != loaded()).then_some(wanted)
 }
 
-/// The picture a kind's first texture wants (its kind's picture, 0 made -1).
+/// The picture a kind's first texture wants (its kind's picture, 0 made `NONE`).
 pub fn kind_picture(picture: u32) -> u32 {
-    if picture == 0 { u32::MAX } else { picture }
+    if picture == 0 { NONE } else { picture }
 }
 
 /// The size (height, width) a picture is read at: 0x100 square for picture 0x3DE and

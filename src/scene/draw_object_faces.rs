@@ -48,12 +48,12 @@ pub fn draw_object_faces(
         work.borrow_mut().face_unlit = head[0xB] as u32;
         let shade = head[0xA] as u32;
         poly.scalars.borrow_mut().polygon_colour = if shade == 0 {
-            0x00FF_FFFF
+            rc2k_core::scene::lamps::WHITE
         } else {
             0x0001_0101 * shade
         };
         draw(face)?;
-        poly.scalars.borrow_mut().polygon_colour = 0x00FF_FFFFu32;
+        poly.scalars.borrow_mut().polygon_colour = rc2k_core::scene::lamps::WHITE;
     }
     Ok(())
 }

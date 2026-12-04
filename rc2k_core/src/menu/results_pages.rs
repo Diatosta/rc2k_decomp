@@ -1,8 +1,7 @@
 //! The results and standings pages: the first player's figure each page holds, and the order of the
 //! tables' sorts before them.
 
-/// The A8 championship's event mode.
-pub const A8: u32 = 0x13;
+use super::modes::EventMode;
 
 /// The most a page's figure may be (signed).
 pub(crate) const OVERALL_MOST: u32 = 0xAB;
@@ -39,8 +38,8 @@ pub fn held_figure(page: Page, figure: u32) -> u32 {
 
 /// `rally_results` and `championship_standings`: the A8 championship shows the class
 /// pages only.
-pub fn class_pages_only(event_mode: u32) -> bool {
-    event_mode == A8
+pub fn class_pages_only(event_mode: EventMode) -> bool {
+    event_mode == EventMode::A8
 }
 
 /// A sort of standings table B.
@@ -75,7 +74,7 @@ mod tests {
         assert_eq!(held_figure(Page::ClassStage, u32::MAX), u32::MAX);
         assert_eq!(held_figure(Page::ClassRally { a8: true }, 0x40), 0x40);
         assert_eq!(held_figure(Page::ClassRally { a8: false }, 0x40), 0x33);
-        assert!(class_pages_only(0x13) && !class_pages_only(2));
+        assert!(class_pages_only(EventMode::A8) && !class_pages_only(EventMode::Championship));
         assert_eq!(standings_sorts(false), &[Sort::ByFigure, Sort::ByScore]);
     }
 }

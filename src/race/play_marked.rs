@@ -20,30 +20,33 @@ pub(super) fn play_tail(
     play: Play,
 ) -> Result<(), Refused> {
     let replay = &race.replay;
-    replay.replay_view().play_end.set(play.end);
-    race.shared.replay_file().viewer_stopped.set(false);
+    replay.replay_view().play_end.set(Some(play.end));
+    race.shared.replay_file_mut().viewer_stopped = false;
     { crate::drive::read_replay_frame::read_replay_frame(race, o.system, play.from, play.frame) }?;
     crate::race::play_replay_range::play_replay_range(race, o)?;
-    replay.replay_view().play_from_here.set(0);
     Ok(())
 }
 
 /// `play_marked`.
 pub fn play_marked(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    // The marks are read before the play, which writes the viewer's buffers.
+    let (mark_in, mark_out) = {
+        let buffers = race.viewer_buffers();
+        (buffers.mark_in, buffers.mark_out)
+    };
     // Logic in `rc2k_core::race::viewer_flow::marked_play`.
     play_tail(
         race,
         o,
-        rc2k_core::race::viewer_flow::marked_play(
-            race.viewer_buffers().mark_in.get(),
-            race.viewer_buffers().mark_out.get(),
-        ),
+        rc2k_core::race::viewer_flow::marked_play(mark_in, mark_out),
     )
 }
 
 /// `play_from_here`.
 pub fn play_from_here(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let replay = &race.replay;
+    // The block count is read before the play, which writes the replay's file state.
+    let blocks = race.shared.replay_file().index.block_count;
     // Logic in `rc2k_core::race::viewer_flow::play_from_here`.
     play_tail(
         race,
@@ -51,7 +54,7 @@ pub fn play_from_here(race: &Race, o: crate::owners::Owners<'static>) -> Result<
         rc2k_core::race::viewer_flow::play_from_here(
             replay.replay_view().replay_block.get(),
             replay.replay_view().replay_frame.get(),
-            race.shared.replay_file().index.block_count.get(),
+            blocks,
         ),
     )
 }

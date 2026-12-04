@@ -1,9 +1,11 @@
 //! A device record's controller acquired: which, its settings, and the properties' figures.
 //!
-//! The kind is 2 when 0 and 3 for a controller of more than three axes; each configured value
-//! that is set is copied (kind 1 ..= 3, axes' code and axis pick not negative, strength and the
-//! two zones up to 100). Axis ranges and dead zones go by the axis pick's bytes; the saturation
-//! leaves out the dead and end zones.
+//! A record with no kind takes the combined one, and the separate one for a controller of more
+//! than three axes; each configured value that is set is copied (kind 1 ..= 3, axes' code and
+//! axis pick not negative, strength and the two zones up to 100). Axis ranges and dead zones go
+//! by the axis pick's bytes; the saturation leaves out the dead and end zones.
+
+use super::devices::DeviceKind;
 
 /// What becomes of a record asked to be acquired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,17 +21,17 @@ pub enum Acquire {
 /// The fatal error code of a record that still has a device.
 pub const HAS_DEVICE: u32 = 0x8023_831D;
 
-/// `controller` of `count` listed; `attached` is asked only for a listed one, `device` only for
-/// an attached one.
+/// `controller` of `count` listed; `attached` is asked only for a listed one, `has_device` only
+/// for an attached one.
 pub fn acquire(
     controller: u32,
     count: u32,
-    attached: impl FnOnce() -> u32,
-    device: impl FnOnce() -> u32,
+    attached: impl FnOnce() -> bool,
+    has_device: impl FnOnce() -> bool,
 ) -> Acquire {
-    if controller >= count || attached() != 1 {
+    if controller >= count || !attached() {
         Acquire::Nothing
-    } else if device() != 0 {
+    } else if has_device() {
         Acquire::HasDevice
     } else {
         Acquire::Acquire
@@ -49,7 +51,7 @@ pub struct Config {
 /// A record's settings: kind, axis code, strength, dead zone, end zone, axis pick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
-    pub kind: u32,
+    pub kind: Option<DeviceKind>,
     pub axis_code: u32,
     pub strength: u32,
     pub dead_zone: u32,
@@ -57,13 +59,17 @@ pub struct Settings {
     pub axis_pick: u32,
 }
 
-/// The settings a record leaves with; `axes` is asked only for a kind of 0.
+/// The settings a record leaves with; `axes` is asked only for a record with no kind.
 pub fn settings(mut s: Settings, axes: impl FnOnce() -> u32, c: &Config) -> Settings {
-    if s.kind == 0 {
-        s.kind = if axes() > 3 { 3 } else { 2 };
+    if s.kind.is_none() {
+        s.kind = Some(if axes() > 3 {
+            DeviceKind::Separate
+        } else {
+            DeviceKind::Combined
+        });
     }
-    if (1..=3).contains(&(c.kind as i32)) {
-        s.kind = c.kind;
+    if let Some(kind) = DeviceKind::from_code(c.kind) {
+        s.kind = Some(kind);
     }
     if (c.axis_code as i32) >= 0 {
         s.axis_code = c.axis_code;
@@ -83,14 +89,10 @@ pub fn settings(mut s: Settings, axes: impl FnOnce() -> u32, c: &Config) -> Sett
     s
 }
 
-/// An axis's offset in the joystick's state from one of the axis pick's bytes.
-pub fn axis_offset(pick: u8) -> u32 {
-    (pick as u32 & 7) * 4
-}
-
-/// Whether a record of this kind has two axes set (kinds up to 2, unsigned).
-pub fn two_axes(kind: u32) -> bool {
-    kind <= 2
+/// The axis one of the axis pick's bytes names: the pad's eight (six axes, two sliders) by
+/// number.
+pub fn axis_picked(pick: u8) -> usize {
+    usize::from(pick & 7)
 }
 
 /// The dead zone's property value: the zone times 100 (wrapping).
@@ -125,9 +127,9 @@ mod tests {
             acquire(2, 2, || unreachable!(), || unreachable!()),
             Acquire::Nothing
         );
-        assert_eq!(acquire(0, 2, || 0, || unreachable!()), Acquire::Nothing);
-        assert_eq!(acquire(0, 2, || 1, || 5), Acquire::HasDevice);
-        assert_eq!(acquire(1, 2, || 1, || 0), Acquire::Acquire);
+        assert_eq!(acquire(0, 2, || false, || unreachable!()), Acquire::Nothing);
+        assert_eq!(acquire(0, 2, || true, || true), Acquire::HasDevice);
+        assert_eq!(acquire(1, 2, || true, || false), Acquire::Acquire);
     }
 
     #[test]
@@ -144,8 +146,14 @@ mod tests {
             axis_pick: u32::MAX,
             strength: 101,
         };
-        assert_eq!(settings(s, || 4, &none), Settings { kind: 3, ..s });
-        assert_eq!(settings(s, || 3, &none).kind, 2);
+        assert_eq!(
+            settings(s, || 4, &none),
+            Settings {
+                kind: Some(DeviceKind::Separate),
+                ..s
+            }
+        );
+        assert_eq!(settings(s, || 3, &none).kind, Some(DeviceKind::Combined));
         let all = Config {
             kind: 1,
             axis_code: 0x102,
@@ -155,9 +163,16 @@ mod tests {
             strength: 80,
         };
         assert_eq!(
-            settings(Settings { kind: 3, ..s }, || unreachable!(), &all),
+            settings(
+                Settings {
+                    kind: Some(DeviceKind::Separate),
+                    ..s
+                },
+                || unreachable!(),
+                &all
+            ),
             Settings {
-                kind: 1,
+                kind: Some(DeviceKind::Digital),
                 axis_code: 0x102,
                 strength: 80,
                 dead_zone: 10,
@@ -166,15 +181,22 @@ mod tests {
             }
         );
         assert_eq!(
-            settings(Settings { kind: 7, ..s }, || 2, &Config { kind: 4, ..none }).kind,
-            7
+            settings(
+                Settings {
+                    kind: Some(DeviceKind::Separate),
+                    ..s
+                },
+                || 2,
+                &Config { kind: 4, ..none }
+            )
+            .kind,
+            Some(DeviceKind::Separate)
         );
     }
 
     #[test]
     fn figures() {
-        assert_eq!(axis_offset(0x13), 12);
-        assert!(two_axes(2) && !two_axes(3));
+        assert_eq!(axis_picked(0x13), 3);
         assert_eq!(saturation(10, 5), Some(85 * 10000 / 90));
         assert_eq!(saturation(100, 0), None);
         assert_eq!(saturation(50, 50), None);

@@ -10,11 +10,11 @@ pub fn play_race(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     log_line(c"");
     log_line(c"--------------------------");
     log_line(c"CALLING DOPLAYGAME - START");
-    crate::logfile::write_line::set_enabled(0);
+    crate::logfile::write_line::set_enabled(false);
     { crate::drive::race_loop::race_loop(race, o) }?;
     // For the debug UI's free play.
     crate::debug::screens::note_race();
-    crate::logfile::write_line::set_enabled(1);
+    crate::logfile::write_line::set_enabled(true);
     log_line(c"CALLING DOPLAYGAME - FINIS");
     log_line(c"--------------------------");
     log_line(c"");

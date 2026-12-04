@@ -89,6 +89,8 @@ pub mod id {
     pub const ICON_STYLES: u32 = FIRST + 0x90;
     /// The controller page's switch for the engine's part of the force feedback.
     pub const ENGINE_VIBRATION: u32 = FIRST + 0x89;
+    /// The buttons page's item that puts the controller's bindings back to the defaults.
+    pub const DEFAULT_CONTROLS: u32 = FIRST + 0x8A;
     /// The hints beside the pictures of a question or the on-screen keyboard: yes, no, type,
     /// delete, cancel, done.
     pub const HINTS: u32 = FIRST + 0x98;
@@ -131,6 +133,11 @@ pub mod id {
     pub const SMOOTH_FRAMES: u32 = FIRST + 0xB9;
     /// The advanced page's row for the controls a loaded saved game brings.
     pub const SAVE_CONTROLS: u32 = FIRST + 0xBB;
+    /// The advanced page's rows for saving replays and progress on their own, and the lists'
+    /// last page's name.
+    pub const AUTO_SAVE_REPLAYS: u32 = FIRST + 0x1D0;
+    pub const AUTO_SAVE_PROGRESS: u32 = FIRST + 0x1D1;
+    pub const AUTO_PAGE: u32 = FIRST + 0x1D2;
     /// The advanced page's row for saving after every stage.
     pub const SAVE_EVERY_STAGE: u32 = FIRST + 0x1B9;
     /// The advanced page's button to its second part, and the second part's to the first.
@@ -141,6 +148,13 @@ pub mod id {
     pub const SPLIT_FOUR: u32 = FIRST + 0xF3;
     /// The graphics page's 3D resolution row.
     pub const RENDER_SCALE: u32 = FIRST + 0xE8;
+    /// The graphics page's rows for anisotropic filtering and anti-aliasing.
+    pub const ANISOTROPY: u32 = FIRST + 0x1DA;
+    pub const ANTI_ALIASING: u32 = FIRST + 0x1DB;
+    /// The graphics page's button to its second part.
+    pub const GRAPHICS_MORE: u32 = FIRST + 0x1DC;
+    /// The graphics page's row for sharp scaling.
+    pub const SHARP_SCALING: u32 = FIRST + 0x1DD;
     /// The advanced page: its name (also the options menu's item), then the rows' names in
     /// the order of `options::advanced::ROWS` (the eighth text, rain and snow, names the graphics
     /// page's item), then the renderer names and the "next start" note.
@@ -184,6 +198,9 @@ pub mod id {
     pub const DAMAGED_SAVEGAME: u32 = FIRST + 0xE6;
     pub const DAMAGED_REPLAY: u32 = FIRST + 0xE7;
     pub const SETTINGS_RESET: u32 = FIRST + 0xEF;
+    /// The notice of a kept file (options, best times, settings) that is damaged and was not
+    /// used: the game goes on with its defaults ("{}" the file's name).
+    pub const DAMAGED_FILE: u32 = FIRST + 0x14D;
     /// The dialog's way back to the main menu, and the notices of a picture, a sound, a film
     /// and a replay that could not be used ("{}" what it was), and of a player dropped from a
     /// network session ("{}" the player).
@@ -225,6 +242,8 @@ pub mod id {
     pub const RENDER_PERCENT: u32 = FIRST + 0x101;
     pub const RENDER_FRAMES: u32 = FIRST + 0x102;
     pub const RENDER_STARTING: u32 = FIRST + 0x103;
+    /// The render panel once every frame is written: the picture checked, the sound joined.
+    pub const RENDER_FINISHING: u32 = FIRST + 0x1BA;
     pub const RENDER_DONE: u32 = FIRST + 0x104;
     pub const RENDER_FAILED: u32 = FIRST + 0x105;
     /// The speed of the render ("{}" the frames a second) and the time it has left ("{}" as
@@ -370,16 +389,17 @@ pub mod id {
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
     pub const DIALOG_KEYS_TOUCH: u32 = FIRST + 0x1B0;
-    /// The replay viewer's names of its buttons, shown when the highlight moves to one: the 26
-    /// buttons of the two rows in order, the render button, the name while a camera is edited
-    /// ("{}" the camera's number), a car's HUD shown or hidden ("{}" the car's number), and the
-    /// three replay speeds.
+    /// The replay viewer's names of its buttons, shown when the highlight moves to one: the 28
+    /// buttons (the two rows' 26 in order, then the camera buttons of the third and fourth part;
+    /// a camera button's name has "{}" for the number on its icon), the render button, the name
+    /// while a camera is edited ("{}" the number on the button's icon), a car's HUD shown or
+    /// hidden ("{}" the car's number), and the three replay speeds.
     pub const VIEWER_TIPS: u32 = FIRST + 0x12A;
-    pub const VIEWER_TIP_RENDER: u32 = FIRST + 0x144;
-    pub const VIEWER_TIP_EDITING: u32 = FIRST + 0x145;
-    pub const VIEWER_TIP_HUD_SHOW: u32 = FIRST + 0x146;
-    pub const VIEWER_TIP_HUD_HIDE: u32 = FIRST + 0x147;
-    pub const VIEWER_TIP_SPEEDS: u32 = FIRST + 0x148;
+    pub const VIEWER_TIP_RENDER: u32 = FIRST + 0x146;
+    pub const VIEWER_TIP_EDITING: u32 = FIRST + 0x147;
+    pub const VIEWER_TIP_HUD_SHOW: u32 = FIRST + 0x148;
+    pub const VIEWER_TIP_HUD_HIDE: u32 = FIRST + 0x149;
+    pub const VIEWER_TIP_SPEEDS: u32 = FIRST + 0x14A;
 }
 
 /// Each text's file key and id.
@@ -409,6 +429,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.host_left", id::HOST_LEFT),
     ("button_icons", id::BUTTON_ICONS),
     ("engine_vibration", id::ENGINE_VIBRATION),
+    ("default_controls", id::DEFAULT_CONTROLS),
     ("graphics.frame_limit", id::FRAME_LIMIT),
     ("graphics.no_limit", id::NO_LIMIT),
     ("graphics.display", id::DISPLAY),
@@ -416,11 +437,18 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.smooth_frames", id::SMOOTH_FRAMES),
     ("advanced.saved_game_controls", id::SAVE_CONTROLS),
     ("advanced.save_every_stage", id::SAVE_EVERY_STAGE),
+    ("advanced.auto_save_replays", id::AUTO_SAVE_REPLAYS),
+    ("advanced.auto_save_progress", id::AUTO_SAVE_PROGRESS),
+    ("saves.auto_page", id::AUTO_PAGE),
     ("advanced.more", id::ADVANCED_MORE),
     ("advanced.first", id::ADVANCED_FIRST),
     ("split_screen.three", id::SPLIT_THREE),
     ("split_screen.four", id::SPLIT_FOUR),
     ("graphics.render_scale", id::RENDER_SCALE),
+    ("graphics.anisotropy", id::ANISOTROPY),
+    ("graphics.anti_aliasing", id::ANTI_ALIASING),
+    ("graphics.more", id::GRAPHICS_MORE),
+    ("graphics.sharp_scaling", id::SHARP_SCALING),
     ("graphics.hud_box", id::HUD_BOX),
     ("graphics.window_mode", id::WINDOW_MODE),
     ("graphics.window", id::WINDOW),
@@ -466,6 +494,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.render_percent", id::RENDER_PERCENT),
     ("viewer.render_frames", id::RENDER_FRAMES),
     ("viewer.render_starting", id::RENDER_STARTING),
+    ("viewer.render_finishing", id::RENDER_FINISHING),
     ("viewer.render_done", id::RENDER_DONE),
     ("viewer.render_failed", id::RENDER_FAILED),
     ("viewer.render_speed", id::RENDER_SPEED),
@@ -486,6 +515,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.damaged_savegame", id::DAMAGED_SAVEGAME),
     ("dialog.damaged_replay", id::DAMAGED_REPLAY),
     ("dialog.settings_reset", id::SETTINGS_RESET),
+    ("dialog.damaged_file", id::DAMAGED_FILE),
     ("dialog.main_menu", id::DIALOG_MENU),
     ("dialog.bad_picture", id::BAD_PICTURE),
     ("dialog.bad_sound", id::BAD_SOUND),
@@ -707,6 +737,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.tip_23", id::VIEWER_TIPS + 23),
     ("viewer.tip_24", id::VIEWER_TIPS + 24),
     ("viewer.tip_25", id::VIEWER_TIPS + 25),
+    ("viewer.tip_26", id::VIEWER_TIPS + 26),
+    ("viewer.tip_27", id::VIEWER_TIPS + 27),
 ];
 
 /// The English file, built in.

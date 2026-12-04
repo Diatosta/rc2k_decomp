@@ -176,7 +176,9 @@ for a moment so the car can roll out, then every player is out and `race_loop` r
 `close_replay` writes the replay's index. `tidy_everything` stops the race's sounds and frees
 the stage's objects, textures and course. `copy_settings_out` hands the times, the damage and
 the wear back to the menu's side, and `single_rally_race` puts them in the players' records.
-The event flow then shows the results pages.
+The event flow then shows the results pages. With "auto-save replays" on (the advanced page), a
+finished stage's replay is also kept in one of the auto replay files (`src/saves/auto_save.rs`; see
+[Replay files](Replay-files)).
 
 At the end of a championship there is a short scene of the winner's car
 (`menu::championship_finish`, `drive::finish_race`, `drive::finish_run`): a stage is loaded
@@ -192,7 +194,9 @@ the race's variables, and loads the stage exactly as a race does. Then it runs t
 - at the first step of each block the stored state is loaded over the cars, and
 - each step the two players' inputs come from the block instead of from the devices.
 
-Everything else, the physics included, runs for real. This is why a replay can be watched from
+Everything else, the physics included, runs for real. The random numbers (which roadside
+objects light up, the camera cuts, the mud, the particles) start from the replay's own seed, so
+it looks the same at every viewing. This is why a replay can be watched from
 any camera, and why the viewer can jump to any second.
 
 It is also a test. Just before a block's stored state is loaded, `drive::replay_check`

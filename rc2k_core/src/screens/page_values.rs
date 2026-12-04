@@ -1,16 +1,16 @@
 //! What the front-end pages copy into their work values before they are drawn: the audio
 //! settings, the stage options' texts and the picked player's controller setting.
 
+#[cfg(test)]
+use crate::audio::modes::AudioChoices;
 use crate::audio::modes::AudioOptions;
 use crate::menu::player::Player;
 
-/// The advanced audio page's five work values (`MenuOptions.audio_quality` ..
-/// `MenuOptions.channels`: quality, DS3D, EAX, Dolby, channels) from the options as last
-/// applied.
-pub fn audio_page(options: &AudioOptions) -> [u32; 5] {
-    use crate::audio::modes::{CHANNELS, DOLBY, DS3D, EAX, QUALITY};
+/// The advanced audio page's three work values (`MenuOptions.audio_quality`, `.dolby`,
+/// `.channels`) from the options as last applied.
+pub fn audio_page(options: &AudioOptions) -> [u32; 3] {
     let a = options.applied;
-    [a[QUALITY], a[DS3D], a[EAX], a[DOLBY], a[CHANNELS]]
+    [a.quality, a.dolby, a.channels]
 }
 
 /// The stage options page's items 1 and 2: their strings by the two switches (1:
@@ -22,9 +22,9 @@ pub fn stage_options_items(first: u32, second: u32) -> (u32, u32) {
     )
 }
 
-/// The stage options page's caption: string 0x4FC + the page's number.
-pub fn stage_options_caption(page: u32) -> u32 {
-    0x4FC_u32.wrapping_add(page)
+/// The stage options page's caption: string 0x4FC, or the next one with the caption choice on.
+pub fn stage_options_caption(caption_choice: bool) -> u32 {
+    0x4FC + u32::from(caption_choice)
 }
 
 /// The stage pages' line (`<label> <n>/6: <track>`) may fill at most this much of its
@@ -49,17 +49,22 @@ mod tests {
     #[test]
     fn audio() {
         let o = AudioOptions {
-            applied: [1, 2, 3, 4, 5],
+            applied: AudioChoices {
+                quality: 1,
+                channels: 2,
+                dolby: 3,
+            },
             ..AudioOptions::default()
         };
-        assert_eq!(audio_page(&o), [1, 3, 4, 5, 2]);
+        assert_eq!(audio_page(&o), [1, 3, 2]);
     }
 
     #[test]
     fn items() {
         assert_eq!(stage_options_items(1, 0), (0x19C, 0x19D));
         assert_eq!(stage_options_items(2, 1), (0x19B, 0x19E));
-        assert_eq!(stage_options_caption(3), 0x4FF);
+        assert_eq!(stage_options_caption(false), 0x4FC);
+        assert_eq!(stage_options_caption(true), 0x4FD);
     }
 
     #[test]

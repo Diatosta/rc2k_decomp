@@ -7,7 +7,6 @@ use crate::effects::owner::Effects;
 use crate::effects::windscreen_drop_vars_store::WindscreenDrops;
 use crate::errors::{Recover, Refused};
 use crate::math::x87;
-use crate::memory::session::read_bits;
 
 const KINDS: u32 = 0x22;
 const SETTING_VALUE: u32 = 0xFFFF_7B2E;
@@ -41,9 +40,9 @@ pub(super) fn load_edges(
     effects: &crate::effects::owner::Effects,
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
-    if !masks.edge_settings.done.is_set() {
+    if !masks.edge_settings.scalars.borrow().done {
         let mut kind_boxes = masks.kind_boxes.borrow_mut();
-        let scale: [u32; 3] = read_bits(&masks.edge_settings.scale);
+        let scale: [u32; 3] = masks.edge_settings.scalars.borrow().scale.map(f32::to_bits);
         for k in 0..KINDS {
             let at = (0x30 * k) as usize;
             let record = core::array::from_fn(|i| {
@@ -59,10 +58,9 @@ pub(super) fn load_edges(
             let f = &mut kind_boxes.kind_floats[k as usize];
             *f = x87::sub(scale[2], *f);
         }
-        masks.edge_settings.done.set(true);
+        masks.edge_settings.scalars.borrow_mut().done = true;
     }
-    let marks = effects.settings()?;
-    marks.light_point_a_negated[0].set(SETTING_VALUE);
+    effects.settings_mut()?.light_point_a_negated[0] = SETTING_VALUE;
     let kind = clamped(effects.kinds.marks_kind.get());
     masks
         .edge_settings
@@ -102,7 +100,10 @@ pub(super) fn load_edges(
     }
     drop(edge_mask);
     let float = masks.kind_boxes.borrow().kind_floats[kind as usize];
-    drops.tilt.borrow_mut().tilt = x87::mul(float, masks.edge_settings.tilt_scale.get());
+    drops.tilt.borrow_mut().tilt = x87::mul(
+        float,
+        masks.edge_settings.scalars.borrow().tilt_scale.to_bits(),
+    );
     crate::logfile::load_times::mark("edges: make_masks");
     crate::effects::masks::make_masks(&race.course, race.faces(), masks, drops, scene, effects)?;
     crate::logfile::load_times::mark("edges: windscreen drops");
@@ -127,8 +128,7 @@ pub(super) fn load_kind_data(
 ) -> Result<(), Refused> {
     let (masks, drops) = (&effects.masks, &effects.windscreen_drops);
     {
-        let marks = effects.settings()?;
-        let kind = marks.mark_car_file_number.get();
+        let kind = effects.settings()?.mark_car_file_number;
         effects.kinds.marks_kind.set(kind);
         crate::logfile::load_times::mark("edges: scale kinds");
         load_edges(race, masks, drops, scene, gfx, effects, system)?;

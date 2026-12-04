@@ -1,6 +1,6 @@
 //! Draws the tyre change's texture (`texture`, then copied to the device's `device_texture`) for
 //! the given device, the clip's left and right being kept round it. The texture is locked
-//! (`d3d::lock_texture`); unless that failed or the texture was drawn before (`drawn` 1), the
+//! (`draw_calls::texture_store::lock_texture`); unless that failed or the texture was drawn before (`drawn` 1), the
 //! strings 0x129, 0x12A and 0x12B are drawn in the game fonts (`FontBlock.game_fonts`) with
 //! `text::draw_string_by_id`. Then (also after a failed lock) the best time's panels are filled
 //! (`gfx::fill_rect`, `texture_rect`, palette `palette`) and drawn: string 0x12E and the record's
@@ -8,16 +8,16 @@
 //! down (`text::draw_text_keep_regs`), and the record's name (`record_name`); then the
 //! device's own panel for player 0 (`player`) or the other half, with string 0x12D and the time
 //! (the device's `clock`) when the device's `stage` is 1, else 0x12C. The texture is unlocked
-//! (`d3d::unlock_texture`), copied to the device (`d3d::copy_to_device_texture`, the platform's)
+//! (`draw_calls::texture_store::unlock_texture`), copied to the device (`draw_calls::texture_store::copy_to_device_texture`, the platform's)
 //! and `drawn` set to 1. The text is built with `strings::append_string_by_id` and `append_time`.
 //! Called twice by `tyre_change_gauge`. Refused: a text longer than the text buffer, and what its
 //! calls refuse.
 
-use crate::d3d::with_locked_texture::{CopyWhen, with_locked_texture};
+use crate::draw_calls::texture_store::with_locked_texture::{CopyWhen, with_locked_texture};
 use crate::errors::{BadInput, Refused};
-use crate::input::types::InputDevice;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::race::tyre_change::{Gauge, Stage};
 
 fn clip(edge: &std::cell::Cell<u32>) -> u32 {
     edge.get()
@@ -70,14 +70,12 @@ fn fill(
     height: u32,
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
-    let panel = race.viewer_panel();
-    for (cell, v) in panel.texture_rect.iter().zip([x, y, width, height]) {
-        cell.set(v);
-    }
+    let rect = [x, y, width, height];
+    race.viewer_panel_mut().texture_rect = rect;
     crate::gfx::rect::fill_rect(
-        panel.texture_rect.each_ref().map(|c| c.get() as i32),
+        rect.map(|v| v as i32),
         0,
-        crate::gfx::rect::Palette::Of(&[crate::memory::session::PlainDword::new(0)]),
+        crate::gfx::rect::Palette::Of(&[std::cell::Cell::new(0)]),
         gfx,
     )
 }
@@ -90,7 +88,7 @@ fn text(
     y: u32,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
-    { crate::race::name_plates::draw_text_in_game(font, text, x, y, gfx) }?;
+    { crate::race::name_plates::draw_plate_text(font, text, x, y, gfx) }?;
     Ok(())
 }
 
@@ -139,7 +137,7 @@ fn stop_picture(o: crate::owners::Owners<'static>, player: u32) -> Option<Pictur
 /// A text's width in the tyre change's font, measured without drawing.
 fn text_width(gfx: &'static crate::gfx::owner::Gfx, text: &[u8]) -> i32 {
     let mut copy = font(gfx).get();
-    copy.mode = rc2k_core::strings::text::MODE_MEASURE;
+    copy.mode = rc2k_core::strings::text::FontMode::Measure;
     let mut nul = text.to_vec();
     nul.push(0);
     let mut canvas = crate::text::draw_text::GameCanvas::new(gfx);
@@ -376,15 +374,15 @@ fn draw_title(
     Ok(())
 }
 
-/// Draws the tyre change's texture for the device `device`.
+/// Draws the tyre change's texture for the gauge `gauge`.
 pub fn draw_tyre_change(
     o: crate::owners::Owners<'static>,
     race: &'static Race,
     shared: &RaceShared,
-    device: &InputDevice,
+    gauge: Gauge,
 ) -> Result<(), Refused> {
     let (gfx, strings) = (o.gfx, o.strings);
-    let so = crate::strings::append_string_by_id::StringOwners::of(o);
+    let so = o.string_owners();
     let clips = (
         clip(&gfx.drawing.blit.clip.left),
         clip(&gfx.drawing.blit.clip.right),
@@ -431,7 +429,7 @@ pub fn draw_tyre_change(
                 fill(race, 0, 0x99, 0x100, 0x19, gfx)?;
                 gfx.fonts.font_block.game_fonts[2].update(|f| f.box_width = 0xF8);
                 let name = shared.tyre_change().record_name;
-                crate::race::name_plates::draw_bytes_in_game(font(gfx), &name[..], 4, 0x99, gfx)?;
+                crate::race::name_plates::draw_plate_bytes(font(gfx), &name[..], 4, 0x99, gfx)?;
                 let mut prompt_shown = None;
                 let x = if shared.tyre_change().player == 0 {
                     set_clip(&gfx.drawing.blit.clip.right, 0x7F);
@@ -441,8 +439,8 @@ pub fn draw_tyre_change(
                     0x80
                 };
                 fill(race, x, 0xB2, 0x80, 0x4B, gfx)?;
-                if device.stage.get() == 1 {
-                    let time = device.clock.get();
+                if gauge.stage == Stage::Done {
+                    let time = gauge.clock;
                     { build_text(so, strings, 0x12D, Some(time)) }?;
                     three_times(gfx, strings, x.wrapping_add(4), 0xB2)?;
                     shared.tyre_change_mut().prompt_width[half as usize] = 0;

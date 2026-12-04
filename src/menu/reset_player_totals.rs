@@ -7,8 +7,11 @@ use crate::errors::Refused;
 use crate::menu::owner::Menus;
 use crate::menu::standings::*;
 
-pub fn reset_player_totals(menus: &Menus) -> Result<(), Refused> {
-    for p in counted_players(&menus.screens, &menus.play)? {
+pub fn reset_player_totals(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    for p in counted_players(&menus.screens, &data.slots)? {
         p.update(rc2k_core::menu::player::Player::reset_totals);
     }
     Ok(())

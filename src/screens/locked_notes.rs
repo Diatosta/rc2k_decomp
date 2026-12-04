@@ -24,14 +24,14 @@ fn show(
 }
 
 /// Unless cheat 0x11 is on, with item 3 chosen (`LoopFlags.item`) and `RaceState.settings.a8_game`
-/// not 1, the message box.
+/// not set, the message box.
 pub fn note_locked_item_3(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     show(
         o,
         rc2k_core::screens::locked::item_3(
-            o.menus.play.cheats.read().cheats,
+            o.data.cheats.read().cheats,
             o.menus.screens.loop_flags.read().item,
-            o.race.shared.state.settings.a8_game.get(),
+            o.race.shared.state.data().settings.a8_game.is_unlocked(),
         ),
     )
 }
@@ -39,10 +39,11 @@ pub fn note_locked_item_3(o: crate::owners::Owners<'static>) -> Result<(), Refus
 /// Unless cheat 0 is on, with an item chosen other than 1 and 7 whose stage
 /// (`Arcade.levels_won[item - 2]`) is not open (1), the message box.
 pub fn note_locked_stage(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let fault = crate::errors::Fault::default();
     let note = rc2k_core::screens::locked::stage(
-        menus.play.cheats.read().cheats,
+        data.cheats.read().cheats,
         menus.screens.loop_flags.read().item,
         |index| {
             // The screen has eight items: item n is the stage `levels_won[n - 2]`, items 1 and

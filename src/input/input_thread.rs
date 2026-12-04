@@ -1,20 +1,19 @@
 //! The input thread's routine ("INPUTTDB"). Unless its slot's flag is already 1: the flag set,
-//! "INPUTTDB:START" logged, DirectInput made (none: to the end), the keyboard, the mouse and the
-//! joysticks set up, the priority raised. Then every 20 ms (one wait for the time left on the tick
-//! count, kept in `last_tick`; 5 ms looks while that clock is not the machine's): `clocks.key_ticks` one more for each 20 ms gone, the keyboard and the mouse
-//! read, a tick of the devices, a wait of up to a second while the window is not the active one
-//! (ended by its becoming active); until
-//! the game is quitting. The end: both devices given back, the mouse, the keyboard and DirectInput
-//! released, "INPUTTDB:QUIT" logged, the priority back, the flag 0.
+//! "INPUTTDB:START" logged, the joysticks listed, the priority raised. Then every 20 ms (one wait
+//! for the time left on the tick count, kept in `last`; 5 ms looks while that clock is not the
+//! machine's): `clocks.key_ticks` one more for each 20 ms gone, the keyboard and the mouse read, a
+//! tick of the devices, a wait of up to a second while the window is not the active one (ended by
+//! its becoming active); until the game is quitting. The end: the devices given back,
+//! "INPUTTDB:QUIT" logged, the priority back, the flag 0.
 //!
-//! Started by `threading::start_threads`. DirectInput is Rust's here (`input::di_objects`, on
-//! SDL's joysticks, `platform::input`); the keyboard and the mouse are SDL's events (they fill
-//! the key table), so nothing is made, read or released for them. Refuses what its steps refuse.
+//! Started by `threading::start_threads`. The joysticks are SDL's (`input::pad`,
+//! `platform::input`); the keyboard and the mouse are SDL's events (they fill the key table), so
+//! nothing is made, read or released for them. Refuses what its steps refuse.
 
 use crate::errors::Refused;
-use crate::input::devices::records;
 use crate::input::owner::Input;
 use crate::system::owner::System;
+use std::sync::atomic::Ordering::Relaxed;
 
 const START_TEXT: &std::ffi::CStr = c"INPUTTDB:START";
 const QUIT_TEXT: &std::ffi::CStr = c"INPUTTDB:QUIT";
@@ -35,7 +34,7 @@ const UNFOCUSED_LOOK_MS: u32 = 10;
 fn wait_while_unfocused(system: &System) {
     let flags = &system.session.flags;
     for _ in 0..UNFOCUSED_WAIT_MS / UNFOCUSED_LOOK_MS {
-        if flags.window_focused.get() == 1 || flags.quitting.is_set() {
+        if flags.window_focused.is_set() || flags.quitting.is_set() {
             return;
         }
         crate::clock::sleep::sleep(UNFOCUSED_LOOK_MS);
@@ -70,43 +69,33 @@ pub fn input_thread(
             break 'work;
         }
         log(START_TEXT);
-        // DirectInput made (in Rust, on SDL's joysticks); the keyboard and the mouse are
-        // SDL's events: nothing to make for them.
-        let direct_input = crate::input::di_objects::create_input();
-        input.devices.direct_input.set(direct_input);
-        if direct_input == 0 {
-            break 'work;
-        }
-        crate::input::list_joysticks::list_joysticks(input, system);
+        // The keyboard and the mouse are SDL's events: nothing to make for them.
+        crate::input::list_joysticks::list_joysticks(input)?;
         set_priority(2);
-        let mut last = crate::clock::tick_count::tick_count(&system.session.picture_clock);
-        input.devices.last_tick.set(last);
+        let mut last = crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
         loop {
             let mut gone;
             loop {
-                last = input.devices.last_tick.get();
                 gone = crate::clock::tick_count::tick_count(&system.session.picture_clock)
-                    .wrapping_sub(last);
+                    .since(rc2k_core::system::time::Millis::new(last));
                 if gone >= TICK_MS {
                     break;
                 }
                 wait_for_next_tick(system, TICK_MS - gone);
             }
+            // A clock that jumped (stepped back, or the machine slept) is one tick, not millions.
+            (last, gone) = rc2k_core::input::tick_gap::without_jump(last, gone, TICK_MS);
             loop {
-                system
-                    .session
-                    .key_clock
-                    .ticks
-                    .set(system.session.key_clock.ticks.get().wrapping_add(1));
+                // (This thread is the only one that counts: a wrapping step.)
+                system.session.key_clock.ticks.fetch_add(1, Relaxed);
                 gone -= TICK_MS;
                 last = last.wrapping_add(TICK_MS);
                 if gone < TICK_MS {
                     break;
                 }
             }
-            input.devices.last_tick.set(last);
             if crate::platform::input::take_devices_changed() {
-                crate::input::list_joysticks::list_new_joysticks(input, system);
+                crate::input::list_joysticks::list_new_joysticks(input)?;
             }
             crate::input::input_tick::input_tick(input, sound, system, race)?;
             wait_while_unfocused(system);
@@ -115,13 +104,8 @@ pub fn input_thread(
             }
         }
     }
-    for record in records(&input.devices) {
-        crate::input::release_device::release_device(&input.devices, record)?;
-    }
-    let direct_input = input.devices.direct_input.get();
-    if direct_input != 0 {
-        crate::input::di_objects::release(direct_input);
-        input.devices.direct_input.set(0);
+    for slot in input.devices.slots() {
+        crate::input::release_device::release_device(&input.devices, &mut slot.lock())?;
     }
     log(QUIT_TEXT);
     set_priority(0);

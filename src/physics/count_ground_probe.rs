@@ -35,7 +35,7 @@ pub fn count_ground_probe(
         let search = search.borrow();
         (search.found, search.last, search.slot)
     };
-    if found != 0 {
+    if found {
         counts.searched(true, last, slot);
         let mut work = camera.borrow_mut();
         work.ground_found = counts.found;

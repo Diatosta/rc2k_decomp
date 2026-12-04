@@ -572,7 +572,7 @@ impl LightRecords {
                     .ok_or(crate::errors::BadInput(PAST))?;
                 gear.test_speeds
                     .get((sample / 4) as usize)
-                    .map(crate::memory::session::PlainFloat::bits)
+                    .map(|speed| speed.to_bits())
                     .ok_or(crate::errors::BadInput(PAST))
             }
             Some(_) => Err(crate::errors::BadInput(PAST)),
@@ -587,12 +587,12 @@ mod tests {
     #[test]
     fn a_record_past_the_last_reads_on_into_the_gear_figures_and_no_further() {
         // The longest read: a group number of the kind past the 34 (`scene::load_object`).
-        let gear = crate::test_support::own::race().physics.gear();
+        let gear = &*crate::test_support::own::race().physics.gear();
         let records = LightRecords::new();
         assert!(records.group_at(gear, 34, 0x3C).is_ok());
         assert_eq!(
             records.group_at(gear, 34, 0).ok(),
-            Some(gear.test_speeds[7].get().to_bits())
+            Some(gear.test_speeds[7].to_bits())
         );
         assert!(records.group_at(gear, 35, 0).is_err());
         assert!(records.group_at(gear, 1, 0x1000).is_err());

@@ -11,6 +11,17 @@ use crate::Invalid;
 
 /// Entries in the marks tables: how many points, faces or normals a file may have.
 pub const MARKS: usize = 0x1000;
+/// The mark of a point or normal that no taken face uses.
+pub const UNUSED_MARK: u32 = u32::MAX;
+/// The group number of a car part the kind has no group for (its mask is 0).
+pub const NO_GROUP: u32 = u32::MAX;
+/// The lowest texture word before any taken face has been seen.
+pub const NO_LOWEST_TEXTURE: u32 = u32::MAX;
+/// The groups the wider part also takes for the known kinds 4 and 7, and for 0xD.
+const EXTRA_GROUPS_FIRST: u32 = 0x0600_0000;
+const EXTRA_GROUPS_SECOND: u32 = 0x0300_0000;
+/// The group mask that takes the faces of every group.
+pub const ALL_GROUPS: u32 = u32::MAX;
 
 const PAST: Invalid = Invalid("the object's file runs past its room");
 
@@ -159,7 +170,7 @@ fn numbered(marks: &mut [u32]) {
     let mut next = 0;
     for mark in marks {
         if *mark == 0 {
-            *mark = u32::MAX;
+            *mark = UNUSED_MARK;
         } else {
             *mark = next;
             next += 1;
@@ -243,13 +254,13 @@ pub fn parse_shape(file: &[u8], request: ShapeRequest) -> Result<Parsed, Invalid
         faces: Vec::with_capacity(taken_at.len()),
         has_normals: normals != 0,
         missing_normals: 0,
-        lowest_texture: u32::MAX,
+        lowest_texture: NO_LOWEST_TEXTURE,
         highest_texture: 0,
         radius: 0,
         last_reach: None,
     };
     for n in 0..points {
-        if shape.point_marks[n] == u32::MAX {
+        if shape.point_marks[n] == UNUSED_MARK {
             continue;
         }
         let at = 0x2C + n * 12;
@@ -304,7 +315,7 @@ pub fn parse_shape(file: &[u8], request: ShapeRequest) -> Result<Parsed, Invalid
         });
     }
     for n in 0..normals {
-        if shape.normal_marks[n] == u32::MAX {
+        if shape.normal_marks[n] == UNUSED_MARK {
             continue;
         }
         let at = normals_at + n * 12;
@@ -333,19 +344,19 @@ pub struct CarMasks {
     pub rest: u32,
 }
 
-/// The masks from the kind's group numbers (`u32::MAX`: no such group, mask 0); `known` is the
+/// The masks from the kind's group numbers (`NO_GROUP`: no such group, mask 0); `known` is the
 /// kind's place among the known kinds.
 pub fn car_masks(groups: [u32; PARTS], known: u32) -> CarMasks {
     let mut parts = [0u32; PARTS];
     for (part, &group) in groups.iter().enumerate() {
-        if group == u32::MAX {
+        if group == NO_GROUP {
             continue;
         }
         parts[part] = 1u32 << (group & 31);
         if part == WIDER_PART {
             parts[part] |= match known {
-                4 | 7 => 0x0600_0000,
-                0xD => 0x0300_0000,
+                4 | 7 => EXTRA_GROUPS_FIRST,
+                0xD => EXTRA_GROUPS_SECOND,
                 _ => 0,
             };
         }

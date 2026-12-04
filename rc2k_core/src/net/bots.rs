@@ -29,10 +29,10 @@ pub fn with_setting(direction: u8, setting: u32) -> u8 {
     (direction & !MASK) | ((setting.min(MOST_SETTING) as u8) << SHIFT)
 }
 
-/// The direction byte with the stage's direction (its bit 0) changed to `direction`'s and the
-/// bots' setting kept.
-pub fn with_direction(held: u8, direction: u8) -> u8 {
-    (held & !1) | (direction & 1)
+/// The direction byte with the stage's direction (its bit 0) set to `reversed` and the bots'
+/// setting kept.
+pub fn with_direction(held: u8, reversed: bool) -> u8 {
+    (held & !1) | u8::from(reversed)
 }
 
 /// Whether the bots start spread on the course like the arcade's opponents (bit 4 of the
@@ -161,9 +161,12 @@ mod tests {
         assert_eq!(with_setting(1, 5) & 1, 1);
         assert_eq!(setting(with_setting(0xFF, 3)), 3);
         assert_eq!(with_setting(0, 9), with_setting(0, 7));
-        assert_eq!(with_direction(with_setting(0, 4), 1), with_setting(1, 4));
-        assert_eq!(with_direction(with_setting(1, 4), 0), with_setting(0, 4));
-        assert_eq!(setting(with_direction(with_setting(0, 6), 1)), 6);
+        assert_eq!(with_direction(with_setting(0, 4), true), with_setting(1, 4));
+        assert_eq!(
+            with_direction(with_setting(1, 4), false),
+            with_setting(0, 4)
+        );
+        assert_eq!(setting(with_direction(with_setting(0, 6), true)), 6);
     }
 
     #[test]
@@ -171,8 +174,8 @@ mod tests {
         let d = with_arcade_start(with_setting(1, 5), true);
         assert!(arcade_start(d));
         assert_eq!((setting(d), d & 1), (5, 1));
-        assert_eq!(with_direction(d, 0) & 1, 0);
-        assert!(arcade_start(with_direction(d, 0)));
+        assert_eq!(with_direction(d, false) & 1, 0);
+        assert!(arcade_start(with_direction(d, false)));
         assert_eq!(setting(with_arcade_start(d, false)), 5);
         assert!(!arcade_start(with_arcade_start(d, false)));
         assert!(!arcade_start(with_setting(0xF, 7) & !ARCADE_BIT));

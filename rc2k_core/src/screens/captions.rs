@@ -25,9 +25,18 @@ pub fn two_digits(n: u32) -> Vec<u8> {
 }
 
 /// The saved games' list numbers for page `page`: the caption ("n-m") and ten numbers (each at
-/// most three digits and a NUL, in four bytes). Refused: numbers that do not fit (the compares
-/// are signed, so a negative first number is refused too).
-pub fn savegame_numbers(page: u32) -> Result<(Vec<u8>, Vec<Vec<u8>>), Invalid> {
+/// most three digits and a NUL, in four bytes). The Auto page's caption is `auto_caption` (the
+/// word in the game's language) and its numbers are 00 to 09. Refused: numbers that do not fit
+/// (the compares are signed, so a negative first number is refused too).
+pub fn savegame_numbers(
+    page: u32,
+    auto_caption: &[u8],
+) -> Result<(Vec<u8>, Vec<Vec<u8>>), Invalid> {
+    if page == crate::saves::auto_slots::SAVEGAME_PAGE {
+        let mut caption = auto_caption.to_vec();
+        caption.push(0);
+        return Ok((caption, (0..10).map(two_digits).collect()));
+    }
     let first = page.wrapping_mul(10);
     if (first as i32) < 0 || first.wrapping_add(9) >= 1000 {
         return Err(Invalid("a page whose numbers do not fit their places"));
@@ -81,11 +90,17 @@ mod tests {
 
     #[test]
     fn captions() {
-        let (caption, numbers) = savegame_numbers(1).unwrap();
+        let (caption, numbers) = savegame_numbers(1, b"Auto").unwrap();
         assert_eq!(caption, b"10-19\0");
         assert_eq!(numbers[0], b"10");
-        assert_eq!(savegame_numbers(0).unwrap().1[3], b"03");
-        assert!(savegame_numbers(100).is_err());
+        assert_eq!(savegame_numbers(0, b"Auto").unwrap().1[3], b"03");
+        assert!(savegame_numbers(100, b"Auto").is_err());
+        let (caption, numbers) = savegame_numbers(10, b"Auto").unwrap();
+        assert_eq!(caption, b"Auto\0");
+        assert_eq!(
+            (numbers[0].clone(), numbers[9].clone()),
+            (b"00".to_vec(), b"09".to_vec())
+        );
         assert_eq!(
             spaced_places(4, 0, 0x100).unwrap(),
             [(3, 0x32), (2, 0x29), (1, 0x20), (0, 0x13)]

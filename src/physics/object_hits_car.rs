@@ -9,6 +9,7 @@
 
 use crate::errors::Refused;
 use crate::math::x87::{ext_to_int, int_80};
+use crate::physics::car_store::Car;
 use crate::physics::object_turn_matrix::object_turn_matrix;
 use crate::physics::point_hits_car::point_hits_car;
 use crate::physics::step_families::ContactInputs;
@@ -21,9 +22,9 @@ pub fn object_hits_car(
     c: &ContactInputs<'_>,
     point: u32,
     face: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
+    car: &mut Car,
 ) -> Result<bool, Refused> {
-    let objects = &scene.objects;
     let number = c.contact.borrow().face_object;
     contacts::check_object(number)?;
     {
@@ -31,10 +32,9 @@ pub fn object_hits_car(
             c.shared.buffers.engine_tables(),
             c.contact,
             c.sound.matrices,
-            scene,
         )
     }?;
-    let count = objects.slots.borrow().point_counts[number as usize];
+    let count = reads.object_slots.borrow().point_counts[number as usize];
     // The points' table is read only when there are some.
     let points = if count == 0 {
         0
@@ -43,7 +43,7 @@ pub fn object_hits_car(
     };
     let refused = std::cell::Cell::new(None::<Refused>);
     let walk = contacts::walk_points(
-        objects.slots.borrow().first_point[number as usize],
+        reads.object_slots.borrow().first_point[number as usize],
         count,
         points,
         0,
@@ -66,7 +66,7 @@ pub fn object_hits_car(
                     return false;
                 }
             };
-            let turned = crate::scene::rotate_point::rotate_point_by(
+            let turned = crate::scene::rotate_point::rotate_point(
                 &c.sound.matrices.borrow().object_turn_matrix,
                 [x, y, z],
             );
@@ -85,7 +85,7 @@ pub fn object_hits_car(
                     return false;
                 }
             };
-            match point_hits_car(c, place, face) {
+            match point_hits_car(c, place, face, car) {
                 Ok(inside) => inside,
                 Err(e) => {
                     refused.set(Some(e));

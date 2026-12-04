@@ -1,9 +1,9 @@
 //! `menu::edit_player_name`: one step of typing a player's name on the players' details pages.
 //!
 //! The name is the current player's (`Player::name`, `menu/player_name.rs`). One pending key is
-//! taken: none: nothing; 1 (Escape): the name kept at the start comes back, the entry ends;
-//! 0x1C (Enter): an empty name is replaced by the one kept, the entry ends; 0x6E: the name is
-//! cleared (`menu::clear_text`); 0x0E: the last character goes; any other `key_to_char`: a
+//! taken: none: nothing; Escape: the name kept at the start comes back, the entry ends;
+//! Enter: an empty name is replaced by the one kept, the entry ends; Delete: the name is
+//! cleared (`menu::clear_text`); Backspace: the last character goes; any other `key_to_char`: a
 //! character is appended unless the length is already above the maximum (`loop_flags.text_max`,
 //! signed), and taken off again if the name then measures 0xEC pixels or more in the font
 //! (measured from the x that is the length before the character). No cursor is written: the
@@ -28,10 +28,11 @@ pub(super) fn edit_player_name(
     menus: &'static Menus,
     screens: &Screens,
     canvas: &mut dyn Canvas,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // Everything that could be refused, before the key is taken.
-    let at = name_place(menus)?;
-    let name = at.place(menus);
+    let at = name_place(menus, data)?;
+    let name = at.place(&data.slots);
     let len = { screens.loop_flags.read().text_length } as i32;
     if !(0..TEXT_LEN as i32).contains(&len) {
         return Err(BadInput("an entry length outside 0 .. 0x1F").into());
@@ -45,7 +46,7 @@ pub(super) fn edit_player_name(
         if entry::appends(c, len, screens.loop_flags.read().text_max as i32) {
             name.add(len as u32).write(&[c], "a player's name")?;
             set_length(menus, len.wrapping_add(1));
-            let measured = measure_text_at(MEASURING_FONT, &at.tail(&menus.play), len, canvas)?;
+            let measured = measure_text_at(MEASURING_FONT, &at.tail(&data.slots), len, canvas)?;
             if entry::too_wide(measured.width as i32) {
                 backspace_name(menus, name)?;
             }
@@ -59,16 +60,16 @@ pub(super) fn edit_player_name(
     match entry::key(key) {
         Key::None => {}
         Key::Escape => {
-            bring_back_name(menus, name)?;
+            bring_back_name(name, data)?;
             screens.entry.write().typing = false;
         }
         Key::Enter => {
             if len == 0 {
-                bring_back_name(menus, name)?;
+                bring_back_name(name, data)?;
             }
             screens.entry.write().typing = false;
         }
-        Key::Clear => clear_text(menus, name)?,
+        Key::Clear => clear_text(menus, name, data)?,
         Key::Backspace => backspace_name(menus, name)?,
         // Printable keys come as typed text, not as keys.
         Key::Other(_) => {}

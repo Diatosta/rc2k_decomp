@@ -46,12 +46,12 @@ fn identity(
     controller: u32,
 ) -> Option<(
     rc2k_core::input::device_id::DeviceId,
-    crate::input::di_objects::DeviceInfo,
+    crate::input::pad::DeviceInfo,
 )> {
     let at = controller.checked_sub(1)? as usize;
     let id = id_of(&crate::input::device_ids::listed(input), at)?;
-    let entry = input.devices.controllers.get(at)?;
-    let info = crate::input::di_objects::device_info(&entry.instance.read())?;
+    let entry = input.devices.controller(at)?;
+    let info = crate::input::pad::info_of(&entry.instance)?;
     Some((id, info))
 }
 
@@ -68,6 +68,16 @@ pub fn with_profile<R>(
     let mut all = all(input);
     let list = all.get_mut(player as usize)?;
     Some(f(use_profile(list, &id, info.kind)))
+}
+
+/// Player `player`'s profile for the controller at place `controller` put back to the defaults a
+/// controller of its kind gets (nothing when there is no such controller).
+pub fn reset_to_defaults(input: &Input, player: u32, controller: u32) {
+    let Some((_, info)) = identity(input, controller) else {
+        return;
+    };
+    let reset = |profile: &mut Profile| profile.reset(info.kind);
+    with_profile(input, player, controller, reset);
 }
 
 /// What player `player`'s buttons on the controller at place `controller` are drawn with: the
@@ -100,7 +110,7 @@ pub fn race_pictures(
 )> {
     let profile = race_profile(input, device)?;
     // The record's controller is a place in the table counted from 0; the profiles count from 1.
-    let controller = input.devices.device(device)?.controller.get() + 1;
+    let controller = input.devices.slot(device).ok()?.record().controller + 1;
     let (_, info) = identity(input, controller)?;
     let pictures =
         rc2k_core::input::icons::Pictures::of(info.kind, profile.button_icons, info.icon_family)?;
@@ -157,8 +167,14 @@ pub fn menu_map_of(input: &Input, name: &str) -> Option<rc2k_core::input::profil
 
 /// What the first device reads now, as the profiles take it.
 pub fn first_reading(input: &Input) -> Option<RawInput> {
-    let record = input.devices.device(0)?;
-    crate::input::di_objects::profile_reading(record.device.get())
+    input
+        .devices
+        .slot(0)
+        .ok()?
+        .record()
+        .device
+        .as_ref()?
+        .profile_reading()
 }
 
 /// The controller's bindings page was entered for `player`: their profile for the controller they

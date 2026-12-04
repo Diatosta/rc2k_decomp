@@ -23,6 +23,7 @@ pub mod keys;
 pub mod launch;
 pub mod leaving;
 pub mod list_menu;
+pub mod modes;
 pub mod navigation;
 pub mod notice;
 pub mod passes;

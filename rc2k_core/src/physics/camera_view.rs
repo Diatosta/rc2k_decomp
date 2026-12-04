@@ -155,8 +155,8 @@ pub fn keeps_light_figure(car: u32, marked: impl FnOnce() -> u32) -> bool {
 }
 
 /// Whether the camera shakes: modes 1 ..= 3 with a wheel on the ground.
-pub fn shakes(mode: u32, all_off: u32) -> bool {
-    matches!(mode, 1..=3) && all_off == 0
+pub fn shakes(mode: u32, all_off: bool) -> bool {
+    matches!(mode, 1..=3) && !all_off
 }
 
 #[cfg(test)]
@@ -175,7 +175,7 @@ mod tests {
         assert!(!keeps_light_figure(0x30, || panic!()));
         assert!(keeps_light_figure(0x22, || 1));
         assert!(keeps_light_figure(3, || 1));
-        assert!(shakes(2, 0) && !shakes(2, 1) && !shakes(4, 0));
+        assert!(shakes(2, false) && !shakes(2, true) && !shakes(4, false));
     }
 
     #[test]

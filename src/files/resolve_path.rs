@@ -3,6 +3,7 @@
 //! folder instead, for a path that is read; a path that is written is never moved.
 
 use crate::errors::BadInput;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The room of a resolved path's buffer (a thread slot's, or the global one).
 const BUF_LEN: usize = 0x100;
@@ -16,7 +17,7 @@ struct Globals {
 
 fn globals() -> Result<Globals, BadInput> {
     Ok(Globals {
-        mode: crate::files::state::MEDIA_MODE.get(),
+        mode: crate::files::state::MEDIA_MODE.load(Relaxed),
         a: crate::files::state::directory_text(0, "the base directory")?,
         // The second base directory: an empty text.
         b: Vec::new(),

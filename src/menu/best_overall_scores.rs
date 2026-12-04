@@ -14,15 +14,16 @@ pub(super) fn best_overall_scores(
     entry: &Entry,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let screens = &menus.screens;
-    let players = counted_players(&menus.screens, &menus.play)?;
+    let players = counted_players(&menus.screens, &data.slots)?;
     screens.event.write().trial.any_qualified = false;
     for (n, &p) in players.iter().enumerate() {
         screens.event.write().current_player = n as u32;
         let player_score = p.get().overall_points[6];
         let tenth = tenth_best_score(tables, 4)?;
         if rc2k_core::menu::bests::makes_score(player_score, tenth) {
-            enter_best(&menus.screens, &menus.play, tables, Some(4), |p| {
+            enter_best(&menus.screens, &data.slots, tables, Some(4), |p| {
                 p.overall_points[6]
             })?;
             screens.event.write().trial.any_qualified = true;

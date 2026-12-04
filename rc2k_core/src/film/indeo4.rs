@@ -63,10 +63,6 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// The largest picture side taken (the format allows 65,535; the buffers for that would
-/// be gigabytes).
-pub(crate) const LARGEST_SIDE: usize = 2048;
-
 /// A decoded picture: full-size luma, and two chroma planes a quarter as wide and high
 /// (rounded up), each plane row after row with no padding.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1030,7 +1026,7 @@ impl Decoder {
         if layout.width == 0 || layout.height == 0 {
             return Err(Refused::Damaged("a picture with no size"));
         }
-        if layout.width > LARGEST_SIDE || layout.height > LARGEST_SIDE {
+        if layout.width > super::LARGEST_SIDE || layout.height > super::LARGEST_SIDE {
             return Err(Refused::NotImplemented("a picture larger than 2048 a side"));
         }
         for plane in 0..3 {

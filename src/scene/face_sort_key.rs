@@ -13,6 +13,8 @@ use crate::math::x87;
 // ---- game data ----
 
 const FACTORS: u32 = 0x100;
+/// The most points of a face the key is made for.
+const MOST_POINTS: u32 = 0x1000;
 
 pub fn face_sort_key(
     poly: &crate::scene::polygon_work_store::PolygonWork,
@@ -26,7 +28,7 @@ pub fn face_sort_key(
     if face == 0
         || !crate::scene::point_records::held(lists)
         || count == 0
-        || count > 0x1000
+        || count > MOST_POINTS
         || vertices >= FACTORS
     {
         return Err(BadInput("no face, no records, or a count the key cannot be made for").into());

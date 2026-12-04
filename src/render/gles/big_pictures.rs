@@ -180,8 +180,13 @@ impl Gpu {
         Self::make_big_levels(gl, levelled, big.width as usize, big.height as usize);
         big.release_decoded();
         *sent += cost;
-        crate::render::UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        crate::render::UPLOAD_BYTES.fetch_add(cost, std::sync::atomic::Ordering::Relaxed);
+        let counters = &crate::render::COUNTERS;
+        counters
+            .uploads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        counters
+            .upload_bytes
+            .fetch_add(cost, std::sync::atomic::Ordering::Relaxed);
         if let Some(state) = self.bigs.get_mut(&note.pixels) {
             state.up = Some(BigArray {
                 name,
@@ -198,7 +203,7 @@ impl Gpu {
     /// read.
     fn make_big_levels(gl: &Gles, levelled: bool, width: usize, height: usize) {
         let count = if levelled {
-            mip_levels::level_count(width, height) as i32
+            texture_levels::level_count(width, height) as i32
         } else {
             1
         };
@@ -325,14 +330,7 @@ impl Gpu {
             let make = || {
                 let name = gl.gen_texture();
                 gl.bind_texture(TEXTURE_2D, name);
-                gl.tex_image_2d(
-                    0x8058,
-                    size.0 as i32,
-                    size.1 as i32,
-                    RGBA,
-                    UNSIGNED_BYTE,
-                    None,
-                );
+                gl.tex_image_2d(0x8058, size.0 as i32, size.1 as i32, None);
                 name
             };
             let (colour, cover) = (make(), make());
@@ -367,8 +365,6 @@ impl Gpu {
             gl.tex_sub_image_2d(
                 (0, first as i32),
                 (size.0 as i32, rows),
-                RGBA,
-                UNSIGNED_BYTE,
                 &bytes[first * row..(last + 1) * row],
             );
         }

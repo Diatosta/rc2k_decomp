@@ -23,7 +23,9 @@ pub(super) fn blit_map_tiles(
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
     let drawing = &gfx.drawing;
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     use rc2k_core::race::map::{
         BLITTED, any_inside, check_tiles, pixel_width, tile_index, tile_row,
     };

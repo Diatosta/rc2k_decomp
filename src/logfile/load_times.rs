@@ -16,8 +16,6 @@ pub enum Category {
     PictureDecode,
     /// Converting a picture to a texture's levels and writing them.
     TextureConvert,
-    /// Unlocking a texture's surface (the upload to the drawing backend).
-    SurfaceUnlock,
     /// Making a picture ready for a texture (alpha, key colours, grading).
     TexturePrepare,
     /// Halving a picture to a texture level's size.
@@ -36,11 +34,10 @@ mod active {
     use std::cell::RefCell;
     use std::time::{Duration, Instant};
 
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 8] = [
         "file read",
         "picture decode",
         "texture convert",
-        "surface unlock",
         "texture prepare",
         "texture halve",
         "surface lock",
@@ -53,8 +50,8 @@ mod active {
         begun: Instant,
         phase_name: String,
         phase_begun: Instant,
-        totals: [Duration; 9],
-        counts: [u32; 9],
+        totals: [Duration; 8],
+        counts: [u32; 8],
         /// Each open scope's children's time.
         children: Vec<Duration>,
         /// The open sub-step of the phase, and when it began.
@@ -82,8 +79,8 @@ mod active {
                 begun: now,
                 phase_name: name.to_string(),
                 phase_begun: now,
-                totals: [Duration::ZERO; 9],
-                counts: [0; 9],
+                totals: [Duration::ZERO; 8],
+                counts: [0; 8],
                 children: Vec::new(),
                 sub: None,
             });
@@ -133,8 +130,8 @@ mod active {
             line += &format!(" ({})", parts.join(", "));
         }
         crate::program_log::log(&line);
-        state.totals = [Duration::ZERO; 9];
-        state.counts = [0; 9];
+        state.totals = [Duration::ZERO; 8];
+        state.counts = [0; 8];
     }
 
     pub fn phase(name: &str) {

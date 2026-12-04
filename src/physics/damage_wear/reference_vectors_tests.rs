@@ -1,5 +1,5 @@
 use super::*;
-use crate::physics::store::laid;
+use crate::physics::store::place;
 
 /// The damage model as the test's buffer holds it.
 fn dm(base: usize) -> &'static mut DamageModel {
@@ -15,9 +15,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B3B0), In::F),
-                        (laid!(0x35B584), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(brake_share), In::F),
+                        (place!(wear_rates[3]), In::F),
                     ],
                     writes: &[],
                 },
@@ -28,17 +28,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .brake_heat
-                    .float_at(0);
-                g.set(add_wear(
-                    dm(a[0]),
-                    dm(a[0]).wear_rates[3],
-                    dm(a[0]).brake_share,
-                    g.get(),
-                ));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_heat[0];
+                *g = add_wear(dm(a[0]), dm(a[0]).wear_rates[3], dm(a[0]).brake_share, *g);
             },
         },
         Block {
@@ -46,9 +38,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B3B0), In::F),
-                        (laid!(0x35B584), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(brake_share), In::F),
+                        (place!(wear_rates[3]), In::F),
                     ],
                     writes: &[],
                 },
@@ -59,24 +51,16 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .brake_heat
-                    .float_at(1);
-                g.set(add_wear(
-                    dm(a[0]),
-                    dm(a[0]).wear_rates[3],
-                    dm(a[0]).brake_share,
-                    g.get(),
-                ));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_heat[1];
+                *g = add_wear(dm(a[0]), dm(a[0]).wear_rates[3], dm(a[0]).brake_share, *g);
             },
         },
         Block {
             name: "damage_wear line 58",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B390), In::F), (laid!(0x35B588), In::F)],
+                    reads: &[(place!(wear_step), In::F), (place!(wear_rates[4]), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -86,19 +70,16 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .brake_heat
-                    .float_at(0);
-                g.set(subtract_rate(dm(a[0]), dm(a[0]).wear_rates[4], g.get()));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_heat[0];
+                *g = subtract_rate(dm(a[0]), dm(a[0]).wear_rates[4], *g);
             },
         },
         Block {
             name: "damage_wear line 69",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B390), In::F), (laid!(0x35B588), In::F)],
+                    reads: &[(place!(wear_step), In::F), (place!(wear_rates[4]), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -108,12 +89,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .brake_heat
-                    .float_at(1);
-                g.set(subtract_rate(dm(a[0]), dm(a[0]).wear_rates[4], g.get()));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_heat[1];
+                *g = subtract_rate(dm(a[0]), dm(a[0]).wear_rates[4], *g);
             },
         },
         Block {
@@ -121,9 +99,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B3A8), In::F),
-                        (laid!(0x35B58C), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(drive_a_extrapolated_share), In::F),
+                        (place!(wear_rates[5]), In::F),
                     ],
                     writes: &[],
                 },
@@ -134,17 +112,14 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .damper_wear
-                    .float_at(0);
-                g.set(add_wear(
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.damper_wear[0];
+                *g = add_wear(
                     dm(a[0]),
                     dm(a[0]).wear_rates[5],
                     dm(a[0]).drive_a_extrapolated_share,
-                    g.get(),
-                ));
+                    *g,
+                );
             },
         },
         Block {
@@ -152,9 +127,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B3AC), In::F),
-                        (laid!(0x35B58C), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(drive_b_extrapolated_share), In::F),
+                        (place!(wear_rates[5]), In::F),
                     ],
                     writes: &[],
                 },
@@ -165,24 +140,21 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .damper_wear
-                    .float_at(1);
-                g.set(add_wear(
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.damper_wear[1];
+                *g = add_wear(
                     dm(a[0]),
                     dm(a[0]).wear_rates[5],
                     dm(a[0]).drive_b_extrapolated_share,
-                    g.get(),
-                ));
+                    *g,
+                );
             },
         },
         Block {
             name: "damage_wear line 102",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B390), In::F), (laid!(0x35B590), In::F)],
+                    reads: &[(place!(wear_step), In::F), (place!(wear_rates[6]), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -192,19 +164,16 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .damper_wear
-                    .float_at(0);
-                g.set(subtract_rate(dm(a[0]), dm(a[0]).wear_rates[6], g.get()));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.damper_wear[0];
+                *g = subtract_rate(dm(a[0]), dm(a[0]).wear_rates[6], *g);
             },
         },
         Block {
             name: "damage_wear line 113",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B390), In::F), (laid!(0x35B590), In::F)],
+                    reads: &[(place!(wear_step), In::F), (place!(wear_rates[6]), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -214,12 +183,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race()
-                    .shared
-                    .car()
-                    .damper_wear
-                    .float_at(1);
-                g.set(subtract_rate(dm(a[0]), dm(a[0]).wear_rates[6], g.get()));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.damper_wear[1];
+                *g = subtract_rate(dm(a[0]), dm(a[0]).wear_rates[6], *g);
             },
         },
         Block {
@@ -227,9 +193,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B3B4), In::F),
-                        (laid!(0x35B594), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(on_surface_5), In::F),
+                        (place!(wear_rates[7]), In::F),
                     ],
                     writes: &[],
                 },
@@ -240,20 +206,16 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race().shared.car().brake_fade;
-                g.set(add_wear(
-                    dm(a[0]),
-                    dm(a[0]).wear_rates[7],
-                    dm(a[0]).on_surface_5,
-                    g.get(),
-                ));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_fade;
+                *g = add_wear(dm(a[0]), dm(a[0]).wear_rates[7], dm(a[0]).on_surface_5, *g);
             },
         },
         Block {
             name: "damage_wear line 135",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B390), In::F), (laid!(0x35B598), In::F)],
+                    reads: &[(place!(wear_step), In::F), (place!(wear_rates[8]), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -263,8 +225,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race().shared.car().brake_fade;
-                g.set(subtract_rate(dm(a[0]), dm(a[0]).wear_rates[8], g.get()));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_fade;
+                *g = subtract_rate(dm(a[0]), dm(a[0]).wear_rates[8], *g);
             },
         },
         Block {
@@ -272,9 +235,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B3B0), In::F),
-                        (laid!(0x35B59C), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(brake_share), In::F),
+                        (place!(wear_rates[9]), In::F),
                     ],
                     writes: &[],
                 },
@@ -285,20 +248,19 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race().shared.car().brake_fade;
-                g.set(subtract_wear(
-                    dm(a[0]),
-                    dm(a[0]).wear_rates[9],
-                    dm(a[0]).brake_share,
-                    g.get(),
-                ));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.brake_fade;
+                *g = subtract_wear(dm(a[0]), dm(a[0]).wear_rates[9], dm(a[0]).brake_share, *g);
             },
         },
         Block {
             name: "damage_wear line 159",
             operands: vec![Operand::Buffer {
-                reads: &[(laid!(0x35B398), In::F), (laid!(0x35B460), In::F)],
-                writes: &[(laid!(0x35B464), Out::F)],
+                reads: &[
+                    (place!(engine_speed_share), In::F),
+                    (place!(cooling_capacity), In::F),
+                ],
+                writes: &[(place!(overheat_excess), Out::F)],
             }],
             ulps: 0,
             plain: |a| lerp_gap(dm(a[0])),
@@ -308,9 +270,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B464), In::F),
-                        (laid!(0x35B578), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(overheat_excess), In::F),
+                        (place!(wear_rates[0]), In::F),
                     ],
                     writes: &[],
                 },
@@ -321,20 +283,21 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race().shared.car().engine_heat;
-                g.set(add_wear(
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.engine_heat;
+                *g = add_wear(
                     dm(a[0]),
                     dm(a[0]).wear_rates[0],
                     dm(a[0]).overheat_excess,
-                    g.get(),
-                ));
+                    *g,
+                );
             },
         },
         Block {
             name: "damage_wear line 177",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B390), In::F), (laid!(0x35B57C), In::F)],
+                    reads: &[(place!(wear_step), In::F), (place!(wear_rates[1]), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -344,8 +307,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race().shared.car().engine_heat;
-                g.set(subtract_rate(dm(a[0]), dm(a[0]).wear_rates[1], g.get()));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.engine_heat;
+                *g = subtract_rate(dm(a[0]), dm(a[0]).wear_rates[1], *g);
             },
         },
         Block {
@@ -353,9 +317,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B390), In::F),
-                        (laid!(0x35B39C), In::F),
-                        (laid!(0x35B580), In::F),
+                        (place!(wear_step), In::F),
+                        (place!(speed_share), In::F),
+                        (place!(wear_rates[2]), In::F),
                     ],
                     writes: &[],
                 },
@@ -366,64 +330,61 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let g = &crate::test_support::own::race().shared.car().engine_heat;
-                g.set(subtract_wear(
-                    dm(a[0]),
-                    dm(a[0]).wear_rates[2],
-                    dm(a[0]).speed_share,
-                    g.get(),
-                ));
+                let mut car = crate::test_support::own::race().shared.car_mut();
+                let g = &mut car.engine_heat;
+                *g = subtract_wear(dm(a[0]), dm(a[0]).wear_rates[2], dm(a[0]).speed_share, *g);
             },
         },
         Block {
             name: "damage_wear line 201",
             operands: vec![Operand::Buffer {
-                reads: &[(laid!(0x35B44C), In::F)],
-                writes: &[(laid!(0x35B44C), Out::F)],
+                reads: &[(place!(stiffness_body_factor), In::F)],
+                writes: &[(place!(stiffness_body_factor), Out::F)],
             }],
             ulps: 0,
             plain: |a| {
-                square_into(&mut dm(a[0]).stiffness_body_factor);
+                dm(a[0]).stiffness_body_factor = squared(dm(a[0]).stiffness_body_factor);
             },
         },
         Block {
             name: "damage_wear line 208",
             operands: vec![Operand::Buffer {
-                reads: &[(laid!(0x35B448), In::F)],
-                writes: &[(laid!(0x35B448), Out::F)],
+                reads: &[(place!(stiffness_suspension_factor), In::F)],
+                writes: &[(place!(stiffness_suspension_factor), Out::F)],
             }],
             ulps: 0,
             plain: |a| {
-                square_into(&mut dm(a[0]).stiffness_suspension_factor);
+                dm(a[0]).stiffness_suspension_factor =
+                    squared(dm(a[0]).stiffness_suspension_factor);
             },
         },
         Block {
             name: "damage_wear line 215",
             operands: vec![Operand::Buffer {
-                reads: &[(laid!(0x35B468), In::F)],
-                writes: &[(laid!(0x35B468), Out::F)],
+                reads: &[(place!(ride_height_body_factor), In::F)],
+                writes: &[(place!(ride_height_body_factor), Out::F)],
             }],
             ulps: 0,
             plain: |a| {
-                square_into(&mut dm(a[0]).ride_height_body_factor);
+                dm(a[0]).ride_height_body_factor = squared(dm(a[0]).ride_height_body_factor);
             },
         },
         Block {
             name: "damage_wear line 223",
             operands: vec![Operand::Buffer {
                 reads: &[
-                    (laid!(0x35B39C), In::F),
-                    (laid!(0x35B3E0), In::F),
-                    (laid!(0x35B3F4), In::F),
-                    (laid!(0x35B448), In::F),
-                    (laid!(0x35B44C), In::F),
-                    (laid!(0x35B468), In::F),
-                    (laid!(0x35B6F8), In::F),
+                    (place!(speed_share), In::F),
+                    (place!(point_surface_copy), In::F),
+                    (place!(wheels_down), In::F),
+                    (place!(stiffness_suspension_factor), In::F),
+                    (place!(stiffness_body_factor), In::F),
+                    (place!(ride_height_body_factor), In::F),
+                    (place!(figures[32]), In::F),
                 ],
                 writes: &[
-                    (laid!(0x35B450), Out::F),
-                    (laid!(0x35B454), Out::F),
-                    (laid!(0x35B458), Out::F),
+                    (place!(roughness_wear_base), Out::F),
+                    (place!(body_roughness_wear), Out::F),
+                    (place!(suspension_roughness_wear), Out::F),
                 ],
             }],
             ulps: 0,
@@ -437,8 +398,11 @@ fn blocks() -> Vec<Block> {
                     writes: &[],
                 },
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B3F0), In::F), (laid!(0x35B8BC), In::F)],
-                    writes: &[(laid!(0x35B484), Out::F)],
+                    reads: &[
+                        (place!(surface_blend), In::F),
+                        (place!(wear_figure_scale), In::F),
+                    ],
+                    writes: &[(place!(wear_figure), Out::F)],
                 },
                 Operand::Buffer {
                     reads: &[(0, In::I)],

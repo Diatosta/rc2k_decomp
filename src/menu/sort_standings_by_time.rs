@@ -4,13 +4,19 @@
 //! Refuses a null table, before anything.
 
 use crate::errors::Refused;
-use crate::menu::owner::{Play, Screens};
+use crate::game_data::players_store::PlayerSlots;
+use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 pub(super) fn sort_standings_by_time(
     screens: &Screens,
-    play: &Play,
+    slots: &PlayerSlots,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), Refused> {
-    sort_table_a(screens, play, tables, rc2k_core::saves::entries::Field::Key)?;
+    sort_table_a(
+        screens,
+        slots,
+        tables,
+        rc2k_core::saves::entries::Field::Key,
+    )?;
     Ok(())
 }

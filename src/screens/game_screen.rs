@@ -5,7 +5,6 @@
 use crate::errors::{BadInput, Refused};
 use crate::gfx::blit_glyph::BlitCall;
 use crate::gfx::typefaces::FontRef;
-use crate::memory::session::DwordLike;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::race::owner::Race;
@@ -42,8 +41,8 @@ impl GameFont for MenuFont {
 /// A family's work variable: the game state it reports to, if any.
 /// Where a screen keeps a value for the next screen to read.
 enum Slot {
-    /// A cell of a store.
-    Cell(&'static dyn DwordLike),
+    /// The race settings' stage word.
+    Stage,
     /// The drawing work's `button_x`.
     ButtonX,
     /// The drawing work's `button_y`.
@@ -60,12 +59,6 @@ enum Slot {
     Score,
     /// The place `n` of the players' order in the results (`results.order`).
     Order(usize),
-}
-
-impl<T: DwordLike> From<&'static T> for Slot {
-    fn from(cell: &'static T) -> Slot {
-        Slot::Cell(cell)
-    }
 }
 
 trait GameWork: Copy {
@@ -153,19 +146,15 @@ fn text_in(run: &dyn crate::memory::place::Run, at: usize) -> Vec<u8> {
     text
 }
 
-/// A name in a field of a typed table (a record's `name`), held for drawing with the table's
-/// bytes as they are now; refused without its NUL inside the field or past the held room.
-/// The screens build their rows and draw them in the same call, so nothing changes the
-/// field in between.
-pub(super) fn held_field(
-    field: &dyn crate::memory::place::Run,
-) -> Result<HeldText, crate::errors::BadInput> {
-    let mut text = text_in(field, 0);
-    held_name(if text.pop() == Some(0) {
-        Some(text)
-    } else {
-        None
-    })
+/// A name in a field of a typed entry (a best time's `name`), held for drawing; refused without
+/// its NUL inside the field or past the held room.
+pub(super) fn held_bytes(field: &[u8]) -> Result<HeldText, crate::errors::BadInput> {
+    held_name(
+        field
+            .iter()
+            .position(|&b| b == 0)
+            .map(|nul| field[..=nul].to_vec()),
+    )
 }
 
 /// A table of slot names the screens list: 0x20-byte names one after the other.
@@ -185,7 +174,7 @@ impl SlotNames {
         match self {
             SlotNames::SavedGames => (&o.saves.save_games.names, 0x20),
             SlotNames::Setups => (
-                &o.menus.service.set_ups.names,
+                &o.data.service.set_ups.names,
                 crate::service::read_setup_slot::NAME_LEN,
             ),
             SlotNames::Replays => (
@@ -198,7 +187,7 @@ impl SlotNames {
 
 /// The name of player `player` (counted from 0), drawn from the names' store.
 pub(super) fn player_name_of(player: usize) -> HeldText {
-    HeldText::Name(crate::menu::player_names::NameAt::of(player))
+    HeldText::Name(crate::game_data::player_names::NameAt::of(player))
 }
 
 /// The name an entry's name id names, drawn from the names' store; refused when it names no
@@ -207,7 +196,7 @@ pub fn player_name(
     name: rc2k_core::saves::name_id::NameId,
 ) -> Result<HeldText, crate::errors::BadInput> {
     name.player()
-        .map(|k| HeldText::Name(crate::menu::player_names::NameAt::of(k)))
+        .map(|k| HeldText::Name(crate::game_data::player_names::NameAt::of(k)))
         .ok_or(crate::errors::BadInput(
             "a player's name that is no player's name",
         ))
@@ -239,7 +228,7 @@ pub enum HeldText {
     /// file's end.
     SavedCarName(usize),
     /// A player's name in the names' area, run on to the area's end.
-    Name(crate::menu::player_names::NameAt),
+    Name(crate::game_data::player_names::NameAt),
     Held(Held),
 }
 
@@ -286,7 +275,7 @@ impl GameText for HeldText {
                 })
             }
             HeldText::Name(at) => {
-                let out = draw_text_at(font, &at.tail(&o.menus.play), x, y, canvas)?;
+                let out = draw_text_at(font, &at.tail(&o.data.slots), x, y, canvas)?;
                 Ok(Drawn {
                     y: out.y,
                     too_wide: out.too_wide,
@@ -328,7 +317,7 @@ impl GameText for HeldText {
             HeldText::Name(at) => {
                 let m = crate::text::measure_text::measure_text_at(
                     font,
-                    &at.tail(&o.menus.play),
+                    &at.tail(&o.data.slots),
                     x,
                     canvas,
                 )?;
@@ -470,7 +459,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
         use crate::text::draw_string_by_id::draw_string_by_id_at;
         let out = {
             draw_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                self.owners.string_owners(),
                 id,
                 font_of(font),
                 x,
@@ -488,7 +477,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
         let mut out = Vec::new();
         crate::menu::event_flow::refuse_here(
             crate::strings::append_string_by_id::push_string(
-                crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                self.owners.string_owners(),
                 &mut out,
                 id,
             ),
@@ -499,7 +488,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
 
     fn strings(&mut self, first: u32, count: u32) -> Result<Vec<u8>, Refused> {
         Ok(crate::strings::text_from_ids::text_from_ids(
-            crate::strings::append_string_by_id::StringOwners::of(self.owners),
+            self.owners.string_owners(),
             first,
             count,
         )?)
@@ -569,7 +558,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
     fn measure_string(&mut self, font: F, id: u32, x: i32) -> Result<u32, Refused> {
         let m = {
             crate::text::measure_string_by_id::measure_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                self.owners.string_owners(),
                 id,
                 font_of(font),
                 x,
@@ -608,7 +597,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
 
     fn keep(&mut self, work: W, value: u32) {
         match work.cell(self.menus, self.owners.race) {
-            Some(Slot::Cell(cell)) => cell.set(value),
+            Some(Slot::Stage) => self.owners.race.shared.state.data_mut().settings.stage = value,
             Some(Slot::ButtonX) => self.menus.screens.draw_work.write().button_x = value,
             Some(Slot::ButtonY) => self.menus.screens.draw_work.write().button_y = value,
             Some(Slot::ChampRow) => self.menus.screens.loop_flags.write().champ_row = value,
@@ -667,10 +656,10 @@ impl GameFont for rc2k_core::screens::stage_panel::Font {
 }
 
 impl GameWork for rc2k_core::screens::stage_panel::Work {
-    fn cell(self, _menus: &'static Menus, race: &'static Race) -> Option<Slot> {
+    fn cell(self, _menus: &'static Menus, _race: &'static Race) -> Option<Slot> {
         use rc2k_core::screens::stage_panel::Work as W;
         match self {
-            W::Entry34 => Some((&race.shared.state.settings.stage).into()),
+            W::Entry34 => Some(Slot::Stage),
         }
     }
 }

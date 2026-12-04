@@ -61,13 +61,7 @@ pub fn pick_windscreen_drop(
 ) -> Result<(), Refused> {
     let setup = &effects.setup;
     {
-        let s = setup
-            .work
-            .borrow()
-            .seed
-            .wrapping_mul(0x9D)
-            .wrapping_add(0x47);
-        setup.work.borrow_mut().seed = s;
+        let s = setup.work.borrow_mut().draw_seed();
         spawn_windscreen_drop(
             drops,
             s & 0x7FF,

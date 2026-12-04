@@ -20,7 +20,6 @@
 //! Refuses (before anything) a player past 7 or a missing device.
 
 use crate::errors::{BadInput, Refused};
-use crate::input::types::InputDevice;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::race::tyre_change::{Gauge, Io, turn};
@@ -34,7 +33,7 @@ fn constants(race: &Race) -> [f32; 5] {
         tyre.time_scale,
         tyre.gauge_unit,
         tyre.log_two_ten,
-        race.viewer_panel().one.get(),
+        race.viewer_panel().one,
     ]
 }
 
@@ -54,34 +53,32 @@ pub fn press_time(race: &Race, s: i32) -> i32 {
 struct GameIo {
     o: Owners<'static>,
     race: &'static Race,
-    device: &'static InputDevice,
+    /// The device the gauge is of: its number, and what it shares with the input thread.
+    number: usize,
+    link: &'static crate::input::store::DeviceLink,
 }
 
 impl GameIo {
-    fn store(&self, g: &Gauge) {
-        self.device.gauge.set(g.gauge);
-        self.device.stage.set(g.stage);
-        self.device.clock.set(g.clock);
+    fn store(&self, g: &Gauge) -> Result<(), BadInput> {
+        self.o.input.devices.set_tyre_gauge(self.number, *g)
     }
 }
 
 impl Io for GameIo {
     type Error = Refused;
     fn tick(&mut self) -> Result<u32, Refused> {
-        Ok(crate::clock::tick_count::tick_count(
-            &self.o.system.session.picture_clock,
-        ))
+        Ok(crate::clock::tick_count::tick_count(&self.o.system.session.picture_clock).get())
     }
     fn pressed(&mut self) -> Result<bool, Refused> {
         // The button is the low byte of the device's `bits`.
-        Ok(self.device.bits.get() & 0xFF != 0)
+        Ok(self.link.readings().bits & 0xFF != 0)
     }
     fn draw(&mut self, g: &Gauge) -> Result<(), Refused> {
         let race = self.race;
         let shared = &race.shared;
-        self.store(g);
-        // The drawing takes the device itself (its x87 turn reads the gauge).
-        crate::race::draw_tyre_change::draw_tyre_change(self.o, race, shared, self.device)
+        self.store(g)?;
+        // The drawing takes the gauge (its x87 turn reads it).
+        crate::race::draw_tyre_change::draw_tyre_change(self.o, race, shared, *g)
     }
     fn press_time(&mut self, s: u32) -> u32 {
         press_time(self.race, s as i32) as u32
@@ -96,7 +93,7 @@ impl Io for GameIo {
         // second's for player 1.
         let from = 0x20 * (tyre.player != 0) as usize;
         for (n, byte) in tyre.record_name[..30].iter_mut().enumerate() {
-            *byte = self.o.menus.play.slots.names.player_names.get(from + n);
+            *byte = self.o.data.slots.names.player_names.get(from + n);
         }
     }
 }
@@ -107,20 +104,19 @@ pub fn tyre_change_gauge(o: Owners<'static>, start: bool, player: u32) -> Result
     if player > 7 {
         return Err(BadInput("a tyre change player past 7").into());
     }
-    let Some(d) = input.devices.input_device(player as usize)? else {
-        return Err(BadInput("a tyre change player without a device").into());
-    };
+    let slot = input.devices.slot(player as usize)?;
     race.shared.tyre_change_mut().player = player;
-    let mut io = GameIo { o, race, device: d };
-    let mut gauge = Gauge {
-        gauge: d.gauge.get(),
-        stage: d.stage.get(),
-        clock: d.clock.get(),
+    let mut io = GameIo {
+        o,
+        race,
+        number: player as usize,
+        link: &slot.link,
     };
+    let mut gauge = input.devices.tyre_gauge(player as usize)?;
     let before = gauge;
     let result = turn(start, &mut gauge, &mut io)?;
     if gauge != before {
-        io.store(&gauge);
+        io.store(&gauge)?;
     }
     system.machine().scratch.set(result);
     Ok(result)
@@ -130,7 +126,6 @@ pub fn tyre_change_gauge(o: Owners<'static>, start: bool, player: u32) -> Result
 mod reference_vectors {
     use super::*;
     use crate::race::asm_test::{Rng, at_each_control_word};
-    use crate::race::viewer_screen_store::VIEWER_PANEL;
     use crate::test_support::own::race;
     use crate::test_support::vectors::{Recorder, word};
 
@@ -142,7 +137,7 @@ mod reference_vectors {
             tyre.time_scale,
             tyre.gauge_unit,
             tyre.log_two_ten,
-            VIEWER_PANEL.one.get(),
+            race().viewer_panel().one,
         ]
     }
 
@@ -153,7 +148,7 @@ mod reference_vectors {
         tyre.time_scale = v[1];
         tyre.gauge_unit = v[2];
         tyre.log_two_ten = v[3];
-        VIEWER_PANEL.one.set(v[4]);
+        race().viewer_panel_mut().one = v[4];
     }
 
     /// The five constants as they were, put back when dropped.

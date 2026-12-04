@@ -9,10 +9,10 @@
 //!   `size`), every pixel through `components_to_pixel` with the texture's format into it as
 //!   words or dwords by the kind's bytes a pixel (another number: fatal error 0x80A18775), rows
 //!   `pitch` apart from `pixels`, and unlocked.
-//! - A lock or unlock that fails is a fatal error (0x80218772, 0x80218773) when `reports.on` is
-//!   1; otherwise it is refused.
+//! - A lock that fails is a fatal error (0x80218772) when the reports are on; otherwise it is
+//!   refused.
 //!
-//! The two DirectDraw calls go through `Surfaces`, which the platform answers with
+//! The lock goes through `Surfaces`, which the platform answers with
 //! textures of its own. Refuses a texture of 0x140 or more, a record without its format, more than
 //! nine levels, a picture that halves to nothing, and what `ready_picture` refuses; a refusal after
 //! the picture was changed leaves it changed.
@@ -23,38 +23,31 @@ use crate::gfx::texture_pixels::{halvable, halve_texture};
 use crate::gfx::texture_upload::{Record, fatal, halvings_apart, ready_picture};
 use rc2k_core::gfx::uploads::{self};
 
-/// A level's surface locked and unlocked; an error is what DirectDraw returned.
+/// A level's surface locked, for its pixels to be written (they are the level's own: nothing to
+/// unlock).
 pub trait Surfaces {
-    /// The pixels and the pitch.
-    fn lock(&mut self, surface: u32) -> Result<(u32, u32), i32>;
-    fn unlock(&mut self, surface: u32) -> Result<(), i32>;
+    /// The pixels and the pitch; None for a surface with no memory.
+    fn lock(&mut self, surface: u32) -> Option<(u32, u32)>;
 }
 
 /// DirectDraw's own calls, the description being the game's.
 pub struct GameSurfaces<'a>(pub &'a Gfx);
 
 impl Surfaces for GameSurfaces<'_> {
-    fn lock(&mut self, surface: u32) -> Result<(u32, u32), i32> {
+    fn lock(&mut self, surface: u32) -> Option<(u32, u32)> {
         let card = &self.0.card;
-        match crate::d3d::device::lock_surface(surface, &card.upload.description) {
-            0 => Ok((
-                card.upload.description.pixels.get(),
-                card.upload.description.pitch.get(),
-            )),
-            e => Err(e),
-        }
-    }
-
-    fn unlock(&mut self, surface: u32) -> Result<(), i32> {
-        match crate::d3d::device::unlock_surface(surface) {
-            0 => Ok(()),
-            e => Err(e),
-        }
+        crate::draw_calls::texture_store::levels::lock_surface(surface, &card.upload.description)
+            .then(|| {
+                (
+                    card.upload.description.pixels.get(),
+                    card.upload.description.pitch.get(),
+                )
+            })
     }
 }
 
 fn direct_draw_failed(code: u32, gfx: &crate::gfx::owner::Gfx) -> Refused {
-    if gfx.reports.on.get() == 1 {
+    if gfx.reports.are_on() {
         fatal(code)
     } else {
         BadInput("DirectDraw failed and the original's stack goes astray").into()
@@ -115,7 +108,7 @@ pub fn upload_texture_picture(
             );
             surfaces
                 .lock(surface)
-                .map_err(|_| direct_draw_failed(0x8021_8772, gfx))?
+                .ok_or_else(|| direct_draw_failed(0x8021_8772, gfx))?
         };
         // The level written in one piece, so that the surface is unlocked whichever way it ends.
         let written = (|| -> Result<(), Refused> {
@@ -151,15 +144,7 @@ pub fn upload_texture_picture(
             }
             Ok(())
         })();
-        {
-            let _unlocking = crate::logfile::load_times::scope(
-                crate::logfile::load_times::Category::SurfaceUnlock,
-            );
-            let unlocked = surfaces.unlock(surface);
-            // A level that failed to write reports its own error; the unlock's is of no interest.
-            written?;
-            unlocked.map_err(|_| direct_draw_failed(0x8021_8773, gfx))?;
-        }
+        written?;
     }
     Ok(())
 }

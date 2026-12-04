@@ -4,14 +4,14 @@
 //! triangle's flags and object. This file holds its leaves.
 
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::CellX87;
-use crate::memory::session::PlainFloat;
 use crate::race::face_work::FaceWork;
 use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::DrawCtx;
 use crate::scene::polygon_store::PolygonEntry;
+use crate::scene::polygon_work_store::Sides;
 use rc2k_core::race::faces::Face;
+use rc2k_core::scene::polygon_mode::PolygonMode;
 
 /// The byte `n` of a byte table held as dwords; past it refused.
 fn table_byte(words: &[u32], n: u32, what: &'static str) -> Result<u32, BadInput> {
@@ -39,7 +39,7 @@ pub(super) fn face_depth_test_off(
 /// Turns depth writing back on when `face_depth_test_off` turned it off (`depth_test` set), then
 /// sets `depth_test` 0.
 fn face_depth_test_on(face: &FaceWork, part: &crate::scene::scratch_store::PartScratch) {
-    if rc2k_core::race::faces::depth_test_on(face.borrow().depth_test) {
+    if rc2k_core::race::faces::depth_test_on(face.borrow().depth_test != 0) {
         crate::scene::depth_test_on::depth_test_on(part);
     }
     face.borrow_mut().depth_test = 0u32;
@@ -78,14 +78,7 @@ fn face_turned_to_view(
         &crate::race::scene_points::no_own(),
         &Face(bytes),
         (half / 4) as usize,
-        &race
-            .frame
-            .view_and_records
-            .get()
-            .view_vars
-            .view_place_f
-            .each_ref()
-            .map(|c| PlainFloat::from_bits(c.bits())),
+        &race.frame.view_and_records.borrow().view_vars.view_place_f,
     )
 }
 
@@ -96,17 +89,17 @@ fn turned_to_view(
     points: &crate::race::scene_points::OwnPoints,
     f: &Face,
     triangle: usize,
-    place: &[PlainFloat; 3],
+    place: &[f32; 3],
 ) -> Result<u32, BadInput> {
     use crate::math::x87_float::{X, compare, int, ld};
-    if switches.scene_set_up() == 0 {
+    if !switches.scene_set_up() {
         return Ok(0);
     }
     let p = f.point(1 + triangle);
     let normal = f.normal(triangle);
     let at = crate::race::scene_points::point_number(course, points, p)?;
-    let along = |k: usize, view_at: &PlainFloat, normal: u32| -> Result<_, BadInput> {
-        Ok((int(at[k] as i32) - view_at.ld()) * ld(normal))
+    let along = |k: usize, view_at: &f32, normal: u32| -> Result<_, BadInput> {
+        Ok((int(at[k] as i32) - ld(*view_at)) * ld(normal))
     };
     let (x, y, z) = (
         along(0, &place[0], normal[0])?,
@@ -126,7 +119,7 @@ fn face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadInput> {
         &ctx.part.points,
         face,
         0,
-        &ctx.view.vars.view_place_f,
+        &ctx.view.vars.borrow().view_place_f,
     )?;
     work.borrow_mut().turned[0] = first;
     work.borrow_mut().turned[1] = 1u32;
@@ -138,7 +131,7 @@ fn face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadInput> {
             &ctx.part.points,
             face,
             1,
-            &ctx.view.vars.view_place_f,
+            &ctx.view.vars.borrow().view_place_f,
         )?;
         work.borrow_mut().turned[1] = second;
     }
@@ -163,7 +156,7 @@ fn frame_of(
 /// kind) go into `order_a` / `back_a` and `order_b` / `back_b`.
 pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadInput> {
     let work = &ctx.view.face;
-    let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock.get();
+    let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock;
     let (k1, k2) = (ctx.reads.numbers.ten.get(), ctx.reads.numbers.quarter.get());
     let texture = |object: u32| -> Result<u32, BadInput> {
         // The textures of the extended course format (256 and on) have their own tables.
@@ -227,27 +220,25 @@ fn draw_marked_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         &ctx.view.polygon,
     )?;
     crate::scene::fog_polygon::fog_polygon(ctx.part, ctx.view)?;
-    crate::scene::draw_polygon::draw_polygon_in_game(
+    crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
-        ctx.reads,
-        ctx.reads.screen,
+        &ctx.reads,
+        &ctx.reads.screen,
     )?;
     Ok(())
 }
 
-/// Sets `polygon_sides` and the next polygon flag to 1 when the face's first / second texture is
-/// animated (`texture_a` / `texture_b` not 0), else 0.
+/// Sets `polygon_sides` to whether the face's first / second texture is animated (`texture_a` /
+/// `texture_b` not 0).
 fn face_switches(poly: &crate::scene::polygon_work_store::PolygonWork, work: &FaceWork) {
     let [first, second] =
         rc2k_core::race::faces::switches([work.borrow().texture_a, work.borrow().texture_b]);
-    poly.scalars.borrow_mut().polygon_sides[0] = first;
-    poly.scalars.borrow_mut().polygon_sides[1] = second;
+    poly.scalars.borrow_mut().polygon_sides = Sides { first, second };
 }
 
 /// The light at scene point `n` (`light_colour_at`), 0 for -1.
 fn point_light(ctx: &DrawCtx<'_>, n: u32) -> Result<u32, Refused> {
-    let race = ctx.race;
     if n == u32::MAX {
         return Ok(0);
     }
@@ -258,11 +249,9 @@ fn point_light(ctx: &DrawCtx<'_>, n: u32) -> Result<u32, Refused> {
     ctx.view.light.borrow_mut().lit_place[2] = z;
     crate::race::frame_draw::light_colour_at(
         ctx.reads,
-        ctx.reads.net_race.get(),
         &ctx.part.points,
         &ctx.view.lamps,
         &ctx.view.light,
-        ctx.view.drawn_view(race),
     )?;
     let light: u32 = ctx.view.light.borrow().light_colour;
     Ok(light)
@@ -275,13 +264,12 @@ fn face_lights(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     let wanted: u32 = ctx.view.lamps.borrow().lamps_wanted;
     let lit = wanted != 0
         && rc2k_core::race::faces::corners_lit(
-            wanted,
             ctx.view.face.borrow().texture_a,
             ctx.view.face.borrow().polygon_mode,
         );
     if lit {
         crate::race::frame_draw::check_light_colour(
-            ctx.reads.work,
+            &ctx.reads.work.borrow(),
             ctx.reads.view,
             &ctx.view.lamps,
         )?;
@@ -299,7 +287,7 @@ fn face_lights(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
 }
 
 /// Cuts the face's polygon by depth (when some vertices are outside, `polygon_outside_count`) and
-/// to the screen, and draws it with three vertices or more (`scene::draw_polygon_in_game`);
+/// to the screen, and draws it with three vertices or more (`scene::draw_polygon_with_steps`);
 /// `polygon_drawn` 1.
 fn clip_and_draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     use rc2k_core::race::face_drawing::draws_polygon;
@@ -324,11 +312,11 @@ fn clip_and_draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     if !draws_polygon(ctx.view.polygon.scalars.borrow().polygon_vertex_count) {
         return Ok(());
     }
-    crate::scene::draw_polygon::draw_polygon_in_game(
+    crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
-        ctx.reads,
-        ctx.reads.screen,
+        &ctx.reads,
+        &ctx.reads.screen,
     )?;
     Ok(())
 }
@@ -341,6 +329,9 @@ fn face_out_of_view(ctx: &DrawCtx<'_>) -> Result<bool, Refused> {
     // The in-sight test is exact in `f64` (`rc2k_core::race::face_drawing::corner_in_sight`).
     use rc2k_core::race::face_drawing::{InSight, corner_in_sight};
     crate::race::frame_draw::points_there(ctx)?;
+    if crate::race::view_cuts::off().corners {
+        return Ok(false);
+    }
     let near = crate::race::view_store::NEAR.get();
     // The cone to the sides is as much wider as the view is wider than 4:3.
     let slope = crate::race::view_store::SLOPE.get()
@@ -525,9 +516,9 @@ pub(super) fn face_texture_coordinates(
         let mut scalars = poly.scalars.borrow_mut();
         scalars.polygon_textures[set.index] = c.size;
         if set.index == 0 {
-            scalars.plain_first = c.plain;
+            scalars.filter.first_plain = c.plain;
         } else {
-            scalars.plain_second = c.plain;
+            scalars.filter.second_plain = c.plain;
         }
     }
     set.put_mapping_and_uv(&mut work.borrow_mut(), c.mapping, c.uv);
@@ -630,7 +621,7 @@ fn draw_whole_quad(ctx: &DrawCtx<'_>) -> Result<bool, Refused> {
     crate::scene::project_polygon::project_polygon(
         ctx.part,
         &ctx.view.polygon,
-        ctx.reads,
+        &ctx.reads,
         ctx.view,
     )?;
     let outside = ctx.view.polygon.scalars.borrow().polygon_outside_count;
@@ -693,10 +684,8 @@ fn draw_face_triangles(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
 /// In a race with both triangles facing the view (`face_turned` + `face_turned[1]` 0) draws the
 /// face as one quad, else as triangles (`draw_face_triangles`).
 fn draw_face_polygons(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
-    let in_race: u32 = ctx.reads.switches.scene_set_up();
-    if in_race != 0
+    if ctx.reads.switches.scene_set_up()
         && rc2k_core::race::face_drawing::tries_quad(
-            in_race,
             ctx.view.face.borrow().turned[0],
             ctx.view.face.borrow().turned[1],
         )
@@ -732,11 +721,9 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     let mode = face_mode(second, picked);
     trap.finish()?;
     let wanted: u32 = ctx.view.lamps.borrow().lamps_wanted;
-    if wanted != 0
-        && rc2k_core::race::faces::corners_lit(wanted, ctx.view.face.borrow().texture_a, mode)
-    {
+    if wanted != 0 && rc2k_core::race::faces::corners_lit(ctx.view.face.borrow().texture_a, mode) {
         crate::race::frame_draw::check_light_colour(
-            ctx.reads.work,
+            &ctx.reads.work.borrow(),
             ctx.reads.view,
             &ctx.view.lamps,
         )?;
@@ -855,7 +842,6 @@ fn halfway_entry(
 /// then the triangles (0, 3, 5), (1, 4, 3), (2, 5, 4), (3, 4, 5) are each clipped and drawn
 /// (`clip_and_draw_face`). Refused (before anything): no points, or what `light_colour_at` refuses.
 fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
-    let race = ctx.race;
     use crate::race::frame_draw::add_colours;
     let mut lit = false;
     for s in 0..3 {
@@ -865,17 +851,21 @@ fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         }
     }
     if !lit {
-        return crate::scene::draw_clipped_polygon::draw_clipped_polygon_in_game(ctx);
+        return crate::scene::draw_clipped_polygon::draw_clipped_polygon_with_steps(ctx);
     }
     crate::race::frame_draw::points_there(ctx)?;
-    crate::race::frame_draw::check_light_colour(ctx.reads.work, ctx.reads.view, &ctx.view.lamps)?;
+    crate::race::frame_draw::check_light_colour(
+        &ctx.reads.work.borrow(),
+        ctx.reads.view,
+        &ctx.view.lamps,
+    )?;
     ctx.view.polygon.scalars.borrow_mut().polygon_next_record = crate::scene::polygon::pool_start();
     let vertex_count = ctx.view.polygon.scalars.borrow().polygon_vertex_count;
     plain_list(&ctx.part.polygon, &ctx.view.polygon, vertex_count, 6);
     crate::scene::project_polygon::project_polygon(
         ctx.part,
         &ctx.view.polygon,
-        ctx.reads,
+        &ctx.reads,
         ctx.view,
     )?;
     if ctx.view.polygon.scalars.borrow().polygon_outside_count
@@ -933,16 +923,14 @@ fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         );
         crate::race::frame_draw::light_colour_at(
             ctx.reads,
-            ctx.reads.net_race.get(),
             &ctx.part.points,
             &ctx.view.lamps,
             &ctx.view.light,
-            ctx.view.drawn_view(race),
         )?;
         let light: u32 = ctx.view.light.borrow().light_colour;
         to.lamp_light.set(light);
     }
-    let mode5 = ctx.view.face.borrow().polygon_mode == 5;
+    let mode5 = ctx.view.face.borrow().polygon_mode == PolygonMode::Glossed.word();
     for slot in 0..6 {
         let e = entry(&ctx.part.polygon, slot);
         if mode5 {
@@ -1045,7 +1033,7 @@ fn draw_back_face(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
 /// the face drawn.
 fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
     use rc2k_core::race::face_drawing::{flipped, has_objects, side_drawn, two_sided};
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         face_materials(ctx, face)?;
         ctx.view.face.borrow_mut().turned[0] = 0u32;
         ctx.view.face.borrow_mut().turned[1] = 0u32;
@@ -1167,17 +1155,22 @@ mod vector_tests {
         let race = race();
         let kept_course = *race.course.course.borrow();
         let kept_switches = race.shared.switches.borrow().clone();
-        let kept = Snapshot::of(&["owners.race.frame.view_and_records"]);
+        let kept_place = race.frame.view_and_records.borrow().view_vars.view_place_f;
         let mut vectors = Vectors::open("race.course_faces.face_turned_to_view", Kind::Exact, 1);
         let mut r = Rng(11);
         let mut points = [0u32; 12];
         let mut face = [0u32; 0x20];
-        let place = &race.frame.view_and_records.get().view_vars.view_place_f;
         at_each_control_word(|| {
             for _ in 0..20000 {
-                race.shared.switches.borrow_mut().scene_set_up = r.below(8);
-                for cell in place {
-                    cell.set(f32::from_bits(r.float()));
+                race.shared.switches.borrow_mut().scene_set_up = r.below(8) != 0;
+                for place in &mut race
+                    .frame
+                    .view_and_records
+                    .borrow_mut()
+                    .view_vars
+                    .view_place_f
+                {
+                    *place = f32::from_bits(r.float());
                 }
                 for q in points.iter_mut() {
                     *q = r.int() as u32;
@@ -1195,7 +1188,11 @@ mod vector_tests {
                 vectors.check(&[got], |a, b| a == b, || format!("{face:x?} {points:x?}"));
             }
         });
-        kept.restore();
+        race.frame
+            .view_and_records
+            .borrow_mut()
+            .view_vars
+            .view_place_f = kept_place;
         *race.shared.switches.borrow_mut() = kept_switches;
         *race.course.course.borrow_mut() = kept_course;
         vectors.finish();

@@ -6,14 +6,15 @@ use crate::audio::sample_records::SampleRecords;
 use crate::audio::samples::sample_mode;
 use crate::audio::voices::*;
 use crate::errors::{BadInput, Refused};
+use rc2k_core::audio::modes::SoundMode;
 
 pub(super) fn sample_mode_of(
     records: &SampleRecords,
-    mode: u32,
+    mode: SoundMode,
     sound: u32,
 ) -> Result<u32, Refused> {
     if (sound as i32) < 0 {
-        return Ok(mode);
+        return Ok(mode.bits());
     }
     if sound >= SAMPLES {
         return Err(BadInput("a sound of 0x1CD or more").into());

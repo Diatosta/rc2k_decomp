@@ -4,7 +4,9 @@
 The layer map is in LAYERS below (explained in the wiki page Code-layers): a module may use modules of
 its own layer and of lower layers; a use of a higher layer is a violation. Three further rules:
   * the system crates (sdl3_sys, libc, windows_sys, dear_imgui_*, mdns_sd) only under
-    src/platform/ (EXTERN_HOMES lists the few other homes allowed);
+    rc2k_platform/src/ (EXTERN_HOMES lists the few other homes allowed); this covers src/,
+    rc2k_core/src/ and rc2k_base/src/ too;
+  * inside rc2k_platform/src/ the ffi modules use no sibling module (`ffi-up`);
   * rc2k_core does no I/O, time, threads, env or process calls (CORE_BANNED);
   * the tools (debug, remote) are used by game code only through their doors (TOOL_DOORS).
 Test code (`#[cfg(test)]` items and modules, files named tests.rs / *_tests.rs, test_support)
@@ -23,15 +25,17 @@ from collections import Counter, defaultdict
 
 # Lower number = lower layer. A module may use its own layer and below.
 LAYERS = {
-    # 0: foundation: no game knowledge, no platform calls of its own.
+    # 0: foundation: no game knowledge, no platform calls of its own. These modules live in the
+    # crate rc2k_base, below the program, which the compiler keeps from looking up; the entries
+    # stay for the uses of them (the program re-exports them under the same paths).
     "errors": 0, "memory": 0, "math": 0, "strings": 0, "program_log": 0,
     # 1: the platform: the only code that talks to the system and to SDL.
-    "platform": 1, "threading": 1, "logfile": 1, "files": 1, "clock": 1, "language": 1,
+    "platform": 1, "platform_link": 1, "threading": 1, "logfile": 1, "files": 1, "clock": 1, "language": 1,
     # 2: engine services over the platform: drawing, pictures, sound, input, film, wire.
-    "render": 2, "gfx": 2, "text": 2, "d3d": 2, "audio": 2, "sound": 2, "input": 2, "video": 2, "net": 2,
+    "render": 2, "gfx": 2, "text": 2, "draw_calls": 2, "audio": 2, "sound": 2, "input": 2, "video": 2, "net": 2,
     # 3: the simulation and the race.
     "physics": 3, "scene": 3, "effects": 3, "hud": 3, "drive": 3, "race": 3,
-    "records": 3, "saves": 3, "settings": 3, "service": 3,
+    "records": 3, "saves": 3, "settings": 3, "service": 3, "game_data": 3,
     # 4: the front end: menus, screens, the installer, dialogs.
     "menu": 4, "screens": 4, "save_code": 4, "install": 4, "first_run": 4,
     "error_dialog": 4, "single_copy": 4,
@@ -67,7 +71,7 @@ TOOL_DOORS = {
 TOOLS = {"debug", "remote"}
 EXTERN = ["sdl3_sys", "libc", "windows_sys", "dear_imgui_rs", "dear_imgui_sys", "mdns_sd"]
 # Only the platform names the system crates.
-EXTERN_HOMES = ("src/platform/",)
+EXTERN_HOMES = ("rc2k_platform/src/",)  # the platform crate
 CORE_BANNED = ["std::fs", "std::net", "std::thread", "std::time", "std::env", "std::process",
                "std::io::stdin", "std::io::stdout", "Instant::", "SystemTime::"]
 # Value types under those paths that do no I/O: a duration, an address.
@@ -200,7 +204,7 @@ def main():
     matrix = Counter()
     violations = []       # (kind, file, line, from, to, item)
     unknown = Counter()
-    for root in ("src", "rc2k_core/src"):
+    for root in ("src", "rc2k_core/src", "rc2k_base/src", "rc2k_platform/src"):
         for folder, _, files in os.walk(root):
             for f in sorted(files):
                 if not f.endswith(".rs"):
@@ -213,12 +217,23 @@ def main():
                         for banned in CORE_BANNED:
                             if banned in CORE_VALUE_TYPES.sub("", text):
                                 violations.append(("core-io", rel, n, "rc2k_core", banned, None))
-                    elif not rel.startswith(EXTERN_HOMES):
+                    if not rel.startswith(EXTERN_HOMES):
                         for ext in EXTERN:
                             if re.search(r"\b%s::" % ext, text):
-                                violations.append(("extern", rel, n, src, ext, None))
+                                violations.append(("extern", rel, n, src or rel.split("/")[0], ext, None))
                                 break
-                if core:
+                if core or rel.startswith("rc2k_base/"):
+                    # Their layers are the compiler's (the crates look only downward); only the
+                    # rules above apply.
+                    continue
+                if rel.startswith("rc2k_platform/"):
+                    # The platform crate's modules are its own (`crate::os`); only the rule that
+                    # ffi uses no sibling module applies inside it. The foundation's modules, which
+                    # the crate imports from rc2k_base under the same names, are not siblings.
+                    if "/ffi/" in rel:
+                        for n, to, item in references(rel):
+                            if to != "ffi" and LAYERS.get(to) != 0:
+                                violations.append(("ffi-up", rel, n, "platform::ffi", "platform::" + to, item))
                     continue
                 for n, to, item in references(rel):
                     if to == src:
@@ -269,7 +284,7 @@ def main():
         la = LAYER_NAMES[LAYERS[a]] if a in LAYERS else "ffi"
         lb = LAYER_NAMES[LAYERS[b]] if b in LAYERS else "platform"
         print(f"  {a:14} -> {b:14} {c:5} uses in {len(pair_files[(a, b)]):3} files   ({la} -> {lb})")
-    print("\nsystem crates outside src/platform/ (file: lines):")
+    print("\nsystem crates outside rc2k_platform/src/ (file: lines):")
     ext = Counter((v[1], v[4]) for v in violations if v[0] == "extern")
     for (rel, crate), c in ext.most_common():
         print(f"  {rel}: {c} lines of {crate}")

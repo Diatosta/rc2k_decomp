@@ -32,7 +32,7 @@ const ROW_STEP: i32 = 0x1B;
 /// words.
 fn binding_picture(
     o: crate::owners::Owners<'static>,
-    player: crate::menu::standings::PlayerCell,
+    player: crate::game_data::players_store::PlayerCell,
     row: rc2k_core::input::profile::Row,
 ) -> Option<(
     rc2k_core::input::icons::Family,
@@ -67,7 +67,7 @@ fn binding_picture(
 pub fn binding_text(
     o: crate::owners::Owners<'static>,
     controls: &crate::screens::controls_store::ControlsScreen,
-    player: crate::menu::standings::PlayerCell,
+    player: crate::game_data::players_store::PlayerCell,
     row: rc2k_core::input::profile::Row,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<Vec<u8>, Refused> {
@@ -130,15 +130,15 @@ pub fn draw_control_bindings(
     canvas: &mut dyn Canvas,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     let controls = &menus.screens.controls;
     let Some(player) =
-        crate::menu::player::player(menus, menus.screens.event.read().current_player)
+        crate::game_data::player::player(&data.slots, menus.screens.event.read().current_player)
     else {
         return Err(BadInput("no current player").into());
     };
-    let learning: u32 = controls.learning.get();
-    let learning_row: u32 = controls.learned.get();
+    let learning = controls.learning.get();
     use crate::menu::axes_items::{
         ROWS_PER_PAGE, page_shown, row_at, row_label, set_look, shifter_on, shown_look,
     };
@@ -148,13 +148,13 @@ pub fn draw_control_bindings(
     let mut texts: [Vec<u8>; ROWS_PER_PAGE] = Default::default();
     let mut learnt = None;
     let mut pictures = Vec::new();
-    let shifter = shifter_on(menus, o.input);
+    let shifter = shifter_on(menus, o.input, data);
     for (slot, text) in texts.iter_mut().enumerate() {
         let row = row_at(controls, shifter, slot);
         let label = row.map_or(id::BLANK, row_label);
         set_look(menus, 2 + slot as u32, shown_look(label), row.is_none())?;
         if let Some(row) = row {
-            let learning_this = learning == 1 && row.control() == learning_row;
+            let learning_this = learning.is_some_and(|l| row.control() == l.control);
             if learning_this {
                 learnt = Some(slot);
             } else if let Some(picture) = binding_picture(o, player, row) {

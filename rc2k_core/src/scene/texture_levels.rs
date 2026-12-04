@@ -35,7 +35,8 @@ pub const TYRE_TITLE_TEXTURE: u32 = 0x3F0;
 
 /// The textures of the third and fourth players' map pictures in a split screen of three or four:
 /// textures of their own beside the two the first and second players' maps use, the same size
-/// and format (numbers no stage's object names). They are made only for such a race.
+/// and format (numbers no stage's object names). They are made only for a stage that may show
+/// such parts (`race::layouts::splits_past_two`: such a race, or a viewed replay's group).
 pub const FURTHER_MAP_TEXTURES: [u32; 2] = [0x3F1, 0x3F2];
 
 /// The runs after the kinds' slots.
@@ -148,7 +149,7 @@ impl LevelTables<'_> {
         let mut added = 0u32;
         let level = if other { k.other_level } else { k.level };
         for (n, &p) in prefs.iter().enumerate() {
-            if p != 0 && p != u32::MAX {
+            if p != 0 && p != super::pictures::NONE {
                 added = added.wrapping_add(k.step);
                 let slot = k.first as usize + n;
                 self.tags[slot] = k.tag;

@@ -3,20 +3,26 @@
 //! it; each is run at the next pump and answered with a line in `reply`, `<id> <answer>`.
 //! Keys and buttons are SDL events, so they take the path real ones take.
 //!
-//!     <id> key <scancode name> <ms>      a press of ms (a letter, digit or space also typed into a field being edited)
-//!     <id> down|up <scancode name>       held until told
-//!     <id> pad <button name> <ms>        a gamepad button (the menus' side)
-//!     <id> joy attach                    a plain stand-in stick plugged in (4 axes, 17
-//!                                        buttons, 1 hat; USB ids 0x1209 / 0x5253)
-//!     <id> joy axis <n> <value>          its axis n set (-32768 .. 32767)
-//!     <id> joy button <n> <0|1>          its button n let go or pressed
-//!     <id> joy detach                    the stick unplugged
-//!     <id> gamepad attach|axis|button|detach   a stand-in gamepad in SDL's standard layout, set the same way
-//!     <id> shot <name>                   the next frame to <name>.raw, BGRA; answers its size
-//!     <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
-//!     <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
-//!     <id> state                         frames, race flag, menu, highlighted item
-//!     <id> quit                          as closing the window
+//! ```text
+//! <id> key <scancode name> <ms>      a press of ms (a letter, digit or space also typed into a field being edited)
+//! <id> down|up <scancode name>       held until told
+//! <id> pad <button name> <ms>        a gamepad button (the menus' side)
+//! <id> joy attach                    a plain stand-in stick plugged in (4 axes, 17
+//!                                    buttons, 1 hat; USB ids 0x1209 / 0x5253)
+//! <id> joy axis <n> <value>          its axis n set (-32768 .. 32767)
+//! <id> joy button <n> <0|1>          its button n let go or pressed
+//! <id> joy detach                    the stick unplugged
+//! <id> gamepad attach|axis|button|detach   a stand-in gamepad in SDL's standard layout, set the same way
+//! <id> shot <name>                   the next frame to <name>.raw, BGRA; answers its size
+//! <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
+//! <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
+//! <id> state                         frames, race flag, menu, highlighted item
+//! <id> quit                          as closing the window
+//! ```
+//!
+//! `RC2K_HELD_SHOTS` (frame numbers, comma-separated; with `RC2K_HELD_RACE`): the frame shown after
+//! each of those frames of the held race (the race's first frame is 1) is saved as
+//! `held_<number>.raw`, the same picture in every run of the race.
 //!
 //! `RC2K_SHOT_CLOCKS` (car 0's replay clocks, comma-separated): playing a replay, the frame
 //! drawn after each of those ticks is saved as `replay_<clock>.raw` (BGRA; its size in
@@ -31,7 +37,6 @@ use crate::owners::Owners;
 use crate::platform::ffi::sdl_input;
 use crate::race::owner::Race;
 use crate::race::owner_course::Course;
-use sdl3_sys::everything::*;
 use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
@@ -46,8 +51,8 @@ fn folder() -> Option<&'static PathBuf> {
 }
 
 enum Release {
-    Key(SDL_Scancode),
-    Pad(SDL_GamepadButton),
+    Key(sdl_input::Scancode),
+    Pad(sdl_input::GamepadButton),
 }
 
 #[derive(Default)]
@@ -230,7 +235,7 @@ fn reply(id: &str, answer: &str) {
     }
 }
 
-fn key(scancode: SDL_Scancode, down: bool) {
+fn key(scancode: sdl_input::Scancode, down: bool) {
     sdl_input::push_key_event(scancode, down);
 }
 
@@ -245,12 +250,12 @@ fn typed_char(name: &str) -> Option<char> {
     }
 }
 
-fn pad(button: SDL_GamepadButton, down: bool) {
+fn pad(button: sdl_input::GamepadButton, down: bool) {
     sdl_input::push_gamepad_button_event(button, down);
 }
 
 /// The stand-in stick (`joy attach`): its id and its handle, open for setting its values.
-static STICK: Mutex<Option<(SDL_JoystickID, sdl_input::Joystick)>> = Mutex::new(None);
+static STICK: Mutex<Option<(sdl_input::JoystickId, sdl_input::Joystick)>> = Mutex::new(None);
 
 /// `RC2K_REMOTE_STICK`: the stand-in stick plugged in as SDL's joysticks start, so the game
 /// lists it with the others at its start (`joy attach` later is a pad plugged in while it runs).
@@ -337,12 +342,12 @@ fn stick(words: &[&str]) -> Option<String> {
     }
 }
 
-fn scancode(name: &str) -> Option<SDL_Scancode> {
+fn scancode(name: &str) -> Option<sdl_input::Scancode> {
     // The commands' words are split at spaces: an underscore stands for one ("Keypad_0").
     sdl_input::scancode_from_name(&name.replace('_', " "))
 }
 
-fn button(name: &str) -> Option<SDL_GamepadButton> {
+fn button(name: &str) -> Option<sdl_input::GamepadButton> {
     sdl_input::gamepad_button_from_name(name)
 }
 
@@ -362,13 +367,20 @@ pub fn note_open(path: &[u8]) {
 
 /// The car `state` reports: the viewed car's block in a race. With several cars the work car
 /// holds whichever was stepped last between frames.
-fn driven_car<'a>(race: &'a Race, course: &Course) -> &'a crate::physics::car_store::Car {
-    let viewed = race
-        .car_blocks()
-        .of(race.shared.view.get().view_blocks[0].get());
+fn driven_car(race: &Race, course: &Course) -> crate::physics::car_store::Car {
+    let viewed = crate::race::blocks_store::CarBlocks::index_of(race.shared.view().view_blocks[0]);
     match viewed {
-        Some(car) if course.in_race() => car,
-        _ => race.shared.car(),
+        Some(n) if course.in_race() => race.car_blocks().cars[n].clone(),
+        _ => race.shared.car().clone(),
+    }
+}
+
+/// Sets the driven car's time left (the car `driven_car` names).
+fn set_driven_time_left(race: &Race, course: &Course, value: u32) {
+    let viewed = crate::race::blocks_store::CarBlocks::index_of(race.shared.view().view_blocks[0]);
+    match viewed {
+        Some(n) if course.in_race() => race.car_blocks_mut().cars[n].time_left = value,
+        _ => race.shared.car_mut().time_left = value,
     }
 }
 
@@ -377,7 +389,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
     let screens = &o.menus.screens;
     #[allow(non_snake_case)]
     let CAR = driven_car(race, course);
-    let at = CAR.checkpoint.get() as usize;
+    let at = CAR.checkpoint as usize;
     // The stage line ahead, for `tools/remote.py pilot`.
     let (ahead_map, near_map) = race.checkpoints().read(|tables| {
         let last = tables.map_x.len() - 1;
@@ -395,40 +407,44 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         u32::from(course.in_race()),
         screens.loop_flags.menu.get().ok(),
         screens.loop_flags.read().item,
-        o.system.session.flags.window_focused.get(),
-        CAR.speed.get(),
-        CAR.stage_time.get(),
-        CAR.splits_passed.get(),
-        CAR.finish_flag.get(),
-        CAR.stuck_count.get(),
-        race.shared.vars.get().checkpoint_count.get(),
+        u32::from(o.system.session.flags.window_focused.is_set()),
+        CAR.speed,
+        CAR.stage_time,
+        CAR.splits_passed,
+        CAR.finish_flag,
+        CAR.stuck_count,
+        race.shared.vars().checkpoint_count,
         at,
-        CAR.map_place[0].get() as i32,
-        CAR.map_place[1].get() as i32,
+        CAR.map_place[0] as i32,
+        CAR.map_place[1] as i32,
         ahead_map.0,
         ahead_map.1,
         near_map.0,
         near_map.1,
-        o.audio.state.channels_used.get(),
+        o.audio
+            .state
+            .facts
+            .channels_used
+            .load(std::sync::atomic::Ordering::Relaxed),
         LAST_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed),
-        CAR.car_heading.get() as i32,
-        CAR.gear.get(),
-        CAR.gearbox_kind.get(),
-        CAR.driver_kind.get(),
+        CAR.car_heading as i32,
+        CAR.gear,
+        CAR.gearbox_kind.word(),
+        CAR.driver_kind.word(),
         race.shared.run().gear_inputs.steer as i32,
         race.shared.run().gear_inputs.first,
         race.shared.run().gear_inputs.second,
         race.shared.run().gear_inputs.hold,
         race.shared.run().gear_inputs.gear_up,
         race.shared.run().gear_inputs.gear_down,
-        CAR.crash_matrix.get()[..12]
+        CAR.crash_matrix[..12]
             .iter()
             .map(|value| format!("{value:.2}"))
             .collect::<Vec<_>>()
             .join(","),
         // The players' cars and the car the car choice shows, for the menus' checks.
-        (0..crate::menu::player::PLAYERS)
-            .filter_map(|p| crate::menu::player::player(o.menus, p))
+        (0..crate::game_data::player::PLAYERS)
+            .filter_map(|p| crate::game_data::player::player(&o.data.slots, p))
             .map(|p| p.get().car_number.to_string())
             .collect::<Vec<_>>()
             .join(","),
@@ -438,15 +454,14 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
 }
 
 /// The cars of the race in progress.
-fn race_cars(race: &Race) -> &[crate::physics::car_store::Car] {
-    let n = (race.shared.view.get().race_cars.get() as usize).min(8);
-    &race.car_blocks().cars[..n]
+fn race_cars(race: &Race) -> Vec<crate::physics::car_store::Car> {
+    let n = (race.shared.view().race_cars as usize).min(8);
+    race.car_blocks().cars[..n].to_vec()
 }
 
 /// The lobby chat box's text as the player sees it: its lines joined by `|`.
 fn chat_lines(o: &Owners<'static>) -> String {
-    let _received = o.net.lock_received();
-    let chat = o.net.vars.chat.read();
+    let chat = o.net.lobby().chat.read();
     let end = chat.iter().position(|&b| b == 0).unwrap_or(chat.len());
     String::from_utf8_lossy(&chat[..end])
         .split('\n')
@@ -494,7 +509,7 @@ pub fn autodrive_keys(race: &Race, checkpoint: u32) -> u32 {
         if *held == 0 {
             crate::program_log::log(&format!(
                 "remote: the reset key let go at checkpoint {checkpoint} (stage time {})",
-                race.shared.car().stage_time.get()
+                race.shared.car().stage_time
             ));
         }
         return rc2k_core::drive::controls::RESET_KEY;
@@ -524,12 +539,13 @@ fn run(o: &Owners<'static>, line: &str) {
     // frames and `RC2K_SPEED` runs fast, so a hold lasts the same number of game ticks at any speed.
     let due = |w: Option<&&str>| {
         crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
-            .wrapping_add(w.and_then(|m| m.parse().ok()).unwrap_or(100))
+            .after(w.and_then(|m| m.parse().ok()).unwrap_or(100))
+            .get()
     };
     let answer = match (*command, rest) {
         // The arcade's countdown, so a test can reach a level's end whatever the pilot's pace.
         ("time", [n]) => n.parse().ok().map(|n: u32| {
-            driven_car(o.race, course).time_left.set(n);
+            set_driven_time_left(o.race, course, n);
             "ok".to_string()
         }),
         ("key", [name, tail @ ..]) => scancode(name).map(|code| {
@@ -591,7 +607,7 @@ fn run(o: &Owners<'static>, line: &str) {
         }),
         // The right stick's vertical axis of the stand-in gamepad, -32768 .. 32767.
         ("padaxis", ["righty", value]) => value.parse::<i16>().ok().map(|v| {
-            sdl_input::push_gamepad_axis_event(SDL_GAMEPAD_AXIS_RIGHTY, v);
+            sdl_input::push_gamepad_right_stick_y(v);
             "ok".to_string()
         }),
         ("joy", words) => stick(words),
@@ -618,14 +634,14 @@ fn run(o: &Owners<'static>, line: &str) {
             .ok()
             .zip(height.parse::<usize>().ok())
             .map(|(w, h)| {
-                if let Ok(screen) = crate::platform::SCREEN.lock()
+                if let Ok(screen) = crate::shell::screen::SCREEN.lock()
                     && let Some(screen) = screen.as_ref()
                 {
                     screen.window.set_size(w, h);
                 }
                 // The handheld's GL draws on its panel, not on a window of its own.
                 #[cfg(not(handheld))]
-                if let Some(gl) = crate::render::gles::window() {
+                if let Some(gl) = crate::render::session::window() {
                     gl.set_size(w, h);
                 }
                 "ok".to_string()
@@ -644,9 +660,9 @@ fn run(o: &Owners<'static>, line: &str) {
                 .map(|(n, car)| {
                     format!(
                         "{n}:{}@{},{}",
-                        car.checkpoint.get(),
-                        car.position.bits_at(0) as i32,
-                        car.position.bits_at(2) as i32
+                        car.checkpoint,
+                        car.position[0].to_bits() as i32,
+                        car.position[2].to_bits() as i32
                     )
                 })
                 .collect::<Vec<_>>()
@@ -662,7 +678,7 @@ fn run(o: &Owners<'static>, line: &str) {
         // The 3D's renderer swapped in game: `gpu`, `gl` or `software`.
         ("renderer", [name]) => crate::render::choice::parse(name).map(|wish| {
             #[cfg(not(handheld))]
-            let done = crate::platform::swap_renderer(o, wish);
+            let done = crate::shell::screen::swap_renderer(o, wish);
             #[cfg(handheld)]
             let done: Result<(), String> = {
                 let _ = wish;
@@ -680,7 +696,7 @@ fn run(o: &Owners<'static>, line: &str) {
             field[..host.len()].copy_from_slice(host.as_bytes());
             o.net.setup().host_address.write(&field);
             crate::net::invite::offer(crate::net::invite::Invite {
-                provider: crate::net::store::SP_TCPIP,
+                provider: rc2k_core::net::address::SP_TCPIP,
                 instance: None,
             });
             Some("ok".to_string())
@@ -749,7 +765,7 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     note_slow_frame(o.race, o.gfx, course, now);
     let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
     pending().releases.retain(|(when, release)| {
-        if (clock.wrapping_sub(*when) as i32) < 0 {
+        if !clock.has_reached(rc2k_core::system::time::Millis::new(*when)) {
             return true;
         }
         match release {
@@ -795,7 +811,7 @@ fn note_slow_frame(race: &Race, gfx: &Gfx, course: &Course, now: Instant) {
         let car = driven_car(race, course);
         crate::program_log::log(&format!(
             "remote: slow frame {ms} ms at checkpoint {} (frame {})",
-            car.checkpoint.get(),
+            car.checkpoint,
             gfx.drawing.draw_surface.frames.get()
         ));
     }
@@ -824,7 +840,7 @@ pub fn shots_on() -> bool {
     folder().is_some() && !shot_clocks().is_empty()
 }
 
-/// The replay's stage about to load (`race::viewer_load_stage`): with `RC2K_SHOT_CLOCKS`
+/// The replay's stage about to load (`menu::replay_viewer::load_stage`): with `RC2K_SHOT_CLOCKS`
 /// set, the game's clock held as when it records a replay as pictures (`tick_count` reads
 /// `picture_clock`), from one value, and the random numbers (the camera's shake, the
 /// replay's cameras, some sounds) from one state: the menus before took a number of them
@@ -838,8 +854,7 @@ pub fn shots_loading(
     if !shots_on() {
         return;
     }
-    clock.started.set(1);
-    clock.clock.set(0x10000);
+    clock.start(rc2k_core::system::time::Millis::new(0x10000));
     reseed(&race.shared.random, effects);
     // The scene's clock as the menus left it (their time on screen) is the snow's first
     // step's start: the held clock's from here.
@@ -931,6 +946,16 @@ fn reseed(random: &crate::math::next_random::Randoms, effects: &crate::effects::
     crate::menu::launch::reseed(random, effects, 0x1234_5678, 0x8765_4321);
 }
 
+/// The held race's frames to save a shot after (`RC2K_HELD_SHOTS`).
+fn held_shot_frames() -> &'static [u32] {
+    static FRAMES: OnceLock<Vec<u32>> = OnceLock::new();
+    FRAMES.get_or_init(|| {
+        std::env::var("RC2K_HELD_SHOTS")
+            .map(|v| v.split(',').filter_map(|c| c.trim().parse().ok()).collect())
+            .unwrap_or_default()
+    })
+}
+
 /// A race frame drawn (`drive::race_frame`): the held clock 10 ms on, unless the game is
 /// recording pictures itself (`race::replay_screenshot` moves it then).
 pub fn shot_frame_drawn(race: &Race, picture_clock: &crate::clock::tick_count::PictureClock) {
@@ -943,15 +968,16 @@ pub fn shot_frame_drawn(race: &Race, picture_clock: &crate::clock::tick_count::P
             held.wrapping_add(held_step())
         };
         HELD_CLOCK.store(next.max(1), Relaxed);
+        let frame = (next.max(1) - HELD_START) / held_step() + 1;
+        if held_shot_frames().contains(&frame) {
+            pending().shot = Some(("held".to_string(), format!("held_{frame}")));
+        }
     }
     if !shots_on() {
         return;
     }
-    let panel = race.viewer_panel();
-    if picture_clock.started.get() == 1 && panel.replay_recording.get() != 1 {
-        picture_clock
-            .clock
-            .set(picture_clock.clock.get().wrapping_add(10));
+    if race.viewer_panel().replay_recording != 1 {
+        picture_clock.advance(10);
     }
 }
 
@@ -1270,25 +1296,22 @@ pub fn sim_hash_step(race: &Race) {
     if !*ON.get_or_init(|| std::env::var_os("RC2K_SIM_HASH").is_some()) {
         return;
     }
-    let mut groups = crate::drive::sim_hash::car_blocks_groups(
-        race.shared.car_blocks.get(),
-        race.shared.car_parts.get(),
-    );
+    let mut groups =
+        crate::drive::sim_hash::car_blocks_groups(&race.car_blocks(), &race.shared.car_parts());
     let staging = race.replay.staging();
     let bytes = staging.to_bytes();
     groups.push(crate::drive::sim_hash::staging_group(&bytes));
     let tick = TICKS.fetch_add(1, Relaxed);
     if std::env::var_os("RC2K_SIM_FIELDS").is_some() && tick < 40 {
-        crate::drive::sim_hash::log_fields(
-            race.shared.car_blocks.get(),
-            race.shared.car_parts.get(),
-            tick,
-        );
+        crate::drive::sim_hash::log_fields(&race.car_blocks(), &race.shared.car_parts(), tick);
     }
     crate::program_log::log(&format!(
         "sim hash {tick}: {:016x}, random {:08x}",
         crate::drive::sim_hash::total(&groups),
-        race.shared.random.state.get()
+        race.shared
+            .random
+            .state
+            .load(std::sync::atomic::Ordering::Relaxed)
     ));
     // With `RC2K_SIM_CHUNKS` too: each car block's hash, to find which part of the blocks
     // differs between two runs.

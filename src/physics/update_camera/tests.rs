@@ -19,8 +19,8 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_1(
-                    race().shared.car(),
+                set_camera_angles(
+                    &mut race().shared.car_mut(),
                     &crate::test_support::race_places::numbers(),
                     *view(a[0], 0),
                 );
@@ -40,12 +40,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_2(
+                set_camera_vector(
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::race()
-                        .frame
-                        .view_and_records
-                        .get(),
+                    &crate::test_support::own::race().frame.view_and_records,
                     *view(a[0], 0),
                 );
             },
@@ -58,16 +55,14 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                let car = crate::test_support::own::race().shared.car();
+                let mut car = crate::test_support::own::race().shared.car_mut();
                 // The block reads the zoom as a whole number (the 384 the step puts there).
-                x87_3(
-                    car,
+                let zoom = car.camera_zoom.to_bits() as i32;
+                set_camera_zoom(
+                    &mut car,
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::race()
-                        .frame
-                        .view_and_records
-                        .get(),
-                    car.camera_zoom.get().to_bits() as i32,
+                    &crate::test_support::own::race().frame.view_and_records,
+                    zoom,
                 );
             },
         },
@@ -103,10 +98,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_4(
-                    race().shared.physics_tables.get(),
+                set_view_focus_points(
+                    &race().shared.physics_tables(),
                     &crate::test_support::race_places::numbers(),
-                    race().frame.view_and_records.get(),
+                    &race().frame.view_and_records,
                     &core::array::from_fn(|k| {
                         if k < 10 {
                             crate::math::x87_mem::Base::dword(a[0], 4 * k)
@@ -124,7 +119,7 @@ fn blocks() -> Vec<Block> {
                 writes: &[(0x31A674, Out::F)],
             }],
             ulps: 0,
-            plain: |_| x87_5(race().shared.car()),
+            plain: |_| set_switch_share(&mut race().shared.car_mut()),
         },
         Block {
             name: "update_camera line 205",
@@ -141,7 +136,9 @@ fn blocks() -> Vec<Block> {
                 writes: &[(0x208B50, Out::I), (0x208B54, Out::I), (0x208B58, Out::I)],
             }],
             ulps: 0,
-            plain: |_| x87_6(&mut race().physics.camera_mut(), race().shared.car()),
+            plain: |_| {
+                blend_start_angles(&mut race().physics.camera_mut(), &race().shared.car());
+            },
         },
         Block {
             name: "update_camera line 235",
@@ -165,13 +162,14 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let result = x87_7(
-                    race().shared.car(),
+                let result = switch_blend_in_65536ths(
+                    race().shared.car().camera_switch_share,
                     &crate::test_support::race_places::numbers(),
                     view::<crate::memory::session::Float>(a[0], 0).get(),
                     view::<crate::memory::session::Float>(a[1], 0).get(),
                 );
-                view::<crate::memory::session::Dword>(a[3], 0).set(result);
+                view::<std::sync::atomic::AtomicU32>(a[3], 0)
+                    .store(result, std::sync::atomic::Ordering::Relaxed);
             },
         },
         Block {
@@ -181,7 +179,9 @@ fn blocks() -> Vec<Block> {
                 writes: &[(0x31A6A0, Out::F)],
             }],
             ulps: 0,
-            plain: |_| x87_8(&race().physics.camera(), race().shared.car()),
+            plain: |_| {
+                set_zoom_from_blend_word(&race().physics.camera(), &mut race().shared.car_mut());
+            },
         },
         Block {
             name: "update_camera line 266",
@@ -191,7 +191,8 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                let flat_depth = x87_9(&crate::test_support::own::race().physics.camera());
+                let flat_depth =
+                    camera_offset_length(&crate::test_support::own::race().physics.camera());
                 crate::test_support::own::race()
                     .course
                     .course

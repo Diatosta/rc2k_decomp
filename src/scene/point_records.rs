@@ -11,8 +11,8 @@
 //! `point_records` is `HELD` while the records are taken, 0 otherwise.
 
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::PlainDword;
 use crate::scene::polygon_work_store::QuadSlot;
+use rc2k_core::scene::projection::UNMADE_RECORD;
 
 /// The records.
 pub const COUNT: u32 = 0x2000;
@@ -24,13 +24,13 @@ pub const HELD: u32 = 1;
 pub type Record = [u32; 8];
 
 /// The records of one part, as cells: read and written many times a polygon.
-pub type Records = [[PlainDword; 8]; COUNT as usize];
+pub type Records = [[std::cell::Cell<u32>; 8]; COUNT as usize];
 
 /// A part's records, all zero (`scene::scratch_store::PartScratch::records`): a record is the part's own
 /// projection, made again by another part that needs it. Every reader below is handed the
 /// part's scratch.
 pub const fn new_records() -> Records {
-    [const { [const { PlainDword::new(0) }; 8] }; COUNT as usize]
+    [const { [const { std::cell::Cell::new(0) }; 8] }; COUNT as usize]
 }
 
 /// Which of a part's records have been written since `clear_written`, a bit each
@@ -91,7 +91,7 @@ pub fn clear_written(part: &crate::scene::scratch_store::PartScratch) {
 /// back to 0 would otherwise pass for holding scene point 0. Not counted as written.
 pub fn mark_scene_records_unmade(part: &crate::scene::scratch_store::PartScratch) {
     for record in &part.records[..0x1000] {
-        record[0].set(u32::MAX);
+        record[0].set(UNMADE_RECORD);
     }
 }
 
@@ -125,8 +125,8 @@ pub fn first_records_everywhere<'a>(
     scratch: &'a crate::scene::scratch_store::DrawingScratch,
     part: &'a crate::scene::scratch_store::PartScratch,
     n: usize,
-) -> Result<impl Iterator<Item = &'a [PlainDword; 8]>, BadInput> {
-    if !part.records_taken.is_set() {
+) -> Result<impl Iterator<Item = &'a [std::cell::Cell<u32>; 8]>, BadInput> {
+    if !part.records_taken.get() {
         return Err(BadInput("no point records"));
     }
     if n > COUNT as usize {
@@ -189,7 +189,7 @@ pub fn of_pool(k: u32) -> u32 {
 /// Where record `r` is, of whichever kind: cells of `part`'s records or pool, or one of the
 /// view's quad vertices.
 enum Place<'a> {
-    Cells(&'a [PlainDword; 8]),
+    Cells(&'a [std::cell::Cell<u32>; 8]),
     Quad(&'a QuadSlot, usize),
 }
 
@@ -256,7 +256,7 @@ fn place<'a>(
     if r > COUNT {
         return far_place(part, r, quad);
     }
-    if !part.records_taken.is_set() {
+    if !part.records_taken.get() {
         return Err(BadInput("no point records"));
     }
     (r as usize)

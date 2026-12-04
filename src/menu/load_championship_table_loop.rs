@@ -6,7 +6,7 @@ use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{List, Screen, ScreenVar, SetUp, Step, screen_entry};
+use crate::menu::screen_loop::{List, Screen, ScreenFlag, SetUp, Step, screen_entry};
 
 fn prepare(set_up: &SetUp) -> Result<(), Refused> {
     set_up.set_view(0, 0, 0x100);
@@ -33,9 +33,9 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    set_up_first: &[Step::Write(ScreenVar::LeftService, 0x0)],
+    set_up_first: &[Step::WriteFlag(ScreenFlag::LeftService, false)],
     prepare: &[Step::DoSetUp(prepare)],
-    after: &[Step::Write(ScreenVar::LeftService, 0x1)],
+    after: &[Step::WriteFlag(ScreenFlag::LeftService, true)],
     leave_saved_item: Some(slot::SAVE_SETUP),
     ..Screen::new(
         module_path!(),

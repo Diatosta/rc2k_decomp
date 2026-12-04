@@ -7,5 +7,5 @@ pub fn countdown_sound(slot: u32, sound: u32, audio: &crate::audio::owner::Audio
     else {
         return;
     };
-    crate::sound::play_sound::play_sound_in(audio, beep.sound, beep.volume, beep.volume, [0; 3]);
+    crate::sound::play_sound::play_sound_in(audio, beep.sound, beep.volume, beep.volume, 0);
 }

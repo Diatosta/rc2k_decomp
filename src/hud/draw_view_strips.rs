@@ -10,15 +10,13 @@ use crate::hud::overlay_pass::shown_layout;
 
 /// Whether the strip of the view block `handle` names is shown (see the header).
 fn flashing(shared: &crate::race::owner_shared::RaceShared, handle: u32) -> Result<bool, BadInput> {
-    let car = shared
-        .car_blocks()
-        .of(handle)
-        .ok_or(BadInput("a view's block"))?;
+    let blocks = shared.car_blocks();
+    let car = blocks.of(handle).ok_or(BadInput("a view's block"))?;
     Ok(rc2k_core::hud::strips::strip(
-        car.view_covered.get(),
-        car.notice_shown.get(),
-        car.notice_time.get(),
-        car.notice_time_b.get(),
+        car.view_covered,
+        car.notice_shown,
+        car.notice_time,
+        car.notice_time_b,
     )
     .shown())
 }
@@ -32,13 +30,13 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
         return Ok(());
     }
     {
-        if race.shared.replay_file().hold_car_revs.get() == 0 {
-            if flashing(&race.shared, race.shared.view.get().view_blocks[0].get())? {
+        if !race.shared.replay_file().hold_car_revs {
+            if flashing(&race.shared, race.shared.view().view_blocks[0])? {
                 scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
                 draw_view_strip(overlay, shown_layout(&race.shared))?;
             }
             if shown_layout(&race.shared) != 0
-                && flashing(&race.shared, race.shared.view.get().view_blocks[1].get())?
+                && flashing(&race.shared, race.shared.view().view_blocks[1])?
             {
                 scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
                 draw_view_strip(

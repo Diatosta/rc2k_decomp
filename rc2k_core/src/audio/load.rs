@@ -41,6 +41,15 @@ pub struct At {
     pub left: u32,
 }
 
+/// How reading a record's file went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    /// The sample is read.
+    Done,
+    /// No sample came of the file (the record has none, it is missing or holds nothing playable).
+    Failed,
+}
+
 /// What loading asks of the audio thread.
 pub trait Loader {
     type Error;
@@ -50,8 +59,8 @@ pub trait Loader {
     fn full(&mut self) -> bool;
     /// A voice already made from the record's file (0: none).
     fn shared(&mut self, at: At) -> Result<u32, Self::Error>;
-    /// The record's file read: false when it failed.
-    fn read(&mut self, at: At) -> Result<bool, Self::Error>;
+    /// The record's file read.
+    fn read(&mut self, at: At) -> Result<Read, Self::Error>;
     fn new_voice(&mut self, at: At, shared: u32) -> Result<u32, Self::Error>;
     /// The voice filled (from the file or `shared`), its mode set, prepared, kept, its buffer
     /// made and filled.
@@ -70,7 +79,7 @@ pub fn load<L: Loader>(l: &mut L, entries: &[u32]) -> Result<(), L::Error> {
                 while !l.full() {
                     let at = At { entry, sound, left };
                     let shared = l.shared(at)?;
-                    if shared == 0 && !l.read(at)? {
+                    if shared == 0 && l.read(at)? == Read::Failed {
                         break;
                     }
                     let voice = l.new_voice(at, shared)?;
@@ -119,8 +128,12 @@ mod tests {
         fn shared(&mut self, at: At) -> Result<u32, ()> {
             Ok(if at.sound == 2 { 0x99 } else { 0 })
         }
-        fn read(&mut self, at: At) -> Result<bool, ()> {
-            Ok(at.sound != self.unreadable)
+        fn read(&mut self, at: At) -> Result<Read, ()> {
+            Ok(if at.sound == self.unreadable {
+                Read::Failed
+            } else {
+                Read::Done
+            })
         }
         fn new_voice(&mut self, _: At, _: u32) -> Result<u32, ()> {
             self.voices += 1;

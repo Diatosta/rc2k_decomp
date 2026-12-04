@@ -4,7 +4,7 @@
 //! "metric"). Refuses no current player and what `draw_string_by_id` refuses.
 
 use crate::errors::Refused;
-use crate::menu::player::Player;
+use crate::game_data::player::Player;
 use crate::menu::player_settings::current;
 use crate::text::draw_text::Canvas;
 
@@ -33,9 +33,10 @@ pub fn draw_visual_preferences(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     // The logic is in `rc2k_core::screens::settings_pages::visual_preferences`.
-    let player = current(menus)?.get();
+    let player = current(menus, data)?.get();
     let ids = rows(&player).map(|(value, first)| value.wrapping_add(first));
     rc2k_core::screens::settings_pages::visual_preferences(
         &mut crate::screens::game_screen::SettingsScreen::new(canvas, o),

@@ -20,8 +20,6 @@ pub struct LoopValues {
     pub item: u32,
     /// True after a long time without a key (`menu::update_blink`).
     pub idle: bool,
-    /// The main menu's frames without a key.
-    pub idle_frames: u32,
     /// True when the event is left too, not only the screen (`go_back` clears it, confirmed
     /// leaving sets it; the loop leaves on it after an action, the flows read it).
     pub event_left: bool,
@@ -54,7 +52,6 @@ impl LoopFlags {
             values: GameThread::new(RefCell::new(LoopValues {
                 item: 0x1,
                 idle: false,
-                idle_frames: 0x0,
                 event_left: false,
                 leave_screen: false,
                 left_with_carry: false,

@@ -22,13 +22,13 @@ the current car's block into one working copy, the **work car**, runs on that, a
 back (`drive::load_car`, `drive::store_car`). The physics' fixed constants are in `Numbers` (`src/race/numbers_store.rs`); its scratch
 values are in `PhysicsTables` (`src/physics/tables_store.rs`).
 
-The first part of a car block, about 170 fields, is everything needed to carry the car on from
-one moment to the next. That part is what a replay stores once a second
-(see [Replay files](Replay-files)).
+A car block holds everything needed to carry the car on from one moment to the next. That
+state is what a replay stores once a second (see [Replay files](Replay-files)); the replay file
+keeps its own field order, which the block's Rust layout does not follow.
 
 Positions are whole numbers in 1/65536ths of a unit; speeds, forces and matrices are floats.
 The arithmetic follows the original's floating-point precision and rounding exactly
-(`src/math/`), because a replay only plays back correctly if every step gives the same bits.
+(`rc2k_base/src/math/`), because a replay only plays back correctly if every step gives the same bits.
 
 ## One step, in order
 
@@ -189,7 +189,7 @@ plays, so a replay still plays back correctly after the player has changed them.
 | Collisions | `car_collisions.rs`, `wall_contacts.rs`, `contact_force.rs` |
 | Damage | `damage_model.rs`, `rate_damage.rs` |
 | The camera behind the car | `camera_frame.rs`, `place_camera.rs` |
-| Exact float behaviour | `src/math/x87_float.rs` |
+| Exact float behaviour | `rc2k_base/src/math/x87_float.rs` |
 
 Next: [Drawing a frame](Drawing-a-frame). See also [Module-physics](Module-physics),
 [Module-drive](Module-drive), [Built-in tables](Built-in-tables).

@@ -1,5 +1,6 @@
 //! The replay viewer's "render to video" button, a third row under the two rows of buttons: the
-//! snapshot button's camera picture, centred, which the down arrow reaches from the lower row.
+//! snapshot button's camera picture, centred, which the down arrow reaches from the lower row
+//! (the camera buttons of the third and fourth part of a split screen lie on either side of it).
 //! Enter on it opens the dialog of `menu::replay_viewer::render_dialog` (size, frame rate, part of
 //! the replay, quality, sound); "render" there has a program of its own render the part chosen into
 //! a video file in `savedata/videos`, named by the date and time
@@ -14,15 +15,15 @@ use crate::race::owner::Race;
 use crate::race::render_row::{mods_selected, render_selected};
 use rc2k_core::race::render_dialog::Part;
 
-/// The viewer's number of the key table's down, up and left arrows, and Enter.
-pub const KEY_UP: u8 = 0x66;
-pub const KEY_DOWN: u8 = 0x6B;
-pub const KEY_LEFT: u8 = 0x68;
-pub const KEY_RIGHT: u8 = 0x69;
-pub const KEY_ENTER: u8 = 0x1C;
-
-/// The lower row's buttons (the down arrow from them reaches the row).
+/// The lower row's buttons (the third row is as far below it as it is below the upper).
 pub const LOWER_ROW: std::ops::RangeInclusive<u32> = 13..=25;
+
+/// The items left and right of the render button, in its row: the camera buttons of the third
+/// and fourth part of a split screen (`rc2k_core::race::viewer::CAMERA_ITEMS`).
+pub const BESIDE_RENDER: [u32; 2] = [
+    rc2k_core::race::viewer::CAMERA_ITEMS[2],
+    rc2k_core::race::viewer::CAMERA_ITEMS[3],
+];
 
 /// The video file's name for a moment: `replay_YYYY-MM-DD_HH-MM-SS.mp4`.
 fn file_name(t: &rc2k_core::system::time::LocalTime) -> String {
@@ -55,29 +56,31 @@ struct Place {
     height: u32,
 }
 
+/// Viewer item `index`'s place on the panel: left, top, width, height.
+fn item_place_of(race: &Race, index: u32) -> Result<[u32; 4], Refused> {
+    use crate::race::viewer_state_store::ReplayViewBlock;
+    let bytes = ReplayViewBlock::item_place(race.replay.replay_view(), index)?
+        .read_array::<16>("a viewer item's place")?;
+    Ok(std::array::from_fn(|k| {
+        u32::from_le_bytes([
+            bytes[4 * k],
+            bytes[4 * k + 1],
+            bytes[4 * k + 2],
+            bytes[4 * k + 3],
+        ])
+    }))
+}
+
 fn row_place(race: &Race) -> Result<Option<Place>, Refused> {
     use crate::race::viewer_state_store::{ReplayViewBlock, ViewerPicture};
     let replay = &race.replay;
-    let panel = race.viewer_panel();
     let ViewerPicture::Rectangle(offset) =
         ReplayViewBlock::item_picture(replay.replay_view(), CAMERA_ITEM)?
     else {
         return Ok(None);
     };
-    let uv = panel.rectangle_at(offset)?;
-    let place = |index: u32| -> Result<[u32; 4], Refused> {
-        let bytes = ReplayViewBlock::item_place(replay.replay_view(), index)?
-            .read_array::<16>("a viewer item's place")?;
-        Ok(std::array::from_fn(|k| {
-            u32::from_le_bytes([
-                bytes[4 * k],
-                bytes[4 * k + 1],
-                bytes[4 * k + 2],
-                bytes[4 * k + 3],
-            ])
-        }))
-    };
-    let (upper, lower) = (place(0)?, place(*LOWER_ROW.start())?);
+    let uv = race.viewer_panel().rectangle_at(offset)?;
+    let (upper, lower) = (item_place_of(race, 0)?, item_place_of(race, *LOWER_ROW.start())?);
     Ok(Some(Place {
         uv,
         width: (uv[2] as i32).unsigned_abs(),
@@ -98,14 +101,16 @@ pub fn draw_button(
     if !OFFERED {
         return Ok(());
     }
-    let panel = race.viewer_panel();
     let Some(place) = row_place(race)? else {
         return Ok(());
     };
-    panel.item_place[0].set(400u32.wrapping_sub(place.width / 2));
-    panel.item_place[1].set(place.top);
-    panel.item_place[2].set(place.width);
-    panel.item_place[3].set(place.height);
+    let item_place = [
+        400u32.wrapping_sub(place.width / 2),
+        place.top,
+        place.width,
+        place.height,
+    ];
+    race.viewer_panel_mut().item_place = item_place;
     let colour = rc2k_core::race::viewer::item_colour(
         0,
         render_selected(race),
@@ -117,18 +122,18 @@ pub fn draw_button(
                 .wrapping_sub(list_state.read().move_clock)
         },
     );
-    crate::drive::tyre_quad::tyre_quad(
+    crate::drive::tyre_quad::quad_of(
         place.uv,
-        &panel.item_place,
+        item_place,
         colour,
-        panel,
+        race.viewer_panel().quad_scales(),
         system,
         scene.scratch.game_scratch(),
         rc2k_core::hud::anchor::Spread::Centred,
     )
 }
 
-/// Layout units between the render button and the "mods" label.
+/// Layout units between the render row's last button and the "mods" label.
 const LABEL_GAP: u32 = 24;
 /// The label's strength: dim at rest, flashing between full and half while it has the highlight.
 const LABEL_REST: u8 = 170;
@@ -138,7 +143,7 @@ const LABEL_FLASH: u8 = 110;
 /// where the render button is not offered), drawn over the finished frame.
 pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
     let race = o.race;
-    if race.shared.replay_file().index.block_count.get() == 0 {
+    if race.shared.replay_file().index.block_count == 0 {
         return Ok(());
     }
     let Some(place) = row_place(race)? else {
@@ -153,7 +158,21 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
     // Layout units to pixels: the height over 600, the 4:3 panel centred.
     let unit = h as f32 / 600.0;
     let centre = w / 2;
-    let left = if OFFERED {
+    // Beside the render button, or past the camera button of the fourth part when the layout has
+    // one there.
+    let past_camera = {
+        let item = BESIDE_RENDER[1];
+        let first = race.replay.replay_view().viewer_list.item(item).first.get();
+        if rc2k_core::menu::list_menu::unusable(first) {
+            None
+        } else {
+            let at = item_place_of(race, item)?;
+            Some(at[0].wrapping_add(at[2]))
+        }
+    };
+    let left = if let (true, Some(edge)) = (OFFERED, past_camera) {
+        ((edge + LABEL_GAP) as f32 * unit) as i32 + (w - (800.0 * unit) as i32) / 2
+    } else if OFFERED {
         centre + ((place.width / 2 + LABEL_GAP) as f32 * unit) as i32
     } else {
         centre - (100.0 * unit) as i32
@@ -194,7 +213,7 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
 /// written. Cancelling the dialog changes nothing.
 pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let replay = &race.replay;
-    let blocks = race.shared.replay_file().index.block_count.get();
+    let blocks = race.shared.replay_file().index.block_count;
     if blocks == 0 {
         return Ok(());
     }
@@ -206,8 +225,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let name = file_name(&crate::platform::os::local_time());
     let out = folder.join(&name);
     let (mark_in, mark_out) = (
-        race.viewer_buffers().mark_in.get(),
-        race.viewer_buffers().mark_out.get(),
+        race.viewer_buffers().mark_in,
+        race.viewer_buffers().mark_out,
     );
     let marks = (mark_in, mark_out) != rc2k_core::race::viewer_flow::opened_marks(blocks);
     let target = crate::menu::replay_viewer::render_dialog::Target {
@@ -240,10 +259,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         );
         return Ok(());
     }
-    let screen = o.system.session.screen.get();
-    let size = chosen
-        .size
-        .unwrap_or((screen.width.get(), screen.height.get()));
+    let screen = o.system.session.screen.copied();
+    let size = chosen.size.unwrap_or((screen.width, screen.height));
     let job = crate::menu::replay_viewer::render_progress::Render {
         replay: folder.join(temp_name),
         out,
@@ -254,6 +271,10 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         sound: chosen.sound,
         from,
         to,
+        hud_bits: crate::drive::replay_cameras::shown_hud().unwrap_or([
+            race.shared.view().player_options[0],
+            race.shared.view().player_options[1],
+        ]),
     };
     crate::menu::replay_viewer::render_progress::run(o, &job);
     Ok(())

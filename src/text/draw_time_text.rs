@@ -21,7 +21,7 @@ pub fn draw_time_text(
     let widths = rc2k_core::strings::text::time_text_widths(chars)
         .map_err(|_| crate::errors::BadInput("a time text past its block"))?;
     for (i, width) in widths.into_iter().enumerate() {
-        font.box_width.set(width);
+        font.set_box_width(width);
         // `text::draw_text_keep_regs` on a copy of the font, written back if it changed.
         let mut copy = font.get();
         crate::text::draw_text_keep_regs::draw_text_keep_regs(
@@ -36,6 +36,6 @@ pub fn draw_time_text(
         }
         x = x.wrapping_add(width);
     }
-    font.box_width.set(0);
+    font.set_box_width(0);
     Ok(())
 }

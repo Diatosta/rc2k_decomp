@@ -8,19 +8,15 @@ use crate::race::owner_shared::RaceShared;
 use rc2k_core::physics::engine::torque_cut;
 
 /// The exact version, for `physics::drive_force`.
-pub(super) fn engine_torque_or_cut(
-    course: &Course,
-    shared: &RaceShared,
-    scene: &crate::scene::owner::Scene,
-) {
+pub(super) fn engine_torque_or_cut(course: &Course, shared: &RaceShared) {
     let Some(cut) = torque_cut(
-        shared.car().engine_speed.get(),
-        shared.car().engine_speed_limit.get(),
-        shared.car().rev_cut_count.get(),
+        shared.car().engine_speed,
+        shared.car().engine_speed_limit,
+        shared.car().rev_cut_count,
     ) else {
-        engine_torque(course, shared, scene);
+        engine_torque(course, shared);
         return;
     };
-    shared.car().rev_cut_count.set(cut);
-    shared.physics_tables.get().engine_force.set(0.0);
+    shared.car_mut().rev_cut_count = cut;
+    shared.physics_tables_mut().engine_force = 0.0;
 }

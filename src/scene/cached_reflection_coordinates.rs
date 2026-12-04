@@ -18,7 +18,7 @@ const TABLE_CELLS: usize = 0x400;
 // Logic: `rc2k_core::scene::reflection::{cache_place, cached}`
 pub fn cached_reflection_coordinates(
     part: &crate::scene::scratch_store::PartScratch,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     object: &crate::scene::object_place::ObjectPlace,
     m: &crate::scene::view_matrices::ViewMatrices,
     view: &crate::race::view_scratch::ViewScratch,

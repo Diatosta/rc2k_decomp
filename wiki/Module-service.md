@@ -8,7 +8,7 @@ suspension stiffness, brake balance, steering sensitivity), and loading and savi
 
 ## State
 
-`Service` (`src/service/owner.rs`), a field of the menus' owner (`Menus::service`): the four
+`Service` (`src/service/owner.rs`), a field of the game data (`GameData::service`, `src/game_data/owner.rs`): the four
 set-up items' chosen and installed values and the saved set-ups. Accessors for the current
 player, the repair flags and the edit mode are in `src/service/state.rs`.
 
@@ -16,7 +16,7 @@ player, the repair flags and the edit mode are in `src/service/state.rs`.
 
 | Item | File | What it does |
 | --- | --- | --- |
-| `service_area_loop.rs` | `src/service/service_area_loop.rs` | The service area as a screen (its description for `menu::screen_loop`). |
+| `service_area_loop.rs` | `src/menu/service_area/service_area_loop.rs` | The service area as a screen (its description for `menu::screen_loop`); the screen's background and the set-up names' entry are beside it in `src/menu/service_area/`. |
 | `handle_edit_keys` | `src/service/handle_edit_keys.rs` | Keys while a set-up value is being edited. |
 | `toggle_repair_choice` | `src/service/toggle_repair_choice.rs` | Marks a part for repair or not. |
 | `update_repair_total` | `src/service/update_repair_total.rs` | Adds up the time the chosen repairs take. |

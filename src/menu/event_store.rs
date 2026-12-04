@@ -4,6 +4,8 @@
 //! writes them, each borrow lasting one statement.
 
 use crate::memory::session::GameThread;
+use rc2k_core::menu::event::{EventKind, EventType};
+use rc2k_core::menu::flow::flag_of;
 use std::cell::{RefCell, RefMut};
 
 /// The stage chosen on the stage pages and the pages' own position.
@@ -26,16 +28,16 @@ pub struct StageChoice {
 /// The championship's service and the computer drivers' time spreads.
 #[derive(Clone, Copy)]
 pub struct ServiceState {
-    /// 1 when the service is due.
-    pub due: u32,
+    /// True when the service is due.
+    pub due: bool,
     /// The service time left.
     pub minutes: u32,
-    /// 1 while the next service review is pending.
-    pub next: u32,
-    /// 1 when the next computer drivers' times start a batch (set by a service record and the
-    /// condition-reset step), 0 once `menu::calc_cpu_times` has drawn the first spread: with
+    /// True while the next service review is pending.
+    pub next: bool,
+    /// True when the next computer drivers' times start a batch (set by a service record and the
+    /// condition-reset step), false once `menu::calc_cpu_times` has drawn the first spread: with
     /// `spread_step` the state of `rc2k_core::menu::event::Spread`.
-    pub spread_first: u32,
+    pub spread_first: bool,
     /// How many spreads of the batch `menu::calc_cpu_times` has drawn after the first: the
     /// multiplier of its second random number (under 1000); 0 while the batch starts.
     pub spread_step: u32,
@@ -44,9 +46,9 @@ pub struct ServiceState {
 /// The time trial's verdict on the player's time.
 #[derive(Clone, Copy)]
 pub struct TrialState {
-    /// 1 when the time qualifies / beats the target.
-    pub qualifies: u32,
-    /// 1 when any player's time qualified.
+    /// True when the time qualifies / beats the target.
+    pub qualifies: bool,
+    /// True when any player's time qualified.
     pub any_qualified: bool,
 }
 
@@ -69,10 +71,10 @@ pub struct Showcase {
 /// The event's values.
 #[derive(Clone, Copy)]
 pub struct EventValues {
-    /// 3 time trial, 4 and 5 the championships (`menu::event_flow`).
-    pub event_type: u32,
-    /// The event's kind (9 .. 0x18, `menu::run_event_races`).
-    pub event_kind: u32,
+    /// The kind of event (`menu::event_flow`).
+    pub event_type: EventType,
+    /// How the event's players take part (`menu::run_event_races`).
+    pub event_kind: EventKind,
     /// The event's section.
     pub section: u32,
     /// The event's stage in its section.
@@ -83,21 +85,19 @@ pub struct EventValues {
     pub player_count: u32,
     /// The player whose turn it is.
     pub current_player: u32,
-    /// 1 while the event goes on.
-    pub event_goes_on: u32,
-    /// 1 when the player is out of the event.
+    /// True while the event goes on.
+    pub event_goes_on: bool,
+    /// How many players are out of the event.
     pub event_out: u32,
-    /// 1 when an event is over.
+    /// True when an event is over.
     pub event_over: bool,
     /// The championship is over.
-    pub championship_end: u32,
-    /// 1 when a saved game goes on.
-    pub continuing_save: u32,
+    pub championship_end: bool,
+    /// True when a saved game goes on.
+    pub continuing_save: bool,
     /// The last number given to table A's standings (`menu::number_all`); the stage list's
     /// last row is derived from it.
     pub standings_count: u32,
-    /// 1 clears the Escape flag with the highlight (`menu::screen_loop`).
-    pub clears_escape_flag: u32,
     /// The `sparksmode` setting of `var\ral.cfg`.
     pub sparks_mode: u32,
     pub stage: StageChoice,
@@ -112,20 +112,19 @@ pub struct EventState(GameThread<RefCell<EventValues>>);
 impl EventState {
     pub const fn new() -> Self {
         EventState(GameThread::new(RefCell::new(EventValues {
-            event_type: 0x1,
-            event_kind: 0x18,
+            event_type: EventType::SingleRally,
+            event_kind: EventKind::SingleRallyOne,
             section: 0x0,
             stage_in_section: 0x0,
             stages_done: 0x0,
             player_count: 0x1,
             current_player: 0x0,
-            event_goes_on: 0x1,
+            event_goes_on: true,
             event_out: 0x0,
             event_over: false,
-            championship_end: 0x0,
-            continuing_save: 0x0,
+            championship_end: false,
+            continuing_save: false,
             standings_count: 0x0,
-            clears_escape_flag: 0x0,
             sparks_mode: 0x0,
             stage: StageChoice {
                 group: 0x0,
@@ -136,14 +135,14 @@ impl EventState {
                 page: 0x0,
             },
             service: ServiceState {
-                due: 0x0,
+                due: false,
                 minutes: 0x0,
-                next: 0x0,
-                spread_first: 0x0,
+                next: false,
+                spread_first: false,
                 spread_step: 0x0,
             },
             trial: TrialState {
-                qualifies: 0x0,
+                qualifies: false,
                 any_qualified: false,
             },
             shown: Showcase {
@@ -170,8 +169,6 @@ impl EventState {
 /// flows' variable lists, the settings file).
 #[derive(Clone, Copy)]
 pub enum EventWord {
-    EventType,
-    EventKind,
     Section,
     StageInSection,
     StagesDone,
@@ -194,48 +191,44 @@ impl EventWord {
     pub fn get(self, event: &EventState) -> u32 {
         let v = event.read();
         match self {
-            EventWord::EventType => v.event_type,
-            EventWord::EventKind => v.event_kind,
             EventWord::Section => v.section,
             EventWord::StageInSection => v.stage_in_section,
             EventWord::StagesDone => v.stages_done,
             EventWord::PlayerCount => v.player_count,
             EventWord::CurrentPlayer => v.current_player,
-            EventWord::EventGoesOn => v.event_goes_on,
-            EventWord::ContinuingSave => v.continuing_save,
-            EventWord::ChampionshipEnd => v.championship_end,
+            EventWord::EventGoesOn => u32::from(v.event_goes_on),
+            EventWord::ContinuingSave => u32::from(v.continuing_save),
+            EventWord::ChampionshipEnd => u32::from(v.championship_end),
             EventWord::StageGroup => v.stage.group,
             EventWord::StageNumber => v.stage.number,
             EventWord::StageSub => v.stage.sub,
-            EventWord::ServiceDue => v.service.due,
+            EventWord::ServiceDue => u32::from(v.service.due),
             EventWord::ServiceMinutes => v.service.minutes,
-            EventWord::ServiceNext => v.service.next,
-            EventWord::SpreadFirst => v.service.spread_first,
-            EventWord::TrialQualifies => v.trial.qualifies,
+            EventWord::ServiceNext => u32::from(v.service.next),
+            EventWord::SpreadFirst => u32::from(v.service.spread_first),
+            EventWord::TrialQualifies => u32::from(v.trial.qualifies),
         }
     }
 
     pub fn set(self, event: &EventState, value: u32) {
         let mut v = event.write();
         match self {
-            EventWord::EventType => v.event_type = value,
-            EventWord::EventKind => v.event_kind = value,
             EventWord::Section => v.section = value,
             EventWord::StageInSection => v.stage_in_section = value,
             EventWord::StagesDone => v.stages_done = value,
             EventWord::PlayerCount => v.player_count = value,
             EventWord::CurrentPlayer => v.current_player = value,
-            EventWord::EventGoesOn => v.event_goes_on = value,
-            EventWord::ContinuingSave => v.continuing_save = value,
-            EventWord::ChampionshipEnd => v.championship_end = value,
+            EventWord::EventGoesOn => v.event_goes_on = flag_of(value),
+            EventWord::ContinuingSave => v.continuing_save = flag_of(value),
+            EventWord::ChampionshipEnd => v.championship_end = flag_of(value),
             EventWord::StageGroup => v.stage.group = value,
             EventWord::StageNumber => v.stage.number = value,
             EventWord::StageSub => v.stage.sub = value,
-            EventWord::ServiceDue => v.service.due = value,
+            EventWord::ServiceDue => v.service.due = flag_of(value),
             EventWord::ServiceMinutes => v.service.minutes = value,
-            EventWord::ServiceNext => v.service.next = value,
-            EventWord::SpreadFirst => v.service.spread_first = value,
-            EventWord::TrialQualifies => v.trial.qualifies = value,
+            EventWord::ServiceNext => v.service.next = flag_of(value),
+            EventWord::SpreadFirst => v.service.spread_first = flag_of(value),
+            EventWord::TrialQualifies => v.trial.qualifies = flag_of(value),
         }
     }
 }

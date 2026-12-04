@@ -21,8 +21,8 @@ pub fn scaled(race: &Race, times: [u32; 4], section: u32) -> ([u32; 4], [f32; 2]
     // The two factor tables: six entries each.
     let s = section as usize;
     let f: [f32; 2] = [
-        race.shared.tables().stage_time_factors_last[s].get(),
-        race.shared.tables().stage_time_factors_first[s].get(),
+        race.shared.tables().stage_time_factors_last[s],
+        race.shared.tables().stage_time_factors_first[s],
     ];
     // The logic is in `rc2k_core::menu::stage_scale` (exact at the game's precisions for times
     // below 2^29; its header).
@@ -41,8 +41,8 @@ pub fn scale_stage_times(
     let section = held_section(screens);
     let times: [u32; 4] = screens.state.read().menus.class_times;
     let (times, f) = scaled(race, times, section);
-    race.shared.work.get().stage_time_scales[0].set(f[0]);
-    race.shared.work.get().stage_time_scales[1].set(f[1]);
+    race.shared.work_mut().stage_time_scales[0] = f[0];
+    race.shared.work_mut().stage_time_scales[1] = f[1];
     screens.state.write().menus.class_times = times;
     let text = |n: usize| &TEXTS[n];
     crate::logfile::log_write::log_nul(text(0), false, 1);

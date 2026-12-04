@@ -14,16 +14,17 @@ use crate::scene::carousel_pictures::update;
 pub fn choose_carousel_pictures(
     menus: &Menus,
     scene: &crate::scene::owner::Scene,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let screens = &menus.screens;
-    // Logic: `rc2k_core::scene::carousel::{shows_pictures, visible_entries}`.
-    use rc2k_core::scene::carousel::{shows_pictures, visible_entries};
-    if !shows_pictures(screens.carousel.read().menu) {
+    // Logic: `rc2k_core::scene::carousel::{CarouselMenu::shows_pictures, visible_entries}`.
+    use rc2k_core::scene::carousel::visible_entries;
+    if !screens.carousel.read().menu.shows_pictures() {
         return Ok(());
     }
     let (front, count) = {
         let carousel = screens.carousel.read();
         (carousel.front, carousel.count)
     };
-    update(menus, scene, visible_entries(front, count))
+    update(menus, scene, visible_entries(front, count), data)
 }

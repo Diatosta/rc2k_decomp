@@ -213,7 +213,7 @@ fn tables(gfx: &Gfx, system: &System, strings: &Strings) -> Result<(), Refused> 
         .units
         .get()
         .wrapping_mul(0x400)
-        .wrapping_mul(system.session.screen.get().bytes.get());
+        .wrapping_mul(system.session.screen.copied().bytes);
     crate::memory::owned::count_on(list, bytes)?;
     rewind_list(list)?;
     begin_glyph_tables(vars, gfx, system, strings)?;
@@ -273,8 +273,8 @@ pub fn build_fonts_in(gfx: &Gfx, system: &System, strings: &Strings) -> Result<(
         let object = &gfx.fonts.typefaces.objects[font];
         let value = hung_value(gfx, variable, plus);
         match field {
-            Palette => object.palette.set(value),
-            GlyphTable => object.glyph_table.set(value),
+            Palette => object.set_palette(value),
+            GlyphTable => object.set_glyph_table(value),
         }
     }
     Ok(())

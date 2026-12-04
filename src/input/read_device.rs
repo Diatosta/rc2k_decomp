@@ -9,30 +9,29 @@
 use crate::errors::Refused;
 use crate::input::devices::key_table;
 use crate::input::owner::Input;
-use crate::input::types::InputDevice;
-use rc2k_core::input::profile::{ACTIONS, Keys};
+use crate::input::pad::Pad;
+use crate::input::store::DeviceSlot;
+use rc2k_core::input::devices::Readings;
+use rc2k_core::input::profile::Keys;
 
-/// The device `record` (number `device`) read (see the header). The poll that copies the
+/// The device `slot` (number `number`) read (see the header). The poll that copies the
 /// device's state into the record, for the pages that show it, comes first.
-pub(super) fn read_device(
-    input: &Input,
-    device: usize,
-    record: &InputDevice,
-) -> Result<(), Refused> {
+pub(super) fn read_device(input: &Input, number: usize, slot: &DeviceSlot) -> Result<(), Refused> {
     let devices = &input.devices;
-    crate::input::poll_device::poll_device(devices, record)?;
-    if record.reading.get() != 1 {
+    let mut device = slot.lock();
+    crate::input::poll_device::poll_device(&mut device)?;
+    let record = &device.record;
+    if !record.reading {
         return Ok(());
     }
     // None for a player on the keyboard: the keys alone.
-    let profile = crate::input::profiles::race_profile(input, device);
+    let profile = crate::input::profiles::race_profile(input, number);
     let table = key_table(devices);
     let mut keys = Keys::default();
-    for (down, binding) in keys.0.iter_mut().zip(record.bindings.iter()) {
-        *down = table[binding.key.get() as usize & 0xFF] & 0x80 != 0;
+    for (down, &key) in keys.0.iter_mut().zip(record.keys.iter()) {
+        *down = table[key as usize] & 0x80 != 0;
     }
-    debug_assert_eq!(record.bindings.len(), ACTIONS);
-    let raw = crate::input::di_objects::profile_reading(record.device.get());
+    let raw = record.device.as_ref().and_then(Pad::profile_reading);
     // The controller's profile says whether its hat and buttons are a shifter's.
     let shifter = profile.as_ref().is_some_and(|p| p.shifter);
     let r = rc2k_core::input::profile::readings(profile.as_ref(), raw.as_ref(), &keys, shifter);
@@ -44,16 +43,18 @@ pub(super) fn read_device(
         let mut gates = GATES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if gates.len() <= device {
-            gates.resize(device + 1, Default::default());
+        if gates.len() <= number {
+            gates.resize(number + 1, Default::default());
         }
-        gates[device].next(r.bits)
+        gates[number].next(r.bits)
     } else {
         r.bits
     };
-    record.readings[0].set(r.steering);
-    record.readings[1].set(r.brake);
-    record.readings[2].set(r.throttle);
-    record.bits.set(bits);
+    device.link.set_readings(Readings {
+        steering: r.steering,
+        brake: r.brake,
+        throttle: r.throttle,
+        bits,
+    });
     Ok(())
 }

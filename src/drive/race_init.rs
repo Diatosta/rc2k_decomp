@@ -11,8 +11,7 @@ use crate::race::owner::Race;
 use rc2k_core::drive::race_steps;
 
 fn indent_by(by: u32) {
-    let indent = crate::logfile::write_line::state::INDENT.atomic();
-    indent.fetch_add(by, std::sync::atomic::Ordering::Relaxed);
+    crate::logfile::write_line::state::INDENT.fetch_add(by, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn log(text: &std::ffi::CStr) {
@@ -36,8 +35,8 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     log(c"RACEINIT : setbestline");
     indent_by(race_steps::LOG_INDENT);
     crate::race::best_line::store_loaded_best_line(race, scene)?;
-    if race_steps::no_best_line(race_owner.shared.vars.get().checkpoint_count.get()) {
-        if race_owner.shared.switches.borrow().editor_mode != 0 {
+    if race_steps::no_best_line(race_owner.shared.vars().checkpoint_count) {
+        if race_owner.shared.switches.borrow().editor_mode {
             return Ok(());
         }
         return Err(FatalError {
@@ -49,7 +48,7 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     indent_by(race_steps::LOG_INDENT.wrapping_neg());
     crate::logfile::load_times::mark("initcarpositions");
     log(c"RACEINIT : initcarpositions");
-    indented(&mut || crate::race::car_starts::start_cars(race, scene, &o.net.race_slot))?;
+    indented(&mut || crate::race::car_starts::start_cars(race, &o.net.race_slot))?;
     crate::logfile::load_times::mark("initobjectsoncourse");
     log(c"RACEINIT : initobjectsoncourse");
     indented(&mut || crate::race::course_data::reset_face_lights(race))?;
@@ -58,7 +57,7 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     indented(&mut || {
         { crate::race::race_cars::set_up_cars(race, scene, &o.net.race_slot) }.map(drop)?;
         // A network race's computer drivers (the cars were all set up as players').
-        crate::net::bots::make_drivers(race, o.net, scene)?;
+        crate::net::bots::make_drivers(race, o.net)?;
         Ok(())
     })?;
     crate::logfile::load_times::mark("messagesystem_init");
@@ -87,12 +86,12 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     indent_by(race_steps::LOG_INDENT);
     for _ in 0..race_steps::SETTLING_STEPS {
         { crate::drive::race_cars_step::race_cars_step(o, race) }?;
-        race.effects_settings().other_marks_shown.set(1);
+        race.effects_settings_mut().other_marks_shown = 1;
         {
             let view = crate::drive::set_listener::ListenerView::before_any_view(race, scene);
-            crate::drive::share_all_cars::share_all_cars(race, sound, scene, view, &o.net.race_slot)
+            crate::drive::share_all_cars::share_all_cars(race, sound, view, &o.net.race_slot)
         }?;
-        race.effects_settings().other_marks_shown.set(0);
+        race.effects_settings_mut().other_marks_shown = 0;
         crate::effects::frame_marks::frame_marks(race, scene, effects)?;
         // No view of the race drawn yet (`EffectsView::before_any_view`).
         let view = crate::effects::run_frame::EffectsView::before_any_view(race, scene);

@@ -8,7 +8,7 @@ use crate::audio::own::AudioThread;
 use crate::audio::samples::fill_voice;
 use crate::errors::Refused;
 
-pub(super) fn fill_voice_in_game(
+pub(super) fn fill_new_voice(
     audio: &AudioThread,
     at: u32,
     record: crate::audio::voices::SampleRecord,
@@ -16,5 +16,12 @@ pub(super) fn fill_voice_in_game(
 ) -> Result<(), Refused> {
     let state = &audio.state;
     let file = state.sample_file.get();
-    fill_voice(audio, at, record, shared, &file, state.sound_mode.get())
+    fill_voice(
+        audio,
+        at,
+        record,
+        shared,
+        &file,
+        state.facts.sound_mode.get(),
+    )
 }

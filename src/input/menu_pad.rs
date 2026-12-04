@@ -64,6 +64,44 @@ pub enum PadButton {
     RightShoulder,
 }
 
+/// What a pad button did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PadEdge {
+    Pressed,
+    Released,
+}
+
+impl PadEdge {
+    /// `Pressed` for a button that went down.
+    pub fn of(down: bool) -> PadEdge {
+        if down {
+            PadEdge::Pressed
+        } else {
+            PadEdge::Released
+        }
+    }
+}
+
+/// Where the game is when a pad button acts: START means different things.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PadContext {
+    /// In a menu: START enters.
+    Menu,
+    /// In a race: START is the pause (the keyboard's Escape).
+    Race,
+}
+
+impl PadContext {
+    /// `Race` while a race is being driven.
+    pub fn of(in_race: bool) -> PadContext {
+        if in_race {
+            PadContext::Race
+        } else {
+            PadContext::Menu
+        }
+    }
+}
+
 /// The time a held direction waits before it repeats, and between repeats (ms).
 const REPEAT_AFTER: u64 = 400;
 const REPEAT_EVERY: u64 = 120;
@@ -82,8 +120,11 @@ pub enum StickAxis {
 
 #[derive(Default)]
 pub struct MenuPad {
-    /// The button held (a direction, Enter or Tab) and when it next repeats.
-    held: Option<(PadButton, u64)>,
+    /// The buttons held that repeat (a direction, Enter or Tab), the latest pressed last: that
+    /// one repeats, and when it is let go the one pressed before it takes over.
+    held: Vec<PadButton>,
+    /// When the repeating button next repeats (ms).
+    repeat_due: u64,
     /// When START's Escape is let go.
     leave_until: Option<u64>,
     /// The direction each stick axis (x, y) is leaning past the press line, if any.
@@ -105,45 +146,60 @@ impl MenuPad {
         (bits & !old, old & !bits)
     }
 
-    /// A button went down or up at `now` (ms); `in_race`: START is the race's pause (the
-    /// keyboard's Escape), and in a menu it enters.
+    /// A button went down or up at `now` (ms); in a race START is the pause (the keyboard's
+    /// Escape), and in a menu it enters.
     pub fn button(
         &mut self,
         button: PadButton,
-        down: bool,
-        in_race: bool,
+        edge: PadEdge,
+        context: PadContext,
         now: u64,
     ) -> Option<MenuAction> {
-        if !down {
-            if self.held.is_some_and(|(b, _)| b == button) {
-                self.held = None;
-            }
+        if edge == PadEdge::Released {
+            self.let_go(button, now);
             return None;
         }
         Some(match button {
             PadButton::South => {
-                self.held = Some((button, now + REPEAT_AFTER));
+                self.hold(button, now);
                 MenuAction::Enter
             }
             PadButton::East => MenuAction::Back,
             PadButton::West => MenuAction::Third,
             PadButton::LeftShoulder | PadButton::RightShoulder => {
-                self.held = Some((button, now + REPEAT_AFTER));
+                self.hold(button, now);
                 MenuAction::Tab
             }
-            PadButton::Start if in_race => {
+            PadButton::Start if context == PadContext::Race => {
                 self.leave_until = Some(now + LEAVE_HOLD);
                 MenuAction::LeaveRace
             }
             PadButton::Start => {
-                self.held = Some((button, now + REPEAT_AFTER));
+                self.hold(button, now);
                 MenuAction::Enter
             }
             direction => {
-                self.held = Some((direction, now + REPEAT_AFTER));
+                self.hold(direction, now);
                 direction_of(direction)?
             }
         })
+    }
+
+    /// `button` went down at `now`: it is the one that repeats, after the first wait.
+    fn hold(&mut self, button: PadButton, now: u64) {
+        self.held.retain(|&held| held != button);
+        self.held.push(button);
+        self.repeat_due = now + REPEAT_AFTER;
+    }
+
+    /// `button` went up at `now`: when it was the one repeating, the button pressed before it
+    /// (if still held) repeats again after the first wait.
+    fn let_go(&mut self, button: PadButton, now: u64) {
+        let repeating = self.held.last() == Some(&button);
+        self.held.retain(|&held| held != button);
+        if repeating {
+            self.repeat_due = now + REPEAT_AFTER;
+        }
     }
 
     /// The left stick's axis moved to `value` (an SDL axis, down and right positive) at
@@ -170,10 +226,10 @@ impl MenuPad {
             return None;
         }
         if let Some(old) = self.stick[slot].take() {
-            self.button(old, false, false, now);
+            self.button(old, PadEdge::Released, PadContext::Menu, now);
         }
         self.stick[slot] = leaning;
-        self.button(leaning?, true, false, now)
+        self.button(leaning?, PadEdge::Pressed, PadContext::Menu, now)
     }
 
     /// A joystick's hat moved to `bits` (1 up, 2 right, 4 down, 8 left) at `now`: each direction
@@ -189,12 +245,12 @@ impl MenuPad {
         let mut action = None;
         for (bit, button) in DIRECTIONS {
             if was & bit != 0 && bits & bit == 0 {
-                self.button(button, false, false, now);
+                self.button(button, PadEdge::Released, PadContext::Menu, now);
             }
         }
         for (bit, button) in DIRECTIONS {
             if was & bit == 0 && bits & bit != 0 {
-                action = action.or(self.button(button, true, false, now));
+                action = action.or(self.button(button, PadEdge::Pressed, PadContext::Menu, now));
             }
         }
         action
@@ -206,11 +262,11 @@ impl MenuPad {
             self.leave_until = None;
             return Some(MenuAction::LeaveRaceEnd);
         }
-        let (button, due) = self.held?;
-        if now < due {
+        let button = *self.held.last()?;
+        if now < self.repeat_due {
             return None;
         }
-        self.held = Some((button, now + REPEAT_EVERY));
+        self.repeat_due = now + REPEAT_EVERY;
         repeat_of(button)
     }
 }
@@ -243,49 +299,115 @@ mod tests {
     fn buttons_mean_what_they_should() {
         let mut p = MenuPad::default();
         assert_eq!(
-            p.button(PadButton::South, true, false, 0),
+            p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0),
             Some(MenuAction::Enter)
         );
         assert_eq!(
-            p.button(PadButton::East, true, false, 0),
+            p.button(PadButton::East, PadEdge::Pressed, PadContext::Menu, 0),
             Some(MenuAction::Back)
         );
         assert_eq!(
-            p.button(PadButton::Start, true, false, 0),
+            p.button(PadButton::Start, PadEdge::Pressed, PadContext::Menu, 0),
             Some(MenuAction::Enter)
         );
-        assert_eq!(p.button(PadButton::South, false, false, 0), None);
+        assert_eq!(
+            p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 0),
+            None
+        );
     }
 
     #[test]
     fn a_held_enter_repeats_as_the_key_does() {
         let mut p = MenuPad::default();
         assert_eq!(
-            p.button(PadButton::South, true, false, 0),
+            p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0),
             Some(MenuAction::Enter)
         );
         assert_eq!(p.tick(399), None);
         assert_eq!(p.tick(400), Some(MenuAction::Enter));
         assert_eq!(p.tick(520), Some(MenuAction::Enter));
-        assert_eq!(p.button(PadButton::South, false, false, 530), None);
+        assert_eq!(
+            p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 530),
+            None
+        );
         assert_eq!(p.tick(5000), None);
         // Back does not repeat.
-        p.button(PadButton::East, true, false, 6000);
+        p.button(PadButton::East, PadEdge::Pressed, PadContext::Menu, 6000);
         assert_eq!(p.tick(7000), None);
+    }
+
+    #[test]
+    fn a_second_held_button_repeats_and_gives_back_the_first() {
+        let mut p = MenuPad::default();
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 0);
+        // A direction pressed while Enter is held is the one that repeats.
+        assert_eq!(
+            p.button(PadButton::DpadUp, PadEdge::Pressed, PadContext::Menu, 100),
+            Some(MenuAction::Up)
+        );
+        assert_eq!(p.tick(499), None);
+        assert_eq!(p.tick(500), Some(MenuAction::Up));
+        // Let go of it: Enter, still held, repeats again after the first wait.
+        p.button(PadButton::DpadUp, PadEdge::Released, PadContext::Menu, 510);
+        assert_eq!(p.tick(909), None);
+        assert_eq!(p.tick(910), Some(MenuAction::Enter));
+        // Letting go of the first while the second is held leaves the second repeating.
+        p.button(
+            PadButton::DpadDown,
+            PadEdge::Pressed,
+            PadContext::Menu,
+            1000,
+        );
+        p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 1010);
+        assert_eq!(p.tick(1400), Some(MenuAction::Down));
+        p.button(
+            PadButton::DpadDown,
+            PadEdge::Released,
+            PadContext::Menu,
+            1410,
+        );
+        assert_eq!(p.tick(5000), None);
     }
 
     #[test]
     fn a_shoulder_button_is_tab() {
         let mut p = MenuPad::default();
         assert_eq!(
-            p.button(PadButton::LeftShoulder, true, false, 0),
+            p.button(
+                PadButton::LeftShoulder,
+                PadEdge::Pressed,
+                PadContext::Menu,
+                0
+            ),
             Some(MenuAction::Tab)
         );
         assert_eq!(
-            p.button(PadButton::RightShoulder, true, false, 0),
+            p.button(
+                PadButton::RightShoulder,
+                PadEdge::Pressed,
+                PadContext::Menu,
+                0
+            ),
             Some(MenuAction::Tab)
         );
-        assert_eq!(p.button(PadButton::RightShoulder, false, false, 0), None);
+        assert_eq!(
+            p.button(
+                PadButton::RightShoulder,
+                PadEdge::Released,
+                PadContext::Menu,
+                0
+            ),
+            None
+        );
+        assert_eq!(
+            p.button(
+                PadButton::LeftShoulder,
+                PadEdge::Released,
+                PadContext::Menu,
+                0
+            ),
+            None
+        );
         assert_eq!(p.tick(5000), None);
     }
 
@@ -293,11 +415,14 @@ mod tests {
     fn start_in_a_race_holds_escape_for_a_while() {
         let mut p = MenuPad::default();
         assert_eq!(
-            p.button(PadButton::Start, true, true, 100),
+            p.button(PadButton::Start, PadEdge::Pressed, PadContext::Race, 100),
             Some(MenuAction::LeaveRace)
         );
         // Let go at once: Escape stays until a slow frame has seen it.
-        assert_eq!(p.button(PadButton::Start, false, true, 110), None);
+        assert_eq!(
+            p.button(PadButton::Start, PadEdge::Released, PadContext::Race, 110),
+            None
+        );
         assert_eq!(p.tick(499), None);
         assert_eq!(p.tick(500), Some(MenuAction::LeaveRaceEnd));
         assert_eq!(p.tick(501), None);
@@ -357,7 +482,7 @@ mod tests {
     fn a_held_direction_repeats_until_let_go() {
         let mut p = MenuPad::default();
         assert_eq!(
-            p.button(PadButton::DpadUp, true, false, 1000),
+            p.button(PadButton::DpadUp, PadEdge::Pressed, PadContext::Menu, 1000),
             Some(MenuAction::Up)
         );
         assert_eq!(p.tick(1399), None);
@@ -365,9 +490,9 @@ mod tests {
         assert_eq!(p.tick(1500), None);
         assert_eq!(p.tick(1520), Some(MenuAction::Up));
         // Another button going up changes nothing.
-        p.button(PadButton::South, false, false, 1530);
+        p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 1530);
         assert_eq!(p.tick(1640), Some(MenuAction::Up));
-        p.button(PadButton::DpadUp, false, false, 1650);
+        p.button(PadButton::DpadUp, PadEdge::Released, PadContext::Menu, 1650);
         assert_eq!(p.tick(5000), None);
     }
 }

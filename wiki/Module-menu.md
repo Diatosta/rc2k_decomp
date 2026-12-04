@@ -10,11 +10,13 @@ module by number of files.
 
 ## State
 
-The owner is `Menus` (`src/menu/owner.rs`): the screens' variables, the players, the
-championship's standings, results, cheats, the car and stage lists. Its parts are the many
-`*_store.rs` files (`players_store.rs`, `champ_store.rs`, `results_store.rs`, `menus_store.rs`
-for the menus' item tables, `texts_store.rs` ...). The service area's state is a field of it
-(`Menus::service`).
+The owner is `Menus` (`src/menu/owner.rs`): the screens' variables, the championship's
+standings, results and the car and stage lists. Its parts are the many `*_store.rs` files
+(`champ_store.rs`, `results_store.rs`, `menus_store.rs` for the menus' item tables,
+`texts_store.rs` ...). The game's data the front end edits and the simulation reads (the cars and
+drivers, the four players and their names, the cheats, the service area's state) is not a menu
+screen: it lives in the `game_data` module (`src/game_data/owner.rs`, `GameData`), its own owner
+(`Owners::data`), which the menus take beside `Menus`.
 
 ## Main entry points
 
@@ -33,7 +35,8 @@ for the menus' item tables, `texts_store.rs` ...). The service area's state is a
 | `run_event_races` | `src/menu/run_event_races.rs` | One round of races, each player in turn. |
 | `Game` | `src/menu/flow_game.rs` | The game's side of the event flows whose logic is in `rc2k_core::menu::flow`. |
 | `asked`, `run_once` | `src/menu/launch.rs` | The launch switches (`--stage` and the rest, `--replay`): starting straight into a race or a replay. |
-| `replay_viewer` | `src/menu/replay_viewer/` | The replay viewer: its key loop (`mod.rs`), the actions its buttons do, the frame (list, bar, panel), the name shown under the highlighted button, and the render-to-video row with its dialog and progress panel. The state it works on is `race::viewer_list_store`, `race::render_row`, `race::viewer_tip` and the viewer stores. |
+| `replay_viewer` | `src/menu/replay_viewer/` | The replay viewer: its key loop (`mod.rs`), the actions its buttons do, the frame (list, bar, panel), the name shown under the highlighted button, and the render-to-video row with its dialog and progress panel. Loading and tidying the replay's stage, the page's palettes, the snapshot and the saving screen are beside them. The state it works on is `race::viewer_list_store`, `race::render_row`, `race::viewer_tip` and the viewer stores. |
+| `net_screens` | `src/menu/net_screens/` | The network game's screens: settings, connection and session lists, the lobby with its chat and buttons, and the messages between them; `start_link` runs them in turn. |
 | `confirm_leaving` | `src/menu/confirm_leaving.rs` | The "leave?" question. |
 | `MenuId` | `src/menu/menus_store.rs` | A menu's item table, by name. |
 

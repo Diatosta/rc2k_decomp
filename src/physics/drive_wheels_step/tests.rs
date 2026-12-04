@@ -1,5 +1,7 @@
 use super::*;
+use crate::math::cell_x87::CellX87;
 use crate::math::x87_mem::{Base, view};
+use crate::memory::session::PlainFloat;
 use crate::test_support::own::race;
 use crate::test_support::vectors::block_vectors::{Block, In, Operand, Out, sparse};
 
@@ -23,11 +25,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                one_less_abs(
+                let out = one_less_abs(
                     &crate::test_support::race_places::numbers(),
                     view::<PlainFloat>(a[0], 0).ld(),
-                    view::<PlainFloat>(a[2], 0),
                 );
+                a[2].set_dword(0, out.to_bits());
             },
         },
         Block {
@@ -63,12 +65,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                slip_ratio(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
-                    view::<PlainFloat>(a[0], 0),
-                    view::<PlainFloat>(a[2], 0),
+                let local_z = race().shared.car().local_velocity[2];
+                let out = slip_ratio(
+                    local_z,
+                    race().shared.physics_tables().spec_wheel,
+                    view::<PlainFloat>(a[0], 0).get(),
                 );
+                a[2].set_dword(0, out.to_bits());
             },
         },
         Block {
@@ -102,14 +105,19 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                apply_slip_to_drive(
-                    race().shared.physics_tables.get(),
+                let drive = view::<PlainFloat>(a[0], 0);
+                let mut speed = drive.get();
+                let share = apply_slip_to_drive(
+                    race().shared.physics_tables().spec_wheel,
                     &crate::test_support::race_places::numbers(),
-                    view::<PlainFloat>(a[0], 0),
+                    &mut speed,
                     view::<PlainFloat>(a[2], 0).bits(),
-                    view::<PlainFloat>(a[3], 0),
-                    view::<PlainFloat>(a[4], 0),
                 );
+                drive.set(speed);
+                let mut out = 0.0f32;
+                out.st(share);
+                a[3].set_dword(0, out.to_bits());
+                a[4].set_dword(0, out.to_bits());
             },
         },
         Block {
@@ -130,12 +138,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                slip_ratio_size(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
-                    view::<PlainFloat>(a[0], 0),
-                    view::<PlainFloat>(a[2], 0),
+                let local_z = race().shared.car().local_velocity[2];
+                let out = slip_ratio_size(
+                    local_z,
+                    race().shared.physics_tables().spec_wheel,
+                    view::<PlainFloat>(a[0], 0).get(),
                 );
+                a[2].set_dword(0, out.to_bits());
             },
         },
         Block {
@@ -147,7 +156,7 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 signed_share(
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },
@@ -180,24 +189,20 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                drive_forces_from_grips(
-                    race().shared.car(),
-                    &crate::test_support::race_places::numbers(),
-                    race().shared.physics_tables.get(),
-                    race().physics.wheel_work(),
+                let grips = {
+                    let tables = race().shared.physics_tables();
                     if a[1] == 0 {
-                        &crate::test_support::own::race()
-                            .shared
-                            .physics_tables
-                            .get()
-                            .wheel_grips
+                        tables.wheel_grips
                     } else {
-                        &crate::test_support::own::race()
-                            .shared
-                            .physics_tables
-                            .get()
-                            .wheel_grips_b
-                    },
+                        tables.wheel_grips_b
+                    }
+                };
+                drive_forces_from_grips(
+                    &mut race().shared.car_mut(),
+                    &crate::test_support::race_places::numbers(),
+                    &mut race().shared.physics_tables_mut(),
+                    race().physics.wheel_work(),
+                    &grips,
                 );
             },
         },
@@ -229,24 +234,20 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                drive_forces_from_grips(
-                    race().shared.car(),
-                    &crate::test_support::race_places::numbers(),
-                    race().shared.physics_tables.get(),
-                    race().physics.wheel_work(),
+                let grips = {
+                    let tables = race().shared.physics_tables();
                     if a[1] == 0 {
-                        &crate::test_support::own::race()
-                            .shared
-                            .physics_tables
-                            .get()
-                            .wheel_grips
+                        tables.wheel_grips
                     } else {
-                        &crate::test_support::own::race()
-                            .shared
-                            .physics_tables
-                            .get()
-                            .wheel_grips_b
-                    },
+                        tables.wheel_grips_b
+                    }
+                };
+                drive_forces_from_grips(
+                    &mut race().shared.car_mut(),
+                    &crate::test_support::race_places::numbers(),
+                    &mut race().shared.physics_tables_mut(),
+                    race().physics.wheel_work(),
+                    &grips,
                 );
             },
         },
@@ -266,12 +267,15 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                throttle_drive_limit(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                let scene = crate::test_support::own::scene();
+                let throttle_count = scene.draw_work().scratch;
+                let scaled = throttle_drive_limit(
+                    &mut race().shared.car_mut(),
+                    &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    throttle_count,
                 );
+                scene.draw_work_mut().scratch = scaled.to_bits();
             },
         },
         Block {
@@ -290,8 +294,8 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 push_both_drive_speeds(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.car_mut(),
+                    &race().shared.physics_tables(),
                     &crate::test_support::race_places::numbers(),
                 );
             },
@@ -310,9 +314,9 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 push_drive_speed_a(
-                    race().shared.car(),
+                    &mut race().shared.car_mut(),
                     &crate::test_support::race_places::numbers(),
-                    race().shared.physics_tables.get(),
+                    &race().shared.physics_tables(),
                 );
             },
         },
@@ -333,8 +337,8 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 brake_step_for_a(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.car_mut(),
+                    &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },
@@ -356,8 +360,8 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 brake_step_for_b(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.car_mut(),
+                    &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },
@@ -378,8 +382,8 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 handbrake_step_for_b(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.car_mut(),
+                    &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },
@@ -409,7 +413,7 @@ fn blocks() -> Vec<Block> {
                 writes: &[(0x214234, Out::F), (0x214238, Out::F)],
             }],
             ulps: 0,
-            plain: |_| slip_gaps(race().shared.car(), race().physics.wheel_work()),
+            plain: |_| slip_gaps(&mut race().shared.car_mut(), race().physics.wheel_work()),
         },
         Block {
             name: "drive_wheels_step line 308",
@@ -426,7 +430,7 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 scale_axle_forces(
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.physics_tables_mut(),
                     race().physics.wheel_work(),
                 );
             },
@@ -451,11 +455,11 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 side_slip_forces(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.car_mut(),
+                    &mut race().shared.physics_tables_mut(),
                     race().physics.wheel_work(),
                     &crate::test_support::race_places::numbers(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    f32::from_bits(crate::test_support::own::scene().draw_work().scratch),
                 );
             },
         },
@@ -475,7 +479,7 @@ fn blocks() -> Vec<Block> {
             plain: |_| {
                 slip_side_share(
                     &crate::test_support::race_places::numbers(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.physics_tables_mut(),
                     race().physics.wheel_work(),
                 );
             },
@@ -490,7 +494,7 @@ fn blocks() -> Vec<Block> {
             plain: |_| {
                 spin_push_b(
                     &crate::test_support::race_places::numbers(),
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.physics_tables_mut(),
                 );
             },
         },
@@ -508,14 +512,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                a[1].set_word(
-                    0,
-                    speed_over_ground(
-                        race().shared.car(),
-                        race().shared.physics_tables.get(),
-                        &crate::test_support::own::scene().scratch_cell(),
-                    ),
-                );
+                let ground =
+                    speed_over_ground(&race().shared.car(), &race().shared.physics_tables());
+                crate::test_support::own::scene().draw_work_mut().scratch = ground.speed.to_bits();
+                a[1].set_word(0, ground.against_drag);
             },
         },
         Block {
@@ -532,9 +532,9 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 rolling_drag_forces(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    &mut race().shared.car_mut(),
+                    &mut race().shared.physics_tables_mut(),
+                    f32::from_bits(crate::test_support::own::scene().draw_work().scratch),
                 );
             },
         },
@@ -560,7 +560,7 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 share_wheel_forces(
-                    race().shared.physics_tables.get(),
+                    &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },
@@ -573,11 +573,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                slip_figure_a(
-                    race().shared.car(),
+                let gap = slip_figure_a(
+                    &mut race().shared.car_mut(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::scene(),
                 );
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .work_float_a = gap;
             },
         },
         Block {
@@ -588,11 +590,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                slip_figure_b(
-                    race().shared.car(),
+                let speed = slip_figure_b(
+                    &mut race().shared.car_mut(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::scene(),
                 );
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .work_float_b = speed;
             },
         },
         Block {
@@ -615,7 +619,17 @@ fn blocks() -> Vec<Block> {
                 ],
             }],
             ulps: 0,
-            plain: |_| slip_lengths(race().shared.car(), crate::test_support::own::scene()),
+            plain: |_| {
+                let (a, b) = {
+                    let work = crate::test_support::own::scene().draw_work();
+                    (work.work_float_a, work.work_float_b)
+                };
+                let mut figures = [a, b];
+                slip_lengths(&mut race().shared.car_mut(), &mut figures);
+                let mut work = crate::test_support::own::scene().draw_work_mut();
+                work.work_float_a = figures[0];
+                work.work_float_b = figures[1];
+            },
         },
     ]
 }

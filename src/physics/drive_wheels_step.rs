@@ -12,25 +12,26 @@
 //! not written here).
 
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::CellX87;
+use crate::math::cell_x87::PlainX87;
 use crate::math::matrix3::extended;
 use crate::math::x87;
-use crate::math::x87::{abs_compare, abs_of, neg_rounded};
+use crate::math::x87::{abs_compare, abs_of, neg_rounded, status_above, status_below};
 use crate::math::x87_float::compare;
 use crate::math::x87_float::int;
 use crate::math::x87_float::ld;
 use crate::math::x87_float::{X, st, stf};
-use crate::memory::session::FloatLike;
-use crate::memory::session::PlainFloat;
+use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
-use crate::physics::flow::FloatView;
-use crate::physics::flow::{ZERO_BITS as ZERO, c0, ease_zero, hold_high, hold_low, hold_low_bits};
-use crate::physics::gearing::{GearPlaces, revs_from_wheels_at};
+use crate::physics::flow::{
+    ZERO_BITS as ZERO, c0, ease_zero, hold_high_plain, hold_low_bits, hold_low_plain,
+};
+use crate::physics::gearing::revs_from_wheels_at;
 use crate::physics::tables_store::PhysicsTables;
 use crate::physics::wheel_work::WheelWork;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_course::Course;
 use crate::race::vars_store::RaceVars;
+use rc2k_core::physics::parts::PartsLeft;
 use std::cell::RefCell;
 
 /// |a| below |b|, or one of them not a number.
@@ -38,129 +39,127 @@ fn abs_below(x: impl x87::Flt, y: impl x87::Flt) -> bool {
     status_below(abs_status([x.bits(), y.bits()]))
 }
 
-/// Copies the float `from` into `to` through the x87.
-fn store_loaded(to: &PlainFloat, from: &PlainFloat) {
-    to.set(x87::loaded(from));
+/// Where one axle's slip step works: the axle (its drive speed, its place in `axle_slip_limits`)
+/// and the two force records whose third parts it sets.
+#[derive(Clone, Copy)]
+struct SlipPlaces {
+    axle: usize,
+    forces: [usize; 2],
 }
 
-/// The cells one wheel's slip step works on (`settle_slip`).
-#[derive(Clone, Copy)]
-struct SlipCells<'a> {
-    drive: &'a PlainFloat,
-    ratio: &'a PlainFloat,
-    f1: &'a PlainFloat,
-    f2: &'a PlainFloat,
+/// The drive speed of axle `axle`: the front's (`drive_speed_a`) or the rear's (`drive_speed_b`).
+fn drive_speed(car: &mut Car, axle: usize) -> &mut f32 {
+    if axle == 0 {
+        &mut car.drive_speed_a
+    } else {
+        &mut car.drive_speed_b
+    }
 }
 
 /// The slip `slip` signed by the slip ratio's sign (returned), the drive speed (`drive`) less it
-/// x (`spec_wheel` less 1), and the two force records' parts at `f1`, `f2`.
+/// x (`spec_wheel` less 1), and the two force records' parts at `forces`.
 fn settle_slip(
-    car: &Car,
-    tables: &PhysicsTables,
+    car: &mut Car,
+    tables: &mut PhysicsTables,
     numbers: &Numbers,
-    cells: &SlipCells,
+    at: &SlipPlaces,
     slip: u32,
 ) -> u32 {
-    let SlipCells {
-        drive,
-        ratio,
-        f1,
-        f2,
-    } = *cells;
-    slip_ratio(car, tables, drive, ratio);
+    let SlipPlaces { axle, forces } = *at;
+    let wheel = tables.spec_wheel;
+    let local_z = car.local_velocity[2];
+    tables.axle_slip_limits[axle] = slip_ratio(local_z, wheel, *drive_speed(car, axle));
     let s = abs_of(slip);
-    let signed = if c0(ratio, ZERO) {
+    let signed = if c0(tables.axle_slip_limits[axle], ZERO) {
         neg_rounded(extended(s))
     } else {
         s
     };
-    apply_slip_to_drive(tables, numbers, drive, signed.to_bits(), f1, f2);
+    let share = apply_slip_to_drive(wheel, numbers, drive_speed(car, axle), signed.to_bits());
+    tables.forces[forces[0]].force[2].st(share);
+    tables.forces[forces[1]].force[2].st(share);
     signed.to_bits()
 }
 
-/// The slip's first limit: |drive - speed| / `spec_wheel` into `ratio`; the slip is the lesser
-/// of it and `force` (returned).
-fn slip_limit(
-    car: &Car,
-    tables: &PhysicsTables,
-    drive: &PlainFloat,
-    ratio: &PlainFloat,
-    force: u32,
-) -> u32 {
-    slip_ratio_size(car, tables, drive, ratio);
+/// The slip's first limit: |drive - speed| / `spec_wheel` into the axle's `axle_slip_limits`; the
+/// slip is the lesser of it and `force` (returned).
+fn slip_limit(car: &mut Car, tables: &mut PhysicsTables, axle: usize, force: u32) -> u32 {
+    let wheel = tables.spec_wheel;
+    let ratio = slip_ratio_size(car.local_velocity[2], wheel, *drive_speed(car, axle));
+    tables.axle_slip_limits[axle] = ratio;
     let pick = if c0(ratio, force) {
-        ratio.bits()
+        ratio.to_bits()
     } else {
         force
     };
     x87::loaded(pick).to_bits()
 }
 
-/// The x87 status word after a compare: the first operand is below the second, or one is
-/// not a number (C0).
-fn status_below(status: u16) -> bool {
-    status & 0x100 != 0
-}
-
-/// The x87 status word after a compare: the first operand is above the second (neither
-/// C0 nor C3 set).
-fn status_above(status: u16) -> bool {
-    status & 0x4100 == 0
-}
-
 /// The steps.
 fn steps(
     course: &Course,
     vars: &RaceVars,
-    physics_tables: &PhysicsTables,
+    physics_tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
-    car: &Car,
-    scene: &crate::scene::owner::Scene,
+    car: &mut Car,
 ) -> Result<(), Refused> {
-    // The work value the drive steps pass through; each is stored before it is read.
-    let scratch = crate::memory::session::PlainDword::new(0);
-    let gear = car.gear.get();
-    one_less_abs(
-        &course.numbers,
-        car.crash_matrix.ld(1),
-        &physics_tables.drive_shares[0],
+    let gear = car.gear;
+    physics_tables.drive_shares[0] = one_less_abs(&course.numbers, car.crash_matrix.ld(1));
+    hold_low_plain(
+        &mut physics_tables.drive_shares[0],
+        course.numbers.tenth.get(),
     );
-    hold_low(&physics_tables.drive_shares[0], &course.numbers.tenth);
-    hold_high(&physics_tables.drive_shares[0], &course.numbers.one);
-    one_less_abs(
-        &course.numbers,
-        car.crash_matrix.ld(9),
-        &physics_tables.drive_shares[1],
+    hold_high_plain(
+        &mut physics_tables.drive_shares[0],
+        course.numbers.one.get(),
     );
-    hold_low(&physics_tables.drive_shares[1], &course.numbers.tenth);
-    hold_high(&physics_tables.drive_shares[1], &course.numbers.one);
+    physics_tables.drive_shares[1] = one_less_abs(&course.numbers, car.crash_matrix.ld(9));
+    hold_low_plain(
+        &mut physics_tables.drive_shares[1],
+        course.numbers.tenth.get(),
+    );
+    hold_high_plain(
+        &mut physics_tables.drive_shares[1],
+        course.numbers.one.get(),
+    );
     signed_share(physics_tables, &course.numbers);
-    hold_low_bits(&physics_tables.drive_shares[2], ZERO);
-    hold_high(&physics_tables.drive_shares[2], &course.numbers.one);
-    if car.driven_wheels_off.get() == 0 {
+    hold_low_plain(&mut physics_tables.drive_shares[2], f32::from_bits(ZERO));
+    hold_high_plain(
+        &mut physics_tables.drive_shares[2],
+        course.numbers.one.get(),
+    );
+    if !car.driven_wheels_off {
         if gear == 0 {
-            physics_tables.drive_torque.set(0.0);
+            physics_tables.drive_torque = 0.0;
         }
         crate::physics::cap_drive_speed::cap_drive_speed(car, physics_tables);
         // the grips of `wheel_grips`, or, braking, `wheel_grips_b`
-        let mut grips = &physics_tables.wheel_grips;
-        if car.brake.get() != 0 {
-            grips = &physics_tables.wheel_grips_b;
-        }
-        drive_forces_from_grips(car, &course.numbers, physics_tables, work, grips);
-        scratch.set(car.throttle.get().wrapping_add(0x100));
-        throttle_drive_limit(car, physics_tables, &course.numbers, &scratch);
-        hold_high(&physics_tables.drive_limits[1], &scratch);
-        let pick = if abs_below(
-            &physics_tables.drive_limits[1],
-            &physics_tables.drive_limits[0],
-        ) {
-            &physics_tables.drive_limits[0]
+        let grips = if car.brake != 0 {
+            physics_tables.wheel_grips_b
         } else {
-            &physics_tables.drive_limits[1]
+            physics_tables.wheel_grips
         };
-        store_loaded(&physics_tables.drive_limits[2], pick);
-        let kind = car.drive_kind.get();
+        drive_forces_from_grips(car, &course.numbers, physics_tables, work, &grips);
+        let first_drive_limit_scaled = throttle_drive_limit(
+            car,
+            physics_tables,
+            &course.numbers,
+            car.throttle.wrapping_add(0x100),
+        );
+        hold_high_plain(
+            &mut physics_tables.drive_limits[1],
+            first_drive_limit_scaled,
+        );
+        let pick = if abs_below(
+            physics_tables.drive_limits[1],
+            physics_tables.drive_limits[0],
+        ) {
+            physics_tables.drive_limits[0]
+        } else {
+            physics_tables.drive_limits[1]
+        };
+        physics_tables.drive_limits[2] = x87::loaded(pick);
+        let kind = car.drive_kind;
         if gear != 0 && kind == 1 {
             push_both_drive_speeds(car, physics_tables, &course.numbers);
         }
@@ -170,17 +169,17 @@ fn steps(
         revs(car, physics_tables, &course.numbers)?;
         // The wheels' drag on each drive speed.
         brake_step_for_a(car, physics_tables, &course.numbers);
-        ease_zero(&car.drive_speed_a, physics_tables.wheel_speed_step.get());
+        ease_zero(&mut car.drive_speed_a, physics_tables.wheel_speed_step);
         brake_step_for_b(car, physics_tables, &course.numbers);
-        ease_zero(&car.drive_speed_b, physics_tables.wheel_speed_step.get());
+        ease_zero(&mut car.drive_speed_b, physics_tables.wheel_speed_step);
         handbrake_step_for_b(car, physics_tables, &course.numbers);
-        ease_zero(&car.drive_speed_b, physics_tables.wheel_speed_step.get());
-        if car.handbrake.get() != 0 {
+        ease_zero(&mut car.drive_speed_b, physics_tables.wheel_speed_step);
+        if car.handbrake != 0 {
             let status =
-                handbrake_stop_status(&car.drive_speed_a, &car.drive_speed_b, course.numbers.one);
+                handbrake_stop_status(car.drive_speed_a, car.drive_speed_b, course.numbers.one);
             if status_below(status) {
-                car.drive_speed_a.set(0.0);
-                car.drive_speed_b.set(0.0);
+                car.drive_speed_a = 0.0;
+                car.drive_speed_b = 0.0;
             }
         }
         revs(car, physics_tables, &course.numbers)?;
@@ -190,602 +189,384 @@ fn steps(
         crate::physics::ease_low_speed_forces::ease_low_speed_forces(car, physics_tables, work);
 
         scale_axle_forces(physics_tables, work);
-        if car.parts_state.get() != 0 {
+        if car.parts_state != PartsLeft::All {
             let half = course.numbers.half.get();
             let mut work = work.borrow_mut();
             for force in &mut work.drive_forces {
                 *force = x87::mul(*force, half).to_bits();
             }
         }
-        for (axle, (drive, forces)) in [
-            (&car.drive_speed_a, [15, 16]),
-            (&car.drive_speed_b, [17, 18]),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (axle, forces) in [[15, 16], [17, 18]].into_iter().enumerate() {
             let force = work.borrow().drive_forces[axle];
-            let slip = slip_limit(
-                car,
-                physics_tables,
-                drive,
-                &physics_tables.axle_slip_limits[axle],
-                force,
-            );
+            let slip = slip_limit(car, physics_tables, axle, force);
             let slip = settle_slip(
                 car,
                 physics_tables,
                 &course.numbers,
-                &SlipCells {
-                    drive,
-                    ratio: &physics_tables.axle_slip_limits[axle],
-                    f1: &physics_tables.forces[forces[0]].force[2],
-                    f2: &physics_tables.forces[forces[1]].force[2],
-                },
+                &SlipPlaces { axle, forces },
                 slip,
             );
             work.borrow_mut().axle_slips[axle] = slip;
         }
         // The car-frame side speed eased by the side grip.
-        scratch.set_float(car.local_velocity.at(0));
-        ease_zero(&scratch, physics_tables.drive_limits[2].get());
-        side_slip_forces(car, physics_tables, work, &course.numbers, &scratch);
-        store_loaded(&physics_tables.slip_limit, &physics_tables.drive_limits[0]);
-        store_loaded(
-            &physics_tables.wheel_spin_push[0],
-            &physics_tables.handling[4],
-        );
+        let mut eased_side_speed = car.local_velocity.at(0);
+        ease_zero(&mut eased_side_speed, physics_tables.drive_limits[2]);
+        side_slip_forces(car, physics_tables, work, &course.numbers, eased_side_speed);
+        physics_tables.slip_limit = x87::loaded(physics_tables.drive_limits[0]);
+        physics_tables.wheel_spin_push[0] = x87::loaded(physics_tables.handling[4]);
         let drive_slip = work.borrow().drive_slip[0];
-        let status = abs_compare(drive_slip, &physics_tables.slip_limit);
+        let status = abs_compare(drive_slip, physics_tables.slip_limit);
         if status_above(status) {
             slip_side_share(&course.numbers, physics_tables, work);
         }
         spin_push_b(&course.numbers, physics_tables);
-        physics_tables.forces[10].force[0].set(0.0);
-        physics_tables.forces[10].force[2].set(0.0);
+        physics_tables.forces[10].force[0] = 0.0;
+        physics_tables.forces[10].force[2] = 0.0;
         // The rolling drag against the motion.
-        let status = speed_over_ground(car, physics_tables, &scratch);
-        if status_above(status) {
-            rolling_drag_forces(car, physics_tables, &scratch);
+        let ground = speed_over_ground(car, physics_tables);
+        if status_above(ground.against_drag) {
+            rolling_drag_forces(car, physics_tables, ground.speed);
         }
-        if vars.run_kind.get() != 1 && (car.run_ticks.get().wrapping_sub(0x320) as i32) < 0 {
-            car.drive_speed_a.set(0.0);
-            car.drive_speed_b.set(0.0);
+        if vars.run_kind != 1 && (car.run_ticks.wrapping_sub(0x320) as i32) < 0 {
+            car.drive_speed_a = 0.0;
+            car.drive_speed_b = 0.0;
         }
         share_wheel_forces(physics_tables, &course.numbers);
-        physics_tables.forces[19].force[0].set(0.0);
-        physics_tables.forces[20].force[0].set(0.0);
+        physics_tables.forces[19].force[0] = 0.0;
+        physics_tables.forces[20].force[0] = 0.0;
     }
     // The wheels' slip figures.
-    slip_figure_a(car, &course.numbers, scene);
-    hold_work_float(scene, |work| &mut work.work_float_a);
-    slip_figure_b(car, &course.numbers, scene);
-    hold_work_float(scene, |work| &mut work.work_float_b);
-    slip_lengths(car, scene);
+    let drive_gap = held_from_zero(slip_figure_a(car, &course.numbers));
+    let side_speed = held_from_zero(slip_figure_b(car, &course.numbers));
+    slip_lengths(car, &mut [drive_gap, side_speed]);
     Ok(())
 }
 
-/// A work float raised to 0 when below it (or unordered).
-fn hold_work_float(
-    scene: &crate::scene::owner::Scene,
-    pick: fn(&mut crate::scene::draw_store::DrawWork) -> &mut f32,
-) {
-    let mut work = scene.draw_work_mut();
-    let value = pick(&mut work);
-    let cell = crate::memory::session::PlainFloat::new(*value);
+/// A figure raised to 0 when below it (or unordered).
+fn held_from_zero(value: f32) -> f32 {
+    let cell = crate::memory::session::PlainFloat::new(value);
     hold_low_bits(&cell, ZERO);
-    *value = cell.get();
+    cell.get()
 }
 
 /// `revs_from_wheels` (the gear checked before).
-fn revs(car: &Car, tables: &PhysicsTables, numbers: &Numbers) -> Result<(), Refused> {
-    { revs_from_wheels_at(numbers, &GearPlaces::game(car, tables)) }?;
+fn revs(car: &mut Car, tables: &PhysicsTables, numbers: &Numbers) -> Result<(), Refused> {
+    { revs_from_wheels_at(numbers, car, &tables.gear_ratios) }?;
     Ok(())
 }
 
 pub fn drive_wheels_step(
     course: &Course,
     vars: &RaceVars,
-    physics_tables: &PhysicsTables,
+    physics_tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
-    car: &Car,
-    scene: &crate::scene::owner::Scene,
+    car: &mut Car,
 ) -> Result<(), Refused> {
-    let gear = car.gear.get();
+    let gear = car.gear;
     if gear != 0 && !(-1..=7).contains(&gear) {
         return Err(BadInput("a gear outside g_gearRatios (-1 ..= 7)").into());
     }
-    steps(course, vars, physics_tables, work, car, scene)
+    steps(course, vars, physics_tables, work, car)
 }
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[t + 0] = -(|[v + 0]| - [one])`
-fn one_less_abs(numbers: &Numbers, t0: crate::math::x87_float::X, t: &impl FloatLike) {
-    let t1 = t0.abs();
-    let t2 = numbers.one.ld();
-    let t3 = t1 - t2;
-    let t4 = -t3;
-    t.st(t4);
+/// The drive share: `1 - |value|`, negated back (`|value| - 1`'s opposite), as a float.
+fn one_less_abs(numbers: &Numbers, value: X) -> f32 {
+    let excess = value.abs() - numbers.one.ld();
+    stf(-excess)
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `status [s + 0] = status`
+/// The x87 status word comparing |`v[0]`| with |`v[1]`|.
 fn abs_status(v: [u32; 2]) -> u16 {
-    let t0 = ld(v[1]);
-    let t1 = t0.abs();
-    let t2 = ld(v[0]);
-    let t3 = t2.abs();
-    compare(t3, t1)
+    compare(ld(v[0]).abs(), ld(v[1]).abs())
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn slip_ratio(car: &Car, tables: &PhysicsTables, d: &PlainFloat, r: &PlainFloat) {
-    let t0 = d.ld();
-    let t1 = car.local_velocity.ld(2);
-    let t2 = t0 - t1;
-    let t3 = tables.spec_wheel.ld();
-    let t4 = t2 / t3;
-    r.st(t4);
+/// The slip ratio of one axle: its drive speed less the car's speed along the car, over the
+/// wheel's size.
+fn wheel_slip_ratio(local_z: f32, spec_wheel: f32, drive: f32) -> X {
+    (drive.ld() - local_z.ld()) / spec_wheel.ld()
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[d + 0] = [d + 0] - (([spec_wheel] - [one]) * [s + 0])`
-/// `[f1 + 0] = ([s + 0] / [step_time]) * [half]`
-/// `[f2 + 0] = ([s + 0] / [step_time]) * [half]`
-fn apply_slip_to_drive(
-    tables: &PhysicsTables,
+/// The slip ratio, as a float.
+fn slip_ratio(local_z: f32, spec_wheel: f32, drive: f32) -> f32 {
+    stf(wheel_slip_ratio(local_z, spec_wheel, drive))
+}
+
+/// `drive` less (`spec_wheel` less 1) x the slip `slip`, and the share
+/// (`slip` / `step_time`) x `half` returned, for the two force records' parts.
+fn apply_slip_to_drive(spec_wheel: f32, numbers: &Numbers, drive: &mut f32, slip: u32) -> X {
+    let drive_now = drive.ld();
+    let wheel_less_one = spec_wheel.ld() - numbers.one.ld();
+    drive.st(drive_now - wheel_less_one * ld(slip));
+    (ld(slip) / numbers.step_time.ld()) * numbers.half.ld()
+}
+
+/// The slip ratio's size, as a float.
+fn slip_ratio_size(local_z: f32, spec_wheel: f32, drive: f32) -> f32 {
+    stf(wheel_slip_ratio(local_z, spec_wheel, drive).abs())
+}
+
+/// The second drive share's doubling less one, into the third drive share.
+fn signed_share(tables: &mut PhysicsTables, numbers: &Numbers) {
+    let share = tables.drive_shares[1].ld();
+    let signed = share + share - numbers.one.ld();
+    tables.drive_shares[2].st(signed);
+}
+
+/// One axle's drive force: minus the sum of the two wheels' grip x force, x `step_time` x the
+/// car's `weight` x the axle's drive `efficiency`.
+fn axle_drive_force(
     numbers: &Numbers,
-    d: &PlainFloat,
-    s: u32,
-    f1: &PlainFloat,
-    f2: &PlainFloat,
-) {
-    let t0 = d.ld();
-    let t1 = tables.spec_wheel.ld();
-    let t2 = numbers.one.ld();
-    let t3 = t1 - t2;
-    let t4 = ld(s);
-    let t5 = t3 * t4;
-    let t6 = t0 - t5;
-    d.st(t6);
-    let t7 = ld(s);
-    let t8 = numbers.step_time.ld();
-    let t9 = t7 / t8;
-    let t10 = numbers.half.ld();
-    let t11 = t9 * t10;
-    f1.st(t11);
-    f2.st(t11);
+    weight: f32,
+    grips: [f32; 2],
+    pushes: [f32; 2],
+    efficiency: X,
+) -> X {
+    let pulled = grips[0].ld() * pushes[0].ld() + grips[1].ld() * pushes[1].ld();
+    -pulled * numbers.step_time.ld() * weight.ld() * efficiency
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn slip_ratio_size(car: &Car, tables: &PhysicsTables, d: &PlainFloat, r: &PlainFloat) {
-    let t0 = d.ld();
-    let t1 = car.local_velocity.ld(2);
-    let t2 = t0 - t1;
-    let t3 = tables.spec_wheel.ld();
-    let t4 = t2 / t3;
-    let t5 = t4.abs();
-    r.st(t5);
-}
-
-/// One straight x87 run as plain Rust over `X`.
-fn signed_share(tables: &PhysicsTables, numbers: &Numbers) {
-    let t0 = tables.drive_shares[1].ld();
-    let t1 = t0 + t0;
-    let t2 = numbers.one.ld();
-    let t3 = t1 - t2;
-    tables.drive_shares[2].st(t3);
-}
-
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// A long formula, covered by the tests.
+/// The two axles' drive forces (into `work`) and the first drive limit, from the wheels'
+/// grips, forces and loads.
 fn drive_forces_from_grips(
-    car: &Car,
+    car: &mut Car,
     numbers: &Numbers,
-    tables: &PhysicsTables,
+    tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
-    grips: &[PlainFloat; 5],
+    grips: &[f32; 5],
 ) {
-    let t0 = grips[0].ld();
-    let t1 = tables.forces[0].force[1].ld();
-    let t2 = t0 * t1;
-    let t3 = grips[1].ld();
-    let t4 = tables.forces[1].force[1].ld();
-    let t5 = t3 * t4;
-    let t6 = t2 + t5;
-    let t7 = -t6;
-    let t8 = numbers.step_time.ld();
-    let t9 = t7 * t8;
-    let t10 = tables.weight.ld();
-    let t11 = t9 * t10;
-    let t12 = car.drive_efficiency.ld(0);
-    let t13 = t11 * t12;
-    work.borrow_mut().drive_forces[0] = st(t13);
-    let t14 = grips[2].ld();
-    let t15 = tables.forces[2].force[1].ld();
-    let t16 = t14 * t15;
-    let t17 = grips[3].ld();
-    let t18 = tables.forces[3].force[1].ld();
-    let t19 = t17 * t18;
-    let t20 = t16 + t19;
-    let t21 = -t20;
-    let t22 = numbers.step_time.ld();
-    let t23 = t21 * t22;
-    let t24 = tables.weight.ld();
-    let t25 = t23 * t24;
-    let t26 = car.drive_efficiency.ld(1);
-    let t27 = t25 * t26;
-    work.borrow_mut().drive_forces[1] = st(t27);
-    let t28 = tables.wheel_loads[0].ld();
-    let t29 = tables.wheel_loads[1].ld();
-    let t30 = t28 + t29;
-    let t31 = tables.wheel_loads[2].ld();
-    let t32 = t30 + t31;
-    let t33 = tables.wheel_loads[3].ld();
-    let t34 = t32 + t33;
-    let t35 = tables.forces[0].force[1].ld();
-    let t36 = t34 * t35;
-    let t37 = -t36;
-    let t38 = numbers.step_time.ld();
-    let t39 = t37 * t38;
-    let t40 = tables.weight.ld();
-    let t41 = t39 * t40;
-    tables.drive_limits[0].st(t41);
+    let force_of = |wheel: usize| tables.forces[wheel].force[1];
+    let front = axle_drive_force(
+        numbers,
+        tables.weight,
+        [grips[0], grips[1]],
+        [force_of(0), force_of(1)],
+        car.drive_efficiency.ld(0),
+    );
+    work.borrow_mut().drive_forces[0] = st(front);
+    let rear = axle_drive_force(
+        numbers,
+        tables.weight,
+        [grips[2], grips[3]],
+        [force_of(2), force_of(3)],
+        car.drive_efficiency.ld(1),
+    );
+    work.borrow_mut().drive_forces[1] = st(rear);
+    let total_load = tables.wheel_loads[0].ld()
+        + tables.wheel_loads[1].ld()
+        + tables.wheel_loads[2].ld()
+        + tables.wheel_loads[3].ld();
+    let limit = -(total_load * tables.forces[0].force[1].ld())
+        * numbers.step_time.ld()
+        * tables.weight.ld();
+    tables.drive_limits[0].st(limit);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The second drive limit from the throttle share (`throttle_count` over 256), the car's
+/// sideways speed and the wheel load; returns the first drive limit x `drive_speed_scale`.
 fn throttle_drive_limit(
-    car: &Car,
-    tables: &PhysicsTables,
+    car: &mut Car,
+    tables: &mut PhysicsTables,
     numbers: &Numbers,
-    scratch: &crate::memory::session::PlainDword,
-) {
-    let t0 = int(scratch.get() as i32);
-    let t1 = numbers.k256.ld();
-    let t2 = t0 / t1;
-    let t3 = car.local_velocity.ld(0);
-    let t4 = tables.wheel_load.ld();
-    let t5 = t3 * t4;
-    let t6 = t5.abs();
-    let t7 = t2 * t6;
-    let t8 = tables.weight.ld();
-    let t9 = t7 * t8;
-    tables.drive_limits[1].st(t9);
-    let t10 = tables.drive_limits[0].ld();
-    let t11 = numbers.drive_speed_scale.ld();
-    let t12 = t10 * t11;
-    scratch.st(t12);
+    throttle_count: u32,
+) -> f32 {
+    let throttle_share = int(throttle_count as i32) / numbers.k256.ld();
+    let sideways_load = (car.local_velocity.ld(0) * tables.wheel_load.ld()).abs();
+    let limit = throttle_share * sideways_load * tables.weight.ld();
+    tables.drive_limits[1].st(limit);
+    let scaled = tables.drive_limits[0].ld() * numbers.drive_speed_scale.ld();
+    stf(scaled)
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[drive_speed_a] = ((([drive_torque] * [half]) * [step_time]) * [spec_wheel]) + [drive_speed_a]`
-/// `[drive_speed_b] = ((([drive_torque] * [half]) * [step_time]) * [spec_wheel]) + [drive_speed_b]`
-fn push_both_drive_speeds(car: &Car, tables: &PhysicsTables, numbers: &Numbers) {
-    let t0 = tables.drive_torque.ld();
-    let t1 = numbers.half.ld();
-    let t2 = t0 * t1;
-    let t3 = numbers.step_time.ld();
-    let t4 = t2 * t3;
-    let t5 = tables.spec_wheel.ld();
-    let t6 = t4 * t5;
-    let t7 = car.drive_speed_a.ld();
-    let t8 = t6 + t7;
-    car.drive_speed_a.st(t8);
-    let t9 = tables.drive_torque.ld();
-    let t10 = numbers.half.ld();
-    let t11 = t9 * t10;
-    let t12 = numbers.step_time.ld();
-    let t13 = t11 * t12;
-    let t14 = tables.spec_wheel.ld();
-    let t15 = t13 * t14;
-    let t16 = car.drive_speed_b.ld();
-    let t17 = t15 + t16;
-    car.drive_speed_b.st(t17);
+/// Both drive speeds stepped by the drive torque: half the torque x `step_time` x the wheel.
+fn push_both_drive_speeds(car: &mut Car, tables: &PhysicsTables, numbers: &Numbers) {
+    let push = tables.drive_torque.ld()
+        * numbers.half.ld()
+        * numbers.step_time.ld()
+        * tables.spec_wheel.ld();
+    let front = push + car.drive_speed_a.ld();
+    car.drive_speed_a.st(front);
+    let rear = push + car.drive_speed_b.ld();
+    car.drive_speed_b.st(rear);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[drive_speed_a] = (([drive_torque] * [step_time]) * [spec_wheel]) + [drive_speed_a]`
-fn push_drive_speed_a(car: &Car, numbers: &Numbers, tables: &PhysicsTables) {
-    let t0 = tables.drive_torque.ld();
-    let t1 = numbers.step_time.ld();
-    let t2 = t0 * t1;
-    let t3 = tables.spec_wheel.ld();
-    let t4 = t2 * t3;
-    let t5 = car.drive_speed_a.ld();
-    let t6 = t4 + t5;
-    car.drive_speed_a.st(t6);
+/// The front drive speed stepped by the whole drive torque x `step_time` x the wheel.
+fn push_drive_speed_a(car: &mut Car, numbers: &Numbers, tables: &PhysicsTables) {
+    let push = tables.drive_torque.ld() * numbers.step_time.ld() * tables.spec_wheel.ld();
+    let front = push + car.drive_speed_a.ld();
+    car.drive_speed_a.st(front);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// A long formula, covered by the tests.
-fn brake_step_for_a(car: &Car, tables: &PhysicsTables, numbers: &Numbers) {
-    let t0 = X(1.0);
-    let t1 = tables.handling[1].ld();
-    let t2 = t0 - t1;
-    let t3 = tables.spec_drive[1].ld();
-    let t4 = t2 * t3;
-    let t5 = int(car.brake.get() as i32);
-    let t6 = t4 * t5;
-    let t7 = numbers.k256.ld();
-    let t8 = t6 / t7;
-    let t9 = numbers.step_time.ld();
-    let t10 = t8 * t9;
-    let t11 = car.brake_efficiency.ld(0);
-    let t12 = t10 * t11;
-    let t13 = tables.spec_wheel.ld();
-    let t14 = t12 * t13;
-    tables.wheel_speed_step.st(t14);
+/// The wheel-speed step the brake gives the front axle (the share `1 - handling`).
+fn brake_step_for_a(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) {
+    let front_share = (X(1.0) - tables.handling[1].ld()) * tables.spec_drive[1].ld();
+    let brake_pedal = int(car.brake as i32);
+    let step = front_share * brake_pedal / numbers.k256.ld()
+        * numbers.step_time.ld()
+        * car.brake_efficiency.ld(0)
+        * tables.spec_wheel.ld();
+    tables.wheel_speed_step.st(step);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// A long formula, covered by the tests.
-fn brake_step_for_b(car: &Car, tables: &PhysicsTables, numbers: &Numbers) {
-    let t0 = tables.handling[1].ld();
-    let t1 = tables.spec_drive[1].ld();
-    let t2 = t0 * t1;
-    let t3 = int(car.brake.get() as i32);
-    let t4 = t2 * t3;
-    let t5 = numbers.k256.ld();
-    let t6 = t4 / t5;
-    let t7 = numbers.step_time.ld();
-    let t8 = t6 * t7;
-    let t9 = car.brake_efficiency.ld(1);
-    let t10 = t8 * t9;
-    let t11 = tables.spec_wheel.ld();
-    let t12 = t10 * t11;
-    tables.wheel_speed_step.st(t12);
+/// The wheel-speed step the brake gives the rear axle (the share `handling`).
+fn brake_step_for_b(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) {
+    let rear_share = tables.handling[1].ld() * tables.spec_drive[1].ld();
+    let brake_pedal = int(car.brake as i32);
+    let step = rear_share * brake_pedal / numbers.k256.ld()
+        * numbers.step_time.ld()
+        * car.brake_efficiency.ld(1)
+        * tables.spec_wheel.ld();
+    tables.wheel_speed_step.st(step);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[wheel_speed_step] = (((([spec_drive] * int [handbrake]) / [k256]) * [step_time]) *
-///  [spec_wheel]) * [weight]`
-fn handbrake_step_for_b(car: &Car, tables: &PhysicsTables, numbers: &Numbers) {
-    let t0 = tables.spec_drive[0].ld();
-    let t1 = int(car.handbrake.get() as i32);
-    let t2 = t0 * t1;
-    let t3 = numbers.k256.ld();
-    let t4 = t2 / t3;
-    let t5 = numbers.step_time.ld();
-    let t6 = t4 * t5;
-    let t7 = tables.spec_wheel.ld();
-    let t8 = t6 * t7;
-    let t9 = tables.weight.ld();
-    let t10 = t8 * t9;
-    tables.wheel_speed_step.st(t10);
+/// The wheel-speed step the handbrake gives the rear axle.
+fn handbrake_step_for_b(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) {
+    let handbrake = int(car.handbrake as i32);
+    let step = tables.spec_drive[0].ld() * handbrake / numbers.k256.ld()
+        * numbers.step_time.ld()
+        * tables.spec_wheel.ld()
+        * tables.weight.ld();
+    tables.wheel_speed_step.st(step);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `status [s + 0] = status`
+/// The x87 status word comparing |`a` + `b`| with `limit`.
 fn handbrake_stop_status(a: impl x87::Flt, b: impl x87::Flt, limit: impl x87::Flt) -> u16 {
-    let t0 = ld(a.value());
-    let t1 = ld(b.value());
-    let t2 = t0 + t1;
-    let t3 = t2.abs();
-    let t4 = ld(limit.value());
-    compare(t3, t4)
+    compare((ld(a.value()) + ld(b.value())).abs(), ld(limit.value()))
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn slip_gaps(car: &Car, work: &RefCell<WheelWork>) {
-    let t0 = car.drive_speed_b.ld();
-    let t1 = car.local_velocity.ld(2);
-    let t2 = t0 - t1;
-    let t3 = t2.abs();
-    let rear = st(t3);
-    let t4 = car.drive_speed_a.ld();
-    let t5 = car.local_velocity.ld(2);
-    let t6 = t4 - t5;
-    let t7 = t6.abs();
-    let front = st(t7);
+/// The gap between an axle's drive speed and the car's speed along the car, as a size.
+fn speed_gap(drive_speed: f32, ground_speed: X) -> X {
+    (drive_speed.ld() - ground_speed).abs()
+}
+
+/// The two axles' wheel slips (front, rear) into `work`.
+fn slip_gaps(car: &mut Car, work: &RefCell<WheelWork>) {
+    let rear = st(speed_gap(car.drive_speed_b, car.local_velocity.ld(2)));
+    let front = st(speed_gap(car.drive_speed_a, car.local_velocity.ld(2)));
     work.borrow_mut().wheel_slips = [front, rear];
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn scale_axle_forces(tables: &PhysicsTables, work: &RefCell<WheelWork>) {
-    let t0 = tables.drive_limits[2].ld();
-    let t1 = tables.drive_shares[0].ld();
-    let t2 = t0 * t1;
-    tables.drive_limits[2].st(t2);
+/// The drive limit of the rear (`drive_limits[2]`) scaled by the first drive share, and the two
+/// drive forces by the second.
+fn scale_axle_forces(tables: &mut PhysicsTables, work: &RefCell<WheelWork>) {
+    let rear_limit = tables.drive_limits[2].ld() * tables.drive_shares[0].ld();
+    tables.drive_limits[2].st(rear_limit);
     let mut work = work.borrow_mut();
-    let t3 = ld(work.drive_forces[0]);
-    let t4 = tables.drive_shares[1].ld();
-    let t5 = t3 * t4;
-    work.drive_forces[0] = st(t5);
-    let t6 = ld(work.drive_forces[1]);
-    let t7 = tables.drive_shares[1].ld();
-    let t8 = t6 * t7;
-    work.drive_forces[1] = st(t8);
+    let share = tables.drive_shares[1].ld();
+    work.drive_forces[0] = st(ld(work.drive_forces[0]) * share);
+    work.drive_forces[1] = st(ld(work.drive_forces[1]) * share);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The force records that get the sideways slip push.
+const SIDE_SLIP_RECORDS: std::ops::RangeInclusive<usize> = 11..=14;
+
+/// The sideways gap (`eased_side_speed` less the sideways speed) into the first drive slip, and a
+/// quarter of its rate (per `step_time`) into the sideways part of the four wheels' records.
 fn side_slip_forces(
-    car: &Car,
-    tables: &PhysicsTables,
+    car: &mut Car,
+    tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
     numbers: &Numbers,
-    scratch: &crate::memory::session::PlainDword,
+    eased_side_speed: f32,
 ) {
-    let t0 = scratch.ld();
-    let t1 = car.local_velocity.ld(0);
-    let t2 = t0 - t1;
-    work.borrow_mut().drive_slip[0] = st(t2);
-    let t3 = numbers.step_time.ld();
-    let t4 = t2 / t3;
-    let t5 = numbers.quarter.ld();
-    let t6 = t4 * t5;
-    tables.forces[11].force[0].st(t6);
-    tables.forces[12].force[0].st(t6);
-    tables.forces[13].force[0].st(t6);
-    tables.forces[14].force[0].st(t6);
+    let side_gap = ld(eased_side_speed) - car.local_velocity.ld(0);
+    work.borrow_mut().drive_slip[0] = st(side_gap);
+    let push = side_gap / numbers.step_time.ld() * numbers.quarter.ld();
+    for record in SIDE_SLIP_RECORDS {
+        tables.forces[record].force[0].st(push);
+    }
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn slip_side_share(numbers: &Numbers, tables: &PhysicsTables, work: &RefCell<WheelWork>) {
+/// The second drive slip (the first's size blended toward `slip_limit`), and the first
+/// spin push (their ratio's size x the rear handling).
+fn slip_side_share(numbers: &Numbers, tables: &mut PhysicsTables, work: &RefCell<WheelWork>) {
     let mut work = work.borrow_mut();
-    let t0 = ld(work.drive_slip[0]);
-    let t1 = t0.abs();
-    let t2 = tables.slip_limit.ld();
-    let t3 = t1 - t2;
-    let t4 = numbers.slip_blend.ld();
-    let t5 = t3 * t4;
-    let t6 = tables.slip_limit.ld();
-    let t7 = t5 + t6;
-    work.drive_slip[1] = st(t7);
-    let t8 = ld(work.drive_slip[1]);
-    let t9 = ld(work.drive_slip[0]);
-    let t10 = t8 / t9;
-    let t11 = t10.abs();
-    let t12 = tables.handling[4].ld();
-    let t13 = t11 * t12;
-    tables.wheel_spin_push[0].st(t13);
+    let side_slip = ld(work.drive_slip[0]);
+    let limit = tables.slip_limit.ld();
+    work.drive_slip[1] = st((side_slip.abs() - limit) * numbers.slip_blend.ld() + limit);
+    let blended = ld(work.drive_slip[1]);
+    let spin_push = (blended / side_slip).abs() * tables.handling[4].ld();
+    tables.wheel_spin_push[0].st(spin_push);
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn spin_push_b(numbers: &Numbers, tables: &PhysicsTables) {
-    let t0 = tables.handling[4].ld();
-    let t1 = numbers.slip_share.ld();
-    let t2 = t0 * t1;
-    tables.wheel_spin_push[1].st(t2);
+/// The second spin push: the rear handling x `slip_share`.
+fn spin_push_b(numbers: &Numbers, tables: &mut PhysicsTables) {
+    let spin_push = tables.handling[4].ld() * numbers.slip_share.ld();
+    tables.wheel_spin_push[1].st(spin_push);
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn speed_over_ground(
-    car: &Car,
-    tables: &PhysicsTables,
-    scratch: &crate::memory::session::PlainDword,
-) -> u16 {
-    let t0 = car.local_velocity.ld(0);
-    let t1 = t0 * t0;
-    let t2 = car.local_velocity.ld(2);
-    let t3 = t2 * t2;
-    let t4 = t1 + t3;
-    let t5 = t4.sqrt();
-    scratch.st(t5);
-    let t6 = tables.wheel_drag[1].ld();
-    compare(t5, t6)
+/// The car's speed over the ground, and how it compares with the second `wheel_drag`.
+struct GroundSpeed {
+    /// The length of the car's sideways and forward speeds, as a float.
+    speed: f32,
+    /// The status word of the speed (before it was rounded to a float) against the drag figure.
+    against_drag: u16,
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn rolling_drag_forces(
-    car: &Car,
-    tables: &PhysicsTables,
-    scratch: &crate::memory::session::PlainDword,
-) {
-    let t0 = tables.wheel_drag[0].ld();
-    let t1 = scratch.ld();
-    let t2 = t0 / t1;
-    let t3 = car.local_velocity.ld(0);
-    let t4 = t2 * t3;
-    let t5 = -t4;
-    tables.forces[10].force[0].st(t5);
-    let t6 = tables.wheel_drag[0].ld();
-    let t7 = scratch.ld();
-    let t8 = t6 / t7;
-    let t9 = car.local_velocity.ld(2);
-    let t10 = t8 * t9;
-    let t11 = -t10;
-    tables.forces[10].force[2].st(t11);
+/// The car's speed over the ground (its length across and along).
+fn speed_over_ground(car: &Car, tables: &PhysicsTables) -> GroundSpeed {
+    let speed = car
+        .local_velocity
+        .ld(0)
+        .root_of_squares(car.local_velocity.ld(2));
+    GroundSpeed {
+        speed: stf(speed),
+        against_drag: compare(speed, tables.wheel_drag[1].ld()),
+    }
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn share_wheel_forces(tables: &PhysicsTables, numbers: &Numbers) {
-    let t0 = tables.forces[19].force[0].ld();
-    let t1 = numbers.half.ld();
-    let t2 = t0 * t1;
-    let t3 = tables.forces[11].force[0].ld();
-    let t4 = t2 + t3;
-    tables.forces[11].force[0].st(t4);
-    let t5 = tables.forces[19].force[0].ld();
-    let t6 = numbers.half.ld();
-    let t7 = t5 * t6;
-    let t8 = tables.forces[12].force[0].ld();
-    let t9 = t7 + t8;
-    tables.forces[12].force[0].st(t9);
-    let t10 = tables.forces[20].force[0].ld();
-    let t11 = numbers.half.ld();
-    let t12 = t10 * t11;
-    let t13 = tables.forces[13].force[0].ld();
-    let t14 = t12 + t13;
-    tables.forces[13].force[0].st(t14);
-    let t15 = tables.forces[20].force[0].ld();
-    let t16 = numbers.half.ld();
-    let t17 = t15 * t16;
-    let t18 = tables.forces[14].force[0].ld();
-    let t19 = t17 + t18;
-    tables.forces[14].force[0].st(t19);
+/// The rolling drag on the car's own force record: minus the first `wheel_drag` over the
+/// `ground_speed`, x the sideways and the forward speeds.
+fn rolling_drag_forces(car: &mut Car, tables: &mut PhysicsTables, ground_speed: f32) {
+    let drag_per_speed = tables.wheel_drag[0].ld() / ld(ground_speed);
+    let sideways = -(drag_per_speed * car.local_velocity.ld(0));
+    tables.forces[10].force[0].st(sideways);
+    let forward = -(drag_per_speed * car.local_velocity.ld(2));
+    tables.forces[10].force[2].st(forward);
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn slip_figure_a(car: &Car, numbers: &Numbers, scene: &crate::scene::owner::Scene) {
-    let t0 = car.drive_speed_a.ld();
-    let t1 = car.local_velocity.ld(2);
-    let t2 = t0 - t1;
-    car.drive_slip_speed.st(t2);
-    let t3 = t2.abs();
-    let t4 = numbers.wheel_speed_gap.ld();
-    let t5 = t3 - t4;
-    scene.draw_work_mut().work_float_a = stf(t5);
+/// Which sideways record's half is added to which wheel's record, in order.
+const SHARED_WHEEL_FORCES: [(usize, usize); 4] = [(19, 11), (19, 12), (20, 13), (20, 14)];
+
+/// Half of the sideways force of record 19 (front) and 20 (rear) added to the wheel records'.
+fn share_wheel_forces(tables: &mut PhysicsTables, numbers: &Numbers) {
+    for (from, to) in SHARED_WHEEL_FORCES {
+        let half = tables.forces[from].force[0].ld() * numbers.half.ld();
+        let shared = half + tables.forces[to].force[0].ld();
+        tables.forces[to].force[0].st(shared);
+    }
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[work_float_b] = |[local_velocity]| - [wheel_speed_margin]`
-fn slip_figure_b(car: &Car, numbers: &Numbers, scene: &crate::scene::owner::Scene) {
-    let t0 = car.local_velocity.ld(0);
-    let t1 = t0.abs();
-    let t2 = numbers.wheel_speed_margin.ld();
-    let t3 = t1 - t2;
-    scene.draw_work_mut().work_float_b = stf(t3);
+/// The front drive speed's gap to the car's speed (kept in `drive_slip_speed`); its size less
+/// `wheel_speed_gap`, as a float.
+fn slip_figure_a(car: &mut Car, numbers: &Numbers) -> f32 {
+    let gap = car.drive_speed_a.ld() - car.local_velocity.ld(2);
+    car.drive_slip_speed.st(gap);
+    stf(gap.abs() - numbers.wheel_speed_gap.ld())
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn slip_lengths(car: &Car, scene: &crate::scene::owner::Scene) {
-    let t0 = ld(scene.draw_work().work_float_a);
-    let t1 = t0 * t0;
-    let t2 = ld(scene.draw_work().work_float_b);
-    let t3 = t2 * t2;
-    let t4 = t1 + t3;
-    let t5 = t4.sqrt();
-    car.slip_speed.st(t5);
-    let t6 = car.local_velocity.ld(0);
-    let t7 = t6.abs();
-    scene.draw_work_mut().work_float_b = stf(t7);
-    let t8 = car.drive_speed_a.ld();
-    let t9 = car.local_velocity.ld(2);
-    let t10 = t8 - t9;
-    let t11 = t10.abs();
-    scene.draw_work_mut().work_float_a = stf(t11);
-    let t12 = ld(scene.draw_work().work_float_a);
-    let t13 = t12 * t12;
-    let t14 = ld(scene.draw_work().work_float_b);
-    let t15 = t14 * t14;
-    let t16 = t13 + t15;
-    let t17 = t16.sqrt();
-    car.skid_grip[0].st(t17);
-    let t18 = car.drive_speed_b.ld();
-    let t19 = car.local_velocity.ld(2);
-    let t20 = t18 - t19;
-    let t21 = t20.abs();
-    scene.draw_work_mut().work_float_a = stf(t21);
-    let t22 = ld(scene.draw_work().work_float_a);
-    let t23 = t22 * t22;
-    let t24 = ld(scene.draw_work().work_float_b);
-    let t25 = t24 * t24;
-    let t26 = t23 + t25;
-    let t27 = t26.sqrt();
-    car.skid_grip[1].st(t27);
+/// The sideways speed's size less `wheel_speed_margin`, as a float.
+fn slip_figure_b(car: &mut Car, numbers: &Numbers) -> f32 {
+    stf(car.local_velocity.ld(0).abs() - numbers.wheel_speed_margin.ld())
+}
+
+/// Where `slip_lengths`' work holds the drive's gap.
+const DRIVE_GAP: usize = 0;
+/// Where `slip_lengths`' work holds the side speed.
+const SIDE_SPEED: usize = 1;
+
+/// `work` is the drive's gap and the side speed in, and the figures it ends with out: the slip
+/// speed from the two in, then the front and the rear axle's skid grips, each the length of
+/// that axle's gap and the sideways speed's size.
+fn slip_lengths(car: &mut Car, work: &mut [f32; 2]) {
+    let length = |work: &[f32; 2]| ld(work[DRIVE_GAP]).root_of_squares(ld(work[SIDE_SPEED]));
+    car.slip_speed.st(length(work));
+    work[SIDE_SPEED] = stf(car.local_velocity.ld(0).abs());
+    work[DRIVE_GAP] = stf(speed_gap(car.drive_speed_a, car.local_velocity.ld(2)));
+    car.skid_grip[0].st(length(work));
+    work[DRIVE_GAP] = stf(speed_gap(car.drive_speed_b, car.local_velocity.ld(2)));
+    car.skid_grip[1].st(length(work));
 }
 
 #[cfg(test)]

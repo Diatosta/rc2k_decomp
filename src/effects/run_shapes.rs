@@ -37,7 +37,7 @@ pub fn run_shapes(
         if clock as i32 >= drops.picks.borrow().next as i32 {
             let r = next_c5_plain(&mut setup.mask_constants.borrow_mut().time_random);
             drops.picks.borrow_mut().next = (r & 0xFF).wrapping_add(shared.run().scene_clock);
-            let mask = marks.mask_number.get();
+            let mask = marks.mask_number;
             if mask >= MASK_COUNT {
                 return Err(BadInput("a mask number past the masks' 9").into());
             }
@@ -45,16 +45,16 @@ pub fn run_shapes(
                 .rotate_right(16)
                 .wrapping_add(clock)
                 & drops.picks.borrow().masks[mask as usize];
-            drops.picks.borrow_mut().moving = 1;
+            drops.picks.borrow_mut().moving = true;
             if moving == 0 {
-                drops.picks.borrow_mut().moving = 0;
+                drops.picks.borrow_mut().moving = false;
                 return Ok(());
             }
         }
-        if drops.picks.borrow().moving == 0 {
+        if !drops.picks.borrow().moving {
             return Ok(());
         }
-        let rate = if marks.mask_rate_switch.get() == 1 {
+        let rate = if marks.mask_rate_switch == 1 {
             (drops.picks.borrow().index >> 3 != 0).then_some(setup.mask_constants.borrow().rates[0])
         } else {
             Some(setup.mask_constants.borrow().rates[1])

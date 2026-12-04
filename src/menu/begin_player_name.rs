@@ -11,12 +11,15 @@ use crate::menu::owner::Menus;
 use crate::menu::player_name::{kept, name_place};
 use crate::menu::text_entry::{Text, field, put_field, with_entry};
 
-pub fn begin_player_name(menus: &'static Menus) -> Result<(), Refused> {
-    let at = name_place(menus)?.place(menus);
+pub fn begin_player_name(
+    menus: &'static Menus,
+    data: &'static crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let at = name_place(menus, data)?.place(&data.slots);
     // The copy is written, not read.
     let (mut text, mut copy) = (field(at)?, Text::default());
-    with_entry(menus, |e| e.begin_player_name(&mut text, &mut copy));
+    with_entry(menus, |e| e.begin_player_name(&mut text, &mut copy), data);
     put_field(at, &text)?;
-    put_field(kept(menus), &copy)?;
+    put_field(kept(data), &copy)?;
     Ok(())
 }

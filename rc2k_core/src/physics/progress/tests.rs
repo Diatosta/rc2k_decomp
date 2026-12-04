@@ -15,7 +15,7 @@ fn split_points() {
 #[test]
 fn go() {
     let mut f = GoFacts {
-        mode: 1,
+        driver: DriverKind::Player,
         ..Default::default()
     };
     assert!(f.go_due());

@@ -2,9 +2,9 @@
 //! frame drawn. Each removes one kind of GPU work so that the frame rate shows what it cost;
 //! the picture is wrong under a cut, which is the point.
 
+use crate::platform::ffi::imgui::ui::Ui;
 use crate::race::owner::Race;
 use crate::render::dev::gpu_cut::{CUTS, Cuts, live, set_live};
-use dear_imgui_rs::Ui;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
@@ -16,7 +16,7 @@ static LAST_FLUSHES: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
 /// reading and where no GPU draws).
 fn flushes_a_second() -> Option<f32> {
     let now = Instant::now();
-    let flushes = crate::render::GPU_FLUSHES.load(Relaxed);
+    let flushes = crate::render::COUNTERS.gpu_flushes.load(Relaxed);
     let mut last = LAST_FLUSHES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -31,7 +31,7 @@ fn flushes_a_second() -> Option<f32> {
 /// The tab.
 pub fn tab(race: &Race, ui: &Ui) {
     let fps = race.shared.switches.borrow().frame_rate;
-    let flushes = crate::render::GPU_FLUSHES.load(Relaxed);
+    let flushes = crate::render::COUNTERS.gpu_flushes.load(Relaxed);
     let backend = if !crate::render::choice::gpu_wanted() {
         "software rasteriser (--renderer or RC2K_RENDERER)"
     } else if flushes > 0 {

@@ -13,14 +13,14 @@ pub fn play_cue_queues(
     sound: &crate::sound::owner::Sound,
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
-    if sound.threads.shared.count.get() == 0 {
+    if sound.threads.shared.objects_in_use() == 0 {
         return Ok(());
     }
     // The logic is `rc2k_core::sound::turn::cue_cars`.
     let cars = rc2k_core::sound::turn::cue_cars(
         sound.race.sounds().player_cars[0],
         || sound.race.sounds().player_cars[1],
-        sound.threads.shared.one_player.get(),
+        sound.threads.shared.one_player(),
     );
     if cars.iter().any(|&n| n > 7) {
         return Err(BadInput("a player's car past 7").into());

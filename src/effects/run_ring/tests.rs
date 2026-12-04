@@ -14,10 +14,13 @@ fn word(at: crate::effects::asm_test::Operand) -> u32 {
 /// A car record whose words at the record `offsets` hold the test buffer's dwords at `at +
 /// offset - base`.
 fn car_with(at: crate::effects::asm_test::Operand, base: usize, offsets: &[usize]) -> CarEffects {
-    let car = CarEffects::zeroed();
+    use crate::memory::plain_record::PlainRecord;
+    let mut bytes = vec![0u8; size_of::<CarEffects>()];
     for &o in offsets {
-        crate::memory::cells::store_value(&car, o, word(at + o - base)).unwrap();
+        bytes[o..o + 4].copy_from_slice(&word(at + o - base).to_le_bytes());
     }
+    let mut car = CarEffects::zeroed();
+    car.fill(&bytes, &mut 0);
     car
 }
 

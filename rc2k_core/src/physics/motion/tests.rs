@@ -76,10 +76,13 @@ fn lowest() {
 #[test]
 fn stops() {
     let mut c = [0u32, 299, 5];
-    assert_eq!(stop_timers(&mut c, 0.5, 1.0), Some(u32::MAX));
+    assert_eq!(stop_timers(&mut c, 0.5, 1.0), Some(RaceOutcome::NoResult));
     assert_eq!(c, [0, 300, 5]);
     let mut c = [0u32, 0, 300];
-    assert_eq!(stop_timers(&mut c, 2.0, 1.0), Some(2));
+    assert_eq!(
+        stop_timers(&mut c, 2.0, 1.0),
+        Some(RaceOutcome::CROSSED_THE_LINE)
+    );
     let mut c = [3u32, 0, 7];
     assert_eq!(stop_timers(&mut c, 2.0, 1.0), None);
     assert_eq!(c, [3, 0, 7]);

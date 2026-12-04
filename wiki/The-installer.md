@@ -18,15 +18,19 @@ owner (`src/install/owner.rs`).
 
 Start-up reads two things in `read_command_line_and_install_state` (`src/standalone.rs`): the
 command line (`system::read_command_line`) and whatever record of an installation exists
-(`src/install/read_record.rs`, `src/install/record.rs`).
+(`src/install/config_files.rs`, `src/install/record.rs`).
 
-`system::main_loop` then runs the installer instead of the front end if any of these holds:
+`system::main_loop` then runs the installer instead of the front end if either of these holds:
 
 | Condition | Meaning | Checked by |
 | --- | --- | --- |
 | The folder has the game's data but no installation record | The program was started in the CD's files (or a copy of them). | `install::record::is_source_folder` |
 | The command line has `-u` | Uninstall the installation in this folder. | `install.flags.updating` |
-| The installer was set up by start-up | The original's route in for an update. | `src/install/check_at_start.rs` |
+
+A program started where there is no game data at all shows the first-run page before this
+(`src/first_run.rs`): it asks for the folder or zip the data is in (the game's folder is looked for
+up to three folders down), and goes on in what it finds as an installed game or as the installer's
+source. See [Running and options](Running-and-options).
 
 "The CD's files" means a folder holding the disc's contents, with its `FILES` folder. It does
 not have to be a CD: a copy on the hard disk works the same, and that is the expected way to
@@ -36,13 +40,13 @@ install today.
 
 `install::run_installer` (`src/install/run_installer.rs`):
 
-1. reads which languages the CD has (`src/install/read_languages.rs`);
+1. reads which languages the CD has (`src/install/config_files.rs`);
 2. builds the installer's fonts and opens it: memory for the lists of folders and files, the
    installer's palette and progress pictures, the backdrop picture
    (`src/install/open_installer.rs`);
 3. works out a default folder for this system;
 4. checks whether this folder already holds an installation of the same build
-   (`src/install/check_installed_version.rs`);
+   (`src/install/installed_folder.rs`);
 5. runs the flow of pages and work (`src/install/run_pages.rs`);
 6. closes the installer and frees its fonts.
 
@@ -55,34 +59,40 @@ When it returns, the main loop asks the program to quit. What the pages asked to
 A page is a **list menu**: a title and a column of items, each of which leaves the page with an
 answer, does something, is a choice between values, or is a line of text to edit. The pages'
 items are typed data (`rc2k_core/src/install/model.rs`: `PageDef`, `Item`, `Facts`), built from what the
-installation is each time a page opens; the page's state between visits (the highlight of each list) is
+installation is each time a page opens; the page's state between visits (the highlight of each page) is
 `Install::highlights` (`src/install/page_state.rs`).
 
 `install::run_page` (`src/install/run_page.rs`) runs one page until it is left. Each frame it
 lays the page out, draws it over the backdrop, and takes a key. The key is offered first to
 the highlighted item (`PageDef::key`, called from `src/install/page_key.rs`), then to the page, and otherwise
-moves the highlight. What a page does when it opens and when it closes is in `src/install/page_actions.rs`;
+an arrow moves the highlight (`rc2k_core/src/install/highlight.rs`, which also steps past the items that cannot be chosen). What a page does when it opens and when it closes is in `src/install/page_actions.rs`;
 which items it marks (hidden, not to be chosen) is in `model.rs`.
+
+What is drawn is the page's pieces (`PageDef::lay_out`): the title, then a piece for each item that is not
+hidden (an edit makes two, its label and its field). A piece has a role (`Role`: title, link, edit label,
+edit field, text), is measured and drawn by it in the font its item's marks give it, and the pieces of a box are
+stacked one under the other, each centred, the whole centred in the box (`rc2k_core/src/install/layout.rs`).
 
 | Page | File | What it does |
 | --- | --- | --- |
 | Main | `model.rs` (`apply_marks`) | Install, play the installed copy, uninstall. Items that do not apply cannot be chosen. |
 | Language | `model.rs`, `page_actions.rs` | Choose the game's language. Not shown if the CD has only one, or if this build is installed already. The choice is loaded at once, so the following pages are in that language. |
 | Drive | `page_actions.rs` | Windows only: choose the drive. On systems without drive letters the page is not part of the flow. |
-| Folder | `page_actions.rs`, `model.rs` | Type or accept the folder. A bad name shows why (`check_folder_name.rs`). |
+| Folder | `page_actions.rs`, `model.rs` | Type or accept the folder. A bad name shows why (`folders::has_bad_name`). |
 | Not enough room | `model.rs` | Shown if the disk is too small; the player may go on anyway (a link's action, `Action::GoOnAnyway`). |
 | Removal | `page_actions.rs` | For an uninstall: remove everything, keep the saves and settings, or go back. |
 
 Between pages the installer does work that shows no page of its own: copying the files
 (`install_files.rs`, with the progress display of `install_frames.rs`; Escape cancels),
 removing the installation (`uninstall.rs`), making the installed copy the one that runs
-(`open_installed.rs`).
+(`installed_folder.rs`).
 
 ### The flow
 
 The order of all this is ordinary code. `rc2k_core/src/install/flow.rs` names the pages
-(`Page`) and the steps (`Step`: a page shown, or a piece of work) and says where each answer
-leads (`after_page`, `after_copy`); `src/install/run_pages.rs` runs the steps one after another
+(`Page`), the steps (`Step`: a page shown, or a piece of work) and the answers a page can be left
+with (`Answer`: back, a language, install, play, uninstall, go on, remove all, keep the saves) and
+says where each answer leads (`after_page`, `after_copy`); `src/install/run_pages.rs` runs the steps one after another
 until one leads nowhere.
 
 | Step | Answer | Next |
@@ -90,7 +100,7 @@ until one leads nowhere.
 | Language (the first step of an installation) | a language | Main |
 | | back | the installer ends |
 | Main | install | Drive (Windows), Folder (elsewhere) |
-| | play / update | the installed copy opened, or the update copied; the installer ends |
+| | play | the installed copy opened; the installer ends |
 | | uninstall | Removal |
 | | back | the installer ends |
 | Drive | a drive | Folder |
@@ -116,15 +126,15 @@ the CD is still understood ([Install records](Install-records)).
 
 The action behind "install" is `install::install_files` (`src/install/install_files.rs`):
 
-1. **Make the list.** The game has a built-in **install script**: a short byte program that
-   says which folders to make and which files or whole folder trees to copy
-   (`src/install/run_script.rs`). Running it against the source folder fills two tables, the
-   folders and the files (`list_files.rs`, `list_folder.rs`, `list_folder_tree.rs`), and adds
-   up the room needed.
+1. **Make the list.** The game has a built-in **install script**: a tree of entries (folders,
+   file patterns, whole folder trees) that says which folders to make and which files to copy
+   (`rc2k_core/src/install/script.rs`, listed by `src/install/plan.rs`). Listing it against the source folder gives a plan: the
+   folders to make and the files to copy (`plan.rs`, `tree_walk.rs`). The uninstall lists the same way and removes
+   what the plan names.
 2. **Check the destination.** The folder's name must be acceptable for the system and the disk
-   must have room (`check_folder_name.rs`, `src/install/folders/`).
-3. **Make the folders** (`make_folders.rs`).
-4. **Copy**, one file at a time (`copy_counted.rs`), drawing a frame after each so the progress
+   must have room (`src/install/folders/`).
+3. **Make the folders** of the plan (`folders::make_folder`).
+4. **Copy**, one file at a time (`install_files.rs`), drawing a frame after each so the progress
    display moves and Escape is noticed.
 5. **Write the record** and copy the readme for the chosen language.
 6. **Install the program itself**: the running program and the libraries beside it are copied
@@ -140,8 +150,8 @@ folder is therefore self-contained: it can be moved, copied to another machine, 
 handheld, and is still a valid installation. On reading, "where the game is installed" is
 always the folder the program is running in.
 
-The original's own record file in `var` (written by `src/install/write_record.rs`, read by
-`read_record.rs`) is still written and read, so an installation made by the 1999 installer is
+The original's own record file in `var` (written and read by
+`src/install/config_files.rs`) is still written and read, so an installation made by the 1999 installer is
 recognised too. Both files are described in [Install records](Install-records).
 
 ## Folders on each system
@@ -177,7 +187,8 @@ games, or to cancel.
 `install::uninstall` (`src/install/uninstall.rs`) then:
 
 1. marks the record as "being removed";
-2. runs the install script again to rebuild the lists of what was installed;
+2. walks the uninstall script (the game's files and, unless the saves and settings are kept,
+   the `savedata` and `var` folders) to rebuild the lists of what was installed;
 3. deletes each listed file, then each folder, innermost first;
 4. with "remove everything", removes the installation's folder whole, including files the game
    made since (options, replays, logs);
@@ -195,7 +206,7 @@ removed after the program ends.
 | Records the installation in the registry | `var/install.cfg` in the installed folder. |
 | Asks for the kind of installation | Always the full installation. |
 | Offers DirectX set-up and registration | Neither. |
-| Copies an update from the Clio's disc; installs without pages with `-i` and `-p` | Neither: the Clio's car is offered when its file is among the game's files, and the installer always shows its pages. |
+| Copies an update from the Clio's disc (the main page then offers it); installs without pages with `-i` and `-p` | Neither: the Clio's car is offered when its file is among the game's files, and the installer always shows its pages. |
 | Adds Start menu items through the Windows shell's old program-group interface | Ordinary shortcuts (or the system's equivalent). |
 | "Uninstall" runs the program from the CD | Runs the installed program with `-u`. |
 | Registers the game for network lobbies | Not done; network play uses its own protocol ([Network play](Network-play)). |
@@ -215,8 +226,8 @@ environment variable `RC2K_DOWNLOAD`. See [Testing](Testing).
 | When the installer runs | `src/system/main_loop.rs`, `src/install/record.rs` |
 | The installer's outline | `src/install/run_installer.rs`, `run_pages.rs`, `rc2k_core/src/install/flow.rs` |
 | How a page works | `src/install/run_page.rs`, `page_key.rs`, `page_actions.rs`, `rc2k_core/src/install/model.rs` |
-| The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `lay_out_pieces.rs`; the draw lists' fonts `vars.rs`, `page_links.rs` |
-| What gets copied | `src/install/run_script.rs`, `install_files.rs` |
+| The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `page_pieces.rs`; the draw lists' fonts `vars.rs` |
+| What gets copied | `src/install/plan.rs`, `install_files.rs` |
 | Per-system folder rules | `src/install/folders/` |
 | Menu entries and copying the program | `src/install/shortcuts.rs` |
 | Removal | `src/install/uninstall.rs` |

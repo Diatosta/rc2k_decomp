@@ -7,7 +7,7 @@ use crate::errors::{BadInput, Refused};
 use crate::text::draw_text::Canvas;
 
 const LABEL_LEN: u32 = 0x10;
-const END: u32 = u32::MAX;
+const END: u32 = rc2k_core::menu::items::ITEMS_END;
 const LABEL_LIMIT: u32 = 256;
 
 /// Whether a label among the first `LABEL_LIMIT` after the first has the end mark.

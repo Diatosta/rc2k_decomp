@@ -46,14 +46,14 @@ fn load(o: &crate::sound::store::SoundObjectCell) -> Engine {
         revs: o.revs,
         throttle: o.throttle,
         gear_event: o.gear_event,
-        no_gear: o.no_gear,
+        neutral: o.neutral,
         reading_times: o.reading_times,
         reading_revs: o.reading_revs,
         gear: o.gear,
         last_gear: o.last_gear,
         gear_notice: o.gear_notice,
         countdown: o.countdown,
-        wait_flag: o.drop_latched,
+        drop_latched: o.drop_latched,
         last_direction: o.last_direction,
         state: o.state,
         last_state: o.last_state,
@@ -75,15 +75,15 @@ fn load(o: &crate::sound::store::SoundObjectCell) -> Engine {
 /// The dwords `now` has changed from `before` put back in the object (the others are left alone).
 fn store(o: &crate::sound::store::SoundObjectCell, before: &Engine, now: &Engine) {
     let mut o = o.borrow_mut();
-    let put = |cell: &mut u32, was: u32, is: u32| {
+    fn put<T: PartialEq>(cell: &mut T, was: T, is: T) {
         if was != is {
             *cell = is;
         }
-    };
+    }
     put(&mut o.new_revs, before.new_revs, now.new_revs);
     put(&mut o.revs, before.revs, now.revs);
     put(&mut o.gear_event, before.gear_event, now.gear_event);
-    put(&mut o.no_gear, before.no_gear, now.no_gear);
+    put(&mut o.neutral, before.neutral, now.neutral);
     for n in 0..2 {
         put(
             &mut o.reading_times[n],
@@ -99,7 +99,7 @@ fn store(o: &crate::sound::store::SoundObjectCell, before: &Engine, now: &Engine
     put(&mut o.last_gear, before.last_gear, now.last_gear);
     put(&mut o.gear_notice, before.gear_notice, now.gear_notice);
     put(&mut o.countdown, before.countdown, now.countdown);
-    put(&mut o.drop_latched, before.wait_flag, now.wait_flag);
+    put(&mut o.drop_latched, before.drop_latched, now.drop_latched);
     put(
         &mut o.last_direction,
         before.last_direction,
@@ -164,10 +164,8 @@ pub fn car_engine_state(
     let mut object = before;
     let clock = sound.race.clock.get().borrow().last;
     // The revs extrapolated, worked out first: its division may trap.
-    let change = extrapolation(&object, clock, || {
-        race.shared.replay_file().hold_car_revs.get()
-    })
-    .map_err(BadInput::from)?;
+    let change = extrapolation(&object, clock, || race.shared.replay_file().hold_car_revs)
+        .map_err(BadInput::from)?;
     readings(&mut object, clock, change);
     store(so, &before, &object);
     revs_input(so, &record);
@@ -189,8 +187,7 @@ pub fn car_engine_state(
         sound.race.surface.get(),
     );
     so.borrow_mut().volume_factor = 1.0;
-    // The float's bit pattern compared as a signed integer: 1.0f32 is 0x3F80_0000.
-    if so.borrow().distance.to_bits() as i32 > 0x3F80_0000 {
+    if crate::sound::spot_voice_distances::over_one(so.borrow().distance) {
         volume_factor_by_distance(so);
     }
     Ok(kind)

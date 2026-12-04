@@ -233,6 +233,12 @@ pub const SWITCHES: &[Switch] = &[
         Group::Replay,
     ),
     switch(
+        "--hud",
+        Some("<first,second>"),
+        "the HUD pieces of the first two cars in the render of --render-replay, as bits (the replay viewer passes its own)",
+        Group::Replay,
+    ),
+    switch(
         "--no-sound",
         None,
         "a video of --render-replay without sound",
@@ -290,6 +296,12 @@ pub const SWITCHES: &[Switch] = &[
         "--renderer",
         Some("<gpu | software>"),
         "what draws the 3D: the GPU (the default) or the software rasteriser; wins over RC2K_RENDERER",
+        Group::Machine,
+    ),
+    switch(
+        "--pointer",
+        Some("<mouse | touch>"),
+        "how the pages are laid out for this run: for a mouse and keys, or for a finger (taller buttons, hints that name the slides); wins over the options file's pointer",
         Group::Machine,
     ),
     switch(

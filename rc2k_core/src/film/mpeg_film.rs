@@ -38,12 +38,13 @@ pub struct MpegFilm {
     packets: Vec<std::ops::Range<usize>>,
     /// Pictures a second (the sequence header's; 25 when it names none).
     pub frame_rate: f64,
-    pub sound: Option<Sound>,
+    /// The sound decoded, or why it was not.
+    pub sound: Result<Sound, FilmError>,
 }
 
 impl MpegFilm {
     /// The film in `bytes` (a whole program stream). A film whose sound does not decode is
-    /// opened without sound.
+    /// opened with the reason in `sound`.
     pub fn open(bytes: &[u8]) -> Result<Self, FilmError> {
         let (video, audio) = demux(bytes)?;
         Ok(Self {
@@ -148,9 +149,14 @@ pub fn frame_rate(video: &[u8]) -> f64 {
     }
 }
 
+/// The longest sound taken, in seconds (the films' own last about a minute; a stream of minimum
+/// frames could otherwise decode to gigabytes).
+pub const MOST_SOUND_SECONDS: usize = 600;
+
 /// A layer II stream decoded whole. Packets that are refused, or whose rate or channels are
-/// not the first frame's, are passed over; None when nothing decodes.
-pub fn decoded_sound(audio: &[u8]) -> Option<Sound> {
+/// not the first frame's, are passed over; refused when nothing decodes or the sound is longer
+/// than `MOST_SOUND_SECONDS`.
+pub fn decoded_sound(audio: &[u8]) -> Result<Sound, FilmError> {
     let mut decoder = AudioDecoder::new();
     let mut pcm = Vec::new();
     let mut format = None;
@@ -162,12 +168,18 @@ pub fn decoded_sound(audio: &[u8]) -> Option<Sound> {
                 if *format.get_or_insert(this) != this {
                     pcm.truncate(before);
                 }
+                let most_samples = this.0 as usize * this.1 * MOST_SOUND_SECONDS;
+                if pcm.len() > most_samples {
+                    return refuse(format!("a sound longer than {MOST_SOUND_SECONDS} seconds"));
+                }
             }
             Ok(None) | Err(_) => pcm.truncate(before),
         }
     }
-    let (sample_rate, channels) = format?;
-    Some(Sound {
+    let Some((sample_rate, channels)) = format else {
+        return refuse("no sound frame decoded");
+    };
+    Ok(Sound {
         pcm,
         sample_rate,
         channels,

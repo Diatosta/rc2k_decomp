@@ -1,6 +1,7 @@
 //! `race::replay_path`: a replay's file by its number: 222 the last race's (`var\tmprpl`); below
 //! 100 a saved one (`savedata\replay\replay00` numbered); else one of the game's own
 //! (`files\replay\replay00` numbered by the number less 100), both through `files::numbered_path`.
+//! A number from `AUTO_FROM` is one of the ten auto-saved replays (`savedata\replay\autoN`).
 //! One number is the file named when the program was started (`Replay.given_file`): opened where
 //! it lies, as the game's own are.
 //!
@@ -76,6 +77,13 @@ pub fn replay_path(race: &Race, slot: u32) -> Result<ReplayPath, Refused> {
                 last_race: false,
             });
         }
+        ReplayFile::Auto(file) => {
+            return Ok(ReplayPath {
+                path: rc2k_core::saves::auto_slots::Kind::Replay.path(file),
+                number: file as u32,
+                last_race: false,
+            });
+        }
         ReplayFile::Saved(_) => shared.replay_templates.saved.to_vec(),
         ReplayFile::Own(n) => {
             number = n;
@@ -119,7 +127,7 @@ pub fn file_to_load(slot: u32, path: Vec<u8>) -> Vec<u8> {
     use rc2k_core::race::viewer::ReplayFile;
     if matches!(
         ReplayFile::of(slot),
-        ReplayFile::Saved(_) | ReplayFile::Own(_)
+        ReplayFile::Saved(_) | ReplayFile::Own(_) | ReplayFile::Auto(_)
     ) {
         let own = own_format(&path);
         if exists(&own) {

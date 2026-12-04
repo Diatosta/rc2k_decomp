@@ -6,11 +6,12 @@ use crate::menu::owner::Menus;
 use crate::service::pages::{GEAR_RATIO, change_page};
 use crate::system::owner::System;
 
-pub(super) fn edit_gear_ratio(
+pub(crate) fn edit_gear_ratio(
     menus: &Menus,
     system: &System,
     input: &crate::input::owner::Input,
     confirm: bool,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    change_page(menus, system, input, GEAR_RATIO, confirm)
+    change_page(menus, system, input, GEAR_RATIO, confirm, data)
 }

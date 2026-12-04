@@ -5,7 +5,7 @@
 //! files with `\` (`files\d\..`): `files::host_path` reads those as `/`.
 
 use super::{Current, Folders, Room};
-use crate::errors::{BadInput, Refused};
+use crate::errors::BadInput;
 use std::path::Path;
 
 pub struct Unix;
@@ -62,78 +62,62 @@ impl Folders for Unix {
     const DRIVES: bool = false;
 
     #[cfg(target_os = "macos")]
-    fn first_folder() -> Option<Vec<u8>> {
+    fn first_folder() -> Option<String> {
         // macOS keeps an application's data in the user's Application Support folder;
         // without a home folder (none set): the name alone, in the current folder.
         let shown = match home() {
             Some(h) => format!("{h}/Library/Application Support/{MAC_NAME}"),
             None => MAC_NAME.to_string(),
         };
-        Some(crate::files::ansi_bytes(&shown))
+        Some(shown)
     }
 
     #[cfg(target_os = "ios")]
-    fn first_folder() -> Option<Vec<u8>> {
+    fn first_folder() -> Option<String> {
         // The app's Documents folder, the one the Files app shows (`platform::os::enter_documents`).
         let shown = match home() {
             Some(h) => format!("{h}/Documents/Rally Championship"),
             None => "Rally Championship".to_string(),
         };
-        Some(crate::files::ansi_bytes(&shown))
+        Some(shown)
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-    fn first_folder() -> Option<Vec<u8>> {
-        // Without a home folder (none set): the name alone, in the current folder.
-        let shown = match (std::env::var("XDG_DATA_HOME"), home()) {
-            (Ok(d), _) if d.starts_with('/') => format!("{}/{NAME}", d.trim_end_matches('/')),
-            (_, Some(h)) => format!("{h}/.local/share/{NAME}"),
-            _ => NAME.to_string(),
+    fn first_folder() -> Option<String> {
+        // Without a data folder (none set): the name alone, in the current folder.
+        let shown = match crate::platform::os::data_home() {
+            Some(data) => data.join(NAME).to_string_lossy().into_owned(),
+            None => NAME.to_string(),
         };
-        Some(crate::files::ansi_bytes(&shown))
+        Some(shown)
     }
 
-    fn normalised(path: &[u8], current: Current) -> Result<Option<Vec<u8>>, BadInput> {
-        let cwd = match current()? {
-            Some(c) => crate::files::ansi_text(&c),
-            None => return Ok(None),
-        };
-        let text = crate::files::ansi_text(path);
-        let text = if text.trim().is_empty() {
-            cwd.clone()
-        } else {
-            text
-        };
-        let Some(full) = absolute(&text, cwd.trim_end_matches('/'), home().as_deref()) else {
+    fn normalised(path: &str, current: Current) -> Result<Option<String>, BadInput> {
+        let Some(cwd) = current()? else {
             return Ok(None);
         };
-        let mut out = crate::files::ansi_bytes(&full);
-        if out.last() != Some(&b'/') {
-            out.push(b'/');
+        let text = if path.trim().is_empty() { &cwd } else { path };
+        let Some(mut full) = absolute(text, cwd.trim_end_matches('/'), home().as_deref()) else {
+            return Ok(None);
+        };
+        if !full.ends_with('/') {
+            full.push('/');
         }
-        out.push(0);
-        Ok(Some(out))
+        Ok(Some(full))
     }
 
-    fn bad_name(folder: &[u8]) -> Result<bool, BadInput> {
+    fn bad_name(folder: &str) -> Result<bool, BadInput> {
         // A `\` would be read as a separator (`files::host_path`); an empty name is `//`.
-        let inner = folder.strip_suffix(b"/").unwrap_or(folder);
-        Ok(!folder.starts_with(b"/")
-            || folder.iter().any(|&c| c < 0x20 || c == b'\\' || c == 0x7F)
-            || inner.windows(2).any(|w| w == b"//"))
+        let inner = folder.strip_suffix('/').unwrap_or(folder);
+        Ok(!folder.starts_with('/')
+            || folder
+                .chars()
+                .any(|c| u32::from(c) < 0x20 || c == '\\' || c == '\u{7F}')
+            || inner.contains("//"))
     }
 
-    fn make(at: &[u8]) -> Result<bool, Refused> {
-        let folder = crate::files::host_path(at);
-        let made = std::fs::create_dir_all(&folder);
-        if let Err(e) = &made {
-            crate::program_log::log(&format!("install: {}: {e}", folder.display()));
-        }
-        Ok(made.is_ok())
-    }
-
-    fn room(folder: &[u8], _system: &crate::system::owner::System) -> Room {
-        let full = crate::files::host_path(folder);
+    fn room(folder: &str, _system: &crate::system::owner::System) -> Room {
+        let full = crate::files::host_path_text(folder);
         let mut at: &Path = &full;
         while !at.is_dir() {
             match at.parent() {
@@ -147,10 +131,9 @@ impl Folders for Unix {
         }
     }
 
-    fn shown(folder: &[u8]) -> Vec<u8> {
-        let text = crate::files::ansi_text(folder);
-        let full = text.trim_end_matches('/');
-        crate::files::ansi_bytes(if full.is_empty() { "/" } else { full })
+    fn shown(folder: &str) -> String {
+        let full = folder.trim_end_matches('/');
+        if full.is_empty() { "/" } else { full }.to_string()
     }
 
     fn field_most(_record_most: u8) -> u8 {
@@ -180,17 +163,20 @@ mod tests {
         assert_eq!(abs("/../x").as_deref(), Some("/x"));
         assert_eq!(abs("c:\\x"), None);
         assert_eq!(absolute("~/x", "/tmp", None), None);
-        let mut cwd = || Ok(Some(b"/tmp".to_vec()));
-        let n = Unix::normalised(b"/opt/Rally Championship", &mut cwd).unwrap();
-        assert_eq!(n.as_deref(), Some(&b"/opt/Rally Championship/\0"[..]));
-        let n = Unix::normalised(b"", &mut cwd).unwrap();
-        assert_eq!(n.as_deref(), Some(&b"/tmp/\0"[..]));
-        assert!(!Unix::bad_name(b"/opt/Rally Championship/").unwrap());
-        assert!(Unix::bad_name(b"/opt/a\\b/").unwrap());
-        assert!(Unix::bad_name(b"opt/").unwrap());
+        let mut cwd = || Ok(Some("/tmp".to_string()));
+        let n = Unix::normalised("/opt/Rally Championship", &mut cwd).unwrap();
+        assert_eq!(n.as_deref(), Some("/opt/Rally Championship/"));
+        let n = Unix::normalised("", &mut cwd).unwrap();
+        assert_eq!(n.as_deref(), Some("/tmp/"));
+        assert!(!Unix::bad_name("/opt/Rally Championship/").unwrap());
+        assert!(Unix::bad_name("/opt/a\\b/").unwrap());
+        assert!(Unix::bad_name("opt/").unwrap());
+        assert!(Unix::bad_name("/opt//a/").unwrap());
+        assert_eq!(Unix::shown("/opt/x/"), "/opt/x");
+        assert_eq!(Unix::shown("/"), "/");
         assert!(matches!(
             Unix::room(
-                b"/no/such/folder/at/all/",
+                "/no/such/folder/at/all/",
                 crate::test_support::own::system()
             ),
             Room::Kb(_)

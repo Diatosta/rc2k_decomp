@@ -7,25 +7,26 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
-    ActionCheck, Callee, Entry, Keys, List, Screen, ScreenVar, Step, carousel, prepare_scene,
-    screen_entry,
+    ActionCheck, Callee, Entry, Keys, List, Screen, Step, carousel, prepare_scene, screen_entry,
 };
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(entry: &Entry) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let menus = entry.menus;
     crate::strings::units::set_units(
         entry.owners.strings,
-        menus.play.slots.records[0].get().metric_units,
+        data.slots.records[0].get().metric_units,
     );
     entry.set_view(-156, 39, 0x140);
     prepare_scene(&entry.owners);
-    menus.screens.flow.write().turning = 0x1u32;
-    menus.screens.carousel.write().menu = 0x7u32;
+    menus.screens.flow.write().turning = true;
+    menus.screens.carousel.write().menu = CarouselMenu::Options;
     carousel(entry, None)?;
     let item = menus.screens.items.current(slot::OPTIONS);
     menus.screens.loop_flags.write().item = item;
     menus.screens.carousel.write().front = item.wrapping_sub(1);
-    menus.screens.flow.write().turning = 0x0u32;
+    menus.screens.flow.write().turning = false;
     Ok(())
 }
 
@@ -48,10 +49,9 @@ pub const SCREEN: Screen = Screen {
         },
     ],
     set_up_first: &[Step::Do(set_up_first)],
-    background: &[
-        Step::Write(ScreenVar::ClearsEscapeFlag, 0x1),
-        Step::Call(Callee::LoadBackground(|m| &m.texts.options_picture)),
-    ],
+    background: &[Step::Call(Callee::LoadBackground(|m| {
+        &m.texts.options_picture
+    }))],
     keys: Keys {
         action_check: ActionCheck::Short,
         ..Keys::DEFAULT

@@ -13,7 +13,7 @@
 //! `rc2k_core::scene::shown`.
 
 use crate::errors::{BadInput, FatalError, Refused};
-use crate::scene::draw_object::draw_object_in_game;
+use crate::scene::draw_object::draw_object_with_steps;
 use crate::scene::draw_shown_object::draw_shown_object;
 
 // ---- game data ----
@@ -23,6 +23,7 @@ const TOO_HIGH: FatalError = FatalError {
     message: "object number too high",
 };
 
+use crate::race::work_store::RaceWorkReads;
 /// The two ways on from here.
 pub use rc2k_core::scene::shown::Way;
 
@@ -42,15 +43,14 @@ fn texture_set(
             |car| {
                 reads.work.has_car_block(car as usize).then(|| {
                     // The Clio's texture set goes with the Clio's model.
-                    crate::race::active_cars::model_of(
+                    crate::race::active_cars::model_of(reads.car_blocks.read(|blocks| {
                         crate::race::owner_shared::RaceShared::race_car_or_end_in(
-                            reads.work,
-                            reads.car_blocks,
+                            &reads.work.borrow(),
+                            blocks,
                             car as usize,
                         )
                         .car_kind
-                        .get(),
-                    )
+                    }))
                 })
             },
         )
@@ -84,7 +84,7 @@ pub fn draw_scene_object(
 /// `draw_scene_object` with the game's parts (`scene::draw_shown_object` and its drawing;
 /// `scene::draw_described_object`, given `description`: the object's description, read only on
 /// that way, the scene's mode 1 or 2; `None` where there is none).
-pub fn draw_scene_object_in_game(
+pub fn draw_scene_object_with_steps(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     description: Option<crate::scene::draw_described_object::Description<'_>>,
 ) -> Result<(), Refused> {
@@ -102,7 +102,7 @@ pub fn draw_scene_object_in_game(
                 };
                 draw_shown_object(
                     ctx.reads,
-                    &mut || draw_object_in_game(ctx),
+                    &mut || draw_object_with_steps(ctx),
                     &ctx.view.cars,
                     &ctx.view.object,
                 )

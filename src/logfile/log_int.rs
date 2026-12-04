@@ -1,23 +1,13 @@
 //! Logs the number as a signed decimal number.
 
-use crate::errors::BadInput;
-use crate::logfile::numeric::{Body, NumberText, log_number};
+use rc2k_core::strings::format::Pad;
 
-/// The text of a signed number, with `flags` for `format_u32`.
-pub(super) fn signed_text(value: u32, flags: u8) -> Vec<u8> {
-    rc2k_core::files::log::signed(
-        value as i32,
-        rc2k_core::strings::format::Pad::from_flags(flags),
-    )
-}
-
-fn text(value: u32, _: u32) -> Result<NumberText, BadInput> {
-    Ok(NumberText::plain(signed_text(value, 0)))
+/// The text of a signed number, padded as `pad` says.
+pub(super) fn signed_text(value: i32, pad: Pad) -> Vec<u8> {
+    rc2k_core::files::log::signed(value, pad)
 }
 
 /// Logs `value` as a signed decimal number.
 pub fn log_int(value: i32, newline: bool, level: u8) {
-    log_number(&BODY, value as u32, 0, newline, level);
+    crate::logfile::write_line::log_text(&signed_text(value, Pad::None), newline, level);
 }
-
-pub const BODY: Body = Body { text };

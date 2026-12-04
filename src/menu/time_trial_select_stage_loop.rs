@@ -3,7 +3,8 @@
 //! question, the highlight is not saved.
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Asking, Callee, List, MenuSound, Screen, ScreenVar, Step};
+use crate::menu::screen_loop::{Asking, Callee, List, MenuSound, Screen, ScreenFlag, Step};
+use rc2k_core::menu::event::MapStage;
 
 pub const SCREEN: Screen = Screen {
     lists: &[
@@ -28,8 +29,8 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    before: &[Step::Write(ScreenVar::YesNoAnswer, 0x0)],
-    after_lists: &[Step::Write(ScreenVar::StageMode, 0x1)],
+    before: &[Step::WriteFlag(ScreenFlag::SaidYes, false)],
+    after_lists: &[Step::ShowMap(MapStage::Choice)],
     background: &[Step::Call(Callee::DrawStageMap)],
     after: &[Step::Sound(MenuSound::None)],
     asking: Some(Asking {

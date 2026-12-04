@@ -4,13 +4,17 @@
 //! textures (the font atlas) as SDL textures, through the crate's managed-texture requests.
 //! Everything here runs on the window's thread (`platform`'s pump and frame).
 
-use crate::platform::ffi::imgui::{self as sdl_ui, Texture as SdlTexture, UiEvent};
+use crate::platform::ffi::imgui::ui::render::{
+    DrawCmd, PendingFrame, SnapshotTextureId, TextureOp,
+};
+use crate::platform::ffi::imgui::ui::texture::TextureFormat;
+use crate::platform::ffi::imgui::ui::{
+    BackendFlags, ConfigFlags, Context, Key, MouseButton, TextureId,
+};
+use crate::platform::ffi::imgui::{self as sdl_ui, PixelRect, Texture as SdlTexture, UiEvent};
+use crate::platform::ffi::sdl::PolledEvent;
 use crate::platform::ffi::sdl::{Renderer, Window};
 use crate::race::owner_frame::Frame;
-use dear_imgui_rs::render::{DrawCmd, PendingFrame, SnapshotTextureId, TextureOp};
-use dear_imgui_rs::texture::TextureFormat;
-use dear_imgui_rs::{BackendFlags, ConfigFlags, Context, Key, MouseButton, TextureId};
-use sdl3_sys::everything::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,7 +46,7 @@ struct Texture {
 
 struct Gui {
     context: Context,
-    consumer: dear_imgui_rs::render::SynchronousRendererConsumer,
+    consumer: crate::platform::ffi::imgui::ui::render::SynchronousRendererConsumer,
     textures: HashMap<SnapshotTextureId, Texture>,
     last: std::time::Instant,
     /// The height the style is scaled for.
@@ -93,37 +97,9 @@ fn with_gui<T>(f: impl FnOnce(&mut Gui) -> T) -> Option<T> {
     })
 }
 
-fn key_of(code: SDL_Keycode) -> Option<Key> {
-    Some(match code {
-        SDLK_TAB => Key::Tab,
-        SDLK_LEFT => Key::LeftArrow,
-        SDLK_RIGHT => Key::RightArrow,
-        SDLK_UP => Key::UpArrow,
-        SDLK_DOWN => Key::DownArrow,
-        SDLK_PAGEUP => Key::PageUp,
-        SDLK_PAGEDOWN => Key::PageDown,
-        SDLK_HOME => Key::Home,
-        SDLK_END => Key::End,
-        SDLK_INSERT => Key::Insert,
-        SDLK_DELETE => Key::Delete,
-        SDLK_BACKSPACE => Key::Backspace,
-        SDLK_SPACE => Key::Space,
-        SDLK_RETURN => Key::Enter,
-        SDLK_KP_ENTER => Key::KeypadEnter,
-        SDLK_ESCAPE => Key::Escape,
-        SDLK_A => Key::A,
-        SDLK_C => Key::C,
-        SDLK_V => Key::V,
-        SDLK_X => Key::X,
-        SDLK_Y => Key::Y,
-        SDLK_Z => Key::Z,
-        _ => return None,
-    })
-}
-
 /// SDL's `event` given to ImGui while the debug UI is shown; true when ImGui takes it (the
 /// game then does not see it).
-pub fn event(event: &SDL_Event) -> bool {
+pub fn event(event: &PolledEvent) -> bool {
     if !OPEN.load(Ordering::Relaxed) {
         return false;
     }
@@ -156,13 +132,13 @@ pub fn event(event: &SDL_Event) -> bool {
             }
             UiEvent::Key {
                 down,
-                modifiers: m,
+                modifiers,
                 key,
             } => {
-                io.add_key_event(Key::ModCtrl, m.0 & SDL_KMOD_CTRL.0 != 0);
-                io.add_key_event(Key::ModShift, m.0 & SDL_KMOD_SHIFT.0 != 0);
-                io.add_key_event(Key::ModAlt, m.0 & SDL_KMOD_ALT.0 != 0);
-                if let Some(key) = key_of(key) {
+                io.add_key_event(Key::ModCtrl, modifiers.ctrl);
+                io.add_key_event(Key::ModShift, modifiers.shift);
+                io.add_key_event(Key::ModAlt, modifiers.alt);
+                if let Some(key) = key {
                     io.add_key_event(key, down);
                 }
                 io.want_capture_keyboard()
@@ -293,7 +269,7 @@ fn render(
                     let r = update.rect;
                     let rows = rgba(texture.format, &update.data);
                     let pitch = update.row_pitch * 4 / wide(texture.format);
-                    let rect = SDL_Rect {
+                    let rect = PixelRect {
                         x: i32::from(r.x),
                         y: i32::from(r.y),
                         w: i32::from(r.w),
@@ -301,7 +277,7 @@ fn render(
                     };
                     texture
                         .sdl
-                        .update(Some(&rect), i32::from(r.h), &rows, pitch as i32);
+                        .update(Some(rect), i32::from(r.h), &rows, pitch as i32);
                 }
                 let id = TextureId::new(texture.sdl.id());
                 feedback.push(request.uploaded(id).map_err(|e| e.to_string())?);
@@ -337,16 +313,11 @@ fn render(
                 ]
             })
             .collect();
-        let colours: Vec<SDL_FColor> = vertices
+        let colours: Vec<[f32; 4]> = vertices
             .iter()
             .map(|v| {
                 let [r, g, b, a] = v.rgba();
-                SDL_FColor {
-                    r: f32::from(r) / 255.0,
-                    g: f32::from(g) / 255.0,
-                    b: f32::from(b) / 255.0,
-                    a: f32::from(a) / 255.0,
-                }
+                [r, g, b, a].map(|channel| f32::from(channel) / 255.0)
             })
             .collect();
         for command in list.commands() {
@@ -354,7 +325,7 @@ fn render(
                 continue;
             };
             let [l, t, r, b] = cmd_params.clip_rect;
-            let clip = SDL_Rect {
+            let clip = PixelRect {
                 x: ((l - origin[0]) * scale[0]) as i32,
                 y: ((t - origin[1]) * scale[1]) as i32,
                 w: ((r - l) * scale[0]) as i32,
@@ -380,7 +351,7 @@ fn render(
             } else {
                 return Err("a draw command names a texture that was not made".into());
             };
-            renderer.set_clip_rect(Some(&clip));
+            renderer.set_clip_rect(Some(clip));
             renderer.draw_geometry(texture, &xy, &colours, vertices, first, index);
         }
     }

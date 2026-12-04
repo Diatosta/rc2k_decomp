@@ -3,8 +3,8 @@
 pub mod car_icons;
 pub mod carousel;
 pub mod distance;
+pub mod face_drop_rules;
 pub mod face_order;
-pub mod face_tests;
 pub mod fog;
 pub mod kind_records;
 pub mod kinds;
@@ -18,6 +18,7 @@ pub mod object_shape;
 pub mod objects;
 pub mod pictures;
 pub mod places;
+pub mod polygon_mode;
 pub mod polygons;
 pub mod projection;
 pub mod reflection;

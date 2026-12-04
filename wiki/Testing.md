@@ -9,7 +9,7 @@ in the repository that drive the game automatically, and what to run before send
 ## Unit tests
 
 ```sh
-cargo test -p rc2k_core
+cargo test -p rc2k_core -p rc2k_base -p rc2k_platform
 CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc2k_decomp
 ```
 
@@ -20,6 +20,10 @@ CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc
   cargo xwin test -p rc2k_core --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
   ```
 
+- **`rc2k_base`** (errors, maths, memory, strings, the program's log) and **`rc2k_platform`** (the
+  platform layer) have their own tests, and the shared test parts (the lock for tests that write
+  process-wide state, the frozen results, the recorded vectors) live in `rc2k_base`'s
+  `test_support`.
 - **`rc2k_decomp`** (the game crate) has tests for the code that holds state.
 
 One test of `rc2k_core` reads a game file when told where it is: the Indeo 4 decoder's
@@ -41,7 +45,7 @@ implementation:
 | Frozen results | hash tables in the tests | One hash per named set of cases; a test checks its results still hash the same. |
 
 If a change is *meant* to alter results, the tables are made again deliberately (the test
-support code in `src/test_support/` says how); a table that changes by accident is a bug
+support code in `rc2k_base/src/test_support/` says how: `RC2K_FREEZE_OUT=<file>` writes the frozen hashes as table lines); a table that changes by accident is a bug
 found.
 
 The tests are built lightly optimised (`[profile.test]` in `Cargo.toml`), which makes them
@@ -53,10 +57,11 @@ several times faster.
 cargo fmt
 cargo clippy --target i686-pc-windows-msvc
 cargo clippy --target i686-pc-windows-msvc --tests -p rc2k_decomp
-CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests
+CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests --features remote
 ```
 
-Clippy must give no warnings. The handheld's code is checked in its container:
+Clippy must give no warnings (`--features remote` also lints the test driver's code, which only that
+feature builds). The handheld's code is checked in its container:
 
 ```sh
 tools/anbernic/run.sh cargo clippy --target aarch64-unknown-linux-gnu -p rc2k_decomp --features remote --tests
@@ -96,7 +101,10 @@ Other commands: `key`, `up`, `press` (a key, then wait for the screen to change)
 The comment at the top of the script lists them all.
 
 On a PC the script runs the game on a **copy** of an installed game's `var` and `savedata`, so
-a test run does not touch your options and saves. The installed game is looked for in
+a test run does not touch your options and saves. The copy is silent, with no window (unless
+`SDL_VIDEODRIVER` names one) and blind to the machine's controllers, so no sound or rumble
+reaches whoever is using the machine; `RC2K_REMOTE_LOUD=1` keeps the calling shell's own
+settings, for a test about sound or controllers. The installed game is looked for in
 `~/.local/share/rally-championship` (`~/rally` on a Mac), or the folder named in
 `RC2K_REMOTE_INSTALLED`; the working copy is in `~/.cache/rc2k_remote`, or `RC2K_REMOTE_HOME`.
 
@@ -105,7 +113,9 @@ over SSH. The script holds no address or key of its own: it reads `RC2K_REMOTE_H
 `RC2K_REMOTE_KEY`, else `ANBERNIC_HOST` and `ANBERNIC_KEY` from `deploy.local`
 ([Building from source](Building-from-source)), and stops with a message when one is
 missing. There the game's real folder is used, so the script sets `var` and `savedata` aside
-at start and puts them back at stop.
+at start and puts them back at stop. The game runs silent there too (unless
+`RC2K_REMOTE_LOUD=1`). `start` refuses while a copy is already running there (stop it first:
+a second copy would end at once on the single-copy lock, and the first would go on being driven).
 
 `tools/remote_to_race.sh [rally] [stage]` starts the remote build straight into a stage (both
 numbers counted from 0, in the stage screen's order) and returns once the race is running.
@@ -120,7 +130,9 @@ read from the wall clock. Two runs of a held race must then be identical tick fo
 With a `remote` build:
 
 - `RC2K_HELD_RACE` holds the clock, starts the random numbers from a fixed state and puts
-  the game's computer driver at the wheel;
+  the game's computer driver at the wheel; with `RC2K_HELD_SHOTS` (frame numbers, comma-separated)
+  the frame after each of those frames of the race is saved as `held_<number>.raw`, the same
+  picture in every run, so that two builds' pictures can be compared;
 - `RC2K_SIM_HASH` logs a running hash of the simulation's state, so two runs can be compared
   line by line. `RC2K_FAN_HASH` and `RC2K_SOUND_HASH` do the same for the drawing commands and
   the sound commands.
@@ -141,6 +153,12 @@ a throwaway copy of that folder into a throwaway home, accepting every page, and
 `INSTALL_OK` when every file is installed and the record written. `winstest.sh` does the same
 for the Windows build under Wine, in a throwaway Wine prefix. Neither touches your real home
 or installation. Run both after changing anything in `src/install/`.
+
+`tools/uninstest.sh` does the same for the uninstaller: for each build named in `BINS` and each
+removal choice ("remove all", "keep savedata") it installs into a throwaway home, adds marker files
+(a saved game, a file of the player's own, a neighbouring folder), runs the uninstaller (`rc2k -u`)
+from the installed copy, and lists what is left; with two builds the lists must be identical. It
+prints `UNINSTALL_OK` or `UNINSTALL_FAILED <reason>`.
 
 ## Fuzzing
 
@@ -183,6 +201,6 @@ prints how fast it decoded. Without the two variables the test does nothing.
 3. If the change could touch the simulation: play a replay and look for `replay check`
    differences in `rc2k.log`, or compare a held race before and after.
 4. If it could touch drawing: compare screenshots of the same held race or replay.
-5. If it touches `src/install/`: both installer tests.
+5. If it touches `src/install/`: the installer tests and the uninstaller test.
 6. If it changes anything the wiki describes (a switch, a file format, a module's job), change
    the wiki page in the same commit.

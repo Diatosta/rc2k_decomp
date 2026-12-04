@@ -1,4 +1,4 @@
-//! The HUD's square icons: an entry of the HUD's record (its texture or -1 for none, its width,
+//! The HUD's square icons: an entry of the HUD's record (its texture or none, its width,
 //! its alpha and its drop) scaled by `HudBlock.icon_scale` and centred on the
 //! 800-wide screen, shifted by `HudBlock.icon_shift`, as tall as wide, under the top given.
 
@@ -7,10 +7,10 @@ use crate::math::geometry::fistp64;
 /// The screen width the icons are centred on (the centre is half of it).
 pub(crate) const MIDDLE: u32 = 0x320;
 
-/// Whether an entry is drawn: its texture is not -1.
-pub fn shown(texture: u32) -> bool {
-    texture != u32::MAX
-}
+/// How far a two-player layout's halves are shifted from the screen's middle: the first
+/// player's half to the left (a negative number as a word), the second's to the right.
+pub const LEFT_HALF_SHIFT: u32 = 200u32.wrapping_neg();
+pub const RIGHT_HALF_SHIFT: u32 = 200;
 
 /// A width or drop scaled by `scale` and converted back to an integer.
 pub fn scaled(v: u32, scale: f32) -> u32 {
@@ -38,7 +38,7 @@ pub fn icon(width: u32, alpha: u32, drop: u32, scale: f32, shift: u32, top: u32)
     Icon {
         width: w,
         drop,
-        colour: (alpha << 24) | 0xFF_FFFF,
+        colour: (alpha << 24) | crate::scene::lamps::WHITE,
         left: (MIDDLE.wrapping_sub(w) >> 1).wrapping_add(shift),
         right: (MIDDLE.wrapping_add(w) >> 1).wrapping_add(shift),
         top,
@@ -63,10 +63,9 @@ mod tests {
 
     #[test]
     fn icons() {
-        assert!(!shown(u32::MAX) && shown(0));
         assert_eq!(scaled(41, 1.5), 62);
         assert_eq!(scaled(40, 1.25), 50);
-        let i = icon(40, 0x80, 12, 1.5, 0xFFFF_FF38, 0xC8);
+        let i = icon(40, 0x80, 12, 1.5, LEFT_HALF_SHIFT, 0xC8);
         assert_eq!(
             i,
             Icon {

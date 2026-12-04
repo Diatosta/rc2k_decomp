@@ -200,7 +200,12 @@ impl Laid for std::cell::RefCell<MaskBlocks> {
         Run {
             at: 0x0,
             field: ".seen",
-            len: 0x18,
+            len: 0x4,
+        },
+        Run {
+            at: 0x8,
+            field: ".list_a",
+            len: 0x10,
         },
         Run {
             at: 0x48,
@@ -442,9 +447,9 @@ impl Laid for std::cell::RefCell<SnowState> {
             len: 0x124,
         },
         Run {
-            at: 0x15C,
-            field: ".flag",
-            len: 0x34,
+            at: 0x160,
+            field: ".view_place",
+            len: 0x30,
         },
         Run {
             at: 0x194,
@@ -847,7 +852,6 @@ plain_fields!(ViewVars {
 });
 plain_fields!(MaskBlocks {
     seen,
-    chosen,
     list_a,
     mask,
     list_b,
@@ -959,7 +963,6 @@ plain_fields!(SnowState {
     quad_c,
     minus_ones,
     last_clock,
-    flag,
     view_place,
     view_matrix,
     fall,
@@ -1242,5 +1245,63 @@ mod tests {
         covered::<std::cell::RefCell<WindscreenFlakeTiming>>();
         covered::<std::cell::RefCell<WindscreenFlakeTables>>();
         covered::<std::cell::RefCell<WindscreenFlakeState>>();
+    }
+}
+
+/// The marks' settings as the recorded assembly laid them: one run from the block's first byte,
+/// the fields in order with nothing between them. The record is a plain record walked by its own
+/// field walk (`PlainRecord::visit` for the bytes out, `fill` for the bytes in).
+mod settings {
+    use super::{Laid, Run};
+    use crate::effects::asm_fields::{Fields, Leaf};
+    use crate::memory::cells::{CellVisitor, ZeroCells};
+    use crate::memory::plain_record::PlainRecord;
+    use crate::race::effects_settings_store::EffectsSettings;
+    use std::cell::RefCell;
+
+    /// Collects the bytes of every run the walk reports.
+    struct Bytes(Vec<u8>);
+
+    impl CellVisitor for Bytes {
+        fn enter(&mut self, _: &'static str) {}
+        fn index(&mut self, _: usize) {}
+        fn leave(&mut self) {}
+        fn leaf(&mut self, bytes: &[u8]) {
+            self.0.extend_from_slice(bytes);
+        }
+    }
+
+    impl Leaf for RefCell<EffectsSettings> {
+        fn byte_len(&self) -> usize {
+            size_of::<EffectsSettings>()
+        }
+        fn dump(&self, out: &mut Vec<u8>) {
+            let mut bytes = Bytes(Vec::new());
+            self.borrow().visit(&mut bytes);
+            out.extend_from_slice(&bytes.0);
+        }
+        fn load(&self, from: &mut &[u8]) {
+            let mut at = 0;
+            self.borrow_mut().fill(from, &mut at);
+            *from = &from[at..];
+        }
+    }
+
+    impl Fields for RefCell<EffectsSettings> {
+        fn starts(&self) -> Vec<(&'static str, usize)> {
+            vec![(".settings_text", 0)]
+        }
+        fn zeroed() -> Box<Self> {
+            Box::new(RefCell::new(ZeroCells::ZERO))
+        }
+    }
+
+    impl Laid for RefCell<EffectsSettings> {
+        const START: usize = crate::effects::asm_test::START;
+        const RUNS: &'static [Run] = &[Run {
+            at: 0,
+            field: ".settings_text",
+            len: size_of::<EffectsSettings>(),
+        }];
     }
 }

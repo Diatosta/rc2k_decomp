@@ -9,6 +9,7 @@ use crate::menu::owner::Screens;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Asking, Callee, Entry, Frames, List, Screen, Step};
 use crate::system::owner::System;
+use rc2k_core::menu::event::MapStage;
 
 // `event.section` and `event.stage_in_section` are saved when the screen is entered and put back
 // when it ends, kept in `Screens::stage_view_kept` across the loop's steps.
@@ -40,7 +41,7 @@ fn after_lists(menus: &Menus, system: &System) -> Result<(), Refused> {
     if menus.screens.event.read().stage.pages == 0x0 {
         crate::menu::stage_view_steps::style_stage_item(menus, false)?;
     }
-    menus.play.champ_view.write().stage_mode = 0x3u32;
+    menus.play.champ_view.write().stage_mode = MapStage::Championship;
     Ok(())
 }
 

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The first byte of the key table.
 pub fn pending_key(input: &Input) -> &AtomicU8 {
-    input.devices.keys_down.atomic(0)
+    input.devices.keys_down.pending_key()
 }
 
 /// The pending key, or 0. There is none afterwards.

@@ -67,22 +67,17 @@ pub fn cue_sound(sound: u32, base: u32) -> u32 {
 /// -1).
 pub fn sounds(list: impl Fn(u32) -> u32, base: u32) -> (Vec<u32>, u32) {
     let mut out = Vec::new();
-    let mut n = 0;
-    loop {
+    for n in 0..MOST_SOUNDS {
         let mut s = list(n);
         if (s as i32) >= 0 {
             s = cue_sound(s, base);
         }
         out.push(s);
         if s == LIST_END {
-            break;
-        }
-        n += 1;
-        if n == MOST_SOUNDS {
-            break;
+            return (out, n);
         }
     }
-    (out, n)
+    (out, MOST_SOUNDS)
 }
 
 #[cfg(test)]

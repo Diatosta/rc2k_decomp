@@ -6,6 +6,7 @@
 use super::*;
 use crate::menu::screen_items_store::SLOTS;
 use crate::test_support::test_lock;
+use rc2k_core::menu::event::MapStage;
 use rc2k_core::menu::screen_loop::{Place, ScreenHost};
 
 /// A `Menus` that nothing else reaches.
@@ -114,27 +115,20 @@ fn every_name_in_a_description_resolves() {
     }
 }
 
-const VARS: [ScreenVar; 17] = [
+const VARS: [ScreenVar; 10] = [
     ScreenVar::ArcadeLevel,
     ScreenVar::ArcadeStage,
-    ScreenVar::StageMode,
     ScreenVar::NoticeDue,
-    ScreenVar::ActionMode,
-    ScreenVar::ClearsEscapeFlag,
     ScreenVar::CurrentPlayer,
     ScreenVar::EventIndex,
     ScreenVar::EventSection,
-    ScreenVar::ServiceNext,
     ScreenVar::StageGroup,
     ScreenVar::StageNumber,
     ScreenVar::StageSub,
-    ScreenVar::LeftService,
-    ScreenVar::Quiet,
     ScreenVar::Highlight,
-    ScreenVar::YesNoAnswer,
 ];
 
-const FLAGS: [ScreenFlag; 10] = [
+const FLAGS: [ScreenFlag; 15] = [
     ScreenFlag::EscapePressed,
     ScreenFlag::EventOver,
     ScreenFlag::Asking,
@@ -145,6 +139,11 @@ const FLAGS: [ScreenFlag; 10] = [
     ScreenFlag::SkipEditValues,
     ScreenFlag::StandingsShown,
     ScreenFlag::LeftByKey,
+    ScreenFlag::ActionStays,
+    ScreenFlag::SaidYes,
+    ScreenFlag::LeftService,
+    ScreenFlag::Quiet,
+    ScreenFlag::ServiceNext,
 ];
 
 const SCENE_VARS: [SceneVar; 11] = [
@@ -169,18 +168,20 @@ struct Snapshot {
     vars: Vec<u32>,
     flags: Vec<bool>,
     slots: Vec<u32>,
+    map_stage: MapStage,
     sound: MenuSound,
     scene: Vec<u32>,
     floats: Vec<u32>,
 }
 
-fn snapshot(menus: &Menus) -> Snapshot {
+fn snapshot(menus: &Menus, data: &crate::game_data::owner::GameData) -> Snapshot {
     Snapshot {
-        vars: VARS.iter().map(|v| v.get(menus)).collect(),
+        vars: VARS.iter().map(|v| v.get(menus, data)).collect(),
         flags: FLAGS.iter().map(|f| f.is_set(menus)).collect(),
         slots: (0..SLOTS)
-            .map(|slot| ScreenVar::SavedItem(slot).get(menus))
+            .map(|slot| ScreenVar::SavedItem(slot).get(menus, data))
             .collect(),
+        map_stage: menus.play.champ_view.read().stage_mode,
         sound: menus.screens.entry.sound(),
         scene: SCENE_VARS
             .iter()
@@ -194,12 +195,13 @@ fn snapshot(menus: &Menus) -> Snapshot {
 }
 
 /// Puts a different value in every variable, so that a write shows.
-fn fill(menus: &Menus) {
+fn fill(menus: &Menus, data: &crate::game_data::owner::GameData) {
     for (at, var) in VARS.iter().enumerate() {
-        var.set(menus, 0x5000 + at as u32);
+        var.set(menus, 0x5000 + at as u32, data);
     }
+    menus.play.champ_view.write().stage_mode = MapStage::ArcadeLevel;
     for slot in 0..SLOTS {
-        ScreenVar::SavedItem(slot).set(menus, 0x6000 + slot as u32);
+        ScreenVar::SavedItem(slot).set(menus, 0x6000 + slot as u32, data);
     }
     for (at, var) in SCENE_VARS.iter().enumerate() {
         var.set(
@@ -218,9 +220,10 @@ fn fill(menus: &Menus) {
 
 #[test]
 fn variables_name_distinct_places() {
+    let data = crate::test_support::own::data();
     let menus = mock_menus();
-    fill(menus);
-    let snap = snapshot(menus);
+    fill(menus, data);
+    let snap = snapshot(menus, data);
     let mut values: Vec<u32> = snap.vars.iter().chain(&snap.slots).copied().collect();
     let count = values.len();
     values.sort();
@@ -228,7 +231,7 @@ fn variables_name_distinct_places() {
     assert_eq!(values.len(), count, "two variables share a place");
     for (at, flag) in FLAGS.iter().enumerate() {
         flag.set(menus, true);
-        let now = snapshot(menus).flags;
+        let now = snapshot(menus, data).flags;
         let others = now
             .iter()
             .enumerate()
@@ -242,21 +245,22 @@ fn variables_name_distinct_places() {
 /// Every data step of every screen changes the variable it names and no other.
 #[test]
 fn data_steps_write_what_they_name_and_nothing_else() {
+    let data = crate::test_support::own::data();
     let _lock = test_lock();
     let menus = mock_menus();
-    let saved = snapshot(menus);
+    let saved = snapshot(menus, data);
     let mut run_steps = 0;
     for id in ScreenId::ALL {
         for (place, steps) in steps_of(id.screen()) {
             for step in steps {
-                fill(menus);
-                let before = snapshot(menus);
-                if !step.write(menus, &crate::owners::Owners::the().scene.scratch) {
-                    assert_eq!(snapshot(menus), before, "{id:?} {place:?}: {step:?}");
+                fill(menus, data);
+                let before = snapshot(menus, data);
+                if !step.write(menus, &crate::owners::Owners::the().scene.scratch, data) {
+                    assert_eq!(snapshot(menus, data), before, "{id:?} {place:?}: {step:?}");
                     continue;
                 }
                 run_steps += 1;
-                let mut after = snapshot(menus);
+                let mut after = snapshot(menus, data);
                 // Put the step's own target back to what it was before: the rest must match.
                 match *step {
                     Step::Write(ScreenVar::SavedItem(slot), value) => {
@@ -267,6 +271,10 @@ fn data_steps_write_what_they_name_and_nothing_else() {
                         let at = VARS.iter().position(|&v| v == var).unwrap();
                         assert_eq!(after.vars[at], value);
                         after.vars[at] = before.vars[at];
+                    }
+                    Step::ShowMap(stage) => {
+                        assert_eq!(menus.play.champ_view.read().stage_mode, stage);
+                        after.map_stage = before.map_stage;
                     }
                     Step::WriteFlag(flag, on) => {
                         let at = FLAGS.iter().position(|&f| f == flag).unwrap();
@@ -337,6 +345,7 @@ impl ScreenHost for ScriptedHost<'_> {
             step.write(
                 self.real.entry.menus,
                 &crate::owners::Owners::the().scene.scratch,
+                self.real.entry.owners.data,
             );
         }
         Ok(Flow::On)
@@ -434,7 +443,7 @@ impl ScreenHost for ScriptedHost<'_> {
     }
     fn confirm_leaving(&mut self) -> Result<(), Refused> {
         // The question is answered yes.
-        self.real.entry.menus.tables.pages.write().yes_no_answer = 1u32;
+        self.real.entry.menus.tables.pages.write().said_yes = true;
         Ok(())
     }
     fn answered_yes(&self) -> bool {
@@ -447,7 +456,11 @@ impl ScreenHost for ScriptedHost<'_> {
 
 /// Runs `screen` on a fresh `Menus` with `keys` for its frames; the places it went through,
 /// the loop's exit, and the menus.
-fn run_scripted(id: ScreenId, keys: Vec<Pressed>) -> (Vec<Place>, Exit, &'static Menus) {
+fn run_scripted(
+    id: ScreenId,
+    keys: Vec<Pressed>,
+    data: &crate::game_data::owner::GameData,
+) -> (Vec<Place>, Exit, &'static Menus) {
     let menus = mock_menus();
     let entry = Entry {
         menus,
@@ -467,7 +480,7 @@ fn run_scripted(id: ScreenId, keys: Vec<Pressed>) -> (Vec<Place>, Exit, &'static
         places: Vec::new(),
     };
     // The saved highlight comes back at set-up and is saved again on leaving.
-    ScreenVar::SavedItem(screen.saved_item).set(menus, 5);
+    ScreenVar::SavedItem(screen.saved_item).set(menus, 5, data);
     let exit = core_loop(&screen.shape(), &mut host)
         .unwrap_or_else(|_| panic!("{id:?}: the loop refused"));
     (host.places, exit, menus)
@@ -477,10 +490,11 @@ fn run_scripted(id: ScreenId, keys: Vec<Pressed>) -> (Vec<Place>, Exit, &'static
 /// leaving, runs its places in the loop's order, and keeps the highlight in its own slot.
 #[test]
 fn every_screen_runs_to_its_leaving_by_escape() {
+    let data = crate::test_support::own::data();
     let _lock = test_lock();
     for id in ScreenId::ALL {
         let screen = id.screen();
-        let (places, exit, menus) = run_scripted(id, vec![Pressed::Nothing, Pressed::Escape]);
+        let (places, exit, menus) = run_scripted(id, vec![Pressed::Nothing, Pressed::Escape], data);
         assert_eq!(places[0], Place::Before, "{id:?}");
         // A screen whose "next frame" repeats its first frame's steps runs `AfterFirstFrame`
         // again.
@@ -517,7 +531,7 @@ fn every_screen_runs_to_its_leaving_by_escape() {
             assert_eq!(places.last(), Some(&Place::AfterRestored), "{id:?}");
             let kept = screen.leave_saved_item.unwrap_or(screen.saved_item);
             assert_eq!(
-                ScreenVar::SavedItem(kept).get(menus),
+                ScreenVar::SavedItem(kept).get(menus, data),
                 5,
                 "{id:?}: highlight"
             );
@@ -528,10 +542,11 @@ fn every_screen_runs_to_its_leaving_by_escape() {
 /// An action that stays on the screen sets it up again and the loop then leaves by Escape.
 #[test]
 fn every_screen_sets_up_again_after_an_action_that_stays() {
+    let data = crate::test_support::own::data();
     let _lock = test_lock();
     for id in ScreenId::ALL {
         let screen = id.screen();
-        let (places, exit, _) = run_scripted(id, vec![Pressed::Enter, Pressed::Escape]);
+        let (places, exit, _) = run_scripted(id, vec![Pressed::Enter, Pressed::Escape], data);
         assert_eq!(exit.actions, 1, "{id:?}: {exit}");
         let set_ups = places.iter().filter(|p| **p == Place::Background).count();
         if screen.keys.action_check == ActionCheck::Standard && screen.asking.is_none() {

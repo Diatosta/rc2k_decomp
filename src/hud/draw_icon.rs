@@ -19,7 +19,7 @@ pub fn draw_icon(
     lights: Lights,
     bottom: u32,
 ) -> Result<(), Refused> {
-    if !icons::shown(lights.lit) {
+    if lights.lit.is_none() {
         return Ok(());
     }
     let scale = hud.block.icon_scale;
@@ -36,13 +36,15 @@ pub fn draw_icon(
         bottom,
     );
     for (n, u, v, x, y) in icons::corners(&i) {
-        let at = &pen.vertices.vertices[n];
-        at.u.set(u as i32 as f32);
-        at.v.set(v as i32 as f32);
-        at.x.set(x as i32 as f32);
-        at.y.set(y as i32 as f32);
-        at.colour.set(i.colour);
-        at.specular.set(0);
+        {
+            let at = &mut pen.vertices.write()[n];
+            at.u = u as i32 as f32;
+            at.v = v as i32 as f32;
+            at.x = x as i32 as f32;
+            at.y = y as i32 as f32;
+            at.colour = i.colour;
+            at.specular = 0;
+        }
         // The scratch cell keeps the last value stored.
         hud.block.fistp_scratch = y;
     }

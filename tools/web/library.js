@@ -1,4 +1,4 @@
-// The page's side of the web build's window and display (`src/platform/web.rs`): Emscripten
+// The page's side of the web build's window and display (`rc2k_platform/src/ffi/web.rs`): Emscripten
 // library functions that run on the page's thread (the game runs on a worker, which has no
 // `document` or `screen`). Linked by `tools/web/build.sh` with `--js-library`.
 mergeInto(LibraryManager.library, {

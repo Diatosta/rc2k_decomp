@@ -16,7 +16,8 @@ pub(super) fn begin_savegame_name(
     menus: &'static Menus,
     saves: &'static Saves,
     log: bool,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let name = savegame_name(menus, saves)?;
-    begin_logged(menus, name, log)
+    begin_logged(menus, name, log, data)
 }

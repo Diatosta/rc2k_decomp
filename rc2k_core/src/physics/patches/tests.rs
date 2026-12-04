@@ -3,12 +3,12 @@ use super::*;
 #[test]
 fn patches() {
     let mut p = Patches {
-        switch: 1,
+        switch: true,
         settings: [8, 0, 50, 4321, 200, 100, 100, 100, 100, 100, 100, 100],
         ..Default::default()
     };
     apply_patches(&mut p, 100.0);
-    assert_eq!(p.applied, 1);
+    assert!(p.applied);
     assert_eq!(p.settings[3], 4321);
     assert_eq!(f32::from_bits(p.factors[0]), 0.5);
     assert_eq!(f32::from_bits(p.factors[1]), 43.21);

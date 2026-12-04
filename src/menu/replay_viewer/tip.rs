@@ -8,6 +8,7 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::race::render_row;
+use rc2k_core::race::viewer::CAMERA_ITEMS;
 use rc2k_core::race::viewer_tip::{
     BUTTONS, HUD_BUTTONS, Highlight, SPEED_BUTTON, button_text, hud_text, speed_text, strength,
 };
@@ -15,7 +16,7 @@ use rc2k_core::strings::own::id;
 
 /// Where the highlight is now.
 fn highlight(race: &Race, choice: u32) -> Highlight {
-    let editing = race.viewer_buffers().camera_edit.get();
+    let editing = race.viewer_buffers().camera_edit;
     if editing != 0 {
         Highlight::Editing(editing)
     } else if render_row::mods_selected(race) {
@@ -33,12 +34,22 @@ fn text_of(o: Owners<'static>, highlight: Highlight) -> String {
     let block = race.replay.replay_view().replay_block.get() as usize;
     let camera_byte =
         |byte: usize| crate::race::viewer::camera_byte_at(race, byte.wrapping_add(8 * block)).ok();
+    // The number on camera button `button`'s icon (0 .. 3): its player's, counted from 1.
+    let icon_number = |button: usize| {
+        let layout = camera_byte(5)?;
+        let buttons = crate::race::viewer::camera_buttons(race, layout).ok()?;
+        Some(buttons.get(button).copied().flatten()?.player as u32 + 1)
+    };
     let (text, with) = match highlight {
         Highlight::Render => (id::VIEWER_TIP_RENDER, None),
         Highlight::Mods => (id::VIEWER_TIP_MODS, None),
-        Highlight::Editing(camera) => (id::VIEWER_TIP_EDITING, Some(camera)),
+        Highlight::Editing(camera) => (
+            id::VIEWER_TIP_EDITING,
+            icon_number((camera as usize).wrapping_sub(1)),
+        ),
         Highlight::Button(button) => {
             let hud = HUD_BUTTONS.iter().position(|&b| b == button);
+            let camera_button = CAMERA_ITEMS.iter().position(|&item| item == button);
             match (
                 hud,
                 camera_byte(if button == SPEED_BUTTON {
@@ -49,7 +60,10 @@ fn text_of(o: Owners<'static>, highlight: Highlight) -> String {
             ) {
                 (Some(car), Some(byte)) => (hud_text(byte != 0), Some(car as u32 + 1)),
                 (None, Some(byte)) if button == SPEED_BUTTON => (speed_text(byte), None),
-                _ => (button_text(button).unwrap_or(id::BLANK), None),
+                _ => (
+                    button_text(button).unwrap_or(id::BLANK),
+                    camera_button.and_then(icon_number),
+                ),
             }
         }
     };
@@ -61,7 +75,7 @@ fn text_of(o: Owners<'static>, highlight: Highlight) -> String {
 
 /// The box and the name drawn over the frame, if the name is still to show.
 pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
-    let highlight = highlight(o.race, o.menus.list.read().choice);
+    let highlight = highlight(o.race, o.menus.list.item()?);
     let elapsed = o.race.replay.viewer_tip.elapsed_millis(highlight);
     let Some(strength) = strength(elapsed) else {
         return Ok(());
@@ -76,12 +90,8 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
 const LABEL_TOP: i32 = 235;
 
 fn draw_label(o: Owners<'static>, text: &[u8], strength: u8) {
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return;
-    }
+    };
     crate::gfx::notice_text::draw(o, text, LABEL_TOP, strength);
-    if locked_here {
-        crate::platform::unlock_surface(o.gfx);
-    }
 }

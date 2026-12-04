@@ -1,9 +1,8 @@
 //! Module input's owner: the input stores in one struct, handed by reference to the code that
 //! uses them.
 
-use crate::input::guids::InputGuids;
 use crate::input::layouts::Layouts;
-use crate::input::store::{Devices, ForceFeedback, Keyboard, Mouse};
+use crate::input::store::{Devices, ForceFeedback, Keyboard};
 use crate::memory::session::GameThread;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Relaxed;
@@ -15,8 +14,6 @@ pub struct Input {
     pub devices: Devices,
     /// The force feedback's clock and effects.
     pub force_feedback: ForceFeedback,
-    /// The device and axis GUIDs.
-    pub guids: InputGuids,
     /// The keyboard layouts the game types with.
     layouts: Mutex<Layouts>,
     /// The answer a gamepad button gave to a yes / no question, for the question to take
@@ -56,9 +53,9 @@ pub struct Input {
     /// Set by the input thread when it has listed controllers, for the game's thread to give
     /// the players theirs (`input::device_ids::give_chosen`).
     pub devices_listed: std::sync::atomic::AtomicBool,
-    /// The keyboard and the mouse: only the game's thread reaches them (the input thread
-    /// polls the devices, the keys and the mouse come from the window's events).
-    main: GameThread<InputMain>,
+    /// The keyboard: only the game's thread reaches it (the input thread polls the devices,
+    /// the keys come from the window's events).
+    keyboard: GameThread<Keyboard>,
 }
 
 /// The pad's presses at one moment (`Input::pad_marker`).
@@ -66,14 +63,6 @@ pub struct Input {
 pub struct PadMarker {
     presses: u32,
     starts: u32,
-}
-
-/// The keyboard and the mouse.
-struct InputMain {
-    /// The keyboard layout and the typed-key state.
-    pub keyboard: Keyboard,
-    /// The mouse position and buttons.
-    pub mouse: Mouse,
 }
 
 impl Input {
@@ -137,12 +126,7 @@ impl Input {
 
     /// The keyboard layout and the typed-key state.
     pub fn keyboard(&self) -> &Keyboard {
-        &self.main.get().keyboard
-    }
-
-    /// The mouse position and buttons.
-    pub fn mouse(&self) -> &Mouse {
-        &self.main.get().mouse
+        self.keyboard.get()
     }
 }
 
@@ -152,7 +136,6 @@ impl Input {
         Self {
             devices: Devices::new(),
             force_feedback: ForceFeedback::new(),
-            guids: InputGuids::new(),
             layouts: Mutex::new(Layouts::new()),
             menu_answer: AtomicU32::new(crate::input::menu_pad::NO_ANSWER),
             shoulder: std::sync::atomic::AtomicU8::new(0),
@@ -172,10 +155,7 @@ impl Input {
             profile_undo: Mutex::new(None),
             learn_rest: Mutex::new(None),
             devices_listed: std::sync::atomic::AtomicBool::new(false),
-            main: GameThread::new(InputMain {
-                keyboard: Keyboard::new(),
-                mouse: Mouse::new(),
-            }),
+            keyboard: GameThread::new(Keyboard::new()),
         }
     }
 }

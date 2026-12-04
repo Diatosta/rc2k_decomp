@@ -12,16 +12,16 @@ use rc2k_core::menu::items::{Font, choosable};
 
 use crate::gfx::typefaces::fonts::{ITEM_GREY as GREY_FONT, ITEM_PLAIN as PLAIN_FONT};
 
-/// The item's skip mark and font set: what both twins do.
+/// Whether the item is passed over and its font set: what both twins do.
 pub fn set_item(menus: &Menus, number: u32, on: bool) -> Result<(), Refused> {
     let item = item_at(menus, number)?;
-    let (state, font) = choosable(on);
+    let (passed_over, font) = choosable(on);
     let font = match font {
         Font::Plain => PLAIN_FONT,
         Font::Grey => GREY_FONT,
     };
     item.update(|item| {
-        item.skip_mark = state;
+        item.passed_over = passed_over;
         item.font = font;
     });
     Ok(())

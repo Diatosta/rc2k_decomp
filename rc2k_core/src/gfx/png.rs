@@ -241,22 +241,32 @@ pub fn unfilter(
     Ok(())
 }
 
-/// The layout variables for a decoded PNG picture: rows without a gap, 8
-/// bits a pixel when bit 8 of the picture flags is set, else 32. (width, height,
-/// pixel_bits, pixel_bytes, row_bytes, row_dwords, stride, row_gap.)
-pub fn layout(width: u32, height: u32, flags: u32) -> [u32; 8] {
-    let bits: u32 = if flags & 0x100 != 0 { 8 } else { 32 };
-    let row_bytes = (bits >> 3).wrapping_mul(width);
-    [
+/// The picture flag of a picture of 8-bit (palette) pixels.
+pub const PALETTE_PIXELS: u32 = 0x100;
+
+/// The layout of a decoded PNG picture: rows without a gap, 8 bits a pixel with palette pixels,
+/// else 32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PngLayout {
+    pub width: u32,
+    pub height: u32,
+    /// The bits of a decoded pixel.
+    pub pixel_bits: u32,
+    /// From one row to the next (a row's bytes: no gap).
+    pub stride: u32,
+    /// The stride less a row's bytes: 0.
+    pub row_gap: u32,
+}
+
+pub fn layout(width: u32, height: u32, palette_pixels: bool) -> PngLayout {
+    let pixel_bits: u32 = if palette_pixels { 8 } else { 32 };
+    PngLayout {
         width,
         height,
-        bits,
-        bits >> 3,
-        row_bytes,
-        row_bytes >> 2,
-        row_bytes,
-        0,
-    ]
+        pixel_bits,
+        stride: (pixel_bits >> 3).wrapping_mul(width),
+        row_gap: 0,
+    }
 }
 
 #[cfg(test)]
@@ -304,6 +314,16 @@ mod tests {
         assert_eq!(&up[..6], &[0, 11, 22, 33, 44, 55]);
         assert_eq!(chunks(b"not a png file"), Ok(None));
         assert!(area_for(&Header { width: 1, ..header }, 1000).is_err());
-        assert_eq!(layout(4, 3, 0), [4, 3, 32, 4, 16, 4, 16, 0]);
+        assert_eq!(
+            layout(4, 3, false),
+            PngLayout {
+                width: 4,
+                height: 3,
+                pixel_bits: 32,
+                stride: 16,
+                row_gap: 0
+            }
+        );
+        assert_eq!(layout(4, 3, true).stride, 4);
     }
 }

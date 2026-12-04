@@ -55,7 +55,7 @@ pub fn find_history(
             return Some(n);
         }
         n += 1;
-        if first(n) == u32::MAX {
+        if first(n) == crate::menu::standings::ENTRIES_END {
             return None;
         }
     }

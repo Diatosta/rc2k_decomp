@@ -160,7 +160,7 @@ pub(super) fn begin_dials(hud: &mut Hud) {
 
 /// The state of a white, opaque draw on `texture`.
 pub(super) fn white_opaque(hud: &mut Hud, texture: u32) {
-    hud.block.quad.colour = 0xFFFF_FFFF;
+    hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
     hud.block.quad.alpha = 0xFF;
     hud.block.texture = texture;
 }

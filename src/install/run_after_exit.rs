@@ -7,6 +7,8 @@
 //! bytes or more.
 
 use crate::errors::{BadInput, Refused};
+use crate::install::folders::set_cd;
+use crate::install::installed_folder::set_installed_from_source;
 
 const ROOM: u32 = 0x100;
 
@@ -14,10 +16,6 @@ const ROOM: u32 = 0x100;
 pub static RC2K: &[u8] = b".\\rc2k.exe";
 #[cfg(not(windows))]
 pub static RC2K: &[u8] = b".\\rc2k";
-
-fn set_cd(path: &[u8]) -> bool {
-    std::env::set_current_dir(crate::files::host_path(path)).is_ok()
-}
 
 fn run(command: &[u8]) -> bool {
     crate::install::shortcuts::run_program(&crate::files::host_path(command))
@@ -44,12 +42,12 @@ pub fn run_after_exit(
     }
     // The refusal, before anything.
     let from_cd = install.vars.running_from_cd.get();
-    if installing && from_cd == 1 && system.start().command_line.program_len.get() >= ROOM {
+    if installing && from_cd && system.start().command_line.program_len.get() >= ROOM {
         return Err(BadInput("a command line's program of 0x100 bytes or more").into());
     }
     // The Start menu items: the program's shell shortcuts.
     if add_items {
-        crate::install::shortcuts::add_start_menu_items(&crate::files::host_path(
+        crate::install::shortcuts::add_start_menu_items(&crate::files::host_path_text(
             &install.paths.installed.text(),
         ));
     }
@@ -59,15 +57,7 @@ pub fn run_after_exit(
     if !installing {
         return Ok(());
     }
-    let normalised = crate::install::normalise_path::normalised_bytes(
-        &install.names.source.text(),
-        &mut || crate::install::normalise_path::current_directory(),
-    )?;
-    let Some(installed) = normalised else {
-        return Ok(());
-    };
-    install.paths.installed.set(&installed)?;
-    if !set_cd(&install.paths.installed.text()) {
+    if !set_installed_from_source(install)? || !set_cd(&install.paths.installed.text()) {
         return Ok(());
     }
     // The installed application on macOS (signed again, registered, opened).

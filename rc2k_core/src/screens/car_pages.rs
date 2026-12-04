@@ -108,6 +108,8 @@ pub enum Work {}
 
 /// The string "n/d".
 const NOT_KNOWN: u32 = 0x578;
+/// The second byte of a length that is shown in its own units, whatever the setting.
+const NO_SETTING_BYTE: u32 = 0xFF;
 /// The Clio's car number.
 const CLIO: u32 = 0x21;
 
@@ -149,9 +151,9 @@ impl<S: Screen<Font = Font, Work = Work>> Page<'_, S> {
             Kind::Power => power(value, self.setting()?),
             Kind::Torque => torque(value, self.setting()?),
             Kind::Weight => weight(value, self.setting()?),
-            // A length whose second byte is 0xFF needs no setting.
+            // A length whose second byte is `NO_SETTING_BYTE` needs no setting.
             Kind::Length => {
-                let units = if (value >> 8) & 0xFF == 0xFF {
+                let units = if (value >> 8) & 0xFF == NO_SETTING_BYTE {
                     Units::Imperial
                 } else {
                     self.setting()?

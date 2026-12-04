@@ -93,19 +93,14 @@ pub fn scaled_time(time: u32, scale: u32) -> Result<(u32, u32), Invalid> {
 /// The car's place among the scaled times: one past the first not below its time (signed),
 /// `RIVALS` at most; and the last time read.
 pub fn rank(time: u32, scaled: impl Fn(usize) -> u32) -> (u32, u32) {
-    let mut c = 0;
-    let mut last;
-    loop {
+    let mut last = 0;
+    for c in 0..RIVALS - 1 {
         last = scaled(c);
         if (last.wrapping_sub(time) as i32) >= 0 {
-            break;
-        }
-        c += 1;
-        if c == RIVALS - 1 {
-            break;
+            return (c as u32 + 1, last);
         }
     }
-    (c as u32 + 1, last)
+    (RIVALS as u32, last)
 }
 
 /// The gap (x10, wrapping) from an earlier time to a later one.

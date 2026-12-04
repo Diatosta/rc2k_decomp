@@ -4,7 +4,9 @@
 
 use crate::errors::{BadInput, FatalError, Recover, Refused};
 use crate::memory::session::Bytes;
+use crate::platform::sync::ThreadHandle;
 use crate::program_log::log;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// One of the game's own threads.
@@ -107,7 +109,7 @@ impl SlotThread {
                 message: "",
             });
         };
-        slot.handle.store(handle, Ordering::SeqCst);
+        *slot.lock_handle() = Some(handle);
         Ok(())
     }
 }
@@ -122,8 +124,8 @@ pub fn start_workers(owners: SlotOwners<'static>) -> Result<(), FatalError> {
 
 pub struct ThreadSlot {
     pub thread_id: AtomicU32,
-    /// The thread's handle (`platform::sync`).
-    pub handle: AtomicU32,
+    /// The thread's handle, until the shutdown takes it to wait for the thread.
+    handle: Mutex<Option<ThreadHandle>>,
     /// Whether the thread's routine is at work. A routine entered again while it is (after a
     /// fatal error on its own thread) goes straight to its end.
     pub running: AtomicBool,
@@ -132,10 +134,21 @@ pub struct ThreadSlot {
 }
 
 impl ThreadSlot {
+    fn lock_handle(&self) -> std::sync::MutexGuard<'_, Option<ThreadHandle>> {
+        self.handle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The thread's handle taken: none if the thread was not started or it was taken already.
+    pub(super) fn take_handle(&self) -> Option<ThreadHandle> {
+        self.lock_handle().take()
+    }
+
     const fn new() -> Self {
         Self {
             thread_id: AtomicU32::new(0),
-            handle: AtomicU32::new(0),
+            handle: Mutex::new(None),
             running: AtomicBool::new(false),
             path: Bytes::new([0; 0x100]),
         }

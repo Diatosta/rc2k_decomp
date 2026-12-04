@@ -7,14 +7,14 @@ use crate::memory::session::{DrawPlain, PlainRead};
 
 #[derive(Clone)]
 pub struct FrameSwitches {
-    /// The 3D scene is set up for drawing through the light tables: written 1 only, by
+    /// The 3D scene is set up for drawing through the light tables: set only, by
     /// `scene::set_up_front_end_scene` (twice), `race::stage_loading` and, for the length of
     /// `scene::fill_light_tables`, `scene::fill_scene_light_tables`. So it is 1 whenever a scene is
     /// drawn, front end or race, and its 0 branches (`scene::vertex_light`,
     /// `scene::draw_object_face`, `scene::choose_view_window`, `race::course_faces`,
     /// `race::draw_mirror_view`, the plain light ramp of `fill_light_tables`) are never taken in
     /// play. Not "the mirror on" nor "in a race".
-    pub scene_set_up: u32,
+    pub scene_set_up: bool,
     /// The clock now (`race::measure_frame_rate`).
     pub frame_now: u32,
     /// The clock at the last frame (`race::measure_frame_rate`).
@@ -23,9 +23,9 @@ pub struct FrameSwitches {
     pub frame_rate: f32,
     /// The marker object (`race::loadlevel`, `race::frame_draw`).
     pub marker_object: u32,
-    /// Nonzero in the editor / framed loading (`race::loadlevel`, `race::loading_bar_frame`,
+    /// Set in the editor / framed loading (`race::loadlevel`, `race::loading_bar_frame`,
     /// `scene::choose_view_window`, `scene::texture_levels`).
-    pub editor_mode: u32,
+    pub editor_mode: bool,
     /// One flag per course found (`race::find_present_courses`).
     pub course_present: [u32; 100],
     /// A word copied on by `race::objects`.
@@ -33,10 +33,9 @@ pub struct FrameSwitches {
     /// The mask kind, 8 tested by `race::frame_draw`, cleared by `race::race_end`
     /// (`scene::list_object_face`).
     pub mask_kind: u32,
-    /// 1 lets the levers push the car (`physics::lever_pushes`, `drive::race_tick`).
-    pub levers_on: u32,
-    /// The view marks (`race::frame_views`, `race::stage_loading`, `drive::finish_race`).
-    pub view_marks_on: u32,
+    /// Whether the views' marks are drawn (`race::frame_views`, `race::stage_loading`,
+    /// `drive::finish_race`).
+    pub view_marks_on: bool,
     /// Set to 0 by `screens::draw_service_area`; never read.
     pub service_cleared: u32,
 }
@@ -44,17 +43,16 @@ pub struct FrameSwitches {
 impl FrameSwitches {
     pub const fn new() -> Self {
         Self {
-            scene_set_up: 0,
+            scene_set_up: false,
             frame_now: 0,
             frame_last: 0,
             frame_rate: 0.0,
             marker_object: 0,
-            editor_mode: 0,
+            editor_mode: false,
             course_present: [0; 100],
             kept_kind: 0,
             mask_kind: 0,
-            levers_on: 1,
-            view_marks_on: 1,
+            view_marks_on: true,
             service_cleared: 0,
         }
     }
@@ -78,7 +76,7 @@ impl FrameSwitchesRef<'_> {
     }
 
     /// Whether the scene is set up through the light tables (see `FrameSwitches::scene_set_up`).
-    pub fn scene_set_up(self) -> u32 {
+    pub fn scene_set_up(self) -> bool {
         self.read(|switches| switches.scene_set_up)
     }
 
@@ -93,13 +91,8 @@ impl FrameSwitchesRef<'_> {
     }
 
     /// The effects on the view.
-    pub fn view_marks_on(self) -> u32 {
+    pub fn view_marks_on(self) -> bool {
         self.read(|switches| switches.view_marks_on)
-    }
-
-    /// The levers work.
-    pub fn levers_on(self) -> u32 {
-        self.read(|switches| switches.levers_on)
     }
 }
 

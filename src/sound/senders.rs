@@ -29,12 +29,12 @@ pub fn music(o: crate::owners::Owners<'static>, m: Music) {
 
 /// `sound::play_tune_n` (converted: `rc2k_core::sound::senders::tune_command`).
 pub fn play_tune(o: crate::owners::Owners<'static>, n: u32) {
-    let options = &o.sound.menu.options;
+    let options = o.sound.menu.options.read();
     if let Some(m) = rc2k_core::sound::senders::tune_command(
         n,
-        options.music_volume.get(),
-        options.race_music_volume.get(),
-        options.race_music_on.get() == 1,
+        options.music_volume,
+        options.race_music_volume,
+        options.race_music_on == 1,
     ) {
         music(o, m);
     }

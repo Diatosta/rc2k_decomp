@@ -19,11 +19,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_1(
-                    race().shared.physics_tables.get(),
-                    race().gear(),
+                drive_torque_from_force(
+                    &mut race().shared.physics_tables_mut(),
+                    &race().gear(),
                     &crate::test_support::race_places::numbers(),
-                    view(a[1], 0),
+                    view::<crate::memory::session::PlainFloat>(a[1], 0).get(),
                 );
             },
         },
@@ -42,9 +42,9 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                let drag = x87_2(
-                    race().shared.car(),
-                    race().shared.physics_tables.get(),
+                let drag = step_drive_speeds(
+                    &mut race().shared.car_mut(),
+                    &race().shared.physics_tables(),
                     &crate::test_support::race_places::numbers(),
                 );
                 // The original keeps the drag, stored as a float, in the shared work dword.
@@ -66,9 +66,9 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                x87_3(
-                    race().shared.car(),
-                    race().gear(),
+                set_test_marks(
+                    &race().shared.car(),
+                    &mut race().gear_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },

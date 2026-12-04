@@ -98,7 +98,10 @@ fn option_item(o: Owners<'static>, item: Item) -> Result<(), Refused> {
             set(&o, other, steps::flip(get(&o, other) as u32) as i32);
             // `gfx::screen_mode_choices` makes the list again; its answer is not needed here.
             crate::gfx::screen_mode_choices::screen_mode_choices(
-                o.gfx, &o.gfx.d3d, o.system, false,
+                o.gfx,
+                &o.gfx.draw_calls,
+                o.system,
+                false,
             )?;
         }
         Kind::SwitchAudio => {
@@ -177,14 +180,16 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
         return Ok(());
     }
     let item = match which {
-        VolumeKind::General => volume_item(var!(@o audio.levels.general_volume), up, Then::Send),
+        VolumeKind::General => {
+            volume_item(var!(@atomic audio.levels.general_volume), up, Then::Send)
+        }
         VolumeKind::RaceMusic => volume_item(
             var!(@plain menus.options; race_music_level),
             up,
-            Then::Store(var!(@o sound.menu.options.race_music_volume)),
+            Then::Store(var!(@plain sound.menu.options; race_music_volume)),
         ),
         VolumeKind::RaceEffects => volume_item(
-            var!(@o audio.levels.race_effects_volume),
+            var!(@atomic audio.levels.race_effects_volume),
             up,
             Then::Sound(0x80),
         ),
@@ -222,7 +227,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@o audio.levels.codriver_voice_volume),
+                    value: var!(@atomic audio.levels.codriver_voice_volume),
                     up,
                     then: StepThen::Sound(sound),
                 },
@@ -234,7 +239,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@o audio.levels.engine_volume),
+                    value: var!(@atomic audio.levels.engine_volume),
                     up,
                     then: StepThen::Sound(0x40),
                 },
@@ -257,7 +262,7 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
     let copy = |other: StepOperand| Kind::SwitchCopy { other, flip: false };
     let flip = |other: StepOperand| Kind::SwitchCopy { other, flip: true };
     let (var, kind) = match which {
-        OptionSwitch::RaceMusicOn => (var!(@o sound.menu.options.race_music_on), Kind::Switch),
+        OptionSwitch::RaceMusicOn => (var!(@plain sound.menu.options; race_music_on), Kind::Switch),
         OptionSwitch::StageRecordsSet => (
             var!(@plain menus.play.champ_view; switches.records_set),
             Kind::Switch,
@@ -282,26 +287,20 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
         ),
         OptionSwitch::LensFlare => (
             var!(@plain menus.options; lens_flare),
-            copy(var!(@o race.shared.state.settings.lens_flare
-            )),
+            copy(var!(@state settings.lens_flare)),
         ),
         OptionSwitch::Reflections => (
             var!(@plain menus.options; reflections),
-            copy(var!(@o race.shared.state.settings.reflections
-            )),
+            copy(var!(@state settings.reflections)),
         ),
         OptionSwitch::CarShadows => (
             var!(@plain menus.options; car_shadows),
-            copy(var!(@o race.shared.state.settings.car_shadows
-            )),
+            copy(var!(@state settings.car_shadows)),
         ),
         OptionSwitch::Headlights => (
             var!(@plain menus.options; headlights),
-            copy(var!(@o race.shared.state.settings.headlights
-            )),
+            copy(var!(@state settings.headlights)),
         ),
-        OptionSwitch::Ds3d => (var!(@plain menus.options; ds3d), Kind::SwitchAudio),
-        OptionSwitch::Eax => (var!(@plain menus.options; eax), Kind::SwitchAudio),
         OptionSwitch::Dolby => (var!(@plain menus.options; dolby), Kind::SwitchAudio),
         OptionSwitch::Channels => (var!(@plain menus.options; channels), Kind::SwitchAudio),
         OptionSwitch::SoundInBackground => return Ok(()),

@@ -145,7 +145,7 @@ pub(super) fn turn_shape_points(
 /// `effects::turn_all_shapes`: for each of the settings' objects (the last first) the two shapes'
 /// eased steps (`smooth_steps` from `ShapeSetTuning.turn_angles[0]` / `[2]` to
 /// `ShapeWork.work.steps[0]` / `[1]` by each shape's `ease_step`), the second result of each unless
-/// its switch (`MaskPicks.flags[0]` / `[1]`) is 0, and `turn_shape_points` with them. The object's
+/// its switch (`MaskPicks.second[0]` / `[1]`) is clear, and `turn_shape_points` with them. The object's
 /// offset (times 0xAB8) is worked out and not used: the one set is turned every time (a slip kept
 /// as is). Refuses what `turn_shape_points` would, before writing.
 pub(super) fn turn_all_shapes(
@@ -156,7 +156,7 @@ pub(super) fn turn_all_shapes(
     use crate::effects::turns::{smooth_pair, smooth_steps};
     {
         let marks = effects.settings()?;
-        let count = marks.object_count.get();
+        let count = marks.object_count;
         // Each shape's step (its `ease_step`), the index of its first angle in the tuning's
         // turn angles, its end (`work.steps`) and the switch that picks the second result.
         let all_steps = {
@@ -168,15 +168,15 @@ pub(super) fn turn_all_shapes(
                 let work = drops.shape_work.borrow();
                 [work.work.steps[0], work.work.steps[1]]
             };
-            let flags = drops.picks.borrow().flags;
+            let uses_second = drops.picks.borrow().second;
             [
-                (ease_steps[0], 0, ends[0], flags[0]),
-                (ease_steps[1], 2, ends[1], flags[1]),
+                (ease_steps[0], 0, ends[0], uses_second[0]),
+                (ease_steps[1], 2, ends[1], uses_second[1]),
             ]
         };
         let turn_angles = drops.tuning.borrow().turn_angles;
         let pick = |n: usize, (first, second): (u32, u32)| -> u32 {
-            if all_steps[n].3 == 0 { first } else { second }
+            if all_steps[n].3 { second } else { first }
         };
         if count > 0 {
             let mut turns = [0u32; 2];
@@ -370,7 +370,7 @@ pub(super) fn make_shape_sets(
             return Err(BadInput("a marks' kind of 0x22 or more").into());
         }
         let marks = effects.settings()?;
-        let count = marks.object_count.get();
+        let count = marks.object_count;
         if count > 19 {
             return Err(BadInput("more than 19 shape objects").into());
         }

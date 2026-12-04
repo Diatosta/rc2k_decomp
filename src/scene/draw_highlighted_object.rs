@@ -8,7 +8,7 @@
 //!   place's x 0 and its z the carousel's z;
 //! - the kind the highlighted item (numbered from 1) has in the carousel's kinds; a kind above
 //!   0x258 takes its size from the twelve-byte records of the kinds' own places (`OWN`), and
-//!   the y and the turn about x unless they are -1 there;
+//!   the y and the turn about x unless they are all ones there;
 //! - the kind to the shown kind, its first object (`scene::find_object_of_kind`) to the
 //!   current object, and `scene::draw_menu_object` with it.
 //!
@@ -22,9 +22,10 @@ use crate::scene::assign_kind_textures::assign_kind_textures;
 use crate::scene::assign_menu_textures::assign_menu_textures;
 use crate::scene::clear_depth_buffer::clear_depth_buffer;
 use crate::scene::draw_carousel_entry::{ENTRIES, OWN, find_object_of_kind, own_place};
-use crate::scene::draw_menu_object::draw_menu_object_in_game;
+use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 use crate::scene::load_slot_textures::load_slot_textures;
 use crate::scene::map_texture_places::map_texture_places;
+use rc2k_core::scene::carousel::{own_place_number, own_place_value};
 
 // ---- game data ----
 
@@ -43,7 +44,7 @@ pub fn draw_highlighted(
         return Err(BadInput("a highlighted item of 0 or past the carousel's kinds").into());
     }
     let kind = screens.carousel.read().kinds[item as usize];
-    let own = (kind as i32 > 0x258).then(|| kind.wrapping_sub(0x259));
+    let own = own_place_number(kind);
     if own.is_some_and(|own| own >= OWN) {
         return Err(BadInput("a kind past the records of the kinds' own places").into());
     }
@@ -54,10 +55,10 @@ pub fn draw_highlighted(
     if let Some(own) = own {
         let [size, y, angle] = own_place(&menus.lists, own)?;
         object_place.borrow_mut().size = size;
-        if y != u32::MAX {
+        if let Some(y) = own_place_value(y) {
             object_place.borrow_mut().place[1] = y;
         }
-        if angle != u32::MAX {
+        if let Some(angle) = own_place_value(angle) {
             object_place.borrow_mut().angles[0] = angle;
         }
     }
@@ -97,7 +98,7 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
         menus,
         &ctx.view.cars,
         &ctx.view.object,
-        &mut || draw_menu_object_in_game(&ctx),
+        &mut || draw_menu_object_with_steps(&ctx),
         scene,
     )
 }

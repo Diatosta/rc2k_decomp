@@ -5,7 +5,7 @@
 The game's own 3D. The game does all its geometry itself: it loads objects, places them, turns
 their points by the view's matrix, lights them, sorts and clips their faces, projects them onto
 the screen and applies fog, and only then hands finished triangles to the drawing layer
-([`d3d`](Module-d3d)). This module is that code, together with the textures' loading and
+([`draw_calls`](Module-draw-calls)). This module is that code, together with the textures' loading and
 bookkeeping and the 3D scenes of the menus (the car carousel).
 
 ## State
@@ -43,7 +43,7 @@ Flat, about 165 files. Groups by name: `draw_*` (objects, polygons, the menus' s
 
 ## Calls and callers
 
-It draws through [`d3d`](Module-d3d), uses `math` and the course data in
+It draws through [`draw_calls`](Module-draw-calls), uses `math` and the course data in
 [`race`](Module-race), and reads pictures through [`gfx`](Module-gfx). It is called by `race`,
 [`effects`](Module-effects), [`physics`](Module-physics) (matrices and the course's points),
 [`drive`](Module-drive) and [`menu`](Module-menu).

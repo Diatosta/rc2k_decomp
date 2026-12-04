@@ -35,7 +35,7 @@ pub(super) fn play_movie_loop(
     log_text(TEXTS[1], false);
     log_number(race.replay.replay_view().replay_block.get());
     log_text(TEXTS[2], false);
-    log_number(race.replay.replay_view().play_end.get());
+    log_number(race.replay.replay_view().play_end.get().unwrap_or(u32::MAX));
     race.course.set_replay_mode(2);
     // A replay rendered to a video runs on the video's clock from here on.
     crate::video::race_loop_begins();
@@ -46,12 +46,13 @@ pub(super) fn play_movie_loop(
     let _racing = crate::race::blend::Racing::begin(race);
     loop {
         race_parts::input_update(o);
-        if input.devices.keys_pressed.get(1) != 0 || input.pad_pressed_since(pad_at_start) {
+        if input.devices.keys_pressed.is_down(1) || input.pad_pressed_since(pad_at_start) {
             break;
         }
         { crate::drive::race_step::race_step(o, race) }?;
         race_parts::race_frame(race, o)?;
-        if race.replay.replay_view().replay_block.get() == race.replay.replay_view().play_end.get()
+        if Some(race.replay.replay_view().replay_block.get())
+            == race.replay.replay_view().play_end.get()
         {
             break;
         }

@@ -19,8 +19,8 @@ pub struct PageValues {
     pub setup_slot_page: u32,
     /// The page of the replays (`menu::name_lists`, `menu::player_actions`).
     pub replay_page: u32,
-    /// The answer of a yes / no screen: 1 = yes (at start), 0 = no.
-    pub yes_no_answer: u32,
+    /// The answer of a yes / no screen: yes (at start) or no.
+    pub said_yes: bool,
 }
 
 impl MenuPages {
@@ -30,7 +30,7 @@ impl MenuPages {
             scores_page: 0x0,
             setup_slot_page: 0x0,
             replay_page: 0x0,
-            yes_no_answer: 0x1,
+            said_yes: true,
         })))
     }
 

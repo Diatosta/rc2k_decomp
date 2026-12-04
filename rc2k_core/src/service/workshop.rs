@@ -1,11 +1,12 @@
 //! The work chosen in the service area carried out, on leaving it: each chosen repair shown being
 //! done, a frame at a time, then the chosen setup installed.
 //!
-//! A chosen item is one whose flag is exactly 1. Items 2 .. 0xF are the
+//! A chosen item is one whose flag is set. Items 2 .. 0xF are the
 //! car's parts, their damage `Player::damage[item - 2]` (the tyres' the last).
 
 use crate::menu::player::Player;
 use crate::service::car::Part;
+use crate::system::time::Millis;
 
 pub const BODY: u32 = 3;
 pub(crate) const GEARBOX: u32 = 0xE;
@@ -79,8 +80,9 @@ pub enum Timer {
 /// What the work is done with.
 pub trait Workshop {
     type Error;
-    fn flag(&mut self, item: u32) -> u32;
-    fn set_flag(&mut self, item: u32, value: u32);
+    /// Whether the item is chosen.
+    fn flag(&mut self, item: u32) -> bool;
+    fn set_flag(&mut self, item: u32, chosen: bool);
     /// The car (the current player's record).
     fn car(&mut self) -> Player;
     fn update_car(&mut self, change: impl FnOnce(&mut Player));
@@ -91,7 +93,7 @@ pub trait Workshop {
     fn reset_tyre_wear(&mut self) -> Result<(), Self::Error>;
     /// The chosen value made the installed one; it is returned.
     fn install(&mut self, s: Setting) -> u32;
-    fn clock(&mut self) -> u32;
+    fn clock(&mut self) -> Millis;
     /// A frame of the service area.
     fn frame(&mut self);
     /// The wait at the end.
@@ -106,10 +108,10 @@ pub trait Workshop {
 /// Waits frames for `PAUSE_MS`, or until a key.
 fn pause<W: Workshop>(w: &mut W) {
     let now = w.clock();
-    w.set_timer(Timer::Start, now);
+    w.set_timer(Timer::Start, now.get());
     loop {
         w.frame();
-        let elapsed = w.clock().wrapping_sub(w.timer(Timer::Start));
+        let elapsed = w.clock().since(Millis::new(w.timer(Timer::Start)));
         if elapsed as i32 >= PAUSE_MS || w.key_pressed() {
             return;
         }
@@ -120,26 +122,26 @@ fn pause<W: Workshop>(w: &mut W) {
 pub fn apply_repairs<W: Workshop>(w: &mut W) -> Result<(), W::Error> {
     w.set_working();
     for (item, part) in RESET_RUNS {
-        if w.flag(item) == 1 {
+        if w.flag(item) {
             w.update_car(|car| car.clear_wear(part));
         }
     }
-    if w.flag(TYRES) == 1 {
+    if w.flag(TYRES) {
         let kept = *damage(&mut w.car(), TYRES);
         w.reset_tyre_wear()?;
         w.update_car(|car| *damage(car, TYRES) = kept);
     }
 
     for item in REPAIR_ORDER {
-        if w.flag(item) != 1 {
+        if !w.flag(item) {
             continue;
         }
         let now = w.clock();
-        w.set_timer(Timer::Start, now);
+        w.set_timer(Timer::Start, now.get());
         w.set_timer(Timer::LastStep, 0);
         loop {
             w.frame();
-            let elapsed = w.clock().wrapping_sub(w.timer(Timer::Start));
+            let elapsed = w.clock().since(Millis::new(w.timer(Timer::Start)));
             w.set_timer(Timer::Elapsed, elapsed);
             if (elapsed.wrapping_sub(w.timer(Timer::LastStep)) as i32) < STEP_MS {
                 continue;
@@ -152,7 +154,7 @@ pub fn apply_repairs<W: Workshop>(w: &mut W) -> Result<(), W::Error> {
             w.update_car(|car| *damage(car, item) = (left - STEP) as u32);
         }
         w.update_car(|car| *damage(car, item) = 0);
-        w.set_flag(item, 0);
+        w.set_flag(item, false);
         let installed = match item {
             GEARBOX => Some(Setting::GearRatio),
             TYRES => Some(Setting::Tyre),
@@ -166,10 +168,10 @@ pub fn apply_repairs<W: Workshop>(w: &mut W) -> Result<(), W::Error> {
     }
 
     for (item, s) in SETUPS {
-        if w.flag(item) != 1 {
+        if !w.flag(item) {
             continue;
         }
-        w.set_flag(item, 0);
+        w.set_flag(item, false);
         let value = w.install(s);
         w.update_car(|car| *s.of(car) = value);
         pause(w);
@@ -195,7 +197,7 @@ mod tests {
 
     #[derive(Default)]
     struct Shop {
-        flags: HashMap<u32, u32>,
+        flags: HashMap<u32, bool>,
         car: Option<Player>,
         timers: HashMap<u8, u32>,
         clock: u32,
@@ -207,11 +209,11 @@ mod tests {
 
     impl Workshop for Shop {
         type Error = ();
-        fn flag(&mut self, item: u32) -> u32 {
-            *self.flags.get(&item).unwrap_or(&0)
+        fn flag(&mut self, item: u32) -> bool {
+            self.flags.get(&item).copied().unwrap_or(false)
         }
-        fn set_flag(&mut self, item: u32, value: u32) {
-            self.flags.insert(item, value);
+        fn set_flag(&mut self, item: u32, chosen: bool) {
+            self.flags.insert(item, chosen);
         }
         fn car(&mut self) -> Player {
             *self
@@ -240,9 +242,9 @@ mod tests {
             self.installed.push(s);
             40 + s as u32
         }
-        fn clock(&mut self) -> u32 {
+        fn clock(&mut self) -> Millis {
             self.clock += 3;
-            self.clock
+            Millis::new(self.clock)
         }
         fn frame(&mut self) {
             self.frames += 1;
@@ -256,9 +258,9 @@ mod tests {
     fn work() {
         let mut s = Shop::default();
         for item in [3, 0xE, 0xF, 0x12] {
-            s.flags.insert(item, 1);
+            s.flags.insert(item, true);
         }
-        s.flags.insert(5, 2);
+        s.flags.insert(5, false);
         s.update_car(|car| {
             *damage(car, 3) = 7;
             *damage(car, 0xF) = 9;
@@ -272,7 +274,7 @@ mod tests {
         assert_eq!(at(0x17C), 0);
         assert_eq!(at(0xCC + 12), 0);
         assert_eq!(at(0xCC + 4 * 5), 9);
-        assert_eq!(s.flags[&5], 2);
+        assert!(!s.flags[&5]);
         assert_eq!(
             s.installed,
             [Setting::GearRatio, Setting::Tyre, Setting::RideHeight]

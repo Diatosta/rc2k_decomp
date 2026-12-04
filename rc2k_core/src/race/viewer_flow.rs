@@ -2,6 +2,7 @@
 //! the physics patches a replay was recorded with, plays, the frame's bar and tidying.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 use crate::race::replay::{HEADER_MAGIC, INDEX_MAGIC};
 use crate::race::viewer::OWN_FROM;
 
@@ -350,8 +351,8 @@ pub const RUN_STEPS: [RunStep; 6] = [
 ];
 
 /// Whether the loaded car runs.
-pub fn car_runs(running: u32) -> bool {
-    running != 0
+pub fn car_runs(driver: DriverKind) -> bool {
+    driver.is_car()
 }
 
 /// The next car, and whether the step is over (the count reached).
@@ -462,7 +463,7 @@ mod tests {
         assert!(check_replay_cars(0).is_err() && check_replay_cars(9).is_err());
         assert!(check_replay_cars(1).is_ok() && check_replay_cars(8).is_ok());
         assert_eq!(car_block(9), 1);
-        assert!(car_runs(2) && !car_runs(0));
+        assert!(car_runs(DriverKind::Computer) && !car_runs(DriverKind::Empty));
         assert_eq!(next_car(0, 1), (1, true));
         assert_eq!(next_car(0, 3), (1, false));
     }

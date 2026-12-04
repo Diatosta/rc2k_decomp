@@ -2,6 +2,7 @@
 //! player settings a loaded game keeps.
 
 use crate::Invalid;
+use crate::menu::car_lists::END;
 use crate::strings::bytes::Bytes;
 
 /// A saved game's car (a player's object as saved), in bytes.
@@ -39,7 +40,7 @@ pub fn pointers(numbers: &[u32], car: impl Fn(u32) -> u32) -> Result<Vec<u32>, I
     let ids: Vec<u32> = numbers
         .iter()
         .copied()
-        .take_while(|&id| id != u32::MAX)
+        .take_while(|&id| id != END)
         .collect();
     if ids.len() == numbers.len() {
         return Err(Invalid("a list of car numbers without its end"));
@@ -48,7 +49,7 @@ pub fn pointers(numbers: &[u32], car: impl Fn(u32) -> u32) -> Result<Vec<u32>, I
         return Err(Invalid("a car number far past the table"));
     }
     let mut out: Vec<u32> = ids.into_iter().map(car).collect();
-    out.resize(numbers.len(), u32::MAX);
+    out.resize(numbers.len(), END);
     Ok(out)
 }
 
@@ -61,11 +62,7 @@ pub fn never_listed(numbers: &[u32]) -> bool {
 /// Numbers for pointers up to the first -1 (`number` maps a record), the rest -1. Refused:
 /// no -1 in the list, a null pointer.
 pub fn numbers(pointers: &[u32], number: impl Fn(u32) -> u32) -> Result<Vec<u32>, Invalid> {
-    let cars: Vec<u32> = pointers
-        .iter()
-        .copied()
-        .take_while(|&c| c != u32::MAX)
-        .collect();
+    let cars: Vec<u32> = pointers.iter().copied().take_while(|&c| c != END).collect();
     if cars.len() == pointers.len() {
         return Err(Invalid("a list of cars without its end"));
     }
@@ -73,7 +70,7 @@ pub fn numbers(pointers: &[u32], number: impl Fn(u32) -> u32) -> Result<Vec<u32>
         return Err(Invalid("a null car in a list"));
     }
     let mut out: Vec<u32> = cars.into_iter().map(number).collect();
-    out.resize(pointers.len(), u32::MAX);
+    out.resize(pointers.len(), END);
     Ok(out)
 }
 

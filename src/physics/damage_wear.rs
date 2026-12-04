@@ -14,22 +14,23 @@ use crate::physics::car_store::Car;
 use crate::physics::damage_gauges::raise;
 use crate::physics::damage_model::{figure, held_low, lerp_table};
 use crate::physics::store::DamageModel;
+use rc2k_core::words::optional_from_word;
 
 /// The wear of this step: the gauges raised or lowered by their rates times the shares,
 /// the lerps of the speed shares, and the hit figures.
-pub fn steps(car: &Car, damage: &mut DamageModel) -> Result<(), BadInput> {
-    damage.clock = car.noise_word.get();
+pub fn steps(car: &mut Car, damage: &mut DamageModel) -> Result<(), BadInput> {
+    damage.clock = car.noise_word;
     damage.engine_speed_wear_factor = lerp_table(
         damage.engine_speed_share,
         &damage.lerp_tables[0],
         damage.gauge_low,
     );
-    for item in car.brake_heat.floats().iter().take(2) {
+    for item in car.brake_heat.iter_mut().take(2) {
         raise(damage, item, |g| {
             add_wear(damage, damage.wear_rates[3], damage.brake_share, g)
         });
     }
-    for item in car.brake_heat.floats().iter().take(2) {
+    for item in car.brake_heat.iter_mut().take(2) {
         raise(damage, item, |g| {
             subtract_rate(damage, damage.wear_rates[4], g)
         });
@@ -38,59 +39,56 @@ pub fn steps(car: &Car, damage: &mut DamageModel) -> Result<(), BadInput> {
         damage.drive_a_extrapolated_share,
         damage.drive_b_extrapolated_share,
     ];
-    for (damper, share) in car.damper_wear.floats().iter().zip(extrapolated) {
+    for (damper, share) in car.damper_wear.iter_mut().zip(extrapolated) {
         raise(damage, damper, |g| {
             add_wear(damage, damage.wear_rates[5], share, g)
         });
     }
-    for item in car.damper_wear.floats().iter().take(2) {
+    for item in car.damper_wear.iter_mut().take(2) {
         raise(damage, item, |g| {
             subtract_rate(damage, damage.wear_rates[6], g)
         });
     }
-    raise(damage, &car.brake_fade, |g| {
+    raise(damage, &mut car.brake_fade, |g| {
         add_wear(damage, damage.wear_rates[7], damage.on_surface_5, g)
     });
-    raise(damage, &car.brake_fade, |g| {
+    raise(damage, &mut car.brake_fade, |g| {
         subtract_rate(damage, damage.wear_rates[8], g)
     });
-    raise(damage, &car.brake_fade, |g| {
+    raise(damage, &mut car.brake_fade, |g| {
         subtract_wear(damage, damage.wear_rates[9], damage.brake_share, g)
     });
-    damage.cooling_capacity = lerp_table(
-        car.cooling_damage.get(),
-        &damage.lerp_tables[1],
-        damage.gauge_low,
-    );
+    damage.cooling_capacity =
+        lerp_table(car.cooling_damage, &damage.lerp_tables[1], damage.gauge_low);
     lerp_gap(damage);
     held_low(&mut damage.overheat_excess, damage.gauge_low);
-    raise(damage, &car.engine_heat, |g| {
+    raise(damage, &mut car.engine_heat, |g| {
         add_wear(damage, damage.wear_rates[0], damage.overheat_excess, g)
     });
-    raise(damage, &car.engine_heat, |g| {
+    raise(damage, &mut car.engine_heat, |g| {
         subtract_rate(damage, damage.wear_rates[1], g)
     });
-    raise(damage, &car.engine_heat, |g| {
+    raise(damage, &mut car.engine_heat, |g| {
         subtract_wear(damage, damage.wear_rates[2], damage.speed_share, g)
     });
     damage.stiffness_body_factor = lerp_table(
-        car.stiffness_mean.get(),
+        car.stiffness_mean,
         &damage.lerp_tables_b[2],
         damage.gauge_low,
     );
-    square_into(&mut damage.stiffness_body_factor);
+    damage.stiffness_body_factor = squared(damage.stiffness_body_factor);
     damage.stiffness_suspension_factor = lerp_table(
-        car.stiffness_mean.get(),
+        car.stiffness_mean,
         &damage.lerp_tables_b[0],
         damage.gauge_low,
     );
-    square_into(&mut damage.stiffness_suspension_factor);
+    damage.stiffness_suspension_factor = squared(damage.stiffness_suspension_factor);
     damage.ride_height_body_factor = lerp_table(
-        car.ride_height_mean.get(),
+        car.ride_height_mean,
         &damage.lerp_tables_b[1],
         damage.gauge_low,
     );
-    square_into(&mut damage.ride_height_body_factor);
+    damage.ride_height_body_factor = squared(damage.ride_height_body_factor);
     damage.front_slip_wear_factor = lerp_table(
         damage.drive_a_slip_share,
         &damage.lerp_tables[3],
@@ -108,7 +106,7 @@ pub fn steps(car: &Car, damage: &mut DamageModel) -> Result<(), BadInput> {
     // code read the second at the first column's pair instead of the surface's (fixed: "Tyre
     // wear on snow, ice, water, dust and grass taken from the wrong surface" in
     // wiki/Fixed-bugs.md); its weight, `surface_blend`, is 0 on every shipped stage.
-    let tyre_kind = damage.tyre_kind;
+    let tyre_kind = optional_from_word(damage.tyre_kind);
     let pair = damage.wear_columns[(damage.surface & 0xF) as usize];
     let first = damage.wear_figure_entry(tyre_kind, pair[0])?;
     let second = damage.wear_figure_entry(tyre_kind, pair[1])?;
@@ -138,10 +136,10 @@ fn lerp_gap(m: &mut DamageModel) {
     m.overheat_excess = (figure(m.engine_speed_share) - figure(m.cooling_capacity)) as f32;
 }
 
-/// `x * x`.
-fn square_into(x: &mut f32) {
-    let value = figure(*x);
-    *x = (value * value) as f32;
+/// `x * x`, worked at double precision and rounded to a float.
+fn squared(x: f32) -> f32 {
+    let value = figure(x);
+    (value * value) as f32
 }
 
 /// The three hit figures, each the product of the surface wear, the speed share and the

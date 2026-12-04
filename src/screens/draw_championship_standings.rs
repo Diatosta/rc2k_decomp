@@ -10,6 +10,8 @@ use crate::menu::ranked_lookups::find_champ_position;
 use crate::screens::best_scores::section_there;
 use crate::screens::game_screen::{HeldText, held_name};
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::screens::results_pages::PAGE_ROWS;
 
 pub fn draw_championship_standings(
     o: crate::owners::Owners<'static>,
@@ -23,16 +25,9 @@ pub fn draw_championship_standings(
         return Err(BadInput("a section past the record table").into());
     }
     let first_row = play.champ_view.read().rows.first_row;
-    let end = first_row.wrapping_add(10);
-    let mut rows = Vec::new();
-    let mut row = first_row;
-    loop {
-        rows.push(find_champ_position(row, tables)?);
-        row = row.wrapping_add(1);
-        if row == end || rows.len() > 0x400 {
-            break;
-        }
-    }
+    let rows = (0..PAGE_ROWS)
+        .map(|k| find_champ_position(first_row.wrapping_add(k), tables))
+        .collect::<Result<Vec<_>, _>>()?;
     // The logic is in `rc2k_core::screens::results_pages::championship_standings` (the rows found
     // here).
     use rc2k_core::screens::results_pages::{StandingRow, championship_standings};
@@ -52,7 +47,7 @@ pub fn draw_championship_standings(
     championship_standings(
         &mut crate::screens::game_screen::GameScreen::<_, _, HeldText>::new(canvas, o),
         first_row,
-        play.champ_view.read().event_mode == 0x13,
+        play.champ_view.read().event_mode == EventMode::A8,
         &rows,
     )?;
     Ok(())

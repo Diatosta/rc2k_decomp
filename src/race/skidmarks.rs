@@ -5,6 +5,8 @@
 
 use crate::errors::BadInput;
 use crate::errors::Refused;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::polygon_mode::PolygonMode;
 
 /// A whole number plus a float, as an 80-bit extended value.
 #[cfg(test)]
@@ -119,6 +121,12 @@ fn turn_skid_point(
     }
 }
 
+/// The link word of a skid point with no point before it.
+const NO_LINK: u32 = u32::MAX;
+
+/// The views' mask that shows a skidmark in every view.
+const ALL_VIEWS: u32 = u32::MAX;
+
 /// `race::draw_skidmarks`: draws the skidmarks shown in the drawn view (all in modes 0 and 2, else
 /// those with the view's bit). The polygon's four work entries are set once (texture places
 /// `fade_uv`, amount 0x60, textures 0xC0). Then each link with a link before gives a quad of its
@@ -127,7 +135,7 @@ fn turn_skid_point(
 /// scene's functions refuse (mid-way; not met with four vertices).
 fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused> {
     let race = ctx.race;
-    let mut views = u32::MAX;
+    let mut views = ALL_VIEWS;
     let mode: u32 = ctx.reads.vars.run_kind();
     if mode != 0 && mode != 2 {
         views = 1u32.wrapping_shl(ctx.view.drawn_view(race) & 0x1F);
@@ -176,7 +184,7 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
             }
         };
         let before = link(8 * n)? as i16 as i32 as u32;
-        if before == u32::MAX {
+        if before == NO_LINK {
             continue;
         }
         let shown = link(before.wrapping_mul(8).wrapping_add(6))? as u32;
@@ -231,16 +239,15 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
         if ctx.view.polygon.scalars.borrow().polygon_vertex_count >= 3 {
             ctx.view.polygon.scalars.borrow_mut().polygon_colour = 0u32;
             crate::scene::depth_test_off::depth_test_off(ctx.part);
-            ctx.view.face.borrow_mut().polygon_mode = 3u32;
-            ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-            ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
-            crate::scene::draw_polygon::draw_polygon_in_game(
+            ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Blended.word();
+            ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
+            crate::scene::draw_polygon::draw_polygon_with_steps(
                 ctx.view,
                 ctx.part,
-                ctx.reads,
-                ctx.reads.screen,
+                &ctx.reads,
+                &ctx.reads.screen,
             )?;
-            ctx.view.face.borrow_mut().polygon_mode = 0u32;
+            ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
             crate::scene::depth_test_on::depth_test_on(ctx.part);
         }
         ctx.view.polygon.scalars.borrow_mut().polygon_colour = 0x00FF_FFFFu32;
@@ -252,7 +259,7 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
 pub(super) fn draw_skidmarks_if_on(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
 ) -> Result<(), Refused> {
-    if ctx.reads.frame_work.drawing() != 0 {
+    if ctx.reads.frame_work.drawing() {
         return Ok(());
     }
     draw_skidmarks(ctx)

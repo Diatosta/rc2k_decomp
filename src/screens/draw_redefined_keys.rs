@@ -19,23 +19,19 @@ pub fn draw_redefined_keys(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
-    let keys = current(menus)?.get().keys;
-    let redefined: u32 = screens.entry.read().redefined_key_place;
+    let keys = current(menus, data)?.get().keys;
+    let redefined = screens.entry.read().redefined_key_place;
     // The logic is in `rc2k_core::screens::controls::redefined_keys`; the names are made first
     // (none at the place being redefined).
     use rc2k_core::screens::controls::KEY_PLACES;
-    let row = KEY_PLACES.iter().position(|&p| p as u32 == redefined);
+    let row = KEY_PLACES.iter().position(|&p| Some(p as u32) == redefined);
     let mut names: [Vec<u8>; 11] = Default::default();
     for (n, name) in names.iter_mut().enumerate() {
         if row != Some(n) {
-            *name = append_key_name(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                o.input,
-                keys[KEY_PLACES[n]] as u32,
-            )?
-            .0;
+            *name = append_key_name(o.string_owners(), o.input, keys[KEY_PLACES[n]] as u32)?.0;
         }
     }
     rc2k_core::screens::controls::redefined_keys(

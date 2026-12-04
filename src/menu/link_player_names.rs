@@ -5,15 +5,14 @@
 //! player.
 
 use crate::errors::BadInput;
-use crate::menu::owner::Menus;
-use crate::menu::player_names::{cars, name_bytes};
+use crate::game_data::player_names::{cars, name_bytes};
 
-pub fn link_player_names(menus: &Menus) -> Result<(), BadInput> {
-    let play = &menus.play;
-    for (player, car) in cars(play).iter().enumerate() {
+pub fn link_player_names(data: &crate::game_data::owner::GameData) -> Result<(), BadInput> {
+    let slots = &data.slots;
+    for (player, car) in cars(slots).iter().enumerate() {
         car.update(|p| {
             p.set_name_player(player);
-            p.name_copy = name_bytes(menus, player);
+            p.name_copy = name_bytes(slots, player);
         });
     }
     Ok(())

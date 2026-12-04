@@ -26,7 +26,7 @@
 //! A refusal by one of its parts comes with the work half done.
 
 use crate::errors::Refused;
-use crate::scene::allocate_point_records::allocate_point_records_in_game;
+use crate::scene::allocate_point_records::allocate_point_records;
 use crate::scene::clear_slot_kinds::clear_slot_kinds;
 use crate::scene::fill_light_tables::fill_light_tables;
 use crate::scene::fill_scene_light_tables::fill_scene_light_tables;
@@ -84,7 +84,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     let course = &race.course;
     // The menus' textures always have one level: the mipmapping option is the races' (each race
     // copies it in again from its settings), so the last race's value does not carry over here.
-    shared.vars.get().mip_setting.set(0);
+    shared.vars_mut().mip_setting = 0;
     crate::logfile::load_times::begin("front end scene: loading picture");
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::logfile::load_times::phase("front end scene: textures made");
@@ -96,7 +96,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
             tables.texture_tags[texture] = tag;
         }
     }
-    crate::scene::set_up_textures::set_up_textures(shared, scene, o.gfx, &o.gfx.d3d)?;
+    crate::scene::set_up_textures::set_up_textures(shared, scene, o.gfx, &o.gfx.draw_calls)?;
     crate::logfile::load_times::phase("front end scene: object memory, lights");
     set_up_object_memory(race, scene)?;
     clear_slot_kinds(scene);
@@ -114,7 +114,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         prefs.fog_end = 0;
     }
     o.scene.scratch.front_end().fog.borrow_mut().clear();
-    shared.switches.borrow_mut().scene_set_up = 1u32;
+    shared.switches.borrow_mut().scene_set_up = true;
     fill_light_tables(scene, race)?;
 
     scene.texture_levels_mut().slot_kinds[0] = 1;
@@ -150,7 +150,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         &mut crate::race::loading_bar_frame::LoadingBar::new(o),
     )?;
     crate::logfile::load_times::phase("front end scene: records, lights");
-    allocate_point_records_in_game(&scene.scratch, course)?;
+    allocate_point_records(&scene.scratch, course)?;
     colours(course, 0);
     fill_scene_light_tables(race, scene)?;
     set_view_matrices(
@@ -162,9 +162,9 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     reload_slot_textures(frame, scene)?;
     crate::logfile::load_times::phase("front end scene: rest");
     colours(course, 0x7F);
-    shared.switches.borrow_mut().scene_set_up = 1u32;
+    shared.switches.borrow_mut().scene_set_up = true;
     fill_light_tables(scene, race)?;
-    shared.vars.get().settings_words[1].set(1u32);
+    shared.vars_mut().graphics.reflections = 1u32;
     crate::logfile::load_times::end();
     Ok(())
 }

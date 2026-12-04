@@ -10,28 +10,24 @@ use crate::physics::step_families::ResetInputs;
 
 /// The nearest checkpoint (`race::nearest_checkpoint`), the car placed there
 /// (`race::place_car_on_line`) and its motion reset (`race::reset_car_motion`).
-pub fn reset_car_on_line(
-    c: &ResetInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
-    let nearest =
-        crate::race::start_place::nearest_checkpoint(c.physics, c.course, c.shared, scene)?;
-    for cell in [
-        &c.car.checkpoint,
-        &c.car.reset_checkpoint,
-        &c.car.last_pace_call,
-    ] {
-        cell.set(nearest);
+pub fn reset_car_on_line(c: &ResetInputs<'_>) -> Result<(), Refused> {
+    let nearest = crate::race::start_place::nearest_checkpoint(c.physics, c.course, c.shared)?;
+    {
+        let mut car = c.shared.car_mut();
+        car.checkpoint = nearest;
+        car.reset_checkpoint = nearest;
+        car.last_pace_call = nearest;
     }
     {
-        let mut line = scene.line_and_shake_mut();
+        let mut line = c.shared.line_and_shake_mut();
         line.line_place = nearest;
         line.line_fraction = nearest;
     }
-    crate::race::start_place::place_car_on_line(c.shared, c.course, scene)?;
-    crate::race::car_starts::reset_car_motion(c, scene)?;
-    c.car.value_jump_steps.set(8u32);
-    c.car.light_hold_steps.set(8u32);
-    c.car.reset_marker.set(10u32);
+    crate::race::start_place::place_car_on_line(c.shared, c.course)?;
+    crate::race::car_starts::reset_car_motion(c)?;
+    let mut car = c.shared.car_mut();
+    car.value_jump_steps = 8u32;
+    car.light_hold_steps = 8u32;
+    car.reset_marker = 10u32;
     Ok(())
 }

@@ -94,7 +94,10 @@ pub fn glyph_record<'a>(
 
 /// Draws the glyph `record` at (`x`, `y`). `put(offset, bytes)` receives every write, the offset
 /// from the surface's start.
-#[allow(clippy::too_many_arguments)] // the five inputs, the surface, the clip and the sink
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the five inputs, the surface, the clip and the sink"
+)]
 pub fn blit_glyph(
     fonts: &crate::gfx::owner::FontStores,
     record: &Glyphs,
@@ -130,7 +133,10 @@ pub fn blit_glyph(
 /// `blit_glyph` with the colours given by `colour_at(index)`: a colour outside the palette is
 /// `None`, and the blit is refused afterwards (the core's colour has no failure). `has_palette`
 /// says which refusal that is.
-#[allow(clippy::too_many_arguments)] // the five inputs, the surface, the clip and the sink
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the five inputs, the surface, the clip and the sink"
+)]
 pub(super) fn blit_glyph_by(
     record: &Glyphs,
     x: i32,

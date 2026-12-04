@@ -5,9 +5,9 @@
 //! the last place less the drift lowering); the size 0x8000, the colour 0xFF000000, the life
 //! 50000, and the ground taken from the view's place. With the ring full the six are dropped.
 //!
-//! Refuses a null ring (an entry to take), before anything.
+//! Refuses a null ring entry (an entry to take).
 
-use crate::effects::blocks::{read_particle, update_particle};
+use crate::effects::blocks::slot;
 use crate::effects::blocks_store::ParticleKind;
 use crate::effects::particles_store::Particles;
 use crate::effects::ring_store::Ring;
@@ -33,15 +33,12 @@ pub(super) fn add_drift_particle(
             return Ok(());
         }
         let free: u32 = ring.pool.free.get();
-        if free == 0 || read_particle(particles, free)?.before == 0 {
-            return Err(BadInput("a null particle ring entry").into());
-        }
-        let e = read_particle(particles, free)?.before;
-        ring.pool.free.set(e);
-        ring.pool.used.set(used.wrapping_add(1));
         let lowered = x87::ext_less(v[4], effects.kinds.particle_tuning.drift_lower).to_bits();
         let ground = x87::loaded(frame.view_kept.borrow().view_place[13]).to_bits();
-        update_particle(particles, e, |p| {
+        let e = particles.ring.with(|list| -> Result<u32, BadInput> {
+            let e = list[slot(list, free)?].before;
+            let taken = slot(list, e)?;
+            let p = &mut list[taken];
             p.kind = kind as u32;
             p.motion_z = rounded(v[0]);
             p.motion_y = rounded(v[1]);
@@ -56,7 +53,10 @@ pub(super) fn add_drift_particle(
             p.colour = 0xFF00_0000;
             p.life = LIFE;
             p.ground = ground;
-        })?;
+            Ok(e)
+        })??;
+        ring.pool.free.set(e);
+        ring.pool.used.set(used.wrapping_add(1));
     }
     Ok(())
 }

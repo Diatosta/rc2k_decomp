@@ -9,9 +9,15 @@
 
 use core::arch::aarch64::*;
 
-#[allow(non_camel_case_types)]
+#[allow(
+    non_camel_case_types,
+    reason = "the x86 intrinsics' type name, for the shared code"
+)]
 pub(super) type __m128 = float32x4_t;
-#[allow(non_camel_case_types)]
+#[allow(
+    non_camel_case_types,
+    reason = "the x86 intrinsics' type name, for the shared code"
+)]
 pub(super) type __m128i = int32x4_t;
 
 macro_rules! neon {
@@ -23,7 +29,7 @@ macro_rules! neon {
                 // else), and these only compute on their arguments: no pointer is read or
                 // written. The `transmute`s are from 16-byte arrays to vectors of the same
                 // 16 bytes, which any bits make.
-                #[allow(unused_unsafe)]
+                #[allow(unused_unsafe, reason = "a body that calls no unsafe function needs no block")]
                 unsafe { $body }
             }
         )*

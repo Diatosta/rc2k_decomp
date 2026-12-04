@@ -49,7 +49,7 @@ pub fn car_ahead(word: u32) -> bool {
     word >= 0x10
 }
 
-/// The figure with `RaceVars.settings_words[0]` set, else 0.
+/// The figure with `RaceVars.graphics.lens_flare` set, else 0.
 pub fn first_figure(switch: u32, figure: impl FnOnce() -> u32) -> u32 {
     if switch == 0 { 0 } else { figure() }
 }

@@ -1,12 +1,8 @@
 //! The stage screens' choices: the speeches, the welcome picture and the items that pick a page.
 
+use super::event::EventType;
+use super::modes::EventMode;
 use crate::Invalid;
-
-/// The event mode in the championship.
-pub const CHAMPIONSHIP: u32 = 2;
-
-/// The event type of the time trial.
-pub(crate) const TIME_TRIAL: u32 = 3;
 
 /// The stage speeches' table has this many entries.
 pub(crate) const STAGE_SPEECHES: u32 = 0x40;
@@ -16,8 +12,8 @@ pub(crate) const STAGE_SPEECHES: u32 = 0x40;
 pub(crate) const LAST_SECTION: u32 = 0x20;
 
 /// The speeches play in the championship only.
-pub fn championship(mode: u32) -> bool {
-    mode == CHAMPIONSHIP
+pub fn championship(mode: EventMode) -> bool {
+    mode == EventMode::Championship
 }
 
 /// `menu::play_stage_speech`: the speech entry for the record's speech number (`entry`
@@ -42,7 +38,10 @@ pub fn small_section(section: u32) -> Result<u32, Invalid> {
 
 /// `menu::play_rally_speech`: in the championship the section whose speech plays (held
 /// to the table), elsewhere none (and the section not looked at).
-pub fn rally_speech(mode: u32, section: impl FnOnce() -> u32) -> Result<Option<u32>, Invalid> {
+pub fn rally_speech(
+    mode: EventMode,
+    section: impl FnOnce() -> u32,
+) -> Result<Option<u32>, Invalid> {
     if championship(mode) {
         small_section(section()).map(Some)
     } else {
@@ -60,7 +59,7 @@ pub enum Welcome {
 }
 
 /// `menu::load_welcome_picture`: the table by the event mode.
-pub fn welcome(mode: u32) -> Welcome {
+pub fn welcome(mode: EventMode) -> Welcome {
     if championship(mode) {
         Welcome::Championship
     } else {
@@ -70,13 +69,46 @@ pub fn welcome(mode: u32) -> Welcome {
 
 /// `menu::view_stage_details`: the time trial's stage details page (true) or the stage view, by
 /// event type.
-pub fn time_trial_details(event_type: u32) -> bool {
-    event_type == TIME_TRIAL
+pub fn time_trial_details(event_type: EventType) -> bool {
+    event_type == EventType::TimeTrial
 }
 
-/// `menu::new_simulation_if_unlocked`: a new simulation starts with `RaceState.settings.a8_game` 1.
-pub fn simulation_unlocked(flag: u32) -> bool {
-    flag == 1
+/// Whether the new simulation is unlocked (the A8 game's switch). The word 1 unlocks it, 0 locks
+/// it; any other word an options file may hold locks it too and is kept as it was read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SimulationSwitch {
+    /// The word 0.
+    #[default]
+    Locked,
+    /// The word 1.
+    Unlocked,
+    /// Any other word: the simulation stays locked.
+    Other(u32),
+}
+
+impl SimulationSwitch {
+    /// The switch a word stands for.
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            0 => Self::Locked,
+            1 => Self::Unlocked,
+            other => Self::Other(other),
+        }
+    }
+
+    /// The word the game keeps for the switch.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::Locked => 0,
+            Self::Unlocked => 1,
+            Self::Other(word) => word,
+        }
+    }
+
+    /// Whether the new simulation may start: only the word 1 allows it.
+    pub const fn is_unlocked(self) -> bool {
+        matches!(self, Self::Unlocked)
+    }
 }
 
 /// Refused a new simulation: the menu's sound 8, then this long a sleep (ms).
@@ -92,12 +124,23 @@ mod tests {
         assert_eq!(stage_speech(3, |n| 0x100 + n), Ok(0x103));
         assert!(stage_speech(0x40, |_| unreachable!()).is_err());
         assert!(stage_speech(1, |_| 0).is_err());
-        assert_eq!(rally_speech(2, || 0x20), Ok(Some(0x20)));
-        assert!(rally_speech(2, || 0x21).is_err());
-        assert_eq!(rally_speech(0x13, || unreachable!()), Ok(None));
-        assert_eq!(welcome(2), Welcome::Championship);
-        assert_eq!(welcome(0x13), Welcome::Other);
-        assert!(time_trial_details(3) && !time_trial_details(4));
-        assert!(simulation_unlocked(1) && !simulation_unlocked(2));
+        assert_eq!(
+            rally_speech(EventMode::Championship, || 0x20),
+            Ok(Some(0x20))
+        );
+        assert!(rally_speech(EventMode::Championship, || 0x21).is_err());
+        assert_eq!(rally_speech(EventMode::A8, || unreachable!()), Ok(None));
+        assert_eq!(welcome(EventMode::Championship), Welcome::Championship);
+        assert_eq!(welcome(EventMode::A8), Welcome::Other);
+        for word in [0, 1, 2, u32::MAX] {
+            assert_eq!(SimulationSwitch::from_word(word).word(), word);
+        }
+        assert!(SimulationSwitch::from_word(1).is_unlocked());
+        assert!(!SimulationSwitch::from_word(0).is_unlocked());
+        assert!(!SimulationSwitch::from_word(2).is_unlocked());
+        assert!(
+            time_trial_details(EventType::TimeTrial)
+                && !time_trial_details(EventType::Championship)
+        );
     }
 }

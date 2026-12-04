@@ -15,17 +15,19 @@
 //! objects and the cars each set them before the matrix and the light read them), and the front
 //! end's menu draws all go through the front end's slot (`DrawingScratch::front_end`), so what its
 //! set-ups leave (`set_up_carousel`, `prepare_menu_scene`, `set_up_lit_engine`, the main menu's
-//! loop) is what its shown car and highlighted object read. The physics' contact tests keep
-//! `ObjectWork.size` as their own (`face_contact` writes it before `object_turn_matrix` reads it);
-//! `ObjectWork.place` and `ObjectWork.light_strength` are read by none now. `angles` too: no
-//! reading of the drawing found other than the same view's last write; `ObjectWork.angles` stays
-//! the physics' own (`physics::face_contact`, `race::get_mat_crash`,
-//! `physics::object_turn_matrix`).
+//! loop) is what its shown car and highlighted object read. The physics' contact tests keep the
+//! object's size and angles as their own (`ContactWork::object_size`, `object_angles`:
+//! `face_contact` writes them before `object_turn_matrix` reads them); `ObjectWork.place` and
+//! `ObjectWork.light_strength` are read by none now. `angles` too: no reading of the drawing found
+//! other than the same view's last write.
 
 use crate::race::plain_slot::{Merge, PlainSlot, merge_run, merge_value};
 
 /// The kept reflections' room: four caches of 1024 by point number.
 pub const KEPT_REFLECTIONS: usize = 4096;
+
+/// The `see_through` and first `fade` value of an object that is not see-through.
+pub const SOLID: u32 = 0x100;
 
 /// A view's object placing.
 pub type ObjectPlace = PlainSlot<ObjectPlaceValues>;
@@ -50,8 +52,8 @@ pub struct ObjectPlaceValues {
     /// `ObjectWork.angles`: the object's x, y and z turns.
     pub angles: [u32; 3],
     /// `ObjectWork.object_place`: the scene point of the object
-    /// being drawn, -1 none, each view's own.
-    pub object_place: u32,
+    /// being drawn, none before one is described, each view's own.
+    pub object_place: Option<u32>,
     /// `ObjectWork.only_object`: the described object's mode bits, each view's own.
     pub only_object: u32,
     /// `ObjectWork.object_first_face`.
@@ -61,7 +63,7 @@ pub struct ObjectPlaceValues {
     /// A face normal's work: three points and six differences.
     pub normal_work: [u32; 15],
     /// The object fades.
-    pub fading: u32,
+    pub fading: bool,
     /// Faces of the object are see-through.
     pub see_through: u32,
     /// the fade value (0x100 = none), twice.
@@ -75,9 +77,9 @@ pub struct ObjectPlaceValues {
     /// Four caches of 1024 by point number: the
     /// normals (cleared to -999 by `race::start_kept_reflections`), the points, u and v.
     pub kept_reflections: [u32; KEPT_REFLECTIONS],
-    /// `LightWork.drawing_object`: 1 while an object is drawn
+    /// `LightWork.drawing_object`: whether an object is drawn
     /// (`scene::draw_shown_object`), read by `scene::log_bad_polygon`.
-    pub drawing_object: u32,
+    pub drawing_object: bool,
     /// `RaceVars.move_by`: a moving object's points' step to their other places
     /// (bytes; 0 when it does not move), set by `scene::set_object_material`.
     pub move_by: u32,
@@ -106,19 +108,19 @@ impl ObjectPlaceValues {
             size: 0,
             light_strength: 0,
             angles: [0; 3],
-            object_place: u32::MAX,
+            object_place: None,
             only_object: 0,
             first_face: 0,
             face_count: 0,
             normal_work: [0; 15],
-            fading: 0,
+            fading: false,
             see_through: 0,
             fade: [0; 2],
             reflection_normal_number: 0,
             reflection_point_number: 0,
             reflection_coordinates: [0; 2],
             kept_reflections: [0; KEPT_REFLECTIONS],
-            drawing_object: 0,
+            drawing_object: false,
             move_by: 0,
             move_fraction: 0,
             texture_set: 0,
@@ -215,15 +217,14 @@ mod tests {
     #[test]
     fn begins_as_the_stores_did() {
         let o = ObjectPlaceValues::new();
-        let work = crate::scene::object_store::ObjectWork::new();
-        assert_eq!(o.position.to_vec(), work.object_position.to_vec());
+        assert_eq!(o.position, [0, 0, 0]);
         assert_eq!(o.face_depth, 0);
         assert_eq!(o.car_switches, 0);
         assert_eq!(o.turned_place, [0, 0, 0]);
         assert_eq!(o.first_face, 0);
         assert_eq!(o.face_count, 0);
         assert!(o.normal_work.iter().all(|&v| v == 0));
-        assert_eq!((o.fading, o.see_through), (0, 0));
+        assert_eq!((o.fading, o.see_through), (false, 0));
         assert_eq!(o.fade, [0, 0]);
         assert!(o.kept_reflections.iter().all(|&v| v == 0));
         assert_eq!(o.reflection_normal_number, 0);

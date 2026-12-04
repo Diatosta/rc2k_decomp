@@ -6,11 +6,15 @@
 //! fonts freed.
 
 use crate::errors::Refused;
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::install::folders::{normalise, set_cd};
 use crate::install::installer::{
-    copy_picture, draw_string, fatal, load_language, lock, normalise, pause, push_string_by_id,
-    set_cd, show, unlock,
+    copy_picture, draw_string, fatal, load_language, push_string_by_id,
 };
 use crate::install::vars::fixed;
+use crate::shell::frame::show_frame_now;
+use crate::system::pause::pause;
+use rc2k_core::install::flow::Page;
 
 const FONT_BE: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::BOX_TEXT;
 
@@ -22,64 +26,50 @@ pub fn run_installer(
     use crate::install as i;
     crate::shell::events::keep_running_after_close();
     crate::files::state::set_directory_byte(0, 0);
-    i::read_languages::load_languages(install, system, fixed::LANG_CFG)?;
+    i::config_files::load_languages(install, system, fixed::LANG_CFG)?;
     crate::gfx::build_fonts::build_fonts_in(gfx, system, o.strings)?;
     i::open_installer::open_installer(install, o)?;
-    let Some(game_dir) = normalise(&crate::files::state::SECOND_BASE.text())? else {
+    let Some(game_dir) = normalise(&crate::files::ansi_text(
+        &crate::files::state::SECOND_BASE.text(),
+    ))?
+    else {
         return Err(fatal(0x80AF_8101));
     };
-    install.paths.game_dir.set(&game_dir)?;
+    install.paths.game_dir.set(&game_dir);
     i::list_drives::list_drives(install, o);
     let mut typed = Vec::new();
-    push_string_by_id(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut typed,
-        0x9F,
-    );
-    push_string_by_id(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut typed,
-        0xA0,
-    );
-    typed.push(0);
-    install.paths.typed.set(&typed)?;
+    push_string_by_id(o.string_owners(), &mut typed, 0x9F);
+    push_string_by_id(o.string_owners(), &mut typed, 0xA0);
+    install.paths.typed.set(&crate::files::ansi_text(&typed));
     i::record::read_installed(install);
     if !install.names.source.is_empty() {
-        install.paths.typed.set(&install.names.source.text())?;
+        install.paths.typed.set(&install.names.source.text());
     }
     show_folder(install);
-    i::check_installed_version::check_installed_version(install, system)?;
+    i::installed_folder::check_installed_version(install, system)?;
     // The version-match branch changes into the installed folder.
     if install.run.same_version.get() {
-        install
-            .highlights
-            .set(rc2k_core::install::model::List::Main, 1);
+        install.highlights.set(Page::Main, 1);
         set_cd(&install.paths.installed.text());
-        i::read_record::load_record(system, &install.texts.record_path.text()[..])?;
+        i::config_files::load_record(system, fixed::RECORD_PATH)?;
         crate::files::state::set_directory_byte(0, 0);
         set_cd(&install.paths.game_dir.text());
         load_language(o)?;
     }
     let first = rc2k_core::install::flow::first_step(install.flags.updating.get());
     i::run_pages::run_pages(install, o, first)?;
-    if install.flags.installing.get()
-        && install.vars.running_from_cd.get() == 1
-        && lock(o.gfx, o.system)
-    {
-        copy_picture(o.gfx, o.system)?;
-        draw_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            0xBE,
-            FONT_BE,
-            0x1A9,
-            0x113,
-            o.gfx,
-        )?;
-        unlock(o.gfx);
-        show(o);
-        pause(o, 2000);
+    if install.flags.installing.get() && install.vars.running_from_cd.get() {
+        let drawn = draw_locked(o.gfx, o.system, || {
+            copy_picture(o.gfx, o.system)?;
+            draw_string(o.string_owners(), 0xBE, FONT_BE, 0x1A9, 0x113, o.gfx)?;
+            Ok(())
+        })?;
+        if drawn.is_some() {
+            show_frame_now(o);
+            pause(o, 2000);
+        }
     }
-    i::close_installer::close_installer(install, gfx)?;
+    i::open_installer::close_installer(install, gfx)?;
     crate::gfx::free_fonts::free_fonts(&gfx.fonts)?;
     Ok(())
 }
@@ -98,7 +88,7 @@ fn show_folder(install: &crate::install::owner::Install) {
     put_typed(install, &text);
 }
 
-/// `text` as the folder page's text (cut to its place, NUL-ended).
-pub(super) fn put_typed(install: &crate::install::owner::Install, text: &[u8]) {
+/// `text` as the folder page's text (cut to its place).
+pub(super) fn put_typed(install: &crate::install::owner::Install, text: &str) {
     install.paths.typed.set_from(0, text);
 }

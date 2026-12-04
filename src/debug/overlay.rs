@@ -4,11 +4,12 @@
 //! stays 0 (the developers' pages are the UI's tabs now).
 
 use core::sync::atomic::{AtomicU32, Ordering};
+use rc2k_core::input::scan_codes;
 
-/// The keys (scan codes in the key tables): Ctrl, F11, F12.
-const CONTROL_KEY: usize = 0x1D;
-const UI_KEY: usize = 0x57;
-const FREEZE_KEY: usize = 0x58;
+/// The keys, as indexes of the key tables: Ctrl, F11, F12.
+const CONTROL_KEY: usize = scan_codes::LEFT_CTRL as usize;
+const UI_KEY: usize = scan_codes::F11 as usize;
+const FREEZE_KEY: usize = scan_codes::F12 as usize;
 
 /// 1 while the race is frozen.
 static FROZEN: AtomicU32 = AtomicU32::new(0);
@@ -37,15 +38,15 @@ pub fn toggle_ui() {
 /// Ctrl down, F11 pressed the UI shown or hidden, F12 pressed the race frozen or going; and
 /// both taken out of the key tables, so that the game does not see them (F12 is its map).
 pub fn take_keys(devices: &crate::input::store::Devices) {
-    if devices.keys_now.get(CONTROL_KEY) == 0 {
+    if !devices.keys_now.is_down(CONTROL_KEY) {
         return;
     }
-    let pressed = |key| devices.keys_pressed.get(key) & 1 != 0;
+    let pressed = |key| devices.keys_pressed.byte(key) & 1 != 0;
     let freeze = pressed(FREEZE_KEY);
     for key in [UI_KEY, FREEZE_KEY] {
-        devices.keys_down.set(key, 0);
-        devices.keys_now.set(key, 0);
-        devices.keys_pressed.set(key, 0);
+        devices.keys_down.release(key);
+        devices.keys_now.release(key);
+        devices.keys_pressed.release(key);
     }
     if freeze {
         set_frozen(!frozen());

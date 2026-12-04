@@ -56,7 +56,7 @@ pub(super) fn begin_glyph_tables(
         .kilobytes
         .get()
         .wrapping_mul(0x400)
-        .wrapping_mul(system.session.screen.get().bytes.get());
+        .wrapping_mul(system.session.screen.copied().bytes);
     // (A failed allocation cannot come: the allocator reports its own error.) Only counted: the
     // work memory holds nothing Rust reads back (`build_glyphs` keeps the sheet's table in its own
     // bytes).

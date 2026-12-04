@@ -1,15 +1,14 @@
 //! A software rasteriser: what Direct3D 5 did with the
 //! game's polygons. The game hands over triangle fans of `D3DTLVERTEX` (x, y, z, 1/w
 //! as floats, the colour and the specular as ARGB, u, v), already projected, lit and
-//! clipped (`d3d::draw_fan_unclipped`); this draws them into the screen's memory with
+//! clipped (`draw_calls::fans::draw_fan_unclipped`); this draws them into the screen's memory with
 //! the render states the game set, and a depth buffer of floats.
 //!
-//! What it does, by the states (DirectX 5's numbers; those the game sets are listed
-//! in section 14, part N of the project's notes):
+//! What it does, by the states (`DrawState`, decoded from DirectX 5's numbers):
 //! - culling: the game never sets 0x16, so Direct3D's default holds, triangles wound
 //!   counter-clockwise on the screen are not drawn;
 //! - the depth test (0x07 on, 0x17 the comparison) and its writing (0x0E);
-//! - the texture (state 1 by `d3d::set_texture`), sampled at the nearest texel, or from
+//! - the texture (state 1 by `draw_calls::states::set_texture`), sampled at the nearest texel, or from
 //!   the four around it when the filters ask for linear (0x11 at 2, 0x12 at 2, 5 or 6), with
 //!   the perspective put right (u / w, v / w and 1 / w interpolated), wrapped (0x03
 //!   at 1) or clamped (3); mixed with the colour by 0x15 (2 modulate, 4 modulate
@@ -24,6 +23,8 @@
 
 #![allow(unsafe_code)]
 
+// The four-lane path exists for the processors with a vector unit it is written for.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 mod simd;
 mod texels;
 
@@ -34,9 +35,13 @@ use std::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use self::simd::*;
+pub(crate) use self::texels::to_argb;
 use self::texels::*;
-pub(crate) use self::texels::{table_for, to_argb};
+use rc2k_core::draw_calls::pixel::{BlendFactor, Comparison, Culling, Mixing};
+use rc2k_core::draw_calls::render_state::DrawState;
+use rc2k_core::gfx::texture_levels::lower_levels;
 use std::cell::Cell;
 
 /// A vertex: x, y, z, 1/w, colour, specular, u, v (floats as their bits but the two
@@ -163,10 +168,10 @@ impl Tile<'_> {
     pub fn draw_fan(
         &mut self,
         vertices: &[Vertex],
-        states: &States,
+        state: &DrawState,
         texture: Option<&Texture>,
     ) -> u64 {
-        draw_fan_in(vertices, &self.cells(), states, texture)
+        draw_fan_in(vertices, &self.cells(), state, texture)
     }
 
     /// The depths of `[left, top, right, bottom)` within the tile set to 1 (far).
@@ -243,16 +248,6 @@ impl Cells<'_> {
     }
 }
 
-/// The 16-bit texel at byte `at` of a texture's bytes (a place past them ends the program).
-#[inline(always)]
-fn texel16(pixels: &[u8], at: usize) -> u32 {
-    u32::from(u16::from_ne_bytes(
-        *pixels[at..]
-            .first_chunk()
-            .expect("rasteriser: a texel past its texture"),
-    ))
-}
-
 /// The 32-bit texel at byte `at` of a texture's bytes.
 #[inline(always)]
 fn texel32(pixels: &[u8], at: usize) -> u32 {
@@ -263,8 +258,8 @@ fn texel32(pixels: &[u8], at: usize) -> u32 {
     )
 }
 
-/// A texture's first level: rows `pitch` bytes apart, `bytes` a pixel, the four masks
-/// blue, green, red, alpha.
+/// A texture's first level: rows `pitch` bytes apart, `bytes` a pixel (`TEXEL_BYTES`), the four
+/// masks blue, green, red, alpha.
 pub struct Texture<'a> {
     pub pixels: &'a [u8],
     pub width: usize,
@@ -276,55 +271,22 @@ pub struct Texture<'a> {
     pub lower: &'a [MipLevel],
 }
 
-/// A texture's smaller level: 32-bit 0xAARRGGBB texels as little-endian bytes, rows without gaps.
-pub struct MipLevel {
-    pub width: usize,
-    pub height: usize,
-    pub pixels: Vec<u8>,
-}
+pub use rc2k_core::gfx::texture_levels::MipLevel;
 
 /// The most smaller levels a chain holds (the game's textures reach 256 across).
 const MOST_LEVELS: usize = 8;
 
 /// The smaller levels of `texture` (halving each side down to one texel, at most `MOST_LEVELS`),
-/// each texel the average of the four it covers in the level above (a box filter), per channel.
+/// as 32-bit 0xAARRGGBB texels in little-endian bytes (`texture_levels::lower_levels`).
 pub(super) fn mip_chain(texture: &Texture) -> Vec<MipLevel> {
     let base = Texels::of(texture, false);
-    let (mut w, mut h) = (texture.width.max(1), texture.height.max(1));
-    let mut above: Vec<u32> = (0..h)
+    let (w, h) = (texture.width.max(1), texture.height.max(1));
+    let first: Vec<u8> = (0..h)
         .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .map(|(x, y)| base.argb(x as i32, y as i32))
+        .flat_map(|(x, y)| base.argb(x as i32, y as i32).to_le_bytes())
         .collect();
-    let mut chain = Vec::new();
-    while (w > 1 || h > 1) && chain.len() < MOST_LEVELS {
-        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let mut level = Vec::with_capacity(nw * nh);
-        for y in 0..nh {
-            for x in 0..nw {
-                let (x0, y0) = (x * 2, y * 2);
-                let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-                let four = [
-                    above[y0 * w + x0],
-                    above[y0 * w + x1],
-                    above[y1 * w + x0],
-                    above[y1 * w + x1],
-                ];
-                let mut out = 0u32;
-                for shift in [0, 8, 16, 24] {
-                    let sum: u32 = four.iter().map(|p| p >> shift & 0xFF).sum();
-                    out |= ((sum + 2) >> 2) << shift;
-                }
-                level.push(out);
-            }
-        }
-        chain.push(MipLevel {
-            width: nw,
-            height: nh,
-            pixels: level.iter().flat_map(|p| p.to_le_bytes()).collect(),
-        });
-        above = level;
-        (w, h) = (nw, nh);
-    }
+    let mut chain = lower_levels(&first, texture.width, texture.height);
+    chain.truncate(MOST_LEVELS);
     chain
 }
 
@@ -345,15 +307,6 @@ fn mip_level([[dudx, dudy], [dvdx, dvdy]]: [[f32; 2]; 2], lowest: usize) -> usiz
         level += 1;
     }
     level
-}
-
-/// The render states, by their numbers, as the game last set them.
-pub struct States<'a>(pub &'a [u32]);
-
-impl States<'_> {
-    fn get(&self, state: usize) -> u32 {
-        self.0.get(state).copied().unwrap_or(0)
-    }
 }
 
 /// A colour as four floats from 0 to 1: blue, green, red, alpha.
@@ -389,16 +342,9 @@ impl Texture<'_> {
             Self::place(y, self.height, clamp),
         );
         let place = y * self.pitch + x * self.bytes;
-        match self.bytes {
-            2 => self
-                .pixels
-                .get(place..place + 2)
-                .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32),
-            _ => self
-                .pixels
-                .get(place..place + 4)
-                .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-        }
+        self.pixels
+            .get(place..place + 4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
     fn has_alpha(&self) -> bool {
@@ -406,35 +352,26 @@ impl Texture<'_> {
     }
 }
 
-fn compare(function: u32, value: f32, reference: f32) -> bool {
-    match function {
-        1 => false,
-        2 => value < reference,
-        3 => value == reference,
-        4 => value <= reference,
-        5 => value > reference,
-        6 => value != reference,
-        7 => value >= reference,
-        _ => true,
-    }
+fn compare(function: Comparison, value: f32, reference: f32) -> bool {
+    function.keeps(value, reference)
 }
 
-fn factor(blend: u32, source: &Colour, target: &Colour) -> Colour {
+fn factor(blend: BlendFactor, source: &Colour, target: &Colour) -> Colour {
     match blend {
-        1 => [0.0; 4],
-        3 => *source,
-        4 => source.map(|c| 1.0 - c),
-        5 => [source[3]; 4],
-        6 => [1.0 - source[3]; 4],
-        7 => [target[3]; 4],
-        8 => [1.0 - target[3]; 4],
-        9 => *target,
-        10 => target.map(|c| 1.0 - c),
-        11 => {
+        BlendFactor::Zero => [0.0; 4],
+        BlendFactor::SourceColour => *source,
+        BlendFactor::OneMinusSourceColour => source.map(|c| 1.0 - c),
+        BlendFactor::SourceAlpha => [source[3]; 4],
+        BlendFactor::OneMinusSourceAlpha => [1.0 - source[3]; 4],
+        BlendFactor::TargetAlpha => [target[3]; 4],
+        BlendFactor::OneMinusTargetAlpha => [1.0 - target[3]; 4],
+        BlendFactor::TargetColour => *target,
+        BlendFactor::OneMinusTargetColour => target.map(|c| 1.0 - c),
+        BlendFactor::SourceAlphaSaturate => {
             let f = source[3].min(1.0 - target[3]);
             [f, f, f, 1.0]
         }
-        _ => [1.0; 4],
+        BlendFactor::One => [1.0; 4],
     }
 }
 
@@ -488,7 +425,7 @@ pub struct Clip {
 fn draw_fan_in(
     vertices: &[Vertex],
     tile: &Cells,
-    states: &States,
+    state: &DrawState,
     texture: Option<&Texture>,
 ) -> u64 {
     if vertices.len() < 3 {
@@ -511,7 +448,7 @@ fn draw_fan_in(
         written += draw_triangle(
             [&points[0], &points[n], &points[n + 1]],
             tile,
-            states,
+            state,
             texture,
         );
     }
@@ -521,7 +458,7 @@ fn draw_fan_in(
 fn draw_triangle(
     [a, b, c]: [&Point; 3],
     tile: &Cells,
-    states: &States,
+    state: &DrawState,
     texture: Option<&Texture>,
 ) -> u64 {
     let (clip, width, height) = (&tile.clip, tile.width, tile.height);
@@ -530,11 +467,10 @@ fn draw_triangle(
     if area == 0.0 || !area.is_finite() {
         return 0;
     }
-    let cull = match states.get(0x16) {
-        0 => 3,
-        cull => cull,
-    };
-    if (cull == 3 && area < 0.0) || (cull == 2 && area > 0.0) {
+    let cull = state.cull;
+    if (cull == Culling::CounterClockwise && area < 0.0)
+        || (cull == Culling::Clockwise && area > 0.0)
+    {
         return 0;
     }
     // Wound the same way whatever the input, for the edges' signs.
@@ -552,16 +488,14 @@ fn draw_triangle(
     if left >= right || top >= bottom {
         return 0;
     }
-    // linear when either filter asks for it (0x11 magnifying 2, 0x12 minifying 2, 5
-    // or 6): which applies would be the pixel's footprint; the game sets both alike
-    let linear = states.get(0x11) == 2 || matches!(states.get(0x12), 2 | 5 | 6);
+    let linear = state.linear;
     // The smaller levels, when the game asks for them (minifying filter 6) and the caller has them.
     let lower_texture;
     let mut texture = texture;
     if let Some(t) = texture
         && !t.lower.is_empty()
         && linear
-        && states.get(0x12) == 6
+        && state.mipmapped
     {
         // The texel changes along the triangle's two edges from `a`, turned into changes along
         // the screen's axes by the edges' own screen steps.
@@ -612,20 +546,20 @@ fn draw_triangle(
         biases: edges.map(|(p, q)| top_left(p, q)),
         left,
         right,
-        depth_test: states.get(0x07) != 0,
-        depth_function: states.get(0x17),
-        depth_write: states.get(0x0E) != 0,
-        alpha_test: states.get(0x0F) != 0,
-        alpha_function: states.get(0x19),
-        alpha_reference: (states.get(0x18) & 0xFF) as f32 / 255.0,
-        blending: states.get(0x1B) != 0,
-        source_blend: states.get(0x13),
-        target_blend: states.get(0x14),
-        fog: states.get(0x1C) != 0,
-        fog_colour: unpack(states.get(0x22)),
-        mixing: states.get(0x15),
+        depth_test: state.depth_test,
+        depth_function: state.depth_function,
+        depth_write: state.depth_write,
+        alpha_test: state.alpha_test,
+        alpha_function: state.alpha_function,
+        alpha_reference: f32::from(state.alpha_reference) / 255.0,
+        blending: state.blend,
+        source_blend: state.source_blend,
+        target_blend: state.target_blend,
+        fog: state.fog,
+        fog_colour: unpack(state.fog_colour),
+        mixing: state.mixing,
         linear,
-        texture: texture.map(|t| Texels::of(t, states.get(0x03) == 3)),
+        texture: texture.map(|t| Texels::of(t, state.clamped)),
         tile,
     };
     let mut written = 0;
@@ -636,11 +570,16 @@ fn draw_triangle(
 }
 
 /// `x.floor()` as a whole number, inline (`floor` is a library call on processors without
-/// SSE4.1, which the 32-bit program assumes): the same for |x| below 2^31.
+/// SSE4.1, which the 32-bit program assumes): the same for |x| below 2^31; past that the
+/// cast saturates and so does the step down (minus infinity is `i32::MIN`, not a wrap).
 #[inline(always)]
 fn floor(x: f32) -> i32 {
     let i = x as i32;
-    if (i as f32) > x { i - 1 } else { i }
+    if (i as f32) > x {
+        i.saturating_sub(1)
+    } else {
+        i
+    }
 }
 
 /// 1 / 255: channels are scaled by multiplying (a division is several times dearer).
@@ -669,18 +608,18 @@ struct Triangle<'a> {
     left: usize,
     right: usize,
     depth_test: bool,
-    depth_function: u32,
+    depth_function: Comparison,
     depth_write: bool,
     alpha_test: bool,
-    alpha_function: u32,
+    alpha_function: Comparison,
     alpha_reference: f32,
     blending: bool,
     linear: bool,
-    source_blend: u32,
-    target_blend: u32,
+    source_blend: BlendFactor,
+    target_blend: BlendFactor,
     fog: bool,
     fog_colour: Colour,
-    mixing: u32,
+    mixing: Mixing,
     texture: Option<Texels<'a>>,
     tile: &'a Cells<'a>,
 }
@@ -780,7 +719,10 @@ impl Triangle<'_> {
                 v,
             };
             // NEON's are safe calls; SSE2's `target_feature` asks for `unsafe`.
-            #[cfg_attr(target_arch = "aarch64", allow(unused_unsafe))]
+            #[cfg_attr(
+                target_arch = "aarch64",
+                allow(unused_unsafe, reason = "NEON's calls are safe calls")
+            )]
             // SAFETY: the call's one requirement is `row4`'s `target_feature`, SSE2, which every
             // x86 build has (`SSE2_IN_THE_BUILD`, checked at compile time).
             return unsafe { self.row4(y, first, last, &lines) };
@@ -809,9 +751,9 @@ impl Triangle<'_> {
                     texels.nearest(u, v)
                 };
                 out = match self.mixing {
-                    1 | 7 => texel,
-                    4 => [0, 1, 2, 3].map(|n| texel[n] * colour[n]),
-                    _ => {
+                    Mixing::Texel => texel,
+                    Mixing::Product => [0, 1, 2, 3].map(|n| texel[n] * colour[n]),
+                    Mixing::Modulate => {
                         let alpha = if texture.has_alpha() {
                             texel[3]
                         } else {
@@ -857,8 +799,8 @@ impl Triangle<'_> {
 /// two, which give the same pixels.
 #[cfg_attr(
     not(any(target_arch = "x86", target_arch = "x86_64")),
-    allow(dead_code)
-)] // the SSE path's
+    allow(dead_code, reason = "the SSE path's")
+)]
 static SCALAR_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]

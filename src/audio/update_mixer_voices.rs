@@ -13,29 +13,30 @@ use crate::audio::own::{AudioOwn, AudioThread};
 use crate::audio::voices::GamePool;
 use crate::errors::Refused;
 use rc2k_core::audio::voices::Lists;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The lists as the mixer's turn reads them (no channel count).
 fn lists(state: &AudioOwn) -> Lists {
     Lists {
-        playing: state.playing_voices.get(),
-        stopping: state.stopping_voices.get(),
-        channels_used: state.channels_used.get(),
+        playing: state.vars().playing_voices,
+        stopping: state.vars().stopping_voices,
+        channels_used: state.facts.channels_used.load(Relaxed),
         channel_count: 0,
     }
 }
 
 fn store(state: &AudioOwn, l: &Lists) {
-    state.playing_voices.set(l.playing);
-    state.stopping_voices.set(l.stopping);
-    state.channels_used.set(l.channels_used);
+    state.vars_mut().playing_voices = l.playing;
+    state.vars_mut().stopping_voices = l.stopping;
+    state.facts.channels_used.store(l.channels_used, Relaxed);
 }
 
 /// The voices' turn of the mixer, the mix (`audio::mix`) between the two halves.
 pub(super) fn update_mixer_voices(audio: &AudioThread) -> Result<(), Refused> {
     let state = &audio.state;
     use rc2k_core::audio::mixer_voices::{after_mix, before_mix};
-    let rate = state.mix_rate.get();
-    let mode = state.sound_mode.get();
+    let rate = state.vars().mix_rate;
+    let mode = state.facts.sound_mode.get();
     let mut pool = GamePool::new(audio);
     let mut l = lists(state);
     before_mix(&mut pool, &mut l, rate, mode)?;

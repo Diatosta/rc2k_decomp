@@ -10,7 +10,7 @@ use crate::physics::camera_store::CameraWork;
 use crate::physics::car_store::Car;
 
 /// The exact version, for `physics::camera_avoid_ground`.
-pub fn ease_view_turn(camera: &mut CameraWork, step_first: u32, car: &Car) {
+pub fn ease_view_turn(camera: &mut CameraWork, step_first: u32, car: &mut Car) {
     if step_first != 0 {
         camera.view_share_pitch = 1.0;
         camera.view_share_heading = 1.0;
@@ -19,33 +19,30 @@ pub fn ease_view_turn(camera: &mut CameraWork, step_first: u32, car: &Car) {
     for (target, turn, share) in [
         (
             camera.start_heading,
-            &car.camera_heading,
+            &mut car.camera_heading,
             camera.view_share_heading,
         ),
         (
             camera.start_pitch,
-            &car.camera_pitch,
+            &mut car.camera_pitch,
             camera.view_share_pitch,
         ),
         (
             camera.start_roll,
-            &car.camera_roll_turn,
+            &mut car.camera_roll_turn,
             camera.view_share_roll,
         ),
     ] {
-        let step = x87_1(share, target.wrapping_sub(turn.get()));
-        turn.set(turn.get().wrapping_add(step));
+        let step = scaled_step(share, target.wrapping_sub(*turn));
+        *turn = turn.wrapping_add(step);
     }
 }
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`: `int step = int step * share`.
-fn x87_1(share: f32, step: u32) -> u32 {
-    let t0 = int(step as i32);
-    let t1 = ld(share);
-    let t2 = t0 * t1;
-    to_int(t2) as u32
+/// `int step = int step * share`, as plain Rust over `X`.
+fn scaled_step(share: f32, step: u32) -> u32 {
+    to_int(int(step as i32) * ld(share)) as u32
 }
 
 #[cfg(test)]
@@ -71,7 +68,10 @@ mod reference_vectors {
             ulps: 0,
             plain: |a| {
                 let scratch = &crate::test_support::own::scene().scratch_cell();
-                scratch.set(x87_1(f32::from_bits(HostCell(a[1]).bits()), scratch.get()));
+                scratch.set(scaled_step(
+                    f32::from_bits(HostCell(a[1]).bits()),
+                    scratch.get(),
+                ));
             },
         }]
     }

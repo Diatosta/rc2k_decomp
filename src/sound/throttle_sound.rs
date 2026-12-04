@@ -87,7 +87,7 @@ mod reference_vectors {
                 plain: |a| {
                     with_object(a[0], |bx| {
                         let set = view::<SoundSet>(a[1], 0);
-                        bx.borrow_mut().view_flag = 1;
+                        bx.borrow_mut().other_view = true;
                         with_request(a[2], |request| {
                             fill_request(
                                 bx,
@@ -144,7 +144,7 @@ mod reference_vectors {
                     with_object(a[0], |bx| {
                         with_surface(a[2], |sf| {
                             let set = view::<SoundSet>(a[1], 0);
-                            bx.borrow_mut().view_flag = 0;
+                            bx.borrow_mut().other_view = false;
                             with_request(a[3], |request| {
                                 fill_request(
                                     bx,

@@ -8,6 +8,7 @@ use crate::errors::{FatalError, Refused};
 use crate::fatal::state::{CODE, MESSAGE};
 use crate::program_log::log;
 use rc2k_core::fatal::Context;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Reports `error` and ends the game: on a thread without a thread slot through the exit path
 /// (which shows the report in a message box), on a slot's thread by entering its routine again. It
@@ -26,7 +27,7 @@ fn raise_with(error: FatalError, regs: Option<&Context>) {
     // None for an empty one, and for one with a NUL inside (a C string could not hold it).
     let message =
         (!error.message.is_empty() && !error.message.contains('\0')).then_some(error.message);
-    CODE.set(error.code);
+    CODE.store(error.code, Relaxed);
     *MESSAGE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = message;

@@ -12,11 +12,12 @@ use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     Callee, Flow, Frames, List, MenuSound, Screen, ScreenFlag, SetUp, Step, screen_entry,
 };
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
-    screens.flow.write().turning = 0x1u32;
-    screens.carousel.write().menu = 0x15u32;
+    screens.flow.write().turning = true;
+    screens.carousel.write().menu = CarouselMenu::Players;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::SIMPLE_SELECT_PLAYERS);
     screens.loop_flags.write().item = item;

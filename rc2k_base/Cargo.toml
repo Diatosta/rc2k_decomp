@@ -1,0 +1,25 @@
+[package]
+name = "rc2k_base"
+version = "0.1.0"
+edition = "2024"
+
+# The foundation of the game's program: typed cells and stores, the x87-exact arithmetic, text
+# building, the refusal types and the program's log. It sits below the platform, the drawing and
+# the game, and depends on nothing of them: the compiler keeps it so (`wiki/Code-layers`).
+[features]
+# The program's remote control builds: the simulation hash walks the records (`memory::plain_record`).
+remote = []
+# The tests' shared parts (`test_support`), for the game's own tests; this crate's tests have them.
+test-support = ["dep:miniz_oxide"]
+
+[dependencies]
+rc2k_core = { path = "../rc2k_core" }
+rc2k_derive = { path = "../rc2k_derive" }
+# The recorded vectors are stored deflated (`test_support::vectors`).
+miniz_oxide = { version = "0.8", optional = true }
+
+[dev-dependencies]
+miniz_oxide = "0.8"
+
+[lints]
+workspace = true

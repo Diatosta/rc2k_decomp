@@ -51,54 +51,31 @@ pub fn pong_ball_hits(pong: &Pong, effects: &crate::effects::owner::Effects) {
 
 use crate::math::x87_float::{self as bh, ld};
 
-/// `centres`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `centres`'s arithmetic as plain Rust on the x87 model, in the same order: the ball's and the
+/// bat's centres (size times the rule's centre factor, plus the place) and their difference.
 fn centres_x87(p: &mut PongState, r: &PongRules) {
-    let t0 = bh::ld(p.ball_size[0]);
-    let t1 = t0 * ld(r.centre[0]);
-    let t2 = t1 + bh::ld(p.ball[0]);
-    p.ball_centre[0] = f32::from_bits(bh::st(t2));
-    let t3 = bh::ld(p.ball_size[1]);
-    let t4 = t3 * ld(r.centre[1]);
-    let t5 = t4 + bh::ld(p.ball[1]);
-    p.ball_centre[1] = f32::from_bits(bh::st(t5));
-    let t6 = bh::ld(p.bat_size[0]);
-    let t7 = t6 * ld(r.centre[2]);
-    let t8 = t7 + bh::ld(p.bat[0]);
-    p.bat_centre[0] = f32::from_bits(bh::st(t8));
-    let t9 = bh::ld(p.bat_size[1]);
-    let t10 = t9 * ld(r.centre[3]);
-    let t11 = t10 + bh::ld(p.bat[1]);
-    p.bat_centre[1] = f32::from_bits(bh::st(t11));
-    let t12 = bh::ld(p.ball_centre[0]);
-    let t13 = t12 - bh::ld(p.bat_centre[0]);
-    p.difference[0] = f32::from_bits(bh::st(t13));
-    let t14 = bh::ld(p.ball_centre[1]);
-    let t15 = t14 - bh::ld(p.bat_centre[1]);
-    p.difference[1] = f32::from_bits(bh::st(t15));
+    for k in 0..2 {
+        p.ball_centre[k] = bh::stf(bh::ld(p.ball_size[k]) * ld(r.centre[k]) + bh::ld(p.ball[k]));
+    }
+    for k in 0..2 {
+        p.bat_centre[k] = bh::stf(bh::ld(p.bat_size[k]) * ld(r.centre[2 + k]) + bh::ld(p.bat[k]));
+    }
+    for k in 0..2 {
+        p.difference[k] = bh::stf(bh::ld(p.ball_centre[k]) - bh::ld(p.bat_centre[k]));
+    }
 }
 
 /// `new_way`'s x87 block as plain Rust on the x87 model (19 instructions), same order and
 /// memory places; `length` the bits of `MarksFloats.one`.
 fn new_way_x87(p: &mut PongState, r: &PongRules, length: f32) {
-    let t0 = bh::ld(p.difference[0]);
-    let t1 = t0 * t0;
-    let t2 = bh::ld(p.difference[1]);
-    let t3 = t2 * t2;
-    let t4 = t1 + t3;
-    let t5 = t4.sqrt();
-    let t6 = ld(length) / t5;
-    let t7 = bh::ld(p.difference[0]);
-    let t8 = t7 * t6;
-    p.difference[0] = f32::from_bits(bh::st(t8));
-    let t9 = bh::ld(p.difference[1]);
-    let t10 = t6 * t9;
-    p.difference[1] = f32::from_bits(bh::st(t10));
-    let t11 = bh::ld(p.difference[0]);
-    let t12 = t11 * ld(r.way_scale[0]);
-    p.difference[0] = f32::from_bits(bh::st(t12));
-    let t13 = bh::ld(p.difference[1]);
-    let t14 = t13 * ld(r.way_scale[1]);
-    p.difference[1] = f32::from_bits(bh::st(t14));
+    let difference = p.difference.map(bh::ld);
+    let scale = ld(length) / (difference[0] * difference[0] + difference[1] * difference[1]).sqrt();
+    for k in 0..2 {
+        p.difference[k] = bh::stf(difference[k] * scale);
+    }
+    for k in 0..2 {
+        p.difference[k] = bh::stf(bh::ld(p.difference[k]) * ld(r.way_scale[k]));
+    }
 }
 
 #[cfg(test)]

@@ -11,8 +11,8 @@ the window.
 ## State
 
 The owner is `Gfx` (`src/gfx/owner.rs`): the screen's state, the picture buffer, the fonts and
-glyph tables, the pixel formats. It also holds the 3D layer's state (`Gfx::d3d`, see
-[`d3d`](Module-d3d)). Parts are defined in the `*_store.rs` files (`fonts_store.rs`,
+glyph tables, the pixel formats. It also holds the 3D layer's state (`Gfx::draw_calls`, see
+[`draw_calls`](Module-draw-calls)). Parts are defined in the `*_store.rs` files (`fonts_store.rs`,
 `glyph_store.rs`, `picture_store.rs`) and `screen_state.rs`.
 
 ## Main entry points

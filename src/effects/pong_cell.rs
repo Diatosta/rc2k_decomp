@@ -20,7 +20,7 @@ use rc2k_core::math::extended::from_f64;
     reason = "the effects' groups, the cell's place, the owners and the vertex buffer"
 )]
 pub fn pong_cell(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     pong: &Pong,
     fl: &WindscreenFlakes,
     pattern: u8,

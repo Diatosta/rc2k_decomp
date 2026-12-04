@@ -11,15 +11,17 @@ pub struct Arcade(GameThread<RefCell<ArcadeValues>>);
 /// The arcade game's values.
 #[derive(Clone, Copy)]
 pub struct ArcadeValues {
-    /// 1 when the front end's scene was let go for a race (`menu::reload_front_end` sets it up
-    /// again).
+    /// 1 when the front end's scene was let go for a race (`menu::reload_front_end` sets it
+    /// up again). The callers pass 0 or 1 as the race's start argument, which is stored here
+    /// whole and only tested for being 1; it stays a word because the race's reference vectors
+    /// also start races with 2 and compare the stored word.
     pub scene_let_go: u32,
     /// The arcade level being played.
     pub level: u32,
     /// The arcade stage being played.
     pub stage: u32,
-    /// 1 after a lost level (the retry screens follow).
-    pub retry: u32,
+    /// True after a lost level (the retry screens follow).
+    pub retry: bool,
     /// The places the arcade game ranks.
     pub places: u32,
     /// One byte a level: 1 when the level is open (the options file keeps the first six).
@@ -32,7 +34,7 @@ impl Arcade {
             scene_let_go: 0x0,
             level: 0x0,
             stage: 0x1,
-            retry: 0x0,
+            retry: false,
             places: 0x64,
             levels_won: [0; 8],
         })))

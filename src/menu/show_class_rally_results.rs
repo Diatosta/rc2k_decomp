@@ -12,6 +12,7 @@ use crate::menu::champ_store::ChampView;
 use crate::menu::event_store::EventState;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
+use rc2k_core::menu::modes::EventMode;
 use rc2k_core::menu::results_pages::{Page, held_figure};
 
 pub(super) fn show_class_rally_results(
@@ -23,7 +24,7 @@ pub(super) fn show_class_rally_results(
 ) -> Result<(), Refused> {
     event.write().shown.class = class;
     let found = crate::menu::first_player_a::first_player_a(class, tables)?;
-    let a8 = champ.read().event_mode == rc2k_core::menu::results_pages::A8;
+    let a8 = champ.read().event_mode == EventMode::A8;
     let count = held_figure(Page::ClassRally { a8 }, found.figure);
     champ.write().rows.count = count;
     crate::menu::first_page_stage::first_page_stage(champ);

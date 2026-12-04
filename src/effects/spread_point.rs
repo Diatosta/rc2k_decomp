@@ -18,11 +18,7 @@ pub fn spread_point(
     let setup = &effects.setup;
     let [spread, b, c, d] = inputs.map(rounded);
 
-    let first = paths
-        .spread_random
-        .get()
-        .wrapping_mul(0x9D)
-        .wrapping_add(0x47);
+    let first = rc2k_core::effects::noise::next_seed(paths.spread_random.get());
     let second = first.rotate_right(12);
     let third = second.rotate_right(12);
     paths.spread_random.set(third);

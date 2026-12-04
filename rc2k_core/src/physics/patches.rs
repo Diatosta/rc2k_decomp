@@ -37,13 +37,13 @@ pub(crate) const BY_FLOAT: [usize; 3] = [4, 3, 2];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Patches {
     /// The settings' switch.
-    pub switch: u32,
+    pub switch: bool,
     /// The twelve settings, each held to its `RANGES` bounds.
     pub settings: [u32; 12],
     /// The ten percentages as factors.
     pub factors: [u32; 10],
     /// Set once applied.
-    pub applied: u32,
+    pub applied: bool,
     /// The gravity.
     pub gravity: u32,
     /// The grip figures of the 12 ground records.
@@ -58,10 +58,10 @@ fn percent(number: u32, hundred: f32) -> u32 {
 
 /// Works the settings in (`hundred` is 100.0); nothing if applied already.
 pub fn apply_patches(p: &mut Patches, hundred: f32) {
-    if p.applied != 0 {
+    if p.applied {
         return;
     }
-    p.applied = 1;
+    p.applied = true;
     for (s, (least, most)) in p.settings.iter_mut().zip(RANGES) {
         // The settings are signed: a negative figure goes to the bottom of its range.
         if (*s as i32) < least as i32 {
@@ -82,7 +82,7 @@ pub fn apply_patches(p: &mut Patches, hundred: f32) {
     if p.settings[3] > 100 {
         p.factors[1] = percent(p.settings[3], hundred);
     }
-    if p.switch == 0 {
+    if !p.switch {
         return;
     }
     for n in 0..10 {

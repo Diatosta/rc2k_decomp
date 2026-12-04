@@ -15,13 +15,9 @@ const LOG_PERIOD: Duration = Duration::from_secs(10);
 static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 static LIMIT: Mutex<Option<LineLimit>> = Mutex::new(None);
 
-/// A message of `player` (`u32::MAX`: not known) that was dropped for `why`.
-pub(super) fn dropped_message(player: u32, why: &str) {
-    let who = if player == u32::MAX {
-        "?".to_string()
-    } else {
-        (player + 1).to_string()
-    };
+/// A message of `player` (none: not known) that was dropped for `why`.
+pub(super) fn dropped_message(player: Option<u32>, why: &str) {
+    let who = player.map_or_else(|| "?".to_string(), |player| (player + 1).to_string());
     let due = LIMIT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

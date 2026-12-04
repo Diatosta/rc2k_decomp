@@ -7,18 +7,19 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Keys, List, Screen, ScreenFlag, SetUp, Step, screen_entry};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     set_up.set_view(-156, 39, 0x140);
     set_up.prepare_scene();
-    screens.flow.write().turning = 0x1u32;
-    screens.carousel.write().menu = 0x11u32;
+    screens.flow.write().turning = true;
+    screens.carousel.write().menu = CarouselMenu::InGameOptions;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::IN_GAME_OPTIONS);
     screens.loop_flags.write().item = item;
     screens.carousel.write().front = item.wrapping_sub(1);
-    screens.flow.write().turning = 0x0u32;
+    screens.flow.write().turning = false;
     Ok(())
 }
 

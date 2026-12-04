@@ -4,11 +4,57 @@
 use crate::Invalid;
 
 /// No picture.
-pub const NONE: u32 = u32::MAX;
+pub const NONE: u32 = super::pictures::NONE;
 
-/// The menus whose carousel shows pictures (0xB ..= 0xE).
-pub fn shows_pictures(menu: u32) -> bool {
-    (0xB..=0xE).contains(&menu)
+/// The front end's menus that have a carousel of objects, in the order of their numbers (the number
+/// indexes the menus' tables).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CarouselMenu {
+    #[default]
+    MainMenu = 0,
+    StartRally = 1,
+    /// The new simulations' and the time trial's players.
+    NewSimulation = 2,
+    /// A set-up the tables hold that no screen selects.
+    Unused3 = 3,
+    /// A set-up the tables hold that no screen selects.
+    Unused4 = 4,
+    ArcadeSelectLevel = 5,
+    NetworkRally = 6,
+    Options = 7,
+    PlayerDetails = 8,
+    Information = 9,
+    /// The championship's standings and service reviews.
+    ChampionshipStandings = 0xA,
+    /// All the cars.
+    AllCars = 0xB,
+    /// The six fixed kinds of cars.
+    FixedCars = 0xC,
+    /// A list of cars the caller gives.
+    GivenCars = 0xD,
+    /// Such a list counted from its second entry.
+    GivenFromSecond = 0xE,
+    /// The single rally's and the arcade's first review.
+    Review = 0xF,
+    /// The arcade's next-level and retry reviews.
+    ArcadeReview = 0x10,
+    InGameOptions = 0x11,
+    /// A set-up the tables hold that no screen selects.
+    Unused12 = 0x12,
+    ChampionshipRaces = 0x13,
+    ChampionshipEnd = 0x14,
+    /// The single rally's players.
+    Players = 0x15,
+}
+
+impl CarouselMenu {
+    /// The menus whose carousel shows pictures (the cars' menus).
+    pub fn shows_pictures(self) -> bool {
+        matches!(
+            self,
+            Self::AllCars | Self::FixedCars | Self::GivenCars | Self::GivenFromSecond
+        )
+    }
 }
 
 /// The four visible entries (one before the front, three after), wrapping at `count`.
@@ -79,16 +125,36 @@ pub fn drawn(count: u32, front: impl FnOnce() -> u32, turning: impl FnOnce() -> 
     Drawn::Row(
         entries[..shown]
             .iter()
-            .zip([u32::MAX, 0, 1, 2])
+            .zip([BEFORE_FRONT, 0, 1, 2])
             .map(|(&e, place)| (e, place))
             .collect(),
     )
 }
 
+/// The place a row has before the front entry (the row's number is signed).
+pub const BEFORE_FRONT: u32 = u32::MAX;
+
+/// The first kind that has a place of its own (the kinds below it are the known ones and the
+/// car kinds; the number is signed).
+const FIRST_OWN_KIND: u32 = 0x259;
+
+/// The number of a kind's own place, for a kind that has one.
+pub fn own_place_number(kind: u32) -> Option<u32> {
+    ((kind as i32) >= FIRST_OWN_KIND as i32).then(|| kind - FIRST_OWN_KIND)
+}
+
+/// What a kind's own place holds for a y or an angle it leaves as the object has it.
+const NOT_SET: u32 = u32::MAX;
+
+/// A kind's own place's y or angle word as what it sets: `None` for the word that leaves it.
+pub fn own_place_value(word: u32) -> Option<u32> {
+    (word != NOT_SET).then_some(word)
+}
+
 /// A list's entries, looked at for its end (-1), and the car numbers a kind is picked by.
 pub const LIST_ENTRIES: usize = 0x100;
 pub const CAR_NUMBERS: u32 = 0x400;
-pub const END: u32 = u32::MAX;
+pub const END: u32 = crate::menu::car_lists::END;
 
 /// Where a list's end is from entry `from` on, within `LIST_ENTRIES`.
 pub fn list_end(entry: impl Fn(usize) -> u32, from: usize) -> Option<usize> {
@@ -96,7 +162,7 @@ pub fn list_end(entry: impl Fn(usize) -> u32, from: usize) -> Option<usize> {
 }
 
 /// Checks a list of cars before anything is written: refuses a list without its end, a
-/// missing car, or a car number past the kinds' table. With `from_second` (menu 0xE) the list
+/// missing car, or a car number past the kinds' table. With `from_second` (the given-from-second menu) the list
 /// is checked as it is after a list of one has had its car copied over its end.
 pub fn check_cars(
     entry: impl Fn(usize) -> u32,
@@ -126,11 +192,36 @@ pub fn check_cars(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_kinds_from_0x259_have_an_own_place() {
+        assert_eq!(super::own_place_number(0x258), None);
+        assert_eq!(super::own_place_number(0x259), Some(0));
+        assert_eq!(super::own_place_number(0x2E0), Some(0x87));
+        assert_eq!(super::own_place_number(u32::MAX), None);
+    }
+
+    #[test]
+    fn an_own_place_word_of_all_ones_sets_nothing() {
+        assert_eq!(super::own_place_value(u32::MAX), None);
+        assert_eq!(super::own_place_value(0), Some(0));
+        assert_eq!(super::own_place_value(0x5FF), Some(0x5FF));
+    }
+
     use super::*;
 
     #[test]
     fn carousel() {
-        assert!(!shows_pictures(0xA) && shows_pictures(0xB) && !shows_pictures(0xF));
+        assert!(!CarouselMenu::ChampionshipStandings.shows_pictures());
+        assert!(
+            CarouselMenu::AllCars.shows_pictures()
+                && CarouselMenu::GivenFromSecond.shows_pictures()
+        );
+        assert!(!CarouselMenu::Review.shows_pictures());
+        // The numbers index the menus' tables.
+        assert_eq!(CarouselMenu::MainMenu as usize, 0);
+        assert_eq!(CarouselMenu::AllCars as usize, 0xB);
+        assert_eq!(CarouselMenu::ArcadeReview as usize, 0x10);
+        assert_eq!(CarouselMenu::Players as usize, 0x15);
         assert_eq!(visible_entries(0, 5), [4, 0, 1, 2]);
         assert_eq!(visible_entries(3, 5), [2, 3, 4, 0]);
         assert_eq!(visible_entries(0, 0), [u32::MAX, 0, 1, 2]);

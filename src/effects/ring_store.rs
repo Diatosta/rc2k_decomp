@@ -70,12 +70,12 @@ impl RingWork {
 }
 
 /// The list is the one the work holds.
-impl crate::memory::HeldList for std::cell::RefCell<RingWork> {
-    fn get(&self) -> crate::memory::MemoryList {
-        self.borrow().list
+impl crate::memory::ListHolder for RingWork {
+    fn list(&self) -> crate::memory::MemoryList {
+        self.list
     }
-    fn set(&self, list: crate::memory::MemoryList) {
-        self.borrow_mut().list = list;
+    fn set_list(&mut self, list: crate::memory::MemoryList) {
+        self.list = list;
     }
 }
 
@@ -142,7 +142,7 @@ pub struct Entry {
     pub next: u32,
     /// The emitter's tag (`EMITTER.tag`) at the time it was taken.
     pub emitter_tag: u32,
-    /// The particle's kind (1, 5, 6, 0xB, 0xD, 0x10 ..).
+    /// The particle's kind (`entry_kind`).
     pub kind: u32,
     /// Its place.
     pub place: [f32; 3],
@@ -186,11 +186,9 @@ pub struct Entry {
     pub box_limit: [u32; 2],
     /// The ticks of life left.
     pub life: u32,
-    /// No emitter writes it and no ring step reads it (only the tests' word copies touch it);
-    /// an unused word.
-    pub reserved_88: u32,
-    /// As `reserved_88`, an unused word.
-    pub reserved_8c: u32,
+    /// Two words no emitter writes and no ring step reads (only the tests' word copies touch
+    /// them); they keep the entry's 0x94 bytes.
+    pub padding_after_life: [u32; 2],
     /// The emitting car's tag (its `tag`, 24 bits), for the draw lists.
     pub car_tag: u32,
 }
@@ -226,7 +224,9 @@ impl Entry {
             self.alpha_fade.to_bits(),
         ]);
         push(&self.box_limit);
-        push(&[self.life, self.reserved_88, self.reserved_8c, self.car_tag]);
+        push(&[self.life]);
+        push(&self.padding_after_life);
+        push(&[self.car_tag]);
         assert_eq!(n, w.len());
         w
     }
@@ -257,8 +257,7 @@ impl Entry {
             alpha_fade: f32::from_bits(w[30]),
             box_limit: [w[31], w[32]],
             life: w[33],
-            reserved_88: w[34],
-            reserved_8c: w[35],
+            padding_after_life: [w[34], w[35]],
             car_tag: w[36],
         }
     }

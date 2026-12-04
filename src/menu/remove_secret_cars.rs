@@ -8,8 +8,7 @@
 //! and a list that would be left with no car at all (the count would run through all 32 bits).
 
 use crate::errors::BadInput;
-use crate::menu::car_lists_store::{CarEntries, CarLists};
-use crate::menu::owner::Menus;
+use crate::game_data::car_lists_store::{CarEntries, CarLists};
 use rc2k_core::menu::car_lists;
 
 /// A list of dwords ended by -1: its cells and how many dwords it has room for.
@@ -43,8 +42,8 @@ pub(super) fn write_list(list: List, entries: &[u32]) {
     list.0.set_entry(entries.len(), car_lists::END);
 }
 
-pub fn remove_secret_cars(menus: &Menus) -> Result<(), BadInput> {
-    let lists = &menus.cars.lists;
+pub fn remove_secret_cars(data: &crate::game_data::owner::GameData) -> Result<(), BadInput> {
+    let lists = &data.cars.lists;
     {
         let secret = read_list(secret(lists))?;
         // Each list is read and checked in turn.
@@ -63,7 +62,7 @@ pub fn remove_secret_cars(menus: &Menus) -> Result<(), BadInput> {
                 scratch.0.set_entry(n, car);
             }
             write_list(list, cars);
-            menus.play.cheats.write().cheats = 0u32;
+            data.cheats.write().cheats = 0u32;
         }
         Ok(())
     }

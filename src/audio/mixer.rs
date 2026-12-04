@@ -4,6 +4,7 @@
 use crate::audio::own::AudioOwn;
 use crate::audio::voices::*;
 use crate::errors::{BadInput, Refused};
+use rc2k_core::audio::modes::SoundMode;
 
 pub(super) const MIX_BUFFER_LEN: u32 = 0x3C00;
 
@@ -59,7 +60,7 @@ pub fn mix_channels(
             .iter()
             .zip(data.iter())
             .map(|(core, id)| {
-                if core.used == 1 {
+                if core.used {
                     view.bytes(*id)
                 } else {
                     Ok(&[][..])
@@ -90,7 +91,7 @@ pub fn mix_channels(
     for (n, core) in cores.iter().enumerate() {
         // Only the channels that played are stored back.
         update_channel(state, at(n as u32), |c| {
-            if c.used == 1 {
+            if c.used {
                 c.used = core.used;
                 c.position = core.position;
                 c.position_fraction = core.fraction;
@@ -107,31 +108,31 @@ pub struct MixScratch {
     data: Vec<u32>,
 }
 
-/// Clips the mix into the two locked parts of buffer `primary` in the primary buffer's format:
+/// Clips the mix into the two parts of `ring` of buffer `primary` in the primary buffer's format:
 /// Eight bits mono (left + right `>> 15`, held to -0x80 .. 0x7F, + 0x80), eight bits stereo (each
 /// `>> 14`, the same), else sixteen bits stereo (each `>> 14`, held to -0x8000 .. 0x7FFF).
 /// Refuses sixteen bits with a right sample that clips.
 pub fn write_mix(
     state: &AudioOwn,
-    mode: u32,
-    primary: u32,
-    parts: [u32; 4],
+    mode: SoundMode,
+    primary: crate::platform::sound::Buffer,
+    ring: rc2k_core::audio::buffers::Ring,
 ) -> Result<(), Refused> {
     let size = rc2k_core::audio::mixer::frame_bytes(mode);
     let mix = *state
         .mix
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let written = crate::platform::sound::with_parts(primary, parts, |first, second| {
+    let written = crate::platform::sound::write(primary, ring, |first, second| {
         let whole = |p: &mut [u8]| p.len() / size * size;
         let n = whole(first);
         let mut slices: Vec<&mut [u8]> = vec![&mut first[..n]];
-        if parts[2] != 0 {
+        if ring.second != 0 {
             let n = whole(second);
             slices.push(&mut second[..n]);
         }
         rc2k_core::audio::mixer::write_mix(mode, &mix, &mut slices)
     })
-    .map_err(|_| BadInput("a locked part that is not the buffer's"))?;
+    .map_err(|_| BadInput("a part that is not the buffer's"))?;
     Ok(written?)
 }

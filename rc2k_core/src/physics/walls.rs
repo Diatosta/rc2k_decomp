@@ -11,9 +11,6 @@ pub const PROBE_ROOM: u32 = 0x40;
 /// The wall bits of a face's flags.
 pub const WALL_BITS: u32 = 0xC00;
 
-/// No probe point crossed an edge.
-pub const NONE_CROSSED: u32 = u32::MAX;
-
 /// A probe point the tables hold.
 pub fn check_probe(n: u32) -> Result<(), Invalid> {
     if n >= PROBE_ROOM {

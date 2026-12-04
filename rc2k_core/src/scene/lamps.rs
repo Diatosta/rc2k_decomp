@@ -1,5 +1,6 @@
-//! The lamps that light an object: the scene's lamps by their distance, which cars' lamps
-//! count, which colours the light tables are made from, and the light by the light's kind.
+//! The lamps that light an object: the scene's lamps by their distance, which colours the light
+//! tables are made from, and the light by the light's kind. Which cars' lamps count is
+//! `crate::race::lights::LampCars`, the road's rule too.
 
 use crate::scene::distance::approximate;
 
@@ -69,41 +70,9 @@ pub fn add_point_lights(
     out
 }
 
-/// What `add_car_lights` reads, each asked only where needed.
-pub trait CarLights {
-    /// Whether only one car's lamps are used.
-    fn one_car(&self) -> bool;
-    /// That one car.
-    fn the_car(&self) -> u32;
-    /// Whether every car's lamps are used.
-    fn all_cars(&self) -> bool;
-    /// The cars near.
-    fn near(&self) -> u32;
-    /// The view.
-    fn view(&self) -> u32;
-    /// The car being drawn.
-    fn drawn(&self) -> u32;
-    /// The car viewed.
-    fn viewed(&self) -> u32;
-}
-
-/// Whether a car's lamps light the object: with one car, that car (or every car while all
-/// count); else the cars near (or all) but not the one drawn, and of those all if one is
-/// near or the view is 0 or 2, else only the car viewed.
-pub fn car_lights(c: &impl CarLights, car: u32) -> bool {
-    if c.one_car() {
-        return car == c.the_car() || c.all_cars();
-    }
-    let near = c.near();
-    let view = c.view();
-    (c.all_cars() || car < near)
-        && car != c.drawn()
-        && (near == 1 || view == 0 || view == 2 || car == c.viewed())
-}
-
 /// The plain colours (both switches 0) or the scene's.
-pub fn plain_light(switch: u32, other_switch: impl FnOnce() -> u32) -> bool {
-    switch == 0 && other_switch() == 0
+pub fn plain_light(scene_set_up: bool, other_switch: impl FnOnce() -> u32) -> bool {
+    !scene_set_up && other_switch() == 0
 }
 
 /// What the object's light does by the light's kind.
@@ -119,26 +88,53 @@ pub enum ObjectLight {
     Nothing,
 }
 
-/// The white `ObjectLight::White` adds.
-pub const WHITE: u32 = 0x00FF_FFFF;
+/// A colour word's three colour bytes (the byte above is its alpha).
+pub const RGB_MASK: u32 = 0x00FF_FFFF;
+/// The white `ObjectLight::White` adds, and every unlit vertex has: all three colour bytes full.
+pub const WHITE: u32 = RGB_MASK;
 
-/// The light's kind's way; `key_down` is asked for kind 2 only.
-pub fn object_light(kind: u32, key_down: impl FnOnce() -> bool) -> ObjectLight {
+/// How the object being drawn is lit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LightKind {
+    /// Not lit: every vertex white.
+    #[default]
+    Off = 0,
+    /// By the light table at the object's level, and what is added.
+    Table = 1,
+    /// By the lamps and what is added (the scenery's and the described objects').
+    Gathered = 2,
+    /// By the lit car's own light with the lamps' blended in.
+    Car = 3,
+    /// By the lamps alone (the menus' objects).
+    Lamps = 4,
+    /// White added, nothing gathered.
+    White = 5,
+}
+
+impl LightKind {
+    /// The kind's word.
+    pub const fn word(self) -> u32 {
+        self as u32
+    }
+}
+
+/// The light's kind's way; `key_down` is asked for the gathered kind only.
+pub fn object_light(kind: LightKind, key_down: impl FnOnce() -> bool) -> ObjectLight {
     match kind {
-        5 => ObjectLight::White,
-        1 => ObjectLight::Gathered {
+        LightKind::White => ObjectLight::White,
+        LightKind::Table => ObjectLight::Gathered {
             clear_strength: true,
             own_car: false,
         },
-        2 => ObjectLight::Gathered {
+        LightKind::Gathered => ObjectLight::Gathered {
             clear_strength: key_down(),
             own_car: false,
         },
-        3 => ObjectLight::Gathered {
+        LightKind::Car => ObjectLight::Gathered {
             clear_strength: false,
             own_car: true,
         },
-        _ => ObjectLight::Nothing,
+        LightKind::Off | LightKind::Lamps => ObjectLight::Nothing,
     }
 }
 

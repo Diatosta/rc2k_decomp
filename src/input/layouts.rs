@@ -4,8 +4,8 @@
 //!
 //! A later `load_language` keeps what an earlier one left: the layouts stay unless a new file
 //! replaces them, and the new file is read over the old bytes. `language::load_language` fills
-//! this at start: the built-in layout and mode 1, then the keyboard file's (its layout mode,
-//! layouts and pick). The readers are
+//! this at start: the built-in layout (which does not switch), then the keyboard file's (whether it
+//! switches, its layouts and pick). The readers are
 //! `input::key_to_char`, `append_key_name`, `yes_no_key` and the name editors.
 
 use crate::input::owner::Input;
@@ -23,8 +23,8 @@ pub enum Current {
 }
 
 pub struct Layouts {
-    /// 2 lets Alt (or AltGr) with a shift key switch the layout.
-    mode: u8,
+    /// Alt (or AltGr) with a shift key switches the layout (the keyboard file's layout mode 2).
+    switches_layouts: bool,
     current: Current,
     built_in: Layout,
     file: [Layout; 2],
@@ -37,7 +37,7 @@ impl Layouts {
     /// No layout yet: `load_language` fills it in.
     pub const fn new() -> Self {
         Self {
-            mode: 0,
+            switches_layouts: false,
             current: Current::None,
             built_in: Layout::EMPTY,
             file: [Layout::EMPTY, Layout::EMPTY],
@@ -46,8 +46,8 @@ impl Layouts {
         }
     }
 
-    pub fn mode(&self) -> u8 {
-        self.mode
+    pub fn switches_layouts(&self) -> bool {
+        self.switches_layouts
     }
 
     pub fn current(&self) -> Current {
@@ -68,7 +68,7 @@ impl Layouts {
         }
     }
 
-    /// The start of `load_language`: the built-in layout, in mode 1.
+    /// The start of `load_language`: the built-in layout, which does not switch.
     pub fn use_built_in(&mut self, input: &Input) {
         self.built_in = Layout::simple(
             &input.keyboard().plain.read(),
@@ -76,7 +76,7 @@ impl Layouts {
             &input.keyboard().key_names.read(),
         );
         self.current = Current::BuiltIn;
-        self.mode = 1;
+        self.switches_layouts = false;
     }
 
     /// The block the next keyboard file is read over (what the last load left in it).
@@ -84,10 +84,10 @@ impl Layouts {
         self.file_bytes
     }
 
-    /// The keyboard file read: its mode, its layouts and the one it picks.
+    /// The keyboard file read: whether it switches, its layouts and the one it picks.
     pub fn use_file(&mut self, file: File) {
         self.file_bytes = file.bytes;
-        self.mode = file.mode;
+        self.switches_layouts = file.switches_layouts;
         self.file = file.layouts;
         match file.picked {
             Picked::Listed(n) => self.current = Current::File(n),

@@ -1,6 +1,6 @@
-//! With a front surface, locks the screen (`gfx::lock_surface`; failing, nothing), zeroes its rows
-//! (the screen's height of its row dwords from `present_pixels`, `present_gap` bytes between them)
-//! and unlocks it (`gfx::unlock_surface`). A height of 0 is refused, before anything.
+//! With a front surface, locks the screen (failing, nothing), zeroes its rows
+//! (the screen's height of its row dwords from the presented picture's pixels, `present_gap` bytes between them)
+//! and unlocks it, on every path. A height of 0 is refused, before anything.
 
 use crate::errors::{BadInput, Refused};
 pub fn clear_back_surface(
@@ -8,24 +8,23 @@ pub fn clear_back_surface(
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
     let drawing = &gfx.drawing;
-    if drawing.surfaces.front.get() == 0 {
+    if !drawing.surfaces.present.get() {
         return Ok(());
     }
-    if system.session.screen.get().height.get() == 0 {
+    if system.session.screen.copied().height == 0 {
         return Err(BadInput("a screen of no rows: the original goes round 2^32 times").into());
     }
-    // Not locked.
-    if crate::platform::lock_surface(gfx, system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock(gfx, system) else {
         return Ok(());
-    }
+    };
     // Each row's dwords, then the gap to the next.
-    let dwords = system.session.screen.get().row_dwords.get();
+    let dwords = system.session.screen.copied().row_dwords;
     let rows = crate::gfx::rows::Rows::new(
-        drawing.draw_surface.present_pixels.get(),
+        gfx.draw_calls.presented.pixels(),
         (4 * dwords).wrapping_add(drawing.draw_surface.present_gap.get()),
-        system.session.screen.get().height.get(),
+        system.session.screen.copied().height,
     );
-    let handle = drawing.draw_surface.present_pixels.get();
+    let handle = gfx.draw_calls.presented.pixels();
     let recording = crate::gfx::draw2d::enabled() && handle == crate::gfx::locked_pixels::SCREEN;
     let pitch = (4 * dwords).wrapping_add(drawing.draw_surface.present_gap.get());
     // On the screen, the GPU is told to draw black over all of it: the canvas is not written.
@@ -54,6 +53,5 @@ pub fn clear_back_surface(
             },
         ));
     }
-    crate::platform::unlock_surface(gfx);
     Ok(())
 }

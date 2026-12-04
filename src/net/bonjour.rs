@@ -80,19 +80,19 @@ mod system {
 #[cfg(not(any(target_os = "ios", web)))]
 mod system {
     use super::*;
-    use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
+    use crate::platform::ffi::mdns::{Daemon, Sighting};
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
 
-    /// The service type with its domain, as `mdns-sd` names it.
+    /// The service type with its domain, as the daemon names it.
     fn kind() -> String {
         format!("{SERVICE}.local.")
     }
 
     /// The one daemon (its own thread) for the announcements and the search; none when it
     /// could not start (no network interface).
-    fn daemon() -> Option<&'static ServiceDaemon> {
-        static DAEMON: OnceLock<Option<ServiceDaemon>> = OnceLock::new();
+    fn daemon() -> Option<&'static Daemon> {
+        static DAEMON: OnceLock<Option<Daemon>> = OnceLock::new();
         DAEMON
             .get_or_init(|| {
                 // Many phones drop the multicast packets unless the app holds the Wi-Fi's lock.
@@ -100,12 +100,12 @@ mod system {
                 if crate::platform::ffi::android_java::call_with_path(
                     c"org.rc2k.rally.Multicast",
                     c"hold",
-                    &std::ffi::CString::from(c"rc2k bonjour"),
+                    "rc2k bonjour",
                 ) != Some(true)
                 {
                     log("net: Bonjour: the Wi-Fi's multicast lock is not held");
                 }
-                match ServiceDaemon::new() {
+                match Daemon::start() {
                     Ok(daemon) => Some(daemon),
                     Err(e) => {
                         log(&format!("net: Bonjour: not started: {e}"));
@@ -124,25 +124,14 @@ mod system {
                 .map_or(0, |d| d.subsec_nanos()));
         let name = format!("Rally Championship {tag:08x}");
         let host = format!("rc2k-{tag:08x}.local.");
-        let info = ServiceInfo::new(
-            &kind(),
-            &name,
-            &host,
-            "",
-            port,
-            None::<HashMap<String, String>>,
-        )
-        .map_err(|e| e.to_string())?
-        .enable_addr_auto();
-        let full_name = info.get_fullname().to_owned();
-        daemon.register(info).map_err(|e| e.to_string())?;
+        let full_name = daemon.announce(&kind(), &name, &host, port)?;
         Ok(Announcement { full_name })
     }
 
     impl Drop for Announcement {
         fn drop(&mut self) {
             if let Some(daemon) = daemon() {
-                let _ = daemon.unregister(&self.full_name);
+                daemon.unannounce(&self.full_name);
             }
         }
     }
@@ -157,10 +146,10 @@ mod system {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if heard.is_none() {
             *heard = Some(HashMap::new());
-            if let Some(events) = daemon().and_then(|d| d.browse(&kind()).ok()) {
+            if let Some(search) = daemon().and_then(|d| d.search(&kind())) {
                 std::thread::spawn(move || {
-                    while let Ok(event) = events.recv() {
-                        note(event);
+                    while let Some(sighting) = search.hear() {
+                        note(sighting);
                     }
                 });
             }
@@ -186,31 +175,26 @@ mod system {
         heard.insert(full_name.to_owned(), at.clone()) != Some(at)
     }
 
-    fn note(event: ServiceEvent) {
+    fn note(sighting: Sighting) {
         let mut heard = HEARD
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(heard) = heard.as_mut() else {
             return;
         };
-        match event {
-            ServiceEvent::ServiceResolved(service) => {
-                let at: Vec<SocketAddr> = service
-                    .get_addresses_v4()
-                    .into_iter()
-                    .map(|ip| SocketAddr::from((ip, service.get_port())))
-                    .collect();
-                if remember(heard, service.get_fullname(), at.clone()) {
-                    log(&format!(
-                        "net: Bonjour: {} heard at {at:?}",
-                        service.get_fullname()
-                    ));
+        match sighting {
+            Sighting::Resolved {
+                full_name,
+                addresses,
+            } => {
+                if remember(heard, &full_name, addresses.clone()) {
+                    log(&format!("net: Bonjour: {full_name} heard at {addresses:?}"));
                 }
             }
-            ServiceEvent::ServiceRemoved(_, full_name) => {
+            Sighting::Removed { full_name } => {
                 heard.remove(&full_name);
             }
-            _ => {}
+            Sighting::Other => {}
         }
     }
 }

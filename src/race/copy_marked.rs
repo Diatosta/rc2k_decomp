@@ -10,21 +10,22 @@ use crate::race::viewer::move_cells;
 /// The count copied, none when the marks are not in order.
 pub fn copy_marked(race: &Race) -> Result<Option<u32>, Refused> {
     let shared = &race.shared;
-    let v = race.viewer_buffers();
-    let first = v.mark_in.get();
-    let Some((_, blocks)) = rc2k_core::race::viewer::clip(first, v.mark_out.get())? else {
+    let mut v = race.viewer_buffers_mut();
+    let v = &mut *v;
+    let first = v.mark_in;
+    let Some((_, blocks)) = rc2k_core::race::viewer::clip(first, v.mark_out)? else {
         return Ok(None);
     };
-    v.clip_blocks.set(blocks);
+    v.clip_blocks = blocks;
     let dwords = 2 * blocks as usize;
     let first = 2 * first as usize;
     move_cells(
-        &v.clip_places,
+        &mut v.clip_places,
         0,
         &shared.replay_file().index.block_places,
         first,
         dwords,
     )?;
-    move_cells(&v.clip_cameras, 0, &v.block_cameras, first, dwords)?;
+    move_cells(&mut v.clip_cameras, 0, &v.block_cameras, first, dwords)?;
     Ok(Some(blocks))
 }

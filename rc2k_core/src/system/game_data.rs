@@ -2,15 +2,30 @@
 
 use crate::strings::format::{Pad, decimal};
 
-/// The setting `allsecretcars`: 0 removes the secret cars, 1 turns on the cheats that give them
-/// all (read again after the removal).
-pub fn removes_secret_cars(setting: u32) -> bool {
-    setting == 0
+/// What the setting `allsecretcars` asks for the secret cars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretCars {
+    /// Setting 0: the secret cars are removed from the lists.
+    Removed,
+    /// Setting 1: the cheats that give them all are turned on (read again after the removal).
+    All,
+    /// Any other word, the unset one among them: the lists stay as they are.
+    Untouched,
 }
 
-pub fn all_secret_cars(setting: u32) -> bool {
-    setting == 1
+impl SecretCars {
+    /// The setting `word` as the request it stands for.
+    pub fn of_setting(word: u32) -> Self {
+        match word {
+            0 => Self::Removed,
+            1 => Self::All,
+            _ => Self::Untouched,
+        }
+    }
 }
+
+/// The setting `allsecretcars` before the settings file names it.
+pub const SECRET_CARS_UNSET: u32 = u32::MAX;
 
 /// The cheats' bits that give every car.
 pub const ALL_CARS_CHEATS: u32 = 0x1FBC;
@@ -43,7 +58,7 @@ pub fn default_name(string: &[u8], after: &[u8], room: usize) -> Option<Vec<u8>>
 
 /// A slot's default name: the string and the slot's number in two digits.
 pub fn slot_name(string: &[u8], slot: u32, room: usize) -> Option<Vec<u8>> {
-    default_name(string, &decimal(slot, Pad::from_flags(0x12)), room)
+    default_name(string, &decimal(slot, Pad::Zeros(2)), room)
 }
 
 /// Whether a drawn driver's name (its first four bytes) must be drawn again.
@@ -57,8 +72,13 @@ mod tests {
 
     #[test]
     fn names() {
-        assert!(removes_secret_cars(0) && !removes_secret_cars(1));
-        assert!(all_secret_cars(1) && !all_secret_cars(2));
+        assert_eq!(SecretCars::of_setting(0), SecretCars::Removed);
+        assert_eq!(SecretCars::of_setting(1), SecretCars::All);
+        assert_eq!(SecretCars::of_setting(2), SecretCars::Untouched);
+        assert_eq!(
+            SecretCars::of_setting(SECRET_CARS_UNSET),
+            SecretCars::Untouched
+        );
         assert_eq!(
             default_name(b"Player", b"", 0x20),
             Some(b"Player\0".to_vec())

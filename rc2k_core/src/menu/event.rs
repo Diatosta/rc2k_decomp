@@ -2,39 +2,190 @@
 //! players' records are written by offset, as far as their fields are worked out: each step's
 //! stores, (offset, value).
 
+use super::points::NOT_SCORED;
+use crate::files::records::RecordKind;
 use crate::strings::format::{Pad, decimal};
 
-/// No time yet: an hour in milliseconds.
-pub(crate) const HOUR: u32 = 3_600_000;
+/// A player's time that is none yet (3 600 000: ten hours of hundredths of a second, past any
+/// race).
+pub const NO_TIME: u32 = 3_600_000;
 
-/// Result slot `k` emptied (`menu::clear_result_slots`): -1, but 0 in the seventh and the
-/// last (two groups of six sections' points and their total).
+/// The result slots that hold a group of six sections' points total: the seventh and the last.
+const TOTAL_SLOTS: [usize; 2] = [6, 13];
+
+/// Result slot `k` emptied (`menu::clear_result_slots`): a section not scored, but 0 in a total
+/// (two groups of six sections' points and their total).
 pub fn empty_result_slot(k: usize) -> u32 {
-    if k == 6 || k == 13 { 0 } else { u32::MAX }
+    if TOTAL_SLOTS.contains(&k) {
+        0
+    } else {
+        NOT_SCORED
+    }
 }
 
-/// The event mode that keeps the players' setups (`menu::begin_event`).
-pub const KEEPS_SETUP: u32 = 3;
+/// The kind of event the menus are in the middle of. The game starts in the single rally's; no
+/// other kind is ever set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EventType {
+    #[default]
+    SingleRally,
+    TimeTrial,
+    /// The championship (`Championship::First`).
+    Championship,
+    /// The A8 championship.
+    A8Championship,
+}
+
+impl EventType {
+    /// Whether the event is one of the championships.
+    pub fn is_championship(self) -> bool {
+        matches!(self, EventType::Championship | EventType::A8Championship)
+    }
+}
+
+/// The kind of event the races are run for (the menus' "event mode"): the event and how its
+/// players take part. A saved game holds the word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    /// The single rally, one player.
+    SingleRallyOne,
+    /// The single rally, two to four players on one split screen.
+    SingleRallySplit,
+    /// The single rally, two to four players in turn.
+    SingleRallyInTurn,
+    /// The time trial, one player.
+    TimeTrialOne,
+    /// The time trial, two players on a split screen.
+    TimeTrialSplit,
+    /// The time trial, two players in turn.
+    TimeTrialTwo,
+    /// The time trial, three players in turn.
+    TimeTrialThree,
+    /// The time trial, four players in turn.
+    TimeTrialFour,
+    /// A championship (either), one player.
+    ChampionshipOne,
+    /// A championship, two players on a split screen.
+    ChampionshipSplit,
+    /// A championship, two players in turn.
+    ChampionshipTwo,
+    /// A championship, three players.
+    ChampionshipThree,
+    /// A championship, four players.
+    ChampionshipFour,
+    /// The arcade.
+    Arcade,
+    /// Any other word (a saved game can hold one; the game never sets 0xE ..= 0x12, which the
+    /// event races look at).
+    Other(u32),
+}
+
+impl EventKind {
+    const SINGLE_RALLY_ONE: u32 = 0x18;
+    const SINGLE_RALLY_SPLIT: u32 = 5;
+    const SINGLE_RALLY_IN_TURN: u32 = 8;
+    const TIME_TRIAL_ONE: u32 = 0x14;
+    const TIME_TRIAL_SPLIT: u32 = 4;
+    const TIME_TRIAL_TWO: u32 = 0x15;
+    const TIME_TRIAL_THREE: u32 = 0x16;
+    const TIME_TRIAL_FOUR: u32 = 0x17;
+    const CHAMPIONSHIP_ONE: u32 = 9;
+    const CHAMPIONSHIP_SPLIT: u32 = 0xA;
+    const CHAMPIONSHIP_TWO: u32 = 0xB;
+    const CHAMPIONSHIP_THREE: u32 = 0xC;
+    const CHAMPIONSHIP_FOUR: u32 = 0xD;
+    const ARCADE: u32 = 0x1D;
+    /// The word the race's one-car test looks at besides the split screens' own.
+    const UNSET_SPLIT: u32 = 0xF;
+
+    /// The kind a word stands for.
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            Self::SINGLE_RALLY_ONE => EventKind::SingleRallyOne,
+            Self::SINGLE_RALLY_SPLIT => EventKind::SingleRallySplit,
+            Self::SINGLE_RALLY_IN_TURN => EventKind::SingleRallyInTurn,
+            Self::TIME_TRIAL_ONE => EventKind::TimeTrialOne,
+            Self::TIME_TRIAL_SPLIT => EventKind::TimeTrialSplit,
+            Self::TIME_TRIAL_TWO => EventKind::TimeTrialTwo,
+            Self::TIME_TRIAL_THREE => EventKind::TimeTrialThree,
+            Self::TIME_TRIAL_FOUR => EventKind::TimeTrialFour,
+            Self::CHAMPIONSHIP_ONE => EventKind::ChampionshipOne,
+            Self::CHAMPIONSHIP_SPLIT => EventKind::ChampionshipSplit,
+            Self::CHAMPIONSHIP_TWO => EventKind::ChampionshipTwo,
+            Self::CHAMPIONSHIP_THREE => EventKind::ChampionshipThree,
+            Self::CHAMPIONSHIP_FOUR => EventKind::ChampionshipFour,
+            Self::ARCADE => EventKind::Arcade,
+            other => EventKind::Other(other),
+        }
+    }
+
+    /// The word a saved game holds for the kind.
+    pub const fn word(self) -> u32 {
+        match self {
+            EventKind::SingleRallyOne => Self::SINGLE_RALLY_ONE,
+            EventKind::SingleRallySplit => Self::SINGLE_RALLY_SPLIT,
+            EventKind::SingleRallyInTurn => Self::SINGLE_RALLY_IN_TURN,
+            EventKind::TimeTrialOne => Self::TIME_TRIAL_ONE,
+            EventKind::TimeTrialSplit => Self::TIME_TRIAL_SPLIT,
+            EventKind::TimeTrialTwo => Self::TIME_TRIAL_TWO,
+            EventKind::TimeTrialThree => Self::TIME_TRIAL_THREE,
+            EventKind::TimeTrialFour => Self::TIME_TRIAL_FOUR,
+            EventKind::ChampionshipOne => Self::CHAMPIONSHIP_ONE,
+            EventKind::ChampionshipSplit => Self::CHAMPIONSHIP_SPLIT,
+            EventKind::ChampionshipTwo => Self::CHAMPIONSHIP_TWO,
+            EventKind::ChampionshipThree => Self::CHAMPIONSHIP_THREE,
+            EventKind::ChampionshipFour => Self::CHAMPIONSHIP_FOUR,
+            EventKind::Arcade => Self::ARCADE,
+            EventKind::Other(word) => word,
+        }
+    }
+
+    /// Whether the race puts the players on one split screen (and takes the first two players'
+    /// records together).
+    pub fn splits_screen(self) -> bool {
+        matches!(
+            self,
+            EventKind::SingleRallySplit
+                | EventKind::TimeTrialSplit
+                | EventKind::ChampionshipSplit
+                | EventKind::Other(Self::UNSET_SPLIT)
+        )
+    }
+
+    /// Whether the kind is a championship's: the five the game sets, and the words after them up
+    /// to the A8 championship's event mode (0x13).
+    pub fn is_championship(self) -> bool {
+        matches!(
+            self,
+            EventKind::ChampionshipOne
+                | EventKind::ChampionshipSplit
+                | EventKind::ChampionshipTwo
+                | EventKind::ChampionshipThree
+                | EventKind::ChampionshipFour
+                | EventKind::Other(0xE..=0x13)
+        )
+    }
+}
 
 /// Which stage the stage screens' map shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapStage {
-    /// The stage choice's (`menu::mark_stage_choice`).
-    Choice = 1,
-    /// A championship's.
-    Championship = 2,
-    /// A record's.
-    Record = 3,
+    /// The stage the player is choosing (group, sub and number).
+    Choice,
+    /// The arcade level's stage.
+    ArcadeLevel,
+    /// The championship's stage: the record of its section and index.
+    Championship,
 }
 
 /// The most pages `count_stage_pages` takes.
 pub(crate) const MOST_PAGES: u32 = 256;
 
-/// `menu::count_stage_pages`: how many records after the stage's (`kind(n)` the first
-/// dword of the n-th after it) have a first dword 0, in a row. None past `MOST_PAGES`.
-pub fn stage_pages(mut kind: impl FnMut(u32) -> u32) -> Option<u32> {
+/// `menu::count_stage_pages`: how many records after the stage's (`kind(n)` the kind of the
+/// n-th after it) are stages too, in a row. None past `MOST_PAGES`.
+pub fn stage_pages(mut kind: impl FnMut(u32) -> RecordKind) -> Option<u32> {
     let mut n = 0u32;
-    while kind(n + 1) == 0 {
+    while kind(n + 1) == RecordKind::Stage {
         n += 1;
         if n > MOST_PAGES {
             return None;
@@ -75,10 +226,10 @@ pub fn stage_range(first: u32) -> Vec<u8> {
 }
 
 /// The computer drivers' spread (`menu::calc_cpu_times`): whether the next is the first
-/// (`EventState.service.spread_first` 1) and the step (`EventState.service.spread_step`).
+/// (`EventState.service.spread_first`) and the step (`EventState.service.spread_step`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spread {
-    pub first: u32,
+    pub first: bool,
     pub step: u32,
 }
 
@@ -88,12 +239,12 @@ impl Spread {
     /// `random(limit)` draws the numbers.
     pub fn next<E>(&mut self, mut random: impl FnMut(u32) -> Result<u32, E>) -> Result<u32, E> {
         let spread = random(3000)?;
-        if self.first == 1 {
+        if self.first {
             self.step = 0;
             return Ok(spread);
         }
         let more = random(1000)?;
-        self.first = 0;
+        self.first = false;
         let spread = spread.wrapping_add(more.wrapping_mul(self.step));
         self.step = self.step.wrapping_add(1);
         Ok(spread)
@@ -117,6 +268,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn event_kinds_are_their_words() {
+        for word in 0..0x30 {
+            assert_eq!(EventKind::from_word(word).word(), word);
+        }
+        assert_eq!(EventKind::from_word(9), EventKind::ChampionshipOne);
+        assert_eq!(EventKind::from_word(0x15), EventKind::TimeTrialTwo);
+        assert_eq!(EventKind::from_word(0x10), EventKind::Other(0x10));
+        assert!(EventKind::TimeTrialSplit.splits_screen());
+        assert!(EventKind::from_word(0xF).splits_screen());
+        assert!(!EventKind::SingleRallyInTurn.splits_screen());
+        assert!(EventKind::ChampionshipFour.is_championship());
+        assert!(EventKind::from_word(0x13).is_championship());
+        assert!(!EventKind::from_word(0x14).is_championship());
+        assert!(!EventKind::from_word(8).is_championship());
+    }
+
+    #[test]
     fn stores() {
         assert_eq!(
             (
@@ -124,30 +292,50 @@ mod tests {
                 empty_result_slot(6),
                 empty_result_slot(13)
             ),
-            (u32::MAX, 0, 0)
+            (NOT_SCORED, 0, 0)
         );
-        assert_eq!(MapStage::Choice as u32, 1);
     }
 
     #[test]
     fn computer_times() {
         let mut draws = [7u32, 3, 5, 2].into_iter();
         let mut random = |_| Ok::<u32, ()>(draws.next().unwrap());
-        let mut s = Spread { first: 1, step: 9 };
+        let mut s = Spread {
+            first: true,
+            step: 9,
+        };
         assert_eq!(s.next(&mut random), Ok(7));
-        assert_eq!(s, Spread { first: 1, step: 0 });
-        s.first = 0;
+        assert_eq!(
+            s,
+            Spread {
+                first: true,
+                step: 0
+            }
+        );
+        s.first = false;
         s.step = 4;
         assert_eq!(s.next(&mut random), Ok(3 + 5 * 4));
-        assert_eq!(s, Spread { first: 0, step: 5 });
+        assert_eq!(
+            s,
+            Spread {
+                first: false,
+                step: 5
+            }
+        );
         assert_eq!((cpu_gap(101, 5), cpu_time(1, 2, 3)), (10, 6));
     }
 
     #[test]
     fn pages() {
-        let kinds = [9, 0, 0, 0, 5];
+        let kinds = [
+            RecordKind::Welcome,
+            RecordKind::Stage,
+            RecordKind::Stage,
+            RecordKind::Stage,
+            RecordKind::ServiceArea,
+        ];
         assert_eq!(stage_pages(|n| kinds[n as usize]), Some(3));
-        assert_eq!(stage_pages(|_| 0), None);
+        assert_eq!(stage_pages(|_| RecordKind::Stage), None);
         assert_eq!(last_page(10), None);
         assert_eq!(last_page(0xFFFF_FFF0), None);
         assert_eq!(last_page(11), Some(LastPage { first: 11, rest: 1 }));

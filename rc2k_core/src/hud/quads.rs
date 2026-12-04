@@ -6,6 +6,9 @@
 
 use crate::math::geometry::fistp64;
 
+/// The colour of a white quad (every byte full; the record's alpha is its own).
+pub const WHITE: u32 = 0xFFFF_FFFF;
+
 /// Indices of the record's dwords.
 pub const ALPHA: usize = 0;
 pub const LEFT: usize = 1;
@@ -75,7 +78,7 @@ pub fn quad_vertices(q: &[u32; RECORD], a: f32, b: f32) -> ([Vertex; 4], u32, u3
         (int(RIGHT), int(BOTTOM)),
         (int(LEFT), int(BOTTOM)),
     ];
-    let low = q[COLOUR] & 0xFF_FFFF;
+    let low = q[COLOUR] & crate::scene::lamps::RGB_MASK;
     let colour = (q[ALPHA] << 24) | low;
     let vertices = std::array::from_fn(|n| Vertex {
         x: corners[n].0,

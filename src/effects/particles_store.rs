@@ -29,19 +29,19 @@ impl PuffWork {
 pub struct Particles {
     pub ring: crate::memory::owned::Owned<Vec<Particle>>,
     pub puff_work: RefCell<PuffWork>,
-    /// `emit_rolling_particles_rated` runs when not 0 (`ring_frame` sets it from the rain's drops).
-    pub kind1_choice: core::cell::Cell<u32>,
-    pub kind1_set: RefCell<RollingSet>,
-    pub kind5_set: RefCell<SlipSpraySet>,
-    pub kind6_set: RefCell<WheelFadeSet>,
-    pub kind11_set: RefCell<SlipSpraySet>,
-    pub kind13_set: RefCell<ExhaustSet>,
-    pub kind21_set: RefCell<RollingRatedSet>,
+    /// `emit_rolling_particles_rated` runs when set (`ring_frame` sets it when the rain has drops).
+    pub rated_rolling_choice: core::cell::Cell<bool>,
+    pub rolling_dust_set: RefCell<RollingSet>,
+    pub slip_spray_set: RefCell<SlipSpraySet>,
+    pub wheel_dust_set: RefCell<WheelFadeSet>,
+    pub slip_snow_set: RefCell<SlipSpraySet>,
+    pub exhaust_set: RefCell<ExhaustSet>,
+    pub rolling_rated_set: RefCell<RollingRatedSet>,
     pub twin_state: RefCell<TwinState>,
-    pub nineteenth_tuning: RefCell<TwinTuning>,
-    pub twenty_second_tuning: RefCell<TwinTuning>,
-    pub first_tuning: RefCell<BurstTuning>,
-    pub second_tuning: RefCell<BurstTuning>,
+    pub twin_first_tuning: RefCell<TwinTuning>,
+    pub twin_second_tuning: RefCell<TwinTuning>,
+    pub grit_burst_tuning: RefCell<BurstTuning>,
+    pub kind_3_burst_tuning: RefCell<BurstTuning>,
 }
 
 impl Particles {
@@ -49,18 +49,18 @@ impl Particles {
         Particles {
             ring: crate::memory::owned::Owned::new("no particle ring"),
             puff_work: RefCell::new(PuffWork::new()),
-            kind1_choice: core::cell::Cell::new(0),
-            kind1_set: RefCell::new(RollingSet::new()),
-            kind5_set: RefCell::new(SlipSpraySet::new()),
-            kind6_set: RefCell::new(WheelFadeSet::new()),
-            kind11_set: RefCell::new(SlipSpraySet::new()),
-            kind13_set: RefCell::new(ExhaustSet::new()),
-            kind21_set: RefCell::new(RollingRatedSet::new()),
+            rated_rolling_choice: core::cell::Cell::new(false),
+            rolling_dust_set: RefCell::new(RollingSet::new()),
+            slip_spray_set: RefCell::new(SlipSpraySet::new()),
+            wheel_dust_set: RefCell::new(WheelFadeSet::new()),
+            slip_snow_set: RefCell::new(SlipSpraySet::new()),
+            exhaust_set: RefCell::new(ExhaustSet::new()),
+            rolling_rated_set: RefCell::new(RollingRatedSet::new()),
             twin_state: RefCell::new(TwinState::new()),
-            nineteenth_tuning: RefCell::new(TwinTuning::nineteenth()),
-            twenty_second_tuning: RefCell::new(TwinTuning::twenty_second()),
-            first_tuning: RefCell::new(BurstTuning::first()),
-            second_tuning: RefCell::new(BurstTuning::second()),
+            twin_first_tuning: RefCell::new(TwinTuning::twin_first()),
+            twin_second_tuning: RefCell::new(TwinTuning::twin_second()),
+            grit_burst_tuning: RefCell::new(BurstTuning::first()),
+            kind_3_burst_tuning: RefCell::new(BurstTuning::second()),
         }
     }
 }

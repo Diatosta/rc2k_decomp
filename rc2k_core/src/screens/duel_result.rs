@@ -2,6 +2,7 @@
 //! then per row the time and sprites and name, and by player 1 and 2 (not by order) the
 //! figures.
 
+use crate::menu::event::NO_TIME;
 use crate::screens::best_scores::{car_glyph, flag_glyph};
 use crate::screens::player_result::Player;
 use crate::screens::screen::{Buffer, Screen};
@@ -21,9 +22,6 @@ pub enum Work {
     First,
     Second,
 }
-
-/// A time of 0x36EE80 means none (string 0x4FA).
-pub const NO_TIME: u32 = 0x36EE80;
 
 /// What the page shows by player 1 and 2.
 #[derive(Clone, Copy, Debug)]

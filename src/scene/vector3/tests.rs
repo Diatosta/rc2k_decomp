@@ -14,7 +14,13 @@ fn normalise_matches_the_assembly() {
                 *d = if moderate { rng.moderate() } else { rng.fl() };
             }
         },
-        plain: &|c| normalise(c),
+        plain: &|c| {
+            let mut v = [0, 1, 2].map(|k| f32::from_bits(c[k].get()));
+            normalise(&mut v);
+            for (cell, part) in c.iter().zip(v) {
+                cell.set(part.to_bits());
+            }
+        },
     };
     differential(test);
 }

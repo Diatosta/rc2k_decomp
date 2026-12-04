@@ -40,7 +40,7 @@ pub struct TwinTuning {
 
 impl TwinTuning {
     /// The values the game starts with.
-    pub(super) const fn nineteenth() -> Self {
+    pub(super) const fn twin_first() -> Self {
         TwinTuning {
             chance_random: 0x0,
             lift: 65536.0,

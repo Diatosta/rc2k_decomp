@@ -8,8 +8,9 @@
 //!   size pictures are read at (`Grading.saturation`, `Grading.scale`) = the scene's
 //!   (`StagePrefs.scene_size_a`, `StagePrefs.scene_size_b`), or 256 x 256 for picture 0x3DE and
 //!   pictures 0x706 .. 0x7CF; `scene::load_changed_texture_picture`; the loading bar moves on.
-//! - `Grading.reading` = 0 and the size 256 x 256 again; `scene::load_hud_car_icons`; two lines
-//!   in the log.
+//! - `Grading.reading` = 0 and the size 256 x 256 again; `scene::load_hud_car_icons`; the map
+//!   pictures known to hold no drawn map (`race::map_scroll::forget_map_pictures`); two lines in
+//!   the log.
 //!
 //! Refuses more than 0x400 system textures and a first texture past the table.
 //!
@@ -20,6 +21,7 @@ use crate::scene::load_changed_texture_picture::{TEXTURES, load_changed_texture_
 use crate::scene::load_hud_car_icons::load_hud_car_icons;
 use crate::scene::textures::KINDS;
 use rc2k_core::scene::pictures::{kind_picture, read_size};
+use rc2k_core::scene::textures::NONE;
 
 // ---- game data ----
 
@@ -44,14 +46,14 @@ pub fn reload_system_textures(
         return Err(BadInput("no system textures, or more than the table has").into());
     }
     let first = |kind: u32| scene.textures.first_textures()[kind as usize];
-    if (0..KINDS).any(|kind| first(kind) != u32::MAX && first(kind) >= TEXTURES) {
+    if (0..KINDS).any(|kind| first(kind) != NONE && first(kind) >= TEXTURES) {
         return Err(BadInput("a kind's first texture past the pictures' table").into());
     }
     crate::logfile::log_write::log_nul(&TEXTS[0], true, 1);
     crate::logfile::log_write::log_nul(&TEXTS[1], true, 1);
     for kind in 0..KINDS {
         let texture = first(kind);
-        if texture == u32::MAX {
+        if texture == NONE {
             continue;
         }
         let picture = kind_picture(scene.texture_places().kind_pictures[kind as usize]);
@@ -77,6 +79,8 @@ pub fn reload_system_textures(
     grading.saturation.set(0x100);
     crate::logfile::load_times::mark("load_hud_car_icons");
     load_hud_car_icons(scene, race, gfx, system, &o.net.race_slot)?;
+    // The map pictures hold their kinds' pictures again, no drawn map.
+    crate::race::map_scroll::forget_map_pictures(race);
     crate::logfile::log_write::log_nul(&TEXTS[2], true, 1);
     crate::logfile::log_write::log_nul(&TEXTS[3], true, 1);
     Ok(())

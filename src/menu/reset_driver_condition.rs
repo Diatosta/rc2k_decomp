@@ -3,12 +3,13 @@
 //!
 //! Refuses a table without its end entry, before anything.
 use crate::errors::Refused;
-use crate::menu::drivers_store::Driver;
-use crate::menu::owner::Menus;
+use crate::game_data::drivers_store::Driver;
 use crate::menu::standings::walked;
 
-pub(super) fn reset_driver_condition(menus: &Menus) -> Result<(), Refused> {
-    let count = walked(&menus.cars)?;
-    menus.cars.drivers.each(count, Driver::reset_condition);
+pub(super) fn reset_driver_condition(
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let count = walked(&data.cars)?;
+    data.cars.drivers.each(count, Driver::reset_condition);
     Ok(())
 }

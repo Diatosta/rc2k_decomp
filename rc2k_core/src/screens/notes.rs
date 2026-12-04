@@ -29,8 +29,8 @@ pub const LEAVE_QUESTION: Note = Note {
     y: 0x122,
     font: Font::Question,
 };
-/// String 0x1FD (`draw_note_1fd`).
-pub const NOTE_1FD: Note = Note {
+/// The note of the car specifications screen that nothing reaches (`draw_note_1fd`).
+pub const UNUSED_SPECS_NOTE: Note = Note {
     id: 0x1FD,
     x: 0x19A,
     y: 0x118,

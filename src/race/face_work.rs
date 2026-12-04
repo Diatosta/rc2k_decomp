@@ -45,7 +45,7 @@ pub struct FaceValues {
     /// drawn is faded (`scene::draw_object_face` for `scene::draw_polygon`: `faded`).
     pub fade_alpha: u32,
     pub faded_bits: u32,
-    pub faded: u32,
+    pub faded: bool,
     /// The course face being drawn or listed (`current_course_face`), named by the bad polygon's
     /// log; the objects of two shapes would keep their moving state in the face's normals' place
     /// (`scene::set_object_material`), but no kind in the game's files has that material (way 4:
@@ -61,7 +61,7 @@ pub struct FaceValues {
     /// `reflections_kept`: each view's own.
     pub reflections_kept: u32,
     /// `face_reflects`: each view's own.
-    pub reflects: u32,
+    pub reflects: bool,
     /// `no_far_clip`: the sky is drawn uncut, each view's own.
     pub no_far_clip: u32,
     /// The faces hidden from the shown view, set
@@ -69,7 +69,7 @@ pub struct FaceValues {
     pub face_hide_mask: u32,
     /// `face_any_shine`: whether a vertex of the object face
     /// being drawn shines (`scene::draw_object_face`), each view's own.
-    pub face_any_shine: u32,
+    pub face_any_shine: bool,
     /// `depth_test` (the face work's own): the face turned the depth test off
     /// (`race::face_depth_test_off`), each view's own.
     pub depth_test: u32,
@@ -97,16 +97,16 @@ impl FaceValues {
             face_unlit: 0,
             fade_alpha: 0,
             faded_bits: u32::MAX,
-            faded: 0,
+            faded: false,
             course_face: 0,
             uv_a: [0; 8],
             uv_b: [0; 8],
             depth_key: 0,
             reflections_kept: 0,
-            reflects: 0,
+            reflects: false,
             no_far_clip: 0,
             face_hide_mask: 0,
-            face_any_shine: 0,
+            face_any_shine: false,
             depth_test: 0,
         }
     }

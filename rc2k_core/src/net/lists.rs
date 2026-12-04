@@ -40,10 +40,17 @@ pub fn record(
     Ok(index.wrapping_mul(len).wrapping_add(table))
 }
 
+/// Whether an enumeration goes on to the next of what it lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Continue,
+    Stop,
+}
+
 /// What a session found does to the enumeration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
-    /// The enumeration stops (a time-out, no session, or the list full).
+    /// The enumeration stops (the list is full).
     Stop,
     /// The session is passed over (its `dwUser2` bit 0 clear: not the game's).
     Pass,
@@ -51,19 +58,10 @@ pub enum Found {
     List(u32),
 }
 
-/// A session found: a time-out (flag 1) or none stops; one whose `dwUser2` bit 0 is clear
-/// (`user2`, asked only for a session) is passed over; else listed while there is room
-/// (`listed`, asked only then).
-pub fn session_found(
-    flags: u32,
-    session: bool,
-    user2: impl FnOnce() -> u32,
-    listed: impl FnOnce() -> u32,
-) -> Found {
-    if flags & 1 != 0 || !session {
-        return Found::Stop;
-    }
-    if user2() & 1 == 0 {
+/// A session found: one whose `dwUser2` bit 0 is clear (`user2`) is passed over; else it is
+/// listed while there is room (`listed`, asked only then).
+pub fn session_found(user2: u32, listed: impl FnOnce() -> u32) -> Found {
+    if user2 & 1 == 0 {
         return Found::Pass;
     }
     let listed = listed();
@@ -91,9 +89,9 @@ pub const TABLES: [(u32, u32); 2] = [
     (MOST_LISTED * SESSION_LEN, NO_SESSION_MEMORY),
 ];
 
-/// The notice kind (the game's edition) whose connections leave out two service
-/// providers (`connection_found`).
-pub const LEAVES_OUT_PROVIDERS: u8 = 2;
+/// The notice kind (the game's edition) whose network play is limited: its connections leave
+/// out two service providers (`connection_found`) and its sessions take four players at most.
+pub const LIMITED_EDITION: u8 = 2;
 
 /// A connection found with `count` listed: its number, or `None` when the list is full
 /// (the enumeration stops).
@@ -158,11 +156,9 @@ mod tests {
 
     #[test]
     fn found() {
-        assert_eq!(session_found(1, true, || 1, || 0), Found::Stop);
-        assert_eq!(session_found(0, false, || panic!(), || 0), Found::Stop);
-        assert_eq!(session_found(0, true, || 2, || 0), Found::Pass);
-        assert_eq!(session_found(0, true, || 1, || 5), Found::List(5));
-        assert_eq!(session_found(0, true, || 1, || 0x100), Found::Stop);
+        assert_eq!(session_found(2, || panic!()), Found::Pass);
+        assert_eq!(session_found(1, || 5), Found::List(5));
+        assert_eq!(session_found(1, || 0x100), Found::Stop);
         assert_eq!(player_found(7), Some(7));
         assert_eq!(player_found(8), None);
     }

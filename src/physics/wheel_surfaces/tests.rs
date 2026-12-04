@@ -32,7 +32,7 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let whole = x87_1(
+                let whole = share_in_65536ths(
                     &crate::test_support::race_places::numbers(),
                     view(a[0], 0),
                     a[1],
@@ -55,7 +55,7 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let whole = x87_1(
+                let whole = share_in_65536ths(
                     &crate::test_support::race_places::numbers(),
                     view(a[0], 0),
                     a[1],
@@ -78,7 +78,7 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let whole = x87_1(
+                let whole = share_in_65536ths(
                     &crate::test_support::race_places::numbers(),
                     view(a[0], 0),
                     a[1],
@@ -104,12 +104,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_2(
+                let point = crate::test_support::own::scene().draw_work().surface_point;
+                set_wheel_surface_blend(
                     &crate::test_support::own::race().physics.probes().borrow(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::race().shared.car(),
+                    &mut crate::test_support::own::race().shared.car_mut(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    &point,
                 );
             },
         },
@@ -131,12 +132,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_2(
+                let point = crate::test_support::own::scene().draw_work().surface_point;
+                set_wheel_surface_blend(
                     &crate::test_support::own::race().physics.probes().borrow(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::race().shared.car(),
+                    &mut crate::test_support::own::race().shared.car_mut(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    &point,
                 );
             },
         },
@@ -158,12 +160,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_2(
+                let point = crate::test_support::own::scene().draw_work().surface_point;
+                set_wheel_surface_blend(
                     &crate::test_support::own::race().physics.probes().borrow(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::race().shared.car(),
+                    &mut crate::test_support::own::race().shared.car_mut(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    &point,
                 );
             },
         },
@@ -185,7 +188,15 @@ fn blocks() -> Vec<Block> {
                 Operand::Value(0),
             ],
             ulps: 0,
-            plain: |a| x87_3(&race().shared, view(a[0], 0), view(a[1], 0), a[3]),
+            plain: |a| {
+                blend_point_grip_and_wear(
+                    &race().shared,
+                    &mut race().shared.car_mut(),
+                    view(a[0], 0),
+                    view(a[1], 0),
+                    a[3],
+                );
+            },
         },
         Block {
             name: "wheel_surfaces line 161 idx c=1",
@@ -205,7 +216,15 @@ fn blocks() -> Vec<Block> {
                 Operand::Value(1),
             ],
             ulps: 0,
-            plain: |a| x87_3(&race().shared, view(a[0], 0), view(a[1], 0), a[3]),
+            plain: |a| {
+                blend_point_grip_and_wear(
+                    &race().shared,
+                    &mut race().shared.car_mut(),
+                    view(a[0], 0),
+                    view(a[1], 0),
+                    a[3],
+                );
+            },
         },
         Block {
             name: "wheel_surfaces line 161 idx c=4",
@@ -225,7 +244,15 @@ fn blocks() -> Vec<Block> {
                 Operand::Value(4),
             ],
             ulps: 0,
-            plain: |a| x87_3(&race().shared, view(a[0], 0), view(a[1], 0), a[3]),
+            plain: |a| {
+                blend_point_grip_and_wear(
+                    &race().shared,
+                    &mut race().shared.car_mut(),
+                    view(a[0], 0),
+                    view(a[1], 0),
+                    a[3],
+                );
+            },
         },
         Block {
             name: "wheel_surfaces line 178 idx k=0",
@@ -246,8 +273,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_4(
+                scale_surface_tables(
                     &race().shared,
+                    &race().shared.car(),
                     &crate::test_support::race_places::numbers(),
                     table(a[0], a[3]),
                     table(a[2], a[3]),
@@ -274,8 +302,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_4(
+                scale_surface_tables(
                     &race().shared,
+                    &race().shared.car(),
                     &crate::test_support::race_places::numbers(),
                     table(a[0], a[3]),
                     table(a[2], a[3]),
@@ -302,8 +331,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                x87_4(
+                scale_surface_tables(
                     &race().shared,
+                    &race().shared.car(),
                     &crate::test_support::race_places::numbers(),
                     table(a[0], a[3]),
                     table(a[2], a[3]),
@@ -360,7 +390,15 @@ fn blocks() -> Vec<Block> {
                 Operand::Value(0),
             ],
             ulps: 0,
-            plain: |a| x87_5(&race().shared, view(a[0], 0), view(a[2], 0), a[3]),
+            plain: |a| {
+                blend_point_figures(
+                    &race().shared,
+                    &race().shared.car(),
+                    view(a[0], 0),
+                    view(a[2], 0),
+                    a[3],
+                );
+            },
         },
         Block {
             name: "wheel_surfaces line 201 idx c=1",
@@ -411,7 +449,15 @@ fn blocks() -> Vec<Block> {
                 Operand::Value(1),
             ],
             ulps: 0,
-            plain: |a| x87_5(&race().shared, view(a[0], 0), view(a[2], 0), a[3]),
+            plain: |a| {
+                blend_point_figures(
+                    &race().shared,
+                    &race().shared.car(),
+                    view(a[0], 0),
+                    view(a[2], 0),
+                    a[3],
+                );
+            },
         },
         Block {
             name: "wheel_surfaces line 201 idx c=4",
@@ -462,7 +508,15 @@ fn blocks() -> Vec<Block> {
                 Operand::Value(4),
             ],
             ulps: 0,
-            plain: |a| x87_5(&race().shared, view(a[0], 0), view(a[2], 0), a[3]),
+            plain: |a| {
+                blend_point_figures(
+                    &race().shared,
+                    &race().shared.car(),
+                    view(a[0], 0),
+                    view(a[2], 0),
+                    a[3],
+                );
+            },
         },
         Block {
             name: "wheel_surfaces line 258",
@@ -477,7 +531,9 @@ fn blocks() -> Vec<Block> {
                 writes: &[(0x214268, Out::F)],
             }],
             ulps: 0,
-            plain: |_| x87_6(&crate::test_support::race_places::numbers(), &race().shared),
+            plain: |_| {
+                sum_wheel_loads(&crate::test_support::race_places::numbers(), &race().shared);
+            },
         },
         Block {
             name: "wheel_surfaces line 299",
@@ -514,13 +570,18 @@ fn blocks() -> Vec<Block> {
             plain: |_| {
                 let numbers = crate::test_support::race_places::numbers();
                 let inputs = crate::physics::step_inputs::StepInputs::of(race()).wheels();
-                x87_7(
+                let mut point = crate::test_support::own::scene().draw_work().surface_point;
+                settle_ground_figures(
                     &WheelInputs {
                         numbers: &numbers,
                         ..inputs
                     },
-                    crate::test_support::own::scene(),
+                    &mut race().shared.car_mut(),
+                    &mut point,
                 );
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .surface_point = point;
             },
         },
     ]

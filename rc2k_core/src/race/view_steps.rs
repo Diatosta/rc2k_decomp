@@ -37,11 +37,6 @@ pub fn forgets(switch: u32) -> bool {
     switch != 0
 }
 
-/// The mirror is on and not turned off.
-pub fn mirror_on(on: u32, off: u32) -> bool {
-    on != 0 && off == 0
-}
-
 /// The texture slots there are.
 pub(crate) const TEXTURE_SLOTS: u32 = 0x400;
 
@@ -132,13 +127,13 @@ pub fn glare_colour(red: u32, green: u8, blue: u8) -> u32 {
 
 /// Which views' marks show: (the other view's, this one's); none in a replay, not the other's
 /// with `still`.
-pub fn marks_shown(view: u32, replay: u32, no_other: u32) -> (u32, u32) {
+pub fn marks_shown(view: u32, replay: bool, no_other: bool) -> (u32, u32) {
     let (mut other, mut own) = (1u32.wrapping_sub(view), 1);
-    if replay != 0 {
+    if replay {
         other = 0;
         own = 0;
     }
-    if no_other != 0 {
+    if no_other {
         other = 0;
     }
     (other, own)
@@ -197,7 +192,6 @@ mod tests {
     #[test]
     fn textures_and_tint() {
         assert!(forgets(1) && !forgets(0));
-        assert!(mirror_on(1, 0) && !mirror_on(1, 1) && !mirror_on(0, 0));
         assert!(check_slots(&[0, 0x3FF]).is_ok() && check_slots(&[0x400]).is_err());
         assert_eq!(FORGET_ORDER.iter().fold(0, |b, f| b | f.1), 0x101F);
         assert_eq!(glare_alpha(u32::MAX), 0);
@@ -209,10 +203,10 @@ mod tests {
 
     #[test]
     fn views_and_car() {
-        assert_eq!(marks_shown(0, 0, 0), (1, 1));
-        assert_eq!(marks_shown(1, 0, 0), (0, 1));
-        assert_eq!(marks_shown(0, 1, 0), (0, 0));
-        assert_eq!(marks_shown(0, 0, 1), (0, 1));
+        assert_eq!(marks_shown(0, false, false), (1, 1));
+        assert_eq!(marks_shown(1, false, false), (0, 1));
+        assert_eq!(marks_shown(0, true, false), (0, 0));
+        assert_eq!(marks_shown(0, false, true), (0, 1));
         assert_eq!(layout_index(1, 2), 5);
         assert_eq!((first_word(0), first_word(2), first_word(1)), (1, 1, 0));
         assert!(check_view_marks(0, |_| 1, || 1).is_err());

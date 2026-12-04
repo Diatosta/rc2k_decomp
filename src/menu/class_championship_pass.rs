@@ -26,6 +26,7 @@ pub(super) fn class_championship_pass(
     entry: &Entry,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let first = first_class(&menus.screens.state, &menus.play.champ_view);
     let classes = class_pages::classes(first, crate::menu::event_store::CLASSES)?;
     let all: Vec<(u32, u32)> = walked_entries_b(tables)?
@@ -39,7 +40,7 @@ pub(super) fn class_championship_pass(
             continue;
         }
         menus.screens.loop_flags.write().left_with_carry = true;
-        let numbered = number_standings(&menus.play, Which::B, class, tables)?;
+        let numbered = number_standings(&data.slots, Which::B, class, tables)?;
         menus.screens.event.write().standings_count = numbered.last_number;
         crate::menu::show_class_championship_standings::show_class_championship_standings(
             &menus.play.champ_view,
@@ -48,7 +49,7 @@ pub(super) fn class_championship_pass(
             entry,
             tables,
         )?;
-        if menus.tables.pages.read().yes_no_answer == 1 {
+        if menus.tables.pages.read().said_yes {
             break;
         }
     }

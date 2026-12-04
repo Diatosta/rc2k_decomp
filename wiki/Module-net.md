@@ -2,11 +2,13 @@
 
 *Category: [Module reference](Modules)*
 
-Network play. It has two halves. The game's half is as in the original: the lobby screens
-(choosing a connection, hosting or joining a session, chat, settings), the messages a race
+Network play. It has two halves. The game's half is as in the original: the messages a race
 sends each step, and how a remote player's car is moved. Underneath, where the original used
-DirectPlay, is this project's own session layer over the network (`dp_session/`), so a network
-game is played between copies of this program only.
+DirectPlay, is this project's own session layer (`dp_session/`) over TCP or Steam's relay (`steam/`),
+reached through one typed `Transport` (`transport.rs`), so a network game is played between copies
+of this program only. The lobby screens (choosing a connection,
+hosting or joining a session, chat, settings) are front-end code, in
+[`menu`](Module-menu)'s `src/menu/net_screens/`; they drive this module.
 
 ## State
 
@@ -19,8 +21,9 @@ received messages, the lobby screens' variables. Parts are in `src/net/store.rs`
 | Item | File | What it does |
 | --- | --- | --- |
 | `set_up` | `src/net/set_up.rs` | Network set-up at the program's start. |
-| `lobby_loop` | `src/net/lobby_loop.rs` | The lobby screen. |
-| `password` | `src/net/password.rs` | The host's password (typed on the settings screen, kept in `rc2k.toml`) and the joiner's answer (this join only), with `password_prompt`, the question a joiner is asked; `rc2k_core/src/net/password.rs` makes the salted key and the proofs. |
+| `lobby_loop` | `src/menu/net_screens/lobby_loop.rs` | The lobby screen. |
+| `player_sync` | `src/net/player_sync.rs` | The players' states and the sync between the machines, for the lobby and the race's wait. |
+| `password` | `src/net/password.rs` | The host's password (typed on the settings screen, kept in `rc2k.toml`) and the joiner's answer (this join only), with `menu::net_screens::password_prompt`, the question a joiner is asked; `rc2k_core/src/net/password.rs` makes the salted key and the proofs. |
 | `progress` | `src/net/progress.rs` | Each racing player's progress through the stage in percent: sent from the race's step, shown in the lobby's table. |
 | `loading` | `src/net/loading.rs` | Each player's stage-load percentage: sent from the loading bar, listed on the loading screen. |
 | `host_session`, `join_session` | files of the same names | Starting or joining a game. |
@@ -30,16 +33,16 @@ received messages, the lobby screens' variables. Parts are in `src/net/store.rs`
 | `copy_received`, `apply_received` | files of the same names | Takes the received messages under the lock and applies them to the remote cars. |
 | `follow_remote` | `src/net/follow_remote.rs` | Glides a remote car towards the place last received. |
 | `shut_down` | `src/net/shut_down.rs` | Ends the network at the game's end. |
+| `Transport` | `src/net/transport.rs` | What the lobby and the race ask of a connection, as plain calls with typed ids and results: choose a connection, host or join a session, players and groups, `send`, `receive`, `close`. |
 | `Session` | `src/net/dp_session/mod.rs` | A session: its host, players and groups. |
-| `find_sessions` | `src/net/dp_session/discovery.rs` | Finds games on the local network. |
+| `find_sessions` | `src/net/dp_session/discovery.rs` | Finds games on the local network (a probe, to a given address or by broadcast; `bonjour.rs` also finds them by mDNS where a broadcast does not reach). |
 | `protocol.rs` | `rc2k_core/src/net/protocol.rs` | How this project's messages are written and read. |
 
 ## How it is laid out
 
-Flat, one function per file, with `dp_session/` (`host.rs`, `peer.rs`, `discovery.rs`) for the session layer
-(its wire protocol is `rc2k_core/src/net/protocol.rs`). Groups: `*_frame.rs`, `*_loop.rs` and `draw_*` (the
-lobby's screens), `send_*` (messages), `*_found.rs` (what a search reports),
-`dplay*.rs` and `dp_objects.rs` (the seam where the session layer stands in for DirectPlay).
+Flat, one function per file, with `dp_session/` (`host.rs`, `peer.rs`, `link.rs`, `wire.rs`, `discovery.rs`) for the session layer
+(its wire protocol is `rc2k_core/src/net/protocol.rs`). Groups: `send_*` (messages), `*_found.rs` (what a search reports),
+`transport.rs` (the typed calls the game's code makes of the session layer), `steam/` (sessions as Steam lobbies, where the build has Steam) and `bots.rs` (the lobby's computer drivers).
 
 ## Calls and callers
 

@@ -58,7 +58,9 @@ pub fn entry(ring: &Ring, e: u32) -> Result<Entry, BadInput> {
 
 /// What `field` reads of entry `e`; refused as `entry`.
 pub fn get<T>(ring: &Ring, e: u32, field: impl FnOnce(&Entry) -> T) -> Result<T, BadInput> {
-    Ok(field(&entry(ring, e)?))
+    ring.entries
+        .with(|r| r.get((e as usize).checked_sub(1)?).map(field))?
+        .ok_or(BadInput("a ring entry past the ring"))
 }
 
 /// The field `field` selects of entry `e` set to `v`; refused as `entry`.
@@ -125,7 +127,7 @@ pub(super) fn walk_ring(
         if counter < 0 {
             break;
         }
-        let next = entry(ring, e)?.next;
+        let next = get(ring, e, |en| en.next)?;
         if visit(e)? {
             retire_entry(ring, e)?;
         }

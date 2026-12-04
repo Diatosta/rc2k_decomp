@@ -1,29 +1,24 @@
 //! The class pages' passes: which classes are walked and which have a page.
 
+use super::modes::{ClassMode, EventMode};
 use crate::Invalid;
 use std::ops::Range;
 
 /// The most classes the passes take.
 pub(crate) const MOST_CLASSES: u32 = 0x100;
 
-/// `MenuState.menus.class_mode` when the class pages start at class 1.
-pub(crate) const FROM_CLASS_1: u32 = 2;
-
-/// The A8 championship's event mode.
-pub const A8: u32 = 0x13;
-
-/// The stage results' first class: 1 with `MenuState.menus.class_mode` 2, else 0.
-pub fn first_stage_class(mode: u32) -> u32 {
-    u32::from(mode == FROM_CLASS_1)
+/// The stage results' first class: 1 in the championship's class mode, else 0.
+pub fn first_stage_class(mode: ClassMode) -> u32 {
+    u32::from(mode == ClassMode::Championship)
 }
 
 /// The rally results' first class.
 pub const FIRST_RALLY_CLASS: u32 = 0;
 
-/// The championship's first class: 0 in the A8 championship when `mode`
-/// (`MenuState.menus.class_mode`) is not 2, else 1; `event_mode` is asked only when it is not 2.
-pub fn first_championship_class(mode: u32, event_mode: impl FnOnce() -> u32) -> u32 {
-    if mode != FROM_CLASS_1 && event_mode() == A8 {
+/// The championship's first class: 0 in the A8 championship when the class `mode` is not the
+/// championship's, else 1; `event_mode` is asked only when the class mode is not the championship's.
+pub fn first_championship_class(mode: ClassMode, event_mode: impl FnOnce() -> EventMode) -> u32 {
+    if mode != ClassMode::Championship && event_mode() == EventMode::A8 {
         0
     } else {
         1
@@ -57,11 +52,17 @@ mod tests {
 
     #[test]
     fn classes_and_pages() {
-        assert_eq!(first_stage_class(2), 1);
-        assert_eq!(first_stage_class(1), 0);
-        assert_eq!(first_championship_class(2, || unreachable!()), 1);
-        assert_eq!(first_championship_class(1, || 0x13), 0);
-        assert_eq!(first_championship_class(1, || 2), 1);
+        assert_eq!(first_stage_class(ClassMode::Championship), 1);
+        assert_eq!(first_stage_class(ClassMode::A8), 0);
+        assert_eq!(
+            first_championship_class(ClassMode::Championship, || unreachable!()),
+            1
+        );
+        assert_eq!(first_championship_class(ClassMode::A8, || EventMode::A8), 0);
+        assert_eq!(
+            first_championship_class(ClassMode::A8, || EventMode::Championship),
+            1
+        );
         assert_eq!(classes(1, 3), Ok(1..3));
         assert!(classes(1, 1).is_err() && classes(0, 0x101).is_err());
         let e = [(0, 0), (1, 5), (2, 3), (3, 4)];

@@ -6,7 +6,7 @@
 //! that is not 0 becomes a float whose bits then lose 0x0C000000: the number over 2^24.
 
 use crate::errors::Refused;
-use crate::scene::polygon::{Listed, listed};
+use crate::scene::polygon::{Listed, list_into};
 
 // ---- game data ----
 
@@ -18,7 +18,9 @@ pub fn scale_texture_coordinates(
     if (poly.scalars.borrow().polygon_vertex_count as i32) <= 0 {
         return Ok(());
     }
-    scale_entries(poly, &listed(polygon_work, poly)?)
+    let mut entries = Listed::new();
+    list_into(polygon_work, poly, &mut entries)?;
+    scale_entries(poly, &entries)
 }
 
 /// `scale_texture_coordinates` on the polygon's entries as listed (a polygon of some).
@@ -27,13 +29,11 @@ pub fn scale_entries(
     entries: &Listed,
 ) -> Result<(), Refused> {
     use rc2k_core::scene::texture_coordinates as coordinates;
-    let switches: [u32; 2] = [
-        poly.scalars.borrow().polygon_sides[0],
-        poly.scalars.borrow().polygon_sides[1],
-    ];
+    let sides = poly.scalars.borrow().polygon_sides;
+    let switches = [sides.first, sides.second];
     for entry in entries {
         for (pair, switch) in switches.into_iter().enumerate() {
-            if switch == 0 {
+            if !switch {
                 continue;
             }
             for at in [8 + pair * 8, 0xC + pair * 8] {

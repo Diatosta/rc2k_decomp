@@ -13,9 +13,10 @@ pub(super) fn rank_time_trial_best(
     menus: &crate::menu::owner::Menus,
     system: &crate::system::owner::System,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     Ok(with_stage_times(menus, system, tables, |list| {
-        crate::menu::standings::with_kept_name(&menus.play, |kept| {
+        crate::menu::standings::with_kept_name(&data.slots, |kept| {
             rc2k_core::saves::entries::rank_time_trial(list, kept);
         });
     })?)

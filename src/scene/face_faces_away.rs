@@ -10,6 +10,7 @@
 //! when there is no face or no records.
 
 use crate::errors::{BadInput, FatalError, Refused};
+use crate::math::x87::status_below;
 use crate::math::x87_float::{Rounds, at_rounding};
 
 // ---- game data ----
@@ -70,7 +71,7 @@ impl Triangle {
 
     /// The carry of the compare: the product above 0, or no number.
     fn faces_away(&self) -> bool {
-        self.status & 0x100 != 0
+        status_below(self.status)
     }
 }
 
@@ -102,8 +103,9 @@ pub fn face_faces_away(
     ctx.reads.stage.object_faces.array::<0x10>(last)?;
     // Every vertex is in the faces now (the last one is), so reading them all up front
     // refuses nothing the loop would not.
-    let mut vertices: smallvec::SmallVec<[u8; 0x10 * 16]> =
-        smallvec::smallvec![0; count as usize * 0x10];
+    // Made empty and then sized, not by `smallvec!`, which fills a whole inline buffer and moves it.
+    let mut vertices: smallvec::SmallVec<[u8; 0x10 * 16]> = smallvec::SmallVec::new();
+    vertices.resize(count as usize * 0x10, 0);
     ctx.reads
         .stage
         .object_faces
@@ -140,6 +142,7 @@ pub fn face_faces_away(
 #[cfg(test)]
 mod reference_vectors {
     use super::*;
+    use crate::math::x87_float::{C0, C2, C3};
     use crate::test_support::vectors::{Differential, Kind, differential};
 
     #[test]
@@ -176,7 +179,7 @@ mod reference_vectors {
                 for (cell, &d) in c.iter().zip(t.work.iter().chain(&t.cross)) {
                     cell.set(d);
                 }
-                c[18].set(u32::from(t.status) & 0x4500);
+                c[18].set(u32::from(t.status & (C3 | C2 | C0)));
             },
         };
         differential(test);

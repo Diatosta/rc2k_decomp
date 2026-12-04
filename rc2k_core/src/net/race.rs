@@ -28,6 +28,13 @@ pub enum Limit {
     Large,
     /// The pedals, the steering: a whole number within 0x4000_0000.
     Pedal,
+    /// A checkpoint: at most the last a course can have (one past it reads past the
+    /// checkpoint tables, which ends the game).
+    Checkpoint,
+    /// A coordinate of the car's place (in 1/65536 of a metre): a float within `POSITION_MOST`
+    /// (a NaN, an infinite or a huge one would put the car, and the cameras that follow it,
+    /// nowhere: the squares of distances overflow).
+    Position,
 }
 
 impl Kind {
@@ -82,9 +89,15 @@ pub fn believable(limits: impl IntoIterator<Item = Limit>, values: &[u32]) -> bo
             Limit::Gauge => within(value, 2.0),
             Limit::Large => within(value, 1e7),
             Limit::Pedal => (value as i32).unsigned_abs() <= 0x4000_0000,
+            Limit::Checkpoint => value <= crate::physics::splits::LAST_CHECKPOINT,
+            Limit::Position => within(value, POSITION_MOST),
             Limit::Free => true,
         })
 }
+
+/// How far from the origin a car's place may be: about 15000 km in the place's units, far past
+/// any course and small enough that the squares of distances stay numbers.
+pub const POSITION_MOST: f32 = 1e12;
 
 /// The kinds in the order a step looks at them.
 pub const SENT: [Kind; 3] = [Kind::Inputs, Kind::Position, Kind::Extra];
@@ -165,8 +178,16 @@ mod tests {
     #[test]
     fn what_no_car_could_hold_is_not_believed() {
         use Limit::*;
-        let limits = [Free, Gear, Gauge, Large, Pedal];
-        let honest = [7, 3, 0.5f32.to_bits(), 0.5f32.to_bits(), 0x100];
+        let limits = [Free, Gear, Gauge, Large, Pedal, Checkpoint, Position];
+        let honest = [
+            7,
+            3,
+            0.5f32.to_bits(),
+            0.5f32.to_bits(),
+            0x100,
+            0x1418,
+            (-1e5f32).to_bits(),
+        ];
         assert!(believable(limits, &honest));
         for (field, value) in [
             (1, 8),
@@ -176,6 +197,12 @@ mod tests {
             (3, f32::INFINITY.to_bits()),
             (3, 1e8f32.to_bits()),
             (4, 0x7FFF_FFFF),
+            (5, 0x1419),
+            (5, u32::MAX),
+            (6, f32::NAN.to_bits()),
+            (6, f32::NEG_INFINITY.to_bits()),
+            (6, 1e13f32.to_bits()),
+            (6, (-3e38f32).to_bits()),
         ] {
             let mut values = honest;
             values[field] = value;

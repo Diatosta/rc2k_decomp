@@ -3,8 +3,9 @@
 //! (`--allow-another`), or runs as a numbered instance with its own saved state (`--instance`). The words after the program's own name, as `menu::launch` takes them.
 
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 11] = [
+pub(crate) const VALUED: [&str; 13] = [
     "renderer",
+    "pointer",
     "instance",
     "game-data",
     "render-replay",
@@ -15,6 +16,7 @@ pub(crate) const VALUED: [&str; 11] = [
     "encoder",
     "from",
     "to",
+    "hud",
 ];
 
 /// The switches that take none.
@@ -25,6 +27,8 @@ pub const PLAIN: [&str; 4] = ["--allow-another", "--no-sound", "--mod-dev", "--m
 pub struct Switches {
     /// `--renderer`'s value as given (the last one), for the renderer's choice to check.
     pub renderer: Option<String>,
+    /// `--pointer`: how the player points for this run, whatever the build and the options say.
+    pub pointer: Option<crate::system::pointer_style::PointerStyle>,
     /// `--allow-another`: this copy starts although another copy is running in the folder.
     pub allow_another: bool,
     /// `--instance`'s number, 1 ..= `MOST_INSTANCES`: this copy is that instance of the folder.
@@ -57,6 +61,10 @@ pub struct Switches {
     /// start (the end of the replay when `--to` is not given).
     pub from_cs: Option<u32>,
     pub to_cs: Option<u32>,
+    /// `--hud`: the first two cars' HUD pieces in the render (the viewer's own, which the
+    /// render's replay has no other way to know: the players' settings are taken in by a race
+    /// started from the menus).
+    pub hud_bits: Option<[u32; 2]>,
 }
 
 /// The video sizes taken: each side from this many pixels up to that many (even sides are
@@ -166,6 +174,11 @@ impl Switches {
                 } else {
                     found.to_cs = Some(cs);
                 }
+            } else if key == "hud" {
+                found.hud_bits =
+                    Some(parse_hud(&value).ok_or_else(|| {
+                        format!("--hud {value}: two numbers, like 31,0, are wanted")
+                    })?);
             } else if key == "encoder" {
                 found.encoder = Some(
                     crate::race::render_dialog::VideoEncoder::of(&value).ok_or_else(|| {
@@ -176,12 +189,27 @@ impl Switches {
                 found.quality = Some(crate::race::render_dialog::Quality::of(&value).ok_or_else(
                     || format!("--quality {value}: low, medium, high or best is wanted"),
                 )?);
+            } else if key == "pointer" {
+                found.pointer = Some(
+                    crate::system::pointer_style::PointerStyle::of(&value).ok_or_else(|| {
+                        format!(
+                            "--pointer {value}: {} is wanted",
+                            crate::system::pointer_style::PointerStyle::names()
+                        )
+                    })?,
+                );
             } else {
                 found.renderer = Some(value);
             }
         }
         Ok(found)
     }
+}
+
+/// `--hud`'s value: two numbers parted by a comma.
+fn parse_hud(value: &str) -> Option<[u32; 2]> {
+    let (first, second) = value.split_once(',')?;
+    Some([first.trim().parse().ok()?, second.trim().parse().ok()?])
 }
 
 #[cfg(test)]
@@ -197,6 +225,17 @@ mod tests {
         let s = Switches::from_args(&["--renderer=gpu", "--renderer", "software"]).unwrap();
         assert_eq!(s.renderer.as_deref(), Some("software"));
         assert!(!s.allow_another);
+    }
+
+    #[test]
+    fn a_pointer_style_is_a_known_name() {
+        use crate::system::pointer_style::PointerStyle;
+        let s = Switches::from_args(&["--pointer", "touch"]).unwrap();
+        assert_eq!(s.pointer, Some(PointerStyle::Touch));
+        let s = Switches::from_args(&["--pointer=mouse", "--pointer=touch"]).unwrap();
+        assert_eq!(s.pointer, Some(PointerStyle::Touch));
+        assert!(Switches::from_args(&["--pointer", "finger"]).is_err());
+        assert!(Switches::from_args(&["--pointer"]).is_err());
     }
 
     #[test]
@@ -251,6 +290,9 @@ mod tests {
         assert_eq!((s.from_cs, s.to_cs), (Some(1250), Some(9000)));
         assert!(Switches::from_args(&["--from", "-1"]).is_err());
         assert!(Switches::from_args(&["--to", "soon"]).is_err());
+        let s = Switches::from_args(&["--hud", "31,0"]).unwrap();
+        assert_eq!(s.hud_bits, Some([31, 0]));
+        assert!(Switches::from_args(&["--hud", "31"]).is_err());
     }
 
     #[test]

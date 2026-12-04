@@ -11,8 +11,6 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// A race has been played this session (`drive::play_race`).
 static RACED: AtomicBool = AtomicBool::new(false);
-/// The Developers tab's free play should start at the start (`race::car_starts`).
-static PLACE_FREE_PLAY: AtomicBool = AtomicBool::new(false);
 
 /// A race has been played.
 pub fn note_race() {
@@ -23,17 +21,6 @@ pub fn note_race() {
 #[cfg(debug_ui)]
 pub fn raced() -> bool {
     RACED.load(Ordering::Relaxed)
-}
-
-/// Says whether free play starts at the start.
-#[cfg(debug_ui)]
-pub(super) fn place_free_play(on: bool) {
-    PLACE_FREE_PLAY.store(on, Ordering::Relaxed);
-}
-
-/// Whether free play starts at the start.
-pub fn free_play_placed() -> bool {
-    PLACE_FREE_PLAY.load(Ordering::Relaxed)
 }
 
 /// The car specification screen's number in `WANTED`.

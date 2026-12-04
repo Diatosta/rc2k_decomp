@@ -24,6 +24,7 @@ pub fn default_stage_times_alt(
     best_tables: &BestTables,
     system: &System,
     log: Log,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     {
@@ -33,7 +34,7 @@ pub fn default_stage_times_alt(
         }
         let mut tables = Vec::new();
         for n in 0..TABLES {
-            let stage_tables = &system.records().stage_tables;
+            let stage_tables = &system.records().stage_tables();
             let records = stage_tables.level_table(n as u32)?;
             let six = (0..6u32)
                 .map(|stage| read_record(stage_tables, records.row(stage_tables, stage + 1)?))
@@ -47,7 +48,7 @@ pub fn default_stage_times_alt(
             &mut GameSource {
                 log,
                 so,
-                menus,
+                data,
                 race,
             },
             &tables,

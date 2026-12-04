@@ -458,6 +458,12 @@ impl VideoDecoder {
         if width == 0 || height == 0 {
             return refuse("a sequence header with no width or height");
         }
+        if width > super::LARGEST_SIDE || height > super::LARGEST_SIDE {
+            return refuse(format!(
+                "a sequence header of {width} x {height} (more than {} a side)",
+                super::LARGEST_SIDE
+            ));
+        }
         bits.skip(4); // the aspect ratio
         let frame_rate_code = bits.take(4) as u8;
         bits.skip(18); // the bit rate
@@ -1359,6 +1365,32 @@ mod tests {
         zero.extend(unit(PICTURE_START, "0000000000 001 1111111111111111"));
         zero.extend(unit(SLICE_FIRST, "00000 0 1 1"));
         assert!(decoder.decode(&zero).is_err());
+    }
+
+    #[test]
+    fn a_sequence_header_past_the_largest_side_is_refused() {
+        let header = |width: &str, height: &str| {
+            unit(
+                SEQUENCE_START,
+                &format!("{width} {height} 0001 0011 000000000000000001 1 0000010100 0 0 0"),
+            )
+        };
+        // 2048 x 2048 is taken; 2049 wide, or 4095 x 4095, is not.
+        for (width, height, taken) in [
+            ("100000000000", "100000000000", true),
+            ("100000000001", "000000010000", false),
+            ("111111111111", "111111111111", false),
+        ] {
+            let mut decoder = VideoDecoder::new();
+            let mut stream = header(width, height);
+            stream.extend(unit(GROUP_START, "0000000000000000000000000 1 0"));
+            let refusal = decoder.decode(&stream).err();
+            if taken {
+                assert_eq!(refusal, None);
+            } else {
+                assert!(refusal.unwrap().0.contains("more than"));
+            }
+        }
     }
 
     #[test]

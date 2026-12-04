@@ -88,8 +88,9 @@ pub fn draw_marker(
     menus: &Menus,
     gfx: &Gfx,
     marker: Marker,
-    player: crate::menu::standings::PlayerCell,
+    player: crate::game_data::players_store::PlayerCell,
     canvas: &mut dyn Canvas,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // The logic is in `rc2k_core::screens::setup_markers::plan`; here the values read and the bar
     // drawn.
@@ -99,7 +100,7 @@ pub fn draw_marker(
         item: menus.screens.loop_flags.read().item,
         blink_on: blink_on(menus),
     };
-    let read = |cell: Setting| -> Result<i32, Refused> { Ok(cell(&menus.service).get() as i32) };
+    let read = |cell: Setting| -> Result<i32, Refused> { Ok(cell(&data.service).get() as i32) };
     let (core, item): (M, u32) = match marker {
         Marker::Always { x, .. } => (M::Always { x }, 0),
         Marker::Lower { item, x, .. } => (M::Lower { item, x }, item),
@@ -113,12 +114,12 @@ pub fn draw_marker(
         }
     };
     let installed = || match marker {
-        Marker::Lower { installed, .. } => installed(&menus.service).get() as i32,
+        Marker::Lower { installed, .. } => installed(&data.service).get() as i32,
         _ => 0,
     };
     let (plan, _) =
         rc2k_core::screens::setup_markers::plan(core, menu, &percent, &installed, &|| {
-            repair_flag(&menus.service, item)
+            repair_flag(&data.service, item)
         })?;
     match plan {
         Plan::Hidden { .. } => Ok(()),

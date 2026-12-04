@@ -11,24 +11,23 @@
 //!
 //! Refuses (before anything) null settings and a live slot with a null matrix.
 
-use crate::effects::mark_slots::slot_matrix;
 use crate::effects::paths_store::Paths;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{extended, rounded_value};
 use crate::math::x87;
 use crate::race::owner::Race;
-use crate::scene::rotate_point::rotate_point_by;
+use crate::scene::rotate_point::rotate_point;
 /// Each vertex's texture place: the corner entry's word offsets (u, v).
 const UV_WORDS: [(u32, u32); 4] = [(0xC, 0xE), (8, 0xA), (0, 2), (4, 6)];
 
 /// Why it refuses, if it does, worked out before anything is written.
 fn refusal(effects: &crate::effects::owner::Effects) -> Option<&'static str> {
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Some("no marks settings");
         }
         for slot in &effects.blocks.slots.borrow().slots {
-            if (slot.life as i32) > 0 && slot.matrix == 0 {
+            if (slot.life as i32) > 0 && slot.matrix.is_none() {
                 return Some("a live mark slot with a null matrix");
             }
         }
@@ -38,7 +37,7 @@ fn refusal(effects: &crate::effects::owner::Effects) -> Option<&'static str> {
 
 /// `add_mark_slot`, `scene::set_texture`, `scene::draw_fan`.
 pub fn draw_mark_slots(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     paths: &Paths,
     scene: &crate::scene::owner::Scene,
@@ -49,11 +48,14 @@ pub fn draw_mark_slots(
         return Err(BadInput(why).into());
     }
     // The first car record's `gear_notice` and `model`.
-    let first = &effects.settings()?.cars[0];
-    if first.gear_notice.get() != 0 {
+    let (gear_notice, model) = {
+        let first = &effects.settings()?.cars[0];
+        (first.gear_notice, first.model)
+    };
+    if gear_notice != 0 {
         crate::effects::add_mark_slot::add_mark_slot(
-            first.model.get(),
-            crate::effects::mark_slots::VIEW_PLACE_MATRIX,
+            model,
+            crate::effects::mark_slots::SlotMatrix::ViewPlace,
             effects,
         );
     }
@@ -72,6 +74,9 @@ pub fn draw_mark_slots(
         if (life as i32) <= 0 {
             continue;
         }
+        let Some(matrix) = matrix else {
+            return Err(BadInput("a live mark slot with a null matrix").into());
+        };
         effects.blocks.slots.borrow_mut().slots[index].life =
             life.wrapping_sub(effects.setup.clock.borrow().frame_ticks);
         let p = point as usize * 3;
@@ -91,11 +96,11 @@ pub fn draw_mark_slots(
         let z = x87::mul(c, k4[0]);
         let y = x87::sub_mul(b, k4[1], k4[2]);
         let x = x87::mul(a, k4[3]);
-        let once = rotate_point_by(
-            &slot_matrix(&race.frame, matrix)?,
+        let once = rotate_point(
+            &matrix.matrix(&race.frame),
             [extended(z), extended(y), extended(x)],
         );
-        let twice = rotate_point_by(&view.view_matrix, once);
+        let twice = rotate_point(&view.view_matrix, once);
         let [z, y, x] = twice.map(rounded_value);
         effects.blocks.slots.borrow_mut().work = [z, y, x];
         let r = {
@@ -107,12 +112,13 @@ pub fn draw_mark_slots(
         let word = |off: u32| u32::from(corner.words[off as usize / 2].get());
         let uv_k = effects.frame.draw_work.borrow().uv_k;
         for (n, (u, v)) in UV_WORDS.into_iter().enumerate() {
-            let vertex = &buffer.vertices[n];
-            vertex.u.set(x87::int_times(word(u) as i32, uv_k));
-            vertex.v.set(x87::int_times(word(v) as i32, uv_k));
+            let mut vertices = buffer.write();
+            let vertex = &mut vertices[n];
+            vertex.u = x87::int_times(word(u) as i32, uv_k);
+            vertex.v = x87::int_times(word(v) as i32, uv_k);
         }
-        for item in buffer.vertices.iter().take(4) {
-            item.colour.set(0xFFFF_FFFFu32);
+        for item in buffer.write().iter_mut().take(4) {
+            item.colour = 0xFFFF_FFFFu32;
         }
         if x87::bits_at_or_below(x, race.course.numbers.k4096_a.get()) {
             continue;
@@ -152,11 +158,12 @@ pub fn draw_mark_slots(
         let depth = x87::mul(x, effects.frame.draw_work.borrow().z_k);
         let rhw = x87::reciprocal_times(x, effects.blocks.slot_tuning.borrow().rhw_k);
         for (n, (vx, vy)) in corners.into_iter().enumerate() {
-            let vertex = &buffer.vertices[n];
-            vertex.x.set(vx);
-            vertex.y.set(vy);
-            vertex.z.set(depth);
-            vertex.rhw.set(rhw);
+            let mut vertices = buffer.write();
+            let vertex = &mut vertices[n];
+            vertex.x = vx;
+            vertex.y = vy;
+            vertex.z = depth;
+            vertex.rhw = rhw;
         }
         crate::effects::clip_quad::draw_fan(buffer, scene);
     }

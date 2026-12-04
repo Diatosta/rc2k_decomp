@@ -45,14 +45,14 @@ pub fn measure_text(
     })
 }
 
-/// The font `font`, refused unless it only measures (`MODE_MEASURE`): then a measured width does
+/// The font `font`, refused unless it only measures (`FontMode::Measure`): then a measured width does
 /// not depend on the x the measuring starts from, so callers measure from 0. A font in another mode
 /// would draw the text.
 pub fn only_measures(
     font: crate::gfx::typefaces::FontId,
     typefaces: &'static crate::gfx::typefaces::FontObjects,
 ) -> Result<FontRef, crate::errors::BadInput> {
-    if font.object(typefaces).mode.get() != rc2k_core::strings::text::MODE_MEASURE {
+    if font.object(typefaces).get().mode != rc2k_core::strings::text::FontMode::Measure {
         return Err(crate::errors::BadInput("a measuring font that draws"));
     }
     Ok(font.into())

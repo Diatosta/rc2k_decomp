@@ -1,28 +1,29 @@
-//! The six effects of the record asked to
-//! start (`input::set_effect` with 2, effects 0 .. 5).
+//! The six effects of the device asked to
+//! start (`input::set_effect` with the start change, effects 0 .. 5).
 //!
 //! See `input/effects.rs`.
 
 use crate::errors::Refused;
-use crate::input::store::ForceFeedback;
-use crate::input::types::InputDevice;
+use crate::input::store::{DeviceLink, ForceFeedback};
+use rc2k_core::input::effects::{Change, EFFECTS};
 
-/// The six effects of the device `record` told `what` (the loop of both functions).
+/// The six effects of the device with the link `link` told `what` (the loop of both
+/// functions).
 pub(super) fn all_six(
     feedback: &ForceFeedback,
-    record: &InputDevice,
-    what: u32,
+    link: &DeviceLink,
+    what: Change,
 ) -> Result<(), Refused> {
-    for effect in 0..6 {
-        crate::input::set_effect::set_effect(feedback, record, effect, what, 0, 0)?;
+    for effect in 0..EFFECTS {
+        crate::input::set_effect::set_effect(feedback, link, effect, what, 0, 0)?;
     }
     Ok(())
 }
 
-/// The device `record`'s effects started.
+/// The device's effects started.
 pub(super) fn start_device_effects(
     feedback: &ForceFeedback,
-    record: &InputDevice,
+    link: &DeviceLink,
 ) -> Result<(), Refused> {
-    all_six(feedback, record, 2)
+    all_six(feedback, link, Change::Start)
 }

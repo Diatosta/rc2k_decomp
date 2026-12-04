@@ -1,11 +1,18 @@
 //! The audio thread's sample files and formats.
 
 use crate::Invalid;
+use crate::audio::modes::SoundMode;
+use crate::audio::voices::VoiceKind;
 use crate::strings::bytes::Bytes;
 
 /// A table of two (flag, value) pairs: the format bits for 8 and 16 bits, for one and two
 /// channels.
 pub type FormatBitTable = [(u32, u32); 2];
+
+/// The format word's bits of a sample's bits a value, by the flag: 0x10 eight, 0x20 sixteen.
+pub const BITS_BY_FLAG: FormatBitTable = [(0x10, 8), (0x20, 0x10)];
+/// The format word's bits of a sample's channels, by the flag: 0x100 mono, 0x200 stereo.
+pub const CHANNELS_BY_FLAG: FormatBitTable = [(0x100, 1), (0x200, 2)];
 
 /// The value a table has for `flag`.
 pub(crate) fn value_for(table: &FormatBitTable, flag: u32) -> Option<u32> {
@@ -87,8 +94,18 @@ const WAVE: u32 = 0x4556_4157;
 const FMT: u32 = 0x2074_6D66;
 const DATA: u32 = 0x6174_6164;
 
+/// What a sample file held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parsed {
+    /// A sample the mixer can play.
+    Usable,
+    /// Nothing the mixer can play (a walk that ran out, a length, bits or channels it has no
+    /// format for).
+    Unusable,
+}
+
 /// The `read` bytes of a sample file in `file` (the work buffer: reads may go past what was read)
-/// parsed into `f`, each field written as the walk reaches it; true when a sample was found.
+/// parsed into `f`, each field written as the walk reaches it; `Usable` when a sample was found.
 /// RIFF / WAVE: chunks walked (no padding), `fmt ` must be PCM and gives channels, rate and bits
 /// (a 12-byte chunk as words), `data` the data (at most what was read); a walk that runs out
 /// finds nothing. Anything else is raw data, all of it. Then the length rounded
@@ -100,7 +117,7 @@ pub fn parse(
     f: &mut SampleFile,
     bits_table: &FormatBitTable,
     channel_table: &FormatBitTable,
-) -> Result<bool, Invalid> {
+) -> Result<Parsed, Invalid> {
     let past = Invalid("a sample file read past the work buffer");
     let dword = |at: u32| file.u32_le(at as usize).ok_or(past);
     let word = |at: u32| -> Result<u32, Invalid> {
@@ -115,18 +132,18 @@ pub fn parse(
         p = 12;
         n -= 12;
         if n <= 0 {
-            return Ok(false);
+            return Ok(Parsed::Unusable);
         }
         loop {
             let (id, len) = (dword(p)?, dword(p.wrapping_add(4))?);
             p = p.wrapping_add(8);
             n -= 8;
             if n <= 0 {
-                return Ok(false);
+                return Ok(Parsed::Unusable);
             }
             if id == FMT {
                 if word(p)? != 1 {
-                    return Ok(false);
+                    return Ok(Parsed::Unusable);
                 }
                 f.channels = word(p.wrapping_add(2))?;
                 if len == 0xC {
@@ -145,7 +162,7 @@ pub fn parse(
             p = p.wrapping_add(len);
             n = n.wrapping_sub(len as i32);
             if n <= 0 {
-                return Ok(false);
+                return Ok(Parsed::Unusable);
             }
         }
     }
@@ -153,22 +170,22 @@ pub fn parse(
     f.data = p;
     f.length = length;
     if !(4..=0x1000_0000).contains(&length) {
-        return Ok(false);
+        return Ok(Parsed::Unusable);
     }
     let Some(bits) = flag_for(bits_table, f.bits) else {
-        return Ok(false);
+        return Ok(Parsed::Unusable);
     };
     let Some(channels) = flag_for(channel_table, f.channels) else {
-        return Ok(false);
+        return Ok(Parsed::Unusable);
     };
     f.format = bits | channels;
     f.rate = f.rate.clamp(100, 200_000);
     f.frame_bytes = f.bits.wrapping_mul(f.channels) >> 3;
     if f.frame_bytes == 0 {
-        return Ok(false);
+        return Ok(Parsed::Unusable);
     }
     f.frames = length / f.frame_bytes;
-    Ok(true)
+    Ok(Parsed::Usable)
 }
 
 /// A volume or rate meaning the sample record's own.
@@ -179,8 +196,8 @@ pub(crate) const VOICE_RATE: u32 = 0xFFFF_FF90;
 /// What `settings` and `duration_ms` read of a sample record and its first voice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Loaded {
-    /// The record's voice kind (1: looping).
-    pub voice_kind: u32,
+    /// The record's voice kind.
+    pub voice_kind: VoiceKind,
     /// The record's volume and frequency.
     pub volume: u32,
     pub frequency: u32,
@@ -219,7 +236,7 @@ pub fn duration_ms(rate: u32, sample: Option<&Loaded>) -> Result<u32, Invalid> {
     let Some(s) = sample else {
         return Ok(0);
     };
-    if s.voice_kind == 1 {
+    if s.voice_kind == VoiceKind::Looping {
         return Ok(0x7FFF_FFFF);
     }
     let rate = rate_of(rate, s) >> (s.format & 0xF);
@@ -238,10 +255,11 @@ pub(crate) const EIGHT_BITS: u32 = 0x10;
 /// A format bit: one value a frame.
 pub(crate) const MONO: u32 = 0x100;
 
-/// The mode a voice's sample is prepared for (`audio::sample_mode`): the sound mode, with a record
-/// (its number and group) at least shift 1 for groups 1 and 2, 2 for group 3, and only the shift
-/// for sample 0x1C4.
-pub fn sample_mode(mode: u32, record: Option<(u32, u32)>) -> u32 {
+/// The format a voice's sample is prepared for (`audio::sample_mode`): the sound mode's bits, with a
+/// record (its number and group) at least shift 1 for groups 1 and 2, 2 for group 3, and only
+/// the shift for sample 0x1C4.
+pub fn sample_mode(mode: SoundMode, record: Option<(u32, u32)>) -> u32 {
+    let mode = mode.bits();
     let Some((number, group)) = record else {
         return mode;
     };
@@ -321,8 +339,8 @@ fn values(frames: u32, format: u32) -> u32 {
     }
 }
 
-/// Whether every loop `prepare` would run has a count (a countdown loop with a count of 0 would
-/// run 2^32 steps).
+/// Whether every loop `prepare` would run has a count (the original's countdown loop with a count
+/// of 0 would have run 2^32 steps: that is refused).
 fn counts_sound(v: &Shape, mode: u32) -> bool {
     if v.scale != 0x40 && values(v.frames, v.format) == 0 {
         return false;
@@ -372,8 +390,7 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
     if v.scale != 0x40 {
         let scale = v.scale as i32;
         let count = values(v.frames, v.format);
-        let mut n = 0u32;
-        loop {
+        for n in 0..count {
             if v.format & EIGHT_BITS != 0 {
                 let s = ((get(data, n)? as i32 - 0x80).wrapping_mul(scale) >> 6).clamp(-0x80, 0x7F);
                 put(data, n, (s + 0x80) as u8)?;
@@ -381,10 +398,6 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
                 let at = n.wrapping_mul(2);
                 let s = (word(data, at)?.wrapping_mul(scale) >> 6).clamp(-0x8000, 0x7FFF);
                 put_word(data, at, s)?;
-            }
-            n = n.wrapping_add(1);
-            if n == count {
-                break;
             }
         }
     }
@@ -442,14 +455,9 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
     }
     if mode & EIGHT_BITS != 0 && v.format & EIGHT_BITS == 0 && v.length >= 8 {
         let count = values(v.frames, v.format);
-        let mut n = 0u32;
-        loop {
+        for n in 0..count {
             let high = get(data, n.wrapping_mul(2).wrapping_add(1))?;
             put(data, n, high.wrapping_add(0x80))?;
-            n = n.wrapping_add(1);
-            if n == count {
-                break;
-            }
         }
         v.format = (v.format & 0xFFFF_FF0F) | EIGHT_BITS;
         v.length >>= 1;
@@ -495,7 +503,10 @@ mod tests {
         file.extend_from_slice(&[0x80; 8]);
         let mut f = SampleFile::default();
         f.begin();
-        assert!(parse(&file, file.len() as u32, &mut f, &BITS, &CHANNELS).unwrap());
+        assert_eq!(
+            parse(&file, file.len() as u32, &mut f, &BITS, &CHANNELS).unwrap(),
+            Parsed::Usable
+        );
         assert_eq!(
             (f.data, f.length, f.format, f.rate, f.frame_bytes, f.frames),
             (44, 8, 0x10, 11025, 2, 4)
@@ -503,23 +514,25 @@ mod tests {
         // Raw data of 3 bytes: too short.
         let mut f = SampleFile::default();
         f.begin();
-        assert!(
-            !parse(
+        assert_eq!(
+            parse(
                 &[1u8, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
                 3,
                 &mut f,
                 &BITS,
                 &CHANNELS
             )
-            .unwrap()
+            .unwrap(),
+            Parsed::Unusable
         );
         assert_eq!((f.data, f.length), (0, 0));
     }
 
     #[test]
     fn prepares() {
-        assert_eq!(sample_mode(0x101, Some((5, 3))), 0x102);
-        assert_eq!(sample_mode(0x103, Some((0x1C4, 1))), 3);
+        let mode = SoundMode::from_bits;
+        assert_eq!(sample_mode(mode(0x101), Some((5, 3))), 0x102);
+        assert_eq!(sample_mode(mode(0x103), Some((0x1C4, 1))), 3);
         // Sixteen-bit mono, 8 frames, scale 0x20 (halved), shift 0 -> 1, then eight bits.
         let mut data: Vec<u8> = [100i16, 200, -100, -300, 4, 8, 0x7FFF, 0x7FFF]
             .iter()
@@ -562,7 +575,7 @@ mod tests {
     #[test]
     fn settings_and_durations() {
         let s = Loaded {
-            voice_kind: 0,
+            voice_kind: VoiceKind::Overlapping,
             volume: 0x50,
             frequency: VOICE_RATE,
             own_frequency: 22050,

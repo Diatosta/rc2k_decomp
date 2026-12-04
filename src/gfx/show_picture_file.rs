@@ -17,7 +17,6 @@
 
 use crate::errors::Refused;
 use crate::gfx::copy_picture_to_surface::{GameSurface, copy_picture_to_surface};
-use crate::platform::{lock_surface, unlock_surface};
 use crate::shell::frame::{pump_messages_now, show_frame_now};
 use rc2k_core::gfx::picture_size as sizes;
 
@@ -30,7 +29,7 @@ pub fn show_picture_file(
 ) -> Result<(), Refused> {
     let (gfx, system) = (o.gfx, o.system);
     pump_messages_now(o);
-    gfx.pictures.showing.set(1);
+    gfx.pictures.state_mut().showing = true;
     crate::gfx::picture::set_size(&gfx.pictures, sizes::READ);
     // A refused picture is not read, as `read_picture_file`'s callers see it.
     crate::logfile::load_times::mark("picture: read");
@@ -40,21 +39,20 @@ pub fn show_picture_file(
         Err(e) => return Err(e),
     };
     let (width, height): (u32, u32) = (
-        system.session.screen.get().width.get(),
-        system.session.screen.get().height.get(),
+        system.session.screen.copied().width,
+        system.session.screen.copied().height,
     );
     crate::gfx::picture::set_size(&gfx.pictures, sizes::screen(width, height));
     crate::logfile::load_times::mark("picture: set up");
     if !read {
         crate::gfx::clear_picture::clear_picture(&gfx.pictures)?;
     } else {
-        let was_showing = gfx.pictures.showing.get();
-        gfx.pictures.showing.set(0);
-        if was_showing != 0 && gfx.fonts.font_block.palettes.get() != 0 {
+        let was_showing = std::mem::replace(&mut gfx.pictures.state_mut().showing, false);
+        if was_showing && gfx.fonts.font_block.palettes.get() != 0 {
             gfx.pictures.picture.flags.set(0x802u32);
             crate::gfx::picture_as_surface::picture_as_surface(gfx)?;
             crate::text::draw_string_by_id::draw_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 0xC0,
                 LOADING_FONT,
                 0x316,
@@ -64,18 +62,18 @@ pub fn show_picture_file(
         }
         if sizes::rescaled(gfx.pictures.decoder.width.get(), width) {
             crate::logfile::load_times::mark("picture: rescale");
-            // Not locked.
-            if lock_surface(gfx, system) < 1 {
+            let rescaled = crate::gfx::with_locked_surface::draw_locked(gfx, system, || {
+                crate::gfx::rescale_to_surface::rescale_to_surface(
+                    &gfx.rescale,
+                    &gfx.drawing.draw_surface,
+                    gfx,
+                    system,
+                    &mut None,
+                )
+            })?;
+            if rescaled.is_none() {
                 return Ok(());
             }
-            crate::gfx::rescale_to_surface::rescale_to_surface(
-                &gfx.rescale,
-                &gfx.drawing.draw_surface,
-                gfx,
-                system,
-                &mut None,
-            )?;
-            unlock_surface(gfx);
             crate::logfile::load_times::mark("picture: show frame");
             show_frame_now(o);
             return Ok(());

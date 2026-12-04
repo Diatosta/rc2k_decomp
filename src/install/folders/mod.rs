@@ -3,9 +3,11 @@
 //! drive's room, the drive page) and `unix` (native paths shown whole, `~` may be typed for the
 //! home folder, no drive page, the room of the folder's file system). macOS takes the `unix`
 //! rules with its own first folder. A new system is one more implementation and its line in
-//! `Native`. Texts are Windows-1252 bytes, no NUL unless said.
+//! `Native`. A folder is text in the system's one form (`normalised`); where a system's rules
+//! read the game's own bytes (Windows), the conversion is that system's.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::BadInput;
+use crate::install::install_error::InstallError;
 
 #[cfg(unix)]
 mod unix;
@@ -24,31 +26,27 @@ pub enum Room {
 }
 
 /// The current folder, asked for only when a path is empty.
-pub type Current<'a> = &'a mut dyn FnMut() -> Result<Option<Vec<u8>>, BadInput>;
+pub type Current<'a> = &'a mut dyn FnMut() -> Result<Option<String>, BadInput>;
 
 pub trait Folders {
     /// Whether a drive is chosen before the folder (the Windows drive page).
     const DRIVES: bool;
 
     /// The folder page's first text; None for the default (strings 0x9F, 0xA0).
-    fn first_folder() -> Option<Vec<u8>>;
+    fn first_folder() -> Option<String>;
 
     /// A path (as typed or recorded) in the installer's one form of a folder: ending in its
-    /// separator, with its NUL; None if the path is not taken. Empty: the current folder.
-    fn normalised(path: &[u8], current: Current) -> Result<Option<Vec<u8>>, BadInput>;
+    /// separator; None if the path is not taken. Empty: the current folder.
+    fn normalised(path: &str, current: Current) -> Result<Option<String>, BadInput>;
 
     /// Whether a folder in that form has a name the system refuses.
-    fn bad_name(folder: &[u8]) -> Result<bool, BadInput>;
-
-    /// The folder at `at` (that form) and those above it made; whether it
-    /// worked.
-    fn make(at: &[u8]) -> Result<bool, Refused>;
+    fn bad_name(folder: &str) -> Result<bool, BadInput>;
 
     /// The room where the folder (that form) would go.
-    fn room(folder: &[u8], system: &crate::system::owner::System) -> Room;
+    fn room(folder: &str, system: &crate::system::owner::System) -> Room;
 
     /// A folder in that form as the folder page shows it.
-    fn shown(folder: &[u8]) -> Vec<u8>;
+    fn shown(folder: &str) -> String;
 
     /// The folder field's width in pixels, given the field record's own width (its +6).
     fn field_width(record_width: u16) -> u16;
@@ -62,3 +60,32 @@ pub trait Folders {
 pub type Native = windows::Windows;
 #[cfg(unix)]
 pub type Native = unix::Unix;
+
+/// The current directory, or None if it cannot be had.
+pub fn current_directory() -> Option<String> {
+    crate::platform::os::current_folder().map(|folder| crate::files::ansi_text(&folder))
+}
+
+/// The folder at `at` (in the system's one form) and those above it made, where they are not
+/// there; the folder that could not be, if there is one.
+pub fn make_folder(at: &str) -> Result<(), InstallError> {
+    std::fs::create_dir_all(crate::files::host_path_text(at))
+        .map_err(|reason| InstallError::folder(at, reason))
+}
+
+/// `path` in the system's one form of a folder (an empty path is the current directory); None
+/// if it is not one that is taken.
+pub fn normalise(path: &str) -> Result<Option<String>, BadInput> {
+    <Native as Folders>::normalised(path, &mut || Ok(current_directory()))
+}
+
+/// Whether the folder (that form) has a name the system refuses.
+pub fn has_bad_name(folder: &str) -> bool {
+    <Native as Folders>::bad_name(folder)
+        .unwrap_or_else(|e| crate::fatal::raise::end("install::folders", e))
+}
+
+/// Makes `path` the current directory; whether it worked.
+pub fn set_cd(path: &str) -> bool {
+    crate::files::directories::set_current_directory(&crate::files::host_path_text(path)).is_ok()
+}

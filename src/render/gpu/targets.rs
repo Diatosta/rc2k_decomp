@@ -26,7 +26,7 @@ impl Gpu {
                 made.background_transfer,
             ),
         };
-        self.background_holds = None;
+        self.flusher.forget_background();
         self.release_targets(&old);
         (self.width, self.height) = (width, height);
         self.targets_made += 1;
@@ -44,20 +44,14 @@ impl Gpu {
         made.colour = self.make_texture(
             width,
             height,
-            SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER,
         )?;
-        made.depth = self.make_texture_of(
-            DEPTH_FORMAT,
-            width,
-            height,
-            SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-        )?;
-        made.canvas = self.make_texture(width, height, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
-        made.canvas_transfer =
-            self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, width * height * 4)?;
-        made.background = self.make_texture(width, height, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
-        made.background_transfer =
-            self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, width * height * 4)?;
+        made.depth =
+            self.make_texture_of(DEPTH_FORMAT, width, height, TextureUsage::DEPTH_TARGET)?;
+        made.canvas = self.make_texture(width, height, TextureUsage::SAMPLER)?;
+        made.canvas_transfer = self.make_transfer(TransferUsage::Upload, width * height * 4)?;
+        made.background = self.make_texture(width, height, TextureUsage::SAMPLER)?;
+        made.background_transfer = self.make_transfer(TransferUsage::Upload, width * height * 4)?;
         Ok(())
     }
 
@@ -82,7 +76,7 @@ impl Gpu {
 
     pub(in crate::render) fn make_transfer(
         &self,
-        usage: SDL_GPUTransferBufferUsage,
+        usage: TransferUsage,
         size: u32,
     ) -> Result<Transfer, String> {
         self.device.create_transfer(usage, size)
@@ -102,38 +96,26 @@ impl Gpu {
         (self.colour, self.targets_made, (self.width, self.height))
     }
 
-    /// Draws the commands over the target: the retained background first if one is noted, then
-    /// the canvas's written rows (`rows`, one flag a row; `None` to look at every row).
-    /// The small targets (at least the screen's size, or the share's when larger), made or made
-    /// again.
-    pub(super) fn ensure_small(&mut self, percent: u32) -> Result<(), String> {
-        // Large enough for the screen's picture too (a share under 100 draws in the corner).
-        let size = (
-            (rc2k_core::gfx::render_scale::scaled(self.width as usize, percent) as u32)
-                .max(self.width),
-            (rc2k_core::gfx::render_scale::scaled(self.height as usize, percent) as u32)
-                .max(self.height),
-        );
+    /// The small targets, made or made again at the frame's target size (at least the screen's,
+    /// for the picture so far).
+    pub(super) fn ensure_small(&mut self, frame: SmallFrame) -> Result<(), String> {
+        let size = (frame.target.width, frame.target.height);
         if self.small.as_ref().is_some_and(|s| s.size == size) {
             return Ok(());
         }
         let colour = self.make_texture(
             size.0,
             size.1,
-            SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER,
         )?;
-        let depth = match self.make_texture_of(
-            DEPTH_FORMAT,
-            size.0,
-            size.1,
-            SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-        ) {
-            Ok(depth) => depth,
-            Err(why) => {
-                self.device.release_texture(colour);
-                return Err(why);
-            }
-        };
+        let depth =
+            match self.make_texture_of(DEPTH_FORMAT, size.0, size.1, TextureUsage::DEPTH_TARGET) {
+                Ok(depth) => depth,
+                Err(why) => {
+                    self.device.release_texture(colour);
+                    return Err(why);
+                }
+            };
         if let Some(old) = self.small.replace(Small {
             colour,
             depth,
@@ -146,18 +128,13 @@ impl Gpu {
         Ok(())
     }
 
-    /// The written pixels of `layer` (the canvas, or the background) over the target, in an open
-    /// pass.
-    /// The larger targets of a menu's 3D at `percent` of the frame's size, made or made again.
-    pub(super) fn ensure_menu_high(&mut self, percent: u32) -> Result<(), String> {
-        let size = (
-            rc2k_core::gfx::render_scale::scaled(self.width as usize, percent) as u32,
-            rc2k_core::gfx::render_scale::scaled(self.height as usize, percent) as u32,
-        );
+    /// The larger targets of a menu's 3D, made or made again.
+    pub(super) fn ensure_menu_high(&mut self, frame: HighFrame) -> Result<(), String> {
+        let size = (frame.size.width, frame.size.height);
         if self.menu_high.as_ref().is_some_and(|h| h.size == size) {
             return Ok(());
         }
-        let both = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        let both = TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER;
         let mut colour = [Texture::NONE; 2];
         let mut shown = Texture::NONE;
         let mut kept = Texture::NONE;
@@ -167,12 +144,8 @@ impl Gpu {
             colour[1] = self.make_texture(size.0, size.1, both)?;
             shown = self.make_texture(size.0, size.1, both)?;
             kept = self.make_texture(self.width, self.height, both)?;
-            depth = self.make_texture_of(
-                DEPTH_FORMAT,
-                size.0,
-                size.1,
-                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-            )?;
+            depth =
+                self.make_texture_of(DEPTH_FORMAT, size.0, size.1, TextureUsage::DEPTH_TARGET)?;
             Ok(())
         })();
         if let Err(why) = made {
@@ -230,13 +203,15 @@ impl Gpu {
             return Ok(());
         };
         let buffer = self.device.acquire_command_buffer()?;
-        let inputs = (self.merge, self.colour, self.samplers[3], self.nearest);
+        let inputs = (self.merge, self.colour, self.smooth, self.nearest);
         Self::merge_into(&buffer, inputs, high, high.colour[held], high.shown);
         buffer.submit()?;
         self.high_shown = true;
         Ok(())
     }
 
+    /// The written pixels of `layer` (the canvas, or the background) over the target, in an open
+    /// pass.
     pub(in crate::render) fn draw_overlay(&self, pass: &sdl_gpu::RenderPass, layer: Texture) {
         pass.bind_pipeline(self.overlay);
         pass.bind_fragment_sampler(layer, self.nearest);

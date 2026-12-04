@@ -18,34 +18,27 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
     crate::drive::car_input_words::car_input_words(race, input, net)?;
     crate::drive::record_inputs_if::record_inputs_if(race, net)?;
     crate::drive::play_inputs_if::play_inputs_if(race)?;
-    let slot = race_steps::block_slot(race.shared.work.get().current_car.get());
-    race.shared
-        .work
-        .get()
-        .work_block
-        .set(race.shared.work.get().car_block(slot as usize));
+    let slot = race_steps::block_slot(race.shared.work().current_car);
+    let block = race.shared.work().car_block(slot as usize);
+    race.shared.work_mut().work_block = block;
     crate::drive::load_car::load_car(&race.shared)?;
-    if race.shared.car().driver_kind.get() != 0 {
+    if race.shared.car().driver_kind.is_car() {
         crate::drive::read_car_controls::read_car_controls(race, scene, net)?;
         crate::physics::gear_input_rules::gear_input_rules(
-            race.shared.car(),
+            &mut race.shared.car_mut(),
             &mut race.shared.run_mut().gear_inputs,
-            race.shared.vars.get(),
+            &race.shared.vars(),
         );
         crate::drive::steer_inputs::steer_inputs(race, scene);
         crate::drive::pedal_inputs::pedal_inputs(race);
-        crate::drive::reset_request::reset_request(race, scene)?;
+        crate::drive::reset_request::reset_request(race)?;
         crate::physics::car_physics_step::car_physics_step(o, race)?;
         crate::net::race_step::race_step(race, net)?;
     }
-    race.shared
-        .car()
-        .step_clock
-        .set(race.shared.car().step_clock.get().wrapping_add(1));
-    race.shared
-        .car()
-        .run_ticks
-        .set(race.shared.car().run_ticks.get().wrapping_add(1));
+    let value = race.shared.car().step_clock.wrapping_add(1);
+    race.shared.car_mut().step_clock = value;
+    let value = race.shared.car().run_ticks.wrapping_add(1);
+    race.shared.car_mut().run_ticks = value;
     crate::drive::store_car::store_car(&race.shared)?;
     crate::drive::replay_v2_step::after_step(race)?;
     Ok(())
@@ -54,28 +47,27 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
 pub fn replay_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     let (sound, scene) = (o.sound, o.scene);
     let shared = &race.shared;
-    race_steps::check_cars(shared.view.get().race_cars.get())?;
+    race_steps::check_cars(shared.view().race_cars)?;
     crate::drive::choose_shown_cars::choose_shown_cars_in(race, o.net)?;
     crate::drive::keep_replay_frame::keep_replay_frame(race)?;
     crate::drive::play_replay_frame::play_replay_frame(race, o.system)?;
     if race_steps::skids_restart(
-        race.car_blocks().cars[0].step_clock.get(),
-        race.car_blocks().cars[0].previous_step_clock.get(),
+        race.car_blocks().cars[0].step_clock,
+        race.car_blocks().cars[0].previous_step_clock,
     ) {
         crate::race::stage_prefs::init_skidmarks(race)?;
     }
-    race.car_blocks().cars[0]
-        .previous_step_clock
-        .set(race.car_blocks().cars[0].step_clock.get());
+    let value = race.car_blocks().cars[0].step_clock;
+    race.car_blocks_mut().cars[0].previous_step_clock = value;
     race_steps::each_car(
-        || shared.work.get().current_car.get(),
-        || shared.view.get().race_cars.get(),
-        |n| shared.work.get().current_car.set(n),
+        || shared.work().current_car,
+        || shared.view().race_cars,
+        |n| shared.work_mut().current_car = n,
         || car_step(o, race),
     )?;
     crate::drive::replay_check::note(race)?;
     crate::drive::animate_stage::animate_stage(race, scene)?;
-    crate::drive::race_mode_cars::race_mode_cars(race, scene)?;
+    crate::drive::race_mode_cars::race_mode_cars(race)?;
     crate::drive::duel_sound_levels::duel_sound_levels(race, sound);
     crate::drive::countdown_beeps::countdown_beeps(race, o.audio)?;
     crate::drive::two_car_order::two_car_order(race)?;

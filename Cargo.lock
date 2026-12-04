@@ -448,6 +448,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc2k_base"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "rc2k_core",
+ "rc2k_derive",
+]
+
+[[package]]
 name = "rc2k_core"
 version = "0.1.0"
 dependencies = [
@@ -466,20 +475,16 @@ dependencies = [
 name = "rc2k_decomp"
 version = "0.1.0"
 dependencies = [
- "dear-imgui-rs",
- "dear-imgui-sys",
- "libc",
- "mdns-sd",
  "miniz_oxide",
  "rayon",
+ "rc2k_base",
  "rc2k_core",
  "rc2k_derive",
+ "rc2k_platform",
  "rc2k_program",
- "sdl3-sys",
  "smallvec",
  "wasmi",
  "wat",
- "windows-sys",
 ]
 
 [[package]]
@@ -489,6 +494,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "rc2k_platform"
+version = "0.1.0"
+dependencies = [
+ "dear-imgui-rs",
+ "dear-imgui-sys",
+ "libc",
+ "mdns-sd",
+ "miniz_oxide",
+ "rayon",
+ "rc2k_base",
+ "rc2k_core",
+ "sdl3-sys",
+ "windows-sys",
 ]
 
 [[package]]

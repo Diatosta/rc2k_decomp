@@ -6,10 +6,9 @@
 //! `gfx::glyph_store` (`JADE_COLOUR`, `JADE`), converted once when the block is built.
 
 use crate::gfx::typefaces::FontObject;
-use crate::memory::session::PlainDword;
 use std::cell::Cell;
 
-use rc2k_core::strings::text::Font;
+use rc2k_core::strings::text::{Font, FontMode};
 
 /// The fonts, their palettes and glyph tables.
 pub struct FontBlock {
@@ -27,161 +26,120 @@ pub struct FontBlock {
     /// The 13-pixel font's.
     pub font13_glyphs: Cell<u32>,
     /// The palette sheet's 256 dwords.
-    pub palette_sheet: [PlainDword; 256],
+    pub palette_sheet: [Cell<u32>; 256],
     /// The game's six fonts (`gfx::build_game_fonts`): the tyre change's and the name plates'
     /// texts.
     pub game_fonts: [FontObject; 6],
 }
 
+/// The modes of the menus' four fonts: the rest of their fields are the jade font's.
+const MENU_FONT_MODES: [FontMode; 4] = [
+    FontMode::Measure,
+    FontMode::AtX,
+    FontMode::Right,
+    FontMode::Centre,
+];
+
+/// The modes of the game's six fonts (three modes, twice).
+const GAME_FONT_MODES: [FontMode; 6] = [
+    FontMode::AtX,
+    FontMode::Right,
+    FontMode::Centre,
+    FontMode::AtX,
+    FontMode::Right,
+    FontMode::Centre,
+];
+
+/// A menu font: the jade font's palette and glyph table, in `mode`.
+const fn menu_font(mode: FontMode) -> FontObject {
+    FontObject::from_font(Font {
+        first_char: 0x20,
+        last_char: 0x80,
+        mode,
+        flags: 0,
+        spacing: 1,
+        line_height: 9,
+        y_offset: 0,
+        extended_spacing: 6,
+        palette: crate::gfx::glyph_store::JADE_COLOUR,
+        glyph_table: crate::gfx::glyph_store::JADE,
+        box_width: 0,
+    })
+}
+
+/// A game font in `mode`: 25 pixels a line, no palette or glyph table until `build_game_fonts`
+/// sets them.
+const fn game_font(mode: FontMode) -> FontObject {
+    FontObject::from_font(Font {
+        first_char: 0x20,
+        last_char: 0xff,
+        mode,
+        flags: rc2k_core::strings::text::FLAG_KERNING,
+        spacing: 0,
+        line_height: 25,
+        y_offset: 0,
+        extended_spacing: 6,
+        palette: 0,
+        glyph_table: 0,
+        box_width: 0,
+    })
+}
+
 impl FontBlock {
     pub const fn new() -> Self {
+        let mut menu_fonts = [const { menu_font(FontMode::AtX) }; 4];
+        let mut n = 0;
+        while n < menu_fonts.len() {
+            menu_fonts[n] = menu_font(MENU_FONT_MODES[n]);
+            n += 1;
+        }
+        let mut game_fonts = [const { game_font(FontMode::AtX) }; 6];
+        let mut n = 0;
+        while n < game_fonts.len() {
+            game_fonts[n] = game_font(GAME_FONT_MODES[n]);
+            n += 1;
+        }
         FontBlock {
-            menu_fonts: [
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0x80,
-                    mode: 0x4,
-                    flags: 0x0,
-                    spacing: 1,
-                    line_height: 9,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: crate::gfx::glyph_store::JADE_COLOUR,
-                    glyph_table: crate::gfx::glyph_store::JADE,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0x80,
-                    mode: 0x0,
-                    flags: 0x0,
-                    spacing: 1,
-                    line_height: 9,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: crate::gfx::glyph_store::JADE_COLOUR,
-                    glyph_table: crate::gfx::glyph_store::JADE,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0x80,
-                    mode: 0x2,
-                    flags: 0x0,
-                    spacing: 1,
-                    line_height: 9,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: crate::gfx::glyph_store::JADE_COLOUR,
-                    glyph_table: crate::gfx::glyph_store::JADE,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0x80,
-                    mode: 0x3,
-                    flags: 0x0,
-                    spacing: 1,
-                    line_height: 9,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: crate::gfx::glyph_store::JADE_COLOUR,
-                    glyph_table: crate::gfx::glyph_store::JADE,
-                    box_width: 0x0,
-                }),
-            ],
-            palettes: Cell::new(0x0),
-            font27_glyphs: Cell::new(0x0),
-            font23_glyphs: Cell::new(0x0),
-            font21_glyphs: Cell::new(0x0),
-            font13_glyphs: Cell::new(0x0),
-            palette_sheet: [const { PlainDword::new(0x0) }; 256],
-            game_fonts: [
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0xff,
-                    mode: 0x0,
-                    flags: 0x4,
-                    spacing: 0,
-                    line_height: 25,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: 0x0,
-                    glyph_table: 0x0,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0xff,
-                    mode: 0x2,
-                    flags: 0x4,
-                    spacing: 0,
-                    line_height: 25,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: 0x0,
-                    glyph_table: 0x0,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0xff,
-                    mode: 0x3,
-                    flags: 0x4,
-                    spacing: 0,
-                    line_height: 25,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: 0x0,
-                    glyph_table: 0x0,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0xff,
-                    mode: 0x0,
-                    flags: 0x4,
-                    spacing: 0,
-                    line_height: 25,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: 0x0,
-                    glyph_table: 0x0,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0xff,
-                    mode: 0x2,
-                    flags: 0x4,
-                    spacing: 0,
-                    line_height: 25,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: 0x0,
-                    glyph_table: 0x0,
-                    box_width: 0x0,
-                }),
-                FontObject::from_font(Font {
-                    first_char: 0x20,
-                    last_char: 0xff,
-                    mode: 0x3,
-                    flags: 0x4,
-                    spacing: 0,
-                    line_height: 25,
-                    y_offset: 0,
-                    extended_spacing: 6,
-                    palette: 0x0,
-                    glyph_table: 0x0,
-                    box_width: 0x0,
-                }),
-            ],
+            menu_fonts,
+            palettes: Cell::new(0),
+            font27_glyphs: Cell::new(0),
+            font23_glyphs: Cell::new(0),
+            font21_glyphs: Cell::new(0),
+            font13_glyphs: Cell::new(0),
+            palette_sheet: [const { Cell::new(0) }; 256],
+            game_fonts,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// The ten fonts' whole records, as a checksum: a wrong figure shows here.
+    #[test]
+    fn the_fonts_keep_the_bytes_of_the_image() {
+        let block = FontBlock::new();
+        let mut bytes = Vec::new();
+        for object in block.menu_fonts.iter().chain(&block.game_fonts) {
+            let font = object.get();
+            bytes.extend([font.first_char, font.last_char, font.mode as u8, font.flags]);
+            for word in [
+                font.spacing,
+                font.line_height,
+                font.y_offset,
+                font.extended_spacing,
+            ] {
+                bytes.extend(word.to_le_bytes());
+            }
+            for word in [font.palette, font.glyph_table, font.box_width] {
+                bytes.extend(word.to_le_bytes());
+            }
+        }
+        let hash = rc2k_core::checksum::fnv1a(&bytes);
+        assert_eq!(bytes.len(), 10 * 0x20);
+        assert_eq!(hash, 0x3b51_c7bc_da68_e7c4);
+    }
 
     #[test]
     fn menu_fonts_keep_the_images_numbers() {

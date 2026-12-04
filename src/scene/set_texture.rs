@@ -1,9 +1,9 @@
-//! `scene::set_texture`: `d3d::set_texture` with the texture, unless the draw switch is 0. 21
+//! `scene::set_texture`: `draw_calls::states::set_texture` with the texture, unless the draw switch is 0. 21
 //! callers.
 
 use crate::scene::owner::Scene;
 
-/// `d3d::set_texture` with the texture (drawing part `part`'s), unless the switch is 0: on the
+/// `draw_calls::states::set_texture` with the texture (drawing part `part`'s), unless the switch is 0: on the
 /// game's thread, outside the drawing parts.
 pub fn set_texture(part: &crate::scene::scratch_store::PartScratch, scene: &Scene, texture: u32) {
     set_texture_with(
@@ -21,6 +21,6 @@ pub fn set_texture_with(
     texture: u32,
 ) {
     if tables.d3d_drawing_on() != 0 {
-        crate::d3d::set_texture::set_texture(part, texture);
+        crate::draw_calls::states::set_texture::set_texture(part, texture);
     }
 }

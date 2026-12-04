@@ -5,12 +5,14 @@
 //! Refuses a table without its end entry, before anything; raises the fatal error.
 
 use crate::errors::Refused;
-use crate::menu::owner::Menus;
 
 /// The driver's number among the walked ones.
-pub(super) fn find_cpu_team(menus: &Menus, team: u32) -> Result<usize, Refused> {
-    let count = crate::menu::standings::walked(&menus.cars)?;
-    menus.cars.drivers.read().drivers[..count]
+pub(super) fn find_cpu_team(
+    team: u32,
+    data: &crate::game_data::owner::GameData,
+) -> Result<usize, Refused> {
+    let count = crate::menu::standings::walked(&data.cars)?;
+    data.cars.drivers.read().drivers[..count]
         .iter()
         .position(|d| d.name_entry == team)
         .ok_or(

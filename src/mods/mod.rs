@@ -426,6 +426,7 @@ fn log_settings(ids: &[String], values: &Values) {
 /// Finds the mods, puts those switched on in force and says so in the log. Once, at start,
 /// before any file of the game is read.
 pub fn start() {
+    crate::strings::append_string_by_id::set_mod_text(text);
     let found = scan_folders().unwrap_or_else(|why| {
         log(&format!("no mods: {why}"));
         Vec::new()

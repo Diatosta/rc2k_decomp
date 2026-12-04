@@ -6,7 +6,7 @@
 //! a later step comes with the earlier ones done.
 
 use crate::errors::Refused;
-use crate::scene::draw_object_face::draw_object_face_in_game;
+use crate::scene::draw_object_face::draw_object_face_with_steps;
 use crate::scene::draw_object_faces::draw_object_faces;
 use crate::scene::list_object_face::list_object_face;
 use crate::scene::list_object_faces::list_object_faces;
@@ -48,7 +48,7 @@ pub fn draw_object(step: &mut dyn FnMut(Step) -> Result<(), Refused>) -> Result<
 }
 
 /// With the steps' Rust versions.
-pub fn draw_object_in_game(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused> {
+pub fn draw_object_with_steps(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused> {
     // The object's listed faces: filled, sorted and drawn here alone.
     let mut faces = crate::scene::face_list::FaceList::new();
     draw_object(&mut |step| {
@@ -75,7 +75,7 @@ pub fn draw_object_in_game(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Resu
                     &ctx.view.object,
                     &ctx.view.face,
                     &faces,
-                    &mut |face| draw_object_face_in_game(ctx, face),
+                    &mut |face| draw_object_face_with_steps(ctx, face),
                 )?;
             }
         }

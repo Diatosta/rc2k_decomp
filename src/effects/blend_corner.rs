@@ -19,7 +19,7 @@ pub(super) fn blend_corner(
         // `from` and `to` are places of `scene::object_points_store`.
         let src = effects.stage()?.object_points.point(from)?;
         let signs = src.iter().fold(0, |b, &v| (b << 1) | (v >> 31));
-        let f = x87::loaded(&block.factors[signs as usize]);
+        let f = x87::loaded(block.factors[signs as usize]);
         for (c, &s) in src.iter().enumerate() {
             let v = x87::int_lerp_to_int(s as i32, base[c] as i32, f);
             let c = 4 * c as u32;

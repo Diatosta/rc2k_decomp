@@ -6,18 +6,21 @@
 
 use crate::errors::{BadInput, FatalError, Refused};
 use crate::owners::Owners;
+use crate::saves::damaged_file;
 use crate::saves::load_options::load_game_options;
 use crate::saves::options_state::{self, capture};
-use crate::saves::owner::Saves;
+use crate::saves::owner::OPTIONS_PATH;
 use crate::saves::rebuild_car_lists::rebuild_car_lists;
 use rc2k_core::options::files::{self, Asked, Paths, Store};
 use rc2k_core::options::{Options, OptionsError};
-use std::path::{Path, PathBuf};
+use rc2k_core::saves::kept::KeptRead;
+use rc2k_core::strings::own::id::DAMAGED_FILE;
+use std::path::Path;
 
 /// Puts the options into the game's stores, as reading the old file does.
 fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     options_state::apply(o, options)?;
-    rebuild_car_lists(o.menus)?;
+    rebuild_car_lists(&o.data.cars)?;
     o.menus.screens.loop_flags.write().options_loaded = true;
     Ok(())
 }
@@ -44,19 +47,15 @@ impl Store for Disk {
 
     /// Written to a name beside the file, then put in place.
     fn write_whole(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, path)
+        crate::files::write_file::write_whole_atomic(path, bytes)
     }
 }
 
-fn paths(saves: &Saves) -> Result<Paths, Refused> {
-    Ok(Paths {
+fn paths() -> Paths {
+    Paths {
         new: crate::files::host_path(b"var\\rc2k.toml"),
-        old: crate::files::host_path(&crate::files::cstring_in(&saves.files.options_path.read())?),
-    })
+        old: crate::files::host_path(OPTIONS_PATH),
+    }
 }
 
 /// What the command line asked for.
@@ -80,28 +79,29 @@ fn refusal(e: &OptionsError) -> Refused {
 }
 
 /// Reads the old file into the stores (what a settings button will call, with
-/// `--load-old-options` on the command line doing it at start). False if there is none.
-pub fn load_old(o: Owners<'static>) -> Result<bool, Refused> {
+/// `--load-old-options` on the command line doing it at start): what the file came to.
+pub fn load_old(o: Owners<'static>) -> Result<KeptRead, Refused> {
     load_game_options(o)
 }
 
 /// Writes the old file from the stores.
-pub fn save_old(o: Owners<'static>) -> Result<bool, Refused> {
-    crate::saves::save_options::save_options(o, &o.saves.files.options_path)
+pub fn save_old(o: Owners<'static>) -> Result<(), Refused> {
+    crate::saves::save_options::save_options(o, OPTIONS_PATH)
 }
 
-/// The start-up load: the options into the stores. Whether any file was read.
-pub fn load(o: Owners<'static>) -> Result<bool, Refused> {
-    let paths = paths(o.saves)?;
+/// The start-up load: the options into the stores. Which file they came from, if any was read
+/// (a new file that is damaged is told to the player and gives none).
+pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
+    let paths = paths();
     let base = capture(o)?;
     // The old file's own way is the game's reader; its trouble is kept to be raised as it is.
     let mut trouble = None;
     let mut read_old = || match load_old(o) {
-        Ok(true) => capture(o).map(Some).map_err(|e| {
+        Ok(KeptRead::Taken) => capture(o).map(Some).map_err(|e| {
             trouble = Some(e);
             OptionsError::Io("the old options".into())
         }),
-        Ok(false) => Ok(None),
+        Ok(KeptRead::Absent | KeptRead::Damaged) => Ok(None),
         Err(e) => {
             trouble = Some(e);
             Err(OptionsError::Io("the old options".into()))
@@ -111,34 +111,42 @@ pub fn load(o: Owners<'static>) -> Result<bool, Refused> {
     if let Some(e) = trouble {
         return Err(e);
     }
-    let got = got.map_err(|e| refusal(&e))?;
+    // A new file that is not valid TOML is damaged: the game goes on with its defaults and the
+    // next save writes the file again.
+    let got = match got {
+        Err(OptionsError::Text(why)) => {
+            damaged_file::tell(DAMAGED_FILE, "rc2k.toml", &why);
+            return Ok(None);
+        }
+        other => other.map_err(|e| refusal(&e))?,
+    };
     // Values of the new file that were not valid are at their defaults: the player is told
     // (once the window is there).
     if let Some(loaded) = &got
         && !loaded.skipped.is_empty()
     {
-        crate::error_dialog::notice(&crate::error_dialog::text_with(
+        crate::error_dialog::notice_with(
             rc2k_core::strings::own::id::SETTINGS_RESET,
             &loaded.skipped.join(", "),
-        ));
+        );
     }
-    match got {
-        Some(loaded) if loaded.source == files::Source::New => {
-            apply(o, &loaded.options).map(|()| true)
-        }
-        // The old file's values are in the stores already.
-        Some(_) => Ok(true),
-        None => Ok(false),
+    let Some(loaded) = got else {
+        return Ok(None);
+    };
+    // The old file's values are in the stores already.
+    if loaded.source == files::Source::New {
+        apply(o, &loaded.options)?;
     }
+    Ok(Some(loaded.source))
 }
 
 /// The save: the new file always, the old one too when asked for.
-pub fn save(o: Owners<'static>) -> Result<bool, Refused> {
-    let paths = paths(o.saves)?;
+pub fn save(o: Owners<'static>) -> Result<(), Refused> {
+    let paths = paths();
     let options = capture(o)?;
     let mut trouble = None;
     let mut write_old = |_: &Options| {
-        save_old(o).map(|_| ()).map_err(|e| {
+        save_old(o).map_err(|e| {
             trouble = Some(e);
             OptionsError::Io("the old options".into())
         })
@@ -147,8 +155,7 @@ pub fn save(o: Owners<'static>) -> Result<bool, Refused> {
     if let Some(e) = trouble {
         return Err(e);
     }
-    done.map_err(|e| refusal(&e))?;
-    Ok(true)
+    done.map_err(|e| refusal(&e))
 }
 
 #[cfg(test)]
@@ -205,7 +212,10 @@ mod tests {
         let start = kept::HEAD_LEN + lengths[..44].iter().sum::<usize>();
         let both = lengths[44] + lengths[45];
         file[start..start + both].fill(0xFF);
-        file
+        // The audio page's retired switches are off in what the stores hold and write.
+        let mut options = rc2k_core::options::old_file::read(&file).unwrap().unwrap();
+        options.pages.audio.0[1..4].fill(0);
+        rc2k_core::options::old_file::write(&options, 0x0BAD_CAFE)
     }
 
     /// Runs `body` with the stores holding `options`, then puts the stores' options back.
@@ -262,7 +272,7 @@ mod tests {
             Some(held)
         );
         let sum = crate::test_support::hash(text.as_bytes());
-        assert_eq!((text.len(), sum), (200_347, 9_774_075_395_527_410_901));
+        assert_eq!((text.len(), sum), (200_320, 14_046_070_650_433_321_252));
     }
 
     /// Loading the new file through the stores leaves the stores holding what it said, with

@@ -9,7 +9,23 @@
 //! for ever and hang the audio thread): a turn past 5 starts from 0, and after `RETRIES` plays in
 //! a row that stop at their first feed the music stops.
 
+use crate::audio::buffers::Buffer;
 use crate::audio::commands::StreamAction;
+
+/// How a player's start went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Started {
+    Playing,
+    /// It could not play: the player is stopped.
+    NotStarted,
+}
+
+/// Whether a tune's file is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuneFile {
+    Found,
+    Missing,
+}
 
 /// A stream player and what it is told.
 pub trait Player {
@@ -17,8 +33,8 @@ pub trait Player {
     fn playing(&mut self) -> bool;
     /// The volume kept in the player.
     fn keep_volume(&mut self, volume: u32);
-    /// Started on its file: false when it failed.
-    fn start(&mut self) -> Result<bool, Self::Error>;
+    /// Started on its file.
+    fn start(&mut self) -> Result<Started, Self::Error>;
     fn feed(&mut self) -> Result<(), Self::Error>;
     fn stop(&mut self) -> Result<(), Self::Error>;
     /// The kept volume given to its buffer.
@@ -57,7 +73,7 @@ pub fn stream_command<P: Player>(
                 return p.stop();
             }
             p.keep_volume(volume as u32);
-            if !p.start()? {
+            if p.start()? == Started::NotStarted {
                 return p.stop();
             }
         }
@@ -73,7 +89,7 @@ pub fn stream_command<P: Player>(
 pub trait Tunes: Player {
     /// The music path's two digits made `n`'s.
     fn name(&mut self, n: u32);
-    fn exists(&mut self) -> Result<bool, Self::Error>;
+    fn exists(&mut self) -> Result<TuneFile, Self::Error>;
     /// The fix's stop (`RETRIES` plays stopped at once), for the log.
     fn gave_up(&mut self, tune: u32);
 }
@@ -82,7 +98,7 @@ pub trait Tunes: Player {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Music {
     pub next_tune: u32,
-    pub no_music: u32,
+    pub no_music: bool,
     pub turn: u32,
 }
 
@@ -125,7 +141,7 @@ pub fn music_command<P: Tunes>(
             if p.playing() {
                 p.stop()?;
             }
-            if volume <= 0 || m.no_music != 0 {
+            if volume <= 0 || m.no_music {
                 return Ok(());
             }
             if tune == 0 {
@@ -156,7 +172,7 @@ pub fn music_command<P: Tunes>(
                         m.turn + 1
                     };
                     p.name(n);
-                    if p.exists()? {
+                    if p.exists()? == TuneFile::Found {
                         break;
                     }
                     if first == m.turn {
@@ -167,7 +183,7 @@ pub fn music_command<P: Tunes>(
             } else {
                 p.name(tune);
             }
-            if !p.start()? {
+            if p.start()? == Started::NotStarted {
                 return stop_and_forget(p, m);
             }
         }
@@ -213,14 +229,14 @@ pub fn round(at: u32, size: u32) -> u32 {
 /// A stream player: a WAV file played through a looping buffer refilled each turn.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AudioStream {
-    pub playing: u32,
+pub struct AudioStream<File> {
+    pub playing: bool,
     /// An index into the volume table.
     pub volume: u32,
-    pub buffer: u32,
-    /// 1: `file` is open.
-    pub open: u32,
-    pub file: u32,
+    /// The looping buffer it plays through, while it has one.
+    pub buffer: Option<Buffer>,
+    /// The WAV file, while it is open.
+    pub file: Option<File>,
     pub play_cursor: u32,
     /// Where the next bytes go in the buffer.
     pub write_at: u32,
@@ -233,9 +249,7 @@ pub struct AudioStream {
     pub tail: i32,
 }
 
-const _: () = assert!(std::mem::size_of::<AudioStream>() == 0x2C);
-
-impl AudioStream {
+impl<File> AudioStream<File> {
     /// The turn's bytes to write, from the play cursor's new place: what it moved over
     /// (round the buffer), at most `step` (the write place then put that far ahead of the
     /// cursor). None: it has not moved.
@@ -260,15 +274,9 @@ impl AudioStream {
 
     /// The player stopped (`audio::stop_stream`): not playing, its buffer and its open file
     /// forgotten; what to stop and release, what to close.
-    pub fn stop(&mut self) -> (Option<u32>, Option<u32>) {
-        self.playing = 0;
-        let buffer = (self.buffer != 0).then_some(self.buffer);
-        self.buffer = 0;
-        let file = (self.open == 1).then_some(self.file);
-        if file.is_some() {
-            self.open = 0;
-        }
-        (buffer, file)
+    pub fn stop(&mut self) -> (Option<Buffer>, Option<File>) {
+        self.playing = false;
+        (self.buffer.take(), self.file.take())
     }
 
     /// The write place moved on by `moved`, round the buffer.
@@ -286,7 +294,7 @@ impl AudioStream {
         if read == 0 {
             self.tail = self.tail.wrapping_sub(bytes as i32);
             if self.tail < 0 {
-                self.playing = 0;
+                self.playing = false;
             }
         }
         Some(self.silence())
@@ -310,8 +318,8 @@ mod tests {
             play_cursor: 0xF0,
             write_at: 0x30,
             tail: 0x10,
-            playing: 1,
-            ..AudioStream::default()
+            playing: true,
+            ..AudioStream::<u32>::default()
         };
         assert_eq!(s.moved(0x10), Some(0x20));
         assert_eq!(s.moved(0x10), None);
@@ -320,7 +328,7 @@ mod tests {
         assert_eq!(s.write_at, 0x10);
         assert_eq!(
             (s.after_read(8, 8), s.after_read(0x20, 0), s.playing),
-            (None, Some(0), 0)
+            (None, Some(0), false)
         );
     }
 
@@ -342,10 +350,10 @@ mod tests {
         fn keep_volume(&mut self, v: u32) {
             self.volume = v;
         }
-        fn start(&mut self) -> Result<bool, ()> {
+        fn start(&mut self) -> Result<Started, ()> {
             self.log.push(format!("start {}", self.name));
             self.playing = true;
-            Ok(true)
+            Ok(Started::Playing)
         }
         fn feed(&mut self) -> Result<(), ()> {
             if self.feeds_stop > 0 {
@@ -368,8 +376,12 @@ mod tests {
         fn name(&mut self, n: u32) {
             self.name = n;
         }
-        fn exists(&mut self) -> Result<bool, ()> {
-            Ok(self.present.contains(&self.name))
+        fn exists(&mut self) -> Result<TuneFile, ()> {
+            Ok(if self.present.contains(&self.name) {
+                TuneFile::Found
+            } else {
+                TuneFile::Missing
+            })
         }
         fn gave_up(&mut self, _: u32) {
             self.log.push("gave up".into());
@@ -379,11 +391,10 @@ mod tests {
     #[test]
     fn ring_and_stop() {
         let mut s = AudioStream {
-            playing: 1,
+            playing: true,
             volume: 3,
-            buffer: 9,
-            open: 1,
-            file: 7,
+            buffer: Some(Buffer::new(std::num::NonZeroU32::new(9).unwrap())),
+            file: Some(7u32),
             play_cursor: 5,
             write_at: 6,
             format: 0,
@@ -396,8 +407,8 @@ mod tests {
             (s.write_at, s.play_cursor, s.tail, s.format),
             (0x8000, 0, 0x8000, 0x121)
         );
-        assert_eq!(s.stop(), (Some(9), Some(7)));
-        assert_eq!((s.playing, s.buffer, s.open, s.file), (0, 0, 0, 7));
+        assert_eq!(s.stop().0.map(|b| b.number().get()), Some(9));
+        assert_eq!((s.playing, s.buffer, s.file), (false, None, None));
         assert_eq!(s.stop(), (None, None));
     }
 

@@ -37,7 +37,7 @@ pub struct TyreChange {
     pub parts: [u32; 4],
     /// The texture the screen is drawn into (`race::draw_tyre_change`).
     pub texture: u32,
-    /// Its copy on the device (`d3d::copy_to_device_texture`).
+    /// Its copy on the device (`draw_calls::texture_store::copy_to_device_texture`).
     pub device_texture: u32,
     /// 1 once the texture's fixed texts have been drawn.
     pub drawn: u32,

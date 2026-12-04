@@ -8,7 +8,7 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
-use rc2k_core::strings::text::{MODE_AT_X, MODE_MEASURE};
+use rc2k_core::strings::text::FontMode;
 
 /// Pixels kept round the letters in the picture, for the outline.
 const MARGIN: i32 = 4;
@@ -107,6 +107,23 @@ fn tap(picture: &Picture, x: f32, y: f32) -> ([f32; 3], f32) {
     (sum, share)
 }
 
+/// How much of the letters' fill the picture holds round `(x, y)`: the fill of its four nearest
+/// pixels weighted by their share (`Picture::fill`), 0 to 1.
+fn tap_fill(picture: &Picture, x: f32, y: f32) -> f32 {
+    let (x, y) = (x - 0.5, y - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    [
+        (0, 0, (1.0 - fx) * (1.0 - fy)),
+        (1, 0, fx * (1.0 - fy)),
+        (0, 1, (1.0 - fx) * fy),
+        (1, 1, fx * fy),
+    ]
+    .into_iter()
+    .map(|(dx, dy, w)| w * picture.fill(x0 as i32 + dx, y0 as i32 + dy))
+    .sum()
+}
+
 /// The finished picture and how to read its pixels.
 struct Picture {
     pixels: Vec<u8>,
@@ -134,6 +151,22 @@ impl Picture {
         self.raw(x, y)
             .map(|v| [v >> 16 & 0xFF, v >> 8 & 0xFF, v & 0xFF])
     }
+
+    /// How much of the letters' fill the pixel is, 0 to 1: its brightness where it is written
+    /// (the font's fill is white, its outline black, the edge between them grey), 0 elsewhere.
+    fn fill(&self, x: i32, y: i32) -> f32 {
+        let Some(v) = self.raw(x, y) else {
+            return 0.0;
+        };
+        let [r, g, b] = if self.bytes == 4 {
+            [v >> 16 & 0xFF, v >> 8 & 0xFF, v & 0xFF]
+        } else {
+            // 5:6:5, each channel taken out to 8 bits.
+            let c = |value: u32, bits: u32| (value << (8 - bits)) | (value >> (2 * bits - 8));
+            [c(v >> 11 & 0x1F, 5), c(v >> 5 & 0x3F, 6), c(v & 0x1F, 5)]
+        };
+        (r + g + b) as f32 / 765.0
+    }
 }
 
 /// The text drawn into a picture of its own at the font's size; none when the screen is not of
@@ -148,10 +181,10 @@ fn capture_picture(o: Owners<'static>, text: &[u8], object: usize) -> Option<Pic
     bytes.push(0);
     // The font object (the notice font for the game's own notices), drawn from x as given.
     let mut font = o.gfx.fonts.font_block.game_fonts[object].get();
-    font.mode = MODE_AT_X;
+    font.mode = FontMode::AtX;
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let mut measure = font;
-    measure.mode = MODE_MEASURE;
+    measure.mode = FontMode::Measure;
     let text_width =
         crate::text::measure_text::measure_text(&mut measure, &bytes[..], 0, &mut canvas)
             .map_or(0, |m| m.width as i32);
@@ -188,8 +221,8 @@ fn capture_picture(o: Owners<'static>, text: &[u8], object: usize) -> Option<Pic
 /// Draws `text` (ANSI bytes, no NUL) with its letters' top at `top` (in 800 x 600 layout units),
 /// centred across the screen, at `strength` (0 ..= 255). The surface must be locked.
 pub fn draw(o: Owners<'static>, text: &[u8], top: i32, strength: u8) {
-    let screen = o.system.session.screen.get();
-    let area = [0, 0, screen.width.get() as i32, screen.height.get() as i32];
+    let screen = o.system.session.screen.copied();
+    let area = [0, 0, screen.width as i32, screen.height as i32];
     draw_in(o, text, area, top, strength);
 }
 
@@ -197,18 +230,7 @@ pub fn draw(o: Owners<'static>, text: &[u8], top: i32, strength: u8) {
 /// is centred across the area, enlarged by the area's height over 600 (less where the area is
 /// narrower than the text), and its letters' top lies `top` layout units down the area.
 pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, strength: u8) {
-    use crate::gfx::surface::{Target, surface};
-    let screen = o.system.session.screen.get();
-    let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
     let [area_left, area_top, area_w, area_h] = area;
-    let real = surface(o.gfx);
-    let Some(Target::Locked(handle)) = real.target else {
-        return;
-    };
-    let bpp = real.bytes_per_pixel;
-    if !(bpp == 2 || bpp == 4) || real.pitch <= 0 || strength == 0 {
-        return;
-    }
     let Some(picture) = capture_picture(o, text, NOTICE_FONT) else {
         return;
     };
@@ -221,67 +243,116 @@ pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, streng
     );
     let left = area_left + (area_w - dw) / 2;
     let top = area_top + ((top - MARGIN) as f32 * scale).round() as i32;
-    blit_scaled(
-        real,
-        handle,
-        &picture,
-        Placed {
-            left,
-            top,
-            dw,
-            dh,
-            scale,
-        },
-        [0, 0, w, h],
-        strength,
-        None,
-    );
+    let lie = Lie {
+        left: left as f32,
+        top: top as f32,
+        across: scale,
+        down: scale,
+    };
+    paint(o, &picture, lie, [left, top, dw, dh], strength, Ink::Own);
 }
 
-/// Where a picture goes on the screen: its corner and size in pixels, and the factor from its own
-/// pixels.
-#[derive(Clone, Copy)]
-struct Placed {
-    left: i32,
-    top: i32,
-    dw: i32,
-    dh: i32,
-    scale: f32,
-}
-
-/// The picture on the screen's rows as `place` says, cut to `clip` (left, top, right, bottom in
-/// pixels, the right and bottom ones past the last), blended with `strength`. With `tint` the
-/// picture's brightness (against the brightest of the font's, the first of `tint`) is the tint's: the letters take its colour
-/// and the outline stays dark.
-fn blit_scaled(
-    real: crate::gfx::surface::Surface,
-    handle: u32,
-    picture: &Picture,
-    place: Placed,
-    clip: [i32; 4],
-    strength: u8,
-    tint: Option<(u32, [u8; 3])>,
+/// A text's letters without their outline as one shape of the colour `colour` (0xRRGGBB): where
+/// the font's fill is the colour is, its edges as soft as the fill's brightness says. The shape
+/// lies so that the centre of mass of the fill is at the screen's `centre_x` and the first row
+/// with any fill in it at `top`, one of the font's pixels `across` screen pixels wide and `down`
+/// high (the screen's pixels, as floats: a layout's picture is not set on whole pixels). Meant for
+/// the digits the replay viewer puts on its pictures (`rc2k_core::race::viewer_digits`), which
+/// the atlas' own digits are the shape of. The surface must be locked.
+pub fn draw_shape(
+    o: Owners<'static>,
+    text: &[u8],
+    colour: u32,
+    [centre_x, top]: [f32; 2],
+    [across, down]: [f32; 2],
 ) {
-    let Placed {
-        left,
-        top,
-        dw,
-        dh,
-        scale,
-    } = place;
+    let Some(picture) = capture_picture(o, text, NOTICE_FONT) else {
+        return;
+    };
+    let Some(ink) =
+        rc2k_core::race::viewer_digits::ink_of(picture.width, picture.height, |x, y| {
+            picture.fill(x, y)
+        })
+    else {
+        return;
+    };
+    let lie = Lie {
+        left: centre_x - ink.centre_x * across,
+        top: top - ink.top as f32 * down,
+        across,
+        down,
+    };
+    // The screen pixels the picture reaches, one more each side for its soft edge.
+    let rect = [
+        lie.left.floor() as i32 - 1,
+        lie.top.floor() as i32 - 1,
+        (picture.width as f32 * across).ceil() as i32 + 3,
+        (picture.height as f32 * down).ceil() as i32 + 3,
+    ];
+    paint(o, &picture, lie, rect, 255, Ink::Shape(colour));
+}
+
+/// What a picture is painted in.
+#[derive(Clone, Copy)]
+enum Ink {
+    /// The colours of its own pixels.
+    Own,
+    /// The shape of its letters' fill (`Picture::fill`) in this colour (0xRRGGBB).
+    Shape(u32),
+    /// Its letters in the colour `rgb`, as bright as the picture's own pixels are against `peak`,
+    /// the brightest the font has; the outline stays dark.
+    Tint { peak: u32, rgb: [u8; 3] },
+}
+
+/// Where a picture lies on the screen: its top left corner, and how many screen pixels one of its
+/// pixels is wide and high.
+#[derive(Clone, Copy)]
+struct Lie {
+    left: f32,
+    top: f32,
+    across: f32,
+    down: f32,
+}
+
+/// `picture` blended over the screen's pixels in `rect` (left, top, width, height) as it lies
+/// (`lie`), at `strength` (0 ..= 255), in the `ink`. A picture pixel's
+/// share of the screen pixel decides the blend, so edges are soft; the surface must be locked, and
+/// the 16-bit screens take the nearest pixel whole.
+fn paint(
+    o: Owners<'static>,
+    picture: &Picture,
+    lie: Lie,
+    [rect_left, rect_top, rect_w, rect_h]: [i32; 4],
+    strength: u8,
+    ink: Ink,
+) {
+    use crate::gfx::surface::{Target, surface};
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width as i32, screen.height as i32);
+    let real = surface(o.gfx);
+    let Some(Target::Locked(handle)) = real.target else {
+        return;
+    };
     let bpp = real.bytes_per_pixel;
+    if !(bpp == 2 || bpp == 4) || real.pitch <= 0 || strength == 0 {
+        return;
+    }
     let place = crate::gfx::locked_pixels::Place::start(handle);
     // Smaller than the font's size: four taps cover what a screen pixel does.
-    let spread = if scale < 1.0 { 0.25 / scale } else { 0.0 };
-    let taps: &[(f32, f32)] = if scale < 1.0 {
+    let shrunk = lie.across < 1.0 || lie.down < 1.0;
+    let (spread_x, spread_y) = if shrunk {
+        (0.25 / lie.across, 0.25 / lie.down)
+    } else {
+        (0.0, 0.0)
+    };
+    let taps: &[(f32, f32)] = if shrunk {
         &[(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
     } else {
         &[(0.0, 0.0)]
     };
-    for dy in 0..dh {
-        let y = top + dy;
-        let (from, to) = (left.max(clip[0]), (left + dw).min(clip[2]));
-        if !(clip[1]..clip[3]).contains(&y) || to <= from {
+    for y in rect_top..rect_top + rect_h {
+        let (from, to) = (rect_left.max(0), (rect_left + rect_w).min(w));
+        if !(0..h).contains(&y) || to <= from {
             continue;
         }
         let at = (y * real.pitch + from * bpp) as u32;
@@ -291,18 +362,30 @@ fn blit_scaled(
         };
         for x in from..to {
             let k = (x - from) as usize * bpp as usize;
-            let (sx, sy) = ((x - left) as f32 + 0.5, dy as f32 + 0.5);
-            let (sx, sy) = (sx / scale, sy / scale);
+            let sx = ((x as f32 + 0.5) - lie.left) / lie.across;
+            let sy = ((y as f32 + 0.5) - lie.top) / lie.down;
             if bpp == 2 {
-                // A 16-bit screen has no blend: the nearest written pixel, whole.
-                if let Some(v) = picture.raw(sx as i32, sy as i32) {
+                // A 16-bit screen has no blend: the nearest written pixel, whole (a shape: where the
+                // fill is more than half).
+                let at = (sx.floor() as i32, sy.floor() as i32);
+                let value = match ink {
+                    Ink::Shape(rgb) => (picture.fill(at.0, at.1) >= 0.5)
+                        .then(|| crate::input::osk_draw::pixel(rgb, real.bits_per_pixel)),
+                    Ink::Own | Ink::Tint { .. } => picture.raw(at.0, at.1),
+                };
+                if let Some(v) = value {
                     row[k..k + 2].copy_from_slice(&(v as u16).to_le_bytes());
                 }
                 continue;
             }
             let (mut sum, mut share) = ([0f32; 3], 0f32);
             for &(ox, oy) in taps {
-                let (s, c) = tap(picture, sx + ox * spread, sy + oy * spread);
+                let (px, py) = (sx + ox * spread_x, sy + oy * spread_y);
+                if matches!(ink, Ink::Shape(_)) {
+                    share += tap_fill(picture, px, py);
+                    continue;
+                }
+                let (s, c) = tap(picture, px, py);
                 for (a, b) in sum.iter_mut().zip(s) {
                     *a += b;
                 }
@@ -313,15 +396,20 @@ fn blit_scaled(
             if alpha == 0 {
                 continue;
             }
-            let own = {
-                let c = |i: usize| ((sum[i] / (share * taps.len() as f32)).round() as u32).min(255);
-                match tint {
-                    None => c(0) << 16 | c(1) << 8 | c(2),
-                    Some((peak, rgb)) => {
-                        // The letter's brightness against the brightest the font has.
-                        let luma = luma([c(0), c(1), c(2)]);
-                        let level = |t: u8| (u32::from(t) * luma / peak.max(1)).min(255);
-                        level(rgb[0]) << 16 | level(rgb[1]) << 8 | level(rgb[2])
+            let own = match ink {
+                Ink::Shape(rgb) => rgb,
+                Ink::Own | Ink::Tint { .. } => {
+                    let c = |i: usize| {
+                        ((sum[i] / (share * taps.len() as f32)).round() as u32).min(255)
+                    };
+                    match ink {
+                        Ink::Tint { peak, rgb } => {
+                            // The letter's brightness against the brightest the font has.
+                            let luma = luma([c(0), c(1), c(2)]);
+                            let level = |t: u8| (u32::from(t) * luma / peak.max(1)).min(255);
+                            level(rgb[0]) << 16 | level(rgb[1]) << 8 | level(rgb[2])
+                        }
+                        _ => c(0) << 16 | c(1) << 8 | c(2),
                     }
                 }
             };
@@ -331,47 +419,6 @@ fn blit_scaled(
         }
         place.must_write_bytes_at(at, &row, "a notice's row");
     }
-}
-
-#[cfg(phone)]
-/// A run of equal pixels in a row of a text picture.
-pub struct Run {
-    pub x: i32,
-    pub y: i32,
-    pub len: i32,
-    pub rgb: [u8; 3],
-}
-
-/// The text in the notice font as runs of pixels (with the picture's width and height), for a
-/// renderer that draws them as rectangles at any scale. None where the screen is not 32 bits.
-#[cfg(phone)]
-pub fn runs(o: Owners<'static>, text: &[u8]) -> Option<(Vec<Run>, i32, i32)> {
-    if crate::gfx::surface::surface(o.gfx).bytes_per_pixel != 4 {
-        return None;
-    }
-    let picture = capture_picture(o, text, NOTICE_FONT)?;
-    let mut runs: Vec<Run> = Vec::new();
-    for y in 0..picture.height {
-        let mut x = 0;
-        while x < picture.width {
-            let Some(rgb) = picture.written(x, y) else {
-                x += 1;
-                continue;
-            };
-            let mut end = x + 1;
-            while picture.written(end, y) == Some(rgb) {
-                end += 1;
-            }
-            runs.push(Run {
-                x,
-                y,
-                len: end - x,
-                rgb: [rgb[0] as u8, rgb[1] as u8, rgb[2] as u8],
-            });
-            x = end;
-        }
-    }
-    Some((runs, picture.width, picture.height))
 }
 
 /// The pictures of texts already made: (font object, bits per pixel, text) to the picture.
@@ -470,19 +517,62 @@ pub fn draw_run(o: Owners<'static>, run: &rc2k_core::programs::hud::text::TextRu
     } else {
         None
     };
-    blit_scaled(
-        real,
-        handle,
-        &picture,
-        Placed {
-            left,
-            top,
-            dw,
-            dh,
-            scale,
-        },
-        clip,
-        run.colour[3],
-        tint,
-    );
+    // The screen pixels the picture reaches, cut to the clip.
+    let rect_left = left.max(clip[0]);
+    let rect_top = top.max(clip[1]);
+    let rect = [
+        rect_left,
+        rect_top,
+        (left + dw).min(clip[2]) - rect_left,
+        (top + dh).min(clip[3]) - rect_top,
+    ];
+    if rect[2] <= 0 || rect[3] <= 0 {
+        return;
+    }
+    let lie = Lie {
+        left: left as f32,
+        top: top as f32,
+        across: scale,
+        down: scale,
+    };
+    let ink = match tint {
+        Some((peak, rgb)) => Ink::Tint { peak, rgb },
+        None => Ink::Own,
+    };
+    paint(o, &picture, lie, rect, run.colour[3], ink);
+}
+
+#[cfg(phone)]
+pub use crate::platform::touch::Run;
+
+/// The text in the notice font as runs of pixels (with the picture's width and height), for a
+/// renderer that draws them as rectangles at any scale. None where the screen is not 32 bits.
+#[cfg(phone)]
+pub fn runs(o: Owners<'static>, text: &[u8]) -> Option<(Vec<Run>, i32, i32)> {
+    if crate::gfx::surface::surface(o.gfx).bytes_per_pixel != 4 {
+        return None;
+    }
+    let picture = capture_picture(o, text, NOTICE_FONT)?;
+    let mut runs: Vec<Run> = Vec::new();
+    for y in 0..picture.height {
+        let mut x = 0;
+        while x < picture.width {
+            let Some(rgb) = picture.written(x, y) else {
+                x += 1;
+                continue;
+            };
+            let mut end = x + 1;
+            while picture.written(end, y) == Some(rgb) {
+                end += 1;
+            }
+            runs.push(Run {
+                x,
+                y,
+                len: end - x,
+                rgb: [rgb[0] as u8, rgb[1] as u8, rgb[2] as u8],
+            });
+            x = end;
+        }
+    }
+    Some((runs, picture.width, picture.height))
 }

@@ -5,6 +5,7 @@
 //! is written: a refusal leaves the tables as they were.
 
 use crate::Invalid;
+use crate::files::records::RecordKind;
 
 /// A time entry's length.
 pub const ENTRY_LEN: usize = 0x9C;
@@ -73,8 +74,8 @@ pub trait Source {
 /// A championship record (164 bytes) as these functions read it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Record {
-    /// 0 a stage, 3 or 4 a rally's end.
-    pub tag: u32,
+    /// A stage, or a rally's end.
+    pub kind: RecordKind,
     /// The stage's track.
     pub track: u32,
     /// The stage's time (or length).
@@ -106,11 +107,29 @@ pub struct TimeEntry {
     pub checkpoints: Option<[u32; CHECKPOINTS]>,
 }
 
+/// Which of an entry's two time fields a made-up time goes in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeField {
+    /// A stage table's (+0x14).
+    Stage,
+    /// A rally's table's (+0x18).
+    Rally,
+}
+
+impl TimeField {
+    /// The field's place in the entry's bytes.
+    const fn offset(self) -> usize {
+        match self {
+            TimeField::Stage => 0x14,
+            TimeField::Rally => 0x18,
+        }
+    }
+}
+
 impl TimeEntry {
-    /// Into its 0x9C bytes; the time goes at `time_at` (+0x14 in a stage table, +0x18 in a
-    /// rally's).
-    pub fn write(&self, entry: &mut [u8], time_at: usize) {
-        put(entry, time_at, self.time);
+    /// Into its 0x9C bytes; the time goes in `field`.
+    pub fn write(&self, entry: &mut [u8], field: TimeField) {
+        put(entry, field.offset(), self.time);
         put(entry, 0x1C, self.driver.fields[0]);
         put(entry, 8, self.driver.fields[1]);
         put(entry, 0x50, 0xB);
@@ -188,13 +207,13 @@ fn entries(
         .collect()
 }
 
-/// Where the first entry goes (its number) and where an entry's time is.
+/// Where the first entry goes (its number) and which field an entry's time is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     /// 0: the function's own table; 1 .. 6: the rallies' tables.
     pub table: usize,
     pub first: usize,
-    pub time_at: usize,
+    pub field: TimeField,
     pub entries: Vec<TimeEntry>,
 }
 
@@ -203,7 +222,7 @@ impl Block {
     pub fn write(&self, table: &mut [u8]) {
         for (n, e) in self.entries.iter().enumerate() {
             let at = (self.first + n) * ENTRY_LEN;
-            e.write(&mut table[at..at + ENTRY_LEN], self.time_at);
+            e.write(&mut table[at..at + ENTRY_LEN], self.field);
         }
     }
 }
@@ -259,7 +278,7 @@ pub fn stage_times(
         let block = Block {
             table: 0,
             first: record.picked as usize * 10,
-            time_at: 0x14,
+            field: TimeField::Stage,
             entries: entries(src, 10, time, 0x8B, stage, with_checkpoints)?,
         };
         filled.push(block);
@@ -277,9 +296,9 @@ pub enum Championship {
     Checkpoints,
 }
 
-/// The championship's stages (`records` up to its end, tag 0): ten entries each from the
+/// The championship's stages (`records` up to its end, the stages): ten entries each from the
 /// record's time + 24 s, 0x9F apart; then, adding up each stage's +0x18 + 0xB6, at each rally's
-/// end (tag 3 or 4) the sum is used (`Times`: twenty entries of the next rally's table, 0xB2
+/// end the sum is used (`Times`: twenty entries of the next rally's table, 0xB2
 /// apart, the time at +0x18) and restarted. `rally_tables`: which of the six tables exist.
 pub fn championship_times(
     src: &mut dyn Source,
@@ -288,7 +307,10 @@ pub fn championship_times(
     rally_tables: [bool; RALLIES],
     with_checkpoints: bool,
 ) -> Result<Filled, Invalid> {
-    let stages: Vec<&Record> = records.iter().filter(|r| r.tag == 0).collect();
+    let stages: Vec<&Record> = records
+        .iter()
+        .filter(|r| r.kind == RecordKind::Stage)
+        .collect();
     if stages.is_empty() {
         return Err(Invalid("no stages"));
     }
@@ -302,7 +324,7 @@ pub fn championship_times(
         let block = Block {
             table: 0,
             first: n * 10,
-            time_at: 0x14,
+            field: TimeField::Stage,
             entries: entries(
                 src,
                 10,
@@ -317,9 +339,9 @@ pub fn championship_times(
     let mut sum = 0u32;
     let mut rally = 0;
     for record in records {
-        match record.tag {
-            0 => sum = sum.wrapping_add(record.length.wrapping_add(0xB6)),
-            3 | 4 => {
+        match record.kind {
+            RecordKind::Stage => sum = sum.wrapping_add(record.length.wrapping_add(0xB6)),
+            RecordKind::RallyEnd => {
                 if let Championship::Times { stage } = which {
                     if rally == RALLIES {
                         return Err(Invalid("more rallies than tables for them"));
@@ -330,7 +352,7 @@ pub fn championship_times(
                     let block = Block {
                         table: rally + 1,
                         first: 0,
-                        time_at: 0x18,
+                        field: TimeField::Rally,
                         entries: entries(src, RALLY_ENTRIES, sum, 0xB2, stage, with_checkpoints)?,
                     };
                     filled.push(block);
@@ -447,7 +469,7 @@ mod tests {
         assert_eq!(t.log[3], Piece::Number(1000, false));
         assert_eq!(t.log[14], Piece::Number(0, true));
         let mut bytes = [0xAA; ENTRY_LEN];
-        e.write(&mut bytes, 0x14);
+        e.write(&mut bytes, TimeField::Stage);
         assert_eq!(bytes[0x14..0x18], 1000u32.to_le_bytes());
         assert_eq!(bytes[0x50], 0xB);
         assert_eq!(&bytes[0x20..0x22], b"D0");
@@ -492,17 +514,10 @@ mod tests {
             ..Record::default()
         };
         let end = Record {
-            tag: 3,
+            kind: RecordKind::RallyEnd,
             ..Record::default()
         };
-        let records = [
-            s(10, 100),
-            s(20, 200),
-            end,
-            s(30, 300),
-            Record { tag: 4, ..end },
-            s(1, 1),
-        ];
+        let records = [s(10, 100), s(20, 200), end, s(30, 300), end, s(1, 1)];
         let f = championship_times(
             &mut test(),
             &records,

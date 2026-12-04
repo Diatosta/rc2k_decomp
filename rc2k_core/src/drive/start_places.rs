@@ -20,9 +20,6 @@ pub fn check_start(n: u32) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// The grades' mode a started car takes.
-pub const STARTED_MODE: u32 = 2;
-
 /// The car's checkpoint: the lead car's plus the checkpoints on.
 pub fn start_checkpoint(lead: u32, ahead: u32) -> u32 {
     lead.wrapping_add(ahead)

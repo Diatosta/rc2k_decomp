@@ -19,19 +19,22 @@ pub fn handle_edit_keys(
     menus: &Menus,
     system: &System,
     input: &crate::input::owner::Input,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     if !edit_mode(menus) {
         return Ok(());
     }
     use rc2k_core::service::setups::EditPage;
     match EditPage::from_number(menus.screens.state.read().service_ui.box_page) {
-        Some(EditPage::GearRatio) => edit_gear_ratio(menus, system, input, false),
-        Some(EditPage::Tyre) => edit_tyre(menus, system, input, false),
-        Some(EditPage::SteeringSensitivity) => edit_steering_sensitivity(menus, system, input),
-        Some(EditPage::BrakeBalance) => edit_brake_balance(menus, system, input),
-        Some(EditPage::RideHeight) => edit_ride_height(menus, system, input, false),
+        Some(EditPage::GearRatio) => edit_gear_ratio(menus, system, input, false, data),
+        Some(EditPage::Tyre) => edit_tyre(menus, system, input, false, data),
+        Some(EditPage::SteeringSensitivity) => {
+            edit_steering_sensitivity(menus, system, input, data)
+        }
+        Some(EditPage::BrakeBalance) => edit_brake_balance(menus, system, input, data),
+        Some(EditPage::RideHeight) => edit_ride_height(menus, system, input, false, data),
         Some(EditPage::SuspensionStiffness) => {
-            edit_suspension_stiffness(menus, system, input, false)
+            edit_suspension_stiffness(menus, system, input, false, data)
         }
         None => Err(FatalError {
             code: 0x8070_9A9A,

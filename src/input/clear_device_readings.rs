@@ -1,47 +1,41 @@
 //! A device's state copies (`axes`, `buttons`) and
-//! `readings` 0, its `bits` reading 0xE00 (the hat centred).
+//! readings 0, its `bits` reading 0xE00 (the hat centred).
 
-use crate::input::types::InputDevice;
+use crate::input::store::Device;
+use rc2k_core::input::devices::Readings;
 
 /// See the header.
-pub(super) fn clear_device_readings(record: &InputDevice) {
-    // The state copies and the readings 0, the bits reading the hat centred.
-    for axis in &record.axes {
-        axis.set(0);
-    }
-    record.buttons.set(0);
-    for reading in &record.readings {
-        reading.set(0);
-    }
-    record.bits.set(rc2k_core::input::devices::HAT_CENTRED);
+pub(super) fn clear_device_readings(device: &mut Device) {
+    device.record.axes = [0; 3];
+    device.record.buttons = 0;
+    device.link.set_readings(Readings::CLEARED);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::devices::record_bytes;
+    use crate::input::store::DeviceSlot;
 
-    /// The fields cleared are the state copies, the readings and the bits; the rest of the
-    /// record is as it was.
+    /// The state copies, the readings and the bits are cleared; the rest of the record is as it
+    /// was.
     #[test]
     fn clears_the_original_places() {
-        let record = InputDevice::from_bytes(&[0xAA; 0x4F8]);
-        let mut expected = [0xAA; 0x4F8];
-        use rc2k_core::input::devices::{BITS, BUTTONS, HAT_CENTRED, READINGS};
-        let cleared = [
-            (0x2C, 0),
-            (0x30, 0),
-            (0x34, 0),
-            (BUTTONS, 0),
-            (READINGS, 0),
-            (READINGS + 4, 0),
-            (READINGS + 8, 0),
-            (BITS, HAT_CENTRED),
-        ];
-        for (offset, value) in cleared {
-            expected[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-        }
-        clear_device_readings(&record);
-        assert!(record_bytes(&record) == expected);
+        let slot = DeviceSlot::new(2);
+        let mut device = slot.lock();
+        device.record.axes = [1, 2, 3];
+        device.record.buttons = 9;
+        device.record.strength = 33;
+        device.link.set_readings(Readings {
+            steering: 4,
+            brake: 5,
+            throttle: 6,
+            bits: 7,
+        });
+        clear_device_readings(&mut device);
+        assert_eq!(device.record.axes, [0; 3]);
+        assert_eq!(device.record.buttons, 0);
+        assert_eq!(device.record.strength, 33);
+        assert_eq!(device.record.controller, 2);
+        assert_eq!(device.link.readings(), Readings::CLEARED);
     }
 }

@@ -2,7 +2,7 @@
 //! use them, and the table their names come from.
 
 use crate::errors::BadInput;
-use crate::menu::owner::Menus;
+use crate::game_data::owner::Cars;
 use crate::strings::append_string_by_id::push_string;
 
 pub const DRIVERS: u32 = 180;
@@ -12,15 +12,15 @@ const MOST_NAME_ENTRIES: u32 = 0x400;
 pub const NAME_ROOM: usize = 0x20;
 
 /// A driver's record, by number.
-pub struct Driver(crate::menu::drivers_store::Driver);
+pub struct Driver(crate::game_data::drivers_store::Driver);
 
 impl Driver {
-    /// The record of driver `number` among `menus`' drivers.
-    pub fn of(menus: &Menus, number: u32) -> Result<Self, BadInput> {
+    /// The record of driver `number` among the drivers of `cars`.
+    pub fn of(cars: &Cars, number: u32) -> Result<Self, BadInput> {
         if number >= DRIVERS {
             return Err(BadInput("a driver past the 180"));
         }
-        Ok(Self(menus.cars.drivers.read().drivers[number as usize]))
+        Ok(Self(cars.drivers.read().drivers[number as usize]))
     }
 
     /// The class.
@@ -44,7 +44,7 @@ impl Driver {
         if entry >= MOST_NAME_ENTRIES {
             return Err(BadInput("a driver whose name entry is far past the table"));
         }
-        crate::menu::drivers_store::name_string(entry)
+        crate::game_data::drivers_store::name_string(entry)
     }
 
     /// The name's bytes, without a NUL, as `strings::append_string_by_id` writes them.

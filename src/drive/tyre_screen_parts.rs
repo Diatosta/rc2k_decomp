@@ -5,15 +5,8 @@
 //! half by `player`).
 
 use crate::errors::Refused;
-use crate::memory::session::PlainDword;
 use crate::race::owner::Race;
 use rc2k_core::drive::tyre_screen::{fixed_parts, prompt_parts, title_parts};
-
-fn set(cells: &[PlainDword; 4], v: [u32; 4]) {
-    for (cell, x) in cells.iter().zip(v) {
-        cell.set(x);
-    }
-}
 
 /// Its quads (`drive::tyre_quad`).
 pub fn tyre_screen_parts(
@@ -54,22 +47,21 @@ pub fn tyre_screen_parts(
             crate::drive::tyre_parts::set_texture(part, main_texture);
             title_quads = usize::MAX;
         }
-        set(&race.viewer_panel().texture_rect, uv); // ViewerAndKinds.viewer_panel.texture_rect[0]
-        set(&race.viewer_panel().screen_rect, rect); // ViewerAndKinds.viewer_panel.screen_rect[0]
-        {
-            crate::drive::tyre_quad::tyre_quad(
-                race.viewer_panel()
-                    .texture_rect
-                    .each_ref()
-                    .map(crate::memory::session::PlainDword::get),
-                &race.viewer_panel().screen_rect,
-                0xFF_FFFF,
-                race.viewer_panel(),
-                system,
-                part,
-                crate::drive::tyre_parts::Spread::Centred,
-            )
-        }?;
+        let scales = {
+            let mut panel = race.viewer_panel_mut();
+            panel.texture_rect = uv;
+            panel.screen_rect = rect;
+            panel.quad_scales()
+        };
+        crate::drive::tyre_quad::quad_of(
+            uv,
+            rect,
+            0xFF_FFFF,
+            scales,
+            system,
+            part,
+            crate::drive::tyre_parts::Spread::Centred,
+        )?;
     }
     Ok(())
 }

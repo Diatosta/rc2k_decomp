@@ -14,7 +14,7 @@ pub fn next_record_kind(menus: &Menus, system: &System) -> Result<u32, Refused> 
     let index: u32 = screens.event.read().stage_in_section;
     // The scan may run on past the 66 records (to `championship_end` and the event tables):
     // the tables from the championship on, in the image's order, to their end.
-    let tables = &system.records().stage_tables;
+    let tables = &system.records().stage_tables();
     let table = tables.bytes_on(crate::records::stages_store::Piece::Championship);
     let kind = rc2k_core::menu::record_kinds::next_record_kind(&table, section, index)?;
     Ok(kind)

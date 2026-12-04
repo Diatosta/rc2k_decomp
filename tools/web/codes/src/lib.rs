@@ -13,6 +13,7 @@ mod ffi;
 pub mod files;
 
 use files::Files;
+use rc2k_core::files::records::RecordKind;
 use rc2k_core::files::settings;
 use rc2k_core::options::{Options, toml_file};
 use rc2k_core::saves::code::best::{self, DriverNames};
@@ -97,9 +98,9 @@ fn file_tables(hst: &[u8], options: &Options) -> Option<[Vec<u8>; 6]> {
     let championship = &options.records.championship.0;
     let tag = |n: u32| {
         let at = n as usize * best::RECORD_LEN;
-        championship.get(at..at + 4).map_or(u32::MAX, |b| {
+        RecordKind::of(championship.get(at..at + 4).map_or(u32::MAX, |b| {
             u32::from_le_bytes(b.try_into().expect("4 bytes"))
-        })
+        }))
     };
     let sizes = tables::sizes(tables::count_stages(tag).ok()?);
     let mut at = kept::HEAD_LEN;

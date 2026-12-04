@@ -85,7 +85,7 @@ fn ribbon_x87_matches() {
                                 .scene
                                 .scratch
                                 .front_end_polygon(),
-                            &crate::d3d::vertices_store::VERTICES,
+                            &crate::draw_calls::fans::vertices_store::VERTICES,
                             &mut dw.borrow_mut(),
                             &mut vv.borrow_mut(),
                         );

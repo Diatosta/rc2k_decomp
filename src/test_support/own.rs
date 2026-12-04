@@ -30,6 +30,7 @@ macro_rules! own {
 own! {
     race: crate::race::owner::Race = crate::race::owner::Race::new();
     menus: crate::menu::owner::Menus = crate::menu::owner::Menus::new();
+    data: crate::game_data::owner::GameData = crate::game_data::owner::GameData::new();
     strings: crate::strings::owner::Strings = crate::strings::owner::Strings::new();
     system: crate::system::owner::System = crate::system::owner::System::new();
     saves: crate::saves::owner::Saves = crate::saves::owner::Saves::new();
@@ -40,26 +41,26 @@ own! {
     sound: crate::sound::owner::Sound = crate::sound::owner::Sound::new();
 }
 
-/// This test thread's own scene owner; the platform's flush (`d3d::device`) finds its first part's
+/// This test thread's own scene owner; the platform's flush (`draw_calls::fans::noted`) finds its first part's
 /// noted drawing there.
 pub fn scene() -> &'static crate::scene::owner::Scene {
     thread_local! {
         static OWNER: &'static crate::scene::owner::Scene = {
             let scene = build(crate::scene::owner::Scene::new);
-            crate::d3d::device::register_game_scratch(&scene.scratch);
+            crate::draw_calls::fans::noted::register_game_scratch(&scene.scratch);
             scene
         };
     }
     OWNER.with(|owner| *owner)
 }
 
-/// This test thread's own graphics owner; the platform's calls (`d3d::device`) reach its draw
+/// This test thread's own graphics owner; the platform's calls (`draw_calls::fans::noted`) reach its draw
 /// surface and texture tables.
 pub fn gfx() -> &'static crate::gfx::owner::Gfx {
     thread_local! {
         static OWNER: &'static crate::gfx::owner::Gfx = {
             let gfx = build(crate::gfx::owner::Gfx::new);
-            crate::d3d::device::use_in_this_test(gfx);
+            crate::draw_calls::handles::use_in_this_test(gfx);
             gfx
         };
     }
@@ -83,6 +84,7 @@ pub fn owners() -> Owners<'static> {
         net: net(),
         gfx: gfx(),
         menus: menus(),
+        data: data(),
         install: install(),
         saves: saves(),
         strings: strings(),

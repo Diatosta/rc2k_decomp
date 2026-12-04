@@ -1,9 +1,9 @@
 //! Small rules of the car on the ground: skid-mark starts, the whole-number steps of the
 //! surface noise and of the probe points (wheel lift, the bump from the 64 x 64 noise bytes).
 
-/// 1 when `mode` is 2 or 3, else 0.
-pub fn surface_flag(mode: u32) -> u32 {
-    u32::from(mode == 2 || mode == 3)
+/// Whether `mode` is 2 or 3.
+pub fn surface_flag(mode: u32) -> bool {
+    mode == 2 || mode == 3
 }
 
 /// A skid mark's start: its place, a count of 10 and the step it began.
@@ -15,8 +15,8 @@ pub struct SkidStart {
     pub pending: u32,
     /// The step count when it started.
     pub step: u32,
-    /// 1 once started.
-    pub on: u32,
+    /// Set once started.
+    pub on: bool,
     /// 10 once started (the car block's camera switch length, which this start shares).
     pub switch_length: u32,
     /// 0 once started (the camera switch share).
@@ -34,7 +34,7 @@ impl SkidStart {
         let mut count = self.pending;
         if count != 0 {
             self.from = count - 1;
-            self.on = 1;
+            self.on = true;
             self.switch_share = 0;
             self.switch_length = 10;
             count = step();

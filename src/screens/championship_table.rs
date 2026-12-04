@@ -5,6 +5,8 @@
 use crate::errors::{FatalError, Refused};
 use crate::screens::game_screen::{HeldText, held_name};
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::saves::rankings::END;
 use rc2k_core::saves::rankings::HistoryEntry;
 
 const NOT_FOUND: FatalError = FatalError {
@@ -23,7 +25,7 @@ fn find_history_entry(
     // The logic is in `rc2k_core::screens::championship_table::find_history`.
     use rc2k_core::screens::championship_table::find_history;
     let found = find_history(
-        |n| walked.get(n as usize).map_or(u32::MAX, |e| e.first),
+        |n| walked.get(n as usize).map_or(END, |e| e.first),
         |n| (walked[n as usize].group, walked[n as usize].position),
         class,
         position,
@@ -72,7 +74,7 @@ pub fn draw_championship_table(
             HeldText,
         >::new(canvas, o),
         first,
-        menus.play.champ_view.read().event_mode == 0x13,
+        menus.play.champ_view.read().event_mode == EventMode::A8,
         &rows,
     )
 }

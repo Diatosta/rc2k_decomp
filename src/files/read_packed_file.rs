@@ -42,15 +42,11 @@ pub(super) fn read_packed_file(path: &[u8], buffer: &mut [u8]) -> Result<Option<
     // A stream that does not unpack is a damaged file: a trouble the game can go back from.
     let bytes = match unpack(buffer, size) {
         Err(Refused::BadInput(why)) => {
-            crate::program_log::log(&format!(
-                "files: the packed file {} is damaged: {}",
-                String::from_utf8_lossy(path),
-                why.0
-            ));
-            return Err(crate::errors::Recover(
+            return Err(crate::files::damaged_data::damaged_data(
                 "A packed data file of the game is damaged (see rc2k.log).",
-            )
-            .into());
+                &format!("the packed file {}", String::from_utf8_lossy(path)),
+                why.0,
+            ));
         }
         other => other?,
     };

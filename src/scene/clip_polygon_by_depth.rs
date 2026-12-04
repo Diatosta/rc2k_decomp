@@ -6,7 +6,7 @@
 //! `far_clip` false: the own car over the view. Refuses as `scene::clip_polygon_to_screen`.
 
 use crate::errors::BadInput;
-use crate::scene::clip::{Edge, clip_pass, listed_with_records, or_undone};
+use crate::scene::clip::{Edge, clip_pass, list_with_records_into, or_undone};
 
 // ---- game data ----
 
@@ -21,9 +21,10 @@ pub fn clip_polygon_by_depth(
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), BadInput> {
     let polygon_work = &part.polygon;
-    let entries = listed_with_records(polygon_work, poly)?;
+    let mut entries = crate::scene::polygon::Listed::new();
+    list_with_records_into(polygon_work, poly, &mut entries)?;
     or_undone(|| {
-        poly.scalars.borrow_mut().depth_clipped = 1u32;
+        poly.scalars.borrow_mut().depth_clipped = true;
         poly.scalars.borrow_mut().clip_plane = NEAREST as u32;
         let listed = clip_pass(
             part,
@@ -33,7 +34,10 @@ pub fn clip_polygon_by_depth(
             Edge::Depth(NEAREST),
             true,
         )?;
-        let far = far_clip && view.face.borrow().no_far_clip == 0 && switches.far_on != 0;
+        let far = far_clip
+            && view.face.borrow().no_far_clip == 0
+            && switches.far_on != 0
+            && !crate::race::view_cuts::off().depth;
         if far && (poly.scalars.borrow().polygon_vertex_count as i32).wrapping_sub(3) >= 0 {
             let farthest = view.polygon.window.borrow().clip_farthest as i32;
             poly.scalars.borrow_mut().clip_plane = farthest as u32;

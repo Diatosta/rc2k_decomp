@@ -1,32 +1,22 @@
 //! Command 3: loads a list of sounds. For each sound whose record has a file and a copy count
 //! above 0, that many voices are made (while fewer than `VOICES` are in use): found shared voice or
 //! sample read, new voice, `fill_voice`, sample mode, prepare, keep, make and fill buffer; the
-//! voice's flags get `LOADED`. Quitting ends it after any entry. Refuses, before anything is
+//! voice is marked loaded. Quitting ends it after any entry. Refuses, before anything is
 //! done: a list without its -1 within 0x1000 entries, and a sound of 0x1CD or more.
 
 use crate::audio::own::AudioThread;
+use crate::audio::sample_records::FirstVoiceFacts;
 use crate::audio::voices::*;
 use crate::errors::{BadInput, Refused};
 use crate::sound::sets_store::{MenuSounds, SoundSets};
 use crate::system::owner::System;
 use rc2k_core::audio::commands::SoundList;
+use rc2k_core::audio::load::Read;
+use std::sync::atomic::Ordering::Relaxed;
 
 struct GameLoader<'a> {
     audio: &'a AudioThread,
     system: &'a System,
-}
-
-impl<'a> GameLoader<'a> {
-    /// The record, which `make_buffer` takes as its holder value.
-    fn record_at(&self, sound: u32) -> crate::audio::property_sets::Holder {
-        crate::audio::property_sets::Holder::Record(
-            self.audio
-                .sample_records
-                .record(sound)
-                .expect("a sound inside the records")
-                .number,
-        )
-    }
 }
 
 impl rc2k_core::audio::load::Loader for GameLoader<'_> {
@@ -43,11 +33,11 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
             .set_first_voice(sound as usize, voice);
     }
     fn full(&mut self) -> bool {
-        self.audio.state.voice_count.get() == VOICES
+        self.audio.state.facts.voice_count.load(Relaxed) == VOICES
     }
     fn shared(&mut self, at: rc2k_core::audio::load::At) -> Result<u32, Refused> {
         let audio = self.audio;
-        let count = audio.state.voice_count.get();
+        let count = audio.state.facts.voice_count.load(Relaxed);
         Ok({
             crate::audio::samples::find_shared_voice(
                 audio,
@@ -59,7 +49,8 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
             )
         })
     }
-    fn read(&mut self, at: rc2k_core::audio::load::At) -> Result<bool, Refused> {
+    fn read(&mut self, at: rc2k_core::audio::load::At) -> Result<Read, Refused> {
+        use crate::audio::samples::SampleRead;
         use crate::audio::{read_sample_of, samples};
         read_sample_of::read_sample_of(
             &self
@@ -69,10 +60,11 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                 .expect("a sound inside the records"),
             &mut |p| {
                 let name = crate::audio::sample_records::name_in(&self.audio.sample_names, p)?;
-                let problem = match samples::read_sample_in_game(&self.audio.state, &name) {
+                let problem = match samples::read_sample_into_work(&self.audio.state, &name) {
+                    Ok(SampleRead::Found) => return Ok(Read::Done),
                     // A file that is not a sound the game can use stays silent, with one notice.
                     Err(Refused::BadInput(why)) => why.0,
-                    Ok(false) => {
+                    Ok(SampleRead::FileUnreadable) => {
                         let shown = crate::error_dialog::file_name(&name);
                         let there = crate::files::resolve_path::resolve(&name)
                             .and_then(|path| crate::files::file_exists::file_exists(&path))
@@ -83,11 +75,12 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                             crate::program_log::log(&format!(
                                 "audio: the sound {shown} is not there"
                             ));
-                            return Ok(false);
+                            return Ok(Read::Failed);
                         }
                         "the file holds no sample the mixer can play"
                     }
-                    other => return other,
+                    Ok(SampleRead::NotASample) => "the file holds no sample the mixer can play",
+                    Err(other) => return Err(other),
                 };
                 let shown = crate::error_dialog::file_name(&name);
                 crate::program_log::log(&format!(
@@ -98,7 +91,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                     rc2k_core::strings::own::id::BAD_SOUND,
                     &shown,
                 );
-                Ok(false)
+                Ok(Read::Failed)
             },
         )
     }
@@ -113,22 +106,33 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
     ) -> Result<(), Refused> {
         use crate::audio::*;
         let state = &self.audio.state;
-        let record = self.record_at(at.sound);
-        fill_voice::fill_voice_in_game(self.audio, voice_at, self.record(at.sound), shared)?;
+        fill_voice::fill_new_voice(self.audio, voice_at, self.record(at.sound), shared)?;
         let mode = sample_mode::sample_mode_of(
             &self.audio.sample_records,
-            self.audio.state.sound_mode.get(),
+            self.audio.state.facts.sound_mode.get(),
             voice_of(state, voice_at).sound,
         )?;
         update_voice(state, voice_at, |v| samples::prepare_sample(state, v, mode))?;
         update_voice(state, voice_at, |v| keep_sample::keep_sample(state, v))?;
-        make_buffer::make_buffer(state, voice_at, record)?;
-        fill_buffer::fill_buffer(state, &voice_of(state, voice_at))?;
-
+        make_buffer::make_buffer(state, voice_at)?;
+        let ready = voice_of(state, voice_at);
+        fill_buffer::fill_buffer(state, &ready)?;
+        // The game's thread reads the first voice's facts: they stand once it is ready.
+        let record = self.record(at.sound);
+        if record.first_voice == voice_at {
+            self.audio.sample_records.set_first_voice_facts(
+                at.sound as usize,
+                Some(FirstVoiceFacts {
+                    own_frequency: ready.own_frequency,
+                    format: ready.format,
+                    frames: ready.frames,
+                }),
+            );
+        }
         Ok(())
     }
     fn mark_loaded(&mut self, voice: u32) {
-        update_voice(&self.audio.state, voice, |v| v.flags |= LOADED);
+        update_voice(&self.audio.state, voice, |v| v.loaded = true);
     }
     fn quitting(&mut self) -> bool {
         self.system.session.flags.quitting.is_set()
@@ -186,7 +190,7 @@ pub(super) fn load_sounds(
     }
     let mut l = GameLoader { audio, system };
     let loaded = rc2k_core::audio::load::load(&mut l, &entries);
-    crate::remote::sound_loaded(audio.state.voice_count.get(), VOICES, &list);
+    crate::remote::sound_loaded(audio.state.facts.voice_count.load(Relaxed), VOICES, &list);
     loaded
 }
 

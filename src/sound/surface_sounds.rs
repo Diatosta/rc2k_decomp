@@ -79,26 +79,53 @@ pub(super) fn surface_sounds(
 
 // ---- the x87-precision arithmetic ----
 
-/// An x87-precision run in plain Rust over `X`: `volume = volume * 0.25` (the constant 0x3E800000
-/// stored in the scratch cell `t`).
-fn x87_1(sf: &crate::sound::store::SurfaceSounds, t: impl Base) {
+/// `volume = volume * scale`, the constant (as bits) stored in the scratch cell `scratch` and
+/// loaded from there.
+fn scale_volume(sf: &crate::sound::store::SurfaceSounds, scratch: impl Base, scale_bits: u32) {
     let mut work = sf.work.borrow_mut();
-    let t0 = ld(work.volume);
-    mov(t, 0, 0x3E800000);
-    let t1 = fld(t, 0);
-    let t2 = t0 * t1;
-    work.volume = stf(t2);
+    let volume = ld(work.volume);
+    mov(scratch, 0, scale_bits);
+    let scale = fld(scratch, 0);
+    work.volume = stf(volume * scale);
 }
 
-/// An x87-precision run in plain Rust over `X`: `volume = volume * 0.1` (the constant 0x3DCCCCCD
-/// stored in the scratch cell `t`).
+/// `volume = volume * 0.25` (the constant 0x3E800000 stored in the scratch cell `t`).
+fn x87_1(sf: &crate::sound::store::SurfaceSounds, t: impl Base) {
+    scale_volume(sf, t, 0x3E800000);
+}
+
+/// `volume = volume * 0.1` (the constant 0x3DCCCCCD stored in the scratch cell `t`).
 fn x87_2(sf: &crate::sound::store::SurfaceSounds, t: impl Base) {
-    let mut work = sf.work.borrow_mut();
-    let t0 = ld(work.volume);
-    mov(t, 0, 0x3DCCCCCD);
-    let t1 = fld(t, 0);
-    let t2 = t0 * t1;
-    work.volume = stf(t2);
+    scale_volume(sf, t, 0x3DCCCCCD);
+}
+
+/// The four voices' values of one share, loaded.
+fn loaded_shares(
+    object: &crate::sound::store::SoundObjectCell,
+    share: impl Fn(&crate::sound::store::EngineVoice) -> f32,
+) -> [X; 4] {
+    let object = object.borrow();
+    std::array::from_fn(|n| ld(share(&object.voices[n])))
+}
+
+/// `(((0 - s0) + s1) - s2) + s3`
+fn across_of([s0, s1, s2, s3]: [X; 4]) -> X {
+    (((X(0.0) - s0) + s1) - s2) + s3
+}
+
+/// `(((0 + s0) + s1) - s2) - s3`
+fn along_of([s0, s1, s2, s3]: [X; 4]) -> X {
+    (((X(0.0) + s0) + s1) - s2) - s3
+}
+
+/// `((s0 + s1) + s2) + s3`
+fn sum_of([s0, s1, s2, s3]: [X; 4]) -> X {
+    ((s0 + s1) + s2) + s3
+}
+
+/// `(((0 + a0 * b0) + a1 * b1) + a2 * b2) + a3 * b3`
+fn products_sum_of(a: [X; 4], b: [X; 4]) -> X {
+    (0..4).fold(X(0.0), |sum, n| sum + a[n] * b[n])
 }
 
 /// With `a`, `b` the four voices' `share_a`, `share_b`:
@@ -110,66 +137,15 @@ fn x87_2(sf: &crate::sound::store::SurfaceSounds, t: impl Base) {
 /// (a long formula: checked by the tests' `reference_vectors`)
 fn x87_3(bx: &crate::sound::store::SoundObjectCell, sf: &crate::sound::store::SurfaceSounds) {
     let mut work = sf.work.borrow_mut();
-    let t0 = X(0.0);
-    let t1 = ld(bx.borrow().voices[0].share_b);
-    let t2 = t0 - t1;
-    let t3 = ld(bx.borrow().voices[1].share_b);
-    let t4 = t2 + t3;
-    let t5 = ld(bx.borrow().voices[2].share_b);
-    let t6 = t4 - t5;
-    let t7 = ld(bx.borrow().voices[3].share_b);
-    let t8 = t6 + t7;
-    work.across = stf(t8);
-    let t9 = X(0.0);
-    let t10 = ld(bx.borrow().voices[0].share_b);
-    let t11 = t9 + t10;
-    let t12 = ld(bx.borrow().voices[1].share_b);
-    let t13 = t11 + t12;
-    let t14 = ld(bx.borrow().voices[2].share_b);
-    let t15 = t13 - t14;
-    let t16 = ld(bx.borrow().voices[3].share_b);
-    let t17 = t15 - t16;
-    work.along = stf(t17);
-    let t18 = ld(bx.borrow().voices[0].share_a);
-    let t19 = ld(bx.borrow().voices[1].share_a);
-    let t20 = t18 + t19;
-    let t21 = ld(bx.borrow().voices[2].share_a);
-    let t22 = t20 + t21;
-    let t23 = ld(bx.borrow().voices[3].share_a);
-    let t24 = t22 + t23;
-    let t25 = ld(sf.constants.across_scale);
-    let t26 = t24 * t25;
-    bx.borrow_mut().sum_a = to_int(t26) as u32;
-    let t27 = ld(bx.borrow().voices[0].share_b);
-    let t28 = ld(bx.borrow().voices[1].share_b);
-    let t29 = t27 + t28;
-    let t30 = ld(bx.borrow().voices[2].share_b);
-    let t31 = t29 + t30;
-    let t32 = ld(bx.borrow().voices[3].share_b);
-    let t33 = t31 + t32;
-    let t34 = ld(sf.constants.along_scale);
-    let t35 = t33 * t34;
-    bx.borrow_mut().sum_b = to_int(t35) as u32;
-    let t36 = X(0.0);
-    let t37 = ld(bx.borrow().voices[0].share_a);
-    let t38 = ld(bx.borrow().voices[0].share_b);
-    let t39 = t37 * t38;
-    let t40 = t36 + t39;
-    let t41 = ld(bx.borrow().voices[1].share_a);
-    let t42 = ld(bx.borrow().voices[1].share_b);
-    let t43 = t41 * t42;
-    let t44 = t40 + t43;
-    let t45 = ld(bx.borrow().voices[2].share_a);
-    let t46 = ld(bx.borrow().voices[2].share_b);
-    let t47 = t45 * t46;
-    let t48 = t44 + t47;
-    let t49 = ld(bx.borrow().voices[3].share_a);
-    let t50 = ld(bx.borrow().voices[3].share_b);
-    let t51 = t49 * t50;
-    let t52 = t48 + t51;
-    let t53 = ld(sf.constants.volume_scale);
-    let t54 = t52 * t53;
-    work.volume = stf(t54);
+    let shares_a = loaded_shares(bx, |voice| voice.share_a);
+    let shares_b = loaded_shares(bx, |voice| voice.share_b);
+    work.across = stf(across_of(shares_b));
+    work.along = stf(along_of(shares_b));
+    let sum_a = sum_of(shares_a) * ld(sf.constants.across_scale);
+    bx.borrow_mut().sum_a = to_int(sum_a) as u32;
+    let sum_b = sum_of(shares_b) * ld(sf.constants.along_scale);
+    bx.borrow_mut().sum_b = to_int(sum_b) as u32;
+    work.volume = stf(products_sum_of(shares_a, shares_b) * ld(sf.constants.volume_scale));
 }
 
 /// With `c` the four voices' `share_c`:
@@ -179,46 +155,12 @@ fn x87_3(bx: &crate::sound::store::SoundObjectCell, sf: &crate::sound::store::Su
 /// `volume = (c0 + c1 + c2 + c3) * volume_scale`
 fn x87_4(bx: &crate::sound::store::SoundObjectCell, sf: &crate::sound::store::SurfaceSounds) {
     let mut work = sf.work.borrow_mut();
-    let t0 = X(0.0);
-    let t1 = ld(bx.borrow().voices[0].share_c);
-    let t2 = t0 - t1;
-    let t3 = ld(bx.borrow().voices[1].share_c);
-    let t4 = t2 + t3;
-    let t5 = ld(bx.borrow().voices[2].share_c);
-    let t6 = t4 - t5;
-    let t7 = ld(bx.borrow().voices[3].share_c);
-    let t8 = t6 + t7;
-    work.across = stf(t8);
-    let t9 = X(0.0);
-    let t10 = ld(bx.borrow().voices[0].share_c);
-    let t11 = t9 + t10;
-    let t12 = ld(bx.borrow().voices[1].share_c);
-    let t13 = t11 + t12;
-    let t14 = ld(bx.borrow().voices[2].share_c);
-    let t15 = t13 - t14;
-    let t16 = ld(bx.borrow().voices[3].share_c);
-    let t17 = t15 - t16;
-    work.along = stf(t17);
-    let t18 = ld(bx.borrow().voices[0].share_c);
-    let t19 = ld(bx.borrow().voices[1].share_c);
-    let t20 = t18 + t19;
-    let t21 = ld(bx.borrow().voices[2].share_c);
-    let t22 = t20 + t21;
-    let t23 = ld(bx.borrow().voices[3].share_c);
-    let t24 = t22 + t23;
-    let t25 = ld(sf.constants.along_scale);
-    let t26 = t24 * t25;
-    bx.borrow_mut().sum_c = to_int(t26) as u32;
-    let t27 = ld(bx.borrow().voices[0].share_c);
-    let t28 = ld(bx.borrow().voices[1].share_c);
-    let t29 = t27 + t28;
-    let t30 = ld(bx.borrow().voices[2].share_c);
-    let t31 = t29 + t30;
-    let t32 = ld(bx.borrow().voices[3].share_c);
-    let t33 = t31 + t32;
-    let t34 = ld(sf.constants.volume_scale);
-    let t35 = t33 * t34;
-    work.volume = stf(t35);
+    let shares_c = loaded_shares(bx, |voice| voice.share_c);
+    work.across = stf(across_of(shares_c));
+    work.along = stf(along_of(shares_c));
+    let sum_c = sum_of(shares_c) * ld(sf.constants.along_scale);
+    bx.borrow_mut().sum_c = to_int(sum_c) as u32;
+    work.volume = stf(sum_of(shares_c) * ld(sf.constants.volume_scale));
 }
 
 #[cfg(test)]

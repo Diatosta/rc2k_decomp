@@ -1,73 +1,8 @@
-//! A page's pieces made from its list, measured and drawn. A list: flags (0x40 of 0xC0 hidden),
-//! the item count (0: 0x100), the title string, then its items, 0x10 bytes each: a kind (low
-//! four bits: 1 link, 4 edit, 5 text, 6 action) and marks, a font, its string, and an edit's
-//! record. A piece (`crate::install::layout::Piece`): its item's kind and marks, its own kind
-//! (0x10 and up: drawn by its item), its string, its item, then place and size.
+//! What a page is drawn from: its pieces. Each item makes one piece (an edit two: its label and its
+//! field), after the page's title. A piece is placed (`install::layout`), measured and drawn by
+//! its role, in the font its item's marks give it.
 
-/// The most pieces a page has room for.
-pub(crate) const MOST_PIECES: u32 = 85;
-/// The fatal error of an item of a kind the installer does not know.
-pub const UNKNOWN_KIND: u32 = 0x80A9_7451;
-
-/// A list as the layout reads it: its header, its items by number and a text item's font.
-pub trait ListSource {
-    /// The list's flags.
-    fn flags(&self) -> u8;
-    /// Its number of items (0 is 0x100).
-    fn count(&self) -> u8;
-    /// The string id of its title.
-    fn title_text(&self) -> u16;
-    /// Item `k`'s first four bytes: its kind and marks, its font, its string.
-    fn item(&self, k: u32) -> Item;
-    /// The font of a text item's font number.
-    fn text_font(&self, font: u8) -> u8;
-}
-
-/// An item's first four bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Item {
-    /// The kind (low four bits) and marks.
-    pub first: u8,
-    /// A text's font number.
-    pub count: u8,
-    /// The item's string id.
-    pub text: u16,
-}
-
-/// Whether the marks (mask 0xC0) say hidden: bit 0x40.
-pub fn hidden(marks: u8) -> bool {
-    marks & 0xC0 == 0x40
-}
-
-fn count_of(b: u8) -> u32 {
-    if b == 0 { 0x100 } else { b as u32 }
-}
-
-/// Why a page cannot be laid out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LayoutError {
-    /// An item of an unknown kind: fatal error `UNKNOWN_KIND`.
-    UnknownKind,
-    /// More pieces than the page has room for.
-    TooMany,
-}
-
-/// The pieces a list makes, or the error of its unknown kind.
-pub fn count(list: &impl ListSource) -> Result<u32, LayoutError> {
-    let mut n = if hidden(list.flags()) { 0 } else { 1 };
-    for k in 0..count_of(list.count()) {
-        let b = list.item(k).first;
-        if hidden(b) {
-            continue;
-        }
-        n += match b & 0xF {
-            1 | 5 | 6 => 1,
-            4 => 1 + (b & 0x10 == 0) as u32,
-            _ => return Err(LayoutError::UnknownKind),
-        };
-    }
-    Ok(n)
-}
+use super::model::{Marks, TextKind};
 
 /// Whose piece a piece is: the page's title's, or item `n`'s of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,215 +11,84 @@ pub enum Owner {
     Item(u32),
 }
 
-/// A piece made: its first two bytes, its string (`None`: the table's word left as it
-/// was) and its item.
+/// What a piece shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NewPiece {
-    pub marks: u8,
-    pub kind: u8,
-    pub text: Option<u16>,
-    pub owner: Owner,
+pub enum Role {
+    /// The page's title, drawn as the text item of `Owner::Title`.
+    Title,
+    /// A link's text.
+    Link,
+    /// An edit's label: its string, before the field.
+    EditLabel,
+    /// An edit's field.
+    EditValue,
+    /// A text item.
+    Text,
 }
 
-/// The pieces of `list`, in order: the title (kind 0x10) unless the list is hidden; for each item
-/// not hidden, a link a piece of kind 0, an edit a label (1) and a piece (0x12), or with 0x10 one
-/// piece (0x12, the label's string), a text kind 0x10 with its font's bits, an action 0x14. Refused, before any:
-/// an unknown kind, more than `MOST_PIECES`.
-pub fn lay_out(list: &impl ListSource) -> Result<Vec<NewPiece>, LayoutError> {
-    if count(list)? > MOST_PIECES {
-        return Err(LayoutError::TooMany);
-    }
-    let mut out = vec![];
-    let piece = |marks, kind, text, owner| NewPiece {
-        marks,
-        kind,
-        text: Some(text),
-        owner,
-    };
-    if !hidden(list.flags()) {
-        out.push(piece(5, 0x10, list.title_text(), Owner::Title));
-    }
-    for k in 0..count_of(list.count()) {
-        let item = list.item(k);
-        let b = item.first;
-        if hidden(b) {
-            continue;
-        }
-        let (text, owner) = (item.text, Owner::Item(k));
-        match b & 0xF {
-            1 => out.push(piece(b, 0, text, owner)),
-            4 => {
-                // With 0x10 the value's piece goes over the label's, keeping its string.
-                let label = b & 0x10 != 0;
-                if !label {
-                    out.push(piece(b, 1, text, owner));
-                }
-                out.push(NewPiece {
-                    marks: b & 0xEF,
-                    kind: 0x12,
-                    text: label.then_some(text),
-                    owner,
-                });
-            }
-            5 => {
-                let font = list.text_font(item.count);
-                out.push(piece(b, font | 0x10, text, owner));
-            }
-            _ => out.push(piece(b, 0x14, text, owner)),
-        }
-    }
-    Ok(out)
-}
-
-/// A piece's kind once measured: with its item's 0x20, bits 0, 1 moved to bits 2, 3.
-pub fn measured_kind(marks: u8, kind: u8) -> u8 {
-    if marks & 0x20 == 0 {
-        return kind;
-    }
-    let low = kind & 3;
-    (low << 2) | (kind - low)
-}
-
-/// How a piece is measured or drawn.
+/// How a piece is measured and drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
-    /// A plain text kind (no 0x10): its string, in the font of `font_kind` (its item's
-    /// 0x10 and its own kind's low four bits).
-    String { font_kind: u32 },
-    /// By its item's kind: an edit.
+    /// Its string, in the font of `font_kind`.
+    String { font_kind: TextKind },
+    /// The edit item's field.
     Edit,
-    /// A text.
+    /// The text item's text.
     Text,
-    /// An action.
-    Action,
-    /// Any other: nothing.
-    Other,
 }
 
-impl Way {
-    pub fn of(marks: u8, kind: u8) -> Way {
-        if kind & 0x10 == 0 {
-            return Way::String {
-                font_kind: (marks & 0x10) as u32 | (kind & 0xF) as u32,
-            };
-        }
-        match marks & 0xF {
-            4 => Way::Edit,
-            5 => Way::Text,
-            6 => Way::Action,
-            _ => Way::Other,
+impl Role {
+    pub fn way(self) -> Way {
+        match self {
+            Role::Link => Way::String {
+                font_kind: TextKind::Link,
+            },
+            Role::EditLabel => Way::String {
+                font_kind: TextKind::Label,
+            },
+            Role::EditValue => Way::Edit,
+            Role::Title | Role::Text => Way::Text,
         }
     }
 }
 
-/// The colour byte (`InstallerPages.kind_fonts`, 8 a kind) of a piece's marks (bits 6, 7) and kind.
-pub fn colour_at(marks: u8, kind: u32) -> u32 {
-    (marks >> 6) as u32 + 8 * kind
-}
-
-/// The colour byte a piece is measured with: the font's at index 5 in the kind's eight.
-pub fn measure_colour_at(kind: u32) -> u32 {
-    5 + 8 * kind
-}
-
-/// Whether an edit is drawn with the caret after its text: lit (marks 3) and its record
-/// being edited and showing it (bits 0 and 1).
-pub fn caret(marks: u8, record_flags: u8) -> bool {
-    (marks >> 6) & 3 == 3 && record_flags & 1 != 0 && record_flags & 2 != 0
+/// Whether an edit is drawn with the caret after its text: lit, being edited and showing it.
+pub fn caret(marks: Marks, editing: bool, shows_caret: bool) -> bool {
+    marks == Marks::LIT && editing && shows_caret
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    struct List {
-        flags: u8,
-        items: Vec<(u8, u8, u16)>,
-    }
-
-    impl ListSource for List {
-        fn flags(&self) -> u8 {
-            self.flags
-        }
-        fn count(&self) -> u8 {
-            self.items.len() as u8
-        }
-        fn title_text(&self) -> u16 {
-            0x77
-        }
-        fn item(&self, k: u32) -> Item {
-            let (first, count, text) = self.items[k as usize];
-            Item { first, count, text }
-        }
-        fn text_font(&self, font: u8) -> u8 {
-            font + 0x20
-        }
-    }
-
-    fn list(flags: u8, items: &[(u8, u8, u16)]) -> List {
-        List {
-            flags,
-            items: items.to_vec(),
-        }
+    #[test]
+    fn the_roles_are_measured_and_drawn_their_ways() {
+        assert_eq!(
+            Role::Link.way(),
+            Way::String {
+                font_kind: TextKind::Link
+            }
+        );
+        assert_eq!(
+            Role::EditLabel.way(),
+            Way::String {
+                font_kind: TextKind::Label
+            }
+        );
+        assert_eq!(Role::EditValue.way(), Way::Edit);
+        assert_eq!(Role::Title.way(), Way::Text);
+        assert_eq!(Role::Text.way(), Way::Text);
     }
 
     #[test]
-    fn laying_out() {
-        let m = list(0, &[(1, 0, 0x10), (4, 0, 0x12)]);
-        let p = lay_out(&m).unwrap();
-        assert_eq!(count(&m), Ok(p.len() as u32));
-        assert_eq!(p[0].owner, Owner::Title);
-        assert_eq!(p[2].owner, Owner::Item(1));
-        let kinds: Vec<_> = p.iter().map(|p| (p.marks, p.kind, p.text)).collect();
-        assert_eq!(
-            kinds,
-            [
-                (5, 0x10, Some(0x77)),
-                (1, 0, Some(0x10)),
-                (4, 1, Some(0x12)),
-                (4, 0x12, None),
-            ]
-        );
-        let m = list(
-            0x40,
-            &[(0x14, 0, 0x12), (5, 2, 0x13), (0x43, 0, 0), (6, 0, 0x14)],
-        );
-        let p = lay_out(&m).unwrap();
-        let kinds: Vec<_> = p.iter().map(|p| (p.marks, p.kind, p.text)).collect();
-        assert_eq!(
-            kinds,
-            [
-                (4, 0x12, Some(0x12)),
-                (5, 0x32, Some(0x13)),
-                (6, 0x14, Some(0x14))
-            ]
-        );
-        // The kinds of choices and values are not the installer's.
-        for kind in [2, 3, 7] {
-            assert_eq!(
-                lay_out(&list(0, &[(kind, 0, 0)])),
-                Err(LayoutError::UnknownKind)
-            );
-        }
-        let many = vec![(4u8, 0u8, 0u16); 43];
-        assert_eq!(lay_out(&list(0, &many)), Err(LayoutError::TooMany));
-        assert_eq!(lay_out(&list(0x40, &many[..42])).map(|p| p.len()), Ok(84));
-    }
-
-    #[test]
-    fn measuring_and_drawing() {
-        assert_eq!(measured_kind(0, 0x12), 0x12);
-        assert_eq!(measured_kind(0x20, 0x12), 0x18);
-        assert_eq!(measured_kind(0x20, 0x13), 0x1C);
-        assert_eq!(Way::of(0x13, 2), Way::String { font_kind: 0x12 });
-        assert_eq!(Way::of(4, 0x12), Way::Edit);
-        assert_eq!(Way::of(5, 0x30), Way::Text);
-        assert_eq!(Way::of(6, 0x14), Way::Action);
-        assert_eq!(Way::of(1, 0x14), Way::Other);
-        assert_eq!(colour_at(0xC4, 2), 3 + 16);
-        assert_eq!(measure_colour_at(2), 21);
-        assert!(caret(0xC4, 3));
-        assert!(!caret(0x84, 3));
-        assert!(!caret(0xC4, 1));
+    fn the_caret_shows_in_a_lit_edit_that_is_being_edited() {
+        let unusable = Marks {
+            hidden: false,
+            unusable: true,
+        };
+        assert!(caret(Marks::LIT, true, true));
+        assert!(!caret(unusable, true, true));
+        assert!(!caret(Marks::LIT, false, true));
+        assert!(!caret(Marks::LIT, true, false));
     }
 }

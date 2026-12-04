@@ -6,10 +6,11 @@ pub(crate) mod show_report_at_exit;
 
 /// The reporter's variables.
 pub mod state {
-    use crate::memory::session::{Byte, Bytes, Dword};
+    use crate::memory::session::{Byte, Bytes};
+    use std::sync::atomic::AtomicU32;
 
     /// The code of the error being reported.
-    pub static CODE: Dword = Dword::new(0);
+    pub static CODE: AtomicU32 = AtomicU32::new(0);
     /// The error's message, or none.
     pub static MESSAGE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
 

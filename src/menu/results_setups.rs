@@ -18,10 +18,13 @@ use crate::system::owner::System;
 
 const POSITION_LIMIT: u32 = 16;
 
-fn players(menus: &Menus, n: u32) -> Result<Vec<crate::menu::standings::PlayerCell<'_>>, Refused> {
+fn players<'a>(
+    n: u32,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<Vec<crate::menu::standings::PlayerCell<'a>>, Refused> {
     (0..n)
         .map(|k| {
-            crate::menu::player::player(menus, k)
+            crate::game_data::player::player(&data.slots, k)
                 .ok_or_else(|| BadInput("a player past the four").into())
         })
         .collect()
@@ -36,7 +39,11 @@ fn player_at(offset: u32) -> Result<usize, Refused> {
 }
 
 /// The ranking of `rank_stage_times` (`by_totals` false) or `rank_totals`.
-pub fn rank(menus: &Menus, by_totals: bool) -> Result<(), Refused> {
+pub fn rank(
+    menus: &Menus,
+    by_totals: bool,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let values: Vec<u32> = if by_totals {
         menus
             .play
@@ -47,7 +54,7 @@ pub fn rank(menus: &Menus, by_totals: bool) -> Result<(), Refused> {
             .map(|p| p.total)
             .collect()
     } else {
-        players(menus, 4)?.iter().map(|&r| r.get().time).collect()
+        players(4, data)?.iter().map(|&r| r.get().time).collect()
     };
     let pairs =
         rc2k_core::menu::results::rank([values[0], values[1], values[2], values[3]], by_totals);
@@ -73,16 +80,16 @@ pub fn rank(menus: &Menus, by_totals: bool) -> Result<(), Refused> {
 
 /// The stage record's `race_stage`, the time the bonus is counted from.
 fn stage_time(screens: &Screens, system: &System) -> Result<u32, Refused> {
-    let records = system.records().stage_tables.group_event_table(
+    let records = system.records().stage_tables().group_event_table(
         screens.event.read().stage.group,
         screens.event.read().stage.sub,
     )?;
     Ok(crate::records::stages_store::row(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         records,
         screens.event.read().stage.number,
     )?
-    .record(&system.records().stage_tables)?
+    .record(&system.records().stage_tables())?
     .race_stage())
 }
 
@@ -94,8 +101,13 @@ fn points(position: u32) -> Result<u32, Refused> {
 }
 
 /// `menu::score_four_players` (`n` 4) or `score_two_players` (`n` 2).
-pub fn score(menus: &Menus, system: &System, n: usize) -> Result<(), Refused> {
-    let records = players(menus, n as u32)?;
+pub fn score(
+    menus: &Menus,
+    system: &System,
+    n: usize,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let records = players(n as u32, data)?;
     let target = stage_time(&menus.screens, system)?;
     let times: Vec<u32> = records.iter().map(|&r| r.get().time).collect();
     let positions: Vec<u32> = if n == 2 {
@@ -134,18 +146,32 @@ pub fn score(menus: &Menus, system: &System, n: usize) -> Result<(), Refused> {
     Ok(())
 }
 
-pub(super) fn rank_stage_times(menus: &Menus) -> Result<(), Refused> {
-    rank(menus, false)
+pub(super) fn rank_stage_times(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    rank(menus, false, data)
 }
 
-pub(super) fn rank_totals(menus: &Menus) -> Result<(), Refused> {
-    rank(menus, true)
+pub(super) fn rank_totals(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    rank(menus, true, data)
 }
 
-pub(super) fn score_four_players(menus: &Menus, system: &System) -> Result<(), Refused> {
-    score(menus, system, 4)
+pub(super) fn score_four_players(
+    menus: &Menus,
+    system: &System,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    score(menus, system, 4, data)
 }
 
-pub(super) fn score_two_players(menus: &Menus, system: &System) -> Result<(), Refused> {
-    score(menus, system, 2)
+pub(super) fn score_two_players(
+    menus: &Menus,
+    system: &System,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    score(menus, system, 2, data)
 }

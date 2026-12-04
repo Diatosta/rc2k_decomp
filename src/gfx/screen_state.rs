@@ -1,16 +1,12 @@
 //! The screen mode's choice and the draw surface's description (what `gfx::try_screen_mode` leaves
 //! of the mode chosen, `platform` presents, the race's drawing code writes pixels through).
-//! The draw surface is atomic cells; the mode choice plain ones.
+//! Both are plain cells: only the game's thread reaches them (the presented picture's place, which
+//! the drawing threads read, is `draw_calls::handles::PresentedFrame`).
 
-use crate::memory::session::Dword;
 use std::cell::Cell;
 
 /// The screen mode chosen.
 pub struct ScreenMode {
-    /// The depth formats' bits (`gfx::mark_3d_modes`).
-    pub depth_bits: Cell<u32>,
-    /// The extra flags.
-    pub depth_extra: Cell<u32>,
     /// The flags of the screen mode in use.
     pub mode_flags: Cell<u32>,
     /// The menus' screen mode.
@@ -22,8 +18,6 @@ pub struct ScreenMode {
 impl ScreenMode {
     pub const fn new() -> Self {
         ScreenMode {
-            depth_bits: Cell::new(0),
-            depth_extra: Cell::new(0),
             mode_flags: Cell::new(0),
             menu_mode: Cell::new(0),
             race_mode: Cell::new(0),
@@ -31,65 +25,56 @@ impl ScreenMode {
     }
 }
 
-/// The surface the screen is drawn on (atomic cells: the drawing threads read it).
+/// The surface the screen is drawn on.
 pub struct DrawSurface {
-    /// The presented picture's row pitch (`platform`).
-    pub present_pitch: Dword,
-    /// The presented picture's pixels.
-    pub present_pixels: Dword,
     /// The bytes after a row.
-    pub present_gap: Dword,
-    /// The picture is upside down.
-    pub flipped: Dword,
+    pub present_gap: Cell<u32>,
     /// The frames presented.
-    pub frames: Dword,
-    /// The surface's left (`Surface`, 0x30 bytes).
-    pub x: Dword,
+    pub frames: Cell<u32>,
+    /// The surface's left.
+    pub x: Cell<u32>,
     /// Its top.
-    pub y: Dword,
+    pub y: Cell<u32>,
     /// Its width.
-    pub width: Dword,
+    pub width: Cell<u32>,
     /// Its height (rows).
-    pub height: Dword,
+    pub height: Cell<u32>,
     /// Bits a pixel.
-    pub bits_per_pixel: Dword,
+    pub bits_per_pixel: Cell<u32>,
     /// Bytes a pixel.
-    pub bytes_per_pixel: Dword,
+    pub bytes_per_pixel: Cell<u32>,
     /// Bytes a row.
-    pub row_bytes: Dword,
+    pub row_bytes: Cell<u32>,
     /// Dwords a row.
-    pub row_dwords: Dword,
+    pub row_dwords: Cell<u32>,
     /// The pixel format record, by handle (`gfx::pixel_format::layout`).
-    pub format: Dword,
+    pub format: Cell<u32>,
     /// The row pitch.
-    pub pitch: Dword,
+    pub pitch: Cell<u32>,
     /// The pixels (a pointer).
-    pub pixels: Dword,
+    pub pixels: Cell<u32>,
     /// The bytes after a row's pixels.
-    pub row_gap: Dword,
+    pub row_gap: Cell<u32>,
 }
 
 impl DrawSurface {
     /// The surface.
     pub const fn new() -> Self {
         DrawSurface {
-            present_pitch: Dword::new(0x0),
-            present_pixels: Dword::new(0x0),
-            present_gap: Dword::new(0x0),
-            flipped: Dword::new(0x0),
-            frames: Dword::new(0x0),
-            x: Dword::new(0x0),
-            y: Dword::new(0x0),
-            width: Dword::new(0x0),
-            height: Dword::new(0x0),
-            bits_per_pixel: Dword::new(0x0),
-            bytes_per_pixel: Dword::new(0x0),
-            row_bytes: Dword::new(0x0),
-            row_dwords: Dword::new(0x0),
-            format: Dword::new(crate::gfx::pixel_format::SCREEN_FORMAT),
-            pitch: Dword::new(0x0),
-            pixels: Dword::new(0x0),
-            row_gap: Dword::new(0x0),
+            present_gap: Cell::new(0x0),
+            frames: Cell::new(0x0),
+            x: Cell::new(0x0),
+            y: Cell::new(0x0),
+            width: Cell::new(0x0),
+            height: Cell::new(0x0),
+            bits_per_pixel: Cell::new(0x0),
+            bytes_per_pixel: Cell::new(0x0),
+            row_bytes: Cell::new(0x0),
+            row_dwords: Cell::new(0x0),
+            format: Cell::new(crate::gfx::pixel_format::SCREEN_FORMAT),
+            pitch: Cell::new(0x0),
+            pixels: Cell::new(0x0),
+            row_gap: Cell::new(0x0),
         }
     }
 }

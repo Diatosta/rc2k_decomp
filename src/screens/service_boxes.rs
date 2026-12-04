@@ -2,7 +2,6 @@
 //! see-through quads (`scene::draw_tinted_quad`), and the outlines and frames built from them.
 
 use crate::errors::Refused;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 
 /// One quad: x .. x + w, y .. y + h, the colour and see-through, then `draw_tinted_quad`.
@@ -118,7 +117,7 @@ pub(super) fn chosen_frame(
     o: Owners<'static>,
     item: u32,
     setup: &crate::service::owner::SetupItem,
-    flag: &dyn DwordLike,
+    chosen_item: bool,
     first_x: u32,
     step: u32,
     cells: u32,
@@ -129,7 +128,7 @@ pub(super) fn chosen_frame(
         if screens.state.read().service_ui.box_shown && screens.loop_flags.read().item == item {
             blinking
         } else {
-            setup.installed.get() != setup.chosen.get() || flag.get() == 1
+            setup.installed.get() != setup.chosen.get() || chosen_item
         };
     let chosen = setup.chosen.get();
     if wanted && chosen < cells {

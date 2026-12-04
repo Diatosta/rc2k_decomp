@@ -2,7 +2,6 @@
 //! once, and where the pause only gives time to read, a key (or a pad's button) ends it.
 
 use crate::owners::Owners;
-use rc2k_core::system::time::{time_up, wait_end};
 
 /// How often a pause looks at the window's events, in milliseconds.
 const LOOK_MS: u32 = 10;
@@ -25,7 +24,7 @@ fn wait(o: Owners<'static>, milliseconds: u32, key: Key) {
     use crate::input::take_key::{pending_key, take_key};
     use std::sync::atomic::Ordering;
     let clock = &o.system.session.picture_clock;
-    let end = wait_end(tick_count(clock), milliseconds);
+    let end = tick_count(clock).after(milliseconds);
     loop {
         crate::shell::frame::pump_messages_now(o);
         let ended = match key {
@@ -34,10 +33,10 @@ fn wait(o: Owners<'static>, milliseconds: u32, key: Key) {
             Key::Ignored => false,
         };
         let now = tick_count(clock);
-        if ended || o.system.session.flags.quitting.is_set() || time_up(now, end) {
+        if ended || o.system.session.flags.quitting.is_set() || now.has_reached(end) {
             return;
         }
-        crate::clock::sleep::sleep(end.wrapping_sub(now).min(LOOK_MS));
+        crate::clock::sleep::sleep(end.since(now).min(LOOK_MS));
     }
 }
 

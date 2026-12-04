@@ -4,8 +4,10 @@
 //! before changing anything.
 
 use crate::errors::Refused;
-use crate::menu::owner::{Play, Screens};
+use crate::game_data::players_store::PlayerSlots;
+use crate::menu::owner::Screens;
 use crate::menu::standings::*;
+use rc2k_core::menu::modes::ClassMode;
 use rc2k_core::menu::standings::Numbering;
 
 /// Gives every entry of `table` a figure of 0 (table A, `figure`) or a position of 0
@@ -36,15 +38,15 @@ pub(super) fn clear_standings(
 /// `EventState.standings_count`.
 pub(super) fn number_all(
     screens: &Screens,
-    play: &Play,
+    slots: &PlayerSlots,
     table: Which,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<Numbered, Refused> {
-    let grouped = screens.state.read().menus.class_mode == 2;
+    let grouped = screens.state.read().menus.class_mode == ClassMode::Championship;
     let numbering = Numbering::All { grouped };
     let numbered = match table {
-        Which::A => number_table(play, tables, table, numbering, |p| &mut p.number_all_a)?,
-        Which::B => number_table(play, tables, table, numbering, |p| &mut p.number_all_b)?,
+        Which::A => number_table(slots, tables, table, numbering, |p| &mut p.number_all_a)?,
+        Which::B => number_table(slots, tables, table, numbering, |p| &mut p.number_all_b)?,
     };
     if table == Which::A {
         screens.event.write().standings_count = numbered.last_number;
@@ -55,17 +57,17 @@ pub(super) fn number_all(
 /// Numbers the entries of group `class` of `table` 1, 2, .. in order, each player's number
 /// also into its record.
 pub(super) fn number_standings(
-    play: &Play,
+    slots: &PlayerSlots,
     table: Which,
     class: u32,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<Numbered, Refused> {
     let numbering = Numbering::Group(class);
     match table {
-        Which::A => number_table(play, tables, table, numbering, |p| {
+        Which::A => number_table(slots, tables, table, numbering, |p| {
             &mut p.number_standings_a
         }),
-        Which::B => number_table(play, tables, table, numbering, |p| {
+        Which::B => number_table(slots, tables, table, numbering, |p| {
             &mut p.number_standings_b
         }),
     }

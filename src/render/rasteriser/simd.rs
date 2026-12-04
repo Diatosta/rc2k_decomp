@@ -94,16 +94,16 @@ pub(super) fn from_f32s(a: [f32; 4]) -> __m128 {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[inline]
 #[cfg_attr(not(target_arch = "aarch64"), target_feature(enable = "sse2"))]
-pub(super) fn compare4(function: u32, value: __m128, reference: __m128) -> __m128 {
+pub(super) fn compare4(function: Comparison, value: __m128, reference: __m128) -> __m128 {
     match function {
-        1 => _mm_setzero_ps(),
-        2 => _mm_cmplt_ps(value, reference),
-        3 => _mm_cmpeq_ps(value, reference),
-        4 => _mm_cmple_ps(value, reference),
-        5 => _mm_cmpgt_ps(value, reference),
-        6 => _mm_cmpneq_ps(value, reference),
-        7 => _mm_cmpge_ps(value, reference),
-        _ => _mm_castsi128_ps(_mm_set1_epi32(-1)),
+        Comparison::Never => _mm_setzero_ps(),
+        Comparison::Less => _mm_cmplt_ps(value, reference),
+        Comparison::Equal => _mm_cmpeq_ps(value, reference),
+        Comparison::LessOrEqual => _mm_cmple_ps(value, reference),
+        Comparison::Greater => _mm_cmpgt_ps(value, reference),
+        Comparison::NotEqual => _mm_cmpneq_ps(value, reference),
+        Comparison::GreaterOrEqual => _mm_cmpge_ps(value, reference),
+        Comparison::Always => _mm_castsi128_ps(_mm_set1_epi32(-1)),
     }
 }
 
@@ -170,24 +170,28 @@ pub(super) fn lerp4(a: __m128i, b: __m128i, w: __m128i) -> __m128i {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[inline]
 #[cfg_attr(not(target_arch = "aarch64"), target_feature(enable = "sse2"))]
-pub(super) fn factor4(blend: u32, source: &[__m128; 4], target: &[__m128; 4]) -> [__m128; 4] {
+pub(super) fn factor4(
+    blend: BlendFactor,
+    source: &[__m128; 4],
+    target: &[__m128; 4],
+) -> [__m128; 4] {
     let one = _mm_set1_ps(1.0);
     let less = |x: __m128| _mm_sub_ps(one, x);
     match blend {
-        1 => [_mm_setzero_ps(); 4],
-        3 => *source,
-        4 => source.map(less),
-        5 => [source[3]; 4],
-        6 => [less(source[3]); 4],
-        7 => [target[3]; 4],
-        8 => [less(target[3]); 4],
-        9 => *target,
-        10 => target.map(less),
-        11 => {
+        BlendFactor::Zero => [_mm_setzero_ps(); 4],
+        BlendFactor::SourceColour => *source,
+        BlendFactor::OneMinusSourceColour => source.map(less),
+        BlendFactor::SourceAlpha => [source[3]; 4],
+        BlendFactor::OneMinusSourceAlpha => [less(source[3]); 4],
+        BlendFactor::TargetAlpha => [target[3]; 4],
+        BlendFactor::OneMinusTargetAlpha => [less(target[3]); 4],
+        BlendFactor::TargetColour => *target,
+        BlendFactor::OneMinusTargetColour => target.map(less),
+        BlendFactor::SourceAlphaSaturate => {
             let f = _mm_min_ps(source[3], less(target[3]));
             [f, f, f, one]
         }
-        _ => [one; 4],
+        BlendFactor::One => [one; 4],
     }
 }
 
@@ -275,15 +279,23 @@ impl Triangle<'_> {
                     let ty = _mm_sub_ps(_mm_mul_ps(v, th), half);
                     let (ix, iy) = (floor4(tx), floor4(ty));
                     let scale = _mm_set1_ps(256.0);
-                    let wx =
-                        _mm_cvttps_epi32(_mm_mul_ps(_mm_sub_ps(tx, _mm_cvtepi32_ps(ix)), scale));
-                    let wy =
-                        _mm_cvttps_epi32(_mm_mul_ps(_mm_sub_ps(ty, _mm_cvtepi32_ps(iy)), scale));
+                    // The weights held to 0 ..= 256, as `Texels::bilinear` does.
+                    let weight = |t: __m128, whole: __m128i| {
+                        clamp4(
+                            _mm_cvttps_epi32(_mm_mul_ps(
+                                _mm_sub_ps(t, _mm_cvtepi32_ps(whole)),
+                                scale,
+                            )),
+                            256,
+                        )
+                    };
+                    let (wx, wy) = (weight(tx, ix), weight(ty, iy));
                     let (xs, ys) = (i32s(ix), i32s(iy));
                     let [t00, t10, t01, t11] = match texels.quad4(ix, iy) {
                         Some(quad) => quad,
                         None => {
-                            let (xs1, ys1) = (xs.map(|x| x + 1), ys.map(|y| y + 1));
+                            let (xs1, ys1) =
+                                (xs.map(|x| x.wrapping_add(1)), ys.map(|y| y.wrapping_add(1)));
                             [
                                 texels.fetch4(&xs, &ys, live),
                                 texels.fetch4(&xs1, &ys, live),
@@ -304,9 +316,9 @@ impl Triangle<'_> {
                 };
                 let texel = channels4(argb);
                 out = match self.mixing {
-                    1 | 7 => texel,
-                    4 => [0, 1, 2, 3].map(|c| _mm_mul_ps(texel[c], colour[c])),
-                    _ => [
+                    Mixing::Texel => texel,
+                    Mixing::Product => [0, 1, 2, 3].map(|c| _mm_mul_ps(texel[c], colour[c])),
+                    Mixing::Modulate => [
                         _mm_mul_ps(texel[0], colour[0]),
                         _mm_mul_ps(texel[1], colour[1]),
                         _mm_mul_ps(texel[2], colour[2]),

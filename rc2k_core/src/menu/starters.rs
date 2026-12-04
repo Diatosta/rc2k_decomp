@@ -1,6 +1,7 @@
 //! The championships' starters: the start menus' items that set a championship up for one to four
 //! players and run it, on the game's variables and callees through `Event`.
 
+use super::event::{EventKind, EventType};
 use super::leaving::Switch;
 
 /// The two championships.
@@ -34,11 +35,11 @@ pub struct Starter {
 }
 
 impl Starter {
-    /// `Event.event_type`.
-    pub fn event_type(self) -> u32 {
+    /// The kind of event the starter runs.
+    pub fn event_type(self) -> EventType {
         match self.championship {
-            Championship::First => 4,
-            Championship::A8 => 5,
+            Championship::First => EventType::Championship,
+            Championship::A8 => EventType::A8Championship,
         }
     }
 
@@ -51,14 +52,14 @@ impl Starter {
         }
     }
 
-    /// `Event.event_kind`, the event mode (`menu::run_event_races`).
-    pub fn mode(self) -> u32 {
+    /// How the event's players take part (`menu::run_event_races`).
+    pub fn mode(self) -> EventKind {
         match self.seats {
-            Seats::One => 9,
-            Seats::Split => 0xA,
-            Seats::Two => 0xB,
-            Seats::Three | Seats::SplitThree => 0xC,
-            Seats::Four | Seats::SplitFour => 0xD,
+            Seats::One => EventKind::ChampionshipOne,
+            Seats::Split => EventKind::ChampionshipSplit,
+            Seats::Two => EventKind::ChampionshipTwo,
+            Seats::Three | Seats::SplitThree => EventKind::ChampionshipThree,
+            Seats::Four | Seats::SplitFour => EventKind::ChampionshipFour,
         }
     }
 
@@ -75,8 +76,6 @@ impl Starter {
 /// The game's variables a starter writes or reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Var {
-    /// `Event.event_type`.
-    EventType,
     /// `CarTable.last_car`.
     RepairSet,
     /// `Event.player_count`.
@@ -90,8 +89,6 @@ pub enum Var {
     Continuing,
     /// The current player.
     Current,
-    /// `Event.event_kind`.
-    EventMode,
 }
 
 pub use super::car_lists::CarList;
@@ -118,6 +115,10 @@ pub trait Event {
     type Error;
     fn get(&mut self, v: Var) -> u32;
     fn set(&mut self, v: Var, value: u32);
+    /// Sets the kind of event.
+    fn set_event_type(&mut self, kind: EventType);
+    /// Sets how the event's players take part.
+    fn set_event_kind(&mut self, kind: EventKind);
     fn flag(&mut self, s: Switch) -> bool;
     fn set_flag(&mut self, s: Switch, on: bool);
     fn call(&mut self, c: Call) -> Result<(), Self::Error>;
@@ -144,13 +145,13 @@ pub fn start<E: Event>(s: Starter, e: &mut E) -> Result<(), E::Error> {
         (true, false) => {
             e.call(Call::RepairCar)?;
             e.set_flag(Switch::LeftByKey, false);
-            e.set(Var::EventType, s.event_type());
+            e.set_event_type(s.event_type());
             e.set(Var::RepairSet, ALL_REPAIRS);
             e.set(Var::PlayerCount, 1);
             zero_round(e);
         }
         (true, true) => {
-            e.set(Var::EventType, s.event_type());
+            e.set_event_type(s.event_type());
             e.set_flag(Switch::LeftByKey, false);
             e.set(Var::PlayerCount, 1);
             if e.get(Var::Continuing) != 1 {
@@ -162,7 +163,7 @@ pub fn start<E: Event>(s: Starter, e: &mut E) -> Result<(), E::Error> {
             zero_round(e);
         }
         (false, _) => {
-            e.set(Var::EventType, s.event_type());
+            e.set_event_type(s.event_type());
             e.set_flag(Switch::LeftByKey, false);
             e.set(Var::RepairSet, ALL_REPAIRS);
             e.call(Call::ResetDriverCondition)?;
@@ -179,7 +180,7 @@ pub fn start<E: Event>(s: Starter, e: &mut E) -> Result<(), E::Error> {
         }
         e.call(Call::TakeShownCar)?;
     }
-    e.set(Var::EventMode, s.mode());
+    e.set_event_kind(s.mode());
     if s.a8() {
         if s.first() {
             e.call(Call::HideAllInGameOptions)?;
@@ -221,6 +222,12 @@ mod tests {
         fn set(&mut self, v: Var, value: u32) {
             self.steps.push(format!("{v:?}={value}"));
         }
+        fn set_event_type(&mut self, kind: EventType) {
+            self.steps.push(format!("EventType={kind:?}"));
+        }
+        fn set_event_kind(&mut self, kind: EventKind) {
+            self.steps.push(format!("EventMode={}", kind.word()));
+        }
         fn flag(&mut self, s: Switch) -> bool {
             match s {
                 Switch::LeftByKey => self.leave_at == Some(self.chosen - 1),
@@ -245,10 +252,13 @@ mod tests {
             championship: Championship::First,
             seats: Seats::Two,
         };
-        assert_eq!((two.event_type(), two.players(), two.mode()), (4, 2, 0xB));
+        assert_eq!(
+            (two.event_type(), two.players(), two.mode()),
+            (EventType::Championship, 2, EventKind::ChampionshipTwo)
+        );
         let mut log = Log::default();
         start(two, &mut log).unwrap();
-        assert_eq!(log.steps.first().unwrap(), "EventType=4");
+        assert_eq!(log.steps.first().unwrap(), "EventType=Championship");
         assert_eq!(log.steps.iter().filter(|s| *s == "TakeShownCar").count(), 2);
         assert_eq!(log.steps.last().unwrap(), "EventOver=1");
         assert!(log.steps.contains(&"RunChampionship".to_string()));

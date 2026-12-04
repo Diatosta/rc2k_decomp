@@ -7,14 +7,13 @@
 //! rate, then is held to 100 .. 200000 (signed). Refuses a sample past the 0x1CD records.
 
 use crate::audio::owner::Audio;
-use crate::audio::voices::{SampleRecord, voice_of};
+use crate::audio::voices::SampleRecord;
 use crate::errors::BadInput;
 
 // ---- game data ----
 
 pub const RECORDS: u32 = 0x1CD;
-/// "The sample's own".
-pub const OWN: u32 = 0xFFFF_FF91;
+pub use rc2k_core::sound::cars::OWN;
 /// A copy of the record of sample `n`, or a refusal past the records.
 pub fn record(audio: &Audio, n: u32) -> Result<SampleRecord, BadInput> {
     audio
@@ -30,7 +29,10 @@ pub fn loaded(audio: &Audio, record: &SampleRecord) -> Option<rc2k_core::audio::
     if record.first_voice == 0 {
         return None;
     }
-    let first = voice_of(&audio.state, record.first_voice);
+    // A first voice whose facts are not published yet (still being made) counts as not loaded.
+    let first = audio
+        .sample_records
+        .first_voice_facts(record.number as usize)?;
     Some(rc2k_core::audio::samples::Loaded {
         voice_kind: record.voice_kind,
         volume: record.volume,

@@ -17,20 +17,6 @@ pub enum Mode {
     Append = 4,
 }
 
-impl Mode {
-    /// A mode by its number; refused past the table.
-    pub fn from_number(n: u32) -> Result<Mode, Invalid> {
-        Ok(match n {
-            0 => Mode::Read,
-            1 => Mode::Create,
-            2 => Mode::CreateNew,
-            3 => Mode::ReadWrite,
-            4 => Mode::Append,
-            _ => return Err(Invalid("a file mode past the table")),
-        })
-    }
-}
-
 /// Where a seek counts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum From {
@@ -38,6 +24,68 @@ pub enum From {
     Here = 1,
     End = 2,
 }
+
+/// Why a file call failed: the system's own text for it.
+pub type Reason = String;
+
+/// The step of a file job that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// A file did not open.
+    Open,
+    /// The file to read from did not open.
+    OpenSource,
+    /// The file to write did not open.
+    OpenTarget,
+    /// A read failed.
+    Read,
+    /// A write failed or was short.
+    Write,
+    /// The file did not close.
+    Close,
+    /// The source's time could not be read.
+    ReadTime,
+    /// The time could not be put on the copy.
+    SetTime,
+}
+
+impl Step {
+    /// What was being done, as a log line says it.
+    pub fn what(self) -> &'static str {
+        match self {
+            Step::Open => "opening the file",
+            Step::OpenSource => "opening the file to read",
+            Step::OpenTarget => "opening the file to write",
+            Step::Read => "reading",
+            Step::Write => "writing",
+            Step::Close => "closing",
+            Step::ReadTime => "reading the file's time",
+            Step::SetTime => "setting the file's time",
+        }
+    }
+}
+
+/// A file job that failed: where, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IoFailure {
+    pub step: Step,
+    pub reason: Reason,
+}
+
+impl IoFailure {
+    pub fn new(step: Step, reason: Reason) -> Self {
+        Self { step, reason }
+    }
+}
+
+impl std::fmt::Display for IoFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.step.what(), self.reason)
+    }
+}
+
+/// What a file job gives: its value, or what failed.
+pub type Io<T> = Result<T, IoFailure>;
 
 /// A file system as the game's primitives see it.
 pub trait Files {
@@ -47,22 +95,50 @@ pub trait Files {
     type Handle: Copy;
     /// A path the file system refuses (the game's path resolving), before anything.
     fn check(&mut self, path: Self::Path) -> Result<(), Invalid>;
-    /// A file opened, or `None` when it cannot be.
-    fn open(&mut self, path: Self::Path, mode: Mode) -> Result<Option<Self::Handle>, Invalid>;
-    /// Bytes read into `into`: how many, and whether the read worked (a short read works).
-    fn read(&mut self, file: Self::Handle, into: &mut [u8]) -> (u32, bool);
-    /// Bytes written: how many, and whether all of them were.
-    fn write(&mut self, file: Self::Handle, from: &[u8]) -> (u32, bool);
+    /// A file opened, or why it cannot be.
+    fn open(
+        &mut self,
+        path: Self::Path,
+        mode: Mode,
+    ) -> Result<Result<Self::Handle, Reason>, Invalid>;
+    /// Bytes read into `into`: how many (a short read works), or why the read failed.
+    fn read(&mut self, file: Self::Handle, into: &mut [u8]) -> Result<u32, Reason>;
+    /// Bytes written: how many (fewer than given is a short write), or why the write failed.
+    fn write(&mut self, file: Self::Handle, from: &[u8]) -> Result<u32, Reason>;
     /// The new position, or `None`.
     fn seek(&mut self, file: Self::Handle, distance: i32, from: From) -> Option<u32>;
     /// The size, or `None`.
     fn size(&mut self, file: Self::Handle) -> Option<u32>;
-    /// Whether it closed.
-    fn close(&mut self, file: Self::Handle) -> bool;
-    /// Its last write time as DOS date and time, or `None`.
-    fn time(&mut self, file: Self::Handle) -> Option<u32>;
-    /// Its last write time set; whether it was.
-    fn set_time(&mut self, file: Self::Handle, dos: u32) -> bool;
+    /// It closed, or why it did not.
+    fn close(&mut self, file: Self::Handle) -> Result<(), Reason>;
+    /// Its last write time as DOS date and time, or why it is not known.
+    fn time(&mut self, file: Self::Handle) -> Result<u32, Reason>;
+    /// Its last write time set, or why it was not.
+    fn set_time(&mut self, file: Self::Handle, dos: u32) -> Result<(), Reason>;
+}
+
+/// One read as the whole-file jobs report it: the bytes read and whether it worked (nothing
+/// read when it did not).
+fn read_counted<F: Files>(f: &mut F, file: F::Handle, into: &mut [u8]) -> (u32, bool) {
+    f.read(file, into).map_or((0, false), |n| (n, true))
+}
+
+/// One write as the whole-file jobs report it: the bytes written and whether all of them were.
+fn write_counted<F: Files>(f: &mut F, file: F::Handle, from: &[u8]) -> (u32, bool) {
+    f.write(file, from)
+        .map_or((0, false), |n| (n, n as usize >= from.len()))
+}
+
+/// All of `from` written, or what stopped it (a short write is a failure).
+fn write_whole<F: Files>(f: &mut F, file: F::Handle, from: &[u8]) -> Io<()> {
+    match f.write(file, from) {
+        Ok(n) if n as usize >= from.len() => Ok(()),
+        Ok(n) => Err(IoFailure::new(
+            Step::Write,
+            format!("only {n} of {} bytes were written", from.len()),
+        )),
+        Err(reason) => Err(IoFailure::new(Step::Write, reason)),
+    }
 }
 
 /// What a read of a whole file leaves.
@@ -81,7 +157,7 @@ pub fn read_file<F: Files>(
     into: &mut [u8],
     offset: u32,
 ) -> Result<ReadResult, Invalid> {
-    let Some(file) = f.open(path, Mode::Read)? else {
+    let Ok(file) = f.open(path, Mode::Read)? else {
         return Ok(ReadResult {
             ok: false,
             bytes_read: None,
@@ -92,13 +168,13 @@ pub fn read_file<F: Files>(
         bytes_read: None,
     };
     if offset == 0 || f.seek(file, offset as i32, From::Start).is_some() {
-        let (n, ok) = f.read(file, into);
+        let (n, ok) = read_counted(f, file, into);
         result = ReadResult {
             ok,
             bytes_read: Some(n),
         };
     }
-    let closed = f.close(file);
+    let closed = f.close(file).is_ok();
     result.ok &= closed;
     Ok(result)
 }
@@ -113,14 +189,14 @@ pub struct WriteResult {
 
 /// A file created (or replaced) holding `data`; ok when all was written and it closed.
 pub fn write_file<F: Files>(f: &mut F, path: F::Path, data: &[u8]) -> Result<WriteResult, Invalid> {
-    let Some(file) = f.open(path, Mode::Create)? else {
+    let Ok(file) = f.open(path, Mode::Create)? else {
         return Ok(WriteResult {
             ok: false,
             bytes_written: None,
         });
     };
-    let (n, all) = f.write(file, data);
-    let closed = f.close(file);
+    let (n, all) = write_counted(f, file, data);
+    let closed = f.close(file).is_ok();
     Ok(WriteResult {
         ok: closed && all,
         bytes_written: Some(n),
@@ -130,56 +206,70 @@ pub fn write_file<F: Files>(f: &mut F, path: F::Path, data: &[u8]) -> Result<Wri
 /// Whether a file opens to read (and closes again).
 pub fn file_exists<F: Files>(f: &mut F, path: F::Path) -> Result<bool, Invalid> {
     Ok(match f.open(path, Mode::Read)? {
-        Some(file) => f.close(file),
-        None => false,
+        Ok(file) => f.close(file).is_ok(),
+        Err(_) => false,
     })
 }
 
 /// A file's size (0xFFFFFFFF when not known) and whether it was found and closed.
 pub fn file_size<F: Files>(f: &mut F, path: F::Path) -> Result<(u32, bool), Invalid> {
-    let Some(file) = f.open(path, Mode::Read)? else {
+    let Ok(file) = f.open(path, Mode::Read)? else {
         return Ok((u32::MAX, false));
     };
     let size = f.size(file);
-    let closed = f.close(file);
+    let closed = f.close(file).is_ok();
     Ok((size.unwrap_or(u32::MAX), closed && size.is_some()))
 }
 
 /// A file copied through `buffer`, its time with it: done when the whole source was read and
-/// the time set. Both paths are checked first.
+/// the time set; otherwise what stopped it. Both paths are checked first. The files' closing is
+/// not looked at.
 pub fn copy_file<F: Files>(
     f: &mut F,
     from: F::Path,
     to: F::Path,
     buffer: &mut [u8],
-) -> Result<bool, Invalid> {
+) -> Result<Io<()>, Invalid> {
     f.check(to)?;
-    let Some(source) = f.open(from, Mode::Read)? else {
-        return Ok(false);
+    let source = match f.open(from, Mode::Read)? {
+        Ok(source) => source,
+        Err(reason) => return Ok(Err(IoFailure::new(Step::OpenSource, reason))),
     };
-    let Some(target) = f.open(to, Mode::Create)? else {
-        f.close(source);
-        return Ok(false);
+    let target = match f.open(to, Mode::Create)? {
+        Ok(target) => target,
+        Err(reason) => {
+            let _ = f.close(source);
+            return Ok(Err(IoFailure::new(Step::OpenTarget, reason)));
+        }
     };
-    let mut done = false;
-    loop {
-        let (n, ok) = f.read(source, buffer);
-        if !ok {
-            break;
-        }
-        if n == 0 {
-            if let Some(time) = f.time(source) {
-                done = f.set_time(target, time);
-            }
-            break;
-        }
-        if !f.write(target, &buffer[..n as usize]).1 {
-            break;
-        }
-    }
-    f.close(target);
-    f.close(source);
+    let done = copy_contents(f, source, target, buffer);
+    let _ = f.close(target);
+    let _ = f.close(source);
     Ok(done)
+}
+
+/// The source's bytes written to the target a buffer at a time until a read gives none, then
+/// the source's time put on the target.
+fn copy_contents<F: Files>(
+    f: &mut F,
+    source: F::Handle,
+    target: F::Handle,
+    buffer: &mut [u8],
+) -> Io<()> {
+    loop {
+        let n = f
+            .read(source, buffer)
+            .map_err(|reason| IoFailure::new(Step::Read, reason))?;
+        if n == 0 {
+            let time = f
+                .time(source)
+                .map_err(|reason| IoFailure::new(Step::ReadTime, reason))?;
+            return f
+                .set_time(target, time)
+                .map_err(|reason| IoFailure::new(Step::SetTime, reason));
+        }
+        write_whole(f, target, &buffer[..n as usize])?;
+    }
 }
 
 /// What `files::read_whole_file` comes to: whether the file opened, the bytes read, whether
@@ -198,7 +288,7 @@ pub fn read_whole_file<F: Files>(
     path: F::Path,
     into: &mut [u8],
 ) -> Result<Whole, Invalid> {
-    let Some(file) = f.open(path, Mode::Read)? else {
+    let Ok(file) = f.open(path, Mode::Read)? else {
         return Ok(Whole {
             opened: false,
             bytes: 0,
@@ -206,8 +296,8 @@ pub fn read_whole_file<F: Files>(
             closed: false,
         });
     };
-    let (bytes, read_ok) = f.read(file, into);
-    let closed = f.close(file);
+    let (bytes, read_ok) = read_counted(f, file, into);
+    let closed = f.close(file).is_ok();
     Ok(Whole {
         opened: true,
         bytes,
@@ -251,9 +341,10 @@ pub const BUFFER_LEN: usize = 0x2000;
 
 /// A buffered file, as the game keeps one.
 pub struct Stream<H> {
-    /// The mode it was opened with (1: written to, closing writes the buffer out).
-    pub mode: u32,
-    pub file: H,
+    /// The mode it was opened with (`Create`: written to, closing writes the buffer out).
+    pub mode: Mode,
+    /// The open file; none before the first open, after a failed one and after a close.
+    pub file: Option<H>,
     /// The next byte of the buffer to hand out, or to fill.
     pub position: u32,
     /// The bytes in the buffer.
@@ -262,38 +353,43 @@ pub struct Stream<H> {
 }
 
 /// A stream opened: the mode kept (also when the file does not open), the position and
-/// fill 0. Whether it opened.
+/// fill 0. Why it did not open, if it did not.
 pub fn open_stream<F: Files>(
     f: &mut F,
     s: &mut Stream<F::Handle>,
     path: F::Path,
-    mode: u32,
-) -> Result<bool, Invalid> {
-    let m = Mode::from_number(mode)?;
-    let file = f.open(path, m)?;
+    mode: Mode,
+) -> Result<Io<()>, Invalid> {
+    let file = f.open(path, mode)?;
     s.mode = mode;
-    let Some(file) = file else {
-        return Ok(false);
+    let file = match file {
+        Ok(file) => file,
+        Err(reason) => return Ok(Err(IoFailure::new(Step::Open, reason))),
     };
-    s.file = file;
+    s.file = Some(file);
     s.position = 0;
     s.filled = 0;
-    Ok(true)
+    Ok(Ok(()))
 }
 
-/// A stream closed (a written one's buffer written out first), its handle `none` after.
-pub fn close_stream<F: Files>(
-    f: &mut F,
-    s: &mut Stream<F::Handle>,
-    none: F::Handle,
-) -> Result<bool, Invalid> {
-    if s.mode == 1 && s.filled != 0 {
+/// What a stream with no open file fails with.
+const NO_OPEN_FILE: &str = "the stream has no open file";
+
+/// A stream closed (a written one's buffer written out first, whatever that comes to), its
+/// file none after. Why the close failed, if it did; a stream with no open file fails.
+pub fn close_stream<F: Files>(f: &mut F, s: &mut Stream<F::Handle>) -> Result<Io<()>, Invalid> {
+    let file = s.file.take();
+    if s.mode == Mode::Create && s.filled != 0 {
         let filled = buffered(s.filled)?;
-        f.write(s.file, &s.buffer[..filled]);
+        if let Some(file) = file {
+            let _ = f.write(file, &s.buffer[..filled]);
+        }
     }
-    let closed = f.close(s.file);
-    s.file = none;
-    Ok(closed)
+    let closed = match file {
+        Some(file) => f.close(file),
+        None => Err(NO_OPEN_FILE.to_string()),
+    };
+    Ok(closed.map_err(|reason| IoFailure::new(Step::Close, reason)))
 }
 
 fn buffered(n: u32) -> Result<usize, Invalid> {
@@ -346,7 +442,10 @@ pub fn read_stream_byte<F: Files>(
     s: &mut Stream<F::Handle>,
 ) -> Result<ByteRead, Invalid> {
     if s.position >= s.filled {
-        let (count, ok) = f.read(s.file, &mut s.buffer);
+        let (count, ok) = match s.file {
+            Some(file) => read_counted(f, file, &mut s.buffer),
+            None => (0, false),
+        };
         if !ok {
             return Ok(ByteRead::Failed {
                 count_low: count as u8,
@@ -380,17 +479,20 @@ pub fn read_stream_block<F: Files>(
     Ok((into.len() as u32, false))
 }
 
-/// A byte into a stream opened to write, the full buffer written out first; false when
-/// that write fails.
+/// A byte into a stream opened to write, the full buffer written out first; why that write
+/// failed, if it did.
 pub fn write_stream_byte<F: Files>(
     f: &mut F,
     s: &mut Stream<F::Handle>,
     byte: u8,
-) -> Result<bool, Invalid> {
+) -> Result<Io<()>, Invalid> {
     if s.position as usize >= BUFFER_LEN {
         let filled = buffered(s.filled)?;
-        if !f.write(s.file, &s.buffer[..filled]).1 {
-            return Ok(false);
+        let Some(file) = s.file else {
+            return Ok(Err(IoFailure::new(Step::Write, NO_OPEN_FILE.to_string())));
+        };
+        if let Err(failure) = write_whole(f, file, &s.buffer[..filled]) {
+            return Ok(Err(failure));
         }
         s.filled = 0;
         s.position = 0;
@@ -398,21 +500,21 @@ pub fn write_stream_byte<F: Files>(
     s.buffer[s.position as usize] = byte;
     s.position = s.position.wrapping_add(1);
     s.filled = s.filled.wrapping_add(1);
-    Ok(true)
+    Ok(Ok(()))
 }
 
-/// Bytes into a stream, one by one until one fails: whether all were written.
+/// Bytes into a stream, one by one until one fails: why it did, if it did.
 pub fn write_stream_all<F: Files>(
     f: &mut F,
     s: &mut Stream<F::Handle>,
     bytes: &[u8],
-) -> Result<bool, Invalid> {
+) -> Result<Io<()>, Invalid> {
     for &b in bytes {
-        if !write_stream_byte(f, s, b)? {
-            return Ok(false);
+        if let Err(failure) = write_stream_byte(f, s, b)? {
+            return Ok(Err(failure));
         }
     }
-    Ok(true)
+    Ok(Ok(()))
 }
 
 #[cfg(test)]
@@ -427,6 +529,8 @@ mod tests {
         open: HashMap<u32, (u32, usize)>,
         next: u32,
         chunk: usize,
+        /// The most bytes one write takes before it fails.
+        write_room: Option<usize>,
     }
 
     impl Files for Memory {
@@ -435,9 +539,11 @@ mod tests {
         fn check(&mut self, _: u32) -> Result<(), Invalid> {
             Ok(())
         }
-        fn open(&mut self, path: u32, mode: Mode) -> Result<Option<u32>, Invalid> {
+        fn open(&mut self, path: u32, mode: Mode) -> Result<Result<u32, Reason>, Invalid> {
             match mode {
-                Mode::Read if !self.files.contains_key(&path) => return Ok(None),
+                Mode::Read if !self.files.contains_key(&path) => {
+                    return Ok(Err("no such file".to_string()));
+                }
                 Mode::Create => {
                     self.files.insert(path, Vec::new());
                 }
@@ -445,20 +551,23 @@ mod tests {
             }
             self.next += 1;
             self.open.insert(self.next, (path, 0));
-            Ok(Some(self.next))
+            Ok(Ok(self.next))
         }
-        fn read(&mut self, h: u32, into: &mut [u8]) -> (u32, bool) {
+        fn read(&mut self, h: u32, into: &mut [u8]) -> Result<u32, Reason> {
             let (path, at) = self.open[&h];
             let data = &self.files[&path];
             let n = into.len().min(self.chunk).min(data.len() - at);
             into[..n].copy_from_slice(&data[at..at + n]);
             self.open.get_mut(&h).unwrap().1 += n;
-            (n as u32, true)
+            Ok(n as u32)
         }
-        fn write(&mut self, h: u32, from: &[u8]) -> (u32, bool) {
+        fn write(&mut self, h: u32, from: &[u8]) -> Result<u32, Reason> {
+            if self.write_room.is_some_and(|room| from.len() > room) {
+                return Err("no room".to_string());
+            }
             let path = self.open[&h].0;
             self.files.get_mut(&path).unwrap().extend_from_slice(from);
-            (from.len() as u32, true)
+            Ok(from.len() as u32)
         }
         fn seek(&mut self, h: u32, d: i32, _: From) -> Option<u32> {
             self.open.get_mut(&h).unwrap().1 = d as usize;
@@ -467,21 +576,24 @@ mod tests {
         fn size(&mut self, h: u32) -> Option<u32> {
             Some(self.files[&self.open[&h].0].len() as u32)
         }
-        fn close(&mut self, h: u32) -> bool {
-            self.open.remove(&h).is_some()
+        fn close(&mut self, h: u32) -> Result<(), Reason> {
+            self.open
+                .remove(&h)
+                .map(|_| ())
+                .ok_or_else(|| "not open".to_string())
         }
-        fn time(&mut self, _: u32) -> Option<u32> {
-            Some(7)
+        fn time(&mut self, _: u32) -> Result<u32, Reason> {
+            Ok(7)
         }
-        fn set_time(&mut self, _: u32, _: u32) -> bool {
-            true
+        fn set_time(&mut self, _: u32, _: u32) -> Result<(), Reason> {
+            Ok(())
         }
     }
 
     fn stream() -> Box<Stream<u32>> {
         Box::new(Stream {
-            mode: 0,
-            file: 0,
+            mode: Mode::Read,
+            file: None,
             position: 0,
             filled: 0,
             buffer: [0; BUFFER_LEN],
@@ -506,25 +618,41 @@ mod tests {
             (r.ok, r.bytes_read, &back[..]),
             (true, Some(0x10), &data[0x100..0x110])
         );
-        assert!(copy_file(&mut f, 1, 2, &mut [0; 0x1000]).unwrap());
+        assert_eq!(copy_file(&mut f, 1, 2, &mut [0; 0x1000]).unwrap(), Ok(()));
         assert_eq!(f.files[&2], data);
 
         // A stream written byte by byte and in a block, then read back the same ways.
         let mut s = stream();
-        assert!(open_stream(&mut f, &mut s, 3, 1).unwrap());
+        assert_eq!(
+            open_stream(&mut f, &mut s, 3, Mode::Create).unwrap(),
+            Ok(())
+        );
         for &b in &data[..0x2100] {
-            assert!(write_stream_byte(&mut f, &mut s, b).unwrap());
+            assert_eq!(write_stream_byte(&mut f, &mut s, b).unwrap(), Ok(()));
         }
-        assert!(write_stream_all(&mut f, &mut s, &data[0x2100..]).unwrap());
-        assert!(close_stream(&mut f, &mut s, u32::MAX).unwrap());
+        assert_eq!(
+            write_stream_all(&mut f, &mut s, &data[0x2100..]).unwrap(),
+            Ok(())
+        );
+        assert_eq!(close_stream(&mut f, &mut s).unwrap(), Ok(()));
         assert_eq!(f.files[&3], data);
+        // A closed stream has no file: reads fail with no bytes, a second close fails.
+        assert_eq!(s.file, None);
+        assert_eq!(
+            read_stream_byte(&mut f, &mut s).unwrap(),
+            ByteRead::Failed { count_low: 0 }
+        );
+        assert_eq!(
+            close_stream(&mut f, &mut s).unwrap().unwrap_err().step,
+            Step::Close
+        );
         let mut f2 = Memory {
             chunk: 0x1234,
             files: f.files.clone(),
             ..Memory::default()
         };
         let mut s = stream();
-        assert!(open_stream(&mut f2, &mut s, 3, 0).unwrap());
+        assert_eq!(open_stream(&mut f2, &mut s, 3, Mode::Read).unwrap(), Ok(()));
         let mut first = vec![0; 0x3000];
         assert_eq!(
             read_stream_block(&mut f2, &mut s, &mut first).unwrap(),
@@ -540,13 +668,52 @@ mod tests {
         }
         first.extend(rest);
         assert_eq!(first, data);
-        assert!(open_stream(&mut f2, &mut s, 3, 5).is_err());
         let w = read_whole_file(&mut f2, 3, &mut [0; 0x10]).unwrap();
         assert_eq!(
             (w.opened, w.bytes, w.read_ok, w.closed),
             (true, 0x10, true, true)
         );
         assert!(!read_whole_file(&mut f2, 8, &mut [0; 4]).unwrap().opened);
+    }
+
+    #[test]
+    fn a_failed_job_says_where_and_why() {
+        let mut f = Memory {
+            chunk: usize::MAX,
+            ..Memory::default()
+        };
+        f.files.insert(1, vec![5; 0x100]);
+        let failure = |step, reason: &str| Err(IoFailure::new(step, reason.to_string()));
+        // A source that is not there.
+        assert_eq!(
+            copy_file(&mut f, 9, 2, &mut [0; 0x40]).unwrap(),
+            failure(Step::OpenSource, "no such file")
+        );
+        // A target that takes no more than a buffer's worth.
+        f.write_room = Some(0x40);
+        assert_eq!(
+            copy_file(&mut f, 1, 2, &mut [0; 0x80]).unwrap(),
+            failure(Step::Write, "no room")
+        );
+        // A stream that does not open keeps its mode; one that cannot flush says so.
+        let mut s = stream();
+        assert_eq!(
+            open_stream(&mut f, &mut s, 8, Mode::Read).unwrap(),
+            failure(Step::Open, "no such file")
+        );
+        f.write_room = Some(0x10);
+        assert_eq!(
+            open_stream(&mut f, &mut s, 3, Mode::Create).unwrap(),
+            Ok(())
+        );
+        assert_eq!(
+            write_stream_all(&mut f, &mut s, &[1; BUFFER_LEN + 1]).unwrap(),
+            failure(Step::Write, "no room")
+        );
+        assert_eq!(
+            IoFailure::new(Step::Write, "no room".to_string()).to_string(),
+            "writing: no room"
+        );
     }
 
     #[test]

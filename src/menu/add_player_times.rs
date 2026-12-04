@@ -7,8 +7,11 @@ use crate::errors::Refused;
 use crate::menu::owner::Menus;
 use crate::menu::standings::*;
 
-pub fn add_player_times(menus: &Menus) -> Result<(), Refused> {
-    for p in counted_players(&menus.screens, &menus.play)? {
+pub fn add_player_times(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    for p in counted_players(&menus.screens, &data.slots)? {
         p.update(rc2k_core::menu::player::Player::add_time);
     }
     Ok(())

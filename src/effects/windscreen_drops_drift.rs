@@ -11,6 +11,7 @@
 
 use crate::effects::adjugate3::adjugate3;
 use crate::effects::setup_store::MarksClock;
+use crate::effects::turn_point::by_rows_wide;
 use crate::effects::windscreen_drop_vars_store::{WindscreenDropVars, WindscreenDrops};
 use crate::errors::Refused;
 use crate::math::matrix3::{Axis, extended, turn_matrix3_plain};
@@ -33,7 +34,7 @@ pub(super) fn windscreen_drops_drift(
         let second: u32 = hex.moved;
         hex.moved = 1;
         if second != 0 {
-            view_moved_x87(&mut hex, m, &effects.setup.clock.borrow());
+            view_moved_x87(&mut hex, &m, &effects.setup.clock.borrow());
             let view = frame.view_kept.borrow().view_place;
             for col in 0..3usize {
                 let v = [view[col], view[4 + col], view[8 + col]];
@@ -56,12 +57,12 @@ pub(super) fn windscreen_drops_drift(
             let turn = hex.turn;
             drift_back_x87(&mut hex, drops, &turn, &mut temps, &kept);
         }
-        move_kept_x87(&mut hex, m, &effects.setup.clock.borrow());
+        move_kept_x87(&mut hex, &m, &effects.setup.clock.borrow());
     }
     for (k, v) in [
-        marks.listener_car_place[0].get(),
-        marks.listener_car_place[1].get(),
-        marks.listener_car_place[2].get(),
+        marks.listener_car_place[0],
+        marks.listener_car_place[1],
+        marks.listener_car_place[2],
     ]
     .into_iter()
     .enumerate()
@@ -71,75 +72,43 @@ pub(super) fn windscreen_drops_drift(
     Ok(())
 }
 
+/// How far the view's place (the settings' `listener_car_place`) has moved from the kept place,
+/// times the clock constant.
+fn place_moved(hex: &WindscreenDropVars, m: &EffectsSettings, c: &MarksClock) -> [f32; 3] {
+    std::array::from_fn(|k| {
+        stf((ld_word(m.listener_car_place[k]) - bh::ld(hex.kept_place[k])) * bh::ld(c.reciprocal))
+    })
+}
+
 /// The view's move (the settings' `listener_car_place` less the kept place, times the clock
 /// constant), less the last move, plus the last move times the drift's decay, as plain Rust on
 /// the x87 model, in the same order.
 fn view_moved_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings, c: &MarksClock) {
-    let t0 = ld_cell(&m.listener_car_place[0]);
-    let t1 = t0 - bh::ld(hex.kept_place[0]);
-    let t2 = t1 * bh::ld(c.reciprocal);
-    let t3 = ld_cell(&m.listener_car_place[1]);
-    let t4 = t3 - bh::ld(hex.kept_place[1]);
-    let t5 = t4 * bh::ld(c.reciprocal);
-    let t6 = ld_cell(&m.listener_car_place[2]);
-    let t7 = t6 - bh::ld(hex.kept_place[2]);
-    let t8 = t7 * bh::ld(c.reciprocal);
-    hex.view_move[2] = stf(t8);
-    hex.view_move[1] = stf(t5);
-    hex.view_move[0] = stf(t2);
-    let t9 = bh::ld(hex.view_move[0]);
-    let t10 = t9 - bh::ld(hex.kept_move[0]);
-    let t11 = bh::ld(hex.view_move[1]);
-    let t12 = t11 - bh::ld(hex.kept_move[1]);
-    let t13 = bh::ld(hex.view_move[2]);
-    let t14 = t13 - bh::ld(hex.kept_move[2]);
-    hex.move_change[2] = stf(t14);
-    hex.move_change[1] = stf(t12);
-    hex.move_change[0] = stf(t10);
-    let t15 = bh::ld(hex.kept_move[0]);
-    let t16 = t15 * bh::ld(hex.decay[0]);
-    let t17 = t16 + bh::ld(hex.move_change[0]);
-    hex.move_change[0] = stf(t17);
-    let t18 = bh::ld(hex.kept_move[1]);
-    let t19 = t18 * bh::ld(hex.decay[1]);
-    let t20 = t19 + bh::ld(hex.move_change[1]);
-    hex.move_change[1] = stf(t20);
-    let t21 = bh::ld(hex.kept_move[2]);
-    let t22 = t21 * bh::ld(hex.decay[2]);
-    let t23 = t22 + bh::ld(hex.move_change[2]);
-    hex.move_change[2] = stf(t23);
+    hex.view_move = place_moved(hex, m, c);
+    for k in 0..3 {
+        hex.move_change[k] = stf(bh::ld(hex.view_move[k]) - bh::ld(hex.kept_move[k]));
+    }
+    for k in 0..3 {
+        hex.move_change[k] =
+            stf(bh::ld(hex.kept_move[k]) * bh::ld(hex.decay[k]) + bh::ld(hex.move_change[k]));
+    }
 }
 
-/// The arithmetic before the matrix turn as plain Rust on the x87 model, in the same order.
+/// The arithmetic before the matrix turn as plain Rust on the x87 model, in the same order: the
+/// move change turned by `m`; the first two results go through floats (`t` keeps them), the third
+/// stays whole, and the three are kept as 80-bit values in `l`.
 fn drift_turned_x87(hex: &WindscreenDropVars, m: &[f32; 9], t: &mut [f32; 2], l: &mut [u8; 30]) {
-    let t0 = bh::ld(hex.move_change[2]);
-    let t1 = bh::ld(hex.move_change[1]);
-    let t2 = bh::ld(hex.move_change[0]);
-    let t3 = t2 * bh::ld(m[0]);
-    let t4 = t1 * bh::ld(m[1]);
-    let t5 = t0 * bh::ld(m[2]);
-    let t6 = t4 + t5;
-    let t7 = t3 + t6;
-    t[0] = stf(t7);
-    let t8 = t2 * bh::ld(m[3]);
-    let t9 = t1 * bh::ld(m[4]);
-    let t10 = t0 * bh::ld(m[5]);
-    let t11 = t9 + t10;
-    let t12 = t8 + t11;
-    t[1] = stf(t12);
-    let t13 = t2 * bh::ld(m[6]);
-    let t14 = t1 * bh::ld(m[7]);
-    let t15 = t0 * bh::ld(m[8]);
-    let t16 = t13 + t15;
-    let t17 = t14 + t16;
-    let t18 = bh::ld(t[1]);
-    let t19 = bh::ld(t[0]);
-    l[0..10].copy_from_slice(&bh::f80(t19));
-    l[10..20].copy_from_slice(&bh::f80(t18));
-    l[20..30].copy_from_slice(&bh::f80(t17));
+    let turned = by_rows_wide(m, hex.move_change.map(bh::ld));
+    *t = [stf(turned[0]), stf(turned[1])];
+    let parts = [bh::ld(t[0]), bh::ld(t[1]), turned[2]];
+    for (n, part) in parts.into_iter().enumerate() {
+        l[10 * n..10 * n + 10].copy_from_slice(&bh::f80(part));
+    }
 }
 
-/// The arithmetic after the matrix turn as plain Rust on the x87 model, in the same order.
+/// The arithmetic after the matrix turn as plain Rust on the x87 model, in the same order: the
+/// three kept 80-bit values turned by `m` (the first two results go through floats, `t` keeps
+/// them) are the drift (the first negated) and, times `result_k`, the tilt's point.
 fn drift_back_x87(
     hex: &mut WindscreenDropVars,
     drops: &WindscreenDrops,
@@ -147,58 +116,22 @@ fn drift_back_x87(
     t: &mut [f32; 2],
     l: &[u8; 30],
 ) {
-    let kept = |at: usize| -> [u8; 10] { std::array::from_fn(|i| l[at + i]) };
-    let t0 = bh::from_f80(kept(20));
-    let t1 = bh::from_f80(kept(10));
-    let t2 = bh::from_f80(kept(0));
-    let t3 = t2 * bh::ld(m[0]);
-    let t4 = t1 * bh::ld(m[1]);
-    let t5 = t0 * bh::ld(m[2]);
-    let t6 = t4 + t5;
-    let t7 = t3 + t6;
-    t[0] = stf(t7);
-    let t8 = t2 * bh::ld(m[3]);
-    let t9 = t1 * bh::ld(m[4]);
-    let t10 = t0 * bh::ld(m[5]);
-    let t11 = t9 + t10;
-    let t12 = t8 + t11;
-    t[1] = stf(t12);
-    let t13 = t2 * bh::ld(m[6]);
-    let t14 = t1 * bh::ld(m[7]);
-    let t15 = t0 * bh::ld(m[8]);
-    let t16 = t13 + t15;
-    let t17 = t14 + t16;
-    let t18 = bh::ld(t[1]);
-    let t19 = bh::ld(t[0]);
-    let t20 = -t19;
-    hex.drift[0] = stf(t20);
-    let t21 = t20 * bh::ld(hex.result_k[0]);
-    drops.tilt.borrow_mut().point[0] = stf(t21);
-    hex.drift[1] = stf(t18);
-    let t22 = t18 * bh::ld(hex.result_k[1]);
-    drops.tilt.borrow_mut().point[1] = stf(t22);
-    hex.drift[2] = stf(t17);
-    let t23 = t17 * bh::ld(hex.result_k[2]);
-    drops.tilt.borrow_mut().point[2] = stf(t23);
+    let kept = |at: usize| bh::from_f80(std::array::from_fn(|i| l[at + i]));
+    let turned = by_rows_wide(m, [kept(0), kept(10), kept(20)]);
+    *t = [stf(turned[0]), stf(turned[1])];
+    let drift = [-bh::ld(t[0]), bh::ld(t[1]), turned[2]];
+    for (k, part) in drift.into_iter().enumerate() {
+        hex.drift[k] = stf(part);
+        drops.tilt.borrow_mut().point[k] = stf(part * bh::ld(hex.result_k[k]));
+    }
 }
 
 /// `move_kept`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn move_kept_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings, c: &MarksClock) {
-    let t0 = ld_cell(&m.listener_car_place[0]);
-    let t1 = t0 - bh::ld(hex.kept_place[0]);
-    let t2 = t1 * bh::ld(c.reciprocal);
-    let t3 = ld_cell(&m.listener_car_place[1]);
-    let t4 = t3 - bh::ld(hex.kept_place[1]);
-    let t5 = t4 * bh::ld(c.reciprocal);
-    let t6 = ld_cell(&m.listener_car_place[2]);
-    let t7 = t6 - bh::ld(hex.kept_place[2]);
-    let t8 = t7 * bh::ld(c.reciprocal);
-    hex.kept_move[2] = stf(t8);
-    hex.kept_move[1] = stf(t5);
-    hex.kept_move[0] = stf(t2);
+    hex.kept_move = place_moved(hex, m, c);
 }
 
-use crate::effects::plain::ld_cell;
+use crate::effects::plain::ld_word;
 
 #[cfg(test)]
 mod tests;

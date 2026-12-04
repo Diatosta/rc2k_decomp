@@ -6,7 +6,7 @@ use crate::effects::windscreen_flakes_setup::setup_with;
 use crate::effects::windscreen_flakes_store::WindscreenFlakes;
 
 pub(super) fn pong_setup(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     pong: &Pong,
     fl: &WindscreenFlakes,
     scene: &crate::scene::owner::Scene,

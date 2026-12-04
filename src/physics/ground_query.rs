@@ -13,10 +13,10 @@ pub struct GroundSearch {
     /// The place asked for (`ground_x`, `ground_z`).
     pub x: u32,
     pub z: u32,
-    /// The ground's height under it (`ground_height`), 1 when a face was found
+    /// The ground's height under it (`ground_height`), and whether a face was found
     /// (`ground_found`).
     pub height: u32,
-    pub found: u32,
+    pub found: bool,
     /// The face's three corner point numbers (`face_corner_numbers`), their places
     /// (`face_corners`).
     pub corner_numbers: [u32; 3],
@@ -27,10 +27,10 @@ pub struct GroundSearch {
     pub plane_g: f32,
     pub share_s: u32,
     pub share_t: u32,
-    /// The face found (`ground_slot`), its half (`ground_half`) and the face tried first
+    /// The face found (`ground_slot`), whether it is a quad's second half (`ground_half`) and the face tried first
     /// (`ground_face_last`).
     pub slot: u32,
-    pub half: u32,
+    pub second_half: bool,
     pub last: u32,
 }
 
@@ -41,7 +41,7 @@ impl GroundSearch {
             x: 0,
             z: 0,
             height: 0,
-            found: 0,
+            found: false,
             corner_numbers: [0; 3],
             corners: [0; 9],
             plane_f: 0.0,
@@ -49,7 +49,7 @@ impl GroundSearch {
             share_s: 0,
             share_t: 0,
             slot: 0,
-            half: 0,
+            second_half: false,
             last: 0,
         }
     }

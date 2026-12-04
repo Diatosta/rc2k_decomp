@@ -14,6 +14,7 @@
 //! object when an entry is made.
 
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::ring_store::Ring;
 use crate::errors::Refused;
@@ -32,9 +33,9 @@ fn count(
 ) -> Result<(i32, i32), Refused> {
     let setup = &effects.setup;
     Ok({
-        let n = ((record.flags.get() >> 6) << 2) as i32;
-        let (size, k) = (record.size.get(), setup.floats.thirty_second);
-        let under = x87::times_compare(size, k, setup.floats.one) & 0x700 == 0x100;
+        let n = ((record.flags >> 6) << 2) as i32;
+        let (size, k) = (record.size, setup.floats.thirty_second);
+        let under = x87::times_compare(size, k, setup.floats.one) & x87::C0_TO_C2 == x87::C0;
         let count = if under {
             bh::to_int(bh::ld(size) * bh::ld(k) * bh::int(n))
         } else {
@@ -63,12 +64,14 @@ pub fn emit_body_contact_particles(
                 break;
             }
             let tag = match before {
-                None => object.tag.get(),
+                None => object.tag,
                 // The later tags are the entry before's last x, which is 0 (a slip kept as
                 // is).
-                Some(b) => crate::effects::ring_entries::entry(ring, b)?.last_place[0].to_bits(),
+                Some(b) => {
+                    crate::effects::ring_entries::get(ring, b, |en| en.last_place[0])?.to_bits()
+                }
             };
-            let e = take_entry(ring, effects, tag & 0xFF_FFFF, 0x12)?;
+            let e = take_entry(ring, effects, tag & 0xFF_FFFF, entry_kind::STREAK)?;
             before = Some(e);
             let slot = crate::effects::ring_entries::Slot::new(ring, e);
             let m = effects.kinds.emitter.borrow().motion.map(extended);
@@ -84,13 +87,13 @@ pub fn emit_body_contact_particles(
             slot.put(|en| &mut en.motion[2], rounded_value(moved[0]))?;
             slot.put(|en| &mut en.motion[1], rounded_value(moved[1]).abs())?;
             slot.put(|en| &mut en.motion[0], rounded_value(moved[2]))?;
-            slot.put(|en| &mut en.place[0], x87::loaded(&record.place[0]))?;
-            slot.put(|en| &mut en.place[1], x87::loaded(&record.place[1]))?;
+            slot.put(|en| &mut en.place[0], x87::loaded(record.place[0]))?;
+            slot.put(|en| &mut en.place[1], x87::loaded(record.place[1]))?;
             slot.put(
                 |en| &mut en.ground_y,
-                x87::sub(&record.place[1], effects.setup.floats.fixed_16_scale),
+                x87::sub(record.place[1], effects.setup.floats.fixed_16_scale),
             )?;
-            slot.put(|en| &mut en.place[2], x87::loaded(&record.place[2]))?;
+            slot.put(|en| &mut en.place[2], x87::loaded(record.place[2]))?;
             for n in 0..3 {
                 slot.put(|en| &mut en.last_place[n], 0.0)?;
             }

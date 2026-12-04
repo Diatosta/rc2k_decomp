@@ -2,7 +2,7 @@
 //! backend uploads and puts over the target.
 
 use super::Target;
-use super::gpu::UNWRITTEN;
+use rc2k_core::gfx::atlas::UNWRITTEN_PIXEL as UNWRITTEN;
 
 /// Unwritten rows that may lie inside a run: a run costs an upload and a draw.
 const RUN_GAP: usize = 16;
@@ -40,6 +40,11 @@ pub(super) fn written_rows(target: &Target, canvas: &[u8]) -> Vec<bool> {
     noted
 }
 
+/// Every pixel of the canvas marked as not written.
+pub(super) fn mark_unwritten(canvas: &mut [u8]) {
+    canvas.as_chunks_mut::<4>().0.fill(UNWRITTEN.to_le_bytes());
+}
+
 /// Each row of `stride` bytes: whether it holds a written pixel.
 pub(super) fn rows_holding_written(canvas: &[u8], stride: usize) -> Vec<bool> {
     const BLOCK: usize = 256;
@@ -55,10 +60,20 @@ pub(super) fn rows_holding_written(canvas: &[u8], stride: usize) -> Vec<bool> {
         .collect()
 }
 
+/// Runs of canvas rows, each its first and last row.
+pub(super) type Runs = smallvec::SmallVec<[(usize, usize); 4]>;
+
+/// Every pixel of the rows of `runs` marked as not written (`stride` bytes a row).
+pub(super) fn mark_runs_unwritten(canvas: &mut [u8], runs: &[(usize, usize)], stride: usize) {
+    for &(first, last) in runs {
+        mark_unwritten(&mut canvas[first * stride..(last + 1) * stride]);
+    }
+}
+
 /// The runs of written rows, each its first and last row: the panels at the top and the
 /// bottom leave the rows between them to the 3D.
-pub(super) fn written_runs(written: &[bool]) -> smallvec::SmallVec<[(usize, usize); 4]> {
-    let mut runs = smallvec::SmallVec::<[(usize, usize); 4]>::new();
+pub(super) fn written_runs(written: &[bool]) -> Runs {
+    let mut runs = Runs::new();
     for y in (0..written.len()).filter(|&y| written[y]) {
         match runs.last_mut() {
             Some((_, last)) if y - *last <= RUN_GAP => *last = y,
@@ -86,9 +101,16 @@ mod tests {
     }
 
     #[test]
+    fn marking_runs_blanks_only_their_rows() {
+        let mut canvas = vec![0u8; 4 * 8];
+        mark_runs_unwritten(&mut canvas, &[(1, 2)], 8);
+        assert_eq!(rows_holding_written(&canvas, 8), [true, false, false, true]);
+    }
+
+    #[test]
     fn rows_are_written_when_a_pixel_is_not_the_mark() {
         let mut canvas = vec![0u8; 3 * 8];
-        canvas.as_chunks_mut::<4>().0.fill(UNWRITTEN.to_le_bytes());
+        mark_unwritten(&mut canvas);
         canvas[2 * 8 + 4] = 1;
         assert_eq!(rows_holding_written(&canvas, 8), [false, false, true]);
     }

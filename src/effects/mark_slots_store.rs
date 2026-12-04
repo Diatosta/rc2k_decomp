@@ -1,22 +1,22 @@
 //! The mark slots and their tuning.
 
+use crate::effects::mark_slots::SlotMatrix;
+
 /// One mark slot: a sprite that lives a number of ticks.
 pub struct MarkSlot {
     /// The ticks left (0 or less: free; `effects::add_mark_slot` sets 0x3C).
     pub life: u32,
     /// Which point of the marks' points (12 bytes each) the slot sits at.
     pub point: u32,
-    /// The matrix it is turned by, as a handle (`VIEW_PLACE_MATRIX`); 0 for none.
-    pub matrix: u32,
-    /// 0.
-    pub spare: u32,
+    /// The matrix it is turned by; none while the slot is free.
+    pub matrix: Option<SlotMatrix>,
     /// A float of the slot's own random (`SlotTuning.base` plus the random's low word).
     pub size: f32,
 }
 
 /// The mark slots.
 pub struct MarkSlots {
-    /// 0x20 slots of 0x14 bytes.
+    /// The 0x20 slots.
     pub slots: [MarkSlot; 32],
     /// The slot's point turned, then its projected place (z, y, x; then x, y).
     pub work: [f32; 3],
@@ -29,8 +29,7 @@ impl MarkSlots {
                 MarkSlot {
                     life: 0,
                     point: 0,
-                    matrix: 0,
-                    spare: 0,
+                    matrix: None,
                     size: 16384.0,
                 }
             }; 32],

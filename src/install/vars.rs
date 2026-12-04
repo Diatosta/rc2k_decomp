@@ -1,43 +1,18 @@
 //! The installer's variables: the flags and counters of its run, the folder and file lists, the
-//! installed record, scripts, the language list, and the pages' tables.
+//! installed record, scripts and the language list.
 //!
-//! The run's state and the paths are plain fields (the installer runs on one thread). The
-//! language texts keep their old layout, because the strings that name them read on past a
-//! field into the next (`install::made_texts`). The pages' tables hold handles
-//! (`install::page_links`). The pages' items are `rc2k_core::install::model`.
+//! The run's state and the paths are plain fields (the installer runs on one thread). The pages'
+//! items are `rc2k_core::install::model`.
 
-use crate::gfx::typefaces::{FontId, fonts};
-use crate::install::page_links::PageLink;
-use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::with_runs;
+use rc2k_core::install::config::Language;
+use rc2k_core::install::script;
+use rc2k_core::install::state::InstallState;
 use std::cell::{Cell, RefCell};
 
-/// What the folder page says is wrong with the folder typed.
+/// A drive the drive page lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathProblem {
-    None,
-    /// The folder cannot be used.
-    BadFolder,
-    /// There is not enough room where it would go.
-    NoRoom,
-}
-
-impl PathProblem {
-    /// The number the page model's facts hold.
-    pub fn code(self) -> u32 {
-        match self {
-            PathProblem::None => 0,
-            PathProblem::BadFolder => 1,
-            PathProblem::NoRoom => 2,
-        }
-    }
-}
-
-/// What the drive scan found for one drive letter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DriveFound {
-    /// How often the letter was found.
-    pub found: u32,
+pub struct ListedDrive {
+    pub letter: u8,
     /// Its free space in KB.
     pub free_kb: u32,
 }
@@ -51,58 +26,41 @@ pub struct InstallerRun {
     pub add_items: Cell<bool>,
     /// The Start menu items are to be removed when the game has closed.
     pub remove_items: Cell<bool>,
-    /// What the folder page says is wrong with the folder typed.
-    pub path_problem: Cell<PathProblem>,
-    /// What the scan found for each drive letter from 'a'.
-    pub drives: [Cell<DriveFound>; 26],
-    /// The drives found.
-    pub drive_count: Cell<u32>,
-    /// The files copied so far.
-    pub files_copied: Cell<u32>,
-    /// The files to copy.
-    pub files_to_copy: Cell<u32>,
-    /// KB needed.
-    pub room_needed: Cell<u32>,
+    /// The free space in KB of each drive letter from 'a' the scan found (`None`: not found).
+    pub drives: [Cell<Option<u32>>; 26],
     /// The installer's memory list.
     pub buffers: crate::memory::PlainList,
     /// The progress bar's glyph table.
     pub bar_glyphs: Cell<u32>,
-    /// The folders listed.
-    pub dir_count: Cell<u32>,
-    /// The files listed.
-    pub file_count: Cell<u32>,
-    /// The next folder to search (its number).
-    pub dir_scan: Cell<u32>,
-    /// The folders' table's end (its bytes).
-    pub dir_cursor: Cell<u32>,
-    /// The files' table's end (its bytes).
-    pub file_cursor: Cell<u32>,
 }
 
 impl InstallerRun {
+    /// The drives the page lists, in order: those the scan found, 'a' to 'y', at most what the
+    /// drive menu holds.
+    pub fn listed_drives(&self) -> Vec<ListedDrive> {
+        let found: Vec<ListedDrive> = rc2k_core::install::drives::LISTED
+            .filter_map(|letter| {
+                self.drives[(letter - b'a') as usize]
+                    .get()
+                    .map(|free_kb| ListedDrive { letter, free_kb })
+            })
+            .collect();
+        rc2k_core::install::drives::kept(&found).to_vec()
+    }
+
+    /// How many drives the page lists.
+    pub fn drive_count(&self) -> u32 {
+        self.listed_drives().len() as u32
+    }
+
     pub const fn new() -> Self {
         InstallerRun {
             same_version: Cell::new(false),
             add_items: Cell::new(false),
             remove_items: Cell::new(false),
-            path_problem: Cell::new(PathProblem::None),
-            drives: [const {
-                Cell::new(DriveFound {
-                    found: 0,
-                    free_kb: 0,
-                })
-            }; 26],
-            drive_count: Cell::new(0),
-            files_copied: Cell::new(0),
-            files_to_copy: Cell::new(0),
-            room_needed: Cell::new(0),
+            drives: [const { Cell::new(None) }; 26],
             buffers: crate::memory::PlainList::empty(),
             bar_glyphs: Cell::new(0),
-            dir_count: Cell::new(0),
-            file_count: Cell::new(0),
-            dir_scan: Cell::new(0),
-            dir_cursor: Cell::new(0),
-            file_cursor: Cell::new(0),
         }
     }
 }
@@ -124,296 +82,142 @@ pub mod fixed {
     pub const INSTALL_PAL: &[u8] = b"files\\d\\gfx\\install.pal";
     /// The installer's backdrop, with its NUL.
     pub const BACKDROP: [u8; 25] = *b"files\\d\\gfx\\backdrop.pcx\0";
-    /// The script that counts the files to install.
-    pub const COUNT_SCRIPT: &[u8] = b"\x03ral.exe\x03*.txt\x03*.pdf\x08\x02\x01files\x04a\x04b\x04d\x08\x03\x04fmv\t\x01g\x04frnt\x04graphics\x08\x03\x04slides\t\x02\x04levels\x04%locale\x04m\x04maps\x08\x03\x04music\t\x04replay\x04s\x01%speech\x04m\x04f\x08\x03\x04cars\x04rally\t\x02\x02\t\x01savedata\x01carsetup\x02\x01replay\x02\x01savegame\x02\x01snapshot\x02\x02\x01var\x03ral.cfg\x02\x06\x05";
-    /// The uninstall script up to its mark.
-    pub const UNINSTALL_HEAD: &[u8] = b"\x03*.*\x01files\x02\x04files";
-    /// The uninstall script after its mark: the save and settings folders, then its end.
-    pub const UNINSTALL_REST: &[u8] = b"savedata\x02\x04savedata\x01var\x02\x04var\x05.\\";
-    /// The mark that goes on into the rest of the uninstall script (the save and settings
-    /// folders removed too).
-    pub const MARK_ALL: u8 = 1;
+    /// The installation's record (`var\ral.zog`).
+    pub const RECORD_PATH: &[u8] = b"var\\ral.zog";
+    /// The folder above the current one.
+    pub const PARENT_FOLDER: &str = "..";
     /// The languages file's name.
     pub const LANG_CFG: &[u8] = b"lang.cfg";
-    /// KB needed by installation mode (the first of the four modes needs none).
-    pub const ROOM_BY_MODE: [u32; 4] = [0, 0x2800, 0x5_0000, 0xA_2800];
-    /// The mark that ends the uninstall script before those folders.
-    pub const MARK_KEEP_SAVES: u8 = 5;
+    /// KB the installation needs.
+    pub const ROOM_NEEDED_KB: u32 = 0xA_2800;
 }
 
-/// A path the installer holds: a NUL-free text of at most 255 bytes (the places the game
-/// kept paths in held 256 with the NUL).
-pub struct InstallPath {
-    text: RefCell<Vec<u8>>,
+/// A folder's text the installer holds, in the form the system's folder rules give
+/// (`install::folders`).
+pub struct FolderText {
+    text: RefCell<String>,
 }
 
-impl InstallPath {
-    /// The most bytes of a path's text.
-    pub const MOST: usize = 255;
-
+impl FolderText {
     pub const fn new() -> Self {
         Self {
-            text: RefCell::new(Vec::new()),
+            text: RefCell::new(String::new()),
         }
     }
 
     /// The text.
-    pub fn text(&self) -> Vec<u8> {
+    pub fn text(&self) -> String {
         self.text.borrow().clone()
     }
 
-    /// Whether the path holds no text.
+    /// Whether the folder holds no text.
     pub fn is_empty(&self) -> bool {
         self.text.borrow().is_empty()
     }
 
-    /// `text` as the path, up to its first NUL; more than the place holds with its NUL is
-    /// refused.
-    pub fn set(&self, text: &[u8]) -> Result<(), crate::errors::BadInput> {
-        if text.len() > Self::MOST + 1 {
-            return Err(crate::errors::BadInput(
-                "a path longer than the installer's places",
-            ));
+    /// The first character if it is ASCII (a drive's letter), else 0.
+    pub fn first_ascii(&self) -> u8 {
+        self.text
+            .borrow()
+            .bytes()
+            .next()
+            .filter(u8::is_ascii)
+            .unwrap_or(0)
+    }
+
+    /// `text` as the folder's text.
+    pub fn set(&self, text: &str) {
+        *self.text.borrow_mut() = text.to_string();
+    }
+
+    /// `text` as the text from character `at` on, the first `at` characters kept. A text
+    /// shorter than `at` is left as it is.
+    pub fn set_from(&self, at: usize, text: &str) {
+        let mut kept = self.text.borrow_mut();
+        if kept.chars().count() < at {
+            return;
         }
-        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-        *self.text.borrow_mut() = text[..end].to_vec();
-        Ok(())
+        let head: String = kept.chars().take(at).collect();
+        *kept = head + text;
     }
 
-    /// `text` as the path's text from byte `at` on, the path's first `at` bytes kept (the
-    /// text cut to the place).
-    pub fn set_from(&self, at: usize, text: &[u8]) {
-        let mut bytes = self.text.borrow_mut();
-        bytes.resize(at, 0);
-        let room = Self::MOST.saturating_sub(at);
-        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-        bytes.extend_from_slice(&text[..end.min(room)]);
-        if let Some(cut) = bytes.iter().position(|&b| b == 0) {
-            bytes.truncate(cut);
-        }
+    /// The text from character `at` on (empty when it ends before).
+    pub fn text_from(&self, at: usize) -> String {
+        self.text.borrow().chars().skip(at).collect()
     }
 
-    /// The text from byte `at` on (empty when it ends before).
-    pub fn text_from(&self, at: usize) -> Vec<u8> {
-        self.text.borrow().get(at..).unwrap_or_default().to_vec()
-    }
-
-    /// The drive letter and its colon as the path's first two bytes, the rest kept.
-    pub fn set_drive(&self, letter: u8) {
-        let mut bytes = self.text.borrow_mut();
-        let len = bytes.len().max(2);
-        bytes.resize(len, 0);
-        bytes[0] = letter;
-        bytes[1] = b':';
+    /// The drive letter and its colon as the first two characters, the rest kept.
+    pub fn set_drive(&self, letter: char) {
+        let mut kept = self.text.borrow_mut();
+        let rest: String = kept.chars().skip(2).collect();
+        *kept = format!("{letter}:{rest}");
     }
 }
 
 /// The installed record's status and source, the uninstall script's mark and the languages.
 pub struct InstallerNames {
-    /// The installed status (`install::check_installed_version`).
-    pub status: Cell<u8>,
+    /// Whether the game is installed (`install::installed_folder`).
+    pub status: Cell<InstallState>,
     /// The folder installed from.
-    pub source: InstallPath,
-    /// The uninstall script's mark (`fixed::MARK_ALL` or `fixed::MARK_KEEP_SAVES`).
-    pub script_mark: Cell<u8>,
-    /// The languages found.
-    pub language_count: Cell<u32>,
-    /// The languages found, 0x80 bytes each (eight), and the 128 bytes after them that the
-    /// ninth language's text reads (empty).
-    pub languages: PlainBuffer<1152>,
+    pub source: FolderText,
+    /// The uninstall leaves the folders of the saves and the settings.
+    pub keep_saves: Cell<bool>,
+    /// The languages found, in the order the language page lists them.
+    languages: RefCell<Vec<Language>>,
 }
 
 impl InstallerNames {
     pub const fn new() -> Self {
         InstallerNames {
-            status: Cell::new(0),
-            source: InstallPath::new(),
-            script_mark: Cell::new(fixed::MARK_ALL),
-            language_count: Cell::new(0),
-            languages: PlainBuffer::new([0; 1152]),
+            status: Cell::new(InstallState::None),
+            source: FolderText::new(),
+            keep_saves: Cell::new(false),
+            languages: RefCell::new(Vec::new()),
         }
     }
 
-    /// The uninstall script: its head, the mark, and the rest.
-    pub fn uninstall_script(&self) -> Vec<u8> {
-        let mut script = fixed::UNINSTALL_HEAD.to_vec();
-        script.push(self.script_mark.get());
-        script.extend_from_slice(fixed::UNINSTALL_REST);
-        script
+    /// The languages found become `languages`.
+    pub fn set_languages(&self, languages: Vec<Language>) {
+        *self.languages.borrow_mut() = languages;
     }
-}
 
-/// A record of a drawing list on the pages (`install::draw_string_list`): the offsets (dx, dy)
-/// from the list's place, the font and the text's string id.
-#[derive(Clone, Copy)]
-pub struct StringRecord {
-    pub dx: u32,
-    pub dy: u32,
-    font: PageLink,
-    pub string: u32,
-}
+    /// How many languages were found.
+    pub fn language_count(&self) -> u32 {
+        self.languages.borrow().len() as u32
+    }
 
-impl StringRecord {
-    /// A record drawing text `string` in `font` at (dx, dy) from the list's place.
-    pub const fn new(dx: u32, dy: u32, font: FontId, string: u32) -> Self {
-        Self {
-            dx,
-            dy,
-            font: PageLink::of_font(font),
-            string,
+    /// Language `index`'s (from 0) name and directory; `None` past the languages found.
+    pub fn language(&self, index: usize) -> Option<Language> {
+        self.languages.borrow().get(index).cloned()
+    }
+
+    /// What the uninstall removes: the game's files, and the saves' and settings' folders unless
+    /// they are kept.
+    pub fn uninstall_script(&self) -> Vec<script::Entry> {
+        let mut entries = script::UNINSTALL_GAME.to_vec();
+        if !self.keep_saves.get() {
+            entries.extend_from_slice(script::UNINSTALL_SAVES);
         }
-    }
-
-    /// The link the record keeps for its font.
-    pub(super) fn font_link(&self) -> PageLink {
-        self.font
-    }
-}
-
-/// A record of a glyph list on the pages (`install::blit_glyph_list`): the offsets from the
-/// list's place, the glyph's number and the palette's link.
-#[derive(Clone, Copy)]
-pub struct GlyphRecord {
-    pub dx: u32,
-    pub dy: u32,
-    pub glyph: u32,
-    palette: PageLink,
-}
-
-impl GlyphRecord {
-    /// A record blitting glyph `glyph` with `palette` at (dx, dy) from the list's place.
-    pub const fn new(dx: u32, dy: u32, glyph: u32, palette: PageLink) -> Self {
-        Self {
-            dx,
-            dy,
-            glyph,
-            palette,
-        }
-    }
-
-    /// The link the record keeps for its palette.
-    pub(super) fn palette_link(&self) -> PageLink {
-        self.palette
-    }
-}
-
-/// The pages' tables. Nothing writes them.
-pub struct InstallerPages {
-    /// The copying page's two texts.
-    pub texts: [StringRecord; 2],
-    /// The error message.
-    pub msg_error: [StringRecord; 1],
-    /// The cancel message.
-    pub msg_cancel: [StringRecord; 1],
-    /// The removal page's strings.
-    pub remove_strings: [StringRecord; 1],
-    /// The bar's glyph list.
-    pub bar_glyphs_list: [GlyphRecord; 2],
-    /// The bar's x, y, width, height.
-    pub bar: [i32; 4],
-    /// Its frame.
-    pub frame: [i32; 4],
-    /// The page's fonts (links to the font objects).
-    pub fonts: [PageLink; 25],
-    /// Font by mark, 8 bytes a kind (`install::lay_out_pieces`, from the fifth byte).
-    pub kind_fonts: [u8; 108],
-}
-
-impl InstallerPages {
-    pub const fn new() -> Self {
-        InstallerPages {
-            texts: [StringRecord::new(0x1A9, 0xAF, fonts::TITLE, 0xAF), StringRecord::new(0x1A9, 0xFA, fonts::CAPTION_A, 0xB0)],
-            msg_error: [StringRecord::new(0x1A9, 0x15E, fonts::TITLE, 0xB1)],
-            msg_cancel: [StringRecord::new(0x1A9, 0x190, fonts::TITLE, 0xB3)],
-            remove_strings: [StringRecord::new(0x1A9, 0x12C, fonts::TITLE, 0xBA)],
-            bar_glyphs_list: [GlyphRecord::new(0xE1, 0x12C, 0, PageLink::blended_palette()), GlyphRecord::new(0x1A9, 0x12C, 1, PageLink::blended_palette())],
-            bar: [0xE0, 0x12B, 0x192, 0x1F],
-            frame: [0xDF, 0x12A, 0x194, 0x21],
-            fonts: [
-                PageLink::none(),
-                PageLink::of_font(fonts::MEASURE_23),
-                PageLink::of_font(fonts::MEASURE),
-                PageLink::of_font(fonts::MEASURE),
-                PageLink::of_font(FontId::numbered(53)),
-                PageLink::of_font(FontId::numbered(54)),
-                PageLink::of_font(FontId::numbered(52)),
-                PageLink::of_font(FontId::numbered(50)),
-                PageLink::of_font(fonts::ITEM_GREY),
-                PageLink::of_font(FontId::numbered(49)),
-                PageLink::of_font(fonts::ARCADE_BUTTON_PULSE),
-                PageLink::of_font(fonts::STAGE_ITEM_B),
-                PageLink::of_font(fonts::CAPTION_B),
-                PageLink::of_font(fonts::VALUES),
-                PageLink::of_font(fonts::LABELS),
-                PageLink::of_font(fonts::HEADING_23),
-                PageLink::of_font(fonts::LIST),
-                PageLink::of_font(fonts::ITEM_PLAIN),
-                PageLink::of_font(fonts::TITLE),
-                PageLink::of_font(fonts::LIST),
-                PageLink::of_font(fonts::ITEM_PLAIN),
-                PageLink::of_font(fonts::TITLE),
-                PageLink::of_font(fonts::ARCADE_BUTTON),
-                PageLink::of_font(fonts::STAGE_TITLE),
-                PageLink::of_font(fonts::CAPTION_A),
-            ],
-            kind_fonts: with_runs::<108>(&[(0, b"\x12\x00\t\x0c\x00\x02\x00\x1e\x17\x00\x08\x0b\x01\x02\x00\x1e\n\x00\x07\x10\x02\x02\x00\x1e"), (32, b"\x12\x00\t\x0c\x00\x02\x00\x1e"), (64, b"\x0c\x00\t\x12\x00\x02\x00\x1e\x15\x00\x15\x15\x00\x03\x00,\x0c\x00\x0c\x0c\x00\x02\x00\x1e\x12\x00\x12\x12\x00\x02\x00\x1e\x18\x00\x18\x18\x00\x02\x00\x1e\t")]),
-        }
-    }
-}
-
-impl InstallerPages {
-    /// The byte `index` of `kind_fonts` (8 bytes a font kind); an index past the table ends
-    /// the program as every checked installer read does.
-    pub(super) fn kind_font(install: &crate::install::owner::Install, index: u32) -> u8 {
-        if index >= 108 {
-            crate::install::installer::refuse(crate::errors::BadInput(
-                "a font kind past the installer's table",
-            ));
-        }
-        install.pages.kind_fonts[index as usize]
-    }
-
-    /// Where font `index` of the page's fonts is (the table keeps links to the font objects). A
-    /// slot that names no font object (the unused slot 0, an index off the table) is refused.
-    pub fn font_of(
-        install: &crate::install::owner::Install,
-        index: u32,
-    ) -> Result<crate::gfx::typefaces::FontId, crate::errors::BadInput> {
-        let link = install
-            .pages
-            .fonts
-            .get(index as usize)
-            .ok_or(crate::errors::BadInput("a page font past the table"))?;
-        link.font()
-            .map_err(|_| crate::errors::BadInput("a page font that is no font object"))
+        entries
     }
 }
 
 /// The installer's paths.
 pub struct InstallerPaths {
     /// The folder installed from: the CD or the download folder.
-    pub game_dir: InstallPath,
+    pub game_dir: FolderText,
     /// The folder installed into.
-    pub installed: InstallPath,
-    /// A path being built.
-    pub path_a: InstallPath,
-    /// Another path being built.
-    pub path_b: InstallPath,
-    /// The path the script is building.
-    pub script_path: InstallPath,
+    pub installed: FolderText,
     /// The folder typed on the page.
-    pub typed: InstallPath,
+    pub typed: FolderText,
 }
 
 impl InstallerPaths {
     pub const fn new() -> Self {
         InstallerPaths {
-            game_dir: InstallPath::new(),
-            installed: InstallPath::new(),
-            path_a: InstallPath::new(),
-            path_b: InstallPath::new(),
-            script_path: InstallPath::new(),
-            typed: InstallPath::new(),
+            game_dir: FolderText::new(),
+            installed: FolderText::new(),
+            typed: FolderText::new(),
         }
     }
 }
@@ -423,38 +227,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_holds_its_text_up_to_a_nul_and_refuses_what_the_place_cannot_hold() {
-        let path = InstallPath::new();
-        assert!(path.is_empty());
-        path.set(b"c:\\game\\\0stale").unwrap();
-        assert_eq!(path.text(), b"c:\\game\\");
-        assert!(path.set(&[b'a'; 256]).is_ok());
-        assert_eq!(path.text().len(), 256);
-        assert!(path.set(&[b'a'; 257]).is_err());
-        assert_eq!(path.text().len(), 256);
+    fn a_folder_holds_its_text() {
+        let folder = FolderText::new();
+        assert!(folder.is_empty());
+        folder.set("c:\\game\\");
+        assert_eq!(folder.text(), "c:\\game\\");
+        assert_eq!(folder.first_ascii(), b'c');
+        folder.set(&"a".repeat(300));
+        assert_eq!(folder.text().len(), 300);
     }
 
     #[test]
-    fn a_path_is_edited_from_a_byte_on_and_takes_a_drive() {
-        let path = InstallPath::new();
-        path.set(b"c:\\old").unwrap();
-        path.set_from(2, b"\\new\\");
-        assert_eq!(path.text(), b"c:\\new\\");
-        assert_eq!(path.text_from(2), b"\\new\\");
-        path.set_drive(b'd');
-        assert_eq!(path.text(), b"d:\\new\\");
-        path.set_from(0, &[b'x'; 300]);
-        assert_eq!(path.text().len(), InstallPath::MOST);
-        assert!(path.text_from(400).is_empty());
+    fn a_folder_is_edited_from_a_character_on_and_takes_a_drive() {
+        let folder = FolderText::new();
+        folder.set("c:\\old");
+        folder.set_from(2, "\\new\\");
+        assert_eq!(folder.text(), "c:\\new\\");
+        assert_eq!(folder.text_from(2), "\\new\\");
+        folder.set_drive('d');
+        assert_eq!(folder.text(), "d:\\new\\");
+        assert!(folder.text_from(400).is_empty());
+        folder.set_from(0, "\u{e7}a");
+        assert_eq!(folder.first_ascii(), 0);
+        // A text shorter than the place the edit starts at is not edited.
+        folder.set_from(5, "zz");
+        assert_eq!(folder.text(), "\u{e7}a");
     }
 
     #[test]
-    fn the_uninstall_script_carries_its_mark() {
+    fn the_uninstall_removes_the_saves_unless_they_are_kept() {
         let names = InstallerNames::new();
-        let all = names.uninstall_script();
-        assert_eq!(all.len(), 17 + 1 + 30);
-        assert_eq!(all[17], fixed::MARK_ALL);
-        names.script_mark.set(fixed::MARK_KEEP_SAVES);
-        assert_eq!(names.uninstall_script()[17], fixed::MARK_KEEP_SAVES);
+        assert_eq!(names.uninstall_script().len(), 3 + 4);
+        names.keep_saves.set(true);
+        assert_eq!(names.uninstall_script().len(), 3);
     }
 }

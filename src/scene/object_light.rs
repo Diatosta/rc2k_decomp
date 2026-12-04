@@ -16,6 +16,7 @@
 //! the other light 0 and, by placing its object, the direction, at every view's start.
 
 use crate::race::plain_slot::{Merge, PlainSlot, merge_run, merge_value};
+use rc2k_core::scene::lamps::LightKind;
 
 /// A view's object lighting. The floats are held as their bits.
 pub type ObjectLight = PlainSlot<ObjectLightValues>;
@@ -51,7 +52,7 @@ pub struct ObjectLightValues {
     /// object's turned matrix (`scene::matrix::set_light_direction`).
     pub light_direction: [u32; 3],
     /// The kind of light being set.
-    pub light_kind: u32,
+    pub light_kind: LightKind,
     /// Set with the light kind, 0 for a car (`LightWork.light_kind_extra`).
     pub light_kind_extra: u32,
     /// The place (x, y, z) being lit, a car or a point.
@@ -73,9 +74,9 @@ pub struct ObjectLightValues {
     pub light_level: u32,
     /// The light direction's two turns (`ObjectWork.light_turns[0]`, `ObjectWork.light_turns[1]`).
     pub light_turns: [u32; 2],
-    /// The car whose object is being lit, or -1
+    /// The car whose object is being lit, none for any other
     /// (`scene::set_object_light`); `scene::add_car_lights` skips its lights.
-    pub drawn_car_light: u32,
+    pub drawn_car_light: Option<u32>,
 }
 
 impl ObjectLightValues {
@@ -91,7 +92,7 @@ impl ObjectLightValues {
             view_light: 0,
             other_light: 0,
             light_direction: [0; 3],
-            light_kind: 0,
+            light_kind: LightKind::Off,
             light_kind_extra: 0,
             lit_place: [0; 3],
             turned_light: [0; 3],
@@ -102,7 +103,7 @@ impl ObjectLightValues {
             light_highest: 0,
             light_level: 0,
             light_turns: [0; 2],
-            drawn_car_light: u32::MAX,
+            drawn_car_light: None,
         }
     }
 }

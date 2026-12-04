@@ -68,8 +68,8 @@ pub struct ActionResult {
     pub leave_screen: bool,
     /// The event flow behind the screen was left.
     pub event_left: bool,
-    /// The item's value, which the loop tells a plain action (2) from others by.
-    pub action_mode: u32,
+    /// The action leaves the screen as it is (the item's value is `STAYING_ACTION`).
+    pub stays: bool,
 }
 
 /// What the loop looks at after a key opened the highlighted item's action.
@@ -480,7 +480,7 @@ impl<H: ScreenHost> Loop<'_, H> {
             Next::SetUp
         } else {
             self.host.clear_menu_sound();
-            if result.action_mode == 2 {
+            if result.stays {
                 self.next_frame
             } else if result.event_left {
                 self.host.clear_leave_screen();
@@ -773,7 +773,7 @@ mod tests {
     fn a_plain_action_goes_to_the_next_frame() {
         let mut host = Mock::new(vec![Pressed::Enter, Pressed::Escape]);
         host.results = vec![ActionResult {
-            action_mode: 2,
+            stays: true,
             ..ActionResult::default()
         }];
         screen_loop(&Shape::DEFAULT, &mut host).unwrap();

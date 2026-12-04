@@ -21,10 +21,9 @@ use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{Axis, extended, rounded_value, turn_matrix3_plain, turnable};
 use crate::math::x87;
-use crate::memory::session::PlainFloat;
 use crate::scene::cross_product3::cross_plain;
-use crate::scene::rotate_point::rotate_point_by;
-use crate::scene::vector3::normalise_plain;
+use crate::scene::rotate_point::rotate_point;
+use crate::scene::vector3::normalise;
 
 /// A shadow's variables (the typed statics of `effects::kind_store`: the second shadow's,
 /// `effects::draw_overlays`'s, are set 1's, the first's set 2's) and its x87 blocks.
@@ -34,7 +33,7 @@ pub struct Shadow<'a> {
     /// The quad is lifted along it.
     pub up: &'a core::cell::Cell<f32>,
     /// The settings' field the angle comes from.
-    pub field: fn(&EffectsSettings) -> &PlainFloat,
+    pub field: fn(&EffectsSettings) -> f32,
 }
 
 /// `draw_shadow`'s.
@@ -43,7 +42,7 @@ pub fn first(effects: &Effects) -> Shadow<'_> {
         quad: &effects.kinds.shadow_quad,
         consts: &CONSTS_2,
         up: &effects.kinds.shadow_extra.extra,
-        field: |marks| &marks.engine_speed_scaled_copy,
+        field: |marks| marks.engine_speed_scaled_copy,
     }
 }
 
@@ -53,7 +52,7 @@ pub fn second(effects: &Effects) -> Shadow<'_> {
         quad: &effects.kinds.overlay_quad,
         consts: &CONSTS_1,
         up: &effects.kinds.overlay_extras.extra,
-        field: |marks| &marks.engine_speed_copy,
+        field: |marks| marks.engine_speed_copy,
     }
 }
 
@@ -67,7 +66,7 @@ fn angle(sh: &Shadow, effects: &crate::effects::owner::Effects) -> Result<[u8; 1
         let marks = effects.settings()?;
         let q = sh.quad.borrow();
         let split = q.low;
-        let v = (sh.field)(marks).get();
+        let v = (sh.field)(&marks);
         if x87::bits_at_or_below(split, v) {
             x87::less_times_plus_negated_80(v, split, q.slope, q.middle)
         } else {
@@ -134,12 +133,12 @@ pub(super) fn draw_shadow_with(
         for n in 0..2 {
             q.frame[n] = q.sides[n];
         }
-        normalise_plain(&mut q.frame[0]);
-        normalise_plain(&mut q.frame[1]);
+        normalise(&mut q.frame[0]);
+        normalise(&mut q.frame[1]);
         q.frame[2] = cross_plain(&q.frame[0], &q.frame[1]);
         q.frame[1] = cross_plain(&q.frame[2], &q.frame[0]);
-        normalise_plain(&mut q.frame[1]);
-        normalise_plain(&mut q.frame[2]);
+        normalise(&mut q.frame[1]);
+        normalise(&mut q.frame[2]);
     }
     let a = angle(sh, effects)?;
     {
@@ -168,14 +167,14 @@ pub(super) fn draw_shadow_with(
     corners_x87(sh);
     {
         let mut q = sh.quad.borrow_mut();
-        normalise_plain(&mut q.way);
+        normalise(&mut q.way);
     }
     corners_in_x87(sh);
     let view = race.frame.matrices.borrow().listener_matrix;
     {
         let mut q = sh.quad.borrow_mut();
         for item in q.corners.iter_mut().take(4) {
-            let turned = rotate_point_by(&view, (*item).map(extended));
+            let turned = rotate_point(&view, (*item).map(extended));
             for (k, v) in turned.into_iter().enumerate() {
                 item[k] = rounded_value(v);
             }
@@ -185,16 +184,17 @@ pub(super) fn draw_shadow_with(
     let word = |off: u32| u32::from(entry.words[off as usize / 2].get());
     let uv_k = effects.frame.draw_work.borrow().uv_k;
     for (n, (u, v)) in UV_WORDS.into_iter().enumerate() {
-        let vertex = &buffer.vertices[n];
-        vertex.u.set(x87::int_times(word(u) as i32, uv_k));
-        vertex.v.set(x87::int_times(word(v) as i32, uv_k));
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.u = x87::int_times(word(u) as i32, uv_k);
+        vertex.v = x87::int_times(word(v) as i32, uv_k);
     }
     let mut c = masks.surface.borrow().lives_by_level[8] | 0xFF00_0000;
     let half = |shift: u32| ((!(c >> shift) & 0xFF) >> 1) << shift;
     let (r, gr, bl) = (half(16), half(8), half(0));
     c = c.wrapping_add(r).wrapping_add(gr).wrapping_add(bl);
-    for item in buffer.vertices.iter().take(4) {
-        item.colour.set(c);
+    for item in buffer.write().iter_mut().take(4) {
+        item.colour = c;
     }
     let q = sh.quad.borrow();
     for item in q.corners.iter().take(4) {
@@ -207,296 +207,91 @@ pub(super) fn draw_shadow_with(
     let q = sh.quad.borrow();
     let z_k = effects.frame.draw_work.borrow().z_k;
     for n in 0..4 {
-        let vertex = &buffer.vertices[n];
-        vertex.x.set(q.corners[n][0]);
-        vertex.y.set(q.corners[n][1]);
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.x = q.corners[n][0];
+        vertex.y = q.corners[n][1];
         let depth = x87::sub_mul(q.corners[n][2], sh.consts.lifts[n], z_k);
-        vertex.z.set(depth);
+        vertex.z = depth;
     }
     crate::effects::clip_quad::draw_fan(buffer, ctx.scene);
     Ok(())
 }
 
-use crate::math::x87_float as bh;
+use crate::effects::turn_point::{by_rows, project_corners};
+use crate::math::x87_float::{ld, stf};
 use crate::race::effects_settings_store::EffectsSettings;
 
-/// `light_turned`'s arithmetic as plain Rust on the x87 model, in the same order, on either
-/// shadow's variables.
-fn light_turned_x87(s: &Shadow, m: &[f32; 9], t: &mut [f32; 2]) {
-    let mut q = s.quad.borrow_mut();
-    let t0 = bh::ld(s.consts.light[0]);
-    let t1 = bh::ld(s.consts.light[1]);
-    let t2 = bh::ld(s.consts.light[2]);
-    let t3 = t2 * bh::ld(m[0]);
-    let t4 = t1 * bh::ld(m[1]);
-    let t5 = t0 * bh::ld(m[2]);
-    let t6 = t4 + t5;
-    let t7 = t3 + t6;
-    t[0] = bh::stf(t7);
-    let t8 = t2 * bh::ld(m[3]);
-    let t9 = t1 * bh::ld(m[4]);
-    let t10 = t0 * bh::ld(m[5]);
-    let t11 = t9 + t10;
-    let t12 = t8 + t11;
-    t[1] = bh::stf(t12);
-    let t13 = t2 * bh::ld(m[6]);
-    let t14 = t1 * bh::ld(m[7]);
-    let t15 = t0 * bh::ld(m[8]);
-    let t16 = t13 + t15;
-    let t17 = t14 + t16;
-    let t18 = bh::ld(t[1]);
-    let t19 = bh::ld(t[0]);
-    q.light_turned[0] = bh::stf(t19);
-    q.light_turned[1] = bh::stf(t18);
-    q.light_turned[2] = bh::stf(t17);
+/// `vector` with its parts last to first.
+fn reversed([x, y, z]: [f32; 3]) -> [f32; 3] {
+    [z, y, x]
 }
 
-/// The second light turn's arithmetic as plain Rust on the x87 model, in the same order, on
-/// either shadow's variables.
-fn second_turned_x87(s: &Shadow, m: &[f32; 9], t: &mut [f32; 2]) {
+/// The light's way turned by the quad's matrix; `turned` keeps the first two results (the
+/// scratch the caller passes).
+fn light_turned_x87(s: &Shadow, m: &[f32; 9], turned: &mut [f32; 2]) {
     let mut q = s.quad.borrow_mut();
-    let t0 = bh::ld(q.light_turned[2]);
-    let t1 = bh::ld(q.light_turned[1]);
-    let t2 = bh::ld(q.light_turned[0]);
-    let t3 = t2 * bh::ld(m[0]);
-    let t4 = t1 * bh::ld(m[1]);
-    let t5 = t0 * bh::ld(m[2]);
-    let t6 = t4 + t5;
-    let t7 = t3 + t6;
-    t[0] = bh::stf(t7);
-    let t8 = t2 * bh::ld(m[3]);
-    let t9 = t1 * bh::ld(m[4]);
-    let t10 = t0 * bh::ld(m[5]);
-    let t11 = t9 + t10;
-    let t12 = t8 + t11;
-    t[1] = bh::stf(t12);
-    let t13 = t2 * bh::ld(m[6]);
-    let t14 = t1 * bh::ld(m[7]);
-    let t15 = t0 * bh::ld(m[8]);
-    let t16 = t13 + t15;
-    let t17 = t14 + t16;
-    let t18 = bh::ld(t[1]);
-    let t19 = bh::ld(t[0]);
-    q.frame[1][0] = bh::stf(t19);
-    q.frame[1][1] = bh::stf(t18);
-    q.frame[1][2] = bh::stf(t17);
+    let result = by_rows(m, reversed(s.consts.light));
+    turned.copy_from_slice(&result[..2]);
+    q.light_turned = result;
 }
 
-/// `corners`'s arithmetic as plain Rust on the x87 model, in the same order, on either shadow's
-/// variables.
+/// The light's turned way turned once more, by the same matrix, into the quad's second frame
+/// axis; `turned` keeps the first two results.
+fn second_turned_x87(s: &Shadow, m: &[f32; 9], turned: &mut [f32; 2]) {
+    let mut q = s.quad.borrow_mut();
+    let result = by_rows(m, q.light_turned);
+    turned.copy_from_slice(&result[..2]);
+    q.frame[1] = result;
+}
+
+/// The quad's four corners about its place (the first frame axis scaled by the ratio, the second
+/// by the size), each lifted along the matrix's up column, and the way from the second corner to
+/// the third.
 fn corners_x87(s: &Shadow) {
-    let up = bh::ld(s.up.get());
+    let up = ld(s.up.get());
     let mut q = s.quad.borrow_mut();
-    let t0 = bh::ld(q.frame[0][0]);
-    let t1 = t0 * bh::ld(q.ratio);
-    q.frame[0][0] = bh::stf(t1);
-    let t2 = bh::ld(q.frame[0][1]);
-    let t3 = t2 * bh::ld(q.ratio);
-    q.frame[0][1] = bh::stf(t3);
-    let t4 = bh::ld(q.frame[0][2]);
-    let t5 = t4 * bh::ld(q.ratio);
-    q.frame[0][2] = bh::stf(t5);
-    let t6 = bh::ld(q.frame[1][0]);
-    let t7 = t6 * bh::ld(q.size);
-    q.frame[1][0] = bh::stf(t7);
-    let t8 = bh::ld(q.frame[1][1]);
-    let t9 = t8 * bh::ld(q.size);
-    q.frame[1][1] = bh::stf(t9);
-    let t10 = bh::ld(q.frame[1][2]);
-    let t11 = t10 * bh::ld(q.size);
-    q.frame[1][2] = bh::stf(t11);
-    let t12 = bh::ld(q.place[0]);
-    let t13 = t12 - bh::ld(q.frame[0][0]);
-    q.corners[0][0] = bh::stf(t13);
-    let t14 = bh::ld(q.place[1]);
-    let t15 = t14 - bh::ld(q.frame[0][1]);
-    q.corners[0][1] = bh::stf(t15);
-    let t16 = bh::ld(q.place[2]);
-    let t17 = t16 - bh::ld(q.frame[0][2]);
-    q.corners[0][2] = bh::stf(t17);
-    let t18 = bh::ld(q.place[0]);
-    let t19 = t18 + bh::ld(q.frame[0][0]);
-    q.corners[1][0] = bh::stf(t19);
-    let t20 = bh::ld(q.place[1]);
-    let t21 = t20 + bh::ld(q.frame[0][1]);
-    q.corners[1][1] = bh::stf(t21);
-    let t22 = bh::ld(q.place[2]);
-    let t23 = t22 + bh::ld(q.frame[0][2]);
-    q.corners[1][2] = bh::stf(t23);
-    let t24 = bh::ld(q.place[0]);
-    let t25 = t24 + bh::ld(q.frame[0][0]);
-    let t26 = t25 + bh::ld(q.frame[1][0]);
-    q.corners[2][0] = bh::stf(t26);
-    let t27 = bh::ld(q.place[1]);
-    let t28 = t27 + bh::ld(q.frame[0][1]);
-    let t29 = t28 + bh::ld(q.frame[1][1]);
-    q.corners[2][1] = bh::stf(t29);
-    let t30 = bh::ld(q.place[2]);
-    let t31 = t30 + bh::ld(q.frame[0][2]);
-    let t32 = t31 + bh::ld(q.frame[1][2]);
-    q.corners[2][2] = bh::stf(t32);
-    let t33 = bh::ld(q.place[0]);
-    let t34 = t33 - bh::ld(q.frame[0][0]);
-    let t35 = t34 + bh::ld(q.frame[1][0]);
-    q.corners[3][0] = bh::stf(t35);
-    let t36 = bh::ld(q.place[1]);
-    let t37 = t36 - bh::ld(q.frame[0][1]);
-    let t38 = t37 + bh::ld(q.frame[1][1]);
-    q.corners[3][1] = bh::stf(t38);
-    let t39 = bh::ld(q.place[2]);
-    let t40 = t39 - bh::ld(q.frame[0][2]);
-    let t41 = t40 + bh::ld(q.frame[1][2]);
-    q.corners[3][2] = bh::stf(t41);
-    let t42 = bh::ld(q.matrix[1]);
-    let t43 = t42 * up;
-    let t44 = t43 + bh::ld(q.corners[0][0]);
-    q.corners[0][0] = bh::stf(t44);
-    let t45 = bh::ld(q.matrix[4]);
-    let t46 = t45 * up;
-    let t47 = t46 + bh::ld(q.corners[0][1]);
-    q.corners[0][1] = bh::stf(t47);
-    let t48 = bh::ld(q.matrix[7]);
-    let t49 = t48 * up;
-    let t50 = t49 + bh::ld(q.corners[0][2]);
-    q.corners[0][2] = bh::stf(t50);
-    let t51 = bh::ld(q.matrix[1]);
-    let t52 = t51 * up;
-    let t53 = t52 + bh::ld(q.corners[1][0]);
-    q.corners[1][0] = bh::stf(t53);
-    let t54 = bh::ld(q.matrix[4]);
-    let t55 = t54 * up;
-    let t56 = t55 + bh::ld(q.corners[1][1]);
-    q.corners[1][1] = bh::stf(t56);
-    let t57 = bh::ld(q.matrix[7]);
-    let t58 = t57 * up;
-    let t59 = t58 + bh::ld(q.corners[1][2]);
-    q.corners[1][2] = bh::stf(t59);
-    let t60 = bh::ld(q.matrix[1]);
-    let t61 = t60 * up;
-    let t62 = t61 + bh::ld(q.corners[2][0]);
-    q.corners[2][0] = bh::stf(t62);
-    let t63 = bh::ld(q.matrix[4]);
-    let t64 = t63 * up;
-    let t65 = t64 + bh::ld(q.corners[2][1]);
-    q.corners[2][1] = bh::stf(t65);
-    let t66 = bh::ld(q.matrix[7]);
-    let t67 = t66 * up;
-    let t68 = t67 + bh::ld(q.corners[2][2]);
-    q.corners[2][2] = bh::stf(t68);
-    let t69 = bh::ld(q.matrix[1]);
-    let t70 = t69 * up;
-    let t71 = t70 + bh::ld(q.corners[3][0]);
-    q.corners[3][0] = bh::stf(t71);
-    let t72 = bh::ld(q.matrix[4]);
-    let t73 = t72 * up;
-    let t74 = t73 + bh::ld(q.corners[3][1]);
-    q.corners[3][1] = bh::stf(t74);
-    let t75 = bh::ld(q.matrix[7]);
-    let t76 = t75 * up;
-    let t77 = t76 + bh::ld(q.corners[3][2]);
-    q.corners[3][2] = bh::stf(t77);
-    let t78 = bh::ld(q.corners[2][0]);
-    let t79 = t78 - bh::ld(q.corners[1][0]);
-    q.way[0] = bh::stf(t79);
-    let t80 = bh::ld(q.corners[2][1]);
-    let t81 = t80 - bh::ld(q.corners[1][1]);
-    q.way[1] = bh::stf(t81);
-    let t82 = bh::ld(q.corners[2][2]);
-    let t83 = t82 - bh::ld(q.corners[1][2]);
-    q.way[2] = bh::stf(t83);
+    for k in 0..3 {
+        q.frame[0][k] = stf(ld(q.frame[0][k]) * ld(q.ratio));
+    }
+    for k in 0..3 {
+        q.frame[1][k] = stf(ld(q.frame[1][k]) * ld(q.size));
+    }
+    for k in 0..3 {
+        let place = ld(q.place[k]);
+        let across = ld(q.frame[0][k]);
+        let along = ld(q.frame[1][k]);
+        q.corners[0][k] = stf(place - across);
+        q.corners[1][k] = stf(place + across);
+        q.corners[2][k] = stf(place + across + along);
+        q.corners[3][k] = stf(place - across + along);
+    }
+    for corner in 0..4 {
+        for k in 0..3 {
+            q.corners[corner][k] = stf(ld(q.matrix[1 + 3 * k]) * up + ld(q.corners[corner][k]));
+        }
+    }
+    for k in 0..3 {
+        q.way[k] = stf(ld(q.corners[2][k]) - ld(q.corners[1][k]));
+    }
 }
 
-/// The arithmetic on the corners, after the way is normalised, as plain Rust on the x87 model, in
-/// the same order, on either shadow's variables.
+/// The way scaled by the spread (it was normalised first) and every corner moved back along it.
 fn corners_in_x87(s: &Shadow) {
     let mut q = s.quad.borrow_mut();
-    let t0 = bh::ld(q.way[0]);
-    let t1 = t0 * bh::ld(q.spread);
-    q.way[0] = bh::stf(t1);
-    let t2 = bh::ld(q.way[1]);
-    let t3 = t2 * bh::ld(q.spread);
-    q.way[1] = bh::stf(t3);
-    let t4 = bh::ld(q.way[2]);
-    let t5 = t4 * bh::ld(q.spread);
-    q.way[2] = bh::stf(t5);
-    let t6 = bh::ld(q.corners[0][0]);
-    let t7 = t6 - bh::ld(q.way[0]);
-    q.corners[0][0] = bh::stf(t7);
-    let t8 = bh::ld(q.corners[0][1]);
-    let t9 = t8 - bh::ld(q.way[1]);
-    q.corners[0][1] = bh::stf(t9);
-    let t10 = bh::ld(q.corners[0][2]);
-    let t11 = t10 - bh::ld(q.way[2]);
-    q.corners[0][2] = bh::stf(t11);
-    let t12 = bh::ld(q.corners[1][0]);
-    let t13 = t12 - bh::ld(q.way[0]);
-    q.corners[1][0] = bh::stf(t13);
-    let t14 = bh::ld(q.corners[1][1]);
-    let t15 = t14 - bh::ld(q.way[1]);
-    q.corners[1][1] = bh::stf(t15);
-    let t16 = bh::ld(q.corners[1][2]);
-    let t17 = t16 - bh::ld(q.way[2]);
-    q.corners[1][2] = bh::stf(t17);
-    let t18 = bh::ld(q.corners[2][0]);
-    let t19 = t18 - bh::ld(q.way[0]);
-    q.corners[2][0] = bh::stf(t19);
-    let t20 = bh::ld(q.corners[2][1]);
-    let t21 = t20 - bh::ld(q.way[1]);
-    q.corners[2][1] = bh::stf(t21);
-    let t22 = bh::ld(q.corners[2][2]);
-    let t23 = t22 - bh::ld(q.way[2]);
-    q.corners[2][2] = bh::stf(t23);
-    let t24 = bh::ld(q.corners[3][0]);
-    let t25 = t24 - bh::ld(q.way[0]);
-    q.corners[3][0] = bh::stf(t25);
-    let t26 = bh::ld(q.corners[3][1]);
-    let t27 = t26 - bh::ld(q.way[1]);
-    q.corners[3][1] = bh::stf(t27);
-    let t28 = bh::ld(q.corners[3][2]);
-    let t29 = t28 - bh::ld(q.way[2]);
-    q.corners[3][2] = bh::stf(t29);
+    for k in 0..3 {
+        q.way[k] = stf(ld(q.way[k]) * ld(q.spread));
+    }
+    for corner in 0..4 {
+        for k in 0..3 {
+            q.corners[corner][k] = stf(ld(q.corners[corner][k]) - ld(q.way[k]));
+        }
+    }
 }
 
-/// `projected`'s arithmetic as plain Rust on the x87 model, in the same order, on either shadow's
-/// variables.
+/// Each corner's x and y on the screen (its z, the depth, is kept).
 fn projected_x87(front: &crate::scene::polygon_work_store::PolygonWork, s: &Shadow) {
-    let mut q = s.quad.borrow_mut();
-    let t0 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t1 = t0 / bh::ld(q.corners[0][2]);
-    let t2 = t1 * bh::ld(q.corners[0][0]);
-    let t3 = t2 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[0][0] = bh::stf(t3);
-    let t4 = t1 * bh::ld(q.corners[0][1]);
-    let t5 = -t4;
-    let t6 = t5 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[0][1] = bh::stf(t6);
-    let t7 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t8 = t7 / bh::ld(q.corners[1][2]);
-    let t9 = t8 * bh::ld(q.corners[1][0]);
-    let t10 = t9 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[1][0] = bh::stf(t10);
-    let t11 = t8 * bh::ld(q.corners[1][1]);
-    let t12 = -t11;
-    let t13 = t12 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[1][1] = bh::stf(t13);
-    let t14 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t15 = t14 / bh::ld(q.corners[2][2]);
-    let t16 = t15 * bh::ld(q.corners[2][0]);
-    let t17 = t16 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[2][0] = bh::stf(t17);
-    let t18 = t15 * bh::ld(q.corners[2][1]);
-    let t19 = -t18;
-    let t20 = t19 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[2][1] = bh::stf(t20);
-    let t21 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t22 = t21 / bh::ld(q.corners[3][2]);
-    let t23 = t22 * bh::ld(q.corners[3][0]);
-    let t24 = t23 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[3][0] = bh::stf(t24);
-    let t25 = t22 * bh::ld(q.corners[3][1]);
-    let t26 = -t25;
-    let t27 = t26 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[3][1] = bh::stf(t27);
+    project_corners(&front.window.borrow(), &mut s.quad.borrow_mut().corners);
 }
 
 #[cfg(test)]

@@ -49,7 +49,7 @@ fn keep_y(weather: &Weather, i: usize) {
 }
 
 pub fn run_rain(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     weather: &Weather,
     scene: &crate::scene::owner::Scene,
@@ -61,10 +61,10 @@ pub fn run_rain(
     let rain = &weather.rain;
     {
         let marks = effects.settings()?;
-        if marks.marks_layout.get() >= ENTRIES {
+        if marks.marks_layout >= ENTRIES {
             return Err(BadInput("a rain view entry past the five").into());
         }
-        let mut drops = marks.rain_drops.get() as i32;
+        let mut drops = marks.rain_drops as i32;
         rain.borrow_mut().drops = drops as u32;
         if drops == 0 {
             rain.borrow_mut().drawn = 0;
@@ -76,14 +76,8 @@ pub fn run_rain(
         }
         {
             let mut r = rain.borrow_mut();
-            r.view_matrix = marks
-                .listener_turn
-                .each_ref()
-                .map(crate::memory::session::PlainFloat::get);
-            r.view_place = marks
-                .listener_place
-                .each_ref()
-                .map(crate::memory::session::PlainDword::get);
+            r.view_matrix = marks.listener_turn;
+            r.view_place = marks.listener_place;
         }
         crate::effects::place_rain_view::place_rain_view(weather);
         crate::scene::depth_buffer_on::depth_buffer(part, false);
@@ -96,12 +90,13 @@ pub fn run_rain(
         // which the handheld's GL clipped the streaks away by.
         let rhw = weather.rain_rules.rhw;
         for (n, colour) in COLOURS.into_iter().enumerate() {
-            let v = &buffer.vertices[n];
-            v.rhw.set(rhw);
-            v.colour.set(colour);
-            v.specular.set(0);
-            v.u.set(0.0);
-            v.v.set(0.0);
+            let mut vertices = buffer.write();
+            let v = &mut vertices[n];
+            v.rhw = rhw;
+            v.colour = colour;
+            v.specular = 0;
+            v.u = 0.0;
+            v.v = 0.0;
         }
         scene
             .scratch
@@ -113,8 +108,8 @@ pub fn run_rain(
             crate::effects::drift_offsets::drift_offsets(race, weather, effects);
         }
         let marks = effects.settings()?;
-        let e = marks.marks_layout.get() as usize;
-        if marks.own_marks_shown.get() != 0 || setup.kind_floats.borrow().running != 0 {
+        let e = marks.marks_layout as usize;
+        if marks.own_marks_shown != 0 || setup.kind_floats.borrow().running != 0 {
             box_moved(weather, e);
         }
         for n in 0..3 {
@@ -122,9 +117,9 @@ pub fn run_rain(
             rain.borrow_mut().motion[n] = moved;
         }
         move_length(weather, &setup.work);
-        let status = setup.work.borrow().fpu_status & 0x700;
+        let status = setup.work.borrow().fpu_status & crate::effects::work_store::COMPARE_BITS;
         setup.work.borrow_mut().fpu_status = status;
-        if status != 0x100 {
+        if status != crate::effects::work_store::COMPARE_BELOW {
             move_held(weather);
         }
         let view = rain.borrow().view;
@@ -161,7 +156,7 @@ pub fn run_rain(
                 buffer, weather, place, scene, effects,
             )?;
             let marks = effects.settings()?;
-            if marks.other_marks_shown.get() != 0 {
+            if marks.other_marks_shown != 0 {
                 let mut r = rain.borrow_mut();
                 for n in 0..3 {
                     r.kept[n][k] = x87::to_int(r.turned[n]) as u32;
@@ -175,22 +170,15 @@ pub fn run_rain(
 
 use crate::math::x87_float as bh;
 
-/// `box_moved`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `box_moved`'s arithmetic as plain Rust on the x87 model, in the same order: the view's move
+/// since the box's last view (the drift added to the height), times the move scale.
 fn box_moved_x87(i: usize, r: &mut RainState, k: &RainRules) {
-    {
-        let t0 = bh::int(r.view[0] as i32);
-        let t1 = t0 - bh::int(r.last_views[i][0] as i32);
-        let t2 = t1 * bh::ld(k.move_scale[0]);
-        r.moves[i][0] = f32::from_bits(bh::st(t2));
-        let t3 = bh::int(r.view[1] as i32);
-        let t4 = t3 + bh::int(r.drift as i32);
-        let t5 = t4 - bh::int(r.last_views[i][1] as i32);
-        let t6 = t5 * bh::ld(k.move_scale[1]);
-        r.moves[i][1] = f32::from_bits(bh::st(t6));
-        let t7 = bh::int(r.view[2] as i32);
-        let t8 = t7 - bh::int(r.last_views[i][2] as i32);
-        let t9 = t8 * bh::ld(k.move_scale[2]);
-        r.moves[i][2] = f32::from_bits(bh::st(t9));
+    for axis in 0..3 {
+        // only the height drifts; the whole numbers add exactly
+        let drift = if axis == 1 { r.drift as i32 } else { 0 };
+        let view = bh::int(r.view[axis] as i32) + bh::int(drift);
+        r.moves[i][axis] =
+            bh::stf((view - bh::int(r.last_views[i][axis] as i32)) * bh::ld(k.move_scale[axis]));
     }
 }
 
@@ -200,43 +188,23 @@ fn move_length_x87(
     k: &RainRules,
     work: &std::cell::RefCell<crate::effects::work_store::MarksWork>,
 ) {
-    let t0 = bh::ld(r.motion[0]);
-    let t1 = t0 * t0;
-    let t2 = bh::ld(r.motion[1]);
-    let t3 = t2 * t2;
-    let t4 = bh::ld(r.motion[2]);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    r.depth = f32::from_bits(bh::st(t8));
-    crate::effects::plain::set_status(work, bh::compare(t8, bh::ld(k.move_limit)));
+    let length = bh::X::length_of(r.motion.map(bh::ld));
+    r.depth = bh::stf(length);
+    crate::effects::plain::set_status(work, bh::compare(length, bh::ld(k.move_limit)));
 }
 
 /// `move_held`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn move_held_x87(r: &mut RainState, k: &RainRules) {
-    {
-        let t0 = bh::ld(r.depth);
-        let t1 = bh::ld(k.move_held) / t0;
-        let t2 = t1 * bh::ld(r.motion[0]);
-        let t3 = t2 * bh::ld(k.move_factors[0]);
-        r.motion[0] = f32::from_bits(bh::st(t3));
-        let t4 = t1 * bh::ld(r.motion[1]);
-        let t5 = t4 * bh::ld(k.move_factors[1]);
-        r.motion[1] = f32::from_bits(bh::st(t5));
-        let t6 = t1 * bh::ld(r.motion[2]);
-        let t7 = t6 * bh::ld(k.move_factors[2]);
-        r.motion[2] = f32::from_bits(bh::st(t7));
+    let held = bh::ld(k.move_held) / bh::ld(r.depth);
+    for axis in 0..3 {
+        r.motion[axis] = bh::stf(held * bh::ld(r.motion[axis]) * bh::ld(k.move_factors[axis]));
     }
 }
 
 /// `keep_y`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn keep_y_x87(i: usize, r: &mut RainState) {
-    {
-        let t0 = bh::int(r.view[1] as i32);
-        let t1 = t0 + bh::int(r.drift as i32);
-        r.last_views[i][1] = bh::to_int(t1) as u32;
-    }
+    let height = bh::int(r.view[1] as i32) + bh::int(r.drift as i32);
+    r.last_views[i][1] = bh::to_int(height) as u32;
 }
 
 #[cfg(test)]

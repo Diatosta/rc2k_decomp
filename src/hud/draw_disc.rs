@@ -60,7 +60,7 @@ pub fn draw_disc(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> 
         hud.block.fistp_scratch = t;
         for k in 0..SEGMENTS {
             for (n, e) in disc_triangle(k).into_iter().enumerate() {
-                disc_vertex(hud, e, &pen.vertices.vertices[n])?;
+                disc_vertex(hud, e, &mut pen.vertices.write()[n])?;
             }
             crate::hud::add_triangle::add_triangle(frame, hud, pen)?;
         }

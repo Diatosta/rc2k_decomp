@@ -60,7 +60,7 @@ pub fn build_game_fonts(
     strings: &crate::strings::owner::Strings,
 ) -> Result<(), Refused> {
     let vars = &gfx.sheet;
-    let pixels_b = &gfx.fonts.font_block.game_fonts[3].palette;
+    let pixels_b = &gfx.fonts.font_block.game_fonts[3];
     let list = &gfx.fonts.game_fonts_memory.memory;
     let bytes = gfx
         .fonts
@@ -68,7 +68,7 @@ pub fn build_game_fonts(
         .units
         .get()
         .wrapping_mul(0x400)
-        .wrapping_mul(system.session.screen.get().bytes.get());
+        .wrapping_mul(system.session.screen.copied().bytes);
     crate::memory::owned::count_on(list, bytes)?;
     rewind_list(list)?;
     crate::logfile::load_times::mark("begin_glyph_tables");
@@ -116,7 +116,7 @@ pub fn build_game_fonts(
 
     crate::logfile::load_times::mark("brighter palette");
     // The sheet's palette made brighter where it lies, and its pixels.
-    let to: u32 = pixels_b.get();
+    let to: u32 = pixels_b.palette();
     let layout = gfx.pictures.decoder.format.get();
     if to == 0 || layout == 0 {
         return Err(BadInput("no place for the second palette, or no pixel layout").into());

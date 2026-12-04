@@ -38,43 +38,101 @@ pub enum Held {
     Rescaled { generation: u64 },
 }
 
+/// A background's pixels: the screen's rows, shared with where they came from when that is
+/// not a picture buffer (which may change).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pixels: std::sync::Arc<Vec<u8>>,
+    /// The screen's rows, `bytes` of the pixels.
+    bytes: usize,
+}
+
+impl Picture {
+    const SMALLER_THAN_THE_SCREEN: &'static str =
+        "the background's picture is smaller than the screen";
+
+    /// `pixels`' first `bytes`, when it has that many.
+    pub(super) fn of(pixels: std::sync::Arc<Vec<u8>>, bytes: usize) -> Result<Picture, String> {
+        if pixels.len() < bytes {
+            return Err(Self::SMALLER_THAN_THE_SCREEN.into());
+        }
+        Ok(Picture { pixels, bytes })
+    }
+
+    /// The screen's rows.
+    pub fn rows(&self) -> &[u8] {
+        &self.pixels[..self.bytes]
+    }
+}
+
+/// What `bring_up` did with a background.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Brought {
+    /// The texture did not hold the picture: it is to be sent.
+    pub uploaded: bool,
+    /// The picture, when it is to be sent or the caller asked to keep it.
+    pub picture: Option<Picture>,
+}
+
 /// Brings the noted background `pending` up to a retained texture of `bytes` bytes (the
-/// screen's rows) that holds `held`: when it does not already hold the same picture, `upload`
-/// is given the picture's bytes and `held` becomes it. Whether `upload` ran.
+/// screen's rows) that holds `held`: when it does not already hold the same picture, the
+/// picture is handed back to send and `held` becomes it. With `keep`, the picture is handed
+/// back whether or not it is to be sent.
 pub(super) fn bring_up(
     pending: Pending,
     held: &mut Option<Held>,
     bytes: usize,
     buffers: &crate::gfx::picture::PictureBuffers,
-    mut upload: impl FnMut(&[u8]) -> Result<(), String>,
-) -> Result<bool, String> {
-    const SMALL: &str = "the background's picture is smaller than the screen";
-    match pending {
+    keep: bool,
+) -> Result<Brought, String> {
+    let (now, uploaded, picture) = match pending {
         Pending::Buffer { handle, generation } => {
             let now = Held::Buffer { handle, generation };
-            if *held == Some(now) {
-                return Ok(false);
-            }
-            crate::gfx::picture::with_buffer_unchanged(buffers, handle, |picture| {
-                upload(picture.get(..bytes).ok_or(SMALL)?)
-            })
-            .map_err(|e| e.0.to_string())??;
-            *held = Some(now);
+            let uploaded = *held != Some(now);
+            let picture = (uploaded || keep)
+                .then(|| {
+                    let rows = crate::gfx::picture::with_buffer_unchanged(buffers, handle, |b| {
+                        b.get(..bytes).map(<[u8]>::to_vec)
+                    })
+                    .map_err(|e| e.0.to_string())?
+                    .ok_or(Picture::SMALLER_THAN_THE_SCREEN)?;
+                    Picture::of(std::sync::Arc::new(rows), bytes)
+                })
+                .transpose()?;
+            (Some(now), uploaded, picture)
         }
-        Pending::Copy(picture) => {
-            upload(picture.get(..bytes).ok_or(SMALL)?)?;
-            *held = None;
-        }
+        Pending::Copy(picture) => (
+            None,
+            true,
+            Some(Picture::of(std::sync::Arc::new(picture), bytes)?),
+        ),
         Pending::Rescaled { generation, pixels } => {
             let now = Held::Rescaled { generation };
-            if *held == Some(now) {
-                return Ok(false);
-            }
-            upload(pixels.get(..bytes).ok_or(SMALL)?)?;
-            *held = Some(now);
+            let uploaded = *held != Some(now);
+            let picture = (uploaded || keep)
+                .then(|| Picture::of(pixels, bytes))
+                .transpose()?;
+            (Some(now), uploaded, picture)
         }
+    };
+    if uploaded {
+        *held = now;
     }
-    Ok(true)
+    Ok(Brought { uploaded, picture })
+}
+
+/// The noted background, taken and brought up as `bring_up` does (the picture buffers are the
+/// game's); `None` when none was noted.
+pub(super) fn bring_up_noted(
+    held: &mut Option<Held>,
+    bytes: usize,
+    keep: bool,
+) -> Result<Option<Brought>, String> {
+    let Some(pending) = take() else {
+        return Ok(None);
+    };
+    let buffers = crate::draw_calls::handles::handles().pictures;
+    bring_up(pending, held, bytes, buffers, keep).map(Some)
 }
 
 /// Whether a background was noted since the last frame's end check (`recorded_this_frame`).
@@ -111,7 +169,7 @@ pub fn defer_pixels(target: &Target, generation: u64, pixels: &std::sync::Arc<Ve
 
 /// Notes the background `source` gives, when the GPU can keep it for `target`.
 fn defer_with(target: &Target, source: impl FnOnce() -> Option<Pending>) -> bool {
-    if !super::gpu_running() || target.bits != 32 || target.pitch != target.width * 4 {
+    if !super::gpu_frame::started() || target.bits != 32 || target.pitch != target.width * 4 {
         return false;
     }
     let Some(held) = crate::gfx::locked_pixels::bytes_of(target.pixels) else {
@@ -127,15 +185,15 @@ fn defer_with(target: &Target, source: impl FnOnce() -> Option<Pending>) -> bool
     // canvas, which holds either the last frame's picture (which the GPU does not need) or
     // foreground drawn this frame, is blanked: the frame is the GPU's from here, with a canvas
     // that has written nothing yet.
-    let holds = super::GPU_HOLDS_FRAME.load(Relaxed);
+    let holds = super::gpu_frame::holds_frame();
     if holds {
-        crate::gfx::draw2d::quads::discard_pending();
+        super::gpu_frame::drop_noted_2d();
     }
     if written || !holds {
-        target.with_canvas(super::gpu::mark_unwritten);
+        target.with_canvas(super::canvas_rows::mark_unwritten);
         held.take_written_rows(target.pitch);
     }
-    super::GPU_HOLDS_FRAME.store(true, Relaxed);
+    super::gpu_frame::set_holds_frame(true);
     *PENDING.lock().unwrap() = Some(background);
     RECORDED.store(true, Relaxed);
     true
@@ -147,7 +205,10 @@ pub fn take() -> Option<Pending> {
 }
 
 /// The noted background dropped (the canvas is written over it, or the GPU is given up).
-#[cfg_attr(handheld, allow(dead_code))] // the handheld's GPU is never given up
+#[cfg_attr(
+    handheld,
+    allow(dead_code, reason = "the handheld's GPU is never given up")
+)]
 pub fn clear() {
     *PENDING.lock().unwrap() = None;
 }
@@ -171,18 +232,19 @@ pub fn before_change(handle: u32, bytes: &[u8]) {
 mod tests {
     use super::*;
 
-    /// `bring_up` with an upload that keeps what it was given.
-    fn bring_up_kept(
+    /// `bring_up`, asking for the picture only when it is to be sent.
+    fn bring_up_sent(
         pending: Pending,
         held: &mut Option<Held>,
         bytes: usize,
         buffers: &crate::gfx::picture::PictureBuffers,
-        sent: &std::cell::RefCell<Vec<Vec<u8>>>,
-    ) -> Result<bool, String> {
-        bring_up(pending, held, bytes, buffers, |picture| {
-            sent.borrow_mut().push(picture.to_vec());
-            Ok(())
-        })
+    ) -> Result<Brought, String> {
+        bring_up(pending, held, bytes, buffers, false)
+    }
+
+    /// The bytes of a brought-up picture, `None` when none came.
+    fn rows_of(brought: &Brought) -> Option<Vec<u8>> {
+        brought.picture.as_ref().map(|p| p.rows().to_vec())
     }
 
     #[test]
@@ -194,33 +256,33 @@ mod tests {
         let buffers = &picture::PictureBuffers::new();
         let n = picture::take(buffers, picture::Buffer::Key, &memory, 0x100).unwrap();
         picture::write_bytes(buffers, n, 0, &[7]).unwrap();
-        let sent = std::cell::RefCell::new(Vec::new());
         let mut held = None;
         let buffer = |generation| Pending::Buffer {
             handle: n,
             generation,
         };
         let first = picture::generation(buffers, n).unwrap();
+        let brought = bring_up_sent(buffer(first), &mut held, 8, buffers).unwrap();
+        assert!(brought.uploaded);
+        assert_eq!(rows_of(&brought), Some(vec![7, 0, 0, 0, 0, 0, 0, 0]));
+        let brought = bring_up_sent(buffer(first), &mut held, 8, buffers).unwrap();
         assert_eq!(
-            bring_up_kept(buffer(first), &mut held, 8, buffers, &sent),
-            Ok(true)
+            (brought.uploaded, brought.picture),
+            (false, None),
+            "the same picture is not sent again"
         );
-        assert_eq!(sent.borrow()[0], [7, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(
-            bring_up_kept(buffer(first), &mut held, 8, buffers, &sent),
-            Ok(false)
-        );
-        assert_eq!(sent.borrow().len(), 1, "the same picture is not sent again");
+        // Kept for a check: handed back though the texture holds it.
+        let brought = bring_up(buffer(first), &mut held, 8, buffers, true).unwrap();
+        assert!(!brought.uploaded);
+        assert_eq!(rows_of(&brought), Some(vec![7, 0, 0, 0, 0, 0, 0, 0]));
         picture::write_bytes(buffers, n, 1, &[8]).unwrap();
         let second = picture::generation(buffers, n).unwrap();
-        assert_eq!(
-            bring_up_kept(buffer(second), &mut held, 8, buffers, &sent),
-            Ok(true)
-        );
-        assert_eq!(sent.borrow()[1][..2], [7, 8]);
+        let brought = bring_up_sent(buffer(second), &mut held, 8, buffers).unwrap();
+        assert!(brought.uploaded);
+        assert_eq!(rows_of(&brought).unwrap()[..2], [7, 8]);
         // A picture smaller than the screen is refused, and the texture still holds the last.
         let third = Pending::Copy(vec![1; 4]);
-        assert!(bring_up_kept(third, &mut held, 8, buffers, &sent).is_err());
+        assert!(bring_up_sent(third, &mut held, 8, buffers).is_err());
         assert!(
             held == Some(Held::Buffer {
                 handle: n,
@@ -229,27 +291,24 @@ mod tests {
         );
         // A copy is always sent, and is no picture buffer's state.
         let copy = Pending::Copy(vec![5; 9]);
-        assert_eq!(bring_up_kept(copy, &mut held, 8, buffers, &sent), Ok(true));
-        assert_eq!((sent.borrow()[2].len(), held.is_none()), (8, true));
+        let brought = bring_up_sent(copy, &mut held, 8, buffers).unwrap();
+        assert_eq!(
+            (rows_of(&brought), held.is_none()),
+            (Some(vec![5; 8]), true)
+        );
         // A rescale by its generation, the pixels shared.
         let pixels = std::sync::Arc::new(vec![3u8; 8]);
         let rescaled = |generation| Pending::Rescaled {
             generation,
             pixels: std::sync::Arc::clone(&pixels),
         };
-        assert_eq!(
-            bring_up_kept(rescaled(4), &mut held, 8, buffers, &sent),
-            Ok(true)
-        );
-        assert_eq!(
-            bring_up_kept(rescaled(4), &mut held, 8, buffers, &sent),
-            Ok(false)
-        );
-        assert_eq!(
-            bring_up_kept(rescaled(5), &mut held, 8, buffers, &sent),
-            Ok(true)
-        );
-        assert_eq!(sent.borrow().len(), 5);
+        let brought = bring_up_sent(rescaled(4), &mut held, 8, buffers).unwrap();
+        assert!(brought.uploaded);
+        assert_eq!(rows_of(&brought), Some(vec![3; 8]));
+        let brought = bring_up_sent(rescaled(4), &mut held, 8, buffers).unwrap();
+        assert!(!brought.uploaded);
+        let brought = bring_up_sent(rescaled(5), &mut held, 8, buffers).unwrap();
+        assert!(brought.uploaded);
         picture::give_back(buffers, picture::Buffer::Key);
         crate::memory::with_figures(|f| *f = figures);
     }

@@ -27,10 +27,10 @@ pub fn load_picture_with(
     set_size(pictures, sizes::READ);
     clear_picture(pictures)?;
     let read = read_picture_file(path, gfx, system);
-    let screen_width: u32 = system.session.screen.get().width.get();
+    let screen_width: u32 = system.session.screen.copied().width;
     set_size(
         pictures,
-        sizes::screen(screen_width, system.session.screen.get().height.get()),
+        sizes::screen(screen_width, system.session.screen.copied().height),
     );
     if !read? {
         return Ok(false);

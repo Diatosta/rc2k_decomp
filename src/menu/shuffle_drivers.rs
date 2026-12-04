@@ -5,7 +5,6 @@
 //! The random numbers are `Randoms::random_below`'s, two per swap. Refuses a count of 0 (it would
 //! divide by 0), before anything.
 use crate::errors::{BadInput, Refused};
-use crate::menu::owner::Menus;
 use rc2k_core::saves::defaults::CLASS_DRIVER_COUNTS;
 
 /// The four classes' first drivers (the drivers + 90, + 140, + 170, + 0) and counts.
@@ -20,14 +19,14 @@ fn tables() -> [(usize, u32); 4] {
 }
 
 pub(super) fn shuffle_drivers(
-    menus: &Menus,
     random: &crate::math::next_random::Randoms,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let tables = tables();
     if tables.iter().any(|&(_, c)| c == 0) {
         return Err(BadInput("a driver table count of 0").into());
     }
-    let drivers = &menus.cars.drivers;
+    let drivers = &data.cars.drivers;
     for &(table, count) in &tables {
         for _ in 0..count {
             let first = table + random.random_below(count)? as usize;

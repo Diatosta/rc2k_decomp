@@ -1,6 +1,6 @@
 //! The game's number and text formatting. Each gives the bytes appended (no NUL).
 
-/// How a decimal number is padded (from a flags byte).
+/// How a decimal number is padded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pad {
     /// No padding: the digits alone ("0" for zero).
@@ -11,21 +11,6 @@ pub enum Pad {
     /// `width` characters, spaces before the digits (a lone "0" for zero); a wider number is
     /// cut to its last `width` digits.
     Spaces(u8),
-}
-
-impl Pad {
-    /// From a flags byte: the low four bits the width, 0x10 zeros, 0x20 spaces (0x10 first);
-    /// without either, no padding.
-    pub fn from_flags(flags: u8) -> Self {
-        let width = flags & 0x0F;
-        if flags & 0x10 != 0 {
-            Pad::Zeros(width)
-        } else if flags & 0x20 != 0 {
-            Pad::Spaces(width)
-        } else {
-            Pad::None
-        }
-    }
 }
 
 /// `value` in decimal, padded as `pad` says.
@@ -199,10 +184,6 @@ mod tests {
         assert_eq!(s(decimal(42, Pad::Spaces(5))), "   42");
         assert_eq!(s(decimal(0, Pad::Spaces(3))), "  0");
         assert_eq!(s(decimal(12345, Pad::Spaces(3))), "345");
-        assert_eq!(Pad::from_flags(0x12), Pad::Zeros(2));
-        assert_eq!(Pad::from_flags(0x34), Pad::Zeros(4));
-        assert_eq!(Pad::from_flags(0x25), Pad::Spaces(5));
-        assert_eq!(Pad::from_flags(0x05), Pad::None);
     }
 
     #[test]

@@ -18,10 +18,43 @@ pub const NONE: u32 = u32::MAX;
 /// The polygon texture for a word that names no loaded texture.
 pub const NO_TEXTURE: u32 = 0xFFFF_FC43;
 
+/// What a polygon's texture word names: no texture, a texture place (the word's top bit set, the
+/// place under it) or a kind's first texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Nothing,
+    Place(u32),
+    Kind(u32),
+}
+
+impl Page {
+    /// The places a texture word's place may name, and the kinds it may name.
+    pub const PLACES: u32 = 0xFA0;
+    pub const KINDS: u32 = 0x400;
+    /// The word's top bit: it names a place.
+    const PLACE_BIT: u32 = 0x8000_0000;
+
+    /// What `word` names (`NONE` names nothing).
+    pub fn of(word: u32) -> Page {
+        if word == NONE {
+            Page::Nothing
+        } else if word >= Self::PLACE_BIT {
+            Page::Place(word & !Self::PLACE_BIT)
+        } else {
+            Page::Kind(word)
+        }
+    }
+}
+
 /// Whether a texture of this size gets no mip levels (0x80 ..= 0xFF, and 0x140 on, unsigned).
 pub fn no_mips_for(size: u32) -> bool {
-    (0x80..0x100).contains(&size) || size >= 0x140
+    NO_MIPS_SIZES.contains(&size) || size >= LARGEST_MIPPED
 }
+
+/// The sizes (in the textures' size codes) that have no mip levels, and the first of the larger
+/// ones that has none either.
+const NO_MIPS_SIZES: std::ops::Range<u32> = 0x80..0x100;
+const LARGEST_MIPPED: u32 = 0x140;
 
 /// The slot's loaded texture forgotten, so that it is loaded again. Refuses a slot past
 /// the table.
@@ -338,6 +371,13 @@ pub fn pixel_kind(texture: u32) -> u32 {
     if three { 3 } else { 2 }
 }
 
+/// Whether the textures' memory was had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Memory {
+    Had,
+    NotHad,
+}
+
 /// The tables `try_allocate` reads and writes.
 pub trait TextureMemory {
     /// The level a texture is needed at in video memory (`video`) or system memory; `NONE` for
@@ -361,11 +401,11 @@ pub trait TextureMemory {
 /// anything is written); each kind's first slot and texture forgotten; then each texture
 /// needed in video memory (its level held to 0 ..= 7 and added to both sums again, no mip
 /// levels for `no_mips_for` sizes but 0x100 ..= 0x13F) and in system memory asked for; the
-/// first refusal ends it with "NO -". Whether all was had.
+/// first refusal ends it with "NO -". Whether all the memory was had.
 pub fn try_allocate(
     m: &mut impl TextureMemory,
     call: &mut impl FnMut(Call) -> Option<u32>,
-) -> Result<bool, Invalid> {
+) -> Result<Memory, Invalid> {
     let mut asked = [0u32; 2];
     for n in 0..SLOTS {
         for (sum, video) in [(0, true), (1, false)] {
@@ -404,7 +444,7 @@ pub fn try_allocate(
             }
             let Some(given) = call(Call::Allocate(ask)) else {
                 call(Call::Text(c"NO -", false));
-                return Ok(false);
+                return Ok(Memory::NotHad);
             };
             if video {
                 m.set_first_slot(texture, given);
@@ -414,7 +454,7 @@ pub fn try_allocate(
         }
     }
     call(Call::Text(c"YES -", true));
-    Ok(true)
+    Ok(Memory::Had)
 }
 
 #[cfg(test)]

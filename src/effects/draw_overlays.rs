@@ -23,7 +23,7 @@ fn shadow_refuses(effects: &crate::effects::owner::Effects) -> Option<Refused> {
     if corner >= 0x100 {
         return Some(BadInput("a shadow corner past g_marksCorners").into());
     }
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Some(BadInput("no marks settings").into());
     }
     second(effects).angle_refuses(effects)
@@ -34,7 +34,7 @@ pub fn draw_overlays(
     masks: &Masks,
     drops: &WindscreenDrops,
     gfx: &crate::gfx::owner::Gfx,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     let buffer = &ctx.part.vertices;
