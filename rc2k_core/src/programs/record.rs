@@ -256,7 +256,7 @@ mod tests {
             assert_eq!(ProgramRecord::from_bytes(&bytes[..cut]), None, "cut {cut}");
         }
         let mut other = bytes.clone();
-        other[0] = 2;
+        other[0] = VERSION as u8 + 1;
         assert_eq!(ProgramRecord::from_bytes(&other), None);
     }
 
