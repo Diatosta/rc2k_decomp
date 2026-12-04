@@ -42,6 +42,9 @@ pub use state::active;
 /// Thumbnails of the texture browser made for the frame about to be begun.
 #[cfg(debug_ui)]
 pub use thumbs::feed as feed_thumbnails;
+/// The thumbnails forgotten when the debug UI's context is made again.
+#[cfg(debug_ui)]
+pub use thumbs::forget_pages as forget_thumbnail_pages;
 
 /// The program's window was closed: while the editor is open it asks to close (about unsaved edits
 /// first) and the program leaves when it has. `false`: the editor is not open, the window's close

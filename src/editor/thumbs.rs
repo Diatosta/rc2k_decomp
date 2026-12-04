@@ -72,6 +72,18 @@ thread_local! {
     static STORE: RefCell<Store> = RefCell::new(Store::default());
 }
 
+/// The thumbnails forgotten, pages and cells: the debug UI's context they were made in is gone
+/// (the 3D's renderer was swapped), and a page belongs to its context alone. The pictures read
+/// stay; the next frames that draw the browser make the thumbnails again in the new context.
+pub fn forget_pages() {
+    STORE.with_borrow_mut(|store| {
+        store.slots.clear();
+        store.cells = 0;
+        store.pages.clear();
+        store.wanted.clear();
+    });
+}
+
 /// The thumbnail of `id`, asking for it to be made when it has not been.
 pub fn look(id: &TextureId) -> Look {
     STORE.with_borrow_mut(|store| match store.slots.get(id) {

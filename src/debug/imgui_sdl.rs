@@ -151,10 +151,11 @@ pub fn event(event: &PolledEvent) -> bool {
 
 /// The window's renderer is about to be destroyed (the 3D's renderer is swapped): the UI's
 /// textures are destroyed with it and the UI is made again, on the new one, when it is next
-/// drawn.
+/// drawn. The stage editor's thumbnails lived in the UI's context and are made again.
 pub fn renderer_going() {
     GUI.with(|gui| {
         if let Some(gui) = gui.borrow_mut().take() {
+            crate::editor::forget_thumbnail_pages();
             for (_, texture) in gui.textures {
                 texture.sdl.destroy();
             }
