@@ -1,0 +1,219 @@
+//! A race on a course a mod's program builds: the rally the player chose names a course builder
+//! (`rc2k_core::mods::rally::CourseProgram`), and the race asks it for the course, built from the
+//! rally's stages, in place of one stage's files.
+//!
+//! The rally is chosen where the stage choice is confirmed (`choose`), the course is built where
+//! the race loads (`build`: on a thread of the program's own, the loading bar showing how far the
+//! program says it is) and kept for the loader's steps (`built`: the course, the preferences, the
+//! extra pictures, the fade sheets, the object slots, the map), and everything is let go when the
+//! race ends (`finish`). Nothing here knows which mod's program it is.
+
+use crate::errors::{Recover, Refused};
+use crate::programs::course_build::{self, Built};
+use crate::programs::runtime::Limits;
+use rc2k_core::programs::host::{FileError, Files};
+use rc2k_core::programs::key::HOST_REVISION;
+use rc2k_core::programs::output::{SettingInput, StageInput, course_builder_input};
+use rc2k_core::programs::prepared::{Prepared, is_extra_kind};
+use rc2k_core::programs::sheets::Image;
+use rc2k_program::built::{ExtraPicture, Sheet};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// The most the player waits between two looks at the program: how often the bar is moved.
+const POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// The course the chosen rally asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chosen {
+    /// The rally's content id, for the log.
+    pub rally: String,
+    /// The mod whose course builder builds it.
+    pub mod_id: String,
+    /// The numbers the rally gives the program.
+    pub args: Vec<(String, i64)>,
+    /// The stages, in the order driven.
+    pub stages: Vec<StageInput>,
+}
+
+/// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
+/// its alpha, the texture's pixel format): each is read once for all the sheets.
+type Sources = HashMap<(u32, bool, u32), Arc<Image>>;
+
+struct State {
+    chosen: Option<Chosen>,
+    built: Option<Arc<Prepared>>,
+    /// Made when the first picture is kept.
+    sources: Option<Sources>,
+}
+
+static STATE: Mutex<State> = Mutex::new(State {
+    chosen: None,
+    built: None,
+    sources: None,
+});
+
+/// Whether a course is chosen: read where the loaders choose between the stage's files and the
+/// built course.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn state() -> MutexGuard<'static, State> {
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the race is on a course a program builds.
+pub fn is_active() -> bool {
+    ACTIVE.load(Ordering::Acquire)
+}
+
+/// Chooses the course of the next race (none: the stage's own), whatever was chosen before.
+pub fn choose(chosen: Option<Chosen>) {
+    let mut kept = state();
+    ACTIVE.store(chosen.is_some(), Ordering::Release);
+    kept.chosen = chosen;
+    kept.built = None;
+    kept.sources = None;
+}
+
+/// The race is over: nothing is kept of the course, its pictures or its sections.
+pub fn finish() {
+    choose(None);
+    crate::race::sections::withdraw();
+}
+
+/// The built course, when it is built.
+pub fn built() -> Option<Arc<Prepared>> {
+    if !is_active() {
+        return None;
+    }
+    state().built.clone()
+}
+
+/// The pictures the course loads beyond the first stage's lists, each as the kind
+/// `EXTRA_FIRST_KIND` plus its place in the list.
+pub fn extra_pictures() -> Vec<ExtraPicture> {
+    built().map_or_else(Vec::new, |b| b.result.parts.pictures.clone())
+}
+
+/// The kinds of the object slots beyond the stage table's: (slot, kind).
+pub fn extra_slots() -> Vec<(u32, u32)> {
+    built().map_or_else(Vec::new, |b| b.result.parts.slots.clone())
+}
+
+/// The sheet of the fade that is picture `picture`, if it is one and is loaded for `kind`, the
+/// kind of the texture being loaded: the sheets' numbers are the front end's pictures' numbers too,
+/// so the number alone does not say, only an extra picture's kind does.
+pub fn sheet(picture: u32, kind: u32) -> Option<Sheet> {
+    let built = built()?;
+    let parts = &built.result.parts;
+    is_extra_kind(kind, parts.pictures.len()).then_some(())?;
+    parts.sheets.iter().find(|s| s.picture == picture).cloned()
+}
+
+/// A picture of a fade, ready, if it has been read for this race.
+pub fn cached_source(key: (u32, bool, u32)) -> Option<Arc<Image>> {
+    state().sources.as_ref()?.get(&key).cloned()
+}
+
+/// A picture of a fade, read and made ready, kept for the other sheets.
+pub fn keep_source(key: (u32, bool, u32), image: Arc<Image>) {
+    state()
+        .sources
+        .get_or_insert_with(Sources::new)
+        .insert(key, image);
+}
+
+/// The files a course builder reads: the game's, and the mod's own under `programs/`.
+struct BuilderFiles {
+    own: crate::mods::OwnReader,
+}
+
+impl Files for BuilderFiles {
+    fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+        if key.starts_with("programs/") {
+            let bytes = (self.own)(key).map_err(|_| FileError::NotFound)?;
+            return if bytes.len() as u64 > most {
+                Err(FileError::TooBig)
+            } else {
+                Ok(bytes)
+            };
+        }
+        crate::programs::game_files::GameFiles.load(key, most)
+    }
+}
+
+/// Builds the chosen course, if one is chosen and not built, while the loading bar shows how far
+/// the program is. Refused: the program could not be run or what it built is not a course the game
+/// takes (the player is told the reason, and it is in the log).
+pub fn build(
+    o: crate::owners::Owners<'static>,
+    progress: &mut dyn crate::race::loading_bar_frame::Progress,
+) -> Result<(), Refused> {
+    let chosen = {
+        let kept = state();
+        match (&kept.chosen, &kept.built) {
+            (Some(chosen), None) => chosen.clone(),
+            _ => return Ok(()),
+        }
+    };
+    let refuse = |why: String| {
+        crate::program_log::log(&format!("race::program_course: {}: {why}", chosen.rally));
+        // The player is told the reason (a refusal's text is kept for the rest of the run: a
+        // refused build ends the race, so there are few).
+        let text = format!("The course of {} could not be built: {why}", chosen.rally);
+        Refused::from(Recover(Box::leak(text.into_boxed_str())))
+    };
+    let program = crate::mods::course_builder(&chosen.mod_id).map_err(&refuse)?;
+    let settings: Vec<SettingInput> = chosen
+        .args
+        .iter()
+        .map(|(name, value)| SettingInput {
+            name: name.clone(),
+            kind: rc2k_program::tags::course_builder::SETTING_INT,
+            value: *value,
+        })
+        .collect();
+    let input = course_builder_input(HOST_REVISION, &chosen.stages, &settings)
+        .map_err(|e| refuse(format!("the input {}", e.0)))?;
+    let building = course_build::start(
+        &chosen.mod_id,
+        program.module,
+        program.api,
+        input,
+        Box::new(BuilderFiles { own: program.own }),
+        Limits::standard(),
+    )
+    .map_err(|e| refuse(e.to_string()))?;
+    let session = &o.system.session;
+    while !building.is_finished() {
+        if session.flags.quitting.is_set() {
+            building.cancel();
+        }
+        progress.mark((building.progress().clamp(0.0, 1.0) * 100.0) as u32)?;
+        std::thread::sleep(POLL);
+    }
+    let Built { result, stats, .. } = building
+        .finish()
+        .map_err(|e| refuse(format!("the program {e}")))?;
+    crate::program_log::log(&format!(
+        "race::program_course: {} built: {} faces, {} checkpoints, {} sheets, {} textures, {} ms",
+        chosen.rally,
+        result.summary.faces,
+        result.summary.checks_forward,
+        result.parts.sheets.len(),
+        result.parts.textures.as_ref().map_or(0, Vec::len),
+        stats.millis
+    ));
+    let prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
+    let sections = prepared.sections();
+    crate::program_log::log(&format!(
+        "race::program_course: sections start at checkpoints {:?}",
+        sections.iter().map(|s| s.start).collect::<Vec<_>>()
+    ));
+    crate::race::sections::offer(sections);
+    state().built = Some(Arc::new(prepared));
+    Ok(())
+}

@@ -293,5 +293,6 @@ fn put_game_copy(
         pixels: pictures.picture.buffer.get(),
         width,
         height,
+        ready: false,
     })
 }

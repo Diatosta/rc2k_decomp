@@ -163,6 +163,37 @@ impl StageTables {
         }
     }
 
+    /// The course the race of `record` asks a program for, when it is a stage of a rally of a mod
+    /// that names a course program.
+    pub fn mod_course_of(&self, record: RecordRef) -> Option<crate::race::program_course::Chosen> {
+        let RecordTable::Mod(k) = record.table else {
+            return None;
+        };
+        let mod_rally = self.mod_rallies().get(k)?;
+        let program = mod_rally.rally.rally.course.as_ref()?;
+        let stages = mod_rally
+            .rally
+            .rally
+            .stages
+            .iter()
+            .map(|stage| {
+                let rc2k_core::mods::rally::Place::Game { course, .. } = stage.place else {
+                    return None;
+                };
+                Some(rc2k_core::programs::output::StageInput {
+                    place: course,
+                    backwards: stage.direction == Direction::Reverse,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(crate::race::program_course::Chosen {
+            rally: mod_rally.rally.rally.id.clone(),
+            mod_id: program.mod_id.as_str().to_owned(),
+            args: program.args.clone(),
+            stages,
+        })
+    }
+
     /// Rally `k` of the mods; the tables only ask for those they have.
     pub fn mod_rally(&self, k: usize) -> &ModRallyTable {
         &self.mod_rallies()[k]
@@ -229,6 +260,7 @@ mod tests {
                 },
                 direction: directions[n],
             }),
+            course: None,
         };
         let mod_id = ModId::new("m").unwrap();
         build(

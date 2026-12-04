@@ -54,6 +54,14 @@ pub(super) fn load_texture_info(
         info.lay_file(part, &file[..read])?;
     }
     info.finish_texture_info();
+    // A built course's roads fade their textures through pictures of their own: their textures'
+    // records are laid in the info beyond the files'.
+    if let Some(built) = crate::race::program_course::built() {
+        for record in &built.result.parts.info_records {
+            let at = record.texture as usize * rc2k_core::race::stage_files::KIND_RECORD;
+            info.lay_file((at, record.record.len()), &record.record)?;
+        }
+    }
     crate::race::course_places::set_info(&course.stage.course, info.bytes())?;
     Ok(())
 }

@@ -59,6 +59,7 @@ pub fn upload_texture_picture(
     pixels: u32,
     width: u32,
     height: u32,
+    ready: bool,
     surfaces: &mut dyn Surfaces,
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
@@ -72,7 +73,9 @@ pub fn upload_texture_picture(
     {
         let _preparing =
             crate::logfile::load_times::scope(crate::logfile::load_times::Category::TexturePrepare);
-        ready_picture(&record, pixels, width, height, gfx)?;
+        if !ready {
+            ready_picture(&record, pixels, width, height, gfx)?;
+        }
     }
     let apart = halvings_apart(
         gfx,

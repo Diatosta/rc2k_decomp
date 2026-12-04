@@ -54,6 +54,7 @@ fn select_replays_stage(race: &Race) -> Result<(), Refused> {
         .and_then(|e| e.stage.clone());
     let Some(named) = named else {
         crate::mods::stage_redirect::clear();
+        crate::race::program_course::finish();
         return Ok(());
     };
     let Some(stage) = crate::mods::stage(&named) else {
@@ -65,6 +66,7 @@ fn select_replays_stage(race: &Race) -> Result<(), Refused> {
         )
         .into());
     };
+    crate::race::program_course::finish();
     crate::mods::stage_redirect::select(Some(&stage));
     Ok(())
 }

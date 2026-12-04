@@ -761,6 +761,70 @@ fn module_loader(
     )
 }
 
+/// Reads files of a mod's own folder (or archive): what a course builder's `programs/` keys are.
+pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
+
+/// A mod's course builder, ready to run: its module, the API it was built for and the reader of
+/// the mod's own files.
+pub struct BuilderProgram {
+    pub module: Vec<u8>,
+    pub api: u32,
+    pub own: OwnReader,
+}
+
+/// The course builder of mod `mod_id`, which must be in force. Refused, in words: the mod is not in
+/// force, has no course builder, or its module is not the file that was accepted.
+pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
+    let guard = state();
+    let s = guard.as_ref().ok_or("the mods are not read yet")?;
+    if !s.in_force.iter().any(|id| id == mod_id) {
+        return Err(format!("the mod {mod_id} is not switched on"));
+    }
+    let folder = s
+        .folders
+        .iter()
+        .find(|f| f.id == mod_id)
+        .ok_or_else(|| format!("no mod {mod_id}"))?;
+    let accepted = folder.result.as_ref().map_err(Clone::clone)?;
+    let program = accepted
+        .programs
+        .iter()
+        .find(|p| p.kind == rc2k_program::kind::Kind::CourseBuilder)
+        .ok_or_else(|| format!("the mod {mod_id} has no course builder"))?;
+    let (load, _) = module_loader(folder, &program.file);
+    let module = load()?;
+    if rc2k_core::programs::key::Digest::of(&module) != program.hash {
+        return Err(format!(
+            "the file {} of the mod {mod_id} changed since the mod was accepted",
+            program.file
+        ));
+    }
+    let own: OwnReader = match folder.archive.clone() {
+        Some(archive) => Box::new(move |key| archive.read(key.as_bytes())),
+        None => {
+            let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+                .map(|root| {
+                    let mut path = crate::files::host_path(&root);
+                    if !folder.under.is_empty() {
+                        path.push(&folder.under);
+                    }
+                    path.push(&folder.id);
+                    path
+                })
+                .map_err(|_| "the mods folder is not known".to_owned())?;
+            Box::new(move |key| {
+                let path = root.join(key);
+                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+            })
+        }
+    };
+    Ok(BuilderProgram {
+        module,
+        api: program.api,
+        own,
+    })
+}
+
 /// The interface programs of the mods `in_force`, as the host takes them. `world` tells the host
 /// whether an instance made before was answered from the same game (the mods and values in force).
 fn interface_specs(

@@ -245,6 +245,7 @@ pub fn single_rally_race(
     let result = guarded(o, start, kind, &mut |call| step(o, call));
     // The stage of a mod was for this race: the stage choice selects it again for the next.
     crate::mods::stage_redirect::clear();
+    crate::race::program_course::finish();
     result?;
     crate::saves::auto_save::save_replay(o)?;
     crate::menu::launch::race_over(o);

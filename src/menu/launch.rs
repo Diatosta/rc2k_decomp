@@ -136,6 +136,12 @@ pub fn race_over(o: Owners<'static>) {
     }
 }
 
+/// The race a mod's program asked for (`programs::menus`), started as a launch is: the menus' own
+/// event with the choices answered, after the game has checked every part of it.
+pub(crate) fn run_asked(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
+    run(o, launch)
+}
+
 /// The event the launch asks for, with the launch's choices, run from the main menu's set-up;
 /// after it the main menu goes on.
 fn run(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
@@ -707,6 +713,7 @@ impl GameAnswers<'_> {
         self.o.race.shared.state.data_mut().settings.stage =
             track.get(stages, TrackField::Stage)?;
         crate::mods::stage_redirect::select(stages.mod_stage_of(selection.record).as_ref());
+        crate::race::program_course::choose(stages.mod_course_of(selection.record));
         // The direction: the arcade's set runs each stage the other way (the screen writes it as
         // it draws the chosen stage, as it does the stage).
         self.o.race.shared.state.data_mut().settings.direction =

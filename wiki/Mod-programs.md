@@ -268,7 +268,7 @@ answers one action. The verbs a pick may do today, each checked again by the gam
 - `OpenModSettings`: the mod's settings page (refused, and the program stopped, if the mod has no settings).
 - `SetOwnSetting(name, value)`: the mod's own setting only; the number is a switch's 0 or 1, a slider's value or a
   choice's place in its list, and must be one of the setting's values; it is kept like a step on the settings page.
-- `Nothing`. The other verbs (`OpenPage`, `StartRace`) have lanes of their own; a pick that asks for one now stops the
+- `Nothing`. `OpenPage` has a lane of its own; a pick that asks for it now stops the
   program.
 
 Where the entries show: of the places, the one a screen is built for today is `mods.pages`. A mod whose program adds entries
@@ -326,5 +326,39 @@ the texture table against the faces, sheet rows inside the sheet, map places on 
 - The check round runs `cargo audit` and the fuzz targets `program_block`, `program_course`, `program_result` and
   `program_host` (the calls' pointers, lengths and paths against a lent memory).
 
-Next: calling a program while a race of a rally that names one loads (behind the loading bar), the cache on disk,
-and the replays' record of the module's hash.
+Next: the cache on disk and the replays' record of the module's hash.
+
+## A rally whose course a program builds
+
+A mod's rally file may name a course builder (`rallies/<id>.toml`, see [Mods](Mods#rallies-whose-course-a-program-builds)).
+When the player starts a race on such a rally the game asks the program for the course, with the rally's six stages
+(their course numbers and the way they are driven) and its arguments as the input, and drives the answer in place of one
+stage's files. Nothing of the game's loaders knows which mod's program it is:
+
+- The build runs on the program's own thread while the loading bar shows how far the program says it is (its `progress`
+  calls); a program that fails, runs out of its limits or returns what the game refuses stops the race with the reason
+  in a message and the log, and nothing is substituted for it. The program reads the stages' files, the texture info,
+  the object models and the files of its own mod under `programs/` (the mod's own, never another mod's).
+- The result is checked as every result is (`decode_course_result`), then made ready (`rc2k_core::programs::prepared`):
+  the course in the [extended course format](Course-files#the-extended-course-format) with the texture table past the
+  first 256 in its container (up to 1024 textures), the preferences in place of the stage's `localdat`, the extra
+  object slots and pictures, the fade sheets (the game renders each from its own pictures, `programs::sheets`) and the
+  info records of their textures. The course may be longer than a course file's room: it is held in memory (up to
+  64 MB) and taken apart as a file is.
+- Its sections go to [Course sections](Course-sections) (`race::sections::offer`): each stretch of the result with its
+  bank's look, which holds for three quarters of the stretch and changes into the next one's over the rest.
+- The race is a single stage on the built course (the game's own stage bar is left to the sections' bars). A race
+  on a built course keeps no replay yet; its best times are the rally's own.
+
+Not yet: the route's map (the minimap shows the first stage's), the places of the stage bar beyond the game's 63 splits
+(a race refuses at the 64th place it passes) and the cache on disk.
+
+### Starting a race from a program
+
+`StartRace(spec)` (an interface program's answer to a pick) is checked again when it arrives: the mode, the rally's id
+and the cars' ids are looked up in the content the game has now, the players are counted against the mode's, the records
+key must be the rally's own. The race then starts as the command line's `--mode`, `--stage` and `--car` start one
+(`menu::launch`), through the menus' own flow, so its description, records and replay come out as any race's. What the
+engine cannot apply yet is refused with its reason and the program is told off: a course given as a stage, a stage list
+or a program's source, the set-up, modifiers and start state of a car, the weather, time of day, surface and laps, the
+opponents and the rules, and the arcade (started from its levels).

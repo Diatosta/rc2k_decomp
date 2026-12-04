@@ -256,6 +256,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     };
     // A test race is on the game's own stage, whatever the menus last showed.
     crate::mods::stage_redirect::clear();
+    crate::race::program_course::finish();
     run(o)?;
     Ok(true)
 }

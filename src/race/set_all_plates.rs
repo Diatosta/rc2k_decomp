@@ -52,6 +52,13 @@ pub fn set_all_plates(
             at += 1;
         }
     }
+    // A built course's pictures beyond the first stage's lists (`scene::texture_levels`).
+    for (n, extra) in crate::race::program_course::extra_pictures()
+        .iter()
+        .enumerate()
+    {
+        pictures[rc2k_core::programs::prepared::EXTRA_FIRST_KIND as usize + n] = extra.picture;
+    }
     drop(places);
     crate::logfile::load_times::mark("reload_system_textures");
     crate::scene::reload_system_textures::reload_system_textures(o, progress)?;

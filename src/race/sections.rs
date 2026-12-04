@@ -66,10 +66,6 @@ pub fn table() -> Option<Arc<Sections>> {
     state().table.clone()
 }
 
-#[allow(
-    dead_code,
-    reason = "the course programs' loader offers a program's sections here"
-)]
 /// Offers the sections of a course a program made to the next race (the table is checked against
 /// the course's checkpoints where the race is set up). Kept until `withdraw`.
 pub fn offer(sections: Vec<Section>) {
@@ -77,10 +73,6 @@ pub fn offer(sections: Vec<Section>) {
 }
 
 /// Takes back what `offer` gave.
-#[allow(
-    dead_code,
-    reason = "the course programs' loader withdraws its offer here"
-)]
 pub fn withdraw() {
     state().offered = None;
 }

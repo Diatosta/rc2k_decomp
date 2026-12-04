@@ -65,6 +65,8 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     crate::menu::launch::stage_loading(o.race, o.race.effects.get());
     crate::remote::race_loading(o.race, o.race.effects.get());
     let begun = std::time::Instant::now();
+    // A course a program builds is built first, the bar showing how far the program is.
+    crate::race::program_course::build(o, &mut crate::race::loading_bar_frame::LoadingBar::new(o))?;
     crate::race::loadlevel::loadlevel_init(
         race,
         o,
