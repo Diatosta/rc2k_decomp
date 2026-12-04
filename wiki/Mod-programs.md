@@ -383,6 +383,12 @@ point of the course (a stage's, which never moves, else the builder's of the low
 would fold on itself, and the strips' ends within 2 cm of an end of the edge they lie on are that end: the editor takes points a
 millimetre apart as two places, so points a centimetre apart were several places on one spot.
 
+The ends of the road's walls meet the stages': after the roads are made, an end of the builder's wall (a tall upright face, 4 m or more)
+that no other wall ends at, and that lies within 4.5 m on the plan and 3 m in height of an end of a stage's wall that goes on the way back
+along it, is moved onto that end (`rc2k_joined::wall_ends`: the wall's points at the end, and a land corner at its foot, go to the stage's
+end, at its foot's height). The road's wall stands on the line the stage's measured at the route's end, not where the stage's last face
+stands, and the two ends lay a metre or three apart, with the sky showing through between them. The stage's wall never moves.
+
 ## The editor's queries and world overlays
 
 A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
