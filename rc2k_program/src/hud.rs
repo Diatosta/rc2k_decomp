@@ -19,8 +19,15 @@ pub const INPUT_COURSE: u32 = 1 << 4;
 /// Every part there is.
 pub const INPUT_ALL: u32 = INPUT_DAMAGE | INPUT_SPEED | INPUT_TIMES | INPUT_POSITION | INPUT_COURSE;
 
-/// The version of the view record: 2 added the screen's place after the viewed car.
-const VIEW_VERSION: u16 = 2;
+/// The version of the view record: 2 added the screen's place after the viewed car, 3 the game's
+/// progress bar's place after the screen's.
+const VIEW_VERSION: u16 = 3;
+/// The first version of the view record that tells the progress bar's place.
+const BAR_VERSION: u16 = 3;
+/// Where the game's progress bar's parts begin, in units from the view's left edge, and how far
+/// from the view's right edge they end, in a view of the layout's own shape (800 across).
+const BAR_FROM_LEFT: f32 = 137.0;
+const BAR_FROM_RIGHT: f32 = 113.0;
 
 /// How much a screen's edges may fall short of the view's, in units (rounding of the pixels' sizes).
 const SLACK: f32 = 1e-3;
@@ -163,6 +170,49 @@ impl HudScreen {
     }
 }
 
+/// Where the game's own progress bar's parts lie across the view, in units from the view's left
+/// edge (whatever the `Anchor`; with a centre anchor, take half the view's width off): from the
+/// left edge of its first part to the right edge of its last. Its end caps, which hold the
+/// clocks of the cars ahead and behind, lie outside, between this and the view's edges. The
+/// game's bar takes the width the view has between its caps (a wide view stretches its middle),
+/// so a piece that replaces the bar draws its parts between the same two places.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudBar {
+    pub left: f32,
+    pub right: f32,
+}
+
+impl HudBar {
+    /// The bar of a view in the layout's own shape stretched over its width: what a program told by
+    /// a host that does not say gets.
+    pub fn of_view(view: &HudView) -> HudBar {
+        HudBar {
+            left: BAR_FROM_LEFT,
+            right: (view.width - BAR_FROM_RIGHT).max(BAR_FROM_LEFT),
+        }
+    }
+
+    /// Whether the numbers can be: finite, the bar with some width, inside the view.
+    pub fn is_valid(&self, view: &HudView) -> bool {
+        self.left.is_finite()
+            && self.right.is_finite()
+            && self.left >= -SLACK
+            && self.left < self.right
+            && self.right <= view.width + SLACK
+    }
+
+    fn write(&self, out: &mut Out) {
+        out.f32(self.left).f32(self.right);
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<HudBar> {
+        Some(HudBar {
+            left: f.f32()?,
+            right: f.f32()?,
+        })
+    }
+}
+
 /// A car of the race.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarState {
@@ -246,7 +296,7 @@ impl CarState {
 }
 
 /// Everything a `hud.frame` call is told: the view (one `IN_HUD_VIEW` record: the view's fields,
-/// then the slot of the car it follows, then, from version 2, the screen's place `HudScreen`) and each car it may show (one `IN_HUD_CAR` record each).
+/// then the slot of the car it follows, then, from version 2, the screen's place `HudScreen`, from version 3 the progress bar's `HudBar`) and each car it may show (one `IN_HUD_CAR` record each).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HudFrameIn {
     pub view: HudView,
@@ -254,6 +304,8 @@ pub struct HudFrameIn {
     pub viewed: u8,
     /// Where the screen lies in the view's units.
     pub screen: HudScreen,
+    /// Where the game's progress bar's parts lie in the view's units.
+    pub bar: HudBar,
     pub cars: Vec<CarState>,
     /// The course (with `INPUT_COURSE`; else empty).
     pub course: crate::course::CourseIn,
@@ -266,13 +318,14 @@ impl HudFrameIn {
             return Err(BlockError::TooLong);
         }
         let mut block = BlockWriter::new();
-        if !self.screen.is_valid(&self.view) {
+        if !self.screen.is_valid(&self.view) || !self.bar.is_valid(&self.view) {
             return Err(BlockError::BadRecord(tag::IN_HUD_VIEW));
         }
         let mut view = Out::new(VIEW_VERSION);
         self.view.write(&mut view);
         view.u8(self.viewed);
         self.screen.write(&mut view);
+        self.bar.write(&mut view);
         block.record(tag::IN_HUD_VIEW, &view.finish()?)?;
         for car in &self.cars {
             let mut out = Out::new(1);
@@ -298,7 +351,12 @@ impl HudFrameIn {
         } else {
             HudScreen::of_view(&view)
         };
-        if !screen.is_valid(&view) {
+        let bar = if rec.version >= BAR_VERSION {
+            HudBar::read(&mut rec.fields)?
+        } else {
+            HudBar::of_view(&view)
+        };
+        if !screen.is_valid(&view) || !bar.is_valid(&view) {
             return None;
         }
         let mut cars = Vec::new();
@@ -313,6 +371,7 @@ impl HudFrameIn {
             view,
             viewed,
             screen,
+            bar,
             cars,
             course,
         })
@@ -451,6 +510,10 @@ mod tests {
                 width: 1200.0,
                 height: 600.0,
             },
+            bar: HudBar {
+                left: 137.0,
+                right: 687.0,
+            },
             cars: alloc::vec![sample_car(), sample_car()],
             course: crate::course::CourseIn {
                 places: alloc::vec![crate::course::CoursePlace {
@@ -469,6 +532,7 @@ mod tests {
         assert_eq!(HudView::read(&mut rec.fields), Some(view));
         assert_eq!(rec.fields.u8(), Some(2));
         assert_eq!(HudScreen::read(&mut rec.fields), Some(input.screen));
+        assert_eq!(HudBar::read(&mut rec.fields), Some(input.bar));
         assert_eq!(block.all(tag::IN_HUD_CAR).count(), 2);
         assert_eq!(HudFrameIn::parse(&bytes), Some(input.clone()));
         assert_eq!(HudFrameIn::parse(&bytes[..bytes.len() - 3]), None);
@@ -497,6 +561,37 @@ mod tests {
                 .is_err()
             );
         }
+        // A bar that is not a stretch inside the view is not told or read.
+        for bar in [
+            HudBar {
+                left: 300.0,
+                right: 300.0,
+            },
+            HudBar {
+                left: 100.0,
+                right: 900.0,
+            },
+            HudBar {
+                left: f32::NAN,
+                right: 600.0,
+            },
+        ] {
+            assert!(
+                HudFrameIn {
+                    bar,
+                    ..input.clone()
+                }
+                .block()
+                .is_err()
+            );
+        }
+        assert_eq!(
+            HudBar::of_view(&input.view),
+            HudBar {
+                left: 137.0,
+                right: 687.0
+            }
+        );
         let too_many = HudFrameIn {
             cars: alloc::vec![sample_car(); MAX_HUD_CARS + 1],
             ..input

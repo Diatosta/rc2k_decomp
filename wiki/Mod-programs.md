@@ -213,7 +213,7 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
   the whole screen. The call is made on the game's thread; the render thread only sees the checked list.
 - **Told.** One `IN_HUD_VIEW` record (`rc2k_program::hud::HudView`: the player, the view's size in units, its part and safe
   inset, the aspect, the frame number, the milliseconds since the piece was last called, replay or race, the camera and
-  the weather, then the slot of the car the view follows, then `HudScreen`, where the screen lies, see Where) and one `IN_HUD_CAR` record for each car of the race
+  the weather, then the slot of the car the view follows, then `HudScreen`, where the screen lies, then `HudBar`, where the game's progress bar's parts lie, see Where) and one `IN_HUD_CAR` record for each car of the race
   (`CarState`, with the parts the program asked for in `hud_inputs`).
 - **Where.** The program never learns the real resolution. Each view (the whole screen, or a player's part of a split
   screen) is 600 units high; its width follows the part's shape inside the HUD box the player chose (800 at 4:3, about
@@ -226,7 +226,12 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
   view's left and top (from the left of the view whatever the `Anchor`: with a centre anchor, take the view's half
   width off), and its width and height, which reach at least over the view. A piece that replaces the progress
   bar uses them to fill the top edge as the game's own bar does; a record whose numbers are not finite or leave
-  part of the view outside the screen is refused. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
+  part of the view outside the screen is refused.
+  The same record (version 3; an older one means the layout's own bar, from 137 units to 113 short of the view's right
+  edge) tells where the game's progress bar's parts lie (`HudBar`: the left edge of its first part and the right edge of
+  its last, in units from the view's left edge): the game's bar keeps its end caps (the clocks) at their size and stretches
+  its middle over the rest of a wide view, so a replacing bar draws its parts between the same two places, whatever the
+  HUD setting, instead of the 550 units of a 4:3 view; a record whose bar is not inside the view is refused. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
   growing downwards on the screen.
 - **What.** Rectangles, lines (with a width), convex polygons and ring segments are drawn, in order, as flat colours
   with alpha (or added to what is behind, with `Blend`), cut to the clips; the vertex budget is 512 a view. **Texts**
