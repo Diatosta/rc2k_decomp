@@ -1026,18 +1026,65 @@ fn value_of(field: &Field, v: &toml::Value) -> Result<Value, String> {
 /// The joins' entries as a joins file's tables: the entries of the joins (by first stage `a`, the
 /// second stage `a + 1`) that `keep` says yes to, one `[[join]]` for each join.
 pub fn joins_text(entries: &[DocEntry], backward: bool, keep: impl Fn(u16) -> bool) -> String {
+    let numbers: Vec<u32> = (0..entries.len() as u32).collect();
+    joins_text_numbered(entries, &numbers, backward, keep).text
+}
+
+/// A joins file's tables made from a document's entries, and which entry each table is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NumberedText {
+    pub text: String,
+    /// For each entry written: the line its table begins at (from 1) and the entry's number, in the
+    /// order of the lines.
+    pub lines: Vec<(usize, u32)>,
+}
+
+impl NumberedText {
+    /// The number of the entry whose table holds `line`.
+    pub fn entry_at(&self, line: usize) -> Option<u32> {
+        self.lines
+            .iter()
+            .rev()
+            .find(|&&(start, _)| start <= line)
+            .map(|&(_, number)| number)
+    }
+}
+
+/// `joins_text`, the entries numbered (`numbers[n]` is entry `n`'s number).
+pub fn joins_text_numbered(
+    entries: &[DocEntry],
+    numbers: &[u32],
+    backward: bool,
+    keep: impl Fn(u16) -> bool,
+) -> NumberedText {
     let mut joins: Vec<JoinEntries> = Vec::new();
-    for e in entries.iter().filter(|e| keep(kind_id(&e.entry))) {
-        match joins.iter_mut().find(|j| j.stages[0] == e.join) {
-            Some(j) => j.entries.push(e.entry.clone()),
-            None => joins.push(JoinEntries {
-                stages: [e.join, e.join + 1],
-                backward,
-                entries: vec![e.entry.clone()],
-            }),
+    let mut of_join: Vec<Vec<u32>> = Vec::new();
+    for (e, &number) in entries
+        .iter()
+        .zip(numbers)
+        .filter(|(e, _)| keep(kind_id(&e.entry)))
+    {
+        match joins.iter().position(|j| j.stages[0] == e.join) {
+            Some(at) => {
+                joins[at].entries.push(e.entry.clone());
+                of_join[at].push(number);
+            }
+            None => {
+                joins.push(JoinEntries {
+                    stages: [e.join, e.join + 1],
+                    backward,
+                    entries: vec![e.entry.clone()],
+                });
+                of_join.push(vec![number]);
+            }
         }
     }
-    crate::join_doc::tables(joins.iter())
+    let (text, starts) = crate::join_doc::tables_numbered(joins.iter());
+    let lines = starts
+        .into_iter()
+        .zip(of_join.into_iter().flatten())
+        .collect();
+    NumberedText { text, lines }
 }
 
 /// The rallies' keys by the decade of their stages' numbers.
@@ -1371,6 +1418,29 @@ mod tests {
         let before = joins_text(&entries, false, |k| !is_after_build(k));
         assert!(before.contains("[[join.run]]") && !before.contains("[[join.hide]]"));
         assert!(joins_text(&entries, true, |_| true).contains("direction = \"backward\""));
+    }
+
+    #[test]
+    fn a_line_of_the_text_is_the_entry_whose_table_holds_it() {
+        let entries = all();
+        // The numbers are not the order: the entries are numbered as a document would.
+        let numbers: Vec<u32> = (0..entries.len() as u32).map(|n| 100 + 7 * n).collect();
+        let numbered = joins_text_numbered(&entries, &numbers, false, is_after_build);
+        assert!(!numbered.lines.is_empty());
+        let lines: Vec<&str> = numbered.text.lines().collect();
+        for &(start, number) in &numbered.lines {
+            assert!(
+                lines[start - 1].starts_with("[[join."),
+                "{}",
+                lines[start - 1]
+            );
+            assert!(numbers.contains(&number));
+            // Any line of the table, down to the one before the next, is this entry's.
+            assert_eq!(numbered.entry_at(start), Some(number));
+            assert_eq!(numbered.entry_at(start + 1), Some(number));
+        }
+        assert_eq!(numbered.entry_at(1), None);
+        assert_eq!(numbered.text, joins_text(&entries, false, is_after_build));
     }
 
     #[test]

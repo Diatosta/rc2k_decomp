@@ -9,6 +9,7 @@ use rc2k_core::stage_edit::timeline::{Owner, Timeline};
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::ops::PopupItem;
 use rc2k_program::page::{Page, PageValue};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A mode a mod registered, that the player may open.
@@ -47,6 +48,9 @@ pub struct OpenMode {
     pub typing: Option<(u32, u16, String)>,
     /// The command that asked for the popup that is up.
     pub popup_for: Option<String>,
+    /// The entries the last build left out because they did not apply, with the program's reason;
+    /// the Entries section shows them in red.
+    pub skipped: HashMap<u32, String>,
 }
 
 impl OpenMode {
@@ -72,6 +76,7 @@ impl OpenMode {
             chosen: Vec::new(),
             typing: None,
             popup_for: None,
+            skipped: HashMap::new(),
         })
     }
 

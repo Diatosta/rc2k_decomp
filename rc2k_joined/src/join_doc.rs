@@ -197,7 +197,14 @@ impl Entry {
 /// The `[[join]]` tables of joins' entries, each with its entries' tables: what a joins file holds
 /// between the editor's markers.
 pub fn tables<'a>(joins: impl Iterator<Item = &'a JoinEntries>) -> String {
+    tables_numbered(joins).0
+}
+
+/// `tables`, and the line each entry's table begins at (from 1), in the order the entries are
+/// written: join by join.
+pub fn tables_numbered<'a>(joins: impl Iterator<Item = &'a JoinEntries>) -> (String, Vec<usize>) {
     let mut out = String::new();
+    let mut starts = Vec::new();
     for join in joins {
         out.push_str(&format!(
             "[[join]]\nstages = [{}, {}]\n",
@@ -207,10 +214,11 @@ pub fn tables<'a>(joins: impl Iterator<Item = &'a JoinEntries>) -> String {
             out.push_str("direction = \"backward\"\n");
         }
         for entry in &join.entries {
+            starts.push(1 + out.matches('\n').count());
             out.push_str(&entry.to_toml());
         }
     }
-    out
+    (out, starts)
 }
 
 /// What the editor has written for one join (in one direction).

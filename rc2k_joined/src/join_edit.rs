@@ -14,7 +14,6 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::BuildError;
 use super::course::{
     CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, second_texture_of,
     set_dword, set_textures, texture_of,
@@ -25,9 +24,17 @@ use super::join_frame::RouteFrame;
 /// The farthest a made face's centre may lie from where its name says, in metres.
 pub const FIND_WITHIN: f64 = 0.6;
 
+/// The farthest a made face's corner may lie from the place a merge's other corners are at, for the
+/// corner to be taken for the merge's own when the face it was named by is no longer made, in
+/// metres.
+pub const CORNER_WITHIN: f64 = 0.3;
+
 /// The `kind` that stands for any picture: a stage face named so is found by its number alone (the
 /// check that the file is the one the name was made for is the namer's to do without).
 pub const ANY_KIND: u16 = u16::MAX;
+
+/// The most lines of notes about edits a report holds.
+const MOST_NOTE_LINES: usize = 100;
 
 /// The most a corner may be moved by one entry, in metres.
 pub const MOST_MOVE: f64 = 200.0;
@@ -646,6 +653,45 @@ impl<'a> Finder<'a> {
     }
 }
 
+impl Finder<'_> {
+    /// The corner (face, corner number) of a face the builder made, of picture `kind`, that lies
+    /// nearest one of `anchors` and within `CORNER_WITHIN` of it, the face not one of `taken`. Of
+    /// corners that lie as near (to a millimetre), the one numbered `prefer`.
+    fn corner_near(
+        &self,
+        image: &CourseImage,
+        anchors: &[[f64; 3]],
+        kind: u16,
+        prefer: usize,
+        taken: &[usize],
+    ) -> Option<(usize, usize)> {
+        // The nearest (to a millimetre), then the corner the entry named, then the lowest face and
+        // corner number: the choice does not depend on the order the table holds the faces in.
+        let mut best: Option<(i64, bool, usize, usize)> = None;
+        for &(n, _) in self.made.values().flatten() {
+            if taken.contains(&n) || texture_of(&image.faces[n]) != kind {
+                continue;
+            }
+            for k in 0..face_corners(image, &image.faces[n]).len() {
+                let Some(p) = corner_place(image, &image.faces[n], k) else {
+                    continue;
+                };
+                for a in anchors {
+                    let d = ((p[0] - a[0]).powi(2) + (p[1] - a[1]).powi(2) + (p[2] - a[2]).powi(2))
+                        .sqrt();
+                    if d <= CORNER_WITHIN {
+                        let rank = ((d * 1000.0).round() as i64, k != prefer, n, k);
+                        if best.is_none_or(|b| rank < b) {
+                            best = Some(rank);
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|(_, _, n, k)| (n, k))
+    }
+}
+
 fn cell(x: f64, z: f64) -> (i32, i32) {
     ((x / GRID).floor() as i32, (z / GRID).floor() as i32)
 }
@@ -689,15 +735,57 @@ pub enum Hiding {
     Mark(u8),
 }
 
+/// An edit that did not apply, and why: the build leaves it out and goes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedEdit {
+    /// The line of the edit in the joins text.
+    pub line: usize,
+    /// The edit's place in the list (from 1).
+    pub index: usize,
+    pub reason: String,
+}
+
+/// What `apply` did with the edits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Applied {
+    /// How many edits were applied.
+    pub applied: usize,
+    /// The edits that could not be, in their order.
+    pub skipped: Vec<SkippedEdit>,
+    /// What the report says of how names were matched: a line for each edit that found a face of
+    /// its merge other than by the name it holds (`line`, how).
+    pub notes: Vec<(usize, usize, String)>,
+}
+
+impl Applied {
+    /// What the edits that were left out and the ones that found their faces another way say, as
+    /// lines for a report, the edits named by their place in the list (a build from a document and
+    /// one from the same tables of a joins file say the same).
+    pub fn notes_lines(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .skipped
+            .iter()
+            .map(|s| format!("edit {} was left out: {}", s.index, s.reason))
+            .collect();
+        out.extend(
+            self.notes
+                .iter()
+                .map(|(_, index, how)| format!("edit {index}: {how}")),
+        );
+        if out.len() > MOST_NOTE_LINES {
+            let more = out.len() - MOST_NOTE_LINES;
+            out.truncate(MOST_NOTE_LINES);
+            out.push(format!("and {more} more"));
+        }
+        out
+    }
+}
+
 /// Applies the edits to the finished course `image`, taking hidden faces away. `frame` measures the
-/// made faces' names. Returns how many edits were applied. Refused: a name that finds no face, a
-/// corner a face does not have, a marker (only geometry may be hidden or changed), a move of more
-/// than `MOST_MOVE` metres.
-pub fn apply(
-    image: &mut CourseImage,
-    edits: &[PlanEdit],
-    frame: &RouteFrame,
-) -> Result<usize, BuildError> {
+/// made faces' names. An edit that cannot be applied (a name that finds no face, a corner a face does
+/// not have, a marker, a move of more than `MOST_MOVE` metres) is left out and listed, and the rest
+/// are applied: a document written for an older builder still builds.
+pub fn apply(image: &mut CourseImage, edits: &[PlanEdit], frame: &RouteFrame) -> Applied {
     apply_hiding(image, edits, frame, Hiding::Remove)
 }
 
@@ -707,121 +795,32 @@ pub fn apply_hiding(
     edits: &[PlanEdit],
     frame: &RouteFrame,
     hiding: Hiding,
-) -> Result<usize, BuildError> {
+) -> Applied {
+    let mut done = Applied::default();
     if edits.is_empty() {
-        return Ok(0);
+        return done;
     }
     // The edits are applied in their order, each found and measured in the course the edits before
     // it left: a face the editor names is named as the editor shows it, and the editor shows the
     // course with every entry before the new one applied.
     let mut finder = Finder::new(image, frame);
     let mut hidden: Vec<usize> = Vec::new();
-    for e in edits {
-        let here = |what: &str| {
-            format!(
-                "the joins file, join {:?} at line {}: {what}",
-                e.join, e.line
-            )
-        };
-        let find =
-            |image: &CourseImage, finder: &Finder, key: &FaceKey| -> Result<usize, BuildError> {
-                let n = finder
-                    .find(image, key, e.road)
-                    .map_err(|why| BuildError::new(here(&why)))?;
-                if !is_geometry(&image.faces[n]) {
-                    return Err(BuildError::new(here("the face named is not a drawn face")));
-                }
-                Ok(n)
-            };
-        let corner = |image: &CourseImage,
-                      face: usize,
-                      k: usize,
-                      by: [f64; 3]|
-         -> Result<[i32; 3], BuildError> {
-            if by.iter().any(|v| !v.is_finite() || v.abs() > MOST_MOVE) {
-                return Err(BuildError::new(here(&format!(
-                    "a move of more than {MOST_MOVE} m"
-                ))));
-            }
-            let p = corner_place(image, &image.faces[face], k)
-                .ok_or_else(|| BuildError::new(here(&format!("face has no corner {k}"))))?;
-            Ok([
-                units(p[0] + by[0]),
-                units(p[1] + by[1]),
-                units(p[2] + by[2]),
-            ])
-        };
-        match &e.edit {
-            Edit::Hide(key) => hidden.push(find(image, &finder, key)?),
-            Edit::Corner {
-                face,
-                corner: k,
-                by,
-            } => {
-                let n = find(image, &finder, face)?;
-                let to = corner(image, n, *k, *by)?;
-                move_corner(image, &mut finder, n, *k, to);
-            }
-            Edit::Merge { corners, place } => {
-                let mut faces = Vec::with_capacity(corners.len());
-                let mut at = Vec::with_capacity(corners.len());
-                for c in corners {
-                    let n = find(image, &finder, &c.face)?;
-                    if faces.contains(&n) {
-                        return Err(BuildError::new(here(
-                            "a merge joins corners of different faces",
-                        )));
-                    }
-                    faces.push(n);
-                    at.push(corner(image, n, c.corner, [0.0; 3])?.map(metres));
-                }
-                if faces.len() < 2 {
-                    return Err(BuildError::new(here(
-                        "a merge joins corners of two or more faces",
-                    )));
-                }
-                let to = place.place(&at).map(units);
-                for (&n, c) in faces.iter().zip(corners) {
-                    move_corner(image, &mut finder, n, c.corner, to);
+    for (index, e) in edits.iter().enumerate() {
+        let mut note = None;
+        match apply_one(image, &mut finder, &mut hidden, e, &mut note) {
+            Ok(()) => {
+                done.applied += 1;
+                if let Some(how) = note {
+                    done.notes.push((e.line, index + 1, how));
                 }
             }
-            Edit::Texture { face, from } => {
-                let (n, f) = (find(image, &finder, face)?, find(image, &finder, from)?);
-                let (texture, second) = (
-                    texture_of(&image.faces[f]),
-                    second_texture_of(&image.faces[f]),
-                );
-                set_textures(&mut image.faces[n], texture, second);
-            }
-            Edit::Quad {
-                like,
-                corners,
-                flip,
-                shape,
-            } => {
-                if !(3..=4).contains(&corners.len()) {
-                    return Err(BuildError::new(here("a quad has three or four corners")));
-                }
-                let mut template = image.faces[find(image, &finder, like)?];
-                if let Some(s) = shape {
-                    if *s >= 0x10 {
-                        return Err(BuildError::new(here("a shape is a number below 16")));
-                    }
-                    template[0] = *s;
-                }
-                let places = corners
-                    .iter()
-                    .map(|a| corner(image, find(image, &finder, &a.face)?, a.corner, a.by))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let made = quad_face(image, template, &places, *flip);
-                image.origin.resize(image.faces.len(), None);
-                image.faces.push(made);
-                image.origin.push(None);
-                finder.add(image, image.faces.len() - 1);
-            }
+            Err(reason) => done.skipped.push(SkippedEdit {
+                line: e.line,
+                index: index + 1,
+                reason,
+            }),
         }
     }
-    let applied = edits.len();
     if !hidden.is_empty() {
         hidden.sort_unstable();
         hidden.dedup();
@@ -834,7 +833,162 @@ pub fn apply_hiding(
             }
         }
     }
-    Ok(applied)
+    done
+}
+
+/// One edit applied to `image`. Nothing of the course is changed when it is refused. `note` is set to
+/// how a merge found its corners when it was not by their names.
+fn apply_one(
+    image: &mut CourseImage,
+    finder: &mut Finder,
+    hidden: &mut Vec<usize>,
+    e: &PlanEdit,
+    note: &mut Option<String>,
+) -> Result<(), String> {
+    let find = |image: &CourseImage, finder: &Finder, key: &FaceKey| -> Result<usize, String> {
+        let n = finder.find(image, key, e.road)?;
+        if !is_geometry(&image.faces[n]) {
+            return Err("the face named is not a drawn face".to_owned());
+        }
+        Ok(n)
+    };
+    let corner = |image: &CourseImage, face: usize, k: usize, by: [f64; 3]| {
+        if by.iter().any(|v| !v.is_finite() || v.abs() > MOST_MOVE) {
+            return Err(format!("a move of more than {MOST_MOVE} m"));
+        }
+        let p = corner_place(image, &image.faces[face], k)
+            .ok_or_else(|| format!("face has no corner {k}"))?;
+        Ok([
+            units(p[0] + by[0]),
+            units(p[1] + by[1]),
+            units(p[2] + by[2]),
+        ])
+    };
+    match &e.edit {
+        Edit::Hide(key) => hidden.push(find(image, finder, key)?),
+        Edit::Corner {
+            face,
+            corner: k,
+            by,
+        } => {
+            let n = find(image, finder, face)?;
+            let to = corner(image, n, *k, *by)?;
+            move_corner(image, finder, n, *k, to);
+        }
+        Edit::Merge { corners, place } => {
+            let mut found: Vec<Option<(usize, usize)>> = Vec::with_capacity(corners.len());
+            let mut why: Vec<Option<String>> = Vec::with_capacity(corners.len());
+            for c in corners {
+                match find(image, finder, &c.face) {
+                    Ok(n) if found.iter().flatten().any(|f| f.0 == n) => {
+                        // Two names that find one face (it was made as two): the later corner
+                        // is looked for by its place, as one whose face is gone.
+                        found.push(None);
+                        why.push(Some("a merge joins corners of different faces".to_owned()));
+                    }
+                    Ok(n) => {
+                        found.push(Some((n, c.corner)));
+                        why.push(None);
+                    }
+                    Err(w) => {
+                        found.push(None);
+                        why.push(Some(w));
+                    }
+                }
+            }
+            if found.iter().any(Option::is_none) {
+                // A made face the builder no longer makes: its corner is still a place the
+                // others meet at, so the corner of a made face that lies there is the one.
+                let mut anchors = Vec::new();
+                for &(n, k) in found.iter().flatten() {
+                    let p = corner_place(image, &image.faces[n], k)
+                        .ok_or_else(|| format!("face has no corner {k}"))?;
+                    anchors.push(p);
+                }
+                if anchors.is_empty() {
+                    return Err(why.into_iter().flatten().next().unwrap_or_default());
+                }
+                let mut ways = Vec::new();
+                for (i, c) in corners.iter().enumerate() {
+                    if found[i].is_some() {
+                        continue;
+                    }
+                    let kind = match c.face {
+                        FaceKey::Centre { kind, .. } | FaceKey::Piece { kind, .. } => kind,
+                        FaceKey::Stage { .. } => {
+                            return Err(why[i].take().unwrap_or_default());
+                        }
+                    };
+                    let taken: Vec<usize> = found.iter().flatten().map(|f| f.0).collect();
+                    let Some(at) = finder.corner_near(image, &anchors, kind, c.corner, &taken)
+                    else {
+                        return Err(format!(
+                            "{}; no corner of a face of picture {kind} lies within {CORNER_WITHIN} m of the other corners",
+                            why[i].take().unwrap_or_default()
+                        ));
+                    };
+                    found[i] = Some(at);
+                    ways.push(format!("corner{}", i + 1));
+                }
+                *note = Some(format!(
+                    "{} of the merge found by the corners' places, not by the face's centre",
+                    ways.join(", ")
+                ));
+            }
+            let found: Vec<(usize, usize)> = found.into_iter().flatten().collect();
+            let mut faces = Vec::with_capacity(found.len());
+            let mut at = Vec::with_capacity(found.len());
+            for &(n, k) in &found {
+                if faces.contains(&n) {
+                    return Err("a merge joins corners of different faces".to_owned());
+                }
+                faces.push(n);
+                at.push(corner(image, n, k, [0.0; 3])?.map(metres));
+            }
+            if faces.len() < 2 {
+                return Err("a merge joins corners of two or more faces".to_owned());
+            }
+            let to = place.place(&at).map(units);
+            for &(n, k) in &found {
+                move_corner(image, finder, n, k, to);
+            }
+        }
+        Edit::Texture { face, from } => {
+            let (n, f) = (find(image, finder, face)?, find(image, finder, from)?);
+            let (texture, second) = (
+                texture_of(&image.faces[f]),
+                second_texture_of(&image.faces[f]),
+            );
+            set_textures(&mut image.faces[n], texture, second);
+        }
+        Edit::Quad {
+            like,
+            corners,
+            flip,
+            shape,
+        } => {
+            if !(3..=4).contains(&corners.len()) {
+                return Err("a quad has three or four corners".to_owned());
+            }
+            let mut template = image.faces[find(image, finder, like)?];
+            if let Some(s) = shape {
+                if *s >= 0x10 {
+                    return Err("a shape is a number below 16".to_owned());
+                }
+                template[0] = *s;
+            }
+            let places = corners
+                .iter()
+                .map(|a| corner(image, find(image, finder, &a.face)?, a.corner, a.by))
+                .collect::<Result<Vec<_>, _>>()?;
+            let made = quad_face(image, template, &places, *flip);
+            image.origin.resize(image.faces.len(), None);
+            image.faces.push(made);
+            image.origin.push(None);
+            finder.add(image, image.faces.len() - 1);
+        }
+    }
+    Ok(())
 }
 
 /// Face `n`'s corner `k` goes to `to`: the corner is a point of its own (the faces that shared the
@@ -947,6 +1101,21 @@ mod tests {
         .unwrap()
     }
 
+    /// `apply`, every edit applied: the number of them.
+    fn applied(image: &mut CourseImage, edits: &[PlanEdit], frame: &RouteFrame) -> usize {
+        let done = apply(image, edits, frame);
+        assert_eq!(done.skipped, []);
+        done.applied
+    }
+
+    /// `apply` of one edit that cannot be applied: why, and the line it was at.
+    fn refused(image: &mut CourseImage, edit: PlanEdit, frame: &RouteFrame) -> (String, usize) {
+        let done = apply(image, &[edit], frame);
+        assert_eq!(done.applied, 0);
+        let [skipped] = <[SkippedEdit; 1]>::try_from(done.skipped).unwrap();
+        (skipped.reason, skipped.line)
+    }
+
     fn tagged(n: usize) -> CourseImage {
         let mut image = straight(n, 0, 0);
         image.tag_origin(41);
@@ -975,7 +1144,7 @@ mod tests {
         let mut image = tagged(8);
         let frame = frame(8);
         let before = image.faces.len();
-        let n = apply(&mut image, &[edit(Edit::Hide(stage_face(2)))], &frame).unwrap();
+        let n = applied(&mut image, &[edit(Edit::Hide(stage_face(2)))], &frame);
         assert_eq!(n, 1);
         assert_eq!(image.faces.len(), before - 1);
         assert!(
@@ -999,7 +1168,7 @@ mod tests {
             corner: 0,
             by: [0.0, 1.5, 0.0],
         };
-        apply(&mut image, &[edit(moved)], &frame).unwrap();
+        applied(&mut image, &[edit(moved)], &frame);
         let three = image.faces[image.face_from(41, 3).unwrap()];
         let at = face_corners(&image, &three)[0];
         assert!((at[1] - 51.5).abs() < 1e-9 && (at[0] - 24.0).abs() < 1e-9);
@@ -1030,7 +1199,7 @@ mod tests {
             flip: false,
             shape: None,
         };
-        apply(&mut image, &[edit(quad)], &frame).unwrap();
+        applied(&mut image, &[edit(quad)], &frame);
         assert_eq!(image.faces.len(), before + 1);
         let made = *image.faces.last().unwrap();
         let c = face_corners(&image, &made);
@@ -1048,7 +1217,7 @@ mod tests {
             flip: true,
             shape: None,
         };
-        apply(&mut image, &[edit(flipped)], &frame).unwrap();
+        applied(&mut image, &[edit(flipped)], &frame);
         let c = face_corners(&image, image.faces.last().unwrap());
         assert!(up_share(&[c[0], c[1], c[2], c[3]]) < 0.0);
     }
@@ -1070,7 +1239,7 @@ mod tests {
             flip: false,
             shape: Some(4),
         };
-        apply(&mut image, &[edit(tri)], &frame).unwrap();
+        applied(&mut image, &[edit(tri)], &frame);
         let made = image.faces.last().unwrap();
         assert_eq!(made[0], 4);
         assert_eq!(dword(made, 12), dword(made, 16));
@@ -1095,7 +1264,7 @@ mod tests {
                 ],
                 place,
             };
-            apply(&mut image, &[edit(merge)], &frame).unwrap();
+            applied(&mut image, &[edit(merge)], &frame);
             let at = |face: u32, k: usize| {
                 face_corners(&image, &image.faces[image.face_from(41, face).unwrap()])[k]
             };
@@ -1123,8 +1292,14 @@ mod tests {
             ],
             place: MergeAt::Middle,
         };
-        let why = apply(&mut tagged(8), &[edit(same)], &frame).unwrap_err();
-        assert!(why.0.contains("different faces"), "{}", why.0);
+        let done = apply(&mut tagged(8), &[edit(same)], &frame);
+        assert_eq!(done.applied, 0);
+        assert_eq!(done.skipped.len(), 1);
+        assert!(
+            done.skipped[0].reason.contains("different faces"),
+            "{}",
+            done.skipped[0].reason
+        );
     }
 
     #[test]
@@ -1155,7 +1330,7 @@ mod tests {
         };
         // Face 2, as the merge leaves it, is named as the editor shows it.
         let mut merged = image.clone();
-        apply(&mut merged, &[edit(merge.clone())], &frame).unwrap();
+        applied(&mut merged, &[edit(merge.clone())], &frame);
         let moved_two = named(&merged, 2);
         assert_ne!(moved_two, two);
         let lift = Edit::Corner {
@@ -1164,7 +1339,7 @@ mod tests {
             by: [0.0, 2.0, 0.0],
         };
         let before = face_corners(&merged, &merged.faces[2])[0][1];
-        apply(&mut image, &[edit(merge), edit(lift)], &frame).unwrap();
+        applied(&mut image, &[edit(merge), edit(lift)], &frame);
         let after = face_corners(&image, &image.faces[2]);
         assert!((after[0][1] - before - 2.0).abs() < 1e-9, "{after:?}");
         // The merge's own move stands.
@@ -1192,7 +1367,7 @@ mod tests {
                     .collect(),
                 place,
             };
-            apply(&mut image, &[edit(merge)], &frame).unwrap();
+            applied(&mut image, &[edit(merge)], &frame);
             let at = |face: u32, k: usize| {
                 face_corners(&image, &image.faces[image.face_from(41, face).unwrap()])[k]
             };
@@ -1280,7 +1455,7 @@ mod tests {
                 kind: 9,
             },
         };
-        apply(&mut image, &[edit(texture)], &frame).unwrap();
+        applied(&mut image, &[edit(texture)], &frame);
         assert_eq!((image.faces[target][1], image.faces[target][0x21]), (9, 5));
     }
 
@@ -1313,71 +1488,159 @@ mod tests {
             (up - 50.0).abs() < 1e-9 && (out - 3.0).abs() < 1e-9 && at > 0.0,
             "{key:?}"
         );
-        apply(&mut image, &[edit(Edit::Hide(key))], &frame).unwrap();
+        applied(&mut image, &[edit(Edit::Hide(key))], &frame);
         assert_eq!(image.faces.len(), 8 + 8 + 1 - 1);
         // The same name in a course that has no such face is refused with the join and the line.
         let mut other = tagged(8);
-        let why = apply(&mut other, &[edit(Edit::Hide(key))], &frame).unwrap_err();
-        assert!(
-            why.0.contains("[41, 42]") && why.0.contains("line 7"),
-            "{}",
-            why.0
-        );
-        let missing =
-            apply(&mut tagged(8), &[edit(Edit::Hide(stage_face(99)))], &frame).unwrap_err();
-        assert!(missing.0.contains("no face 99"), "{}", missing.0);
-        let wrong = apply(
+        let (why, line) = refused(&mut other, edit(Edit::Hide(key)), &frame);
+        assert_eq!(line, 7);
+        assert!(why.contains("no face of picture"), "{why}");
+        let (missing, _) = refused(&mut tagged(8), edit(Edit::Hide(stage_face(99))), &frame);
+        assert!(missing.contains("no face 99"), "{missing}");
+        let (wrong, _) = refused(
             &mut tagged(8),
-            &[edit(Edit::Hide(FaceKey::Stage {
+            edit(Edit::Hide(FaceKey::Stage {
                 stage: 41,
                 face: 2,
                 kind: 4,
-            }))],
+            })),
             &frame,
-        )
-        .unwrap_err();
-        assert!(wrong.0.contains("picture"), "{}", wrong.0);
+        );
+        assert!(wrong.contains("picture"), "{wrong}");
     }
 
     #[test]
-    fn a_marker_a_missing_corner_and_a_far_move_are_refused() {
+    fn a_marker_a_missing_corner_and_a_far_move_are_left_out() {
         let frame = frame(8);
         let mut image = tagged(8);
         let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap();
         let kind = u16::from(image.faces[marker][1]);
-        let why = apply(
+        let (why, _) = refused(
             &mut image,
-            &[edit(Edit::Hide(FaceKey::Stage {
+            edit(Edit::Hide(FaceKey::Stage {
                 stage: 41,
                 face: marker as u32,
                 kind,
-            }))],
+            })),
             &frame,
-        )
-        .unwrap_err();
-        assert!(why.0.contains("not a drawn face"), "{}", why.0);
-        let why = apply(
+        );
+        assert!(why.contains("not a drawn face"), "{why}");
+        let (why, _) = refused(
             &mut tagged(8),
-            &[edit(Edit::Corner {
+            edit(Edit::Corner {
                 face: stage_face(1),
                 corner: 4,
                 by: [0.0; 3],
-            })],
+            }),
             &frame,
-        )
-        .unwrap_err();
-        assert!(why.0.contains("no corner 4"), "{}", why.0);
-        let why = apply(
+        );
+        assert!(why.contains("no corner 4"), "{why}");
+        let (why, _) = refused(
             &mut tagged(8),
-            &[edit(Edit::Corner {
+            edit(Edit::Corner {
                 face: stage_face(1),
                 corner: 0,
                 by: [0.0, 500.0, 0.0],
-            })],
+            }),
             &frame,
-        )
-        .unwrap_err();
-        assert!(why.0.contains("more than"), "{}", why.0);
+        );
+        assert!(why.contains("more than"), "{why}");
+    }
+
+    #[test]
+    fn an_edit_that_does_not_apply_is_left_out_and_the_rest_apply() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let before = image.faces.len();
+        let mut bad = edit(Edit::Hide(stage_face(99)));
+        bad.line = 3;
+        let edits = [bad, edit(Edit::Hide(stage_face(2)))];
+        let done = apply(&mut image, &edits, &frame);
+        assert_eq!(done.applied, 1);
+        assert_eq!(done.skipped.len(), 1);
+        assert_eq!(done.skipped[0].line, 3);
+        assert_eq!(image.faces.len(), before - 1);
+        assert!(done.notes_lines()[0].contains("edit 1 was left out"));
+    }
+
+    #[test]
+    fn a_made_face_that_is_gone_is_found_by_the_places_the_merge_meets_at() {
+        let frame = frame(8);
+        let image = straight(8, 0, 0);
+        let named = |image: &CourseImage, n: usize| {
+            let face = &image.faces[n];
+            FaceKey::Centre {
+                at: centre_of(image, face).unwrap(),
+                kind: texture_of(face),
+            }
+        };
+        let (two, three) = (named(&image, 2), named(&image, 3));
+        // Face 3's centre has changed since the entry was written, so no face is there; its corner 0
+        // lies where face 2's corner 1 is.
+        let FaceKey::Centre { at, kind } = three else {
+            unreachable!()
+        };
+        let gone = FaceKey::Centre {
+            at: [at[0] + 5.0, at[1], at[2]],
+            kind,
+        };
+        let merge = |second: FaceKey| {
+            edit(Edit::Merge {
+                corners: vec![
+                    CornerKey {
+                        face: two,
+                        corner: 1,
+                    },
+                    CornerKey {
+                        face: second,
+                        corner: 0,
+                    },
+                ],
+                place: MergeAt::First,
+            })
+        };
+        let mut found = image.clone();
+        let done = apply(&mut found, &[merge(gone)], &frame);
+        assert_eq!((done.applied, done.skipped.len()), (1, 0));
+        assert_eq!(done.notes.len(), 1);
+        assert!(done.notes[0].2.contains("places"), "{:?}", done.notes);
+        // Face 3's corner 0 is a point of its own now, where face 2's corner 1 is.
+        assert_ne!(dword(&found.faces[3], 4), dword(&image.faces[3], 4));
+        let (a, b) = (
+            face_corners(&found, &found.faces[2])[1],
+            face_corners(&found, &found.faces[3])[0],
+        );
+        assert_eq!(a, b);
+        // With no corner of the merge found, nothing is guessed.
+        let nowhere = |key: FaceKey| match key {
+            FaceKey::Centre { at, kind } => FaceKey::Centre {
+                at: [at[0] + 5.0, at[1], at[2]],
+                kind,
+            },
+            other => other,
+        };
+        let both = edit(Edit::Merge {
+            corners: vec![
+                CornerKey {
+                    face: nowhere(two),
+                    corner: 1,
+                },
+                CornerKey {
+                    face: gone,
+                    corner: 0,
+                },
+            ],
+            place: MergeAt::First,
+        });
+        let (why, _) = refused(&mut image.clone(), both, &frame);
+        assert!(why.contains("no face of picture"), "{why}");
+        // A corner of another picture is not taken for it.
+        let FaceKey::Centre { at, .. } = gone else {
+            unreachable!()
+        };
+        let other = FaceKey::Centre { at, kind: 250 };
+        let (why, _) = refused(&mut image.clone(), merge(other), &frame);
+        assert!(why.contains("no corner of a face of picture 250"), "{why}");
     }
 
     #[test]

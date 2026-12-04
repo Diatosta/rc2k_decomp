@@ -145,6 +145,18 @@ pub struct Origins {
     pub faces: Vec<(u16, u32)>,
 }
 
+/// The most entries a result lists as skipped, and the most bytes of the reason of one.
+pub const MOST_SKIPPED: usize = 64;
+pub const MOST_SKIPPED_REASON_BYTES: usize = 240;
+
+/// An entry of the document the build could not apply and left out: its number (`IN_ENTRY`'s) and
+/// why, in a line of printable text. The editor shows it beside the entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Skipped {
+    pub entry: u32,
+    pub reason: alloc::string::String,
+}
+
 /// The parts a result may carry. `None` and empty lists are parts the program did not write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Parts {
@@ -161,6 +173,8 @@ pub struct Parts {
     pub map: Option<Map>,
     pub timed: Vec<TimedPlace>,
     pub origins: Option<Origins>,
+    /// The entries that did not apply, at most `MOST_SKIPPED`.
+    pub skipped: Vec<Skipped>,
 }
 
 fn put(block: &mut BlockWriter, tag: u16, bytes: &[u8]) -> Result<(), BlockError> {
@@ -292,6 +306,17 @@ impl Parts {
             }
             put(block, tag::OUT_ORIGINS, &bytes)?;
         }
+        if !self.skipped.is_empty() {
+            let mut bytes = Vec::new();
+            count(&mut bytes, self.skipped.len())?;
+            for s in &self.skipped {
+                word(&mut bytes, s.entry);
+                let length = u16::try_from(s.reason.len()).map_err(|_| BlockError::TooLong)?;
+                bytes.extend_from_slice(&length.to_le_bytes());
+                bytes.extend_from_slice(s.reason.as_bytes());
+            }
+            put(block, tag::OUT_SKIPPED, &bytes)?;
+        }
         Ok(())
     }
 
@@ -333,8 +358,35 @@ impl Parts {
             parts.origins =
                 Some(read_origins(data).ok_or(BlockError::BadRecord(tag::OUT_ORIGINS))?);
         }
+        if let Some(data) = block.optional(tag::OUT_SKIPPED)? {
+            parts.skipped = read_skipped(data).ok_or(BlockError::BadRecord(tag::OUT_SKIPPED))?;
+        }
         Ok(parts)
     }
+}
+
+fn read_skipped(data: &[u8]) -> Option<Vec<Skipped>> {
+    let mut f = Fields::new(data);
+    let n = usize::try_from(f.u32()?).ok()?;
+    if n > MOST_SKIPPED {
+        return None;
+    }
+    let mut out: Vec<Skipped> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let entry = f.u32()?;
+        let reason = f.text()?;
+        if reason.len() > MOST_SKIPPED_REASON_BYTES
+            || reason.chars().any(char::is_control)
+            || out.iter().any(|s| s.entry == entry)
+        {
+            return None;
+        }
+        out.push(Skipped {
+            entry,
+            reason: alloc::string::String::from(reason),
+        });
+    }
+    f.is_done().then_some(out)
 }
 
 /// The bytes of one face's origin: its source and its number there.
@@ -579,6 +631,16 @@ mod tests {
                 ],
                 faces: alloc::vec![(0, 7), (1, 0), (0, 9)],
             }),
+            skipped: alloc::vec![
+                Skipped {
+                    entry: 3,
+                    reason: alloc::string::String::from("no face at the place"),
+                },
+                Skipped {
+                    entry: 9,
+                    reason: alloc::string::String::from("face has no corner 5"),
+                },
+            ],
             timed: alloc::vec![
                 TimedPlace {
                     stage: 41,
@@ -710,6 +772,37 @@ mod tests {
             );
         }
         let good = written(&origins(&["a"], &[(0, 1), (0, 2)]));
+        assert!(Parts::read(&Block::parse(&good).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn skipped_entries_that_do_not_fit_are_refused() {
+        let skipped = |list: &[(u32, &str)]| Parts {
+            skipped: list
+                .iter()
+                .map(|&(entry, reason)| Skipped {
+                    entry,
+                    reason: alloc::string::String::from(reason),
+                })
+                .collect(),
+            ..Parts::default()
+        };
+        let long = "x".repeat(MOST_SKIPPED_REASON_BYTES + 1);
+        let many: Vec<(u32, &str)> = (0..=MOST_SKIPPED as u32).map(|n| (n, "a")).collect();
+        for parts in [
+            // A reason too long or not a line, an entry twice, too many entries.
+            skipped(&[(1, &long)]),
+            skipped(&[(1, "a\nb")]),
+            skipped(&[(1, "a"), (1, "b")]),
+            skipped(&many),
+        ] {
+            let bytes = written(&parts);
+            assert_eq!(
+                Parts::read(&Block::parse(&bytes).unwrap()),
+                Err(BlockError::BadRecord(tag::OUT_SKIPPED))
+            );
+        }
+        let good = written(&skipped(&[(1, "a"), (2, "b")]));
         assert!(Parts::read(&Block::parse(&good).unwrap()).is_ok());
     }
 

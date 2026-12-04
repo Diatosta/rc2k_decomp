@@ -374,7 +374,10 @@ below it) is raised to 10 cm under its surface, and a strip of faces is laid bet
 land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height, in up to three
 passes so that a strip's own edge is met in turn), with the stage's edge's
 own points on one side. The stage's land is never moved. Without that the road's floor ran on below the stage's land
-and its edge was a step with the sky showing through at its ends.
+and its edge was a step with the sky showing through at its ends. Last, a point of the builder's that lies within 2 cm of another
+point of the course (a stage's, which never moves, else the builder's of the lowest number) is given up for it, except where a face
+would fold on itself, and the strips' ends within 2 cm of an end of the edge they lie on are that end: the editor takes points a
+millimetre apart as two places, so points a centimetre apart were several places on one spot.
 
 ## The editor's queries and world overlays
 
@@ -441,7 +444,12 @@ involved: the menus are the only way in.
   makes (a second phase that fails there leaves the first phase's course, and the editor asks for it again and says why). A second phase that does not keep the
   numbers (or changes the textures past the 256th) is not an edit list: the editor begins again from its course, which costs
   the selection and a scene made again. A second phase the game refuses (a trap, a time out, a result that does not check)
-  undoes the document's last step and says why in red; the scene keeps the last course that was good. The course is shown again
+  undoes the document's last step and says why in red; the scene keeps the last course that was good. An entry the program
+  cannot apply (it names a face the builder no longer makes, say) is not a refusal: the program leaves it out, applies the
+  rest and lists it in a `Skipped` part (`OUT_SKIPPED`: up to 64 entries, each the entry's number from `IN_ENTRY` and a reason of
+  one printable line of at most 240 bytes, an entry once; a list that does not fit is refused like any part). The editor shows
+  such an entry in red in the Entries list (the reason beside it and in the entry's fields), and its status line says how many
+  entries did not apply, so the player can delete or change them. The course is shown again
 at once after each change (there is no "load it again" line or button on such a course), and undo and redo take the document's steps and the
 stage editor's own one after the other, in the order they were made.
 
@@ -480,7 +488,12 @@ own numbers (the origins part names each face's stage and number, the sections t
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries as tables of the joins file (the golden test
 `connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.45 s with a few entries (0.1 to 0.2 s natively on the largest rally); a corner or
 merge entry gives a face a point of its own, which the editor shows by making the scene again (not in place).
-The entries are applied in the order of the document, each finding its faces in the course the entries before it left: a face a later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge on faces an earlier one moved still finds them.
+An entry that cannot apply (it names a face the builder no longer makes, a corner a face does not have, a move past 200 m) does not
+fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPED`, see above) and the editor shows it red in the Entries
+list with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply; the player can
+delete or edit them. A merge whose face (named by its centre) is no longer made, or finds a face another corner already named, takes
+the corner of a face the builder made, of the same picture, that lies within 0.3 m of the place the merge's other corners are at (the
+report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). The entries are applied in the order of the document, each finding its faces in the course the entries before it left: a face a later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge on faces an earlier one moved still finds them.
 
 ## What exists, and what comes next
 

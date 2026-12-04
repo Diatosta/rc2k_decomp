@@ -18,7 +18,7 @@ use rc2k_core::stage_edit::edits::Base;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::rebuild::edits_between;
 use rc2k_core::stage_edit::session::Session;
-use rc2k_program::built::Origins;
+use rc2k_program::built::{Origins, Skipped};
 use rc2k_program::editor::entry::Phase;
 use std::time::{Duration, Instant};
 
@@ -262,8 +262,10 @@ fn finished(editor: &mut Editor, run: Running) {
         }
     };
     let program_ms = u128::from(built.stats.millis);
+    let skipped = built.result.parts.skipped.clone();
     match show(editor, built) {
         Ok(tier) => {
+            let skipped = note_skipped(editor, skipped);
             let timing = Timing {
                 total_ms: started.elapsed().as_millis(),
                 program_ms,
@@ -277,8 +279,10 @@ fn finished(editor: &mut Editor, run: Running) {
                 timing.tier
             ));
             editor.message = format!(
-                "the course was rebuilt in {} ms ({})",
-                timing.total_ms, timing.tier
+                "{}the course was rebuilt in {} ms ({})",
+                skipped_note(skipped).map_or_else(String::new, |note| format!("{note}; ")),
+                timing.total_ms,
+                timing.tier
             );
             if let Some(program) = editor.program.as_mut() {
                 program.shown = revision;
@@ -287,6 +291,36 @@ fn finished(editor: &mut Editor, run: Running) {
             }
         }
         Err(why) => refuse(editor, revision, &why),
+    }
+}
+
+/// The entries a build left out are kept by the open mode, for the Entries list to show with the
+/// reason: only the after-build entries the document still holds (it may have changed since the
+/// program was asked). Returns how many there are.
+fn note_skipped(editor: &mut Editor, list: Vec<Skipped>) -> usize {
+    let Some(open) = editor.modes.open.as_mut() else {
+        return 0;
+    };
+    open.skipped = list
+        .into_iter()
+        .filter(|s| {
+            open.document
+                .entry(s.entry)
+                .is_some_and(|e| open.document.schema().phase_of(e.kind) == Some(Phase::AfterBuild))
+        })
+        .map(|s| (s.entry, s.reason))
+        .collect();
+    open.skipped.len()
+}
+
+/// What the status line says of the entries a build left out (`None` when there are none).
+pub(super) fn skipped_note(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 entry did not apply (it is red in the Entries list)".to_owned()),
+        n => Some(format!(
+            "{n} entries did not apply (they are red in the Entries list)"
+        )),
     }
 }
 
@@ -417,6 +451,21 @@ mod tests {
             id,
             payload: payload.to_vec(),
         }
+    }
+
+    #[test]
+    fn the_status_line_counts_the_entries_that_did_not_apply() {
+        assert_eq!(skipped_note(0), None);
+        assert!(
+            skipped_note(1)
+                .unwrap()
+                .starts_with("1 entry did not apply")
+        );
+        assert!(
+            skipped_note(3)
+                .unwrap()
+                .starts_with("3 entries did not apply")
+        );
     }
 
     #[test]
