@@ -3,6 +3,30 @@
 
 /// A stage's preferences file's size (`LOCALDAT`).
 pub const PREFS_SIZE: usize = 0x206C;
+/// Where a stage's preferences hold the colour its cars' headlights light the ground with (three
+/// words; the loader reads them as they are, but for the stages in `HEADLIGHT_FIXED_STAGES`).
+const CAR_LIGHT_COLOUR_AT: usize = 0x18B0;
+/// The stages whose own preferences give their cars no light (or a part of it): the game turns
+/// the headlights' colour to full white on them as it loads them (Isle of Man's first stage,
+/// Kielder's second, Ireland's fourth).
+const HEADLIGHT_FIXED_STAGES: [u32; 3] = [0x15, 0x3E, 0x36];
+/// The headlights' full colour, a word of the three.
+const HEADLIGHT_WHITE: u32 = 0xFF;
+
+/// A stage's preferences as the game uses them for its lights: a stage the game fixes (see
+/// `HEADLIGHT_FIXED_STAGES`) has its headlights' colour set to white. The loader does this to
+/// every stage it loads, so a joined course made of the stages' files has to as well, or its
+/// headlights give the stage no light.
+pub fn with_headlights_fixed(number: u32, prefs: &mut [u8]) {
+    if !HEADLIGHT_FIXED_STAGES.contains(&number) {
+        return;
+    }
+    for k in 0..3 {
+        let at = CAR_LIGHT_COLOUR_AT + 4 * k;
+        prefs[at..at + 4].copy_from_slice(&HEADLIGHT_WHITE.to_le_bytes());
+    }
+}
+
 /// The course info's size, and the bytes of one texture kind's record in it.
 pub const INFO_SIZE: usize = 0x40_0000;
 pub const KIND_RECORD: usize = 0x80;

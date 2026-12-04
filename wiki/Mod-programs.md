@@ -344,6 +344,8 @@ ran natively: the golden test (`src/programs/connected_golden.rs`) builds all si
 the program, and the two output blocks are the same bytes. A build takes 10 to 35 s in the interpreter (up to 191 000 million instructions) and
 up to 280 MB of the 768 MB; the module is 1.6 MB.
 
+The builder lays each stage's preferences as the loader does, for what the course's looks are made of: the stage's own file, the source folder's over it, and, for the three stages the game fixes (courses 21, 62 and 54), the cars' headlight colour set to full white (the game does it when it loads those stages; without it the first Isle of Man stage's headlights, whose own file gives none, would light nothing in the joined course).
+
 Besides the course, banks, sections, places and report, the result may carry (all optional, `rc2k_program::built`):
 the course's one texture table of up to 1024 entries (`0x0187`), the preferences the race loads (`0x0186`), the object
 slots and pictures beyond the stage table's (`0x0188`, `0x0189`), the roads' fade sheets (`0x018A`, the game renders

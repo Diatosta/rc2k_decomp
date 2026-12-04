@@ -139,6 +139,7 @@ fn stage_files(source: &mut dyn Source, number: u32) -> Result<StageFiles, Strin
             prefs[..n].copy_from_slice(&file[..n]);
         }
     }
+    game::with_headlights_fixed(number, &mut prefs);
     let map = may(source, &format!("files/maps/map{number:02}.sq"))?.unwrap_or_default();
     Ok(StageFiles {
         number,
@@ -777,6 +778,27 @@ mod tests {
                 tag::ROLE_FINISH
             ]
         );
+    }
+
+    #[test]
+    fn the_stages_the_game_fixes_light_their_cars_ground_as_it_does() {
+        let light = |prefs: &[u8], k: usize| {
+            u32::from_le_bytes(prefs[0x18B0 + 4 * k..0x18B4 + 4 * k].try_into().unwrap())
+        };
+        for (number, own) in [(21, 0), (62, 0), (54, 0xAB), (41, 0), (22, 0x37)] {
+            let mut prefs = vec![0u8; PREFS_SIZE];
+            for k in 0..3 {
+                prefs[0x18B0 + 4 * k] = own;
+            }
+            prefs[0x18B0 + 12] = 0x5A;
+            game::with_headlights_fixed(number, &mut prefs);
+            let fixed = [21, 62, 54].contains(&number);
+            for k in 0..3 {
+                assert_eq!(light(&prefs, k), if fixed { 0xFF } else { u32::from(own) });
+            }
+            // The word after the three is the stage's own.
+            assert_eq!(light(&prefs, 3), 0x5A);
+        }
     }
 
     #[test]
