@@ -308,7 +308,14 @@ fn run_arcade(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
         play.arcade.start_level(0);
     } else {
         let level = shown - 1;
-        if !level_open(o.data.cheats.read().cheats, || {
+        if level >= rc2k_core::menu::arcade::FIRST_MOD_LEVEL {
+            // A mod's rally: open from the start, if the mods in force have it.
+            if crate::menu::arcade_levels::mod_level_hidden(level + 1) {
+                refuse(&format!(
+                    "arcade level {shown} is a rally of a mod, and the mods in force have no such rally"
+                ));
+            }
+        } else if !level_open(o.data.cheats.read().cheats, || {
             play.arcade.opened(level as usize - 1)
         }) {
             let marks: Vec<String> = (0..ARCADE_LEVELS as usize - 1)

@@ -14,8 +14,8 @@
 //! - `--stage <name>` or `--stage <rally>-<stage>` (1-based, the stage screen's order): the
 //!   stage; a single rally and a time trial need it, the arcade's and the championships' stages
 //!   come with the event.
-//! - `--level <1 .. 6>`: the arcade's level as the level screen shows them (1 unless given: its
-//!   start item; a level not yet opened by winning the one before it is refused unless the
+//! - `--level <1 .. 12>`: the arcade's level as the level screen shows them (1 unless given: its
+//!   start item; 7 .. 12 are the mods' rallies, open from the start; a level not yet opened by winning the one before it is refused unless the
 //!   Unlock Arcade cheat is on).
 //! - `--stage-set <name or number>`: the stage screen's set (its group switch: the simulation's
 //!   or the arcade's, by the game's name for it or 1 / 2); the first unless given.
@@ -350,6 +350,9 @@ impl Tune {
 /// The arcade's levels a launch can start at, as the level screen counts them (the screen's
 /// start item, then its five level items).
 pub const ARCADE_LEVELS: u32 = 6;
+
+/// The levels a launch can name: those, then the mods' rallies' (items 7 to 12 of the screen).
+pub const LAUNCH_LEVELS: u32 = ARCADE_LEVELS + super::arcade::MOST_MOD_LEVELS as u32;
 
 /// The stage: by name, or by its rally and stage (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -828,7 +831,7 @@ impl Launch {
             None => 1,
         };
         let level = match all.last("level") {
-            Some(v) if mode == Mode::Arcade => Some(one_of("level", v, 1, ARCADE_LEVELS)?),
+            Some(v) if mode == Mode::Arcade => Some(one_of("level", v, 1, LAUNCH_LEVELS)?),
             _ => None,
         };
         let car = all.last("car").map(Choice::read);
@@ -1289,11 +1292,12 @@ mod tests {
         };
         assert_eq!(arcade(&[]).unwrap().unwrap().level, None);
         assert_eq!(arcade(&["--level", "6"]).unwrap().unwrap().level, Some(6));
+        assert_eq!(arcade(&["--level", "7"]).unwrap().unwrap().level, Some(7));
         assert!(
-            arcade(&["--level", "7"])
+            arcade(&["--level", "13"])
                 .unwrap_err()
                 .0
-                .contains("between 1 and 6")
+                .contains("between 1 and 12")
         );
         assert!(arcade(&["--level", "0"]).is_err());
         assert!(

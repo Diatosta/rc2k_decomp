@@ -367,3 +367,73 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
             BadInput("var/rc2k_mods.toml could not be written").into()
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::records::mod_rallies::FIRST_SLOT;
+    use crate::saves::best_times::BestTables;
+    use rc2k_core::saves::entries::StageTimes;
+
+    /// A table of times with `keys` as the ten times of the slot of the rally's drive.
+    fn listing(best: &BestTables, keys: [u32; 10]) {
+        let mut list = Times::default();
+        for (entry, key) in list.iter_mut().zip(keys) {
+            entry.head.key = key;
+        }
+        let mut made = vec![Times::default(); 12];
+        made[0] = list;
+        best.time_trial_times.set(StageTimes {
+            stages: vec![Times::default(); FIRST_SLOT as usize],
+            made,
+        });
+    }
+
+    /// A drive that makes the ten best keeps its times at the course's places, and a file written
+    /// from them reads back the same; a drive that leaves the list is dropped.
+    #[test]
+    fn a_best_drive_keeps_its_times_at_the_places_and_leaves_with_its_entry() {
+        let best = BestTables::new();
+        let slot = FIRST_SLOT;
+        let ten: [u32; 10] = std::array::from_fn(|n| 9_000 + 1000 * n as u32);
+        listing(&best, ten);
+        // Rally 0's drives; a time not among the ten is not kept.
+        enter_run_of_slot(&best, 2, slot, 12_000, vec![4_000, 8_000, 12_000]);
+        enter_run_of_slot(&best, 2, slot, 5_555, vec![1, 2, 5_555]);
+        let kept = drives_of(0);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].times, [4_000, 8_000, 12_000]);
+        // The same drive entered again is kept once.
+        enter_run_of_slot(&best, 2, slot, 12_000, vec![4_000, 8_000, 12_000]);
+        assert_eq!(drives_of(0).len(), 1);
+        // What the records file says of it reads back, and a rally of one drive keeps its route.
+        let mut file = RecordsFile::default();
+        let stage = StageRecords {
+            times: std::array::from_fn(|_| vec![0; rc2k_core::saves::entries::PER_LIST * TIME_LEN]),
+            holders: [0; HOLDER_WORDS.len()],
+        };
+        file.put(RallyRecords {
+            id: "m:r".into(),
+            fingerprint: rc2k_core::mods::fingerprint::Fingerprint(7),
+            stages: vec![stage],
+            drives: drives_of(0),
+            scores: None,
+        });
+        let back = RecordsFile::parse(&file.to_text()).unwrap();
+        let rally = back
+            .of("m:r", rc2k_core::mods::fingerprint::Fingerprint(7))
+            .unwrap();
+        assert_eq!(rally.drives, kept);
+        // The entry leaves the list (a faster time pushed it out): its drive goes.
+        let mut pushed = ten;
+        pushed[3] = 1;
+        listing(&best, pushed);
+        enter_run_of_slot(&best, 2, slot, 1, vec![1]);
+        let kept = drives_of(0);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].time, 1);
+        // A slot of the game's own stages is no rally's.
+        enter_run_of_slot(&best, 2, 3, 1, vec![1]);
+        assert_eq!(drives_of(0).len(), 1);
+    }
+}
