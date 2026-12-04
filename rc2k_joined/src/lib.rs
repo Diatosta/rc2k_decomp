@@ -46,6 +46,7 @@ pub mod roadside;
 pub mod selection;
 pub mod sides;
 pub mod stage_map;
+pub mod stitch;
 pub mod view;
 pub mod wear;
 pub mod weather;
@@ -1386,6 +1387,9 @@ pub fn build_rally(
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
     foot::lay_on_feet(&mut combined, |face| made[face]);
+    // Its land's edges are laid on the edges of the stage's own land they end against.
+    stitch::lay_under_land(&mut combined, |face| made[face]);
+    stitch::lay_on_land(&mut combined, |face| made[face]);
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
     // The joins file's edits of the finished course's faces come last of all, applied to the course

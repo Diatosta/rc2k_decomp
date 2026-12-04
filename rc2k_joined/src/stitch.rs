@@ -1,0 +1,564 @@
+//! Land stitched to land. Where the builder's land ends against a stage's own land (a road's
+//! floor beside the stage's ground it joins) the two edges do not meet: the stage's land ends
+//! along the faces the cut left standing, the builder's along the line its rows begin on. The
+//! builder's floor runs on under the stage's land where it stands over it, lower than it by what
+//! the land beside the road is lower than the stage's there, and the sky shows between them
+//! where the builder's starts short of the stage's end. The stage's land is never moved: the
+//! builder's points under it are raised to just under its surface (`lay_under_land`), and a
+//! strip of faces is laid between each of its open edges and the builder's open edge that runs
+//! along it, with the stage's edge's own points on one side and points on the builder's edge on
+//! the other (`lay_on_land`).
+
+use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, set_dword};
+use super::inspect::{self, Class, Metres, UPRIGHT_BELOW};
+use super::land::Land;
+use super::maths;
+use std::collections::HashMap;
+
+/// How far apart, on the plan, a stage's edge and the builder's edge may lie to be stitched, in
+/// metres.
+pub const PLAN_REACH: f64 = 8.0;
+/// The most the two edges may differ in height, in metres, at either end of a strip: land further
+/// off is another level of land, not the same land's seam.
+pub const MOST_STEP: f64 = 3.5;
+/// The least the cosine of the angle between the two edges may be: edges that cross are no seam.
+const PARALLEL: f64 = 0.8;
+/// A stretch whose two edges are within this many metres of each other at both ends is left: the
+/// gap rule's tolerance covers it.
+const CLOSE: f64 = 0.1;
+/// How far, in metres, the builder's edge may lie over the stage's land (on the plan) for the two
+/// still to be seen as edges that meet.
+const OVERLAP: f64 = 0.3;
+/// The shortest stretch of an edge, in metres, that a strip is laid along.
+const SHORTEST: f64 = 1.0;
+/// How much of a stretch, in metres, another strip may already cover for it to be left.
+const COVERED_MOST: f64 = 0.2;
+/// How far under a stage's land surface, in metres, the builder's land that lies under it is
+/// raised to (so that it is not seen over the surface, and the stage's edge has land close under it).
+pub const UNDER: f64 = 0.1;
+/// The most the builder's land may lie under a stage's land to be raised to it, in metres: land
+/// further under it is another level of land (a tunnel, a bridge).
+pub const MOST_UNDER: f64 = 3.0;
+/// The side of a cell of the plan edges are kept in, in metres.
+const CELL: f64 = 4.0;
+/// How close, in metres, two places are to be taken as one place (the key of a place is its rounding to it).
+const SAME_PLACE: f64 = 0.02;
+
+/// What stitching did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stitched {
+    /// The faces laid between a stage's land and the builder's.
+    pub faces: usize,
+}
+
+type Key = [i64; 3];
+
+fn key(p: Metres) -> Key {
+    p.map(|v| (v / SAME_PLACE).round() as i64)
+}
+
+fn cell_of(v: f64) -> i32 {
+    (v / CELL).floor() as i32
+}
+
+fn metres(p: [i32; 3]) -> Metres {
+    p.map(|v| f64::from(v) / f64::from(UNIT))
+}
+
+fn lerp(a: Metres, b: Metres, t: f64) -> Metres {
+    std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+/// An open edge of level land: its point ids, and the centre of the face it bounds.
+#[derive(Clone, Copy)]
+struct Edge {
+    ends: [usize; 2],
+    face: usize,
+    centre: Metres,
+}
+
+/// Raises the builder's points that lie under a stage's land (by the plan) to `UNDER` metres under
+/// its surface, when they lie no more than `MOST_UNDER` under it: the land the builder lays
+/// behind a fence runs on below the stage's own where that still stands, and its edge there is a
+/// step down from the stage's land, not the land's own edge. Only points of the builder's faces
+/// that are not ground the car drives on, and no face of the stage uses, move (a point of an
+/// upright face of the builder's, a backdrop's foot, moves its foot up with it). Returns how many
+/// moved.
+pub fn lay_under_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> usize {
+    let mut land = Land::default();
+    let mut movable = vec![false; image.points.len()];
+    let mut fixed = vec![false; image.points.len()];
+    for n in 0..image.faces.len() {
+        let Some((ids, flat, _)) = outline(image, n) else {
+            continue;
+        };
+        if !mine(n) {
+            for &id in &ids {
+                fixed[id] = true;
+            }
+            if flat {
+                let corners: Vec<[i32; 3]> = (0..4)
+                    .map(|k| image.points[dword(&image.faces[n], 4 + 4 * k) as usize])
+                    .collect();
+                land.add_face(&corners);
+            }
+            continue;
+        }
+        let drives = inspect::describe(image, &[], n).is_some_and(|i| i.class == Class::Ground);
+        for &id in &ids {
+            if drives {
+                fixed[id] = true;
+            } else {
+                movable[id] = true;
+            }
+        }
+    }
+    let unit = f64::from(UNIT);
+    let mut moved = 0;
+    for id in 0..image.points.len() {
+        if !movable[id] || fixed[id] {
+            continue;
+        }
+        let p = metres(image.points[id]);
+        let Some(top) = land.top(p[0], p[2]) else {
+            continue;
+        };
+        if top - p[1] > UNDER && top - p[1] <= MOST_UNDER {
+            image.points[id][1] = ((top - UNDER) * unit).round() as i32;
+            moved += 1;
+        }
+    }
+    moved
+}
+
+/// A face's point ids round its outline (a quad's run 0, 1, 3, 2), whether it lies level and
+/// whether it is land the car does not drive on (the floor behind a fence, the stage's land beyond).
+fn outline(image: &CourseImage, n: usize) -> Option<(Vec<usize>, bool, bool)> {
+    let face = image.faces.get(n).filter(|f| is_geometry(f))?;
+    let mut ids: Vec<usize> = Vec::with_capacity(4);
+    for k in 0..4 {
+        let id = dword(face, 4 + 4 * k) as usize;
+        if id < image.points.len() && !(k == 3 && ids.contains(&id)) {
+            ids.push(id);
+        }
+    }
+    if ids.len() < 3 {
+        return None;
+    }
+    let info = inspect::describe(image, &[], n)?;
+    let level = info.flatness.is_some_and(|f| f >= UPRIGHT_BELOW);
+    if ids.len() == 4 {
+        ids.swap(2, 3);
+    }
+    Some((ids, level, info.class == Class::Scenery))
+}
+
+/// The share (along the stage's edge `s`, by the plan) of the place `p`.
+fn along(s: [Metres; 2], p: Metres) -> f64 {
+    let (dx, dz) = (s[1][0] - s[0][0], s[1][2] - s[0][2]);
+    ((p[0] - s[0][0]) * dx + (p[2] - s[0][2]) * dz) / (dx * dx + dz * dz)
+}
+
+/// How far, on the plan, `p` is to the left of the directed segment `s` (negative to the right).
+fn side(s: [Metres; 2], p: Metres) -> f64 {
+    let (dx, dz) = (s[1][0] - s[0][0], s[1][2] - s[0][2]);
+    let long = maths::hypot(dx, dz);
+    ((p[0] - s[0][0]) * -dz + (p[2] - s[0][2]) * dx) / long
+}
+
+/// A strip between a stretch of a stage's edge and a stretch of the builder's: the two stretches'
+/// places, the stage's first.
+struct Strip {
+    stage: (Edge, [f64; 2]),
+    mine: (Edge, [f64; 2]),
+    reach: f64,
+}
+
+/// The faces' normal's vertical sign: whether the quad (or triangle) round its outline `ring`
+/// faces up.
+fn faces_up(ring: &[Metres]) -> bool {
+    let (a, b, c) = (ring[0], ring[1], ring[2]);
+    let n = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    n >= 0.0
+}
+
+/// Lays a strip of faces between each open edge of the stage's land and the open edge of the
+/// builder's land that runs along it and faces it (the builder's land on the other side of the
+/// gap from the stage's), within `PLAN_REACH` metres on the plan and `MOST_STEP` in height. `mine`
+/// says which faces are the builder's; the strips are made like the builder's face the edge
+/// belongs to.
+pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Stitched {
+    let mut count: HashMap<(Key, Key), usize> = HashMap::new();
+    let mut level: Vec<Edge> = Vec::new();
+    for n in 0..image.faces.len() {
+        let Some((ids, flat, scenery)) = outline(image, n) else {
+            continue;
+        };
+        let centre: Metres = std::array::from_fn(|k| {
+            ids.iter()
+                .map(|&id| metres(image.points[id])[k])
+                .sum::<f64>()
+                / ids.len() as f64
+        });
+        for (k, &id) in ids.iter().enumerate() {
+            let next = ids[(k + 1) % ids.len()];
+            let (a, b) = (
+                key(metres(image.points[id])),
+                key(metres(image.points[next])),
+            );
+            *count.entry((a.min(b), a.max(b))).or_default() += 1;
+            if flat && scenery {
+                level.push(Edge {
+                    ends: [id, next],
+                    face: n,
+                    centre,
+                });
+            }
+        }
+    }
+    let (mut stage, mut builder): (Vec<Edge>, Vec<Edge>) = (Vec::new(), Vec::new());
+    for e in level {
+        let (a, b) = (
+            key(metres(image.points[e.ends[0]])),
+            key(metres(image.points[e.ends[1]])),
+        );
+        if count.get(&(a.min(b), a.max(b))).copied() != Some(1) {
+            continue;
+        }
+        if mine(e.face) {
+            builder.push(e);
+        } else {
+            stage.push(e);
+        }
+    }
+    let at = |id: usize| metres(image.points[id]);
+    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for (n, e) in stage.iter().enumerate() {
+        let [a, b] = e.ends.map(at);
+        for x in cell_of(a[0].min(b[0]) - PLAN_REACH)..=cell_of(a[0].max(b[0]) + PLAN_REACH) {
+            for z in cell_of(a[2].min(b[2]) - PLAN_REACH)..=cell_of(a[2].max(b[2]) + PLAN_REACH) {
+                cells.entry((x, z)).or_default().push(n);
+            }
+        }
+    }
+    let mut strips: Vec<Strip> = Vec::new();
+    for e in &builder {
+        let [p, q] = e.ends.map(at);
+        let mid = lerp(p, q, 0.5);
+        let Some(near) = cells.get(&(cell_of(mid[0]), cell_of(mid[2]))) else {
+            continue;
+        };
+        let long_e = maths::hypot(q[0] - p[0], q[2] - p[2]);
+        if long_e < SHORTEST {
+            continue;
+        }
+        for &n in near {
+            let s = stage[n];
+            let ends = s.ends.map(at);
+            let long_s = maths::hypot(ends[1][0] - ends[0][0], ends[1][2] - ends[0][2]);
+            if long_s < SHORTEST {
+                continue;
+            }
+            let cosine = ((q[0] - p[0]) * (ends[1][0] - ends[0][0])
+                + (q[2] - p[2]) * (ends[1][2] - ends[0][2]))
+                / (long_e * long_s);
+            if cosine.abs() < PARALLEL {
+                continue;
+            }
+            // The builder's land lies the other way from the stage's: each face's centre is on the
+            // far side of the other's edge from the other face's.
+            let to_builder = side(ends, e.centre).signum();
+            let facing = side(ends, s.centre) * to_builder < 0.0
+                && side([p, q], e.centre) * side([p, q], s.centre) < 0.0
+                && side(ends, mid) * to_builder > -OVERLAP;
+            if !facing {
+                continue;
+            }
+            // The stretch of the stage's edge the builder's edge runs along (by the plan).
+            let (tp, tq) = (along(ends, p), along(ends, q));
+            let (lo, hi) = (tp.min(tq).max(0.0), tp.max(tq).min(1.0));
+            if (hi - lo) * long_s < SHORTEST {
+                continue;
+            }
+            // The builder's edge's shares at those places.
+            let share = |t: f64| (t - tp) / (tq - tp);
+            let (e0, e1) = (share(lo), share(hi));
+            let (sa, sb) = (lerp(ends[0], ends[1], lo), lerp(ends[0], ends[1], hi));
+            let (ma, mb) = (lerp(p, q, e0), lerp(p, q, e1));
+            let reach = [
+                maths::hypot(sa[0] - ma[0], sa[2] - ma[2]),
+                maths::hypot(sb[0] - mb[0], sb[2] - mb[2]),
+            ];
+            if reach.iter().all(|&r| r < CLOSE) {
+                continue;
+            }
+            if reach.iter().any(|&r| r > PLAN_REACH)
+                || (sa[1] - ma[1]).abs() > MOST_STEP
+                || (sb[1] - mb[1]).abs() > MOST_STEP
+            {
+                continue;
+            }
+            strips.push(Strip {
+                stage: (s, [lo, hi]),
+                mine: (*e, [e0.clamp(0.0, 1.0), e1.clamp(0.0, 1.0)]),
+                reach: reach[0].max(reach[1]),
+            });
+        }
+    }
+    // The nearest strips first; a stretch that a nearer strip covers is left.
+    strips.sort_by(|a, b| a.reach.total_cmp(&b.reach));
+    let mut taken_stage: HashMap<(usize, usize), Vec<[f64; 2]>> = HashMap::new();
+    let mut taken_mine: HashMap<(usize, usize), Vec<[f64; 2]>> = HashMap::new();
+    let overlap = |list: &[[f64; 2]], span: [f64; 2], long: f64| {
+        list.iter()
+            .any(|t| (span[1].min(t[1]) - span[0].max(t[0])) * long > COVERED_MOST)
+    };
+    let mut places: HashMap<Key, usize> = HashMap::new();
+    let mut made = Stitched::default();
+    for strip in strips {
+        let (s, [lo, hi]) = strip.stage;
+        let (e, [e0, e1]) = strip.mine;
+        let sk = (s.ends[0], s.ends[1]);
+        let ek = (e.ends[0], e.ends[1]);
+        let [sp, sq] = s.ends.map(|id| at_image(image, id));
+        let [mp, mq] = e.ends.map(|id| at_image(image, id));
+        let (s_long, m_long) = (
+            maths::hypot(sq[0] - sp[0], sq[2] - sp[2]),
+            maths::hypot(mq[0] - mp[0], mq[2] - mp[2]),
+        );
+        let m_span = [e0.min(e1), e0.max(e1)];
+        if overlap(
+            taken_stage.get(&sk).map_or(&[], Vec::as_slice),
+            [lo, hi],
+            s_long,
+        ) || overlap(
+            taken_mine.get(&ek).map_or(&[], Vec::as_slice),
+            m_span,
+            m_long,
+        ) {
+            continue;
+        }
+        taken_stage.entry(sk).or_default().push([lo, hi]);
+        taken_mine.entry(ek).or_default().push(m_span);
+        // The corners: the stage's stretch's two places and the builder's two, each an existing
+        // point where it is an end of the edge, else a new one (shared with a neighbouring strip
+        // that has the same place).
+        let mut point = |image: &mut CourseImage, ids: [usize; 2], t: f64| -> usize {
+            if t <= 0.0 {
+                return ids[0];
+            }
+            if t >= 1.0 {
+                return ids[1];
+            }
+            let place = lerp(
+                metres(image.points[ids[0]]),
+                metres(image.points[ids[1]]),
+                t,
+            );
+            *places.entry(key(place)).or_insert_with(|| {
+                image
+                    .points
+                    .push(place.map(|v| (v * f64::from(UNIT)).round() as i32));
+                image.points.len() - 1
+            })
+        };
+        let (s_lo, s_hi) = (point(image, s.ends, lo), point(image, s.ends, hi));
+        let (m_a, m_b) = (point(image, e.ends, e0), point(image, e.ends, e1));
+        // The outline: along the stage's stretch and back along the builder's.
+        let mut ring: Vec<usize> = vec![s_lo, s_hi, m_b, m_a];
+        ring.dedup();
+        if ring.first() == ring.last() && ring.len() > 1 {
+            ring.pop();
+        }
+        if ring.len() < 3 {
+            continue;
+        }
+        // The face looks up, as the builder's land does.
+        let corners: Vec<Metres> = ring.iter().map(|&id| at_image(image, id)).collect();
+        if !faces_up(&corners) {
+            ring.reverse();
+        }
+        let mut face = image.faces[e.face];
+        // The builder's face as the template: its picture and switches; the corners are the
+        // strip's, a triangle's fourth corner the third.
+        let order: Vec<usize> = if ring.len() == 4 {
+            vec![ring[0], ring[1], ring[3], ring[2]]
+        } else {
+            vec![ring[0], ring[1], ring[2], ring[2]]
+        };
+        for (k, id) in order.into_iter().enumerate() {
+            set_dword(&mut face, 4 + 4 * k, id as u32);
+        }
+        face[0x18..0x20].fill(0);
+        face[0x30..0x40].fill(0);
+        debug_assert_eq!(face.len(), FACE);
+        image.faces.push(face);
+        made.faces += 1;
+    }
+    made
+}
+
+fn at_image(image: &CourseImage, id: usize) -> Metres {
+    metres(image.points[id])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::course::HEADER;
+
+    fn quad(image: &mut CourseImage, corners: [[f64; 3]; 4]) {
+        let unit = f64::from(UNIT);
+        let mut face = [0u8; FACE];
+        // Land the car does not drive on.
+        face[2] = 0x80;
+        for (k, c) in corners.iter().enumerate() {
+            image.points.push([
+                (c[0] * unit) as i32,
+                (c[1] * unit) as i32,
+                (c[2] * unit) as i32,
+            ]);
+            set_dword(&mut face, 4 + 4 * k, (image.points.len() - 1) as u32);
+        }
+        image.faces.push(face);
+    }
+
+    fn empty() -> CourseImage {
+        CourseImage {
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+            origin: Vec::new(),
+        }
+    }
+
+    /// The stage's land: x from 0 to 8 and z from 0 to 8, level at height 1; the builder's land west
+    /// of it, ending `gap` metres short at height `1 + dy`, over z from `z[0]` to `z[1]`.
+    fn scene(gap: f64, dy: f64, z: [f64; 2]) -> CourseImage {
+        let mut image = empty();
+        quad(
+            &mut image,
+            [
+                [0.0, 1.0, 0.0],
+                [8.0, 1.0, 0.0],
+                [0.0, 1.0, 8.0],
+                [8.0, 1.0, 8.0],
+            ],
+        );
+        quad(
+            &mut image,
+            [
+                [-8.0 - gap, 1.0 + dy, z[0]],
+                [-gap, 1.0 + dy, z[0]],
+                [-8.0 - gap, 1.0 + dy, z[1]],
+                [-gap, 1.0 + dy, z[1]],
+            ],
+        );
+        image
+    }
+
+    fn corners(image: &CourseImage, n: usize) -> Vec<Metres> {
+        outline(image, n)
+            .unwrap()
+            .0
+            .iter()
+            .map(|&id| metres(image.points[id]))
+            .collect()
+    }
+
+    #[test]
+    fn the_builders_points_under_the_stages_land_are_raised_to_just_under_it() {
+        // The stage's land at height 2 over x 0 to 8; the builder's at 1 over x -4 to 4.
+        let mut image = empty();
+        quad(
+            &mut image,
+            [
+                [0.0, 2.0, 0.0],
+                [8.0, 2.0, 0.0],
+                [0.0, 2.0, 8.0],
+                [8.0, 2.0, 8.0],
+            ],
+        );
+        quad(
+            &mut image,
+            [
+                [-4.0, 1.0, 1.0],
+                [4.0, 1.0, 1.0],
+                [-4.0, 1.0, 7.0],
+                [4.0, 1.0, 7.0],
+            ],
+        );
+        assert_eq!(lay_under_land(&mut image, |n| n == 1), 2);
+        let heights: Vec<f64> = corners(&image, 1).iter().map(|c| c[1]).collect();
+        // Ring order 0, 1, 3, 2: the two points at x = -4 stay, the two at x = 4 rise.
+        assert!((heights[0] - 1.0).abs() < 1e-3 && (heights[3] - 1.0).abs() < 1e-3);
+        assert!(
+            (heights[1] - (2.0 - UNDER)).abs() < 1e-3 && (heights[2] - (2.0 - UNDER)).abs() < 1e-3
+        );
+        // Land far under the stage's, or that the car drives on, stays.
+        let mut deep = image.clone();
+        for point in &mut deep.points[4..8] {
+            point[1] = (-3.0 * f64::from(UNIT)) as i32;
+        }
+        assert_eq!(lay_under_land(&mut deep, |n| n == 1), 0);
+        let mut drives = image.clone();
+        drives.faces[1][2] = 0;
+        for point in &mut drives.points[4..8] {
+            point[1] = UNIT;
+        }
+        assert_eq!(lay_under_land(&mut drives, |n| n == 1), 0);
+    }
+
+    #[test]
+    fn a_strip_is_laid_across_the_gap_between_the_two_edges() {
+        let mut image = scene(2.0, -1.0, [0.0, 8.0]);
+        let made = lay_on_land(&mut image, |n| n == 1);
+        assert_eq!(made, Stitched { faces: 1 });
+        let strip = corners(&image, 2);
+        assert_eq!(strip.len(), 4);
+        // Two corners are the stage's edge's, two the builder's.
+        assert_eq!(strip.iter().filter(|c| c[0].abs() < 1e-3).count(), 2);
+        assert_eq!(
+            strip.iter().filter(|c| (c[0] + 2.0).abs() < 1e-3).count(),
+            2
+        );
+        assert!(faces_up(&strip));
+        // The stage's points and faces stay.
+        assert_eq!(image.points[0], [0, UNIT, 0]);
+        assert_eq!(image.faces.len(), 3);
+    }
+
+    #[test]
+    fn the_builders_edge_is_met_along_the_stretch_it_runs_beside_the_stages() {
+        // The builder's land spans only z 2 to 5 of the stage's edge (0 to 8).
+        let mut image = scene(1.0, 0.0, [2.0, 5.0]);
+        assert_eq!(lay_on_land(&mut image, |n| n == 1).faces, 1);
+        let strip = corners(&image, 2);
+        let on_stage: Vec<f64> = strip
+            .iter()
+            .filter(|c| c[0].abs() < 1e-3)
+            .map(|c| c[2])
+            .collect();
+        assert!(
+            on_stage
+                .iter()
+                .all(|z| (2.0 - z).abs() < 1e-2 || (5.0 - z).abs() < 1e-2),
+            "{strip:?}"
+        );
+    }
+
+    #[test]
+    fn land_that_meets_far_off_or_the_other_way_or_the_stages_own_is_left() {
+        let mut meets = scene(0.0, 0.0, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut meets, |n| n == 1), Stitched::default());
+        let mut far = scene(12.0, 0.0, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut far, |n| n == 1), Stitched::default());
+        let mut high = scene(2.0, -6.0, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut high, |n| n == 1), Stitched::default());
+        let mut theirs = scene(2.0, -1.0, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut theirs, |_| false), Stitched::default());
+        // Builder's land lying over the stage's, not beside it.
+        let mut over = scene(-2.0, 0.0, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut over, |n| n == 1), Stitched::default());
+    }
+}
