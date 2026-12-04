@@ -44,6 +44,7 @@ pub mod road;
 pub mod road_map;
 pub mod roadside;
 pub mod selection;
+pub mod shade;
 pub mod sides;
 pub mod stage_map;
 pub mod stitch;
@@ -1402,6 +1403,8 @@ pub fn build_rally(
         .collect();
     // The ends of its walls are moved onto the ends of the stages' walls they continue.
     wall_ends::close_wall_ends(&mut combined, |face| made[face]);
+    // The shade a stage's cut-off wall left on its land, now with no wall beside it, is lightened.
+    shade::lighten_orphans(&mut combined, |face| made[face]);
     foot::lay_on_feet(&mut combined, |face| made[face]);
     // Its land ends on the edge of the stage's own land it runs under, and its edges are laid on
     // the edges of the stage's land they end against.

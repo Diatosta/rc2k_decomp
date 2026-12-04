@@ -389,6 +389,12 @@ along it, is moved onto that end (`rc2k_joined::wall_ends`: the wall's points at
 end, at its foot's height). The road's wall stands on the line the stage's measured at the route's end, not where the stage's last face
 stands, and the two ends lay a metre or three apart, with the sky showing through between them. The stage's wall never moves.
 
+A stage's land is darkened at its corners beside its tree wall (the wall's shadow). Where the road is joined the stage's walls are cut
+off and the road's stand elsewhere, so a stage's land near the join could keep dark corners with no wall beside them, a band of
+shadow across open land. Corners of the stage's land that are shaded (light below 0x80), that lie within 25 m of one of the road's
+walls and have no wall's foot within 3.5 m, are given the light of the brightest corner of their face (`rc2k_joined::shade`); shade
+beside a wall stays.
+
 ## The editor's queries and world overlays
 
 A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
