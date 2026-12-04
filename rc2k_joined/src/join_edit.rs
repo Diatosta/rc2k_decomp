@@ -757,17 +757,17 @@ pub struct Applied {
 
 impl Applied {
     /// What the edits that were left out and the ones that found their faces another way say, as
-    /// lines for a report.
-    pub fn notes_lines(&self) -> Vec<String> {
+    /// lines for a report. `label` names the edit at a line of the joins text.
+    pub fn notes_lines(&self, label: impl Fn(usize) -> String) -> Vec<String> {
         let mut out: Vec<String> = self
             .skipped
             .iter()
-            .map(|s| format!("edit at line {} was left out: {}", s.line, s.reason))
+            .map(|s| format!("{} was left out: {}", label(s.line), s.reason))
             .collect();
         out.extend(
             self.notes
                 .iter()
-                .map(|(line, how)| format!("edit at line {line}: {how}")),
+                .map(|(line, how)| format!("{}: {how}", label(*line))),
         );
         if out.len() > MOST_NOTE_LINES {
             let more = out.len() - MOST_NOTE_LINES;
@@ -876,6 +876,12 @@ fn apply_one(
             let mut why: Vec<Option<String>> = Vec::with_capacity(corners.len());
             for c in corners {
                 match find(image, finder, &c.face) {
+                    Ok(n) if found.iter().flatten().any(|f| f.0 == n) => {
+                        // Two names that find one face (it was made as two): the later corner
+                        // is looked for by its place, as one whose face is gone.
+                        found.push(None);
+                        why.push(Some("a merge joins corners of different faces".to_owned()));
+                    }
                     Ok(n) => {
                         found.push(Some((n, c.corner)));
                         why.push(None);
@@ -918,15 +924,11 @@ fn apply_one(
                         ));
                     };
                     found[i] = Some(at);
-                    ways.push(i + 1);
+                    ways.push(format!("corner{}", i + 1));
                 }
                 *note = Some(format!(
-                    "corner{} {} of the merge found by the corners' places, not the face's centre",
-                    if ways.len() == 1 { "" } else { "s" },
-                    ways.iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    "{} of the merge found by the corners' places, not by the face's centre",
+                    ways.join(", ")
                 ));
             }
             let found: Vec<(usize, usize)> = found.into_iter().flatten().collect();
@@ -1554,7 +1556,9 @@ mod tests {
         assert_eq!(done.skipped.len(), 1);
         assert_eq!(done.skipped[0].line, 3);
         assert_eq!(image.faces.len(), before - 1);
-        assert!(done.notes_lines()[0].contains("line 3 was left out"));
+        assert!(
+            done.notes_lines(|l| format!("edit at line {l}"))[0].contains("line 3 was left out")
+        );
     }
 
     #[test]

@@ -771,7 +771,10 @@ pub fn second_numbered(
                 points,
                 cells,
                 edits,
-                &done.notes_lines(),
+                &done.notes_lines(|line| match after.entry_at(line) {
+                    Some(number) => format!("entry {number}"),
+                    None => format!("edit at line {line}"),
+                }),
             )
             .into_bytes(),
             // The base's own list (a base the editor gave back) is not this phase's.

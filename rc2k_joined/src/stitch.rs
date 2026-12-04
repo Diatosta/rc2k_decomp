@@ -44,6 +44,11 @@ const CELL: f64 = 4.0;
 /// How close, in metres, two places are to be taken as one place (the key of a place is its rounding to it).
 const SAME_PLACE: f64 = 0.02;
 
+/// How far apart, in metres, a point of the builder's and another point of the course may lie for the
+/// builder's to be given up for the other: the two are one place (the editor takes points a millimetre
+/// apart as two).
+pub const WELD: f64 = 0.02;
+
 /// What stitching did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stitched {
@@ -344,17 +349,16 @@ pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Sti
         // point where it is an end of the edge, else a new one (shared with a neighbouring strip
         // that has the same place).
         let mut point = |image: &mut CourseImage, ids: [usize; 2], t: f64| -> usize {
-            if t <= 0.0 {
+            let (a, b) = (metres(image.points[ids[0]]), metres(image.points[ids[1]]));
+            let long = maths::hypot(maths::hypot(b[0] - a[0], b[1] - a[1]), b[2] - a[2]);
+            // A place within `WELD` of an end of the edge is that end.
+            if t <= 0.0 || t * long <= WELD {
                 return ids[0];
             }
-            if t >= 1.0 {
+            if t >= 1.0 || (1.0 - t) * long <= WELD {
                 return ids[1];
             }
-            let place = lerp(
-                metres(image.points[ids[0]]),
-                metres(image.points[ids[1]]),
-                t,
-            );
+            let place = lerp(a, b, t);
             *places.entry(key(place)).or_insert_with(|| {
                 image
                     .points
@@ -400,6 +404,95 @@ pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Sti
 
 fn at_image(image: &CourseImage, id: usize) -> Metres {
     metres(image.points[id])
+}
+
+/// Gives up the builder's points that lie within `WELD` of another point of the course: the faces
+/// that used the point use the other (a stage's point, never moved, else the builder's point of the
+/// lowest number), so the two are one place. A point is left where giving it up would make two
+/// corners of one face the same point. Only points no stage's face uses are given up. Returns how
+/// many were.
+pub fn weld_near_points(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> usize {
+    // The faces that use each point, and whether a stage's face does.
+    let mut users: Vec<Vec<usize>> = vec![Vec::new(); image.points.len()];
+    let mut stage_uses = vec![false; image.points.len()];
+    for n in 0..image.faces.len() {
+        let Some((ids, _, _)) = outline(image, n) else {
+            continue;
+        };
+        for id in ids {
+            users[id].push(n);
+            if !mine(n) {
+                stage_uses[id] = true;
+            }
+        }
+    }
+    let cell = |v: f64| (v / WELD).floor() as i64;
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (id, faces) in users.iter().enumerate() {
+        if !faces.is_empty() {
+            let p = at_image(image, id);
+            grid.entry([cell(p[0]), cell(p[1]), cell(p[2])])
+                .or_default()
+                .push(id);
+        }
+    }
+    // Where each given-up point goes; a point that is not given up goes to itself.
+    let mut to: Vec<usize> = (0..image.points.len()).collect();
+    let mut given = 0;
+    for id in 0..image.points.len() {
+        if users[id].is_empty() || stage_uses[id] {
+            continue;
+        }
+        let p = at_image(image, id);
+        let c = [cell(p[0]), cell(p[1]), cell(p[2])];
+        // The nearest of the points that may take it: a stage's, or a lower builder's.
+        let mut best: Option<(f64, usize)> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    for &other in grid
+                        .get(&[c[0] + dx, c[1] + dy, c[2] + dz])
+                        .into_iter()
+                        .flatten()
+                    {
+                        if other == id || (!stage_uses[other] && other > id) {
+                            continue;
+                        }
+                        let q = at_image(image, other);
+                        let d = maths::hypot(maths::hypot(p[0] - q[0], p[1] - q[1]), p[2] - q[2]);
+                        if d <= WELD && best.is_none_or(|b| (d, other) < b) {
+                            best = Some((d, other));
+                        }
+                    }
+                }
+            }
+        }
+        let Some((_, other)) = best else { continue };
+        let root = to[other];
+        let squeezes = users[id].iter().any(|&n| {
+            (0..4).any(|k| {
+                let corner = dword(&image.faces[n], 4 + 4 * k) as usize;
+                corner != id && to[corner] == root
+            })
+        });
+        if squeezes {
+            continue;
+        }
+        to[id] = root;
+        given += 1;
+    }
+    for n in 0..image.faces.len() {
+        if outline(image, n).is_none() {
+            continue;
+        }
+        for k in 0..4 {
+            let id = dword(&image.faces[n], 4 + 4 * k) as usize;
+            if to[id] != id {
+                set_dword(&mut image.faces[n], 4 + 4 * k, to[id] as u32);
+            }
+        }
+    }
+    given
 }
 
 #[cfg(test)]
@@ -507,6 +600,61 @@ mod tests {
             point[1] = UNIT;
         }
         assert_eq!(lay_under_land(&mut drives, |n| n == 1), 0);
+    }
+
+    #[test]
+    fn a_builders_point_a_hair_from_another_point_is_that_point() {
+        // The builder's land meets the stage's with its corners 12 mm off the stage's.
+        let mut image = scene(0.012, 0.0, [0.0, 8.0]);
+        let stage_point = dword(&image.faces[0], 4) as usize;
+        // The builder's corner at x = -gap, z = 0 is its face's corner 1; the stage's at x = 0.
+        let before = outline(&image, 1).unwrap().0;
+        assert_eq!(weld_near_points(&mut image, |n| n == 1), 2);
+        let after = outline(&image, 1).unwrap().0;
+        assert_ne!(before, after);
+        assert!(after.contains(&stage_point));
+        // The stage's own points never move.
+        assert_eq!(metres(image.points[stage_point]), [0.0, 1.0, 0.0]);
+        // Two points of the builder's a hair apart become one, the lower.
+        let mut twins = empty();
+        quad(
+            &mut twins,
+            [
+                [0.0, 1.0, 0.0],
+                [8.0, 1.0, 0.0],
+                [0.0, 1.0, 8.0],
+                [8.0, 1.0, 8.0],
+            ],
+        );
+        quad(
+            &mut twins,
+            [
+                [8.005, 1.0, 0.0],
+                [16.0, 1.0, 0.0],
+                [8.005, 1.0, 8.0],
+                [16.0, 1.0, 8.0],
+            ],
+        );
+        assert_eq!(weld_near_points(&mut twins, |_| true), 2);
+        assert_eq!(dword(&twins.faces[1], 4), dword(&twins.faces[0], 8));
+    }
+
+    #[test]
+    fn a_weld_that_would_fold_a_face_is_left_and_far_points_stay() {
+        // A sliver whose two corners are 1 cm apart keeps its four corners.
+        let mut image = empty();
+        quad(
+            &mut image,
+            [
+                [0.0, 1.0, 0.0],
+                [0.01, 1.0, 0.0],
+                [0.0, 1.0, 8.0],
+                [0.01, 1.0, 8.0],
+            ],
+        );
+        assert_eq!(weld_near_points(&mut image, |_| true), 0);
+        let mut apart = scene(0.5, 0.0, [0.0, 8.0]);
+        assert_eq!(weld_near_points(&mut apart, |n| n == 1), 0);
     }
 
     #[test]

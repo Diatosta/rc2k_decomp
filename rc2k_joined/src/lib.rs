@@ -252,6 +252,9 @@ pub struct Report {
     pub map_refused: Option<String>,
     /// The joins file's edits of faces applied to the finished course (`join_edit`).
     pub edits: usize,
+    /// The points of the builder's given up for another point of the course a hair from them
+    /// (`stitch::weld_near_points`).
+    pub welded_points: usize,
     /// The edits that did not apply and were left out, as lines for the report (the line of the
     /// edit in the joins text and the reason), and how the others found their faces.
     pub edit_notes: Vec<String>,
@@ -284,6 +287,12 @@ impl Report {
             ));
         }
         out.extend(self.edit_notes.iter().map(|n| format!("    {n}")));
+        if self.welded_points > 0 {
+            out.push(format!(
+                "  {} points of the builder's a hair from another point of the course taken for it",
+                self.welded_points
+            ));
+        }
         for s in &self.stages {
             out.push(format!(
                 "  stage {}: turned {}, moved ({}, {}) cells, up {}, checkpoints {} ..= {}",
@@ -1394,6 +1403,12 @@ pub fn build_rally(
     // Its land's edges are laid on the edges of the stage's own land they end against.
     stitch::lay_under_land(&mut combined, |face| made[face]);
     stitch::lay_on_land(&mut combined, |face| made[face]);
+    // Points of the builder's a hair from another point of the course are that point: the editor
+    // shows the places the points make, and two a few millimetres apart are two.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    report.welded_points = stitch::weld_near_points(&mut combined, |face| made[face]);
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
     // The joins file's edits of the finished course's faces come last of all, applied to the course
@@ -1425,7 +1440,7 @@ pub fn build_rally(
         let frame = join_frame::RouteFrame::new(route, spans).map_err(BuildError::new)?;
         let done = join_edit::apply(&mut combined, &by_hand.edits, &frame);
         report.edits = done.applied;
-        report.edit_notes = done.notes_lines();
+        report.edit_notes = done.notes_lines(|line| format!("edit at line {line}"));
     }
     let packed = combined.pack();
     report.checkpoints = chain.len();
