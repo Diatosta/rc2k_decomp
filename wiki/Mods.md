@@ -423,7 +423,7 @@ the game's stages, so a rally of six built stages exists, listed in the menus as
 ```toml
 name = "Connected"
 
-[[drive]]                              # exactly six, in the order driven
+[[drive]]                              # exactly six, in the order the simulation drives them
 name = "Isle of Man"                   # optional, at most 28 plain ASCII characters: the stage's name in the choice
 description = "..."                    # optional, as a rally of one drive's
 
@@ -435,7 +435,10 @@ course = 21
 ```
 
 The stage set decides the way each drive goes, as it does for the game's own rallies: forwards in the simulation,
-backwards in the arcade (the cheat that turns the arcade's stages round turns the drives round too). The file has either
+backwards in the arcade (the cheat that turns the arcade's stages round turns the drives round too). The file lists the
+drives once, in the simulation's order; the arcade and the second stage set list them the other way round (the last
+drive is stage 1), as the game's own lists go through its rallies, and a drive keeps its records, map and pictures
+wherever it is listed. The file has either
 `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both, and a drive's stages are the game's
 own. The menus list the stage by the first of its six stages (its record, its pictures and weather), with the drive's name
 as its heading, its length, time and road surfaces (the six stages' own, or the built course's once it was built in this

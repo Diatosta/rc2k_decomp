@@ -492,7 +492,7 @@ mod tests {
     /// group's list is the file's order.
     #[test]
     fn the_other_lists_show_the_drives_reversed_with_their_own_records() {
-        let mut stages = StageTables::new();
+        let stages = StageTables::new();
         stages.mod_rallies.install_for_test(vec![drives_table(0)]);
         let first = stages
             .group_event_table(0, crate::records::stages_store::RALLIES_IN_GROUP as u32)
@@ -552,8 +552,8 @@ mod tests {
     fn a_rally_of_stages_is_listed_the_same_in_every_list() {
         let t = table([Direction::Forward; STAGES]);
         assert_eq!(
-            t.reversed.records.map(|r| r.to_words()),
-            t.events.records.map(|r| r.to_words())
+            t.reversed.records.map(Record::to_words),
+            t.events.records.map(Record::to_words)
         );
         assert_eq!(t.first_in_arcade(), 0);
     }
