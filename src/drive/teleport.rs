@@ -9,7 +9,7 @@ use crate::errors::Refused;
 use crate::physics::step_inputs::StepInputs;
 use crate::race::owner::Race;
 use rc2k_core::drive::replay_frames::plays_inputs;
-use rc2k_core::drive::teleport::usable_checkpoint;
+use rc2k_core::drive::teleport::{splits_passed_at, usable_checkpoint};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -74,6 +74,13 @@ pub fn apply(race: &Race) -> Result<(), Refused> {
         return Ok(());
     };
     crate::physics::reset_car_on_line::put_car_on_checkpoint(&StepInputs::of(race).reset(), at)?;
+    // The splits the car's new place lies after, as if it had driven there: the split times and the
+    // co-driver's calls (which follow the splits) carry on from it.
+    let passed = splits_passed_at(crate::race::checkpoints_store::check_count_run_on(
+        race.checkpoints(),
+        at as usize,
+    ));
+    race.shared.car_mut().splits_passed = passed;
     crate::drive::pilot::note_uncounted(CAR, "teleported");
     if !TELEPORTED.swap(true, Ordering::Relaxed) {
         crate::program_log::log("drive: teleported: this race's replay is not saved by itself");

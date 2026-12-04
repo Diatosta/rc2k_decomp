@@ -10,7 +10,9 @@
 use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
-use rc2k_core::drive::computer_at_wheel::{DrivenCars, DriverControls, input_words};
+use rc2k_core::drive::computer_at_wheel::{
+    DrivenCars, DriverControls, Recovery, Stalls, input_words,
+};
 use rc2k_core::drive::controls::RESET_KEY;
 use rc2k_core::drive::replay_frames::plays_inputs;
 use std::sync::Mutex;
@@ -56,6 +58,9 @@ pub fn new_race() {
     *DRIVEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = DrivenCars::NONE;
+    *STALLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Stalls::NONE;
 }
 
 /// Whether car `car`'s race counts for the records: the computer never drove it.
@@ -89,6 +94,9 @@ const RESET_HELD_STEPS: u32 = 150;
 /// it, the steps the reset key is still held.
 static PROGRESS: Mutex<(u32, u32, u32)> = Mutex::new((0, 0, 0));
 
+/// The places the computer stalled at in the race.
+static STALLS: Mutex<Stalls> = Mutex::new(Stalls::NONE);
+
 /// The keys the computer at a player's wheel adds this step, the car at `checkpoint`: the
 /// reset key (`RESET_KEY`) while it holds it, after `STALLED_STEPS` without progress (the
 /// computer's own reversing does not always free a car, and its fourth switch, which
@@ -114,11 +122,26 @@ pub fn driver_keys(race: &Race, checkpoint: u32) -> u32 {
         }
         return RESET_KEY;
     }
+    // Held races keep the computer's own recovery: their hashes are of the reset alone.
+    let mut stalls = STALLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    stalls.at(checkpoint);
     if *since >= STALLED_STEPS {
+        *since = 0;
+        if !crate::remote::held_race()
+            && let Recovery::Skip(on) = stalls.stalled(checkpoint)
+        {
+            crate::program_log::log(&format!(
+                "drive: stalled again at checkpoint {checkpoint}: the car put on checkpoint {on}"
+            ));
+            crate::drive::teleport::request(on);
+            return 0;
+        }
         crate::program_log::log(&format!(
             "drive: stalled at checkpoint {checkpoint}: the reset key held"
         ));
-        (*since, *held) = (0, RESET_HELD_STEPS);
+        *held = RESET_HELD_STEPS;
         return RESET_KEY;
     }
     0

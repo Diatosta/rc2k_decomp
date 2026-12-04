@@ -62,7 +62,10 @@ for the height of the ground under the car.
 **Computer drives** puts the game's computer driver, the one that drives the rivals, at the
 wheel of every player's car in a race. It can be switched on and off at any moment; off, the
 player's keys, pad or wheel have the car again at once. A car the computer cannot free is reset
-as a player would reset it, with the reset key.
+as a player would reset it, with the reset key; if it stalls again in the same place (a boulder
+or a wall that the computer's line hits however the car is put back, as at checkpoint 929 of the
+first Wales stage in a time trial), the car is put on 20 checkpoints on, as a teleport would
+(the race does not count either way, but a replay of a race with such a jump is not saved).
 
 The inputs the computer gives are recorded in the race's replay as a player's would be, so a race
 driven this way, with the switch toggled as often as you like, plays back as it was driven.
@@ -85,7 +88,8 @@ the car as a white dot. Clicking the
 plan, or giving a checkpoint number, or pressing the stage's start button, puts the
 first player's car on that checkpoint at the next step: on the road, facing along it, at rest, the
 same way the game's own reset key puts a car back on the road. The stage's time, splits, the
-co-driver's calls and the progress bars go on from the new place. The last two checkpoints of a
+co-driver's calls and the progress bars go on from the new place (the car counts as having passed
+the splits before it: its next split is the one at the end of its stretch). The last two checkpoints of a
 line are not used (the car stands between a checkpoint and the next).
 
 A teleported race is not a fair one, as with the computer at the wheel: the player gets no time,

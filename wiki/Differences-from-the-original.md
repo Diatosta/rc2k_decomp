@@ -314,7 +314,8 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   count for the times and records, and a replay of it plays back as driven. Its Teleport tab puts
   the first player's car on a checkpoint (a click on the plan of the line, a number, the stage's
   start); a race with a teleport does not count either and its replay is not saved
-  by itself.
+  by itself. A computer driver that stalls twice in one place is put on 20 checkpoints on,
+  as a teleport (its replay is then not saved either).
 
 ## Sound
 

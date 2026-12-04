@@ -30,6 +30,13 @@ pub fn usable_checkpoint(wanted: u32, count: u32) -> Option<u32> {
     Some(wanted.min(last))
 }
 
+/// The splits a car put on a checkpoint has passed, from the checkpoint's check count (the number
+/// of the split it leads to, plus one): the car carries on from there as if it had driven there, so
+/// its next split is the one at the end of its stretch and the co-driver's calls follow it.
+pub fn splits_passed_at(check_count: u32) -> u32 {
+    check_count.saturating_sub(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +71,13 @@ mod tests {
         assert_eq!(usable_checkpoint(0, 2), Some(0));
         assert_eq!(usable_checkpoint(7, 1), None);
         assert_eq!(usable_checkpoint(0, 0), None);
+    }
+
+    #[test]
+    fn a_car_put_in_a_stretch_has_passed_the_splits_before_it() {
+        // The first stretch's checkpoints have a count of 1 and no split passed.
+        assert_eq!(splits_passed_at(1), 0);
+        assert_eq!(splits_passed_at(13), 12);
+        assert_eq!(splits_passed_at(0), 0);
     }
 }
