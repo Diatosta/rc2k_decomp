@@ -45,7 +45,7 @@ pub fn mod_arcade(o: Owners<'static>, n: u32) -> Result<(), Refused> {
         );
     }
     o.menus.play.arcade.start_level(FIRST_MOD_LEVEL + n - 1);
-    crate::menu::take_player1_units::take_player1_units(o.menus, o.strings)?;
+    crate::menu::take_player1_units::take_player1_units(o.strings, o.data)?;
     crate::menu::arcade_event::arcade_event(o)
 }
 
@@ -56,7 +56,7 @@ pub(super) fn race_level(o: Owners<'static>, level: u32) -> u32 {
         return level;
     };
     // The level was started from a rally of the mods in force, which cannot change during the event.
-    let stages = &o.system.records().stage_tables;
+    let stages = &*o.system.records().stage_tables();
     rc2k_core::menu::arcade::rival_level(stages.mod_rally(k).original_slots[0])
 }
 
@@ -67,14 +67,10 @@ pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
     if rc2k_core::menu::arcade::mod_rally_of_level(level).is_none() {
         return Ok(());
     }
-    let stages = &o.system.records().stage_tables;
+    let stages = &*o.system.records().stage_tables();
     let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
     let cheat = o.menus.play.cheats.read().cheats & rc2k_core::menu::arcade_event::CHEAT != 0;
-    o.race
-        .shared
-        .state
-        .settings
-        .direction
-        .set(stages.direction_of(record, 1) ^ u32::from(cheat));
+    o.race.shared.state.data_mut().settings.direction =
+        stages.direction_of(record, 1) ^ u32::from(cheat);
     Ok(())
 }

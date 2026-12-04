@@ -123,7 +123,7 @@ mod tests {
     // anti-aliasing and sharp scaling rows, the button to the page's second part) and the buttons
     // pages' default controls item. The lists' hash is as it was. Then the arcade menu got six
     // more items, for the mods' rallies, and the options menu one, the mods' page.
-    const FROZEN_MENUS: u64 = 0;
+    const FROZEN_MENUS: u64 = 0x773a_edf2_e4d6_66d6;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -204,13 +204,13 @@ mod tests {
         let items = || MENUS.iter().flat_map(|m| m.items);
         let behind = |b| items().filter(|i| i.behind == b).count();
         assert_eq!(behind(Behind::NothingEither), 273);
-        assert_eq!(behind(Behind::RightButton), 176);
-        assert_eq!(behind(Behind::Nothing), 157);
+        assert_eq!(behind(Behind::RightButton), 177);
+        assert_eq!(behind(Behind::Nothing), 163);
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
         assert_eq!(links(Link::Ask), 278);
-        assert_eq!(links(Link::None), 652);
+        assert_eq!(links(Link::None), 666);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }

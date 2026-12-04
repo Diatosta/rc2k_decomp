@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use dear_imgui_rs::{MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::edits::can_remove;
@@ -1430,7 +1430,7 @@ pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
             answer = Some(Answer::DontSave);
         }
         ui.same_line();
-        if ui.button("Cancel") || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        if ui.button("Cancel") || ui.is_key_pressed(crate::platform::ffi::imgui::ui::Key::Escape) {
             answer = Some(Answer::Cancel);
         }
         if answer.is_some() {

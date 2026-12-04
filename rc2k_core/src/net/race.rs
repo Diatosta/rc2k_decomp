@@ -185,7 +185,7 @@ mod tests {
             0.5f32.to_bits(),
             0.5f32.to_bits(),
             0x100,
-            0x1418,
+            crate::physics::splits::LAST_CHECKPOINT,
             (-1e5f32).to_bits(),
         ];
         assert!(believable(limits, &honest));
@@ -197,7 +197,7 @@ mod tests {
             (3, f32::INFINITY.to_bits()),
             (3, 1e8f32.to_bits()),
             (4, 0x7FFF_FFFF),
-            (5, 0x1419),
+            (5, crate::physics::splits::LAST_CHECKPOINT + 1),
             (5, u32::MAX),
             (6, f32::NAN.to_bits()),
             (6, f32::NEG_INFINITY.to_bits()),

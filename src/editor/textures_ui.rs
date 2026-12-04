@@ -3,7 +3,7 @@
 
 use super::panel::{looks_to_change, retexture_selected};
 use super::state::{Editor, Target};
-use dear_imgui_rs::Ui;
+use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::race::faces::BYTE_TEXTURES;
 use rc2k_core::stage_edit::describe::surface_name;
 

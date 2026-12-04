@@ -1,7 +1,7 @@
 //! The editor's help window (F1): the steps of "How to" and the keys.
 
 use super::state::{Editor, SPEEDS};
-use dear_imgui_rs::{Condition, Ui};
+use crate::platform::ffi::imgui::ui::{Condition, Ui};
 
 /// The steps of "How to": each a short heading and what to do (the wiki's "How to" says the same).
 const HOW_TO: [(&str, &str); 11] = [

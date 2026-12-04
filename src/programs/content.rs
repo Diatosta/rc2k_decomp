@@ -92,7 +92,7 @@ pub(crate) fn mod_rows() -> ModRows {
 pub(crate) fn registry(o: Owners<'static>) -> Result<Registry, String> {
     let strings = StringOwners::of(o);
     let content = game_content(
-        &o.system.records().stage_tables,
+        &o.system.records().stage_tables(),
         &o.menus.cars.table.read(),
         |id| {
             let mut bytes = Vec::new();

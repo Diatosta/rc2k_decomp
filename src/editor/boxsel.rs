@@ -5,7 +5,7 @@
 
 use super::panel::{CORNER_CHOSEN, Screen};
 use super::state::{Editor, Mode, Tool};
-use dear_imgui_rs::Ui;
+use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::selection::{self, Combine, Rect, Seen};
 use std::collections::BTreeSet;

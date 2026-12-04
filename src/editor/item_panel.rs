@@ -4,7 +4,7 @@
 use super::panel::{move_by, next_hit, switch_selected, toggle_removed, units_text};
 use super::state::{Editor, Mode, Tool};
 use super::{stage_ui, textures_ui, tool_ui};
-use dear_imgui_rs::{TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
 use rc2k_core::stage_edit::look::switch;

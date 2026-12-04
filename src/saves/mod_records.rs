@@ -58,7 +58,7 @@ pub(super) fn read_file() -> Result<RecordsFile, Refused> {
 
 /// Rally `table`'s stage `n` as the file keeps it.
 fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> StageRecords {
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let slot = table.first_slot as usize + n;
     let times = tables(o).map(|t| {
         let ten: Times = t
@@ -108,7 +108,7 @@ fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) {
 
 /// `records` put into the tables and the records of rally `k`.
 fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRecords) {
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     for (n, stage) in records.stages.iter().enumerate() {
         let slot = table.first_slot as usize + n;
         for (t, bytes) in tables(o).into_iter().zip(&stage.times) {
@@ -131,7 +131,7 @@ fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRe
 /// times at the stage's class time.
 fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), Refused> {
     use crate::saves::default_times::{GameSource, apply as put, read_record, to_nowhere};
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let so = crate::strings::append_string_by_id::StringOwners::of(*o);
     let rally = RecordTable::Mod(k);
     crate::records::default_stage_records::default_stage_records(
@@ -207,7 +207,7 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
     crate::saves::game_records::enter(o, &crate::mods::play_set())?;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let rallies = stages.mod_rallies();
     if rallies.is_empty() {
         return Ok(());
@@ -241,14 +241,14 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
 /// The tables and the records of the rallies of the mods in force now, after the mods in force
 /// changed: `save` wrote the records of the rallies in force before, so the file has them.
 pub fn set_up_again(o: Owners<'static>) -> Result<(), Refused> {
-    o.system.records().stage_tables.remake_mod_rallies();
+    o.system.records().stage_tables().remake_mod_rallies();
     MADE.store(false, Ordering::Relaxed);
     set_up(o)
 }
 
 /// Writes the records of the rallies in force into the file (the other rallies' kept).
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let rallies = stages.mod_rallies();
     let game = crate::saves::game_records::to_keep(o)?;
     if (rallies.is_empty() && game.is_none()) || !MADE.load(Ordering::Relaxed) {

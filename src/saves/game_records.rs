@@ -58,7 +58,7 @@ pub fn active() -> PlaySet {
 
 /// How many holder words the stage tables' records have in all.
 fn holder_count(o: Owners<'static>) -> usize {
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     crate::menu::set_up_front_end::record_tables(o.system)
         .iter()
         .map(|t| t.rows(stages).len() * HOLDER_WORDS.len())
@@ -75,7 +75,7 @@ fn capture(o: Owners<'static>) -> Result<Snapshot, BadInput> {
     for rally in &o.saves.rally_times.rallies {
         rally_times.extend(crate::saves::options_state::Field::TimeEntries(rally).read()?);
     }
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let mut holders = Vec::with_capacity(holder_count(o));
     for table in crate::menu::set_up_front_end::record_tables(o.system) {
         for record in table.rows(stages) {
@@ -115,7 +115,7 @@ fn restore(o: Owners<'static>, records: &Snapshot) -> Result<(), BadInput> {
     {
         crate::saves::options_state::Field::TimeEntries(rally).write(bytes)?;
     }
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let mut words = records.holders.iter();
     for table in crate::menu::set_up_front_end::record_tables(o.system) {
         for record in table.rows(stages) {

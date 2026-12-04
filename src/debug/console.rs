@@ -3,7 +3,7 @@
 //! written (the last few hundred).
 
 use crate::mods::{Row, Status};
-use dear_imgui_rs::{TableFlags, Ui};
+use crate::platform::ffi::imgui::ui::{TableFlags, Ui};
 
 /// What a mod's state is called in the table.
 fn state(row: &Row) -> &'static str {

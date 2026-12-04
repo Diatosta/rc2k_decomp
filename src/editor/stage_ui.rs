@@ -2,7 +2,7 @@
 //! from the one open.
 
 use super::state::{Editor, NewKind, Target};
-use dear_imgui_rs::{TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 
 /// The stage of a mod: what the editor saves as, and the form for a new stage from the one open.
 pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {

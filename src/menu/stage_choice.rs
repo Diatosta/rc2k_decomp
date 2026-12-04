@@ -87,7 +87,7 @@ pub type Draw<'a> = &'a mut dyn FnMut() -> Result<(), Refused>;
 /// The rallies of a stage group: the game's six and the mods' after them.
 pub(super) fn rallies_in_group(o: Owners<'static>) -> u32 {
     (crate::records::stages_store::RALLIES_IN_GROUP
-        + o.system.records().stage_tables.mod_rally_count()) as u32
+        + o.system.records().stage_tables().mod_rally_count()) as u32
 }
 
 /// The choice's settings (the rules are `rc2k_core::menu::steps::stage_sub` and

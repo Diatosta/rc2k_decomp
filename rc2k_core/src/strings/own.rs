@@ -360,9 +360,9 @@ pub mod id {
     /// The mods' page's rows that add a mod from a zip or a folder and remove one (the next mod chosen), the row's name
     /// while removing, and the line that says what Enter does then; the notices and questions of adding and removing ("{}" is
     /// the reason, the folder, the versions, the mod or the mods).
-    pub const MODS_ADD: u32 = FIRST + 0x1D0;
-    pub const MODS_ADD_FOLDER: u32 = FIRST + 0x1D1;
-    pub const MODS_REMOVE: u32 = FIRST + 0x1D2;
+    pub const MODS_ADD: u32 = FIRST + 0x1E4;
+    pub const MODS_ADD_FOLDER: u32 = FIRST + 0x1E5;
+    pub const MODS_REMOVE: u32 = FIRST + 0x1E6;
     pub const MODS_REMOVE_CANCEL: u32 = FIRST + 0x1D3;
     pub const MODS_REMOVE_HINT: u32 = FIRST + 0x1D4;
     pub const MODS_BUSY: u32 = FIRST + 0x1D5;
@@ -370,12 +370,12 @@ pub mod id {
     pub const MODS_NOT_ADDED: u32 = FIRST + 0x1D7;
     pub const MODS_REPLACE_ASK: u32 = FIRST + 0x1D8;
     pub const MODS_REMOVE_ASK: u32 = FIRST + 0x1D9;
-    pub const MODS_REMOVE_NEEDED: u32 = FIRST + 0x1DA;
-    pub const MODS_REMOVE_FAILED: u32 = FIRST + 0x1DB;
+    pub const MODS_REMOVE_NEEDED: u32 = FIRST + 0x1E7;
+    pub const MODS_REMOVE_FAILED: u32 = FIRST + 0x1E8;
     /// A mod's page: the row that opens its HUD pieces, the HUD page's help line, and the names of a
     /// piece's size and its two shifts.
-    pub const MODS_HUD: u32 = FIRST + 0x1DC;
-    pub const MODS_HUD_HELP: u32 = FIRST + 0x1DD;
+    pub const MODS_HUD: u32 = FIRST + 0x1E9;
+    pub const MODS_HUD_HELP: u32 = FIRST + 0x1EA;
     pub const MODS_HUD_SIZE: u32 = FIRST + 0x1DE;
     pub const MODS_HUD_ACROSS: u32 = FIRST + 0x1DF;
     pub const MODS_HUD_DOWN: u32 = FIRST + 0x1E0;

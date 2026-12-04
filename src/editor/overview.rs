@@ -7,7 +7,7 @@
 
 use super::run::key;
 use super::state::Editor;
-use dear_imgui_rs::{DrawFlags, MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::{DrawFlags, MouseButton, Ui};
 use rc2k_core::math::portable;
 use rc2k_core::stage_edit::describe::{Class, classify};
 use rc2k_core::stage_edit::image::{FaceBytes, MARKER, Point, is_drawn};

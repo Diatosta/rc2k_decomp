@@ -10,7 +10,7 @@ use super::panel::{
 use super::state::{self, Editor, Target, Tool};
 use super::{help, item_panel};
 use crate::owners::Owners;
-use dear_imgui_rs::{Condition, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
 /// for (13 pixels); they grow with the font and never take more than a share of the display.

@@ -10,7 +10,7 @@ use crate::platform::caps;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::menu::items::Look;
-use rc2k_core::menu::navigation::CAN_BE_CHOSEN;
+use rc2k_core::screens::menus::Behind;
 use rc2k_core::options::advanced::{
     Kind, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS, Renderer,
     mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
@@ -20,7 +20,7 @@ use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
 
 /// What the menu's table gives the "apply" button behind its text.
-const APPLY_BEHIND: u32 = 0xFFFF_FFA7;
+const APPLY_BEHIND: Behind = Behind::RightButton;
 
 /// The sprite of a setting's row (the left / right arrows) and the one of an action (the single
 /// right arrow of the menus' entries that open something).
@@ -91,7 +91,7 @@ fn set_apply_button(o: crate::owners::Owners<'static>, shown: bool) -> Result<()
         2 + ROW_SLOTS as u32,
         Look {
             string: id::APPLY,
-            state: CAN_BE_CHOSEN,
+            passed_over: false,
             behind: APPLY_BEHIND,
         },
         !shown,

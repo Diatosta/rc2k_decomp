@@ -153,8 +153,8 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
         o.strings,
         rc2k_core::strings::own::id::VIEWER_MODS,
     ));
-    let screen = o.system.session.screen.get();
-    let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width as i32, screen.height as i32);
     // Layout units to pixels: the height over 600, the 4:3 panel centred.
     let unit = h as f32 / 600.0;
     let centre = w / 2;
@@ -189,8 +189,8 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
     } else {
         LABEL_REST
     };
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    let locked_here = !o.gfx.locked.surface.get();
+    if locked_here && !crate::shell::screen::lock_surface(o.gfx, o.system) {
         return Ok(());
     }
     crate::gfx::notice_text::draw_in(
@@ -201,7 +201,7 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
         strength,
     );
     if locked_here {
-        crate::platform::unlock_surface(o.gfx);
+        crate::shell::screen::unlock_surface(o.gfx);
     }
     Ok(())
 }
