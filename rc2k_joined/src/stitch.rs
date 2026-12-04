@@ -4,10 +4,11 @@
 //! builder's floor runs on under the stage's land where it stands over it, lower than it by what
 //! the land beside the road is lower than the stage's there, and the sky shows between them
 //! where the builder's starts short of the stage's end. The stage's land is never moved: the
-//! builder's points under it are raised to just under its surface (`lay_under_land`), and a
-//! strip of faces is laid between each of its open edges and the builder's open edge that runs
-//! along it, with the stage's edge's own points on one side and points on the builder's edge on
-//! the other (`lay_on_land`).
+//! builder's land that lies under it ends on its edge (`trim_under_land`: faces wholly under it
+//! are left out, corners under it are moved onto its edge), the builder's points still under it
+//! are raised to just under its surface (`lay_under_land`), and a strip of faces is laid between
+//! each of its open edges and the builder's open edge that runs along it, with the stage's edge's
+//! own points on one side and points on the builder's edge on the other (`lay_on_land`).
 
 use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, set_dword};
 use super::inspect::{self, Class, Metres, UPRIGHT_BELOW};
@@ -39,6 +40,8 @@ pub const UNDER: f64 = 0.1;
 /// The most the builder's land may lie under a stage's land to be raised to it, in metres: land
 /// further under it is another level of land (a tunnel, a bridge).
 pub const MOST_UNDER: f64 = 3.0;
+/// The most passes of strips: a strip's edge may leave a wedge open that the next one closes.
+const MOST_PASSES: usize = 3;
 /// The side of a cell of the plan edges are kept in, in metres.
 const CELL: f64 = 4.0;
 /// How close, in metres, two places are to be taken as one place (the key of a place is its rounding to it).
@@ -131,6 +134,134 @@ pub fn lay_under_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> 
     moved
 }
 
+/// What trimming the builder's land under the stage's did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Trimmed {
+    /// The faces left out: land of the builder's that lay wholly under the stage's.
+    pub faces: usize,
+    /// The points moved onto the edge of the stage's land.
+    pub points: usize,
+}
+
+/// The plan steps a segment is walked in to find where it enters the stage's land.
+const WALK_STEPS: usize = 48;
+/// How many times the span the land's edge lies in is halved.
+const HALVINGS: usize = 24;
+/// How far over its surface, in metres, a place may be to still count as under a stage's land.
+const ON_SURFACE: f64 = 0.01;
+
+/// Whether the place lies under the surface of a stage's land (by the plan, up to `MOST_UNDER`
+/// metres below it, or on it).
+fn under(land: &Land, p: Metres) -> bool {
+    land.top(p[0], p[2])
+        .is_some_and(|top| top - p[1] >= -ON_SURFACE && top - p[1] <= MOST_UNDER)
+}
+
+/// Where the segment from `outside` (not under the stage's land) to `inside` (under it) enters
+/// the stage's land: the place on the edge of the land, at the height of the stage's land there.
+fn entry(land: &Land, outside: Metres, inside: Metres) -> Metres {
+    let at = |t: f64| lerp(outside, inside, t);
+    let step = (1..=WALK_STEPS)
+        .find(|&k| under(land, at(k as f64 / WALK_STEPS as f64)))
+        .unwrap_or(WALK_STEPS);
+    let (mut lo, mut hi) = (
+        (step - 1) as f64 / WALK_STEPS as f64,
+        step as f64 / WALK_STEPS as f64,
+    );
+    for _ in 0..HALVINGS {
+        let mid = (lo + hi) / 2.0;
+        if under(land, at(mid)) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let (x, z) = (at(lo)[0], at(lo)[2]);
+    let top = land.top(at(hi)[0], at(hi)[2]).unwrap_or(inside[1]);
+    [x, top, z]
+}
+
+/// Ends the builder's land that lies under the stage's land on the stage's land's edge: the
+/// land the builder lays on beyond where the stage's own stands (the floor behind a fence runs
+/// to the backdrop, under the stage's land that is kept there) is not wanted under it. A face of
+/// the builder's land the car does not drive on whose corners all lie under the stage's land (by
+/// the plan, up to `MOST_UNDER` metres below it) is left out; a corner of such a face that lies
+/// under it, with another corner of the face outside it, is moved along the segment between the
+/// two to where it enters the stage's land, at the height of the stage's land there (the nearest
+/// of the places the face's other corners give). A point a stage's face, a wall or a driven face
+/// uses stays (`lay_under_land` raises it). The stage's land never moves. `mine` says which faces
+/// are the builder's; the faces' numbers change where some are left out, so it is to be asked
+/// again after.
+pub fn trim_under_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Trimmed {
+    let mut land = Land::default();
+    let mut pinned = vec![false; image.points.len()];
+    let mut lands: Vec<(usize, Vec<usize>)> = Vec::new();
+    for n in 0..image.faces.len() {
+        let Some((ids, flat, scenery)) = outline(image, n) else {
+            continue;
+        };
+        if !mine(n) {
+            pinned_ids(&mut pinned, &ids);
+            if flat {
+                let corners: Vec<[i32; 3]> = (0..4)
+                    .map(|k| image.points[dword(&image.faces[n], 4 + 4 * k) as usize])
+                    .collect();
+                land.add_face(&corners);
+            }
+        } else if flat && scenery {
+            lands.push((n, ids));
+        } else {
+            pinned_ids(&mut pinned, &ids);
+        }
+    }
+    let beneath: Vec<bool> = (0..image.points.len())
+        .map(|id| under(&land, metres(image.points[id])))
+        .collect();
+    let mut gone = vec![false; image.faces.len()];
+    let mut moves: HashMap<usize, (f64, Metres)> = HashMap::new();
+    let mut trimmed = Trimmed::default();
+    for (n, ids) in &lands {
+        if ids.iter().all(|&id| beneath[id]) {
+            gone[*n] = true;
+            trimmed.faces += 1;
+            continue;
+        }
+        let Some(&out) = ids.iter().find(|&&id| !beneath[id]) else {
+            continue;
+        };
+        for &id in ids.iter().filter(|&&id| beneath[id] && !pinned[id]) {
+            let p = metres(image.points[id]);
+            // The nearest of the places the face's corners outside the land give.
+            let best = ids
+                .iter()
+                .filter(|&&o| !beneath[o])
+                .chain(std::iter::once(&out))
+                .map(|&o| entry(&land, metres(image.points[o]), p))
+                .map(|at| (maths::hypot(at[0] - p[0], at[2] - p[2]), at))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("the face has a corner outside the land");
+            if moves.get(&id).is_none_or(|m| best.0 < m.0) {
+                moves.insert(id, best);
+            }
+        }
+    }
+    let unit = f64::from(UNIT);
+    for (id, (_, at)) in moves {
+        image.points[id] = at.map(|v| (v * unit).round() as i32);
+        trimmed.points += 1;
+    }
+    if trimmed.faces > 0 {
+        image.retain_faces(|n, _| !gone[n]);
+    }
+    trimmed
+}
+
+fn pinned_ids(pinned: &mut [bool], ids: &[usize]) {
+    for &id in ids {
+        pinned[id] = true;
+    }
+}
+
 /// A face's point ids round its outline (a quad's run 0, 1, 3, 2), whether it lies level and
 /// whether it is land the car does not drive on (the floor behind a fence, the stage's land beyond).
 fn outline(image: &CourseImage, n: usize) -> Option<(Vec<usize>, bool, bool)> {
@@ -188,6 +319,23 @@ fn faces_up(ring: &[Metres]) -> bool {
 /// says which faces are the builder's; the strips are made like the builder's face the edge
 /// belongs to.
 pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Stitched {
+    let first = image.faces.len();
+    let mut total = Stitched::default();
+    for _ in 0..MOST_PASSES {
+        let before = image.faces.len();
+        // The strips of a pass are the builder's land the next one meets the stage's against
+        // where a strip's own edge leaves a wedge open.
+        let made = lay_strips(image, |n| n >= first || mine(n));
+        total.faces += made.faces;
+        if image.faces.len() == before {
+            break;
+        }
+    }
+    total
+}
+
+/// One pass of `lay_on_land`.
+fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Stitched {
     let mut count: HashMap<(Key, Key), usize> = HashMap::new();
     let mut level: Vec<Edge> = Vec::new();
     for n in 0..image.faces.len() {
@@ -507,6 +655,51 @@ mod tests {
             point[1] = UNIT;
         }
         assert_eq!(lay_under_land(&mut drives, |n| n == 1), 0);
+    }
+
+    #[test]
+    fn land_under_the_stages_ends_on_the_edge_of_it_and_land_wholly_under_is_left_out() {
+        // The stage's land at height 2 over x 0 to 8, z 0 to 8. The builder's land at height 1.5 in
+        // three faces along x: -6 to -2 (outside), -2 to 4 (across the edge), 4 to 7 (under).
+        let mut image = empty();
+        quad(
+            &mut image,
+            [
+                [0.0, 2.0, 0.0],
+                [8.0, 2.0, 0.0],
+                [0.0, 2.0, 8.0],
+                [8.0, 2.0, 8.0],
+            ],
+        );
+        for (x0, x1) in [(-6.0, -2.0), (-2.0, 4.0), (4.0, 7.0)] {
+            quad(
+                &mut image,
+                [
+                    [x0, 1.5, 2.0],
+                    [x1, 1.5, 2.0],
+                    [x0, 1.5, 6.0],
+                    [x1, 1.5, 6.0],
+                ],
+            );
+        }
+        let made = |n: usize| n >= 1;
+        let trimmed = trim_under_land(&mut image, made);
+        assert_eq!(
+            trimmed,
+            Trimmed {
+                faces: 1,
+                points: 2
+            }
+        );
+        assert_eq!(image.faces.len(), 3);
+        // The face across the edge now ends on it, at the stage's height there.
+        let ends: Vec<Metres> = corners(&image, 2);
+        let on_edge: Vec<&Metres> = ends.iter().filter(|c| c[0].abs() < 1e-3).collect();
+        assert_eq!(on_edge.len(), 2, "{ends:?}");
+        assert!(on_edge.iter().all(|c| (c[1] - 2.0).abs() < 1e-3));
+        // The face outside is untouched, and the stage's land stays.
+        assert!(corners(&image, 1).iter().all(|c| c[0] <= -2.0 + 1e-3));
+        assert_eq!(image.points[0], [0, 2 * UNIT, 0]);
     }
 
     #[test]
