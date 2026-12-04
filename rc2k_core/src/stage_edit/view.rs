@@ -43,6 +43,33 @@ impl Projection {
         })
     }
 
+    /// The segment from `a` to `b` on the screen, with the part of it behind the near plane cut
+    /// off (an outline stays drawn while the camera is close to it); `None` when all of it is
+    /// behind.
+    pub fn project_segment(&self, a: [i32; 3], b: [i32; 3]) -> Option<([f64; 2], [f64; 2])> {
+        let (ea, eb) = (self.eye(a.map(f64::from)), self.eye(b.map(f64::from)));
+        if ea[2] < NEAREST && eb[2] < NEAREST {
+            return None;
+        }
+        // The end behind the plane is moved along the segment to where it meets the plane.
+        let cut = |inside: [f64; 3], outside: [f64; 3]| -> [f64; 3] {
+            let t = (NEAREST - inside[2]) / (outside[2] - inside[2]);
+            std::array::from_fn(|k| inside[k] + (outside[k] - inside[k]) * t)
+        };
+        let (ea, eb) = if ea[2] < NEAREST {
+            (cut(eb, ea), eb)
+        } else if eb[2] < NEAREST {
+            (ea, cut(ea, eb))
+        } else {
+            (ea, eb)
+        };
+        let flat = |e: [f64; 3]| {
+            let s = self.scale / e[2];
+            [self.centre[0] + e[0] * s, self.centre[1] - e[1] * s]
+        };
+        Some((flat(ea), flat(eb)))
+    }
+
     /// Like `project`, with the depth (how far ahead of the eye, in whole 16.16 numbers) as the
     /// third number.
     pub fn project_deep(&self, p: [i32; 3]) -> Option<[f64; 3]> {
@@ -128,6 +155,25 @@ mod tests {
         m[13] = t(1) as f32;
         m[14] = t(2) as f32;
         Projection::new(m, 400.0, [400.0, 300.0])
+    }
+
+    #[test]
+    fn a_segment_is_cut_at_the_near_plane_not_dropped() {
+        let mut m = [0f32; 16];
+        (m[0], m[5], m[10]) = (1.0, 1.0, 1.0);
+        let view = Projection::new(m, 100.0, [50.0, 40.0]);
+        let ahead = [8192, 0, 8192];
+        // Both ends ahead: as `project` has them.
+        let other = [0, 0, 16384];
+        let (a, b) = view.project_segment(ahead, other).unwrap();
+        assert_eq!(Some(a), view.project(ahead));
+        assert_eq!(Some(b), view.project(other));
+        // One end behind the eye: that end is where the segment meets the plane (halfway).
+        let (a, b) = view.project_segment(ahead, [8192, 0, 0]).unwrap();
+        assert_eq!(a, view.project(ahead).unwrap());
+        assert_eq!(b, [50.0 + 2.0 * 100.0, 40.0]);
+        // Both behind: nothing.
+        assert!(view.project_segment([0, 0, 0], [0, 0, -5000]).is_none());
     }
 
     #[test]

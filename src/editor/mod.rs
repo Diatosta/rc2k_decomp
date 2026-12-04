@@ -6,6 +6,12 @@
 #[cfg(debug_ui)]
 mod boxsel;
 #[cfg(debug_ui)]
+mod help;
+#[cfg(debug_ui)]
+mod item_panel;
+#[cfg(debug_ui)]
+mod layout;
+#[cfg(debug_ui)]
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
@@ -17,11 +23,31 @@ mod run;
 #[cfg(debug_ui)]
 mod save;
 #[cfg(debug_ui)]
+mod stage_ui;
+#[cfg(debug_ui)]
 mod state;
+#[cfg(debug_ui)]
+mod textures_ui;
+#[cfg(debug_ui)]
+mod tool_ui;
 
 #[cfg(debug_ui)]
-pub use panel::build as build_panel;
+pub use layout::build as build_panel;
 #[cfg(debug_ui)]
 pub use run::{ask, serve};
 #[cfg(debug_ui)]
 pub use state::active;
+
+/// The program's window was closed: while the editor is open it asks to close (about unsaved edits
+/// first) and the program leaves when it has. `false`: the editor is not open, the window's close
+/// goes on as it does anywhere.
+pub fn window_closed() -> bool {
+    #[cfg(debug_ui)]
+    {
+        state::window_closed()
+    }
+    #[cfg(not(debug_ui))]
+    {
+        false
+    }
+}

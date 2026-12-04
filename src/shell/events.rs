@@ -58,6 +58,13 @@ pub fn hold_quit(system: &crate::system::owner::System, on: bool) {
     }
 }
 
+/// The program is to leave: the menus, races and films look at the quit switch (the window was
+/// closed, or the editor it was closed in has closed).
+pub fn quit(system: &crate::system::owner::System) {
+    system.session.flags.quitting.set(true);
+    end_if_not_left();
+}
+
 /// After the window's closing: the menus, races and films look at the quit switch and leave (fixed
 /// bug: "Closing the window leaves the game running"). A safety net for a loop that still does not:
 /// if the program is running `LEAVING_GRACE` after the first close, it ends, saving nothing: the
@@ -107,10 +114,13 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 log("platform: the window was closed during the copy: quitting at its end");
                 QUIT_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            // The stage editor asks about unsaved edits first, and the program leaves once it has closed.
+            Event::Quit if crate::editor::window_closed() => {
+                log("platform: the window was closed in the stage editor: it is asked to close");
+            }
             Event::Quit => {
                 log("platform: the window was closed: the quit switch is set");
-                system.session.flags.quitting.set(true);
-                end_if_not_left();
+                quit(system);
             }
             // As the window's procedure on `WM_ACTIVATE`: the input thread reads the devices
             // (and does not sleep a second a tick) while it is 1.

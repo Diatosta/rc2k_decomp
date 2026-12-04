@@ -20,22 +20,44 @@ the 32-bit Windows build.
 
 ## How to
 
-The same steps are in the panel under "How to use the editor".
+The same steps are in the help window (F1), under "How to use the editor".
+
+## The windows
+
+The editor lays its windows out as Blender does, inside the game's window (800 by 600 as well as wide ones):
+
+- **The Item panel on the right** (N shows and hides it). Its top section, "Item", has the selection's coordinates, typed in
+  place: for one corner its x, y (up) and z, for several corners or faces their centre (a change moves them all by it).
+  A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
+  Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
+  the car does not drive on it, wet look) on the selected faces; then the options of the tool that is up, "Textures of the
+  stage", and the stage of a mod with the new stage form.
+- **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
+  3 New wall), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
+  behind the car, the whole stage), and the mod to save into with Save, Close and Help.
+- **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
+  not saved, and under it the keys of the tool that is up, on one line.
+- **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
+- **The help window** (F1, or the shelf's Help button): "How to" and the long list of keys, which were a part of the panel.
+
+The windows keep to the size of the game's window: they start inside it, and one found outside it (the window was made
+smaller since) is put back at its first place. Drag a window by its title to move it, and its edge to size it; the places
+are remembered with the debug window's own (`var/imgui.ini`). Each of the three has a close button, and N, T and F1 bring them back.
 
 1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
-4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, dragging a box chooses every face (or, picking corners, every corner) inside it that faces the camera and is not hidden behind other faces (Shift+drag adds, Ctrl+drag takes away, Escape or a right click gives the box up), N picks the next face under the cursor, Tab switches between picking faces and corners.
+4. **Pick.** Click a face: the Item panel says what it is. Shift+click adds to the selection, dragging a box chooses every face (or, picking corners, every corner) inside it that faces the camera and is not hidden behind other faces (Shift+drag adds, Ctrl+drag takes away, Escape or a right click gives the box up), Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
-   first corner again to close the face (or press "Make the face"; three corners make a triangle). The line under the buttons
+   first corner again to close the face (or press Enter or "Make the face"; three corners make a triangle). The status bar
    says what each click did, or why it was refused.
    **Add a wall.** Pick the New wall tool, choose a texture and a height, click the ground along the wall point after point,
-   press "Make the wall". Undo takes either away whole.
+   press Enter or "Make the wall". In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
 8. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
-9. **Save.** Name the mod and press Save (Ctrl+S).
+9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
 11. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
 
@@ -135,7 +157,7 @@ wall; one the car does not drive on is a fence when it stands upright and scener
 drives on is a road where its texture's surface is a hard one (tarmac, gravel, dust, cattle grid)
 and ground elsewhere.
 
-Several faces may lie along the line of sight: N (or the panel's button) steps to the next one,
+Several faces may lie along the line of sight: Alt+click again at the same place (or the panel's button) steps to the next one,
 farther along it. Objects are picked within a small sphere about where they stand. Shift+click adds
 the face under the cursor to the selection (or takes it out again): the move tool moves all of the
 selected faces.
@@ -191,7 +213,7 @@ The same words and keys as the join editor's.
 | Key | Does |
 | --- | --- |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen (the panel's "faces selected / one corner" is the same switch) |
-| Esc, the Close button, Back and Start together | Close the editor; with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
+| Esc, the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
 | Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
@@ -202,7 +224,9 @@ The same words and keys as the join editor's.
 | H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); also a checkbox in the panel |
 | V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; also a checkbox in the panel |
-| N | Picks the next face under the cursor (what Tab did before) |
+| Alt+click (again at the same place) | Picks the next face under the cursor |
+| N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
+| 1, 2, 3 | The Move, New face and New wall tools; Enter makes the new face or wall |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 
 **Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge; an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
@@ -210,16 +234,16 @@ The same words and keys as the join editor's.
 **Corners at one place.** Where faces keep their own points at one spot, a click picking corners chooses every point within 2 cm (one marker, with the count); G and Ctrl+J move them together, and the merge counts the place once (two corners already at one place are refused).
 
 **Merging corners.** With corners being picked, click the first corner, then the second; both are marked on screen
-and numbered 1 and 2 (a third click starts again). Ctrl+J opens a small menu at the mouse: "At first", "At second" and
-"At middle" say where the merged corner goes. Escape or a click outside closes it. The choice is one step of the session
-(one undo): both points move to the merged place, and every face that uses either of them follows, so the faces meet
-exactly there. (The two points stay two points of the course, at one place.) When both corners are on upright faces
-and are the ends of their vertical edges (the end edges of two walls), the whole edges are merged: top with top and foot
-with foot, whichever two corners were picked. Two corners that are one point are refused, with the reason.
+and numbered 1 and 2 (a third click starts again; Shift+click adds more corners, numbered on). Ctrl+J opens a small menu at the mouse: "At first" (the corner picked first), "At last" (the one picked last) and
+"At middle" (the centre of the corners picked; halfway for two) say where the merged corner goes. Escape or a click outside closes it. The choice is one step of the session
+(one undo): all the points move to the merged place, and every face that uses either of them follows, so the faces meet
+exactly there. (The points stay points of the course, at one place.) When all the corners are on upright faces
+and are the ends of their vertical edges (the end edges of walls), the whole edges are merged: tops together and feet
+together, whichever of their corners were picked. Corners that are one point are refused, with the reason.
 
 ## Adding faces and walls
 
-The tool radio buttons choose what a click in the scene does: **Move** (picking and moving, as above),
+The tools on the shelf (keys 1, 2, 3) choose what a click in the scene does: **Move** (picking and moving, as above),
 **New face** and **New wall**. Both new tools pick on the stage's drawn faces, nearest first (a face taken
 away is not picked), and show what is picked in green.
 
@@ -445,5 +469,5 @@ Code: `rc2k_core/src/stage_edit/` (the rules: the course file in lists, the edit
 several mods' lists put together (`merge`), the move handle's geometry (`handle`), the gamepad's
 mapping (`pad`), the words, picking and the view's projection), `src/mods/` (reads the mods' lists at
 start), `src/editor/` (`load`: applying the list as a stage loads;
-`run`: opening it, the loop and loading the stage again; `panel`: the panel, the tools and the overlay; `state`: what the scene was made from;
+`run`: opening it, the loop and loading the stage again; `panel`: what the mouse and keys do and the overlay; `layout`, `item_panel`, `tool_ui`, `textures_ui`, `stage_ui` and `help`: the windows; `state`: what the scene was made from;
 `save`: writing into the mod). `rc2k_core::stage_edit::build` makes the new faces and walls, `look` is a face's look and an added face.

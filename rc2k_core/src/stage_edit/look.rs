@@ -43,6 +43,16 @@ pub struct Look {
     pub second_texture: u16,
 }
 
+/// The switches of a drawn face the editor names (bits of its switches word).
+pub mod switch {
+    /// A solid wall: a car crossing it meets a wall (both bits).
+    pub const SOLID_WALL: u16 = 0xC00;
+    /// The car does not drive on it.
+    pub const NO_DRIVE: u16 = 0x80;
+    /// It looks wet.
+    pub const WET: u16 = 0x1000;
+}
+
 impl Look {
     pub fn of(face: &FaceBytes) -> Self {
         Self {

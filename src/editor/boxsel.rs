@@ -4,7 +4,7 @@
 //! drawn for it.
 
 use super::panel::{CORNER_CHOSEN, Screen};
-use super::state::{Editor, Mode};
+use super::state::{Editor, Mode, Tool};
 use dear_imgui_rs::Ui;
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::selection::{self, Combine, Rect, Seen};
@@ -73,7 +73,14 @@ pub(super) fn finish(
         ]
     };
     let rect = Rect::between(game(from), game(to));
-    let items: Vec<(u32, Seen)> = match editor.mode {
+    // The new face and wall tools take corners by their clicks, in order, so what a box chooses
+    // there is faces.
+    let mode = if editor.tool == Tool::Move {
+        editor.mode
+    } else {
+        Mode::Faces
+    };
+    let items: Vec<(u32, Seen)> = match mode {
         Mode::Faces => editor
             .image
             .faces
@@ -101,7 +108,7 @@ pub(super) fn finish(
     let took = selection::box_pick(rect, items, hiding(editor, screen));
     editor.hits.clear();
     editor.picked = 0;
-    match editor.mode {
+    match mode {
         Mode::Faces => {
             editor.selected = combine.apply(&editor.selected, &took);
             editor.corners.clear();

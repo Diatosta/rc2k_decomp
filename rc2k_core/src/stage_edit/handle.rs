@@ -126,6 +126,14 @@ pub fn delta(axis: Axis, amount: f64) -> Point {
     d
 }
 
+/// The way a selection whose centre is `centre` moves when the centre's `axis` is set to `typed`
+/// units: the panel's coordinates edited in place.
+pub fn move_to(centre: Point, axis: Axis, typed: f64) -> Point {
+    let mut d = [0; 3];
+    d[axis.index()] = to_fixed(typed).saturating_sub(centre[axis.index()]);
+    d
+}
+
 /// A place in units.
 pub fn in_units(p: Point) -> [f64; 3] {
     p.map(|v| f64::from(v) / f64::from(UNIT))
@@ -149,6 +157,18 @@ pub fn centre(places: &[Point]) -> Option<Point> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn typing_a_coordinate_moves_the_selection_along_that_axis_only() {
+        use super::{Axis, to_fixed};
+        let centre = [to_fixed(10.0), to_fixed(2.0), to_fixed(-4.0)];
+        assert_eq!(super::move_to(centre, Axis::Y, 5.5), [0, to_fixed(3.5), 0]);
+        assert_eq!(
+            super::move_to(centre, Axis::X, 10.0),
+            [0, 0, 0],
+            "the same value moves nothing"
+        );
+    }
+
     #[test]
     fn a_ray_meets_the_plane_it_faces() {
         let ray = Ray {

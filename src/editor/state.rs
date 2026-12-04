@@ -343,7 +343,7 @@ pub struct Editor {
     pub map: Option<super::overview::Map>,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
-    /// The corners picked to merge, at most two, the first first.
+    /// The corners picked to merge, in the order picked.
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
     /// The merge menu (Ctrl+J) is to be opened by the next frame, and whether it is open.
     pub merge_ask: bool,
@@ -366,6 +366,41 @@ pub struct Editor {
     pub nearby: Option<Nearby>,
     /// An edit was made: the faces and gaps near the camera are found again.
     pub nearby_stale: bool,
+    /// Which of the editor's windows are shown.
+    pub panels: Panels,
+    /// Where the last click in the scene was (the window's pixels): Alt+click there again picks
+    /// the next face under it.
+    pub last_click: [f32; 2],
+    /// The window's own close was asked for: the program leaves once the editor has closed.
+    pub quit_after: bool,
+}
+
+/// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be
+/// put back inside the display.
+#[derive(Clone, Copy, Debug)]
+pub struct Panels {
+    /// The right panel (N): the selection, the face, the tool's options, the textures.
+    pub item: bool,
+    /// The left tool shelf (T).
+    pub shelf: bool,
+    /// The help window (F1).
+    pub help: bool,
+    /// The display's size when the windows were last placed.
+    pub placed_for: [f32; 2],
+    /// A window was found outside the display: all are put back at their first places.
+    pub refit: bool,
+}
+
+impl Default for Panels {
+    fn default() -> Self {
+        Self {
+            item: true,
+            shelf: true,
+            help: false,
+            placed_for: [0.0; 2],
+            refit: false,
+        }
+    }
 }
 
 /// The faces drawn as the wireframe lie within this many metres of the camera on the plan, and
@@ -633,4 +668,18 @@ pub(super) fn open(editor: Editor) {
 
 pub(super) fn close() {
     *lock() = None;
+}
+
+/// The window's close asked for: the editor closes as Escape would (asking about unsaved edits),
+/// and the program leaves after it. `false` when the editor is not open or is busy this moment.
+pub(super) fn window_closed() -> bool {
+    let Ok(mut guard) = EDITOR.try_lock() else {
+        return false;
+    };
+    let Some(editor) = guard.as_mut() else {
+        return false;
+    };
+    editor.quit_after = true;
+    editor.request_close();
+    true
 }

@@ -1,10 +1,10 @@
-//! Merging two corners of the stage into one place (the editor's "join"): the first corner picked,
-//! the second, and where the merged corner goes: at the first, at the second or at the middle.
+//! Merging corners of the stage into one place (the editor's "join"): two or more corners picked in
+//! turn, and where the merged corner goes: at the first picked, at the last picked or at the middle.
 //!
-//! The merge is a move of points: both corners go to the merged place, and the faces that use either
+//! The merge is a move of points: every corner goes to the merged place, and the faces that use any
 //! one follow (a face names its points, so a moved point moves every face that uses it), which
-//! leaves the faces meeting exactly there. Two upright faces whose end edges the two corners are on
-//! (a wall's end is a vertical edge) are merged along the whole edge: top with top, foot with foot.
+//! leaves the faces meeting exactly there. Upright faces whose end edges the corners are on
+//! (a wall's end is a vertical edge) are merged along the whole edge: tops together, feet together.
 
 use super::EditError;
 use super::image::{CourseImage, Point};
@@ -17,21 +17,21 @@ const UPRIGHT: i32 = 1 << 8;
 pub enum Place {
     /// At the first corner picked.
     First,
-    /// At the second corner picked.
-    Second,
-    /// Halfway between the two.
+    /// At the last corner picked.
+    Last,
+    /// At the middle of the corners (halfway, for two).
     Middle,
 }
 
 impl Place {
     /// The three, in the order the menu lists them.
-    pub const ALL: [Place; 3] = [Place::First, Place::Second, Place::Middle];
+    pub const ALL: [Place; 3] = [Place::First, Place::Last, Place::Middle];
 
     /// The menu's words for it.
     pub fn name(self) -> &'static str {
         match self {
             Place::First => "At first",
-            Place::Second => "At second",
+            Place::Last => "At last",
             Place::Middle => "At middle",
         }
     }
@@ -44,14 +44,21 @@ pub struct Corner {
     pub point: u32,
 }
 
-/// The place the merged corner has, from the places of the first and the second.
-pub fn merged_place(first: Point, second: Point, at: Place) -> Point {
+/// The place the merged corner has, from the places of the points merged (in the order picked).
+/// Halfway is rounded toward the first (sums past the numbers of a point fit an i64).
+pub fn merged_place(places: &[Point], at: Place) -> Point {
+    let (Some(&first), Some(&last)) = (places.first(), places.last()) else {
+        return [0; 3];
+    };
     match at {
         Place::First => first,
-        Place::Second => second,
+        Place::Last => last,
         Place::Middle => std::array::from_fn(|k| {
-            // Halfway, rounded toward the first (sums past the numbers of a point fit an i64).
-            (i64::from(first[k]) + (i64::from(second[k]) - i64::from(first[k])) / 2) as i32
+            let spread: i64 = places
+                .iter()
+                .map(|p| i64::from(p[k]) - i64::from(first[k]))
+                .sum();
+            (i64::from(first[k]) + spread / places.len() as i64) as i32
         }),
     }
 }
@@ -73,12 +80,11 @@ fn upright_partner(image: &CourseImage, face: u32, point: u32) -> Option<u32> {
         })
 }
 
-/// The points to move, and where to, to merge `first` and `second` as `at` says. Refused: a corner
-/// that is not in the course, the two corners the same point.
-pub fn plan(
+/// The points to move, and where to, to merge the `picks` as `at` says (the order is the order
+/// picked). Refused: fewer than two different corners, a corner that is not in the course.
+pub fn merge_places(
     image: &CourseImage,
-    first: Corner,
-    second: Corner,
+    picks: &[Corner],
     at: Place,
 ) -> Result<Vec<(u32, Point)>, EditError> {
     let place = |point: u32| {
@@ -88,37 +94,54 @@ pub fn plan(
             .copied()
             .ok_or_else(|| EditError::new(format!("point {point} is not in the course")))
     };
-    place(first.point)?;
-    place(second.point)?;
-    if first.point == second.point {
-        return Err(EditError::new("the two corners are the same point"));
+    let mut points: Vec<u32> = Vec::new();
+    for pick in picks {
+        place(pick.point)?;
+        if !points.contains(&pick.point) {
+            points.push(pick.point);
+        }
     }
-    let mut pairs = vec![(first.point, second.point)];
-    // Two upright faces at their end edges: top with top, foot with foot, whichever corners were picked.
-    if let (Some(a_other), Some(b_other)) = (
-        upright_partner(image, first.face, first.point),
-        upright_partner(image, second.face, second.point),
-    ) {
+    if points.len() < 2 {
+        return Err(EditError::new(if picks.len() < 2 {
+            "a merge needs two corners"
+        } else {
+            "the corners are the same point"
+        }));
+    }
+    let mut groups = vec![points];
+    // Upright faces at their end edges: tops together, feet together, whichever corners were picked.
+    let partners: Vec<Option<u32>> = picks
+        .iter()
+        .map(|pick| upright_partner(image, pick.face, pick.point))
+        .collect();
+    if partners.iter().all(Option::is_some) {
         let height = |p: u32| image.points[p as usize][1];
-        let (a_foot, a_top) = if height(first.point) < height(a_other) {
-            (first.point, a_other)
-        } else {
-            (a_other, first.point)
-        };
-        let (b_foot, b_top) = if height(second.point) < height(b_other) {
-            (second.point, b_other)
-        } else {
-            (b_other, second.point)
-        };
-        pairs = vec![(a_foot, b_foot), (a_top, b_top)];
+        let (mut feet, mut tops) = (Vec::new(), Vec::new());
+        for (pick, other) in picks.iter().zip(partners.into_iter().flatten()) {
+            let (foot, top) = if height(pick.point) < height(other) {
+                (pick.point, other)
+            } else {
+                (other, pick.point)
+            };
+            for (group, point) in [(&mut feet, foot), (&mut tops, top)] {
+                if !group.contains(&point) {
+                    group.push(point);
+                }
+            }
+        }
+        groups = vec![feet, tops];
     }
     let mut moves: Vec<(u32, Point)> = Vec::new();
-    for (p, q) in pairs {
-        if p == q {
+    for group in groups {
+        if group.len() < 2 {
             continue;
         }
-        let merged = merged_place(place(p)?, place(q)?, at);
-        for point in [p, q] {
+        let places = group
+            .iter()
+            .map(|&p| place(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        let merged = merged_place(&places, at);
+        for point in group {
             if !moves.iter().any(|&(m, _)| m == point) {
                 moves.push((point, merged));
             }
@@ -170,9 +193,32 @@ mod tests {
     #[test]
     fn the_merged_place_is_one_of_the_two_or_between() {
         let (a, b) = (at(0, 0, 0), at(10, 4, -6));
-        assert_eq!(merged_place(a, b, Place::First), a);
-        assert_eq!(merged_place(a, b, Place::Second), b);
-        assert_eq!(merged_place(a, b, Place::Middle), at(5, 2, -3));
+        assert_eq!(merged_place(&[a, b], Place::First), a);
+        assert_eq!(merged_place(&[a, b], Place::Last), b);
+        assert_eq!(merged_place(&[a, b], Place::Middle), at(5, 2, -3));
+    }
+
+    #[test]
+    fn more_places_have_the_first_the_last_and_the_centre() {
+        let (a, b, c) = (at(0, 0, 0), at(6, 3, 0), at(0, 0, 9));
+        assert_eq!(merged_place(&[a, b, c], Place::First), a);
+        assert_eq!(merged_place(&[a, b, c], Place::Last), c);
+        assert_eq!(merged_place(&[a, b, c], Place::Middle), at(2, 1, 3));
+    }
+
+    #[test]
+    fn three_flat_corners_go_to_one_place() {
+        let mut image = course();
+        image
+            .points
+            .extend([at(0, 0, 5), at(3, 0, 5), at(3, 0, 8), at(0, 0, 8)]);
+        let f = quad(&mut image, [8, 9, 11, 10]);
+        let picks = [8, 9, 10].map(|point| Corner { face: f, point });
+        let moves = merge_places(&image, &picks, Place::Last).unwrap();
+        assert_eq!(
+            moves,
+            vec![(8, at(3, 0, 8)), (9, at(3, 0, 8)), (10, at(3, 0, 8))]
+        );
     }
 
     #[test]
@@ -184,10 +230,9 @@ mod tests {
             .extend([at(0, 0, 5), at(3, 0, 5), at(3, 0, 8), at(0, 0, 8)]);
         let a = quad(&mut image, [8, 9, 11, 10]);
         let b = quad(&mut image, [8, 9, 11, 10]);
-        let plan = plan(
+        let plan = merge_places(
             &image,
-            Corner { face: a, point: 8 },
-            Corner { face: b, point: 9 },
+            &[Corner { face: a, point: 8 }, Corner { face: b, point: 9 }],
             Place::Middle,
         )
         .unwrap();
@@ -200,10 +245,9 @@ mod tests {
         let image = course();
         // The first wall's end foot (2) with the second wall's start TOP (5): the edges still join
         // foot to foot and top to top.
-        let plan = plan(
+        let plan = merge_places(
             &image,
-            Corner { face: 0, point: 2 },
-            Corner { face: 1, point: 5 },
+            &[Corner { face: 0, point: 2 }, Corner { face: 1, point: 5 }],
             Place::First,
         )
         .unwrap();
@@ -221,17 +265,15 @@ mod tests {
     #[test]
     fn the_same_point_or_a_missing_one_is_refused() {
         let image = course();
-        let same = plan(
+        let same = merge_places(
             &image,
-            Corner { face: 0, point: 1 },
-            Corner { face: 1, point: 1 },
+            &[Corner { face: 0, point: 1 }, Corner { face: 1, point: 1 }],
             Place::First,
         );
         assert!(same.is_err());
-        let missing = plan(
+        let missing = merge_places(
             &image,
-            Corner { face: 0, point: 1 },
-            Corner { face: 1, point: 99 },
+            &[Corner { face: 0, point: 1 }, Corner { face: 1, point: 99 }],
             Place::First,
         );
         assert!(missing.is_err());

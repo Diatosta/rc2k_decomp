@@ -1,22 +1,20 @@
-//! The editor's panel and what it draws over the scene, with the debug UI's toolkit: what the
-//! face under the cursor is, the buttons that take it away and put it back, undo and redo, the
-//! save, the tools (move, new face, new wall), the textures of the stage; the picked face's outline
-//! and the faint wireframes of the faces taken away, the faces that follow a move, the move handle,
-//! the corners picked for what is new. Mouse: a click picks (Shift adds a face to the selection), a drag draws a box that chooses the faces or
-//! corners inside it (Shift adds, Ctrl takes away) or,
-//! with the new-face and wall tools, picks a corner; the handle's axes drag, the right button held
-//! turns the camera.
+//! What the editor does with the scene and the mouse, with the debug UI's toolkit: the edits (take
+//! away, put back, undo, redo, save, nudge, merge), the picking and the box, the picked face's
+//! outline and the faint outlines of the faces taken away, the faces that follow a move, the move
+//! handle, the corners picked for what is new. Mouse: a click picks (Shift adds a face to the
+//! selection, Alt+click again the next face under it), a drag draws a box that chooses the faces
+//! or corners inside it (Shift adds, Ctrl takes away); with the new-face and wall tools a click
+//! picks a corner and a drag a box of faces; the handle's axes drag, the right button held turns
+//! the camera. The windows are in `layout`.
 
 use super::save;
 use super::state::{
-    self, Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, NewKind, SPEEDS, StageTarget, Target, Tool,
+    Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
-use rc2k_core::race::faces::BYTE_TEXTURES;
+use dear_imgui_rs::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
-use rc2k_core::stage_edit::describe::surface_name;
 use rc2k_core::stage_edit::edits::can_remove;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
@@ -33,12 +31,6 @@ const LOOK: f64 = 0.004;
 /// The most faces a click lists, nearest first.
 const MOST_HITS: usize = 64;
 
-/// The panel's width on a screen 720 pixels high; it scales with the screen.
-const WIDTH: f32 = 560.0;
-
-/// The panel's height as a share of the window's, at first (it scrolls when the content is longer).
-const TALL: f32 = 0.85;
-
 /// The handle's axes on the game's screen, in pixels.
 const HANDLE_PIXELS: f64 = 90.0;
 
@@ -46,20 +38,14 @@ const HANDLE_PIXELS: f64 = 90.0;
 /// a corner.
 const GRAB: f32 = 9.0;
 
+/// How far apart, in window pixels, two clicks may be to be at one place.
+const CLICK_REACH: f32 = 4.0;
+
 /// How near, in the game's pixels, the gamepad's cross must be to a corner to choose it.
 const PAD_REACH: f64 = 40.0;
 
-/// The most followers the panel lists by number.
-const MOST_LISTED: usize = 12;
-
 /// How near, in units, a place picked for a new corner must be to a point the stage has to join it.
 const SNAP_REACH: f64 = 1.0;
-
-/// The rows the texture list shows without scrolling.
-const TEXTURE_ROWS: f32 = 7.0;
-
-/// The smallest step the panel's field takes, in units.
-const SMALLEST_STEP: f32 = 0.001;
 
 pub(super) const PICKED: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
@@ -68,8 +54,6 @@ const AXIS_COLOURS: [[f32; 4]; 3] = [
     [0.3, 1.0, 0.3, 1.0],
     [0.35, 0.55, 1.0, 1.0],
 ];
-const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
-const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub(super) const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
@@ -80,7 +64,7 @@ const GHOST: [f32; 4] = [0.5, 0.8, 1.0, 0.35];
 const GHOST_PICKED: [f32; 4] = [0.5, 0.9, 1.0, 1.0];
 
 /// What a step did, said in a line.
-fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
+pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
     if did.is_some() {
         editor.last_edit = Instant::now();
         editor.check_structure = true;
@@ -265,8 +249,12 @@ pub(super) fn nudge(editor: &mut Editor, direction: [i32; 3], coarse: bool) {
     }
     let step = f64::from(editor.step) * if coarse { 10.0 } else { 1.0 };
     let delta: Point = std::array::from_fn(|k| handle::to_fixed(f64::from(direction[k]) * step));
-    let did = editor.session.translate(&mut editor.image, &points, delta);
-    match did {
+    move_by(editor, &points, delta);
+}
+
+/// The `points` moved by `delta` (the file's numbers), one step of the session.
+pub(super) fn move_by(editor: &mut Editor, points: &[u32], delta: Point) {
+    match editor.session.translate(&mut editor.image, points, delta) {
         Ok(changed) => said(editor, Some(changed), ""),
         Err(why) => editor.message = format!("not moved: {why}"),
     }
@@ -305,7 +293,7 @@ pub(super) struct Screen {
 }
 
 impl Screen {
-    fn of(o: &Owners<'static>, ui: &Ui) -> Option<Self> {
+    pub(super) fn of(o: &Owners<'static>, ui: &Ui) -> Option<Self> {
         let projection = crate::debug::ui::projection()?;
         let [w, h] = ui.io().display_size();
         let (width, height) = crate::shell::frame::screen_size(o.system);
@@ -313,6 +301,14 @@ impl Screen {
             projection,
             scale: [w / width.max(1) as f32, h / height.max(1) as f32],
         })
+    }
+
+    /// The segment from `a` to `b` in the window's pixels, cut at the near plane so that an outline
+    /// stays drawn while the camera is close to it.
+    pub(super) fn segment(&self, a: Point, b: Point) -> Option<([f32; 2], [f32; 2])> {
+        let (a, b) = self.projection.project_segment(a, b)?;
+        let flat = |p: [f64; 2]| [p[0] as f32 * self.scale[0], p[1] as f32 * self.scale[1]];
+        Some((flat(a), flat(b)))
     }
 
     pub(super) fn on_window(&self, p: Point) -> Option<[f32; 2]> {
@@ -343,7 +339,10 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
     editor.message = if hits.is_empty() {
         "nothing there".to_owned()
     } else {
-        format!("{} face(s) under the cursor (N for the next)", hits.len())
+        format!(
+            "{} face(s) under the cursor (Alt+click again for the next)",
+            hits.len()
+        )
     };
     editor.hits = hits;
     editor.corners.clear();
@@ -392,39 +391,44 @@ pub(super) fn corner_at_centre(
     found.is_some()
 }
 
+/// The outline of a drawn face's corners (a quad's run 0, 1, 3, 2), as segments.
+fn closed_segments(corners: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    let order = |k: usize| {
+        if corners.len() == 4 && k >= 2 {
+            5 - k
+        } else {
+            k
+        }
+    };
+    (0..corners.len()).map(move |k| (corners[order(k)], corners[order((k + 1) % corners.len())]))
+}
+
 /// A face's outline, in the colour.
 fn outline(ui: &Ui, screen: &Screen, editor: &Editor, face: &FaceBytes, colour: [f32; 4]) {
-    let corners: Vec<Option<[f32; 2]>> = if face[0] < 0x10 {
-        let mut c = editor.shown_corners(face);
-        // The quad's outline runs 0, 1, 3, 2.
-        if c.len() == 4 {
-            c.swap(2, 3);
+    let list = ui.get_foreground_draw_list();
+    if face[0] < 0x10 {
+        let corners = editor.shown_corners(face);
+        for (a, b) in closed_segments(&corners) {
+            if let Some((a, b)) = screen.segment(a, b) {
+                list.add_line(a, b, colour).thickness(2.0).build();
+            }
         }
-        c.into_iter().map(|p| screen.on_window(p)).collect()
-    } else {
-        // A marker: a cross where it stands.
-        let Some(p) = editor.shown_place(face) else {
-            return;
-        };
-        let Some(at) = screen.on_window(p) else {
-            return;
-        };
-        let list = ui.get_foreground_draw_list();
-        let r = ui.current_font_size() * 0.6;
-        list.add_line([at[0] - r, at[1]], [at[0] + r, at[1]], colour)
-            .thickness(2.0)
-            .build();
-        list.add_line([at[0], at[1] - r], [at[0], at[1] + r], colour)
-            .thickness(2.0)
-            .build();
+        return;
+    }
+    // A marker: a cross where it stands.
+    let Some(p) = editor.shown_place(face) else {
         return;
     };
-    let list = ui.get_foreground_draw_list();
-    for k in 0..corners.len() {
-        if let (Some(a), Some(b)) = (corners[k], corners[(k + 1) % corners.len()]) {
-            list.add_line(a, b, colour).thickness(2.0).build();
-        }
-    }
+    let Some(at) = screen.on_window(p) else {
+        return;
+    };
+    let r = ui.current_font_size() * 0.6;
+    list.add_line([at[0] - r, at[1]], [at[0] + r, at[1]], colour)
+        .thickness(2.0)
+        .build();
+    list.add_line([at[0], at[1] - r], [at[0], at[1] + r], colour)
+        .thickness(2.0)
+        .build();
 }
 
 /// The handle where it is: the middle of the points that move, with the window's places of the ends
@@ -504,13 +508,9 @@ fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
             let Some(bytes) = editor.image.faces.get(n as usize) else {
                 continue;
             };
-            let mut corners = editor.shown_corners(bytes);
-            if corners.len() == 4 {
-                corners.swap(2, 3);
-            }
-            let at: Vec<Option<[f32; 2]>> = corners.iter().map(|&p| screen.on_window(p)).collect();
-            for k in 0..at.len() {
-                if let (Some(a), Some(b)) = (at[k], at[(k + 1) % at.len()]) {
+            let corners = editor.shown_corners(bytes);
+            for (a, b) in closed_segments(&corners) {
+                if let Some((a, b)) = screen.segment(a, b) {
                     list.add_line(a, b, WIRE).build();
                 }
             }
@@ -519,10 +519,7 @@ fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
     if editor.show_gaps {
         let fixed = |m: [f64; 3]| -> Point { m.map(|v| (v * f64::from(UNIT)) as i32) };
         for g in &nearby.gaps {
-            if let (Some(a), Some(b)) = (
-                screen.on_window(fixed(g.from)),
-                screen.on_window(fixed(g.to)),
-            ) {
+            if let Some((a, b)) = screen.segment(fixed(g.from), fixed(g.to)) {
                 list.add_line(a, b, GAP).thickness(3.0).build();
             }
         }
@@ -531,7 +528,7 @@ fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
 
 /// The overlay: the faces taken away as ghosts, the selection outlined, the faces that follow a
 /// move, the corners, the handle, the pad's cursor.
-fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
+pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     let picked = editor.picked_face();
     draw_nearby(ui, screen, editor);
     if editor.show_ghosts {
@@ -557,18 +554,18 @@ fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     let picks = |ui: &Ui, places: &[Point], closed: bool| {
         let list = ui.get_foreground_draw_list();
         let r = ui.current_font_size() * 0.4;
-        let at: Vec<Option<[f32; 2]>> = places.iter().map(|&p| screen.on_window(p)).collect();
-        for k in 1..at.len() {
-            if let (Some(a), Some(b)) = (at[k - 1], at[k]) {
+        for pair in places.windows(2) {
+            if let Some((a, b)) = screen.segment(pair[0], pair[1]) {
                 list.add_line(a, b, NEW).thickness(2.0).build();
             }
         }
         if closed
-            && at.len() > 2
-            && let (Some(a), Some(b)) = (at[at.len() - 1], at[0])
+            && places.len() > 2
+            && let Some((a, b)) = screen.segment(places[places.len() - 1], places[0])
         {
             list.add_line(a, b, NEW).thickness(1.0).build();
         }
+        let at: Vec<Option<[f32; 2]>> = places.iter().map(|&p| screen.on_window(p)).collect();
         for p in at.into_iter().flatten() {
             list.add_circle(p, r, NEW).filled(true).build();
         }
@@ -742,9 +739,9 @@ fn game_place(screen: &Screen, at: [f32; 2]) -> [f64; 2] {
 }
 
 /// A click in the corner-picking mode: the face under the mouse is picked and its corner nearest the
-/// mouse is the corner chosen; it is also the first or the second of the two corners to merge (a
-/// third click starts again).
-fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+/// mouse is the corner chosen; it is also the next of the corners to merge. A plain click is the
+/// first or the second (a third starts again); `add` (Shift) adds one beyond two.
+fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bool) {
     pick_at(editor, &screen.projection, game_place(screen, at), false);
     let Some(face) = editor.picked_face() else {
         editor.refuse("not picked: no face there, click the ground or a wall");
@@ -767,57 +764,74 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         editor.refuse("not picked: that face has no corner in view");
         return;
     };
-    editor.choose_corner(point);
-    if editor.merge_picks.len() >= 2 {
+    if !add && editor.merge_picks.len() >= 2 {
         editor.merge_picks.clear();
+    }
+    if add && editor.merge_picks.iter().any(|c| c.point == point) {
+        editor.refuse(format!("not added: point {point} is picked already"));
+        return;
+    }
+    if add {
+        let before = std::mem::take(&mut editor.corners);
+        editor.choose_corner(point);
+        for p in before {
+            if !editor.corners.contains(&p) {
+                editor.corners.push(p);
+            }
+        }
+    } else {
+        editor.choose_corner(point);
     }
     editor
         .merge_picks
         .push(rc2k_core::stage_edit::weld::Corner { face, point });
     editor.refusal = None;
-    editor.message = match editor.merge_picks.len() {
+    let n = editor.merge_picks.len();
+    editor.message = match n {
         1 => format!("corner 1: point {point} of face {face}; click the second corner"),
-        _ => format!("corner 2: point {point} of face {face}; Ctrl+J merges the two"),
+        2 => format!(
+            "corner 2: point {point} of face {face}; Ctrl+J merges the two (Shift+click adds more)"
+        ),
+        _ => format!(
+            "corner {n}: point {point} of face {face}; Ctrl+J merges the {n} (Shift+click adds more)"
+        ),
     };
 }
 
-/// The merge menu's choice made: the two corners go to the merged place, one step of the session.
+/// The merge menu's choice made: the corners picked go to the merged place, one step of the session.
 fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
-    let [first, second] = editor.merge_picks[..] else {
+    use rc2k_core::stage_edit::selection::{COINCIDENT, coincident, with_coincident};
+    use rc2k_core::stage_edit::weld::merge_places;
+    if editor.merge_picks.len() < 2 {
         editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
         return;
-    };
-    let (here, there) = (
-        editor.image.points.get(first.point as usize).copied(),
-        editor.image.points.get(second.point as usize).copied(),
-    );
-    if here.zip(there).is_some_and(|(a, b)| {
-        !rc2k_core::stage_edit::selection::coincident(
-            &[a],
-            b,
-            rc2k_core::stage_edit::selection::COINCIDENT,
-        )
-        .is_empty()
-    }) {
-        editor.refuse("not merged: the two corners are at one place already");
+    }
+    let places: Vec<Point> = editor
+        .merge_picks
+        .iter()
+        .filter_map(|c| editor.image.points.get(c.point as usize).copied())
+        .collect();
+    // Corners that stand at one place already have nothing to merge.
+    if places.len() > 1
+        && places
+            .iter()
+            .all(|&p| !coincident(&[places[0]], p, COINCIDENT).is_empty())
+    {
+        editor.refuse("not merged: the corners are at one place already");
         return;
     }
     // Points kept apart at one corner's place go with it: a place counts once.
-    let did = rc2k_core::stage_edit::weld::plan(&editor.image, first, second, at)
-        .map(|moves| rc2k_core::stage_edit::selection::with_coincident(&editor.image.points, moves))
+    let did = merge_places(&editor.image, &editor.merge_picks, at)
+        .map(|moves| with_coincident(&editor.image.points, moves))
         .and_then(|moves| editor.session.move_points(&mut editor.image, &moves));
     match did {
         Ok(changed) => {
+            let count = editor.merge_picks.len();
             said(editor, Some(changed), "");
             editor.merge_picks.clear();
             editor.corners.clear();
             editor.refusal = None;
-            editor.message = format!(
-                "merged points {} and {}: {}",
-                first.point,
-                second.point,
-                at.name()
-            );
+            editor.message = format!("merged {count} corners: {}", at.name());
         }
         Err(why) => editor.refuse(format!("not merged: {why}")),
     }
@@ -917,7 +931,7 @@ fn hide_faces(editor: &mut Editor, hide: bool) {
 }
 
 /// What the editor's keys asked for (G grab, X Y Z, Enter, H, Ctrl+J), done where the mouse and the view are.
-fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let asks = std::mem::take(&mut editor.asks);
     if let Some(axis) = asks.lock
         && let Some(grab) = editor.grab.as_mut()
@@ -945,7 +959,7 @@ fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
 }
 
 /// The merge menu (Ctrl+J), at the mouse: where the merged corner goes. Escape or a click outside closes it.
-fn merge_menu(ui: &Ui, editor: &mut Editor) {
+pub(super) fn merge_menu(ui: &Ui, editor: &mut Editor) {
     const MENU: &str = "merge corners";
     if std::mem::take(&mut editor.merge_ask) {
         ui.open_popup(MENU);
@@ -965,7 +979,7 @@ fn merge_menu(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The mode of picking and the corners picked to merge, drawn over the scene.
-fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
+pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
     let list = ui.get_foreground_draw_list();
     let size = ui.current_font_size();
     let [w, _] = ui.io().display_size();
@@ -993,7 +1007,7 @@ fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
 }
 
 /// The mouse's work on the handle, the camera and the picking.
-fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let at = ui.mouse_pos();
     if editor.grab.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {
@@ -1026,10 +1040,24 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .max((at[1] - begun.from[1]).abs());
             if moved < super::boxsel::LEAST_BOX {
                 // Hardly moved: a click where it began.
-                if editor.mode == Mode::Corner {
-                    pick_merge_corner(editor, screen, begun.from);
+                if editor.tool != Tool::Move {
+                    add_corner(editor, &screen.projection, game_place(screen, begun.from));
+                } else if editor.mode == Mode::Corner {
+                    pick_merge_corner(editor, screen, begun.from, begun.combine == Combine::Add);
+                } else if ui.io().key_alt()
+                    && !editor.hits.is_empty()
+                    && near(editor.last_click, begun.from)
+                {
+                    // Alt+click again where the last click was: the next face under it.
+                    next_hit(editor);
+                    editor.message = format!(
+                        "face {} of the {} under the cursor",
+                        editor.picked + 1,
+                        editor.hits.len()
+                    );
                 } else {
                     click(editor, screen, begun.from, begun.combine == Combine::Add);
+                    editor.last_click = begun.from;
                 }
             } else {
                 super::boxsel::finish(editor, screen, begun.from, at, begun.combine);
@@ -1060,11 +1088,12 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if ui.is_mouse_clicked(MouseButton::Left) {
         let reach = GRAB * ui.current_font_size() / 13.0;
         if editor.tool != Tool::Move {
-            let game = [
-                f64::from(at[0] / screen.scale[0]),
-                f64::from(at[1] / screen.scale[1]),
-            ];
-            add_corner(editor, &screen.projection, game);
+            // A click adds a corner or a point; a drag is a box that chooses faces (the faces chosen
+            // lend their lights and their look to what is made).
+            editor.boxing = Some(Boxing {
+                from: at,
+                combine: Combine::of_keys(ui.io().key_shift(), ui.io().key_ctrl()),
+            });
             return;
         }
         if let Some(view) = handle_view(screen, editor) {
@@ -1086,6 +1115,11 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             combine: Combine::of_keys(ui.io().key_shift(), ui.io().key_ctrl()),
         });
     }
+}
+
+/// Whether two places of the window (pixels) are within a few pixels of each other.
+fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).abs() <= CLICK_REACH && (a[1] - b[1]).abs() <= CLICK_REACH
 }
 
 /// The place on a line of sight `distance` along it, in the points' fixed point.
@@ -1321,7 +1355,7 @@ pub(super) fn make_new(editor: &mut Editor) {
 }
 
 /// The faces selected that a look can be changed on (drawn, there).
-fn looks_to_change(editor: &Editor) -> Vec<u32> {
+pub(super) fn looks_to_change(editor: &Editor) -> Vec<u32> {
     editor
         .selected
         .iter()
@@ -1333,8 +1367,24 @@ fn looks_to_change(editor: &Editor) -> Vec<u32> {
         .collect()
 }
 
+/// The switches `set` put on the selected faces and `clear` taken off them.
+pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
+    let faces = looks_to_change(editor);
+    if faces.is_empty() {
+        editor.message = "select a drawn face first".to_owned();
+        return;
+    }
+    match editor
+        .session
+        .change_looks(&mut editor.image, &faces, |l| l.with_switches(set, clear))
+    {
+        Ok(changed) => said(editor, Some(changed), ""),
+        Err(why) => editor.message = format!("not changed: {why}"),
+    }
+}
+
 /// The texture put on the selected faces.
-fn retexture_selected(editor: &mut Editor, texture: u16) {
+pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
@@ -1349,692 +1399,15 @@ fn retexture_selected(editor: &mut Editor, texture: u16) {
     }
 }
 
-/// The surfaces the stage's textures have, once each in order.
-fn stage_surfaces(editor: &Editor) -> Vec<u8> {
-    let mut kinds: Vec<u8> = editor
-        .textures
-        .iter()
-        .flat_map(|t| t.surfaces.iter().copied())
-        .collect();
-    kinds.sort_unstable();
-    kinds.dedup();
-    kinds
-}
-
-/// The surfaces as words.
-fn surface_words(kinds: &[u8]) -> String {
-    if kinds.is_empty() {
-        "unknown".to_owned()
-    } else {
-        kinds
-            .iter()
-            .map(|&k| surface_name(k))
-            .collect::<Vec<_>>()
-            .join(", ")
-    }
-}
-
-/// The texture picker: the textures the stage's faces use, filtered by surface (a face's surface is the
-/// one its texture has, so a surface is chosen by choosing a texture of it).
-fn textures_ui(ui: &Ui, editor: &mut Editor) {
-    let kinds = stage_surfaces(editor);
-    let mut names: Vec<String> = vec!["every surface".to_owned()];
-    names.extend(kinds.iter().map(|&k| surface_name(k).to_owned()));
-    let mut at = editor
-        .surface_filter
-        .and_then(|k| kinds.iter().position(|&x| x == k))
-        .map_or(0, |p| p + 1);
-    ui.set_next_item_width(ui.current_font_size() * 9.0);
-    if ui.combo_simple_string("Surface", &mut at, &names) {
-        editor.surface_filter = at.checked_sub(1).map(|p| kinds[p]);
-    }
-    let shown: Vec<_> = editor
-        .textures
-        .iter()
-        .filter(|t| {
-            editor
-                .surface_filter
-                .is_none_or(|k| t.surfaces.contains(&k))
-        })
-        .cloned()
-        .collect();
-    ui.child_window("textures")
-        .size([0.0, ui.text_line_height_with_spacing() * TEXTURE_ROWS])
-        .border(true)
-        .build(ui, || {
-            for t in &shown {
-                let label = format!(
-                    "texture {}: {}, {} face(s)##texture{}",
-                    t.texture,
-                    surface_words(&t.surfaces),
-                    t.faces,
-                    t.texture
-                );
-                if ui
-                    .selectable_config(&label)
-                    .selected(editor.chosen_texture == Some(t.texture))
-                    .build()
-                {
-                    editor.chosen_texture = Some(t.texture);
-                }
-            }
-        });
-    let chosen = editor.chosen_texture;
-    let selected = looks_to_change(editor).len();
-    {
-        let _off = ui.begin_disabled_with_cond(chosen.is_none() || selected == 0);
-        if ui.button(format!("Put on the {selected} selected face(s)"))
-            && let Some(t) = chosen
-        {
-            retexture_selected(editor, t);
-        }
-    }
-    ui.same_line();
-    {
-        let _off = ui.begin_disabled_with_cond(chosen.is_none());
-        if ui.button("Use for new faces")
-            && let Some(t) = chosen
-        {
-            editor.new_look.texture = t;
-        }
-        ui.same_line();
-        if ui.button("Show a face with it") {
-            editor.look_at = chosen
-                .and_then(|t| editor.textures.iter().find(|e| e.texture == t))
-                .map(|e| e.example);
-        }
-    }
-    ui.separator();
-    ui.text(format!(
-        "{} texture(s) in the stage's table ({} past the first {BYTE_TEXTURES})",
-        editor.texture_table().iter().filter(|&&k| k != 0).count(),
-        editor.extras.textures.len()
-    ));
-    ui.set_next_item_width(ui.current_font_size() * 5.0);
-    ui.input_int("Add: stage", &mut editor.add_from.0);
-    ui.same_line();
-    ui.set_next_item_width(ui.current_font_size() * 5.0);
-    ui.input_int("texture", &mut editor.add_from.1);
-    ui.same_line();
-    if ui.button("Add to the stage") {
-        let (stage, texture) = editor.add_from;
-        editor.add_texture = Some((stage.max(0) as u32, texture.max(0) as u32));
-    }
-    ui.set_next_item_width(ui.current_font_size() * 14.0);
-    ui.input_text("Picture file", &mut editor.picture_path)
-        .build();
-    ui.same_line();
-    {
-        let _off = ui.begin_disabled_with_cond(
-            editor.chosen_texture.is_none() || !matches!(editor.target, Target::Stage(_)),
-        );
-        if ui.button("Add it as a texture") {
-            editor.add_picture = Some(editor.picture_path.clone());
-        }
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
-        "Your own picture (a PCX or PNG, at most 256 x 256, named as given or inside the mod's folder) \
-         becomes a texture of a stage of the mod, with the surface of the texture chosen in the list. \
-         A face's surface (tarmac, gravel, grass ...) is the one its texture has: put another texture on it to \
-         change it. The scene shows a new texture at once. A stage of a mod may have more than 256 textures \
-         (it is then saved in the extended course format): add one from another stage's table, then put it on \
-         faces.",
-    );
-}
-
-/// What new faces look like, and the buttons that set it.
-fn new_look_ui(ui: &Ui, editor: &mut Editor) {
-    let look = editor.new_look;
-    let surfaces = editor
-        .textures
-        .iter()
-        .find(|t| t.texture == look.texture)
-        .map(|t| surface_words(&t.surfaces));
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    if look.texture == 0 {
-        ui.text_colored(
-            WARNING,
-            "New faces: no texture chosen yet (open \"Textures of the stage\" and choose one, or copy the picked face's look)",
-        );
-    } else {
-        ui.text(format!(
-            "New faces: texture {} ({}), type {}, switches {:#06x}",
-            look.texture,
-            surfaces.unwrap_or_else(|| "its surface is not known".to_owned()),
-            look.kind,
-            look.switches
-        ));
-    }
-    let picked = editor
-        .picked_face()
-        .and_then(|f| editor.image.faces.get(f as usize))
-        .filter(|f| is_drawn(f))
-        .map(Look::of);
-    let _off = ui.begin_disabled_with_cond(picked.is_none());
-    if ui.button("Copy the picked face's look")
-        && let Some(l) = picked
-    {
-        editor.new_look = l;
-    }
-}
-
-/// The new-face tool's part of the window.
-fn face_tool(ui: &Ui, editor: &mut Editor) {
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "1. Choose a texture (below). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
-             first corner again to close the face (three corners make a triangle), or press Make the face. A corner \
-             within a unit of a point the stage has joins it; the first face selected lends its lights.",
-        );
-    }
-    new_look_ui(ui, editor);
-    for (k, corner) in editor.new_corners.iter().enumerate() {
-        ui.text(match corner {
-            Corner::Point(p) => format!("corner {}: point {p}", k + 1),
-            Corner::New(p) => format!("corner {}: new, at {}", k + 1, units_text(*p)),
-        });
-    }
-    let count = editor.new_corners.len();
-    if ui.button("Make the face") {
-        make_new(editor);
-    }
-    ui.same_line();
-    {
-        let _off = ui.begin_disabled_with_cond(count == 0);
-        if ui.button("Take the last corner back") {
-            editor.new_corners.pop();
-            editor.refusal = None;
-            editor.message = format!("{} corner(s) picked", editor.new_corners.len());
-        }
-        ui.same_line();
-        if ui.button("Clear the corners") {
-            editor.new_corners.clear();
-            editor.refusal = None;
-            editor.message = "the corners are cleared".to_owned();
-        }
-    }
-}
-
-/// The wall tool's part of the window.
-fn wall_tool(ui: &Ui, editor: &mut Editor) {
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "1. Choose a texture (below). 2. Click the ground near each point the wall runs along, in order (the \
-             nearest corner of the face is taken). 3. Set the height, then press Make the wall. The wall is upright \
-             two-sided faces from the points up to the height; solid, it also marks the ground faces on its two sides, \
-             so that a car crossing the line meets a wall.",
-        );
-    }
-    new_look_ui(ui, editor);
-    ui.set_next_item_width(ui.current_font_size() * 6.0);
-    if ui.input_float("Height (units)", &mut editor.wall_height) {
-        editor.wall_height = editor.wall_height.max(SMALLEST_STEP);
-    }
-    ui.same_line();
-    ui.checkbox("Solid", &mut editor.wall_solid);
-    let run: Vec<String> = editor.wall_run.iter().map(u32::to_string).collect();
-    ui.text(if run.is_empty() {
-        "No points picked yet".to_owned()
-    } else {
-        format!("Points: {}", run.join(", "))
-    });
-    let count = editor.wall_run.len();
-    if ui.button("Make the wall") {
-        make_new(editor);
-    }
-    ui.same_line();
-    let _off = ui.begin_disabled_with_cond(count == 0);
-    if ui.button("Take the last point back") {
-        editor.wall_run.pop();
-        editor.refusal = None;
-        editor.message = format!("{} point(s) picked", editor.wall_run.len());
-    }
-    ui.same_line();
-    if ui.button("Clear the points") {
-        editor.wall_run.clear();
-        editor.refusal = None;
-        editor.message = "the points are cleared".to_owned();
-    }
-}
-
-/// The tools' radio buttons and the part of the window of the tool that is up.
-fn tools(ui: &Ui, editor: &mut Editor) {
-    ui.text("Tool");
-    for (tool, name) in [
-        (Tool::Move, "Move"),
-        (Tool::Face, "New face"),
-        (Tool::Wall, "New wall"),
-    ] {
-        ui.same_line();
-        if ui.radio_button_bool(name, editor.tool == tool) && editor.tool != tool {
-            editor.tool = tool;
-        }
-    }
-    match editor.tool {
-        Tool::Move => move_tool(ui, editor),
-        Tool::Face => face_tool(ui, editor),
-        Tool::Wall => wall_tool(ui, editor),
-    }
-    status_ui(ui, editor);
-}
-
-/// What the last action did, or why it was refused: under the tool's buttons, where it is seen.
-fn status_ui(ui: &Ui, editor: &Editor) {
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    // A refusal shows until something else is said (the message then differs from it).
-    if let Some(why) = editor
-        .refusal
-        .as_ref()
-        .filter(|why| **why == editor.message)
-    {
-        ui.text_colored(REFUSED, why);
-    } else if !editor.message.is_empty() {
-        ui.text_colored(STATUS, &editor.message);
-    }
-}
-
-/// The stage of a mod: what the editor saves as, and the form for a new stage from the one open.
-fn stage_ui(ui: &Ui, editor: &mut Editor) {
-    if let Target::Stage(stage) = &editor.target {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text(format!(
-            "A stage of the mod {}: {} (the game's stage {}). Saving writes its whole course.",
-            editor.mod_id, stage.name, editor.stage
-        ));
-        return;
-    }
-    if std::mem::take(&mut editor.form.show) {
-        ui.set_next_item_open(true);
-    }
-    if !ui.collapsing_header("New stage of a mod from this one", TreeNodeFlags::empty()) {
-        return;
-    }
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "Makes a stage in the mod named below (its field is further down), with this stage's texts, map, pictures and \
-             settings. It is raced from a rally of the mod (rallies/<name>.toml) once the editor is closed.",
-        );
-    }
-    let mut kind = usize::from(editor.form.kind == NewKind::Copy);
-    if ui.combo_simple_string(
-        "Made of",
-        &mut kind,
-        &[
-            "Flat ground with a straight road",
-            "A copy of this stage as it is now",
-        ],
-    ) {
-        editor.form.kind = if kind == 0 {
-            NewKind::Flat
-        } else {
-            NewKind::Copy
-        };
-    }
-    ui.input_text("Stage name", &mut editor.form.name).build();
-    ui.input_text("Shown as", &mut editor.form.display).build();
-    if editor.form.kind == NewKind::Flat {
-        ui.input_int("Checkpoints of road", &mut editor.form.span);
-    }
-    if ui.button("Create the stage in the mod") {
-        editor.form.create = true;
-    }
-}
-
 /// A place in units as the panel writes it.
-fn units_text(p: Point) -> String {
+pub(super) fn units_text(p: Point) -> String {
     let u = |v: i32| f64::from(v) / f64::from(UNIT);
     format!("{:.3}, {:.3}, {:.3}", u(p[0]), u(p[1]), u(p[2]))
 }
 
-/// The move tool's part of the window.
-fn move_tool(ui: &Ui, editor: &mut Editor) {
-    ui.text("Move");
-    ui.same_line();
-    if ui.radio_button_bool(
-        format!("faces selected ({})", editor.selected.len()),
-        editor.mode == Mode::Faces,
-    ) && editor.mode != Mode::Faces
-    {
-        switch_mode(editor);
-    }
-    ui.same_line();
-    if ui.radio_button_bool("one corner", editor.mode == Mode::Corner)
-        && editor.mode != Mode::Corner
-    {
-        switch_mode(editor);
-    }
-    if editor.mode == Mode::Corner {
-        let numbers = editor.picked_points();
-        if numbers.is_empty() {
-            ui.text_disabled("Pick a face, then one of its corners.");
-        }
-        for (k, p) in numbers.into_iter().enumerate() {
-            let chosen = editor.corners.contains(&p);
-            if ui.radio_button_bool(format!("corner {} (point {p})##corner{k}", k + 1), chosen) {
-                editor.choose_corner(p);
-            }
-            if k % 2 == 0 {
-                ui.same_line();
-            }
-        }
-    }
-    let points = editor.moving_points();
-    if points.is_empty() {
-        ui.text_disabled("Nothing to move yet.");
-    } else {
-        let shown: Vec<Point> = points.iter().filter_map(|&p| editor.shown(p)).collect();
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        if let [only] = shown.as_slice() {
-            ui.text(format!(
-                "Point {} at {} (x, y up, z)",
-                points[0],
-                units_text(*only)
-            ));
-        } else if let Some(middle) = handle::centre(&shown) {
-            ui.text(format!(
-                "{} points, handle at {}",
-                points.len(),
-                units_text(middle)
-            ));
-        }
-        let followers = editor.followers();
-        if followers.is_empty() {
-            ui.text_disabled("No other face uses these points.");
-        } else {
-            let list: Vec<String> = followers
-                .iter()
-                .take(MOST_LISTED)
-                .map(u32::to_string)
-                .collect();
-            ui.text_colored(
-                FOLLOWS,
-                format!(
-                    "{} other face(s) share these points and move with them (orange): {}{}",
-                    followers.len(),
-                    list.join(", "),
-                    if followers.len() > MOST_LISTED {
-                        ", ..."
-                    } else {
-                        ""
-                    }
-                ),
-            );
-        }
-    }
-    ui.set_next_item_width(ui.current_font_size() * 6.0);
-    if ui.input_float("Step (units)", &mut editor.step) {
-        editor.step = editor.step.max(SMALLEST_STEP);
-    }
-    ui.same_line();
-    ui.checkbox("Snap drags to the step", &mut editor.snap);
-    let _off = ui.begin_disabled_with_cond(points.is_empty());
-    for (name, direction) in [
-        ("x-", [-1, 0, 0]),
-        ("x+", [1, 0, 0]),
-        ("y-", [0, -1, 0]),
-        ("y+", [0, 1, 0]),
-        ("z-", [0, 0, -1]),
-        ("z+", [0, 0, 1]),
-    ] {
-        if ui.button(name) {
-            nudge(editor, direction, ui.io().key_shift());
-        }
-        ui.same_line();
-    }
-    ui.text("nudge");
-}
-
-/// The window.
-/// The steps of "How to": each a short heading and what to do (the wiki's "How to" says the same).
-const HOW_TO: [(&str, &str); 10] = [
-    (
-        "Fly",
-        "W A S D fly, E up, Q down, Shift four times faster; the keypad + and - change the speed (it is shown in the keys list below), the mouse wheel moves the camera forward and back along the view; hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
-    ),
-    (
-        "The whole stage",
-        "M (or the button) shows every face of the stage at once from above, with no draw distance: drag to pan, the wheel zooms, the right button turns and tilts, R fits the stage again, M goes back to the camera. Editing waits for the camera.",
-    ),
-    (
-        "Pick",
-        "Click a face: the panel says what it is (type, texture, surface). Shift+click adds to the selection, a drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away), N picks the next face under the cursor, Tab switches between picking faces and corners.",
-    ),
-    (
-        "Take away",
-        "With a face picked press Del (or the button) to take it away, again to put it back. Objects taken away show when the stage is loaded again.",
-    ),
-    (
-        "Move",
-        "Drag an axis of the handle, or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps. The move tool's mode picks faces or one corner.",
-    ),
-    (
-        "Add a face or a wall",
-        "New face: 1. pick the New face tool. 2. Choose a texture (Textures of the stage, or copy the picked face's look). 3. Click the ground for each corner round the edge. 4. Click the first corner again to close the face (or press Make the face); three corners make a triangle. New wall: 1. pick the New wall tool. 2. Choose a texture and a height. 3. Click the ground along the wall, point after point. 4. Press Make the wall. The line under the buttons says what each click did, or why it was refused. Undo (Ctrl+Z) takes a new face or wall away whole.",
-    ),
-    (
-        "Textures",
-        "Under \"Textures of the stage\" choose a texture and put it on the selected faces, or use it for new faces. A stage of a mod may add textures of other stages or of your own pictures.",
-    ),
-    (
-        "Save",
-        "Name the mod and press Save (Ctrl+S). The edits go into the mod as an edit list, or, for a stage of the mod's own, as the whole course. The game sees it when the editor is closed.",
-    ),
-    (
-        "New stage",
-        "On the advanced page open the list of stages and choose \"new stage\", name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from. It is saved in the mod at once.",
-    ),
-    (
-        "Race it",
-        "Close the editor (Esc), switch the mod on in the advanced options and choose the stage (or a rally of the mod) in the stage choice; a new stage is raced like any other.",
-    ),
-];
-
-/// The collapsible "How to".
-fn how_to_ui(ui: &Ui) {
-    if !ui.collapsing_header("How to use the editor", TreeNodeFlags::empty()) {
-        return;
-    }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    for (n, (heading, text)) in HOW_TO.iter().enumerate() {
-        ui.text(format!("{}. {heading}: {text}", n + 1));
-    }
-}
-
-fn window(ui: &Ui, editor: &mut Editor) {
-    let scale = ui.current_font_size() / 13.0;
-    let height = ui.io().display_size()[1] * TALL;
-    ui.window("Stage editor")
-        .size([WIDTH * scale, height], Condition::FirstUseEver)
-        .position([20.0, 20.0], Condition::FirstUseEver)
-        .bg_alpha(0.7)
-        .build(|| {
-            how_to_ui(ui);
-            let list = editor.session.list();
-            {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text(format!(
-                    "Stage {} - {} taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed",
-                    editor.stage,
-                    list.removed.len(),
-                    list.moved.len(),
-                    list.added_faces.len(),
-                    list.added_points.len(),
-                    list.changed.len()
-                ));
-            }
-            if editor.stale {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_colored(
-                    NEW,
-                    "The scene shows some of these edits after the stage is loaded again (a moment after the last edit).",
-                );
-                if ui.button("Load it again now (R)") {
-                    editor.reload = true;
-                }
-            }
-            ui.separator();
-            match &editor.facts {
-                Some(facts) => {
-                    for line in &facts.lines {
-                        let _wrap = ui.push_text_wrap_pos(0.0);
-                        ui.text(line);
-                    }
-                }
-                None => ui.text_disabled("Click a face to see what it is."),
-            }
-            let away = editor.picked_face().is_some_and(|f| editor.session.is_removed(f));
-            let picked = editor.picked_face().is_some();
-            {
-                let _off = ui.begin_disabled_with_cond(!picked);
-                if ui.button(if away { "Put back (Del)" } else { "Take away (Del)" }) {
-                    toggle_removed(editor);
-                }
-                ui.same_line();
-                if ui.button("Next face under cursor (N)") {
-                    next_hit(editor);
-                }
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(!editor.session.can_undo());
-                if ui.button("Undo (Ctrl+Z)") {
-                    undo(editor);
-                }
-            }
-            ui.same_line();
-            {
-                let _off = ui.begin_disabled_with_cond(!editor.session.can_redo());
-                if ui.button("Redo (Ctrl+Y)") {
-                    redo(editor);
-                }
-            }
-            ui.separator();
-            tools(ui, editor);
-            ui.separator();
-            stage_ui(ui, editor);
-            ui.separator();
-            if ui.collapsing_header("Textures of the stage", TreeNodeFlags::empty()) {
-                textures_ui(ui, editor);
-            }
-            ui.separator();
-            ui.checkbox("Show the faces taken away", &mut editor.show_ghosts);
-            if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
-                editor.nearby_stale = true;
-            }
-            ui.same_line();
-            if ui.checkbox("Gaps (red) (V)", &mut editor.show_gaps) {
-                editor.nearby = None;
-            }
-            if ui.button("Camera behind the car (C)") {
-                editor.behind_car = true;
-            }
-            ui.same_line();
-            if ui.button(if editor.map.is_some() {
-                "Back to the camera (M)"
-            } else {
-                "The whole stage (M)"
-            }) {
-                editor.toggle_map();
-            }
-            {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                let [x, y, z] = editor.camera.place;
-                ui.text(format!(
-                    "Flying speed {} units/s (keypad + and -; Shift four times faster; the mouse wheel moves the camera along the view). Camera at {x:.1}, {y:.1}, {z:.1}",
-                    SPEEDS[editor.speed]
-                ));
-            }
-            if editor.pad_seen {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled(
-                    "Pad: A pick, B take away / put back, X next face, Y faces / corner (with the new face or wall tool: make it), \
-                     shoulders undo / redo, D-pad and stick presses nudge, Start saves, Back and Start close.",
-                );
-            }
-            if ui.collapsing_header("Keys and gamepad", TreeNodeFlags::empty()) {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text(format!(
-                    "Fly: W A S D, Q down, E up, Shift four times faster; the right mouse button turns. Speed {} units/s (keypad + and -); the mouse wheel moves the camera forward and back.",
-                    SPEEDS[editor.speed]
-                ));
-                ui.text(
-                    "Whole stage: M. Left button pans, wheel zooms, right button turns and tilts; W A S D pan, \
-                     Q E zoom, the arrows turn and tilt, R fits the stage again.",
-                );
-                ui.text(
-                    "Blender keys: Tab switches picking faces and corners (shown at the top right); G grabs the \
-                     selection and moves it with the mouse (X, Y, Z lock an axis, the same key lets it go; a click or \
-                     Enter keeps the move, Escape or a right click cancels it; one undo step); H hides the picked faces, \
-                     Alt+H shows them; Z shows the wireframe round the camera, V the gaps in red (edges no other face covers); Shift+click adds to the selection; drag a box to choose what is inside (Shift adds, Ctrl takes away); N picks the next face under the cursor. \
-                     Merge: picking corners, click the first corner and then the second, press Ctrl+J and choose At \
-                     first, At second or At middle (the end edges of two walls merge top with top, foot with foot).",
-                );
-                ui.text(
-                    "Move: drag a handle axis, or nudge by the step with the arrow keys (x, z) and Page Up / Down (y), \
-                     Shift for ten steps. Shift+click adds a face to the selection.",
-                );
-                ui.text(
-                    "New faces and walls: pick the tool, click the ground for each corner or point, then make it; \
-                     undo takes it away again. Taking an object away shows after the stage is loaded again.",
-                );
-                ui.text(
-                    "Gamepad: the left stick flies, the right stick turns, the triggers go down / up, A picks at the cross, \
-                     B takes away, X next face, Y faces / corner (or makes the new face or wall), the shoulders undo / redo, the D-pad nudges x / z, \
-                     the stick presses y, Back the speed, Start saves, Back and Start together close.",
-                );
-            }
-            ui.separator();
-            ui.input_text("Mod", &mut editor.mod_id).build();
-            let what = match editor.target {
-                Target::Edits => "Save into the mod",
-                Target::Stage(_) => "Save the stage",
-            };
-            if ui.button(if editor.session.changed() {
-                format!("{what} (Ctrl+S) *")
-            } else {
-                format!("{what} (Ctrl+S)")
-            }) {
-                save_now(editor);
-            }
-            ui.same_line();
-            if ui.button("Close (Esc)") {
-                editor.request_close();
-            }
-        });
-}
-
-/// The editor's part of a debug UI frame.
-pub fn build(o: &Owners<'static>, ui: &Ui) {
-    let mut guard = state::lock();
-    let Some(editor) = guard.as_mut() else {
-        return;
-    };
-    if editor.map.is_some() {
-        match super::overview::draw(ui, editor, &mut |face| {
-            super::run::first_surface(o.race, face)
-        }) {
-            Some(Ok(place)) => editor.jump_to(place),
-            Some(Err(why)) => editor.refuse(why),
-            None => {}
-        }
-    } else if let Some(screen) = Screen::of(o, ui) {
-        blender_keys(ui, &screen, editor);
-        mouse(ui, &screen, editor);
-        overlay(ui, &screen, editor);
-        picking_marks(ui, &screen, editor);
-        super::boxsel::draw(ui, &screen, editor);
-    }
-    window(ui, editor);
-    merge_menu(ui, editor);
-    close_question(ui, editor);
-}
-
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save
 /// (close) or Cancel (stay; Escape is Cancel too).
-fn close_question(ui: &Ui, editor: &mut Editor) {
+pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
     use rc2k_core::stage_edit::closing::{Answer, follow};
     const TITLE: &str = "Unsaved changes";
     if editor.confirm_close && !ui.is_popup_open(TITLE) {
@@ -2075,4 +1448,8 @@ fn close_question(ui: &Ui, editor: &mut Editor) {
     let (save, close) = follow(answer);
     let saved = !save || save_now(editor);
     editor.close = close && saved;
+    if !editor.close {
+        // Stayed (Cancel, or the save failed): the window's close is not carried on.
+        editor.quit_after = false;
+    }
 }

@@ -1,0 +1,348 @@
+//! The editor's windows, laid out as Blender lays out its own: a tool shelf on the left (T), the Item
+//! panel on the right (N), a status bar along the bottom, the mode at the top right of the view,
+//! and the help in a window of its own (F1). The windows keep to the display's size and the
+//! places they are given are remembered by the debug UI's own settings.
+
+use super::panel::{
+    Screen, blender_keys, close_question, merge_menu, mouse, overlay, picking_marks, redo,
+    save_now, toggle_removed, undo,
+};
+use super::state::{self, Editor, Target, Tool};
+use super::{help, item_panel};
+use crate::owners::Owners;
+use dear_imgui_rs::{Condition, Ui, WindowFlags};
+
+/// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
+/// for (13 pixels); they grow with the font and never take more than a share of the display.
+const ITEM_WIDTH: f32 = 340.0;
+const SHELF_WIDTH: f32 = 190.0;
+const ITEM_SHARE: f32 = 0.42;
+const SHELF_SHARE: f32 = 0.26;
+/// The look of the window's background.
+const BACKGROUND: f32 = 0.82;
+/// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
+const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
+const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
+/// The colour of a mark that edits are unsaved.
+const UNSAVED: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+
+/// The display as the windows are laid out in it.
+pub(super) struct Frame {
+    pub width: f32,
+    pub height: f32,
+    /// The font size over the one the sizes above are for.
+    pub scale: f32,
+    /// Where the panels start from the top (under the mode's line).
+    top: f32,
+    /// The status bar's height.
+    bar: f32,
+    /// The space between a window and what is next to it.
+    gap: f32,
+}
+
+impl Frame {
+    fn of(ui: &Ui) -> Self {
+        let [width, height] = ui.io().display_size();
+        let size = ui.current_font_size();
+        Self {
+            width,
+            height,
+            scale: size / 13.0,
+            top: size * 2.3,
+            bar: ui.text_line_height_with_spacing() * 2.0 + size * 1.1,
+            gap: size * 0.4,
+        }
+    }
+
+    /// The tall panels' height: from under the mode's line to the status bar.
+    fn panel_height(&self) -> f32 {
+        (self.height - self.top - self.bar - self.gap).max(self.bar)
+    }
+
+    fn item_width(&self) -> f32 {
+        (ITEM_WIDTH * self.scale).min(self.width * ITEM_SHARE)
+    }
+
+    fn shelf_width(&self) -> f32 {
+        (SHELF_WIDTH * self.scale).min(self.width * SHELF_SHARE)
+    }
+}
+
+/// The editor's part of a debug UI frame.
+pub fn build(o: &Owners<'static>, ui: &Ui) {
+    let mut guard = state::lock();
+    let Some(editor) = guard.as_mut() else {
+        return;
+    };
+    if editor.map.is_some() {
+        match super::overview::draw(ui, editor, &mut |face| {
+            super::run::first_surface(o.race, face)
+        }) {
+            Some(Ok(place)) => editor.jump_to(place),
+            Some(Err(why)) => editor.refuse(why),
+            None => {}
+        }
+    } else if let Some(screen) = Screen::of(o, ui) {
+        blender_keys(ui, &screen, editor);
+        mouse(ui, &screen, editor);
+        overlay(ui, &screen, editor);
+        picking_marks(ui, &screen, editor);
+        super::boxsel::draw(ui, &screen, editor);
+    }
+    windows(ui, editor);
+    merge_menu(ui, editor);
+    close_question(ui, editor);
+}
+
+/// All the editor's windows.
+fn windows(ui: &Ui, editor: &mut Editor) {
+    let frame = Frame::of(ui);
+    // A display of another size (or a window found outside it) puts the windows back at their
+    // first places.
+    let display = [frame.width, frame.height];
+    let refit = std::mem::take(&mut editor.panels.refit) || editor.panels.placed_for != display;
+    editor.panels.placed_for = display;
+    if editor.panels.shelf {
+        shelf(ui, editor, &frame, refit);
+    }
+    if editor.panels.item {
+        item(ui, editor, &frame, refit);
+    }
+    status_bar(ui, editor, &frame);
+    if editor.panels.help {
+        help::window(ui, editor, &frame);
+    }
+}
+
+/// Whether the window being built lies inside the display (it does not when the display is
+/// smaller than when its place was saved).
+fn inside(ui: &Ui, frame: &Frame) -> bool {
+    let (at, size) = (ui.window_pos(), ui.window_size());
+    at[0] >= -1.0
+        && at[1] >= -1.0
+        && at[0] + size[0] <= frame.width + 1.0
+        && at[1] + size[1] <= frame.height + 1.0
+}
+
+/// The tool shelf: the tools, the edits and views, the mod to save into.
+fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let mut open = true;
+    let mut lost = false;
+    ui.window("Tools##edit_shelf")
+        .opened(&mut open)
+        .size([frame.shelf_width(), frame.panel_height()], when)
+        .position([frame.gap, frame.top], when)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            lost = !inside(ui, frame);
+            let wide = ui.content_region_avail()[0];
+            for (tool, name, key) in [
+                (Tool::Move, "Move", "1"),
+                (Tool::Face, "New face", "2"),
+                (Tool::Wall, "New wall", "3"),
+            ] {
+                if ui
+                    .selectable_config(format!("{name}  ({key})"))
+                    .selected(editor.tool == tool)
+                    .build()
+                {
+                    editor.tool = tool;
+                }
+            }
+            ui.separator();
+            ui.text("Edit");
+            let picked = editor.picked_face();
+            {
+                let _off = ui.begin_disabled_with_cond(picked.is_none());
+                let away = picked.is_some_and(|f| editor.session.is_removed(f));
+                if ui.button_with_size(
+                    if away {
+                        "Put back (Del)"
+                    } else {
+                        "Take away (Del)"
+                    },
+                    [wide, 0.0],
+                ) {
+                    toggle_removed(editor);
+                }
+                if ui.button_with_size("Hide (H)", [wide, 0.0]) {
+                    editor.asks.hide = Some(true);
+                }
+            }
+            if ui.button_with_size("Show hidden (Alt+H)", [wide, 0.0]) {
+                editor.asks.hide = Some(false);
+            }
+            {
+                let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 2);
+                if ui.button_with_size("Merge corners (Ctrl+J)", [wide, 0.0]) {
+                    editor.asks.merge = true;
+                }
+            }
+            {
+                let _off = ui.begin_disabled_with_cond(!editor.session.can_undo());
+                if ui.button_with_size("Undo (Ctrl+Z)", [wide, 0.0]) {
+                    undo(editor);
+                }
+            }
+            {
+                let _off = ui.begin_disabled_with_cond(!editor.session.can_redo());
+                if ui.button_with_size("Redo (Ctrl+Y)", [wide, 0.0]) {
+                    redo(editor);
+                }
+            }
+            ui.text_disabled("G grabs with the mouse");
+            ui.separator();
+            ui.text("View");
+            ui.checkbox("Faces taken away", &mut editor.show_ghosts);
+            if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
+                editor.nearby_stale = true;
+            }
+            if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
+                editor.nearby = None;
+            }
+            if ui.button_with_size("Behind the car (C)", [wide, 0.0]) {
+                editor.behind_car = true;
+            }
+            if ui.button_with_size(
+                if editor.map.is_some() {
+                    "Back to the camera (M)"
+                } else {
+                    "The whole stage (M)"
+                },
+                [wide, 0.0],
+            ) {
+                editor.toggle_map();
+            }
+            {
+                let [x, y, z] = editor.camera.place;
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_disabled(format!(
+                    "Flying {} units/s (keypad + and -)\nCamera at {x:.1}, {y:.1}, {z:.1}",
+                    state::SPEEDS[editor.speed]
+                ));
+            }
+            ui.separator();
+            ui.text("Mod");
+            ui.set_next_item_width(wide);
+            ui.input_text("##mod", &mut editor.mod_id).build();
+            let what = match editor.target {
+                Target::Edits => "Save",
+                Target::Stage(_) => "Save stage",
+            };
+            if ui.button_with_size(
+                if editor.session.changed() {
+                    format!("{what} (Ctrl+S) *")
+                } else {
+                    format!("{what} (Ctrl+S)")
+                },
+                [wide, 0.0],
+            ) {
+                save_now(editor);
+            }
+            if ui.button_with_size("Close (Esc)", [wide, 0.0]) {
+                editor.request_close();
+            }
+            if ui.button_with_size("Help (F1)", [wide, 0.0]) {
+                editor.panels.help = !editor.panels.help;
+            }
+        });
+    editor.panels.shelf = open;
+    editor.panels.refit |= lost;
+}
+
+/// The Item panel (N).
+fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let width = frame.item_width();
+    let mut open = true;
+    let mut lost = false;
+    ui.window("Item##edit_item")
+        .opened(&mut open)
+        .size([width, frame.panel_height()], when)
+        .position([frame.width - width - frame.gap, frame.top], when)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            lost = !inside(ui, frame);
+            item_panel::draw(ui, editor);
+        });
+    editor.panels.item = open;
+    editor.panels.refit |= lost;
+}
+
+/// What a line of the status bar is cut to when it is too long for the bar: the end, with dots.
+fn fitted(ui: &Ui, text: &str, width: f32) -> String {
+    if ui.calc_text_size(text)[0] <= width {
+        return text.to_owned();
+    }
+    let mut cut: Vec<char> = text.chars().collect();
+    while !cut.is_empty() {
+        cut.pop();
+        let shorter: String = cut.iter().collect::<String>() + "...";
+        if ui.calc_text_size(&shorter)[0] <= width {
+            return shorter;
+        }
+    }
+    String::new()
+}
+
+/// The keys of the tool that is up, in one line.
+fn tool_keys(editor: &Editor) -> &'static str {
+    match editor.tool {
+        Tool::Move => {
+            "Click picks | Shift+click adds | drag a box | Alt+click next face | G grab | Del take away | H hide | Tab faces / corners | arrows nudge | Ctrl+J merge | F1 help"
+        }
+        Tool::Face => {
+            "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
+        }
+        Tool::Wall => {
+            "Click the ground along the wall, point after point | Enter makes the wall | drag a box chooses faces | Ctrl+Z undo | F1 help"
+        }
+    }
+}
+
+/// The status bar along the bottom: the last message (a refusal in red) and the tool's keys.
+fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
+    let flags = WindowFlags::NO_TITLE_BAR
+        | WindowFlags::NO_RESIZE
+        | WindowFlags::NO_MOVE
+        | WindowFlags::NO_SCROLLBAR
+        | WindowFlags::NO_COLLAPSE
+        | WindowFlags::NO_SAVED_SETTINGS;
+    ui.window("Status##edit_bar")
+        .flags(flags)
+        .size([frame.width, frame.bar], Condition::Always)
+        .position([0.0, frame.height - frame.bar], Condition::Always)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            let wide = ui.content_region_avail()[0];
+            // A refusal shows until something else is said (the message then differs from it).
+            let refused = editor
+                .refusal
+                .as_ref()
+                .filter(|why| **why == editor.message);
+            let (line, colour) = match refused {
+                Some(why) => (why.as_str(), REFUSED),
+                None => (editor.message.as_str(), STATUS),
+            };
+            let line = if line.is_empty() { "Ready" } else { line };
+            if editor.session.changed() {
+                let mark = "unsaved *";
+                let room = wide - ui.calc_text_size(mark)[0] - ui.current_font_size();
+                ui.text_colored(colour, fitted(ui, line, room));
+                ui.same_line_with_pos(wide - ui.calc_text_size(mark)[0]);
+                ui.text_colored(UNSAVED, mark);
+            } else {
+                ui.text_colored(colour, fitted(ui, line, wide));
+            }
+            ui.text_disabled(fitted(ui, tool_keys(editor), wide));
+        });
+}

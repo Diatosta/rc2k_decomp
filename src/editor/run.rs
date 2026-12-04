@@ -21,7 +21,7 @@ use rc2k_core::race::faces::{
 use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
 use rc2k_core::stage_edit::edits::{Base, EditList};
 use rc2k_core::stage_edit::image::{CourseImage, MARKER, UNIT, face_cell, is_drawn, switches};
-use rc2k_core::stage_edit::look::Look;
+use rc2k_core::stage_edit::look::{Look, switch};
 use rc2k_core::stage_edit::new_stage::{self, FlatSpec};
 use rc2k_core::stage_edit::pad::{PadActions, PadTracker};
 use rc2k_core::stage_edit::session::Session;
@@ -77,6 +77,11 @@ pub(super) mod key {
     pub const DELETE: usize = 0x6E;
     pub const TAB: usize = 0x0F;
     pub const N: usize = 0x31;
+    pub const T: usize = 0x14;
+    pub const F1: usize = 0x3B;
+    pub const ONE: usize = 0x02;
+    pub const TWO: usize = 0x03;
+    pub const THREE: usize = 0x04;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -214,11 +219,16 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     };
     load::hold_raw(false);
     crate::mods::stage_redirect::clear();
+    let quit_after = state::lock().as_ref().is_some_and(|e| e.quit_after);
     state::close();
     if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
     }
     crate::program_log::log("editor: closed");
+    if quit_after {
+        crate::program_log::log("editor: the window was closed: the program leaves");
+        crate::shell::events::quit(o.system);
+    }
     // What the editor saved is in the mods now: they are read again, so a stage saved can be raced
     // at once (a refusal of the editor's own comes first).
     let rescanned = if super::save::take_wrote() {
@@ -394,6 +404,9 @@ fn begin(
         show_gaps: false,
         nearby: None,
         nearby_stale: true,
+        panels: super::state::Panels::default(),
+        last_click: [f32::NEG_INFINITY; 2],
+        quit_after: false,
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -561,13 +574,13 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     if face[0] < 0x10 {
         let bits = switches(face);
         let mut how = Vec::new();
-        if bits & 0xC00 != 0 {
+        if bits & switch::SOLID_WALL != 0 {
             how.push("solid wall");
         }
-        if bits & 0x80 != 0 {
+        if bits & switch::NO_DRIVE != 0 {
             how.push("the car does not drive on it");
         }
-        if bits & 0x1000 != 0 {
+        if bits & switch::WET != 0 {
             how.push("wet by the look");
         }
         lines.push(format!(
@@ -971,14 +984,28 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         } else if editor.confirm_close {
             // Escape answers the question: Cancel.
             editor.confirm_close = false;
+            editor.quit_after = false;
         } else if editor.merge_open {
             // The merge menu closes by itself.
+        } else if editor.panels.help {
+            editor.panels.help = false;
         } else {
             editor.request_close();
         }
     }
     if !control && pressed(key::M) {
         editor.toggle_map();
+    }
+    if !control {
+        if pressed(key::N) {
+            editor.panels.item = !editor.panels.item;
+        }
+        if pressed(key::T) {
+            editor.panels.shelf = !editor.panels.shelf;
+        }
+        if pressed(key::F1) {
+            editor.panels.help = !editor.panels.help;
+        }
     }
     if editor.map.is_some() {
         // The whole-stage view has its own keys; the editing ones wait for the camera.
@@ -1028,8 +1055,20 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::TAB) {
             super::panel::switch_mode(editor);
         }
-        if pressed(key::N) {
-            super::panel::next_hit(editor);
+        if editor.grab.is_none() && editor.drag.is_none() {
+            for (code, tool) in [
+                (key::ONE, Tool::Move),
+                (key::TWO, Tool::Face),
+                (key::THREE, Tool::Wall),
+            ] {
+                if pressed(code) {
+                    editor.tool = tool;
+                }
+            }
+            // Enter makes the new face or wall (Enter keeps a grab: that is below).
+            if pressed(key::ENTER) && editor.tool != Tool::Move {
+                super::panel::make_new(editor);
+            }
         }
         if pressed(key::G) && editor.grab.is_none() {
             editor.asks.grab = true;
