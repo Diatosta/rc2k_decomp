@@ -30,6 +30,10 @@ pub(crate) fn is_own(id: u32) -> bool {
 /// them at start from the mods in force, so they have no file.
 pub const MOD_FIRST: u32 = 0x2200;
 pub const MOD_LAST: u32 = 0x22FF;
+/// The first id of the names of the arcade's levels the mods' rallies make (six, after the room for
+/// the rallies' and their drives' names): a rally's own name, or a rally of drives' name and the
+/// drive's number.
+pub const MOD_LEVEL_NAME: u32 = MOD_FIRST + 0xF8;
 
 /// The first and last id of a text a mod's new car has: the car in slot `34 + k` of the cars in
 /// force has its name at `MOD_CAR_FIRST + k`.
@@ -409,6 +413,9 @@ pub mod id {
     /// description of its own.
     pub const DRIVE_NO_RECORD: u32 = FIRST + 0x1F9;
     pub const DRIVE_STAGES: u32 = FIRST + 0x1FA;
+    /// The panel the stage page shows while the course of a stage whose course a program builds
+    /// is built for its map.
+    pub const STAGE_PAGE_BUILDING: u32 = FIRST + 0x1FB;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -605,6 +612,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_menu_help", id::MODS_MENU_HELP),
     ("stage_page.drive_no_record", id::DRIVE_NO_RECORD),
     ("stage_page.drive_stages", id::DRIVE_STAGES),
+    ("stage_page.building", id::STAGE_PAGE_BUILDING),
     (
         "advanced.mods_settings_help_hud",
         id::MODS_SETTINGS_HELP_HUD,

@@ -302,6 +302,9 @@ pub struct Editor {
     pub corners: Vec<u32>,
     /// A box being drawn with the left button, if one is.
     pub boxing: Option<Boxing>,
+    /// The last box that was let go (its two corners in window pixels, and when): drawn fading, so
+    /// that a quick drag, or a slow frame, still shows what was boxed.
+    pub boxed: Option<([f32; 2], [f32; 2], std::time::Instant)>,
     pub drag: Option<Drag>,
     /// The step of a nudge and of snapping, in units.
     pub step: f32,

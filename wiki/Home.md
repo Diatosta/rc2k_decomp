@@ -24,7 +24,7 @@ read and write the game's files.
 - [Network play](Network-play): a game between machines.
 - [Discord status](Discord-status): what Discord shows while you play on a desktop.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
-- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page; [Car files](Car-files): a mod changes a car's figures; [Making a mod](Making-a-mod): a walkthrough with three samples.
+- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page; [Car files](Car-files): a mod changes a car's figures; [Making a mod](Making-a-mod): a walkthrough with the samples in the repository's `mods` folder.
 - [Course sections](Course-sections): a mod stage cut into stretches with their own look (sky, light, fog, weather, changing from one place to another) and their own times, shown in the progress bar.
 - [Mod programs](Mod-programs): the sandboxed programs a mod will be able to bring (what exists so far: the format, the checks, the cache key).
 - [Stage editor](Stage-editor): open a stage with a free camera, pick faces, take them and objects away, move them, add faces and walls, change textures, make new stages, and save the edit into a mod.

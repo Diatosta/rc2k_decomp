@@ -15,5 +15,5 @@ rc2k_map.on
 *~
 /tools/programs/markers/mod/programs/*.wasm
 /tools/programs/rebuild_test/mod/programs/*.wasm
-/tools/programs/connected_builder/mod/programs/*.wasm
+/mods/*/programs/*.wasm
 /tools/programs/dep_test/mod/programs/

@@ -10,6 +10,7 @@
 
 use crate::mods::{ModRally, ModStage};
 use crate::records::stages_store::{EventRecords, Record, RecordRef, RecordTable, StageTables};
+use rc2k_core::menu::arcade::{ModLevel, mod_levels};
 use rc2k_core::mods::rally::{Direction, STAGES};
 
 /// The best-times slot of the first stage of the first rally of the mods: the game's stages
@@ -52,6 +53,7 @@ impl Generations {
             if let Some(table) = next.get_mut(k) {
                 change(table);
                 table.reversed = table.reversed_rows();
+                table.drive_levels = table.drive_level_rows();
                 *current = Some(Box::leak(next.into_boxed_slice()));
             }
         }
@@ -96,6 +98,10 @@ pub struct ModRallyTable {
     /// The same rows in the other lists' order (`RecordTable::ModReversed`): a rally of drives'
     /// stages reversed and numbered by their new places, the rest as they are.
     pub reversed: EventRecords,
+    /// The table of the arcade level of each drive of a rally of drives (`RecordTable::ModDrive`): the
+    /// header and the drive's own row, numbered 1; the rows of a rally without drives are the
+    /// header's.
+    pub drive_levels: [EventRecords; STAGES],
     /// How each stage is driven.
     pub directions: [Direction; STAGES],
     /// The stage record's original best-times slot, by stage (the map and the pictures are by
@@ -131,6 +137,18 @@ impl ModRallyTable {
         self.rally.rally.follows_set() && self.stage_count > 1
     }
 
+    /// The arcade level tables of the rally's drives (`drive_levels`), from `events`.
+    fn drive_level_rows(&self) -> [EventRecords; STAGES] {
+        std::array::from_fn(|drive| {
+            let mut rows = self.events;
+            if self.rally.rally.follows_set() && drive < self.stage_count {
+                rows.records[1] = self.events.records[1 + drive];
+                rows.records[1].set_word(NUMBER_WORD, 1);
+            }
+            rows
+        })
+    }
+
     /// `events` in the other lists' order.
     fn reversed_rows(&self) -> EventRecords {
         let mut rows = self.events;
@@ -148,6 +166,7 @@ impl ModRallyTable {
     pub fn drive_at(&self, table: RecordTable, place: usize) -> usize {
         match table {
             RecordTable::ModReversed(_) if self.reverses() => self.stage_count - 1 - place,
+            RecordTable::ModDrive(_, drive) => drive,
             _ => place,
         }
     }
@@ -187,6 +206,26 @@ impl StageTables {
         self.mod_rallies().len()
     }
 
+    /// The first arcade level (its place among `mod_levels`) of rally `k`: the one whose scores the
+    /// rally's records keep.
+    pub fn first_level_of_rally(&self, k: usize) -> Option<usize> {
+        self.mod_levels()
+            .iter()
+            .position(|level| level.rally() == k)
+    }
+
+    /// The arcade levels the mods' rallies make (`rc2k_core::menu::arcade::mod_levels`): a level
+    /// for a rally, or for each drive of a rally of drives.
+    pub fn mod_levels(&self) -> Vec<ModLevel> {
+        mod_levels(self.mod_rallies().iter().map(|table| {
+            if table.rally.rally.follows_set() {
+                table.stage_count
+            } else {
+                0
+            }
+        }))
+    }
+
     /// How many stages the stage choice's rally `sub` of `group` has: the game's six, or what a
     /// mod's rally shows.
     pub fn stages_in(&self, group: u32, sub: u32) -> u32 {
@@ -201,6 +240,9 @@ impl StageTables {
 
     /// How many stages the rally `record` is a stage of has: six, or what a mod's rally shows.
     pub fn stages_of(&self, record: RecordRef) -> u32 {
+        if matches!(record.table, RecordTable::ModDrive(..)) {
+            return 1;
+        }
         match record.table.mod_rally() {
             Some(k) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
             None => STAGES as u32,
@@ -229,11 +271,16 @@ impl StageTables {
         }
     }
 
-    /// How many stages arcade level `level` has: six, or what the level's mod rally shows.
+    /// How many stages arcade level `level` has: six, one for a drive's level, or what the level's
+    /// mod rally shows.
     pub fn stages_in_level(&self, level: u32) -> u32 {
-        match self.level_table(level).map(RecordTable::mod_rally) {
-            Ok(Some(k)) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
-            _ => STAGES as u32,
+        match self.level_table(level) {
+            Ok(RecordTable::ModDrive(..)) => 1,
+            Ok(table) => match table.mod_rally() {
+                Some(k) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
+                None => STAGES as u32,
+            },
+            Err(_) => STAGES as u32,
         }
     }
 
@@ -387,8 +434,10 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         events: EventRecords::new(rows.map(Record::from_words)),
         reversed: EventRecords::new(rows.map(Record::from_words)),
         original_slots,
+        drive_levels: [EventRecords::new(rows.map(Record::from_words)); STAGES],
     };
     table.reversed = table.reversed_rows();
+    table.drive_levels = table.drive_level_rows();
     table
 }
 
@@ -502,11 +551,27 @@ mod tests {
             .unwrap();
         assert_eq!(first, RecordTable::Mod(0));
         assert_eq!(second, RecordTable::ModReversed(0));
-        assert_eq!(
+        // The arcade has a level for each drive instead, from the last of the file.
+        for n in 0..STAGES {
+            let level = rc2k_core::menu::arcade::FIRST_MOD_LEVEL + n as u32;
+            let drive = STAGES - 1 - n;
+            let table = stages.level_table(level).unwrap();
+            assert_eq!(table, RecordTable::ModDrive(0, drive));
+            assert_eq!(stages.stages_in_level(level), 1);
+            let row = table.row(&stages, 1).unwrap();
+            assert_eq!(stages.drive_of(row).unwrap().1, drive);
+            let record = row.record(&stages).unwrap();
+            assert_eq!(
+                record.event_slot(),
+                stages.mod_rally(0).first_slot + drive as u32
+            );
+            assert_eq!(record.number(), 1);
+            assert_eq!(table.rows(&stages).len(), 2);
+        }
+        assert!(
             stages
-                .level_table(rc2k_core::menu::arcade::FIRST_MOD_LEVEL)
-                .unwrap(),
-            second
+                .level_table(rc2k_core::menu::arcade::FIRST_MOD_LEVEL + 6)
+                .is_err()
         );
         for place in 0..STAGES {
             let simulation = first.row(&stages, place as u32 + 1).unwrap();

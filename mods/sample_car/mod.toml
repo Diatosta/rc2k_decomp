@@ -1,0 +1,6 @@
+id = "sample_car"
+name = "Sample car"
+version = "1.0.0"
+author = "Sample"
+description = "A new car (a quicker clone of car 3) and a stronger engine for car 7."
+game = ">= 0.1"

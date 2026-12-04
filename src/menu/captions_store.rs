@@ -91,14 +91,14 @@ const CAPTION_LISTS: [u32; 103] = [
     0x1F2,
     0x1F3,
     0x1F4,
-    // The names of the mods' rallies (own texts) as arcade levels, after the game's: the items 7 to 12
-    // of the level choice, those of the rallies there are.
-    rc2k_core::strings::own::MOD_FIRST,
-    rc2k_core::strings::own::MOD_FIRST + 1,
-    rc2k_core::strings::own::MOD_FIRST + 2,
-    rc2k_core::strings::own::MOD_FIRST + 3,
-    rc2k_core::strings::own::MOD_FIRST + 4,
-    rc2k_core::strings::own::MOD_FIRST + 5,
+    // The names of the mods' arcade levels (own texts), after the game's: the items 7 to 12 of the
+    // level choice, those of the levels there are.
+    rc2k_core::strings::own::MOD_LEVEL_NAME,
+    rc2k_core::strings::own::MOD_LEVEL_NAME + 1,
+    rc2k_core::strings::own::MOD_LEVEL_NAME + 2,
+    rc2k_core::strings::own::MOD_LEVEL_NAME + 3,
+    rc2k_core::strings::own::MOD_LEVEL_NAME + 4,
+    rc2k_core::strings::own::MOD_LEVEL_NAME + 5,
     0x13A,
     END,
     0x148,

@@ -56,8 +56,17 @@ mod tool_ui;
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
 pub use run::{ProgramRequest, ask, serve};
-#[cfg(debug_ui)]
-pub use state::active;
+/// Whether the editor is open (never, in a build without it).
+pub fn active() -> bool {
+    #[cfg(debug_ui)]
+    {
+        state::active()
+    }
+    #[cfg(not(debug_ui))]
+    {
+        false
+    }
+}
 /// Thumbnails of the texture browser made for the frame about to be begun.
 #[cfg(debug_ui)]
 pub use thumbs::feed as feed_thumbnails;

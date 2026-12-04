@@ -213,13 +213,20 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
   the whole screen. The call is made on the game's thread; the render thread only sees the checked list.
 - **Told.** One `IN_HUD_VIEW` record (`rc2k_program::hud::HudView`: the player, the view's size in units, its part and safe
   inset, the aspect, the frame number, the milliseconds since the piece was last called, replay or race, the camera and
-  the weather, then the slot of the car the view follows) and one `IN_HUD_CAR` record for each car of the race
+  the weather, then the slot of the car the view follows, then `HudScreen`, where the screen lies, see Where) and one `IN_HUD_CAR` record for each car of the race
   (`CarState`, with the parts the program asked for in `hud_inputs`).
 - **Where.** The program never learns the real resolution. Each view (the whole screen, or a player's part of a split
   screen) is 600 units high; its width follows the part's shape inside the HUD box the player chose (800 at 4:3, about
   1067 at 16:9) and inside the area a phone's notch leaves free. A list's `Anchor` command says whether its
   coordinates are measured from the left, centre or right and the top, middle or bottom of that view, so a piece
-  keeps to its corner at any width. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
+  keeps to its corner at any width. The view is the HUD box, which may
+  be narrower than the screen (a centred 4:3 box on a 32:9 window), so the call is also told where the whole screen
+  (the player's part of it) lies in the view's units (`HudScreen`, written after the viewed car in version 2 of the
+  record; a version 1 record means the screen is the view): its left and top edge, zero or less, measured from the
+  view's left and top (from the left of the view whatever the `Anchor`: with a centre anchor, take the view's half
+  width off), and its width and height, which reach at least over the view. A piece that replaces the progress
+  bar uses them to fill the top edge as the game's own bar does; a record whose numbers are not finite or leave
+  part of the view outside the screen is refused. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
   growing downwards on the screen.
 - **What.** Rectangles, lines (with a width), convex polygons and ring segments are drawn, in order, as flat colours
   with alpha (or added to what is behind, with `Blend`), cut to the clips; the vertex budget is 512 a view. **Texts**
@@ -345,20 +352,25 @@ timed places with their stages (`0x018D`). Each is checked as strictly as the re
 the texture table against the faces, sheet rows inside the sheet, map places on the route). The tables of checkpoints
 (sections, places) name the route that is driven, the forwards one.
 
-The road's land ends at the road's wall: where the shoulder is narrower than the land's reach, the land's last stations
-all stand at the wall's place and take one height (the wall's foot), and after the roads and the cut ends are made, a
+The road's land ends at the road's wall: from the ground's edge to the wall's foot it is one row of faces, one face
+across however wide the shoulder is (its picture is laid once over the whole face, as over the floor behind the wall;
+cut into 8 m faces it was repeated too often and made many needless triangles), and after the roads and the cut ends are made, a
 land corner of the builder's own that lies at the foot of a wall (the road's own, or the stage's wall or fence it
 meets) but up to a metre off its height is laid on the foot's line (`rc2k_joined::foot`; the wall never moves, the stages'
 own land is left as the original has it). Without that a thin strip showed between the land and the wall, and the
 editor's gaps view marked it in red.
 
 Where the stage's land goes on behind its fence up to a tree wall, the road's land behind its own fence is made in
-faces as wide as the stage's (8 m, up to six more stations between the wall and the backdrop), and the backdrop stands
+faces as wide as the stage's (8 m, up to five more stations between the wall and the backdrop), and the backdrop stands
 on the height of the stage's tree wall's foot at the join (it eases to the road's own foot as the stage's land does), not
-on the road's wall's foot below it. After the roads are made the builder's land that the car does not drive on is laid on
-the stage's own land (`rc2k_joined::stitch`): a point of it that lies under the stage's land (by the plan, up to 3 m
+on the road's wall's foot below it. Behind the one backdrop the land rises in two stretches that close the view; there
+is no second backdrop (three sets of trees stood beside the road before). After the roads are made the builder's land that the car does not drive on is laid on
+the stage's own land (`rc2k_joined::stitch`): land of it that the stage's land covers ends on the stage land's front
+edge (a face wholly under it, by the plan and up to 3 m below it, is left out, and a corner under it is moved along the
+face's edge to where it enters the stage's land), a point of it that still lies under the stage's land (by the plan, up to 3 m
 below it) is raised to 10 cm under its surface, and a strip of faces is laid between each open edge of the stage's such
-land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height), with the stage's edge's
+land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height, in up to three
+passes so that a strip's own edge is met in turn), with the stage's edge's
 own points on one side. The stage's land is never moved. Without that the road's floor ran on below the stage's land
 and its edge was a step with the sky showing through at its ends. Last, a point of the builder's that lies within 2 cm of another
 point of the course (a stage's, which never moves, else the builder's of the lowest number) is given up for it, except where a face
@@ -425,7 +437,9 @@ involved: the menus are the only way in.
   takes away keeps its place and is given a type byte nothing draws (not a marker), a texture or a lift changes the face or
   its points in place, new faces and points stand after the last. The game says what the second phase did as an edit list over
   the first (`rc2k_core::stage_edit::rebuild`): looks, moved points and hidden faces change the scene as it is, with the
-  camera and the selection kept; added faces make the scene again at the same camera. A second phase that does not keep the
+  camera and the selection kept; added faces make the scene again at the same camera. When the editor opens, the second phase
+  is run once with the document's entries before the stage loads, so the first frame already shows the course the document
+  makes (a second phase that fails there leaves the first phase's course, and the editor asks for it again and says why). A second phase that does not keep the
   numbers (or changes the textures past the 256th) is not an edit list: the editor begins again from its course, which costs
   the selection and a scene made again. A second phase the game refuses (a trap, a time out, a result that does not check)
   undoes the document's last step and says why in red; the scene keeps the last course that was good. An entry the program
@@ -447,7 +461,7 @@ course of a stage of the game.
 
 ## The connected rally's join editor
 
-`tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`tools/programs/connected_builder/mod`),
+`tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`mods/connected`),
 the join editor of the old debug window made a mode of the stage editor. It is opened from the mod's page on the mods list (one entry for
 each rally and way: "Joins: Wales, forwards"), builds the rally's course with the mod's own builder (`tools/programs/connected_builder`,
 10 to 25 s the first time) and opens the stage editor on it. A document is a rally driven one way, `programs/joins/<rally>_<fwd|back>.toml`

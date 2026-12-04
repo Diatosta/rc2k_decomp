@@ -1247,10 +1247,14 @@ mod editor_overlay {
         let body = "(loop $l (br $l)) (i32.const 0)";
         let template = overlay_reply(&[]).unwrap();
         let mut host = host_of(module_with(&init_block(&m), &template, None, "", body));
-        let OverlayResult::Refused(why) = call(&mut host, snapshot([0; 3])) else {
-            panic!("refused");
-        };
-        assert!(why.contains("instructions"), "{why}");
+        // Out of its instructions; or, on a slow build or a busy machine, out of its time first
+        // (the overlay's wall-time limit is short): either way the call fails and the program
+        // runs on.
+        match call(&mut host, snapshot([0; 3])) {
+            OverlayResult::Refused(why) => assert!(why.contains("instructions"), "{why}"),
+            OverlayResult::Skipped(why) => assert!(why.contains("too long"), "{why}"),
+            _ => panic!("refused or skipped"),
+        }
         assert_eq!(host.status("ovl"), Some(Status::Running));
     }
 

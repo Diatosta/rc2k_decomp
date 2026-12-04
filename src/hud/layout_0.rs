@@ -52,8 +52,8 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
         dials::disc(frame, hud, pen, &dials::DISC_0)?;
     }
     hud.block.texture = texture::SPRITES;
-    // The progress bar runs over the whole width of the screen, whatever the HUD's box: its end
-    // caps, and the clocks on them, keep to the edges and its middle stretches.
+    // The progress bar runs over the HUD's box: its end caps, and the clocks on them, keep to the
+    // box's edges and its middle stretches; its band reaches the screen's edges.
     if has(flags, PROGRESS_BAR) {
         keep(hud, Keep::Bar);
         draw_stage_bar::draw_stage_bar(frame, hud, pen)?;
@@ -92,7 +92,34 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
     if has(flags, REV_COUNTER) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_0)?;
     }
-    if has(flags, PROGRESS_BAR) {
+    if !crate::hud::replaced::progress_bar() {
+        bar_clocks(frame, hud, pen)?;
+    }
+    if has(flags, DRIVER_INFO) {
+        if let Some(v) = panel.view_a.place {
+            let d = time_digits(hud, v, 2);
+            sign(hud, v, 0, 1);
+            sprite(frame, hud, pen, d[4], 0x60, row(frame, 0x36))?;
+            sprite(frame, hud, pen, d[5], 0x8C, row(frame, 0x36))?;
+        }
+        car_icon(frame, hud, pen, row(frame, 0x33))?;
+        sprite(frame, hud, pen, 0x4A, 0xF, row(frame, 0x58))?;
+        let t = hud.block.times[2];
+        let xs = [0x2E, 0x42, 0x56, 0x5E, 0x72, 0x86, 0x8E, 0xA2];
+        lap_panel(frame, hud, pen, t, xs, row(frame, 0x63))?;
+    }
+    if has(flags, CAR_INFO) {
+        let v = panel.view_a.speed;
+        leading_time(frame, hud, pen, v, [0x43, 0x57, 0x6B], 0x23F)?;
+    }
+    Ok(())
+}
+
+/// The clocks of the cars ahead and behind, on the progress bar's end caps. A mod's bar that
+/// replaces the game's is drawn over them, so they are drawn again after it (`hud::bar_clocks`).
+pub(super) fn bar_clocks(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    let panel = *frame.panel.borrow();
+    if has(panel.hud_flags[0], PROGRESS_BAR) {
         keep(hud, Keep::Bar);
         let panels = [
             (
@@ -117,23 +144,6 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
             clock_panel(frame, hud, pen, t, xs, 0x13)?;
         }
         keep_layout(hud);
-    }
-    if has(flags, DRIVER_INFO) {
-        if let Some(v) = panel.view_a.place {
-            let d = time_digits(hud, v, 2);
-            sign(hud, v, 0, 1);
-            sprite(frame, hud, pen, d[4], 0x60, row(frame, 0x36))?;
-            sprite(frame, hud, pen, d[5], 0x8C, row(frame, 0x36))?;
-        }
-        car_icon(frame, hud, pen, row(frame, 0x33))?;
-        sprite(frame, hud, pen, 0x4A, 0xF, row(frame, 0x58))?;
-        let t = hud.block.times[2];
-        let xs = [0x2E, 0x42, 0x56, 0x5E, 0x72, 0x86, 0x8E, 0xA2];
-        lap_panel(frame, hud, pen, t, xs, row(frame, 0x63))?;
-    }
-    if has(flags, CAR_INFO) {
-        let v = panel.view_a.speed;
-        leading_time(frame, hud, pen, v, [0x43, 0x57, 0x6B], 0x23F)?;
     }
     Ok(())
 }

@@ -62,6 +62,10 @@ pub struct EditorBuild {
     pub edit_handler: Option<u32>,
     /// The entries that take part before the build.
     pub entries: Vec<EntryInput>,
+    /// The entries of the second phase as the document has them when the editor opens: the course
+    /// the race loads has them applied, so that the first frame shows the course as the document
+    /// makes it and nothing is loaded again.
+    pub after_entries: Vec<EntryInput>,
 }
 
 /// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
@@ -73,6 +77,9 @@ struct State {
     built: Option<Arc<Prepared>>,
     /// The program's output block as it was given, for the editor's second phase.
     output: Option<Arc<Vec<u8>>>,
+    /// The first phase's course, when the course built applies the document's second phase
+    /// (the editor's later second phases are of the first phase's course).
+    first_phase: Option<(Arc<Prepared>, Vec<EntryInput>)>,
     /// What the built course is known by: for a replay's or a network game's record.
     record: Option<ProgramRecord>,
     /// Made when the first picture is kept.
@@ -83,6 +90,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     chosen: None,
     built: None,
     output: None,
+    first_phase: None,
     record: None,
     sources: None,
 });
@@ -118,6 +126,7 @@ pub fn choose(chosen: Option<Chosen>) {
     kept.chosen = chosen;
     kept.built = None;
     kept.output = None;
+    kept.first_phase = None;
     kept.record = None;
     kept.sources = None;
 }
@@ -126,6 +135,16 @@ pub fn choose(chosen: Option<Chosen>) {
 pub fn finish() {
     choose(None);
     crate::race::sections::withdraw();
+}
+
+/// The first phase's course and the second phase's entries applied to it, when the course that is
+/// built has the document's second phase applied (the editor's base for the changes that follow).
+#[cfg(debug_ui)]
+pub fn first_phase() -> Option<(Arc<Prepared>, Vec<EntryInput>)> {
+    if !is_active() {
+        return None;
+    }
+    state().first_phase.clone()
 }
 
 /// The built course, when it is built.
@@ -218,6 +237,44 @@ impl Files for BuilderFiles {
     }
 }
 
+/// Waits for `building` while the window's events are taken, so that the system never sees the game
+/// hang; `mark` is given how far the program is (0 ..= 100) each time round. Escape stops the build
+/// and the player is taken back to the menu. `refuse` makes the refusal of a program that fails.
+fn wait_for(
+    o: crate::owners::Owners<'static>,
+    rally: &str,
+    building: course_build::Building,
+    refuse: &dyn Fn(String) -> Refused,
+    mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
+) -> Result<Built, Refused> {
+    let session = &o.system.session;
+    crate::input::take_key::take_key(o.input);
+    let mut stopped = false;
+    while !building.is_finished() {
+        crate::shell::frame::pump_messages_now(o);
+        let escape = crate::input::take_key::take_key(o.input) == scan_codes::ESCAPE;
+        if session.flags.quitting.is_set() || escape {
+            stopped = escape;
+            building.cancel();
+        }
+        mark((building.progress().clamp(0.0, 1.0) * 100.0) as u32)?;
+        std::thread::sleep(POLL);
+    }
+    if stopped {
+        // The program ends at its next call to the game; what it gives is not wanted.
+        let _ = building.finish();
+        crate::program_log::log(&format!(
+            "race::program_course: {rally} was stopped by the player"
+        ));
+        return Err(Refused::from(Recover(
+            "The course was not built: it was stopped.",
+        )));
+    }
+    building
+        .finish()
+        .map_err(|e| refuse(format!("the program {e}")))
+}
+
 /// Builds the chosen course, if one is chosen and not built, while the loading bar shows how far
 /// the program is. Refused: the program could not be run or what it built is not a course the game
 /// takes (the player is told the reason, and it is in the log).
@@ -276,43 +333,45 @@ pub fn build(
                 Limits::standard(),
             )
             .map_err(|e| refuse(e.to_string()))?;
-            let session = &o.system.session;
-            // The window's events are taken while the program runs, so that the system never sees
-            // the game hang; Escape stops the build and the player is taken back to the menu.
-            crate::input::take_key::take_key(o.input);
-            let mut stopped = false;
-            while !building.is_finished() {
-                crate::shell::frame::pump_messages_now(o);
-                let escape = crate::input::take_key::take_key(o.input) == scan_codes::ESCAPE;
-                if session.flags.quitting.is_set() || escape {
-                    stopped = escape;
-                    building.cancel();
-                }
-                progress.mark((building.progress().clamp(0.0, 1.0) * 100.0) as u32)?;
-                std::thread::sleep(POLL);
-            }
-            if stopped {
-                // The program ends at its next call to the game; what it gives is not wanted.
-                let _ = building.finish();
-                crate::program_log::log(&format!(
-                    "race::program_course: {} was stopped by the player",
-                    chosen.rally
-                ));
-                return Err(Refused::from(Recover(
-                    "The course was not built: it was stopped.",
-                )));
-            }
             let Built {
                 result,
                 stats,
                 output,
-            } = building
-                .finish()
-                .map_err(|e| refuse(format!("the program {e}")))?;
+            } = wait_for(o, &chosen.rally, building, &refuse, &mut |share| {
+                progress.mark(share)
+            })?;
             cache::store(&inputs_key, &reads.reads(), &output);
             BUILDS.fetch_add(1, Ordering::Relaxed);
             (result, output, format!("built in {} ms", stats.millis))
         }
+    };
+    // The editor's document may have entries of the second phase: they are applied now, so that the
+    // course the race loads is the one the document makes. A second phase that fails leaves the
+    // first phase's course as it is: the editor asks for it again once open and tells the reason.
+    let (result, first_phase) = match &chosen.editor {
+        Some(e) if !e.after_entries.is_empty() && e.edit_handler.is_some() => {
+            match run_second_phase(&chosen, &output, &e.after_entries) {
+                Ok(second) => {
+                    let first =
+                        Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
+                    crate::program_log::log(&format!(
+                        "race::program_course: the document's second phase applied at the opening ({} ms)",
+                        second.stats.millis
+                    ));
+                    (
+                        second.result,
+                        Some((Arc::new(first), e.after_entries.clone())),
+                    )
+                }
+                Err(why) => {
+                    crate::program_log::log(&format!(
+                        "race::program_course: the document's second phase is not applied at the opening: {why}"
+                    ));
+                    (result, None)
+                }
+            }
+        }
+        _ => (result, None),
     };
     let course = Digest::of(&output);
     if let Some(expect) = &chosen.expect {
@@ -368,26 +427,141 @@ pub fn build(
     let mut kept = state();
     kept.built = Some(Arc::new(prepared));
     kept.output = Some(Arc::new(output));
+    kept.first_phase = first_phase;
     kept.record = Some(record);
     Ok(())
+}
+
+/// What a build of the course `chosen` asks for is read and written by: the program, its module's
+/// digest and the key of its input.
+struct Ask {
+    program: crate::mods::BuilderProgram,
+    input: Vec<u8>,
+    inputs_key: key::InputsKey,
+}
+
+impl Ask {
+    /// None: the course cannot be asked for (the mod is not in force, or its input is refused).
+    fn of(chosen: &Chosen) -> Option<Ask> {
+        let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
+        let module = Digest::of(&program.module);
+        let input =
+            course_builder_input_for(HOST_REVISION, &chosen.stages, &settings_of(chosen), None)
+                .ok()?;
+        let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
+        Some(Ask {
+            program,
+            input,
+            inputs_key,
+        })
+    }
 }
 
 /// The map of the course `chosen` asks for, when the build of that course is kept on disk (the
 /// kept build's map is read; the program is not run, so nothing is built): what the stage page
 /// shows of a course not yet raced in this run.
 pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
-    let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
-    let module = Digest::of(&program.module);
-    let input =
-        course_builder_input_for(HOST_REVISION, &chosen.stages, &settings_of(chosen), None).ok()?;
-    let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
-    let mut files = BuilderFiles { own: program.own };
-    let output = cache::lookup(&inputs_key, &mut files)?;
+    let ask = Ask::of(chosen)?;
+    let mut files = BuilderFiles {
+        own: ask.program.own,
+    };
+    let output = cache::lookup(&ask.inputs_key, &mut files)?;
     course_build::from_output(&chosen.mod_id, output)
         .ok()?
         .result
         .parts
         .map
+}
+
+/// Builds the course `chosen` asks for when no build of it is kept, for the stage page's map: the
+/// build is kept like a race's (the race then reads it), and `working` is run just before the
+/// program starts, to tell the player. Escape stops it. Refused: the program could not be run or
+/// what it built is not a course the game takes (the reason is in the log), or it was stopped.
+pub fn build_for_page(
+    o: crate::owners::Owners<'static>,
+    chosen: &Chosen,
+    working: impl FnOnce(),
+) -> Result<(), Refused> {
+    let refuse = |why: String| {
+        crate::program_log::log(&format!("race::program_course: {}: {why}", chosen.rally));
+        let text = format!("The course of {} could not be built: {why}", chosen.rally);
+        Refused::from(Recover(Box::leak(text.into_boxed_str())))
+    };
+    let ask = Ask::of(chosen).ok_or_else(|| refuse("it cannot be asked for".to_owned()))?;
+    let mut files = BuilderFiles {
+        own: ask.program.own,
+    };
+    if cache::lookup(&ask.inputs_key, &mut files).is_some() {
+        return Ok(());
+    }
+    working();
+    let (recording, reads) = Recording::new(Box::new(files));
+    let building = course_build::start(
+        &chosen.mod_id,
+        ask.program.module,
+        ask.program.api,
+        ask.input,
+        Box::new(recording),
+        Limits::standard(),
+    )
+    .map_err(|e| refuse(e.to_string()))?;
+    let built = wait_for(o, &chosen.rally, building, &refuse, &mut |_| Ok(()))?;
+    cache::store(&ask.inputs_key, &reads.reads(), &built.output);
+    BUILDS.fetch_add(1, Ordering::Relaxed);
+    crate::program_log::log(&format!(
+        "race::program_course: {} stage {} built in {} ms for the stage page",
+        chosen.rally,
+        chosen.drive + 1,
+        built.stats.millis
+    ));
+    Ok(())
+}
+
+/// The program's job for the editor's second phase on `base` (the first phase's output) with
+/// `entries`: the program, and its input.
+fn second_phase_job(
+    chosen: &Chosen,
+    base: &[u8],
+    entries: &[EntryInput],
+) -> Result<(crate::mods::BuilderProgram, Vec<u8>), String> {
+    let editor = chosen
+        .editor
+        .as_ref()
+        .ok_or("the course is not the editor's")?;
+    let handler = editor.edit_handler.ok_or("the mode has no second phase")?;
+    let settings = settings_of(chosen);
+    let input = course_builder_input_for(
+        HOST_REVISION,
+        &chosen.stages,
+        &settings,
+        Some(&EditorInput {
+            target: &editor.target,
+            handler,
+            base: Some(base),
+            entries,
+        }),
+    )
+    .map_err(|e| format!("the input {}", e.0))?;
+    let program = crate::mods::course_builder(&chosen.mod_id)?;
+    Ok((program, input))
+}
+
+/// The editor's second phase run to its end on the first phase's `output`.
+fn run_second_phase(
+    chosen: &Chosen,
+    output: &[u8],
+    entries: &[EntryInput],
+) -> Result<Built, String> {
+    let (program, input) = second_phase_job(chosen, output, entries)?;
+    course_build::run(
+        &chosen.mod_id,
+        program.module,
+        program.api,
+        input,
+        Box::new(BuilderFiles { own: program.own }),
+        Limits::standard(),
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Starts the editor's second phase on the course that is built: the program is given the first
@@ -401,25 +575,7 @@ pub fn start_second_phase(entries: &[EntryInput]) -> Result<course_build::Buildi
     };
     let chosen = chosen.ok_or("no course is chosen")?;
     let base = base.ok_or("the course is not built")?;
-    let editor = chosen
-        .editor
-        .as_ref()
-        .ok_or("the course is not the editor's")?;
-    let handler = editor.edit_handler.ok_or("the mode has no second phase")?;
-    let settings = settings_of(&chosen);
-    let input = course_builder_input_for(
-        HOST_REVISION,
-        &chosen.stages,
-        &settings,
-        Some(&EditorInput {
-            target: &editor.target,
-            handler,
-            base: Some(&base),
-            entries,
-        }),
-    )
-    .map_err(|e| format!("the input {}", e.0))?;
-    let program = crate::mods::course_builder(&chosen.mod_id)?;
+    let (program, input) = second_phase_job(&chosen, &base, entries)?;
     course_build::start(
         &chosen.mod_id,
         program.module,

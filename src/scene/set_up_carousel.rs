@@ -271,13 +271,12 @@ pub fn set_up_carousel(
                     carousel.kinds[back] = MODS_KIND;
                     carousel.count += 1;
                 }
-                // The arcade's level choice has an object for each of the mods' rallies, a number
+                // The arcade's level choice has an object for each of the mods' levels, a number
                 // like the game's levels', before the way back's.
                 if menu == CarouselMenu::ArcadeSelectLevel {
                     let mut carousel = parts.carousel.write();
                     let first = carousel.count as usize - 1;
-                    let rallies =
-                        crate::mods::rally_count().min(rc2k_core::menu::arcade::MOST_MOD_LEVELS);
+                    let rallies = crate::mods::arcade_level_count();
                     let back = carousel.kinds[first];
                     for k in 0..rallies {
                         carousel.kinds[first + k] = LEVEL_KINDS[k % LEVEL_KINDS.len()];

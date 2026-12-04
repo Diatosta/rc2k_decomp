@@ -151,13 +151,15 @@ pub fn drives_of(k: usize) -> Vec<SectionDrive> {
         .collect()
 }
 
-/// Rally `k`'s ten best arcade scores as the file keeps them.
+/// Rally `k`'s ten best arcade scores as the file keeps them: those of its first level (a rally of
+/// drives has a level for each drive, and the file keeps the first's only).
 fn gather_scores(o: &Owners<'static>, k: usize) -> Option<Vec<u8>> {
+    let level = o.system.records().stage_tables().first_level_of_rally(k)?;
     let list = o
         .saves
         .best_tables
         .level_scores
-        .with(|t| t.made.get(k).copied())
+        .with(|t| t.made.get(level).copied())
         .ok()
         .flatten()?;
     let mut bytes = vec![0; SCORES_LEN];
@@ -167,10 +169,13 @@ fn gather_scores(o: &Owners<'static>, k: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Rally `k`'s arcade scores put into the table.
+/// Rally `k`'s arcade scores put into the table, as those of its first level.
 fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) {
+    let Some(level) = o.system.records().stage_tables().first_level_of_rally(k) else {
+        return;
+    };
     let _ = o.saves.best_tables.level_scores.with(|t| {
-        if let Some(list) = t.made.get_mut(k) {
+        if let Some(list) = t.made.get_mut(level) {
             for (e, from) in list.iter_mut().zip(bytes.as_chunks::<ENTRY_LEN>().0) {
                 *e = Entry::read(from);
             }
@@ -286,11 +291,19 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     Ok(())
 }
 
-/// Made-up arcade scores for rally `k`, as the game makes its levels' (from 100,000 down, a random
-/// driver each). The arcade has room for the first six rallies of the mods.
+/// Made-up arcade scores for rally `k`'s first level.
 fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
+    match o.system.records().stage_tables().first_level_of_rally(k) {
+        Some(level) => made_up_level_scores(o, level),
+        None => Ok(()),
+    }
+}
+
+/// Made-up arcade scores for the mods' level `level`, as the game makes its levels' (from 100,000
+/// down, a random driver each). The arcade has room for the first six levels of the mods.
+fn made_up_level_scores(o: &Owners<'static>, level: usize) -> Result<(), Refused> {
     use crate::saves::default_times::{GameSource, to_nowhere};
-    if k >= rc2k_core::menu::arcade::MOST_MOD_LEVELS {
+    if level >= rc2k_core::menu::arcade::MOST_MOD_LEVELS {
         return Ok(());
     }
     let so = o.string_owners();
@@ -301,7 +314,7 @@ fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
         race: o.race,
     })?;
     o.saves.best_tables.level_scores.with(|t| {
-        if let Some(list) = t.made.get_mut(k) {
+        if let Some(list) = t.made.get_mut(level) {
             rc2k_core::saves::entries::fill_made_up_level(list, &entries);
         }
     })?;
@@ -346,6 +359,14 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
                 made_up(&o, k, table)?;
                 made_up_scores(&o, k)?;
             }
+        }
+    }
+    // The records keep the scores of a rally's first level only: the levels of the rest of a rally of
+    // drives start with made-up scores each run.
+    let levels = stages.mod_levels();
+    for (level, of) in levels.iter().enumerate() {
+        if stages.first_level_of_rally(of.rally()) != Some(level) {
+            made_up_level_scores(&o, level)?;
         }
     }
     Ok(())

@@ -1286,16 +1286,10 @@ pub fn reset_cars_past(o: Owners<'static>, limit: u32) -> Result<(), Refused> {
     Ok(())
 }
 
-/// How many rallies the mods in force in the menus add.
-pub fn rally_count() -> usize {
-    let guard = state();
-    guard.as_ref().map_or(0, |s| {
-        s.menus
-            .iter()
-            .filter_map(|id| accepted_of(&s.folders, id))
-            .map(|m| m.rallies.len())
-            .sum()
-    })
+/// How many arcade levels the mods in force in the menus make (`rc2k_core::menu::arcade::mod_levels`):
+/// a level for a rally, or for each drive of a rally of drives.
+pub fn arcade_level_count() -> usize {
+    rc2k_core::menu::arcade::mod_levels(rallies().iter().map(|r| r.rally.drives.len())).len()
 }
 
 /// The first text id of a rally's name: the rally's place in `rallies()` after it.
@@ -1306,12 +1300,32 @@ pub fn rally_name_id(place: usize) -> u32 {
 /// The first text id of the drives' names (the rallies' come before it).
 const FIRST_DRIVE_NAME: usize = 0x80;
 
+/// Where the names of the arcade's levels are among the mods' texts (`own::MOD_LEVEL_NAME`).
+const FIRST_LEVEL_NAME: usize =
+    (rc2k_core::strings::own::MOD_LEVEL_NAME - rc2k_core::strings::own::MOD_FIRST) as usize;
+
 /// The text id of the name of stage `n` of the rally at `place` in `rallies()`, a rally of drives
-/// (the room holds the first 21 rallies' six; none past it).
+/// (the room holds the first 20 rallies' six; none past it).
 pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
     let offset = FIRST_DRIVE_NAME + place * rc2k_core::mods::rally::STAGES + n;
-    (offset <= (rc2k_core::strings::own::MOD_LAST - rc2k_core::strings::own::MOD_FIRST) as usize)
-        .then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
+    (offset < FIRST_LEVEL_NAME).then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
+}
+
+/// The name of the arcade level `n` (from 0) of the mods: its rally's, and for a drive of a rally of
+/// drives the rally's name and the drive's number in the arcade's order ("Connected 1"). Nothing
+/// for a level there is not.
+fn level_name(n: usize) -> Vec<u8> {
+    use rc2k_core::menu::arcade::ModLevel;
+    let rallies = rallies();
+    let levels = rc2k_core::menu::arcade::mod_levels(rallies.iter().map(|r| r.rally.drives.len()));
+    let name = |k: usize| rallies[k].rally.name.clone();
+    match levels.get(n) {
+        Some(ModLevel::Rally(k)) => name(*k).into_bytes(),
+        Some(ModLevel::Drive { rally, number, .. }) => {
+            format!("{} {number}", name(*rally)).into_bytes()
+        }
+        None => Vec::new(),
+    }
 }
 
 /// The text of a mod's text id (a rally's or a new car's name, as the game's text is:
@@ -1337,6 +1351,9 @@ pub fn text(id: u32) -> Vec<u8> {
         return menu_new_car(place).map_or_else(Vec::new, |c| c.car.name.into_bytes());
     }
     let place = (id - MOD_FIRST) as usize;
+    if place >= FIRST_LEVEL_NAME {
+        return level_name(place - FIRST_LEVEL_NAME);
+    }
     if place >= FIRST_DRIVE_NAME {
         let (k, n) = (
             (place - FIRST_DRIVE_NAME) / rc2k_core::mods::rally::STAGES,

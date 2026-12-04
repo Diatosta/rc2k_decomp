@@ -1,0 +1,21 @@
+name = "Sample Mix"
+
+[[stage]]
+stage = "sample_track:flat"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 22
+direction = "reverse"
+
+[[stage]]
+course = 63
+
+[[stage]]
+course = 51
+
+[[stage]]
+stage = "sample_track:flat"
+direction = "reverse"
