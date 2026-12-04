@@ -131,8 +131,8 @@ pub mod id {
     pub const CUSTOM: u32 = FIRST + 0xE5;
     /// The graphics page's video card row where the 3D runs on the software rasteriser, and
     /// where no card can be listed.
-    pub const GPU_SOFTWARE: u32 = FIRST + 0x1C0;
-    pub const GPU_AUTOMATIC: u32 = FIRST + 0x1C1;
+    pub const GPU_SOFTWARE: u32 = FIRST + 0x1F4;
+    pub const GPU_AUTOMATIC: u32 = FIRST + 0x1F5;
     /// The advanced page's row for frames drawn between the ticks.
     pub const SMOOTH_FRAMES: u32 = FIRST + 0xB9;
     /// The advanced page's row for the controls a loaded saved game brings.
@@ -268,13 +268,13 @@ pub mod id {
     /// The question asked before a render with no `ffmpeg` (its title; its text, "{}" the
     /// megabytes a second of the replay takes; how to get `ffmpeg` on Linux, Windows and macOS;
     /// the button that saves the pictures anyway) and the progress panel's name for that sink.
-    pub const RENDER_PICTURES_TITLE: u32 = FIRST + 0x1E6;
-    pub const RENDER_PICTURES_ASK: u32 = FIRST + 0x1E7;
-    pub const RENDER_INSTALL_LINUX: u32 = FIRST + 0x1E8;
-    pub const RENDER_INSTALL_WINDOWS: u32 = FIRST + 0x1E9;
-    pub const RENDER_INSTALL_MAC: u32 = FIRST + 0x1EA;
-    pub const RENDER_PICTURES_SAVE: u32 = FIRST + 0x1EB;
-    pub const RENDER_SINK_PICTURES: u32 = FIRST + 0x1EC;
+    pub const RENDER_PICTURES_TITLE: u32 = FIRST + 0x1ED;
+    pub const RENDER_PICTURES_ASK: u32 = FIRST + 0x1EE;
+    pub const RENDER_INSTALL_LINUX: u32 = FIRST + 0x1EF;
+    pub const RENDER_INSTALL_WINDOWS: u32 = FIRST + 0x1F0;
+    pub const RENDER_INSTALL_MAC: u32 = FIRST + 0x1F1;
+    pub const RENDER_PICTURES_SAVE: u32 = FIRST + 0x1F2;
+    pub const RENDER_SINK_PICTURES: u32 = FIRST + 0x1F3;
     /// The lead-in of the dialog that goes back to the main menu ("{}" the trouble).
     pub const BACK_TO_MENU: u32 = FIRST + 0xFF;
     /// The save code page (`save_code`): its texts follow each other from the options menu's
