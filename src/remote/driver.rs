@@ -400,7 +400,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -449,7 +449,12 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
             .collect::<Vec<_>>()
             .join(","),
         screens.event.read().shown.car,
-        CAR.input_throttle
+        CAR.input_throttle,
+        // The engine's and the first tyre's wear, and the tyre kind (for the checks of a course's
+        // wear and tyre rules).
+        CAR.engine_damage,
+        CAR.tyre_wears[0],
+        CAR.tyre_kind.map_or(-1, |kind| kind as i32)
     )
 }
 

@@ -1722,6 +1722,10 @@ mod tests {
                 backwards: false,
             }],
             course: Digest::of(b"course"),
+            rules: crate::mods::rally::ResolvedRules {
+                damage: crate::mods::rally::Damage::AsStage,
+                tyres: false,
+            },
         };
         let mut ext = Extension {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],

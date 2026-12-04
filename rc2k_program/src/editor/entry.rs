@@ -556,7 +556,11 @@ pub(crate) mod tests {
                 Value::Corner { face: 0, corner: 4 },
                 ValueError::OutOfRange,
             ),
-            (8, Value::Place([3_000_000, 0, 0]), ValueError::OutOfRange),
+            (
+                8,
+                Value::Place([crate::limits::MAX_EDITOR_COORDINATE + 1, 0, 0]),
+                ValueError::OutOfRange,
+            ),
             (4, Value::Int(1), ValueError::Malformed),
         ] {
             assert_eq!(

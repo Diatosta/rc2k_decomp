@@ -44,16 +44,21 @@ impl GoFacts {
 }
 
 /// The highest split taken (the splits' tables hold 0x40).
-pub(crate) const LAST_SPLIT: u32 = 0x3F;
+pub const LAST_SPLIT: u32 = 0x3F;
 
 /// Whether a split is taken: the splits taken below the checkpoints passed (unsigned); a split
 /// past `LAST_SPLIT` then is refused.
 pub fn split_due(split: u32, checks: u32) -> Result<bool, Invalid> {
+    split_due_within(split, checks, LAST_SPLIT)
+}
+
+/// `split_due` for a race whose splits' tables hold more: the highest split taken is `last`.
+pub fn split_due_within(split: u32, checks: u32, last: u32) -> Result<bool, Invalid> {
     if split >= checks {
         return Ok(false);
     }
-    if split > LAST_SPLIT {
-        return Err(Invalid("a split past 0x3F"));
+    if split > last {
+        return Err(Invalid("a split past the splits' tables"));
     }
     Ok(true)
 }
@@ -167,8 +172,17 @@ pub const SEGMENT_FATAL: u32 = 0x8060_1843;
 /// The split and its checkpoint the tables hold: the split is checked first, the checkpoint
 /// asked for after.
 pub fn check_split_point(split: u32, checkpoint: impl FnOnce() -> u32) -> Result<u32, Invalid> {
-    if split > LAST_SPLIT + 1 {
-        return Err(Invalid("a split past 0x40"));
+    check_split_point_within(split, LAST_SPLIT + 1, checkpoint)
+}
+
+/// `check_split_point` for a race whose splits' tables hold more: the highest split is `last`.
+pub fn check_split_point_within(
+    split: u32,
+    last: u32,
+    checkpoint: impl FnOnce() -> u32,
+) -> Result<u32, Invalid> {
+    if split > last {
+        return Err(Invalid("a split past the splits' tables"));
     }
     let cp = checkpoint();
     if cp > LAST_CHECKPOINT {

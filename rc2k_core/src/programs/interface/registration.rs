@@ -132,6 +132,7 @@ mod tests {
                 reg(Event::HudFrame, 4, Param::Piece("damage".into())),
             ],
             resources: vec!["programs/gauge.png".into()],
+            modes: Vec::new(),
         }
     }
 

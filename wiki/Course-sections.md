@@ -30,6 +30,29 @@ Nothing of this changes how a car drives, but for the rain or snow a look holds:
 it (and a blend changes it gradually). A stage with no `sections.toml` runs none of this, and its replays and held
 races are identical to before.
 
+## A course of several stages
+
+A course a mod's program builds from a rally's six stages (see [Mods](Mods#rallies-whose-course-a-program-builds)) is
+one drive with no service between the stages, so besides the sections the race plays by these rules:
+
+- **Up to 255 timed places.** A stage's tables hold 64 places (its start, its splits, its finish); the game keeps
+  what a car crossed past them in a record of its own, with the car's time and the figure of the place, so a course
+  may time as many places as its program lists. The time trial compares a car's time at each place with the drives
+  that have a time there (the place is one past the number of those ahead, counting only them); with no drive of its
+  own yet, the course compares with ten drives made from the stages' own ten best times (the drive of rank `r` takes
+  each stage's rank `r` time and its split times, and the road between two stages at the stage's average speed).
+- **The car wears over the whole course as over a stage**: the wear and damage gauges of the engine, gearbox, brakes,
+  tyres, suspension, body and lights rise at one part of what they would (a part as many as the stages), so the car
+  lasts the course as it lasts one stage. The rally's `damage = "full"` wears the car as in a stage. A course of one
+  stage is unchanged.
+- **Standing still counts in a row.** The original adds up the steps a car goes slowly over a whole stage and stops
+  it at three seconds; on a course of several stages the count starts again when the car moves.
+- **Tyres follow the stage**, when the rally says so: as the car comes into the section of the next stage its tyres
+  change to the kind the game's automatic set-up has for that stage (the first stage keeps the player's choice), the
+  wear of the tyres staying as it is.
+- **The map** the overview and the in-race map show is the course's own: the map the program hands over in its result
+  (as large as the course needs) replaces the stage's.
+
 ## `stages/<name>/sections.toml`
 
 ```toml
@@ -79,3 +102,8 @@ the first section at checkpoint 0, increasing starts, blends in order.
 `rc2k_core/src/race/sections.rs` (the table, the look at a checkpoint, the ledger of crossings, the bar's parts),
 `rc2k_core/src/race/look.rs` (the look and how two looks mix), `rc2k_core/src/mods/sections.rs` (the file),
 `src/race/sections.rs` (the race: the look written before each tick, the table's set-up, the bar's parts and colours).
+For a course of several stages: `rc2k_core/src/race/course_rules.rs` and `src/race/course_rules.rs` (the wear share,
+the stand-still rule, the tyres by stage), `src/race/course_splits.rs` (the places past the car's own room, the
+record of what each car crossed, the highest split), `rc2k_core/src/race/route_reference.rs` and
+`src/race/route_made_runs.rs` (the made drives the time trial compares with), `src/race/game_map.rs`
+(`loaded_from_built`: the program's map), `rc2k_core/src/mods/rally.rs` (`CourseRules`, `[course.rules]`).

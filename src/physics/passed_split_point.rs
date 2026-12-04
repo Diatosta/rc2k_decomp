@@ -9,7 +9,8 @@
 //!
 //! The x87 runs (with the integer steps between) are plain Rust over `X` (`math/x87_float.rs`).
 //!
-//! Raises fatal error 0x80601843 as above. Refuses (before anything) a split past 0x40, a
+//! Raises fatal error 0x80601843 as above. Refuses (before anything) a split past the splits' tables (0x40; a program's
+//! course has more), a
 //! checkpoint past the checkpoint tables, no faces or points.
 
 use crate::errors::{BadInput, FatalError, Refused};
@@ -62,7 +63,11 @@ fn point(
     car: &Car,
 ) -> Result<(u32, u32), Refused> {
     let split = car.splits_passed;
-    let cp = progress::check_split_point(split, || split_tables.checkpoints[1 + split as usize])?;
+    let cp = progress::check_split_point_within(
+        split,
+        crate::race::course_splits::last_split() + 1,
+        || split_tables.checkpoints[1 + split as usize],
+    )?;
     let face = crate::race::checkpoints_store::face_run_on(checkpoints, cp as usize);
     if !progress::face_known(face, course.course.borrow().course_face_count) {
         return Err(FatalError {
@@ -82,7 +87,7 @@ fn point(
 }
 
 /// Whether the car has passed the split's point.
-// Core: `rc2k_core::physics::progress::{check_split_point, face_known, passed_point}` (the distance
+// Core: `rc2k_core::physics::progress::{check_split_point_within, face_known, passed_point}` (the distance
 // and the angle stay x87).
 pub fn passed_split_point(c: &CheckpointInputs<'_>, car: &mut Car) -> Result<bool, Refused> {
     if c.no_place {

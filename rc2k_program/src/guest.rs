@@ -46,6 +46,15 @@ mod raw {
         pub fn progress(done: u32, total: u32) -> i32;
         #[link_name = "fail"]
         pub fn fail(text: *const u8, len: usize) -> i32;
+        #[link_name = "query"]
+        pub fn query(
+            topic: u32,
+            version: u32,
+            args: *const u8,
+            args_len: usize,
+            dst: *mut u8,
+            dst_len: usize,
+        ) -> i32;
     }
 }
 
@@ -116,6 +125,52 @@ pub fn read_file(path: &str) -> Result<Vec<u8>, Error> {
     let got = read_at(path, 0, &mut bytes)?;
     bytes.truncate(got);
     Ok(bytes)
+}
+
+/// Asks the game a read-only question (API version 2): the answer's block, at most `room` bytes.
+/// `version` is the newest version of the topic's records this program understands.
+#[allow(
+    unsafe_code,
+    reason = "a call across the module's boundary, with slices' own ranges"
+)]
+pub fn query(
+    topic: u32,
+    version: u32,
+    args: &crate::query::QueryArgs,
+    room: usize,
+) -> Result<Vec<u8>, Error> {
+    let mut out = crate::wire::Out::new(1);
+    args.write(&mut out);
+    let told = out.finish().map_err(|_| Error::BadArgument)?;
+    let mut answer = std::vec![0u8; room];
+    // SAFETY: both ranges are of live slices; the game checks them against the memory again.
+    let got = unsafe {
+        raw::query(
+            topic,
+            version,
+            told.as_ptr(),
+            told.len(),
+            answer.as_mut_ptr(),
+            answer.len(),
+        )
+    };
+    answer.truncate(Error::count(got)?);
+    Ok(answer)
+}
+
+/// Asks one of the editor's questions (an editor handler's call only): the answer's block, which
+/// `editor::query::read_answer` reads, at most `room` bytes.
+pub fn editor_query(
+    query: &crate::editor::query::EditorQuery,
+    room: usize,
+) -> Result<Vec<u8>, Error> {
+    let topic = query.topic();
+    self::query(
+        topic.code(),
+        u32::from(topic.latest_version()),
+        &query.args(),
+        room,
+    )
 }
 
 /// A line for the game's log.

@@ -2,6 +2,7 @@
 //! parameter) and which pictures it will draw; and what it is told when it starts.
 
 use crate::block::{BlockError, BlockWriter, Fields};
+use crate::editor::mode::ModeSpec;
 use crate::event::{Event, ParamKind};
 use crate::menu::Place;
 use crate::tags::interface as tag;
@@ -92,6 +93,9 @@ pub struct InitOut {
     pub registrations: Vec<Registration>,
     /// The pictures, by their paths (the game's or the mod's own), numbered in this order.
     pub resources: Vec<String>,
+    /// The editor modes the program registers (`editor::mode`), written as the registration's
+    /// last records.
+    pub modes: Vec<ModeSpec>,
 }
 
 impl InitOut {
@@ -105,6 +109,11 @@ impl InitOut {
             let mut out = Out::new(1);
             out.text(path);
             block.record_out(tag::OUT_RESOURCE, out)?;
+        }
+        for mode in &self.modes {
+            let mut out = Out::new(1);
+            mode.write(&mut out);
+            block.record_out(tag::OUT_EDITOR_MODE, out)?;
         }
         Ok(())
     }
@@ -164,6 +173,7 @@ mod tests {
                 param: Param::None,
             }],
             resources: vec!["hud\\gauge.pcx".into()],
+            modes: Vec::new(),
         };
         let mut block = BlockWriter::new();
         init.write(&mut block).unwrap();

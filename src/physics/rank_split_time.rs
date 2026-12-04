@@ -8,7 +8,7 @@
 //! (`strings::append_string_by_id` into `text`) into `label_ahead`; but for last place the gap to
 //! the one behind, its car, name id and name into `label_behind`.
 //!
-//! Refuses a split or a split count past 0x40, a divisor of 0 or a quotient past a dword; what was
+//! Refuses a split or a split count past 0x40 (a program's course's list is longer), a divisor of 0 or a quotient past a dword; what was
 //! written is put back.
 use crate::errors::{BadInput, Refused};
 use crate::physics::fill_rival_table::{fill_rival_table, race_rivals};
@@ -54,8 +54,11 @@ pub fn rank_split_time(
         shared.car().splits_recorded,
         split_tables.split_colour_count,
     );
-    if split > 0x40 || count > 0x40 {
-        return Err(BadInput("a split or a split count past 0x40").into());
+    // A stage's tables hold 0x40 splits, a program's course's engine list one less than the
+    // places it can have.
+    let most = crate::race::course_splits::last_split() + 1;
+    if split > most || count > most {
+        return Err(BadInput("a split or a split count past the splits' tables").into());
     }
     // A replay ranks against the rivals its race had; one written before they were kept, against
     // the race's own (the defaults unless a standings summary is there).

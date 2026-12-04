@@ -263,7 +263,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let stages = stages_of(&manifest.id, &behaviour, &own_keyed)?;
     let fingerprint = with_variants(&mut manifest, &stages, &in_variants, base_fingerprint, read)?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
-    let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
+    let rallies = rallies_of(&manifest.id, &behaviour, &stages, &manifest.settings)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
     let programs = programs_of(&manifest, &behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
@@ -457,6 +457,7 @@ fn rallies_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
     stages: &[StageDef],
+    settings: &[super::setting_def::Def],
 ) -> Result<Vec<Rally>, String> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
@@ -469,6 +470,13 @@ fn rallies_of(
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
             let rally = Rally::parse(mod_id, id, text)?;
+            // The settings a rally's rules are bound to are the rally's own mod's.
+            if let Some(program) = &rally.course {
+                program
+                    .rules
+                    .check_settings(settings)
+                    .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
+            }
             // A stage of this mod must be one it has; another mod's is looked for when the mods
             // are put together.
             for (n, s) in rally.stages.iter().enumerate() {

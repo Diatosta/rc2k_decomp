@@ -274,13 +274,19 @@ fn load_objects_and_map(
     // loadgamemap.
     s.log(Word::LoadGameMap);
     s.indent(3);
-    let game_map = crate::race::game_map::load_game_map(
-        &race.frame,
-        &scene.path_text(texts::MAP_PATH),
-        &scene.path_text(texts::MAP_KEY),
-        system,
-        gfx,
-    )?;
+    // A course a program built has the map of its own, for the whole course.
+    let built_map = crate::race::program_course::built().and_then(|b| b.result.parts.map.clone());
+    let game_map = if let Some(map) = built_map {
+        crate::race::game_map::loaded_from_built(&map, gfx)?
+    } else {
+        crate::race::game_map::load_game_map(
+            &race.frame,
+            &scene.path_text(texts::MAP_PATH),
+            &scene.path_text(texts::MAP_KEY),
+            system,
+            gfx,
+        )?
+    };
     crate::race::game_map::store_game_map(race, game_map)?;
     s.mark(0x5A)?;
     s.indent(-3);

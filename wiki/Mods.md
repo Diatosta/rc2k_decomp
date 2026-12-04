@@ -370,9 +370,21 @@ program = "connected:course_builder"   # <mod>:<kind>; only a course builder bui
 [course.args]                          # numbers or switches the program is given (none needed by most)
 steps = 4
 
+[course.rules]                         # how the race plays on the course; every rule is optional
+damage = "@damage"                     # "stage" (the default), "full", or `@id`: a setting of the mod
+tyres = "@tyres"                       # true, false (the default), or `@id`: a setting of the mod
+
 [[stage]]
 course = 41                            # the stages of the game's own, all driven one way
 ```
+
+`[course.rules]` says how the car plays on a course of several stages (see [Course sections](Course-sections#a-course-of-several-stages)):
+`damage` is `"stage"` (the car wears over the whole course as it would over one stage) or `"full"` (every step wears
+as in a stage); `tyres` is whether the car's tyres change for each stage entered. A rule may name a setting of the
+mod instead (`"@damage"`): the player's choice is read when the stage is chosen, the mod must declare the setting (a
+choice whose choices are `stage` and `full` for `damage`, a switch for `tyres`), and the rally is refused with the
+reason when it does not. These settings change how the game plays, so they are kept with a replay or a saved game and
+count in the mod's fingerprint.
 
 The stages must be the game's own and all go the same way (`direction` the same in all six). The mod named must be in
 force when the race starts; the build takes 10 to 40 seconds, with the loading bar showing the program's progress. The

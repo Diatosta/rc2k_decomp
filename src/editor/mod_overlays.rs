@@ -8,16 +8,13 @@
 //! the call.
 
 use super::panel::Screen;
-use super::state::{Editor, Mode, SPEEDS, Tool};
+use super::state::Editor;
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::Ui;
 use crate::programs::interface::OverlayResult;
 use rc2k_core::programs::editor::overlay3::{Drawn, Overlay3, Stamp, still_good};
-use rc2k_core::programs::editor::queries::{EditorSnapshot, Frame, Revisions};
-use rc2k_core::stage_edit::image::UNIT;
 use rc2k_program::editor::mode::OverlaySpec;
 use rc2k_program::editor::overlay3::{MarkerShape, OverlayIn};
-use rc2k_program::editor::query::SelectionRecord;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -31,6 +28,7 @@ const LABEL_OFFSET: [f32; 2] = [5.0, -7.0];
 /// One overlay of one mode of one mod.
 struct Entry {
     mod_id: String,
+    mode_id: String,
     mod_label: String,
     handler: u32,
     spec: OverlaySpec,
@@ -65,6 +63,11 @@ impl Default for ModOverlays {
 }
 
 impl ModOverlays {
+    /// How many times the selection changed since the editor opened.
+    pub fn selection_revision(&self) -> u32 {
+        self.selection_revision
+    }
+
     /// O: all the mod overlays shown or hidden; the line for the status bar.
     pub fn toggle(&mut self) -> &'static str {
         self.shown = !self.shown;
@@ -96,6 +99,7 @@ impl ModOverlays {
                     .find(|e| e.mod_id == mod_id && e.spec.id == spec.id)
                     .map(|e| e.on);
                 self.entries.push(Entry {
+                    mode_id: mode.id.clone(),
                     mod_label: mode.label.clone(),
                     on: kept.unwrap_or(spec.default_on),
                     mod_id: mod_id.clone(),
@@ -122,60 +126,6 @@ impl ModOverlays {
     }
 }
 
-/// The snapshot of the editor an overlay's queries are answered from.
-fn snapshot(
-    o: &Owners<'static>,
-    editor: &Editor,
-    screen: &Screen,
-    selection: u32,
-) -> EditorSnapshot {
-    let units = |m: f64| (m * f64::from(UNIT)).round() as i32;
-    let (width, height) = crate::shell::frame::screen_size(o.system);
-    let picked: Vec<u32> = match editor.mode {
-        Mode::Faces => editor.selected.iter().copied().collect(),
-        Mode::Corner => editor.picked_face().into_iter().collect(),
-    };
-    let places = match editor.mode {
-        Mode::Faces => Vec::new(),
-        Mode::Corner => editor
-            .corners
-            .iter()
-            .filter_map(|&p| editor.shown(p))
-            .collect(),
-    };
-    EditorSnapshot {
-        image: Arc::new(editor.image.clone()),
-        sources: vec!["the stage being edited".to_owned()],
-        origins: Vec::new(),
-        hidden: editor.view_hidden.clone(),
-        revisions: Revisions {
-            course: editor.course_revision,
-            document: 0,
-            selection,
-        },
-        selection: SelectionRecord {
-            faces: picked,
-            places,
-            hover: editor.picked_face(),
-            tool: match editor.tool {
-                Tool::Move => "move",
-                Tool::Face => "face",
-                Tool::Wall => "wall",
-            }
-            .to_owned(),
-        },
-        frame: Some(Frame {
-            projection: screen.projection,
-            screen: [width, height],
-            place: editor.camera.place.map(units),
-            yaw: editor.camera.yaw as f32,
-            pitch: editor.camera.pitch as f32,
-            speed: SPEEDS[editor.speed] as f32,
-        }),
-        documents: Vec::new(),
-    }
-}
-
 /// The mod overlays for the frame: the ones switched on are asked for if their drawing is not good
 /// any more, then drawn under the windows.
 pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut Editor) {
@@ -183,13 +133,17 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
     state.load(o);
     state.watch_selection(editor);
     if state.shown && state.entries.iter().any(|e| e.on) {
+        let document = editor
+            .modes
+            .open
+            .as_ref()
+            .map_or(0, super::mode::OpenMode::document_revision);
         let now = Stamp {
             course: editor.course_revision,
-            document: 0,
+            document,
             selection: state.selection_revision,
             camera: editor.camera.place,
         };
-        let mut made: Option<Arc<EditorSnapshot>> = None;
         let selection = state.selection_revision;
         for entry in state.entries.iter_mut().filter(|e| e.on) {
             let good = entry
@@ -197,13 +151,12 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
                 .as_ref()
                 .is_some_and(|(at, _)| still_good(entry.spec.valid_for, at, &now));
             if !good {
-                let snap = made
-                    .get_or_insert_with(|| Arc::new(snapshot(o, editor, screen, selection)))
-                    .clone();
+                let mode = Some(entry.mode_id.as_str());
+                let snap = Arc::new(super::mod_ui::snapshot(o, editor, screen, selection, mode));
                 let input = OverlayIn {
                     id: entry.spec.id.clone(),
                     course_revision: editor.course_revision,
-                    document_revision: 0,
+                    document_revision: document,
                     selection_revision: selection,
                 };
                 let result = crate::programs::session::call_overlay(

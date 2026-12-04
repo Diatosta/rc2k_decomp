@@ -19,7 +19,17 @@
 //! program = "joined:course_builder"   # `<mod>:<kind>`: a program of a mod in force
 //! [course.args]                       # the numbers (or switches) the program is given, if it has any
 //! steps = 4
+//! [course.rules]                      # how the race plays on such a course; each rule is fixed here
+//! damage = "@damage"                  # or bound to a setting of the mod (`@id`)
+//! tyres = true
 //! ```
+//!
+//! The rules of a course of several stages: `damage` is `"stage"` (the car's wear over the whole
+//! course is what a stage's would be: each step counts at the part one stage is of the course;
+//! the default) or `"full"` (as a stage's own); `tyres` is whether the car's tyres change for each
+//! stage entered, to the kind the game's automatic set-up has for it (off by default). A rule
+//! bound to a setting reads the player's choice when the race is chosen: `damage` needs a
+//! choice setting whose choices are `stage` and `full`, `tyres` a switch.
 //!
 //! The stage's own texts, map and pictures are the original stage's (a mod's stage has the ones
 //! of its base stage, `super::stage`). The file is one of the
@@ -27,6 +37,7 @@
 //! the rally is played back only with the same rally.
 
 use super::id::{ContentId, ModId};
+use super::setting_def::{Def, Kind as SettingKind, Value};
 use rc2k_program::kind::Kind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -96,6 +107,134 @@ pub struct Stage {
 pub const MOST_ARGS: usize = 16;
 pub const MOST_ARG_NAME: usize = 64;
 
+/// How the car wears over a course of several stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Damage {
+    /// The wear of the whole course is what a stage's is.
+    AsStage,
+    /// Every step wears as it does in a stage.
+    Full,
+}
+
+impl Damage {
+    /// The choice ids of a setting that gives the rule.
+    pub const STAGE_CHOICE: &'static str = "stage";
+    pub const FULL_CHOICE: &'static str = "full";
+
+    fn from_choice(id: &str) -> Option<Damage> {
+        match id {
+            Self::STAGE_CHOICE => Some(Damage::AsStage),
+            Self::FULL_CHOICE => Some(Damage::Full),
+            _ => None,
+        }
+    }
+}
+
+/// A rule fixed by the rally or read from a setting of the mod (`@id`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rule<T> {
+    Fixed(T),
+    Setting(String),
+}
+
+/// The rules of a course of several stages (see the module's header).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseRules {
+    pub damage: Rule<Damage>,
+    pub tyres: Rule<bool>,
+}
+
+impl Default for CourseRules {
+    fn default() -> Self {
+        CourseRules {
+            damage: Rule::Fixed(Damage::AsStage),
+            tyres: Rule::Fixed(false),
+        }
+    }
+}
+
+/// The rules in force: the settings read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolvedRules {
+    pub damage: Damage,
+    pub tyres: bool,
+}
+
+impl CourseRules {
+    /// The settings the rules are bound to, by the rules' names.
+    fn bound(&self) -> [(&'static str, Option<&String>); 2] {
+        [
+            ("damage", self.damage.setting()),
+            ("tyres", self.tyres.setting()),
+        ]
+    }
+
+    /// Checks the settings the rules are bound to against the mod's. Refused, in words: a
+    /// setting the mod does not declare, or one of the wrong kind.
+    pub fn check_settings(&self, defs: &[Def]) -> Result<(), String> {
+        for (rule, id) in self.bound() {
+            let Some(id) = id else {
+                continue;
+            };
+            let def = defs.iter().find(|d| d.id == *id).ok_or_else(|| {
+                format!("`course.rules.{rule}` is bound to `@{id}`, which the mod does not declare")
+            })?;
+            let fits = match (rule, &def.kind) {
+                ("tyres", SettingKind::Switch) => true,
+                ("damage", SettingKind::Choice(choices)) => choices
+                    .iter()
+                    .all(|(c, _)| Damage::from_choice(c).is_some()),
+                _ => false,
+            };
+            if !fits {
+                let wanted = if rule == "tyres" {
+                    "a switch"
+                } else {
+                    "a choice whose choices are `stage` and `full`"
+                };
+                return Err(format!(
+                    "`course.rules.{rule}` is bound to `@{id}`, which is not {wanted}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The rules with the settings' values (`value_of` gives a setting's value). Refused, in
+    /// words: a bound setting that has no value of the right kind (`check_settings` says it
+    /// cannot happen for a mod that was checked).
+    pub fn resolve<'a>(
+        &self,
+        value_of: impl Fn(&str) -> Option<&'a Value>,
+    ) -> Result<ResolvedRules, String> {
+        let damage = match &self.damage {
+            Rule::Fixed(damage) => *damage,
+            Rule::Setting(id) => match value_of(id) {
+                Some(Value::Choice(choice)) => Damage::from_choice(choice)
+                    .ok_or_else(|| format!("the setting `{id}` has the value `{choice}`"))?,
+                _ => return Err(format!("the setting `{id}` has no choice")),
+            },
+        };
+        let tyres = match &self.tyres {
+            Rule::Fixed(on) => *on,
+            Rule::Setting(id) => match value_of(id) {
+                Some(Value::Switch(on)) => *on,
+                _ => return Err(format!("the setting `{id}` has no switch")),
+            },
+        };
+        Ok(ResolvedRules { damage, tyres })
+    }
+}
+
+impl<T> Rule<T> {
+    fn setting(&self) -> Option<&String> {
+        match self {
+            Rule::Setting(id) => Some(id),
+            Rule::Fixed(_) => None,
+        }
+    }
+}
+
 /// A course program a rally names, and what it is given beside the stages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CourseProgram {
@@ -105,6 +244,8 @@ pub struct CourseProgram {
     pub kind: Kind,
     /// The arguments, by name: a number, or a switch as 0 or 1.
     pub args: Vec<(String, i64)>,
+    /// The rules of play on the course.
+    pub rules: CourseRules,
 }
 
 /// A rally, checked.
@@ -132,6 +273,15 @@ struct RawCourse {
     program: String,
     #[serde(default)]
     args: BTreeMap<String, toml::Value>,
+    #[serde(default)]
+    rules: RawRules,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRules {
+    damage: Option<String>,
+    tyres: Option<toml::Value>,
 }
 
 #[derive(Deserialize)]
@@ -141,6 +291,43 @@ struct Raw {
     course: Option<RawCourse>,
     #[serde(default)]
     stage: Vec<RawStage>,
+}
+
+/// The setting a rule's `@id` names; none for a rule that is not bound.
+fn bound_setting(text: &str, rule: &str) -> Result<Option<String>, String> {
+    let Some(id) = text.strip_prefix('@') else {
+        return Ok(None);
+    };
+    super::id::check_name(id)
+        .map_err(|e| format!("`course.rules.{rule}` names the setting {id:?}: {e}"))?;
+    Ok(Some(id.to_owned()))
+}
+
+/// The rules `[course.rules]` names. Refused, in words: a value that is none of the rule's.
+fn course_rules(raw: &RawRules) -> Result<CourseRules, String> {
+    let mut rules = CourseRules::default();
+    if let Some(text) = &raw.damage {
+        rules.damage = match bound_setting(text, "damage")? {
+            Some(id) => Rule::Setting(id),
+            None => Rule::Fixed(Damage::from_choice(text).ok_or_else(|| {
+                format!("`course.rules.damage` {text:?} is neither \"stage\" nor \"full\" nor `@setting`")
+            })?),
+        };
+    }
+    match &raw.tyres {
+        None => {}
+        Some(toml::Value::Boolean(on)) => rules.tyres = Rule::Fixed(*on),
+        Some(toml::Value::String(text)) => {
+            let id = bound_setting(text, "tyres")?.ok_or_else(|| {
+                format!("`course.rules.tyres` {text:?} is neither true nor false nor `@setting`")
+            })?;
+            rules.tyres = Rule::Setting(id);
+        }
+        Some(_) => {
+            return Err("`course.rules.tyres` is neither true nor false nor `@setting`".into());
+        }
+    }
+    Ok(rules)
 }
 
 /// The course program `[course]` names. Refused, in words: a program that is not `<mod>:<kind>`,
@@ -196,7 +383,13 @@ fn course_program(raw: &RawCourse) -> Result<CourseProgram, String> {
             Ok((name.clone(), number))
         })
         .collect::<Result<_, String>>()?;
-    Ok(CourseProgram { mod_id, kind, args })
+    let rules = course_rules(&raw.rules)?;
+    Ok(CourseProgram {
+        mod_id,
+        kind,
+        args,
+        rules,
+    })
 }
 
 /// The rally's name when `key` (a file's key in the mod, `overlay::key`) is a rally file.
@@ -475,6 +668,95 @@ mod tests {
             [("smooth".to_owned(), 1), ("steps".to_owned(), 4)]
         );
         assert_eq!(Rally::parse(&modid(), "grand", GOOD).unwrap().course, None);
+    }
+
+    fn program_rally(rules: &str) -> String {
+        let (name, rest) = GOOD.split_once('\n').unwrap();
+        format!(
+            "{name}\n[course]\nprogram = \"joined:course_builder\"\n{rules}\n{}",
+            rest.replace("direction = \"reverse\"\n", "")
+        )
+    }
+
+    fn rules_of(rules: &str) -> Result<CourseRules, String> {
+        Rally::parse(&modid(), "grand", &program_rally(rules)).map(|r| r.course.unwrap().rules)
+    }
+
+    #[test]
+    fn rules_are_fixed_or_bound_to_settings_and_checked_against_them() {
+        assert_eq!(rules_of("").unwrap(), CourseRules::default());
+        let fixed = rules_of("[course.rules]\ndamage = \"full\"\ntyres = true\n").unwrap();
+        assert_eq!(fixed.damage, Rule::Fixed(Damage::Full));
+        assert_eq!(fixed.tyres, Rule::Fixed(true));
+        let bound = rules_of("[course.rules]\ndamage = \"@wear\"\ntyres = \"@fit\"\n").unwrap();
+        assert_eq!(bound.damage, Rule::Setting("wear".into()));
+        let choice = |ids: &[&str]| Def {
+            id: "wear".into(),
+            label: "Wear".into(),
+            kind: SettingKind::Choice(ids.iter().map(|i| ((*i).into(), (*i).into())).collect()),
+            default: Value::Choice(ids[0].into()),
+            changes_play: true,
+        };
+        let switch = Def {
+            id: "fit".into(),
+            label: "Fit".into(),
+            kind: SettingKind::Switch,
+            default: Value::Switch(true),
+            changes_play: true,
+        };
+        let defs = [choice(&["stage", "full"]), switch.clone()];
+        assert_eq!(bound.check_settings(&defs), Ok(()));
+        let values = [
+            ("wear".to_owned(), Value::Choice("full".into())),
+            ("fit".to_owned(), Value::Switch(false)),
+        ];
+        let got = bound
+            .resolve(|id| values.iter().find(|(k, _)| k == id).map(|(_, v)| v))
+            .unwrap();
+        assert_eq!(
+            got,
+            ResolvedRules {
+                damage: Damage::Full,
+                tyres: false
+            }
+        );
+        // A setting the mod lacks, a wrong kind, a choice that is no rule's.
+        assert!(
+            bound
+                .check_settings(std::slice::from_ref(&switch))
+                .unwrap_err()
+                .contains("does not declare")
+        );
+        let wrong = [
+            choice(&["stage", "full"]),
+            Def {
+                id: "fit".into(),
+                ..choice(&["stage"])
+            },
+        ];
+        assert!(
+            bound
+                .check_settings(&wrong)
+                .unwrap_err()
+                .contains("a switch")
+        );
+        let odd = [choice(&["stage", "half"]), switch];
+        assert!(
+            bound
+                .check_settings(&odd)
+                .unwrap_err()
+                .contains("`stage` and `full`")
+        );
+        assert_eq!(fixed.check_settings(&[]), Ok(()));
+        for bad in [
+            "[course.rules]\ndamage = \"half\"\n",
+            "[course.rules]\ndamage = \"@Bad\"\n",
+            "[course.rules]\ntyres = \"yes\"\n",
+            "[course.rules]\ntyres = 3\n",
+            "[course.rules]\nspeed = 3\n",
+        ] {
+            assert!(rules_of(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

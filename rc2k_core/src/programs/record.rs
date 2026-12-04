@@ -5,9 +5,10 @@
 
 use super::key::{Digest, HOST_REVISION};
 use super::output::StageInput;
+use crate::mods::rally::{Damage, ResolvedRules};
 
 /// The record's own version: a later one only appends fields.
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 
 /// The longest text the record holds (a mod id, a rally's id, a setting's name).
 const MAX_TEXT: usize = 255;
@@ -33,6 +34,8 @@ pub struct ProgramRecord {
     pub stages: Vec<StageInput>,
     /// The hash of the program's output block: the course the race was made on.
     pub course: Digest,
+    /// The rules of play the race was driven under (they change the wear and the tyres).
+    pub rules: ResolvedRules,
 }
 
 fn put_text(out: &mut Vec<u8>, text: &str) {
@@ -61,6 +64,11 @@ impl ProgramRecord {
             out.push(u8::from(stage.backwards));
         }
         out.extend(self.course.0);
+        out.push(match self.rules.damage {
+            Damage::AsStage => 0,
+            Damage::Full => 1,
+        });
+        out.push(u8::from(self.rules.tyres));
         out
     }
 
@@ -96,6 +104,16 @@ impl ProgramRecord {
             stages.push(StageInput { place, backwards });
         }
         let course = at.digest()?;
+        let damage = match at.take(1)?[0] {
+            0 => Damage::AsStage,
+            1 => Damage::Full,
+            _ => return None,
+        };
+        let tyres = match at.take(1)?[0] {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
         Some(Self {
             mod_id,
             rally,
@@ -105,6 +123,7 @@ impl ProgramRecord {
             args,
             stages,
             course,
+            rules: ResolvedRules { damage, tyres },
         })
     }
 
@@ -215,6 +234,10 @@ mod tests {
                 },
             ],
             course: Digest::of(b"course"),
+            rules: ResolvedRules {
+                damage: Damage::Full,
+                tyres: true,
+            },
         }
     }
 
@@ -233,7 +256,7 @@ mod tests {
             assert_eq!(ProgramRecord::from_bytes(&bytes[..cut]), None, "cut {cut}");
         }
         let mut other = bytes.clone();
-        other[0] = 2;
+        other[0] = VERSION as u8 + 1;
         assert_eq!(ProgramRecord::from_bytes(&other), None);
     }
 

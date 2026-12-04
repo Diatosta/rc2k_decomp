@@ -5,16 +5,17 @@
 //! `physics::passed_split_point` is true, `reset_checkpoint` and `checkpoint` become the split's
 //! checkpoint (`SplitTables.checkpoints[1][splits_passed]`) and `splits_passed` goes up by one.
 //!
-//! Refuses (before writing) a checkpoint past the checkpoint tables or a split past 0x40, and what the calls
+//! Refuses (before writing) a checkpoint past the checkpoint tables or a split past the splits'
+//! tables (0x40; a program's course holds more), and what the calls
 //! refuse.
 
 use crate::errors::Refused;
 use crate::physics::car_store::Car;
 use crate::physics::step_families::CheckpointInputs;
-use rc2k_core::physics::splits::{at_split_end, check_tracked, split_ahead};
+use rc2k_core::physics::splits::{at_split_end, check_tracked_within, split_ahead};
 
 /// The steps.
-// Core: `rc2k_core::physics::splits::{check_tracked, at_split_end, split_ahead}`.
+// Core: `rc2k_core::physics::splits::{check_tracked_within, at_split_end, split_ahead}`.
 pub fn track_checkpoints(
     c: &CheckpointInputs<'_>,
     sound: &crate::sound::owner::Sound,
@@ -25,7 +26,11 @@ pub fn track_checkpoints(
     let checkpoint = {
         crate::physics::find_car_checkpoint::find_car_checkpoint(c.physics, c.course, c.shared, car)
     }?;
-    check_tracked(checkpoint, car.splits_passed)?;
+    check_tracked_within(
+        checkpoint,
+        car.splits_passed,
+        crate::race::course_splits::last_split() + 1,
+    )?;
     car.checkpoint = checkpoint;
     c.shared.line_and_shake_mut().line_place = checkpoint;
     {
