@@ -8,6 +8,8 @@ mod boxsel;
 #[cfg(debug_ui)]
 mod browser;
 #[cfg(debug_ui)]
+mod document_file;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod item_panel;
@@ -29,6 +31,8 @@ mod overview;
 #[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]
+mod program;
+#[cfg(debug_ui)]
 mod run;
 #[cfg(debug_ui)]
 mod save;
@@ -44,7 +48,7 @@ mod tool_ui;
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
-pub use run::{ask, serve};
+pub use run::{ProgramRequest, ask, serve};
 #[cfg(debug_ui)]
 pub use state::active;
 /// Thumbnails of the texture browser made for the frame about to be begun.
@@ -65,5 +69,24 @@ pub fn window_closed() -> bool {
     #[cfg(not(debug_ui))]
     {
         false
+    }
+}
+
+/// Opens the editor on a mode of a mod and a target its program builds the course of, at the
+/// menu's next frame. Refused: this build has no editor.
+pub fn open_program_mode(mod_id: &str, mode: &str, target: &str) -> Result<(), String> {
+    #[cfg(debug_ui)]
+    {
+        run::ask_program(ProgramRequest {
+            mod_id: mod_id.to_owned(),
+            mode: mode.to_owned(),
+            target: target.to_owned(),
+        });
+        Ok(())
+    }
+    #[cfg(not(debug_ui))]
+    {
+        let _ = (mod_id, mode, target);
+        Err("this build has no stage editor".to_owned())
     }
 }

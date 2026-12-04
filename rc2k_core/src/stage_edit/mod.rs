@@ -23,6 +23,7 @@ pub mod overview;
 pub mod pad;
 pub mod pick;
 pub mod picture;
+pub mod rebuild;
 pub mod selection;
 pub mod session;
 pub mod texture_catalogue;

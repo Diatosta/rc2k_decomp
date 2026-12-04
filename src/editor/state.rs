@@ -187,6 +187,9 @@ pub enum Target {
     Edits,
     /// A whole stage of a mod: its course file, with every edit in it.
     Stage(StageTarget),
+    /// A course a mod's program builds, opened in one of the mod's modes (`Editor::program` says
+    /// which): what is saved is the mode's document, never the course.
+    Program,
 }
 
 /// The stage of a mod the editor works on.
@@ -385,6 +388,8 @@ pub struct Editor {
     pub mod_overlays: super::mod_overlays::ModOverlays,
     /// The modes the mods offer, and the one that is open with its document.
     pub modes: super::mode::ModState,
+    /// The course is one a mod's program built (`Target::Program`): how it is rebuilt after an edit.
+    pub program: Option<super::program::ProgramCourse>,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be
@@ -521,6 +526,21 @@ impl Editor {
             self.course_changed();
             self.message = "grab cancelled".to_owned();
         }
+    }
+
+    /// Whether the editor's own edits (moving, taking away, new faces, looks) are refused: a course a
+    /// mod's program built is changed by the mod's document alone, since another build would number
+    /// its faces otherwise. The reason is told.
+    pub fn host_edits_refused(&mut self) -> bool {
+        let Some(program) = &self.program else {
+            return false;
+        };
+        let why = format!(
+            "this course is built by a mod's program ({}), which does not take the editor's own edits; use the mode's tools",
+            program.mod_id
+        );
+        self.refuse(why);
+        true
     }
 
     /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.

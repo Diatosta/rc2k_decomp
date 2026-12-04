@@ -407,6 +407,9 @@ pub enum Action {
     SetOwnSetting { name: String, value: i64 },
     /// A race.
     StartRace(Box<StartSpec>),
+    /// The stage editor opened on one of the mod's editor modes and a target its program builds the
+    /// course of. Only from the pick of a menu entry, only in the menus.
+    OpenEditor { mode: String, target: String },
 }
 
 /// An action's verb.
@@ -420,10 +423,11 @@ pub enum Verb {
     OpenModSettings = 4,
     SetOwnSetting = 5,
     StartRace = 6,
+    OpenEditor = 7,
 }
 
 impl Verb {
-    pub const ALL: [Verb; 7] = [
+    pub const ALL: [Verb; 8] = [
         Verb::Nothing,
         Verb::ShowMessage,
         Verb::OpenPage,
@@ -431,6 +435,7 @@ impl Verb {
         Verb::OpenModSettings,
         Verb::SetOwnSetting,
         Verb::StartRace,
+        Verb::OpenEditor,
     ];
 
     pub fn from_code(code: u8) -> Option<Verb> {
@@ -459,6 +464,7 @@ impl Action {
             Action::OpenModSettings => Verb::OpenModSettings,
             Action::SetOwnSetting { .. } => Verb::SetOwnSetting,
             Action::StartRace(_) => Verb::StartRace,
+            Action::OpenEditor { .. } => Verb::OpenEditor,
         }
     }
 
@@ -485,6 +491,9 @@ impl Action {
                 out.text(name).i64(*value);
             }
             Action::StartRace(spec) => spec.write(out),
+            Action::OpenEditor { mode, target } => {
+                out.text(mode).text(target);
+            }
         }
     }
 
@@ -506,6 +515,10 @@ impl Action {
                 value: f.i64()?,
             },
             Verb::StartRace => Action::StartRace(Box::new(StartSpec::read(f)?)),
+            Verb::OpenEditor => Action::OpenEditor {
+                mode: String::from(f.text()?),
+                target: String::from(f.text()?),
+            },
         })
     }
 }
@@ -599,6 +612,10 @@ pub(crate) mod tests {
                 value: -2,
             },
             Action::StartRace(Box::new(sample_spec())),
+            Action::OpenEditor {
+                mode: "markers:place".into(),
+                target: "plain-1".into(),
+            },
         ];
         for course in course_variants.drain(..) {
             actions.push(Action::StartRace(Box::new(StartSpec {

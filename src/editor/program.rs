@@ -1,0 +1,370 @@
+//! A course a mod's program builds, in the editor: the first phase (the heavy build, kept on the disk
+//! by the programs' cache) made the course the editor opened; every change of the document's
+//! after-build entries asks the program's second phase for the course again, on the programs' worker
+//! thread, and the answer is shown by the editor's own ways: as an edit list over the first phase's
+//! course (`rc2k_core::stage_edit::rebuild`), so looks, moved points and hidden faces change the scene
+//! in place and added faces make the scene again at the same camera.
+//!
+//! A newer change cancels a build that is running; a second phase the game refuses undoes the
+//! document's step that asked for it, with the reason. The scene is never empty meanwhile: it keeps
+//! showing the last course that was good.
+
+use super::state::Editor;
+use crate::programs::course_build::{Building, Built};
+use rc2k_core::programs::output::EntryInput;
+use rc2k_core::programs::prepared::Prepared;
+use rc2k_core::race::extended_course::Extras;
+use rc2k_core::stage_edit::edits::Base;
+use rc2k_core::stage_edit::image::CourseImage;
+use rc2k_core::stage_edit::rebuild::edits_between;
+use rc2k_core::stage_edit::session::Session;
+use rc2k_program::built::Origins;
+use rc2k_program::editor::entry::Phase;
+use std::time::{Duration, Instant};
+
+/// How long a change waits for a following one before the program is asked (a number typed in a
+/// field changes the document at every key).
+const DEBOUNCE: Duration = Duration::from_millis(150);
+
+/// What the editor holds of the course a program built.
+pub struct ProgramCourse {
+    pub mod_id: String,
+    /// The mode's id (`modid:name`) and the target's key.
+    pub mode: String,
+    pub target: String,
+    /// The first phase's course, whose numbers the second phase keeps.
+    base: CourseImage,
+    /// Its textures past the first 256: the second phase may not change them.
+    extras: Extras,
+    /// Where each face of the first phase's course came from, when the program said.
+    pub origins: Option<Origins>,
+    /// The mode is to be opened (the program's modes are known once the frame has asked for them).
+    pub open_pending: bool,
+    running: Option<Running>,
+    /// The after-build revision of the document the shown course is made for.
+    shown: u64,
+    /// The scene and the image are of the first phase's numbers and the course the list says (false
+    /// after the editor began again from a course the second phase numbered otherwise).
+    exact: bool,
+    /// When the document last changed and for which revision, until the program is asked.
+    due: Option<(u64, Instant)>,
+    /// The revision whose build was refused (not asked again until the document changes).
+    refused: Option<u64>,
+    /// How the last build went.
+    pub last: Option<Timing>,
+    /// The before-build revision of the document the first phase was built for: a change of such
+    /// an entry takes effect when the editor is opened again.
+    first_for: u64,
+    told_first: bool,
+}
+
+struct Running {
+    building: Building,
+    started: Instant,
+    revision: u64,
+}
+
+/// What the last second phase cost and did.
+#[derive(Clone, Debug)]
+pub struct Timing {
+    /// From the asking to the course shown, and the program's own run, in milliseconds.
+    pub total_ms: u128,
+    pub program_ms: u128,
+    /// "in place" or "scene made again".
+    pub tier: &'static str,
+}
+
+impl ProgramCourse {
+    pub fn new(
+        mod_id: String,
+        mode: String,
+        target: String,
+        base: CourseImage,
+        extras: Extras,
+        origins: Option<Origins>,
+    ) -> Self {
+        Self {
+            mod_id,
+            mode,
+            target,
+            base,
+            extras,
+            origins,
+            open_pending: true,
+            running: None,
+            shown: 0,
+            exact: true,
+            due: None,
+            refused: None,
+            last: None,
+            first_for: 0,
+            told_first: false,
+        }
+    }
+
+    /// The first phase was built for the document as it is now (its files were read).
+    pub fn first_built_for(&mut self, before_build_revision: u64) {
+        self.first_for = before_build_revision;
+    }
+
+    /// Where face `face` came from, as a line for the panel.
+    pub fn origin_line(&self, face: u32) -> Option<String> {
+        let origins = self.origins.as_ref()?;
+        let &(source, number) = origins.faces.get(face as usize)?;
+        let label = origins.sources.get(usize::from(source))?;
+        Some(format!("from {label}, face {number}"))
+    }
+}
+
+/// The document's entries as a build is given them, those of `phase`.
+fn entries_of(editor: &Editor, phase: Phase) -> Vec<EntryInput> {
+    let Some(open) = &editor.modes.open else {
+        return Vec::new();
+    };
+    open.document
+        .entries()
+        .iter()
+        .filter(|e| open.document.schema().phase_of(e.kind) == Some(phase))
+        .map(|e| EntryInput {
+            phase: phase.code(),
+            kind: e.kind,
+            id: e.id,
+            payload: e.payload.clone(),
+        })
+        .collect()
+}
+
+/// One frame of the builds: a finished second phase is shown, a changed document is asked for, a
+/// newer change cancels the running build.
+pub(super) fn poll(editor: &mut Editor) {
+    let Some(open) = &editor.modes.open else {
+        return;
+    };
+    let revision = open.document.phase_revision(Phase::AfterBuild);
+    let before = open.document.phase_revision(Phase::BeforeBuild);
+    let Some(program) = editor.program.as_mut() else {
+        return;
+    };
+    // An entry that is an input of the first phase waits for the next time the editor is opened.
+    if before != program.first_for && !program.told_first {
+        program.told_first = true;
+        editor.message =
+            "an entry of the first phase changed: it takes effect when the editor is opened again"
+                .to_owned();
+    }
+    let Some(program) = editor.program.as_mut() else {
+        return;
+    };
+    if let Some(run) = &program.running
+        && run.building.is_finished()
+    {
+        let Some(run) = program.running.take() else {
+            return;
+        };
+        finished(editor, run);
+        return;
+    }
+    if revision == program.shown || program.refused == Some(revision) {
+        // The document is as the shown course is made for: a build for another revision is stale.
+        if let Some(run) = program.running.take() {
+            run.building.cancel();
+        }
+        program.due = None;
+        return;
+    }
+    if program
+        .running
+        .as_ref()
+        .is_some_and(|r| r.revision == revision)
+    {
+        return;
+    }
+    match program.due {
+        Some((due_for, _)) if due_for == revision => {}
+        _ => program.due = Some((revision, Instant::now())),
+    }
+    if program
+        .due
+        .is_some_and(|(_, since)| since.elapsed() < DEBOUNCE)
+    {
+        return;
+    }
+    // A running build is of an older revision: the newest change wins.
+    if let Some(run) = program.running.take() {
+        run.building.cancel();
+    }
+    program.due = None;
+    let entries = entries_of(editor, Phase::AfterBuild);
+    match crate::race::program_course::start_second_phase(&entries) {
+        Ok(building) => {
+            if let Some(program) = editor.program.as_mut() {
+                program.running = Some(Running {
+                    building,
+                    started: Instant::now(),
+                    revision,
+                });
+            }
+            editor.message = "rebuilding the course...".to_owned();
+        }
+        Err(why) => refuse(editor, revision, &why),
+    }
+}
+
+/// A second phase ended: its course is shown, or the step that asked for it is undone.
+fn finished(editor: &mut Editor, run: Running) {
+    let Running {
+        building,
+        started,
+        revision,
+    } = run;
+    let built = match building.finish() {
+        Ok(built) => built,
+        Err(why) => {
+            refuse(editor, revision, &why.to_string());
+            return;
+        }
+    };
+    let program_ms = u128::from(built.stats.millis);
+    match show(editor, built) {
+        Ok(tier) => {
+            let timing = Timing {
+                total_ms: started.elapsed().as_millis(),
+                program_ms,
+                tier,
+            };
+            crate::program_log::log(&format!(
+                "editor: second phase of {}: {} ms ({} ms of the program), {}",
+                editor.program.as_ref().map_or("", |p| p.mode.as_str()),
+                timing.total_ms,
+                timing.program_ms,
+                timing.tier
+            ));
+            editor.message = format!(
+                "the course was rebuilt in {} ms ({})",
+                timing.total_ms, timing.tier
+            );
+            if let Some(program) = editor.program.as_mut() {
+                program.shown = revision;
+                program.refused = None;
+                program.last = Some(timing);
+            }
+        }
+        Err(why) => refuse(editor, revision, &why),
+    }
+}
+
+/// A second phase the game does not take: the document's newest step is undone (it is what asked
+/// for it), and the reason is told in red. A document with nothing to undo only tells it.
+fn refuse(editor: &mut Editor, revision: u64, why: &str) {
+    crate::program_log::log(&format!("editor: the second phase is refused: {why}"));
+    if let Some(program) = editor.program.as_mut() {
+        program.refused = Some(revision);
+    }
+    let undone = editor
+        .modes
+        .open
+        .as_ref()
+        .is_some_and(|m| m.document.can_undo());
+    if undone {
+        super::mod_ui::undo_document(editor);
+        editor.refuse(format!(
+            "the last edit makes the build fail, so it was undone: {why}"
+        ));
+    } else {
+        editor.refuse(format!("the build failed: {why}"));
+    }
+}
+
+/// The second phase's result shown. `Err`: the course cannot be shown (the text is the reason).
+fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
+    let Built { result, .. } = built;
+    let origins = result.parts.origins.clone();
+    let prepared = Prepared::new(result)
+        .map_err(|e| format!("returned a course the game cannot hold: {e}"))?;
+    let (image, extras) = CourseImage::parse_file(&prepared.file)
+        .map_err(|e| format!("returned a course the editor cannot read: {}", e.0))?;
+    let Some(program) = editor.program.as_mut() else {
+        return Err("the editor holds no program's course".to_owned());
+    };
+    if let Some(origins) = origins {
+        program.origins = Some(origins);
+    }
+    let listed = if extras == program.extras {
+        edits_between(&program.base, &image).map_err(|e| e.0)
+    } else {
+        Err("the second phase changed the course's textures past the first 256".to_owned())
+    };
+    match listed {
+        Ok(list) => {
+            show_list(editor, list)?;
+            Ok("in place")
+        }
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "editor: the second phase's course is shown by a new scene: {why}"
+            ));
+            begin_again(editor, prepared.file);
+            Ok("scene made again")
+        }
+    }
+}
+
+/// The edit list shown: the scene's looks, points and hidden faces are made to show it, and a face or
+/// point it adds makes the scene again (the editor's own structure check finds it).
+fn show_list(
+    editor: &mut Editor,
+    list: rc2k_core::stage_edit::edits::EditList,
+) -> Result<(), String> {
+    let Some(program) = editor.program.as_ref() else {
+        return Err("the editor holds no program's course".to_owned());
+    };
+    let (base, exact) = (program.base.clone(), program.exact);
+    let old = editor.session.list().clone();
+    let mut image = base.clone();
+    list.apply_keeping_removed(&mut image).map_err(|e| e.0)?;
+    if exact {
+        editor
+            .touched
+            .extend(old.moved.keys().chain(list.moved.keys()).copied());
+        editor
+            .looks_dirty
+            .extend(old.changed.keys().chain(list.changed.keys()).copied());
+    } else {
+        editor.touched.extend(0..base.points.len() as u32);
+        editor.looks_dirty.extend(0..base.faces.len() as u32);
+    }
+    editor.session = Session::new(list, Base::of(&base));
+    editor.users = image.point_users();
+    editor.image = image;
+    changed_course(editor);
+    if let Some(program) = editor.program.as_mut() {
+        program.exact = true;
+    }
+    Ok(())
+}
+
+/// The scene is to show what the image now is, at once.
+fn changed_course(editor: &mut Editor) {
+    editor.scene_stale = true;
+    editor.points_stale = true;
+    editor.check_structure = true;
+    editor.nearby_stale = true;
+    editor
+        .hits
+        .retain(|h| (h.face as usize) < editor.image.faces.len());
+    editor.picked = 0;
+    editor.course_changed();
+    // A new scene is not waited for: the player's last change is the change.
+    editor.last_edit = Instant::now()
+        .checked_sub(Duration::from_secs(10))
+        .unwrap_or_else(Instant::now);
+}
+
+/// The editor begins again from `file`, the second phase's course numbered otherwise than the first
+/// phase's: the scene is made from it at the same camera.
+fn begin_again(editor: &mut Editor, file: Vec<u8>) {
+    editor.rebase = Some(file);
+    if let Some(program) = editor.program.as_mut() {
+        program.exact = false;
+    }
+}

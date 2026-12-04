@@ -23,6 +23,19 @@ pub mod course_builder {
     /// Input, once per setting the program asked for: `u8` name length, the name (text), `u8`
     /// kind (see `SETTING_*`), `i64` value (a bool is 0 or 1, a choice its number).
     pub const IN_SETTING: u16 = 0x0103;
+    /// Input, optional, once: the editor opened the course on a target. The target's key (text of
+    /// `a-z 0-9 _ -`).
+    pub const IN_TARGET: u16 = 0x0104;
+    /// Input, once when `IN_TARGET` is: the handler the mode registered for this build (`u32`).
+    pub const IN_HANDLER: u16 = 0x0105;
+    /// Input, optional, once: the second phase. The first phase's output block as it was given;
+    /// the program applies the after-build entries to its course and answers with a full result
+    /// whose faces and points keep the first phase's numbers.
+    pub const IN_EDIT_BASE: u16 = 0x0106;
+    /// Input, once per entry of the mode's document, in its order: `u8` phase (0 before the build, 1
+    /// after it), `u16` kind, `u32` the entry's number, then the payload up to the record's end.
+    /// The first phase is given the before-build entries, the second the after-build ones.
+    pub const IN_ENTRY: u16 = 0x0107;
 
     /// An `IN_SETTING`'s kinds.
     pub const SETTING_BOOL: u8 = 0;
@@ -58,6 +71,8 @@ pub mod course_builder {
     pub const OUT_MAP: u16 = 0x018C;
     /// Output, optional, once: the timed places with their stages (`built::TimedPlace`).
     pub const OUT_TIMED: u16 = 0x018D;
+    /// Output, optional, once: where each face of the course came from (`built::Origins`).
+    pub const OUT_ORIGINS: u16 = 0x018E;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -232,7 +247,15 @@ mod tests {
     #[test]
     fn tags_carry_the_kind_and_split_inputs_from_outputs() {
         let kind = Kind::CourseBuilder.code() as u16;
-        for tag in [IN_REVISION, IN_STAGE, IN_SETTING] {
+        for tag in [
+            IN_REVISION,
+            IN_STAGE,
+            IN_SETTING,
+            IN_TARGET,
+            IN_HANDLER,
+            IN_EDIT_BASE,
+            IN_ENTRY,
+        ] {
             assert_eq!(tag >> 8, kind);
             assert!(tag & 0xFF < 0x80);
         }
@@ -250,6 +273,7 @@ mod tests {
             OUT_INFO,
             OUT_MAP,
             OUT_TIMED,
+            OUT_ORIGINS,
         ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);

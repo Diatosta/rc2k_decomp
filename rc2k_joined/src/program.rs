@@ -216,6 +216,38 @@ fn word(v: usize) -> Result<u32, String> {
     u32::try_from(v).map_err(|_| "a number of the course is too large".to_owned())
 }
 
+/// Where each face of the course came from: the stage's own file (its number there) or the builder.
+fn origins_of(built: &Built) -> Result<built::Origins, String> {
+    let mut sources = vec!["made by the builder".to_owned()];
+    let mut stages: Vec<u32> = Vec::new();
+    let mut faces = Vec::with_capacity(built.course.origins.len());
+    for (n, origin) in built.course.origins.iter().enumerate() {
+        faces.push(match origin {
+            None => (0, word(n)?),
+            Some(o) => {
+                let at = match stages.iter().position(|&s| s == o.stage) {
+                    Some(at) => at,
+                    None => {
+                        if sources.len() >= built::MOST_ORIGIN_SOURCES {
+                            return Err(
+                                "the course has more sources of faces than the game lists".into()
+                            );
+                        }
+                        stages.push(o.stage);
+                        sources.push(format!("stage {}", o.stage));
+                        stages.len() - 1
+                    }
+                };
+                (
+                    u16::try_from(at + 1).map_err(|_| "too many sources of faces")?,
+                    o.face,
+                )
+            }
+        });
+    }
+    Ok(built::Origins { sources, faces })
+}
+
 /// The records beyond the course file, banks, sections and places.
 fn parts_of(built: &Built) -> Result<built::Parts, String> {
     let textures = built
@@ -308,6 +340,7 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
             })
             .collect(),
         sheets,
+        origins: Some(origins_of(built)?),
         info_records: built
             .info_records
             .iter()

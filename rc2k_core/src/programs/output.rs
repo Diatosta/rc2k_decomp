@@ -7,7 +7,8 @@
 use super::Refusal;
 use super::course::{CourseContext, CourseSummary, validate_course_with};
 use super::limits::{
-    MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_REPORT_BYTES, MOST_BANKS, MOST_PLACES, MOST_SECTIONS,
+    MAX_EDITOR_INPUT_BYTES, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_REPORT_BYTES, MOST_BANKS,
+    MOST_PLACES, MOST_SECTIONS,
 };
 use crate::race::extended_course;
 use crate::race::faces::BYTE_TEXTURES;
@@ -55,11 +56,48 @@ pub struct SettingInput {
 /// The longest setting name a program is given.
 pub const MAX_SETTING_NAME: usize = 255;
 
+/// What the editor adds to a build's input: the target the mode was opened on and, for the second
+/// phase, the first phase's output and the entries of the document that phase takes.
+#[derive(Clone, Copy, Debug)]
+pub struct EditorInput<'a> {
+    /// The target's key (`a-z 0-9 _ -`, up to `MAX_TARGET_BYTES`).
+    pub target: &'a str,
+    /// The handler number the mode registered for this phase.
+    pub handler: u32,
+    /// The first phase's output block: asks for the second phase.
+    pub base: Option<&'a [u8]>,
+    pub entries: &'a [EntryInput],
+}
+
+/// An entry of the mode's document as a build is given it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryInput {
+    /// 0 an entry that takes part before the build, 1 after it.
+    pub phase: u8,
+    pub kind: u16,
+    pub id: u32,
+    pub payload: Vec<u8>,
+}
+
+/// The longest target key.
+pub const MAX_TARGET_BYTES: usize = rc2k_program::limits::MAX_EDITOR_TARGET_BYTES;
+
 /// The input block of a build: the revision asked for, the stages in order, the settings.
 pub fn course_builder_input(
     revision: u32,
     stages: &[StageInput],
     settings: &[SettingInput],
+) -> Result<Vec<u8>, Refusal> {
+    course_builder_input_for(revision, stages, settings, None)
+}
+
+/// The input block of a build the editor asks for (`course_builder_input` with the editor's
+/// records). A second phase's input holds the whole first output, so it may be larger.
+pub fn course_builder_input_for(
+    revision: u32,
+    stages: &[StageInput],
+    settings: &[SettingInput],
+    editor: Option<&EditorInput<'_>>,
 ) -> Result<Vec<u8>, Refusal> {
     let mut block = BlockWriter::new();
     block.record_u32(tag::IN_REVISION, revision);
@@ -87,14 +125,50 @@ pub fn course_builder_input(
         data.extend_from_slice(&setting.value.to_le_bytes());
         block.record(tag::IN_SETTING, &data).map_err(too_long)?;
     }
+    let most = match editor {
+        Some(editor) => {
+            write_editor_records(&mut block, editor)?;
+            MAX_EDITOR_INPUT_BYTES
+        }
+        None => MAX_INPUT_BYTES,
+    };
     let bytes = block.finish();
-    if bytes.len() > MAX_INPUT_BYTES {
+    if bytes.len() > most {
         return Err(Refusal::new(format!(
-            "is an input of {} bytes, more than the {MAX_INPUT_BYTES} allowed",
+            "is an input of {} bytes, more than the {most} allowed",
             bytes.len()
         )));
     }
     Ok(bytes)
+}
+
+fn write_editor_records(block: &mut BlockWriter, editor: &EditorInput<'_>) -> Result<(), Refusal> {
+    let key = editor.target;
+    if key.is_empty()
+        || key.len() > MAX_TARGET_BYTES
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return Err(Refusal::new(format!(
+            "has a target {key:?}, which is not a key of lower-case letters, digits, _ and -"
+        )));
+    }
+    block
+        .record(tag::IN_TARGET, key.as_bytes())
+        .map_err(too_long)?;
+    block.record_u32(tag::IN_HANDLER, editor.handler);
+    if let Some(base) = editor.base {
+        block.record(tag::IN_EDIT_BASE, base).map_err(too_long)?;
+    }
+    for entry in editor.entries {
+        let mut data = vec![entry.phase];
+        data.extend_from_slice(&entry.kind.to_le_bytes());
+        data.extend_from_slice(&entry.id.to_le_bytes());
+        data.extend_from_slice(&entry.payload);
+        block.record(tag::IN_ENTRY, &data).map_err(too_long)?;
+    }
+    Ok(())
 }
 
 fn too_long(e: BlockError) -> Refusal {
@@ -332,7 +406,7 @@ pub fn decode_course_result(
     }
 
     let report = report_text(block.optional(tag::OUT_REPORT).map_err(bad)?.unwrap_or(&[]))?;
-    check_parts(&parts, routes, &places)?;
+    check_parts(&parts, routes, summary.faces, &places)?;
     Ok(CourseResult {
         course: course_bytes.to_vec(),
         summary,
@@ -395,7 +469,12 @@ const NO_PICTURE: u32 = u32::MAX;
 
 /// Checks the parts beyond the course: every number against what it numbers. `routes` is how many
 /// checkpoints the route has; `places` the places the result named.
-fn check_parts(parts: &built::Parts, routes: usize, places: &[Place]) -> Result<(), Refusal> {
+fn check_parts(
+    parts: &built::Parts,
+    routes: usize,
+    faces: usize,
+    places: &[Place],
+) -> Result<(), Refusal> {
     if let Some(prefs) = parts.prefs.as_ref().filter(|p| p.len() != PREFS_SIZE) {
         return Err(bad(format!(
             "has preferences of {} bytes, not the {PREFS_SIZE} they are",
@@ -466,6 +545,14 @@ fn check_parts(parts: &built::Parts, routes: usize, places: &[Place]) -> Result<
             }
             last = Some(place.checkpoint);
         }
+    }
+    if let Some(origins) = &parts.origins
+        && origins.faces.len() != faces
+    {
+        return Err(bad(format!(
+            "has origins for {} faces, the course has {faces}",
+            origins.faces.len()
+        )));
     }
     if !parts.timed.is_empty() {
         let same = parts.timed.len() == places.len()
@@ -730,6 +817,52 @@ mod tests {
     }
 
     #[test]
+    fn the_editors_records_are_written_and_read_back_by_the_programs_side() {
+        use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn};
+        let stages = [StageInput {
+            place: 41,
+            backwards: false,
+        }];
+        let entries = [EntryInput {
+            phase: 1,
+            kind: 3,
+            id: 12,
+            payload: vec![9, 8, 7],
+        }];
+        let base = vec![5u8; 2 << 20];
+        let editor = EditorInput {
+            target: "plain-1",
+            handler: 4,
+            base: Some(&base),
+            entries: &entries,
+        };
+        // A second phase carries the first phase's whole output: more than a race's input may be.
+        let bytes = course_builder_input_for(1, &stages, &[], Some(&editor)).unwrap();
+        assert!(bytes.len() > MAX_INPUT_BYTES);
+        let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
+        assert_eq!((read.target, read.handler), ("plain-1", 4));
+        assert_eq!(read.base.map(<[u8]>::len), Some(base.len()));
+        assert_eq!(
+            read.entries,
+            [EntryIn {
+                phase: 1,
+                kind: 3,
+                id: 12,
+                payload: &[9, 8, 7]
+            }]
+        );
+        let plain = course_builder_input(1, &stages, &[]).unwrap();
+        assert_eq!(EditorBuildIn::parse(&plain), Ok(None));
+        for target in ["", "Plain", "a b", "é", &"a".repeat(MAX_TARGET_BYTES + 1)] {
+            let bad = EditorInput { target, ..editor };
+            assert!(
+                course_builder_input_for(1, &stages, &[], Some(&bad)).is_err(),
+                "{target:?}"
+            );
+        }
+    }
+
+    #[test]
     fn places_must_be_a_start_splits_and_a_finish() {
         assert!(refused(|p| p.places = Some(places(&[(0, 0)]))).contains("start, splits"));
         assert!(refused(|p| p.places = Some(places(&[(2, 0), (0, 5)]))).contains("start, splits"));
@@ -870,6 +1003,14 @@ mod tests {
 
     /// A result's extra parts that fit the good result (a route of 6 checkpoints, places at 0, 2
     /// and 5).
+    /// How many faces the good course has.
+    fn good_faces() -> usize {
+        decode_course_result(&block(&good()), &CONTEXT)
+            .unwrap()
+            .summary
+            .faces
+    }
+
     fn good_parts() -> built::Parts {
         let texture = built::SheetTexture {
             picture: 5,
@@ -925,6 +1066,12 @@ mod tests {
                     y: 20,
                 }],
             }),
+            origins: Some(built::Origins {
+                sources: vec!["stage 41".to_owned(), "made".to_owned()],
+                faces: (0..good_faces())
+                    .map(|n| ((n % 2) as u16, n as u32))
+                    .collect(),
+            }),
             timed: [
                 (0, built::TIMED_MARK),
                 (2, built::TIMED_SPLIT),
@@ -962,7 +1109,7 @@ mod tests {
     #[test]
     fn a_part_that_does_not_fit_the_course_is_refused_with_its_reason() {
         type Change = fn(&mut built::Parts);
-        let cases: [(&str, Change); 22] = [
+        let cases: [(&str, Change); 23] = [
             ("preferences of 5 bytes", |p| p.prefs = Some(vec![0; 5])),
             ("table of no textures", |p| p.textures = Some(Vec::new())),
             ("not the empty one", |p| {
@@ -1004,6 +1151,9 @@ mod tests {
             }),
             ("tile word 2", |p| p.map.as_mut().unwrap().words[0] = 2),
             ("not the places it named", |p| p.timed[1].checkpoint = 3),
+            ("origins for 1 faces", |p| {
+                p.origins.as_mut().unwrap().faces.truncate(1);
+            }),
         ];
         for (what, change) in cases {
             let mut extra = good_parts();

@@ -263,6 +263,7 @@ impl StageTables {
             stages,
             expect: None,
             rules,
+            editor: None,
         }))
     }
 

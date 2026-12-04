@@ -10,6 +10,8 @@ pub const MAX_REPORT_BYTES: usize = rc2k_program::limits::MAX_COURSE_REPORT_BYTE
 pub const MAX_OUTPUT_BYTES: usize = MAX_COURSE_BYTES + MAX_REPORT_BYTES + (16 << 20);
 /// The most an input block may be.
 pub const MAX_INPUT_BYTES: usize = 1 << 20;
+/// The most the input of the editor's second phase may be: it holds the first phase's whole output.
+pub const MAX_EDITOR_INPUT_BYTES: usize = MAX_INPUT_BYTES + MAX_OUTPUT_BYTES;
 
 /// The most banks (a texture table with its preferences and sky) a result lists.
 pub const MOST_BANKS: usize = 64;

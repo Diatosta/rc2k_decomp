@@ -14,7 +14,9 @@ use crate::programs::course_build::{self, Built};
 use crate::programs::runtime::Limits;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::key::{self, Digest, HOST_REVISION};
-use rc2k_core::programs::output::{SettingInput, StageInput, course_builder_input};
+use rc2k_core::programs::output::{
+    EditorInput, EntryInput, SettingInput, StageInput, course_builder_input_for,
+};
 use rc2k_core::programs::prepared::{Prepared, is_extra_kind};
 use rc2k_core::programs::record::ProgramRecord;
 use rc2k_core::programs::sheets::Image;
@@ -43,6 +45,20 @@ pub struct Chosen {
     pub expect: Option<ProgramRecord>,
     /// The rules of play on the course, with the settings they read as the player chose them.
     pub rules: rc2k_core::mods::rally::ResolvedRules,
+    /// The build is the editor's: a mode of the mod opened on a target.
+    pub editor: Option<EditorBuild>,
+}
+
+/// What the editor adds to the course builder's job: the mode's target, the handlers of its two
+/// phases and the document's entries the first phase takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorBuild {
+    pub target: String,
+    pub course_handler: u32,
+    /// The second phase's handler, when the mode has one.
+    pub edit_handler: Option<u32>,
+    /// The entries that take part before the build.
+    pub entries: Vec<EntryInput>,
 }
 
 /// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
@@ -52,6 +68,8 @@ type Sources = HashMap<(u32, bool, u32), Arc<Image>>;
 struct State {
     chosen: Option<Chosen>,
     built: Option<Arc<Prepared>>,
+    /// The program's output block as it was given, for the editor's second phase.
+    output: Option<Arc<Vec<u8>>>,
     /// What the built course is known by: for a replay's or a network game's record.
     record: Option<ProgramRecord>,
     /// Made when the first picture is kept.
@@ -61,6 +79,7 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     chosen: None,
     built: None,
+    output: None,
     record: None,
     sources: None,
 });
@@ -86,6 +105,7 @@ pub fn choose(chosen: Option<Chosen>) {
     ACTIVE.store(chosen.is_some(), Ordering::Release);
     kept.chosen = chosen;
     kept.built = None;
+    kept.output = None;
     kept.record = None;
     kept.sources = None;
 }
@@ -147,8 +167,8 @@ pub fn keep_source(key: (u32, bool, u32), image: Arc<Image>) {
 }
 
 /// The files a course builder reads: the game's, and the mod's own under `programs/`.
-struct BuilderFiles {
-    own: crate::mods::OwnReader,
+pub(crate) struct BuilderFiles {
+    pub(crate) own: crate::mods::OwnReader,
 }
 
 impl Files for BuilderFiles {
@@ -193,16 +213,14 @@ pub fn build(
             .check_program(&module)
             .map_err(|why| refuse(format!("the race {why}")))?;
     }
-    let settings: Vec<SettingInput> = chosen
-        .args
-        .iter()
-        .map(|(name, value)| SettingInput {
-            name: name.clone(),
-            kind: rc2k_program::tags::course_builder::SETTING_INT,
-            value: *value,
-        })
-        .collect();
-    let input = course_builder_input(HOST_REVISION, &chosen.stages, &settings)
+    let settings = settings_of(&chosen);
+    let editor = chosen.editor.as_ref().map(|e| EditorInput {
+        target: &e.target,
+        handler: e.course_handler,
+        base: None,
+        entries: &e.entries,
+    });
+    let input = course_builder_input_for(HOST_REVISION, &chosen.stages, &settings, editor.as_ref())
         .map_err(|e| refuse(format!("the input {}", e.0)))?;
     let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
     let api = program.api;
@@ -279,8 +297,62 @@ pub fn build(
     };
     let mut kept = state();
     kept.built = Some(Arc::new(prepared));
+    kept.output = Some(Arc::new(output));
     kept.record = Some(record);
     Ok(())
+}
+
+/// Starts the editor's second phase on the course that is built: the program is given the first
+/// phase's output and the entries it applies. Refused, in words: no editor build is chosen or built,
+/// or its mode has no second phase.
+pub fn start_second_phase(entries: &[EntryInput]) -> Result<course_build::Building, String> {
+    let (chosen, base) = {
+        let kept = state();
+        (kept.chosen.clone(), kept.output.clone())
+    };
+    let chosen = chosen.ok_or("no course is chosen")?;
+    let base = base.ok_or("the course is not built")?;
+    let editor = chosen
+        .editor
+        .as_ref()
+        .ok_or("the course is not the editor's")?;
+    let handler = editor.edit_handler.ok_or("the mode has no second phase")?;
+    let settings = settings_of(&chosen);
+    let input = course_builder_input_for(
+        HOST_REVISION,
+        &chosen.stages,
+        &settings,
+        Some(&EditorInput {
+            target: &editor.target,
+            handler,
+            base: Some(&base),
+            entries,
+        }),
+    )
+    .map_err(|e| format!("the input {}", e.0))?;
+    let program = crate::mods::course_builder(&chosen.mod_id)?;
+    course_build::start(
+        &chosen.mod_id,
+        program.module,
+        program.api,
+        input,
+        Box::new(BuilderFiles { own: program.own }),
+        Limits::standard(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// The settings a rally's numbers are given to the program as.
+fn settings_of(chosen: &Chosen) -> Vec<SettingInput> {
+    chosen
+        .args
+        .iter()
+        .map(|(name, value)| SettingInput {
+            name: name.clone(),
+            kind: rc2k_program::tags::course_builder::SETTING_INT,
+            value: *value,
+        })
+        .collect()
 }
 
 /// Whether the chosen course is driven the way the game's other group of stages is (its stages

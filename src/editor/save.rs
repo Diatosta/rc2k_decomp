@@ -34,19 +34,24 @@ fn list_file(root: &std::path::Path, id: &ModId, stage: u32) -> PathBuf {
     path
 }
 
+/// The mods were changed by the editor (a file of a mod written): they are read again at its close.
+pub(super) fn set_wrote() {
+    WROTE.store(true, Ordering::Relaxed);
+}
+
 /// A mod folder the editor may write into.
-struct Opened {
-    id: ModId,
-    root: PathBuf,
-    folder: PathBuf,
+pub(super) struct Opened {
+    pub(super) id: ModId,
+    pub(super) root: PathBuf,
+    pub(super) folder: PathBuf,
     /// The folder was made now, with its manifest.
-    made: bool,
+    pub(super) made: bool,
 }
 
 /// The mod `mod_id`'s folder, made with a manifest when it is not there. Refused, with the
 /// reason: a name that is not a mod's, an archive, a folder that is not a mod's, a folder that
 /// cannot be made.
-fn open_mod(mod_id: &str) -> Result<Opened, String> {
+pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     let root = mods_root()?;
     let folder = root.join(id.to_string());

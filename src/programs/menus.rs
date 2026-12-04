@@ -219,6 +219,30 @@ fn run(
             }
             Ok(Picked::Done)
         }
+        Action::OpenEditor { mode, target } => {
+            // Only the mod's own mode (a mode's id starts with its mod's) that its program
+            // registered now; the editor opens at the menu's next frame. A pick only comes from
+            // the menus, never from a race, a replay or a network game, whose screens have no
+            // menu entries.
+            let own = mode.starts_with(&format!("{mod_id}:"))
+                && super::session::editor_modes(o)
+                    .iter()
+                    .any(|(id, spec)| id == mod_id && spec.id == mode);
+            if !own {
+                let why =
+                    format!("asked to open the editor on {mode:?}, which is not a mode of its own");
+                log(&format!("{mod_id}: {why}"));
+                super::session::refuse(mod_id, &why);
+                return Ok(Picked::Done);
+            }
+            if let Err(why) = crate::editor::open_program_mode(mod_id, &mode, &target) {
+                log(&format!("{mod_id}: {why}"));
+                crate::error_dialog::notice(&format!("{mod_name}: {why}"));
+            } else {
+                log(&format!("{mod_id}: opens the editor on {mode} ({target})"));
+            }
+            Ok(Picked::Done)
+        }
         // A page has its own lane; the decoder lets it through, so the game says no here.
         // lanes); the decoder lets them through, so the game says no here.
         Action::StartRace(spec) => {

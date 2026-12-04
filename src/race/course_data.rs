@@ -154,14 +154,16 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
     set_cdat_number(course, 0);
     // A course a program built is in memory.
     if let Some(built) = crate::race::program_course::built() {
-        let parts = rc2k_core::race::extended_course::split(&built.file).map_err(|e| {
+        // The editor, when it is open, keeps this course and may read its own in its place.
+        let file = crate::editor::load::program_course(&built.file);
+        let parts = rc2k_core::race::extended_course::split(&file).map_err(|e| {
             crate::program_log::log(&format!("race::load_level: the built course: {}", e.0));
             NOT_READ
         })?;
         *course.extras_mut() = parts.extras;
         *course.pending_file() = Some(PendingCourse {
-            length: built.file.len(),
-            data: built.file.clone(),
+            length: file.len(),
+            data: file,
             wide: true,
         });
         return Ok(());

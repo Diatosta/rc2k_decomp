@@ -1771,12 +1771,14 @@ mod editor_markers {
     #[test]
     fn the_sample_registers_a_mode_with_a_tool_commands_a_panel_and_an_overlay() {
         let mut rig = Rig::new();
-        let mode = rig
-            .host
-            .editor_modes("markers", &mut sources)
-            .pop()
-            .unwrap();
+        let mut modes = rig.host.editor_modes("markers", &mut sources);
+        // The sample has a second mode, on a course its builder makes (with a second phase).
+        let course = modes.pop().unwrap();
+        assert_eq!(course.id, "markers:course");
+        assert!(course.course_handler != 0 && course.edit_handler.is_some());
+        let mode = modes.pop().unwrap();
         assert_eq!(mode.id, "markers:place");
+        assert_eq!(mode.course_handler, 0);
         assert_eq!(mode.tools.len(), 1);
         assert_eq!(mode.tools[0].key.unwrap().name(), "K");
         let keys: Vec<String> = mode

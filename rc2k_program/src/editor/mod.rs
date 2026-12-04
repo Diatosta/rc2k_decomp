@@ -4,6 +4,7 @@
 //! byte (`rc2k_core::programs::editor`) and keeps the document itself
 //! (`rc2k_core::stage_edit::document`); a program only asks.
 
+pub mod build_in;
 pub mod calls;
 pub mod entry;
 pub mod event;

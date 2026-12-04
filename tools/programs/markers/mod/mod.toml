@@ -9,3 +9,11 @@ game = ">= 0.1"
 file = "programs/markers.wasm"
 api = 2
 kind = "interface"
+
+# The course the editor mode "markers:course" opens on: the course of a stage of the game, made by
+# the same program the rebuild test mod has (tools/programs/rebuild_test), whose second phase
+# leaves a course alone that has no entries of its kinds.
+[[programs]]
+file = "programs/stage_course.wasm"
+api = 1
+kind = "course_builder"

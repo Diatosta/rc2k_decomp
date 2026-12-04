@@ -195,6 +195,10 @@ fn target_key(editor: &Editor) -> String {
             }
         }
         super::state::Target::Edits => format!("stage-{}", editor.stage),
+        super::state::Target::Program => editor
+            .program
+            .as_ref()
+            .map_or_else(|| format!("stage-{}", editor.stage), |p| p.target.clone()),
     }
 }
 
@@ -243,8 +247,19 @@ pub(super) fn snapshot(
     let image = editor.modes.course(editor.course_revision, &editor.image);
     EditorSnapshot {
         image,
-        sources: vec!["the stage being edited".to_owned()],
-        origins: Vec::new(),
+        sources: editor
+            .program
+            .as_ref()
+            .and_then(|p| p.origins.as_ref())
+            .map_or_else(
+                || vec!["the stage being edited".to_owned()],
+                |o| o.sources.clone(),
+            ),
+        origins: editor
+            .program
+            .as_ref()
+            .and_then(|p| p.origins.as_ref())
+            .map_or_else(Vec::new, |o| o.faces.clone()),
         hidden: editor.view_hidden.clone(),
         revisions: Revisions {
             course: editor.course_revision,
@@ -529,6 +544,10 @@ fn handle(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, request: Re
     match request {
         Request::Open(n) => open_mode(o, screen, editor, n),
         Request::Close => {
+            if editor.program.is_some() {
+                editor.refuse("this course is the mode's: close the editor to leave it");
+                return;
+            }
             if editor.modes.document_dirty() {
                 editor.refuse("the mode's document has entries that are not saved: undo them, or close the editor and choose Don't save");
                 return;
@@ -726,6 +745,10 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
         if open.spec.id == available.spec.id {
             return;
         }
+        if editor.program.is_some() {
+            editor.refuse("this course is the open mode's: close the editor to leave it");
+            return;
+        }
         if editor.modes.document_dirty() {
             editor
                 .refuse("the open mode's document has entries that are not saved: undo them first");
@@ -743,6 +766,23 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
             editor.modes.timeline.made_many(Owner::Stage, steps);
             editor.modes.stage_steps = steps;
             editor.message = format!("{}: {} is open", available.mod_name, available.spec.label);
+            if editor.program.is_some() {
+                match super::document_file::load(editor) {
+                    Ok(done) => editor.message = format!("{}: {done}", available.mod_name),
+                    Err(why) => editor.refuse(format!(
+                        "{}: the document's files are not read, it starts empty: {why}",
+                        available.mod_name
+                    )),
+                }
+            }
+            if let (Some(program), Some(open)) =
+                (editor.program.as_mut(), editor.modes.open.as_ref())
+            {
+                program.first_built_for(
+                    open.document
+                        .phase_revision(rc2k_program::editor::entry::Phase::BeforeBuild),
+                );
+            }
             let faces = editor.image.faces.len() as u32;
             call_for_ops(
                 o,
@@ -846,6 +886,17 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
         }
     }
     editor.modes.track(editor.session.steps());
+    if let Some(program) = editor.program.as_mut()
+        && program.open_pending
+        && let Some(n) = editor
+            .modes
+            .available
+            .iter()
+            .position(|a| a.mod_id == program.mod_id && a.spec.id == program.mode)
+    {
+        program.open_pending = false;
+        editor.modes.requests.push(Request::Open(n));
+    }
     // A tool of the editor's own was chosen over the mod's: the mod's is let go.
     if editor.tool != Tool::Mod && editor.modes.open.as_ref().is_some_and(|m| m.tool.is_some()) {
         let tool = editor.tool;
