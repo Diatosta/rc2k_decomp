@@ -55,15 +55,15 @@ pub fn ask(o: Owners<'static>, size: (u32, u32), fps: u32) -> bool {
     crate::input::menu_pad::take_answer(o.input);
     let mut choice = Choice::Cancel;
     let mut was_down = true;
-    // A tap on a button answers it (`shell::touch_menu`).
+    // A tap on a button answers it (`input::touch_pages`).
     #[cfg(touch_screen)]
-    let _taps = crate::shell::touch_menu::InstallerPage::begin();
+    let _taps = crate::input::touch_pages::InstallerPage::begin();
     loop {
         crate::shell::frame::pump_messages_now(o);
         if o.system.session.flags.quitting.is_set() {
             return false;
         }
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return false;
         };
@@ -99,11 +99,11 @@ pub fn ask(o: Owners<'static>, size: (u32, u32), fps: u32) -> bool {
         }
         was_down = down;
         #[cfg(touch_screen)]
-        if let Some((tx, ty)) = crate::shell::touch_menu::take_installer_tap() {
+        if let Some((tx, ty)) = crate::input::touch_pages::take_installer_tap() {
             let (tx, ty) = panel.point(tx as i32, ty as i32);
             for (which, place) in buttons {
                 if hit(place, tx, ty) {
-                    crate::shell::touch_menu::tap_used();
+                    crate::input::touch_pages::tap_used();
                     return which == Choice::Save;
                 }
             }

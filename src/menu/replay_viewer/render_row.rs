@@ -204,7 +204,7 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
         strength,
     );
     if locked_here {
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
     }
     Ok(())
 }

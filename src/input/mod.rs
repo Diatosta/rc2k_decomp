@@ -47,6 +47,8 @@ mod stop_device_effects;
 mod stop_effects;
 pub(crate) mod store;
 pub(crate) mod take_key;
+#[cfg(touch_screen)]
+pub(crate) mod touch_pages;
 pub(crate) mod typed_text;
 pub(crate) mod types;
 mod update_car_effects;

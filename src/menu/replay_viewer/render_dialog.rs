@@ -115,13 +115,13 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
     let mut was_down = true;
     // A tap on a row or a button is a click there (`shell::touch_menu`).
     #[cfg(touch_screen)]
-    let _taps = crate::shell::touch_menu::InstallerPage::begin();
+    let _taps = crate::input::touch_pages::InstallerPage::begin();
     loop {
         crate::shell::frame::pump_messages_now(o);
         if o.system.session.flags.quitting.is_set() {
             return None;
         }
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
         let locked = crate::gfx::with_locked_surface::lock(o.gfx, o.system)?;
         let (places, panel) = draw(o, &dialog, encoder, target);
         drop(locked);
@@ -148,10 +148,10 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
         }
         was_down = down;
         #[cfg(touch_screen)]
-        if let Some((tx, ty)) = crate::shell::touch_menu::take_installer_tap()
+        if let Some((tx, ty)) = crate::input::touch_pages::take_installer_tap()
             && let Some(row) = Dialog::row_at(&places, tx as i32, ty as i32)
         {
-            crate::shell::touch_menu::tap_used();
+            crate::input::touch_pages::tap_used();
             dialog.select(row);
             outcome = tapped_outcome(&mut dialog, &places, row, tx);
         }

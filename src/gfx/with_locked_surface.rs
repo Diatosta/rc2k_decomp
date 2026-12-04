@@ -14,7 +14,7 @@ pub struct LockedSurface<'a> {
 impl Drop for LockedSurface<'_> {
     fn drop(&mut self) {
         if self.owns_lock {
-            crate::shell::screen::unlock_surface(self.gfx);
+            crate::gfx::surface::unlock_surface(self.gfx);
         }
     }
 }

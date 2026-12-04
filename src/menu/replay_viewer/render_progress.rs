@@ -304,7 +304,7 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
     let mut was_down = true;
     // A tap on the cancel button stops the render (`shell::touch_menu`).
     #[cfg(touch_screen)]
-    let _taps = crate::shell::touch_menu::InstallerPage::begin();
+    let _taps = crate::input::touch_pages::InstallerPage::begin();
     let stop = |child: &mut Child| {
         let _ = child.kill();
         let _ = child.wait();
@@ -340,7 +340,7 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
         if let Some((_, frames)) = progress {
             pace.note(began.elapsed().as_secs_f64(), frames);
         }
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return stop(&mut child);
         };
@@ -362,12 +362,12 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
         )]
         let mut clicked = down && !was_down && x >= l && x < l + w && y >= t && y < t + h;
         #[cfg(touch_screen)]
-        if let Some((tx, ty)) = crate::shell::touch_menu::take_installer_tap() {
+        if let Some((tx, ty)) = crate::input::touch_pages::take_installer_tap() {
             // The tap, like the mouse, where the panel was laid out.
             let (tx, ty) = panel.point(tx as i32, ty as i32);
             let hit = tx >= l && tx < l + w && ty >= t && ty < t + h;
             if hit {
-                crate::shell::touch_menu::tap_used();
+                crate::input::touch_pages::tap_used();
             }
             clicked |= hit;
         }

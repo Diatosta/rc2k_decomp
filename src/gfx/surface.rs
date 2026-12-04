@@ -16,6 +16,11 @@ pub enum Target {
     Picture(u32),
 }
 
+/// The surface unlocked if it was locked; whether it was is returned.
+pub fn unlock_surface(gfx: &Gfx) -> bool {
+    gfx.locked.surface.replace(false)
+}
+
 /// The surface now; `None` for none (no pixels).
 pub fn target(gfx: &Gfx) -> Option<Target> {
     match (

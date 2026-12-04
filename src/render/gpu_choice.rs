@@ -207,9 +207,9 @@ fn pending() -> bool {
 }
 
 /// The graphics page's "test new mode": where another card was chosen, the renderer is made
-/// again on it. A card that does not run leaves the old choice back in place.
+/// again on it by `remake`. A card that does not run leaves the old choice back in place.
 #[cfg(not(handheld))]
-pub fn apply(o: &crate::owners::Owners<'static>) {
+pub fn apply(remake: &dyn Fn() -> Result<(), String>) {
     if !pending() {
         return;
     }
@@ -218,10 +218,10 @@ pub fn apply(o: &crate::owners::Owners<'static>) {
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     log("render: the graphics card chosen is not the one that runs: the renderer is made again");
-    if let Err(why) = crate::shell::screen::remake_gpu(o) {
+    if let Err(why) = remake() {
         log(&format!("render: the graphics card was not changed: {why}"));
         set_chosen(before);
-        if let Err(why) = crate::shell::screen::remake_gpu(o) {
+        if let Err(why) = remake() {
             log(&format!("render: the old graphics card is not back: {why}"));
         }
     }
