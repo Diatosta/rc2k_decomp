@@ -159,10 +159,10 @@ pub(super) fn finish(
     editor.refusal = None;
 }
 
-/// The box's colours: a light blue wash, a dark band under a white line (seen on pale ground and on
-/// dark alike).
+/// The box's colours: a faint white wash, a white line with a thin dark rim (seen on pale ground and
+/// on dark alike).
 const BOX_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
-const BOX_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
+const BOX_RIM: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 const BOX_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// How long a box that was let go stays drawn, fading, in seconds.
@@ -173,7 +173,8 @@ fn line(ui: &Ui, pixels: f32) -> f32 {
     (pixels * ui.current_font_size() / 13.0).max(pixels)
 }
 
-/// One box: a faint fill, a dark edge and a white line on it, all at `fade` of their strength.
+/// One box: a faint fill and a white line on a dark rim half a pixel wide each side, all at `fade`
+/// of their strength.
 /// The corners are put in order first: a rectangle from a lower or right corner is not drawn.
 fn draw_box(ui: &Ui, from: [f32; 2], to: [f32; 2], fade: f32) {
     let list = ui.get_foreground_draw_list();
@@ -183,8 +184,8 @@ fn draw_box(ui: &Ui, from: [f32; 2], to: [f32; 2], fade: f32) {
     list.add_rect(low, high, faded(BOX_FILL))
         .filled(true)
         .build();
-    list.add_rect(low, high, faded(BOX_SHADOW))
-        .thickness(line(ui, 3.0))
+    list.add_rect(low, high, faded(BOX_RIM))
+        .thickness(line(ui, 2.0))
         .build();
     list.add_rect(low, high, faded(BOX_EDGE))
         .thickness(line(ui, 1.0))
