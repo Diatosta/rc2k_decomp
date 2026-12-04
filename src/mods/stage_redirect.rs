@@ -24,6 +24,8 @@ pub struct Selected {
     base_course: String,
     /// The same for the settings the stage lays over the base's, when it has them.
     base_prefs: Option<String>,
+    /// Whether the stage is cut into sections (`sections.toml`).
+    has_sections: bool,
     /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
     folder: String,
     /// The pictures a variant in force stands in for: each picture's file name and the folder it
@@ -62,6 +64,7 @@ impl Selected {
             base_prefs: stage
                 .has_prefs
                 .then(|| base_key(stage.def.base_course, stage::PREFS)),
+            has_sections: stage.has_sections,
             folder: format!(
                 "{home}{}\\{}\\",
                 stage::FOLDER.trim_end_matches('/'),
@@ -78,6 +81,21 @@ impl Selected {
                 })
                 .collect(),
         }
+    }
+
+    /// Whether the stage is cut into sections.
+    pub fn has_sections(&self) -> bool {
+        self.has_sections
+    }
+
+    /// The whole of a file of the stage's folder (its sections' file, a look), from the mod's
+    /// folder or archive.
+    pub fn read_file(&self, file: &str) -> Result<Vec<u8>, String> {
+        let path = crate::files::resolve_path::resolve_unmodded(
+            format!("{}{file}", self.folder).as_bytes(),
+        )
+        .map_err(|e| format!("{file}: {}", e.0))?;
+        crate::files::read_game_file(&path).map_err(|e| format!("{file}: {e}"))
     }
 
     /// The path of the mod's file that stands for the game's `path`, if one does.
@@ -151,6 +169,7 @@ mod tests {
             fingerprint: Fingerprint(1),
             archive,
             has_prefs,
+            has_sections: false,
             pictures: Vec::new(),
         }
     }

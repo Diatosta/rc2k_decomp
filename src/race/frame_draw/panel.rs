@@ -799,6 +799,24 @@ fn both_split_colours(race: &Race) -> Result<(), Refused> {
     check_split_colours(race)?;
     for view in 0..2 {
         let car = race.shared.view().view_number(view)?;
+        if let Some(table) = crate::race::sections::table() {
+            // A course made of sections: a part for each, coloured by the section's end the car
+            // crossed, the rest not reached.
+            let figures: Vec<u32> = crate::race::sections::crossings(car)
+                .iter()
+                .map(|c| c.figure)
+                .collect();
+            let mut colours = rc2k_core::race::frame::split_colours(&figures);
+            colours.resize(table.len(), rc2k_core::race::frame::SPLIT_UNREACHED);
+            let mut overlay = race.frame.overlay_mut();
+            let buffer = if view == 0 {
+                &mut overlay.overlay_part_kinds_a
+            } else {
+                &mut overlay.overlay_part_kinds_b
+            };
+            buffer[..colours.len()].copy_from_slice(&colours);
+            continue;
+        }
         let count = race.physics.split_tables().split_colour_count;
         let mut overlay = race.frame.overlay_mut();
         let buffer = if view == 0 {

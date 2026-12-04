@@ -394,9 +394,37 @@ fn stages_of(
             if let Some(why) = own_picture_problem(id, course, keyed) {
                 return Err(format!("{course_key}: {why}"));
             }
+            sections_problem(id, behaviour)?;
             Ok(def)
         })
         .collect()
+}
+
+/// The first reason the stage's sections (`stages/<id>/sections.toml`) are not right: the file
+/// itself, or a look it names that the stage's folder does not hold in the settings' size.
+fn sections_problem(id: &str, behaviour: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let key = stage::key(id, super::sections::FILE);
+    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| *k == key) else {
+        return Ok(());
+    };
+    let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
+    let def = super::sections::SectionsDef::parse(id, text)?;
+    for file in def.look_files() {
+        let look_key = stage::key(id, file);
+        let found = behaviour.iter().find(|(k, _)| *k == look_key);
+        match found {
+            None => return Err(format!("{key}: the stage's folder has no {file}")),
+            Some((_, look)) if look.len() != crate::race::stage_files::PREFS_SIZE => {
+                return Err(format!(
+                    "{look_key}: {} bytes; a look is a stage's settings file of {}",
+                    look.len(),
+                    crate::race::stage_files::PREFS_SIZE
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
 }
 
 /// The first picture of the stage's own (`stage::PICTURES`) that its course names, in the
@@ -1001,6 +1029,40 @@ mod tests {
         let e = with_stage(&[("stages/flat/cdat00c", b"short".to_vec())]).unwrap_err();
         assert!(
             e.contains("stages/flat/cdat00c") && e.contains("not a course"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_stages_sections_and_their_looks_are_checked() {
+        const TWO: &[u8] =
+            b"[[section]]\nstart = 0\n[[section]]\nstart = 5\nlook = \"dusk.look\"\n";
+        let look = vec![0u8; crate::race::stage_files::PREFS_SIZE];
+        let m = with_stage(&[
+            ("stages/flat/sections.toml", TWO.to_vec()),
+            ("stages/flat/dusk.look", look.clone()),
+        ])
+        .unwrap();
+        // The sections and the look are data of the mod: the fingerprint holds them.
+        assert_ne!(m.fingerprint, with_stage(&[]).unwrap().fingerprint);
+        let e = with_stage(&[("stages/flat/sections.toml", TWO.to_vec())]).unwrap_err();
+        assert!(e.contains("no dusk.look"), "{e}");
+        let e = with_stage(&[
+            ("stages/flat/sections.toml", TWO.to_vec()),
+            ("stages/flat/dusk.look", vec![0; 10]),
+        ])
+        .unwrap_err();
+        assert!(
+            e.contains("stages/flat/dusk.look") && e.contains("10 bytes"),
+            "{e}"
+        );
+        let e = with_stage(&[(
+            "stages/flat/sections.toml",
+            b"[[section]]\nstart = 4\n".to_vec(),
+        )])
+        .unwrap_err();
+        assert!(
+            e.contains("stages/flat/sections.toml") && e.contains("checkpoint 0"),
             "{e}"
         );
     }

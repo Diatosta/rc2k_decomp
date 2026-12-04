@@ -1,0 +1,81 @@
+# Course sections
+
+*Category: [Mods](Mods)*
+
+A course can be cut into **sections**: stretches between two checkpoints, each with its own look (light, fog,
+sun, rain or snow, sky) and its own time. A stage of the game is one section and plays exactly as it always
+did. A **mod stage** (made in the [stage editor](Stage-editor), or by hand) becomes a sectioned course by
+carrying a `sections.toml`; a mod's [program](Mod-programs) that builds a course can hand the game the same table
+as its result.
+
+What the game does with a sectioned course:
+
+- **The look follows the car.** The light, fog, sun, lamps, rain or snow are the section's own. Where a section
+  names a **blend**, the look changes from the section before's to its own between two checkpoints, little by
+  little: the colours and figures move in proportion, the sun's and sky's turn go the short way round, and a switch
+  (cars' lights default, flat depth) changes half way. At either end of the blend the look is the section's own,
+  byte for byte. The look is a pure function of the car's checkpoint, so a replay, a split screen and another
+  machine read the same numbers.
+- **The sky follows each view.** In a split screen each player's view draws the sky of its own car's place; inside
+  a blend the old sky is drawn whole and the new one over it, more and more solid. (The rest of the look, the
+  light, fog and weather, follows the first player: the scene's light tables are made once for the screen.)
+- **The progress bar has a part for each section**, as long as the section is on the course, and coloured as the
+  parts of a stage's bar are once the car has crossed the end of the section (the car's place in the field there, and
+  not reached before). Up to 64 sections.
+- **The time at the end of each section** is kept for every car (a section ends at the next one's first
+  checkpoint, the last one at the finish), beside the sixteen splits the car holds; a car that goes back behind an end
+  keeps its first time. They are named in the log (`race::sections: car 0 finished Clear at 1523`).
+
+Nothing of this changes how a car drives, but for the rain or snow a look holds: the surface under the tyres reads
+it (and a blend changes it gradually). A stage with no `sections.toml` runs none of this, and its replays and held
+races are identical to before.
+
+## `stages/<name>/sections.toml`
+
+```toml
+[[section]]
+name = "Coast"            # optional; shown as "Section 1" when left out (28 characters at most)
+start = 0                 # the checkpoint the section begins at; the first section's is 0
+
+[[section]]
+name = "Mountain"
+start = 70                # sections follow one another: each starts after the one before
+look = "storm.look"       # optional: a file of the stage's folder; left out, the stage's own look
+sky = 2                   # optional: the object slot the sky is drawn from; left out, 1, the stage's own
+blend = [40, 70]          # optional: the look changes from the previous section's to this one's between
+                          # these two checkpoints; left out, all at once at `start`
+```
+
+- The checkpoints are the course's own (about 8 metres apart along the road, the first 0); the last section ends at
+  the finish, which is the course's last checkpoint (a section must begin before it).
+- A blend begins no earlier than the section before begins, no earlier than the section before's own blend ends, and
+  ends no later than the section's `start`. Two sections' blends never overlap. The first section has none.
+- `look` names a **look file**: a file of the stage's folder, `<name>.look` (lower-case letters, digits, `_` and
+  `-`), in the format of the stage's settings (`localdat`, 8300 bytes: [Course files](Course-files)). Only what a
+  look holds is read from it: the colours (dark, lit, fog), the light's level and strength, the fog's figures
+  and its draw-distance tables, the sun's turn and height, the sky's turn and height, the lamps' and cars' lights
+  colours and flags, and the rain or snow (range and kind). Everything else is the stage's own. The easiest look
+  file is a copy of the stage's `localdat` with those fields changed.
+- `sky` names an object slot of the stage's table; the object must be one the stage's settings list.
+  Two sections with the same sky and a different sky turn also cross-fade (the sky turns into the other).
+- The sections' file and every look file are among the mod's data files, so they are part of the mod's
+  fingerprint: a replay or a saved game made on the stage plays back only with the same sections. The file is checked
+  when the mod is read: a file that is not right (a first section that does not begin at 0, a look that is missing or not
+  8300 bytes, a blend backwards or overlapping, more than 64 sections) refuses the whole mod, naming the file and the
+  reason; a section that begins at or after the course's finish, found when the race loads, ends the race with the
+  reason in `rc2k.log`.
+
+A sample, `sample_sections` (one stage in two sections, the weather turning from clear to a storm between checkpoints
+40 and 70 of 134), is in the samples of [Making a mod](Making-a-mod).
+
+## For a program that builds a course
+
+A mod's program that builds a course (`course_builder`) hands the game its sections in its result; the game builds the
+same table from them (`rc2k_core::race::sections`) and the race follows it as above. The table's rules are the file's:
+the first section at checkpoint 0, increasing starts, blends in order.
+
+## Where it is in the code
+
+`rc2k_core/src/race/sections.rs` (the table, the look at a checkpoint, the ledger of crossings, the bar's parts),
+`rc2k_core/src/race/look.rs` (the look and how two looks mix), `rc2k_core/src/mods/sections.rs` (the file),
+`src/race/sections.rs` (the race: the look written before each tick, the table's set-up, the bar's parts and colours).

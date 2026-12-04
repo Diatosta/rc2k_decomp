@@ -140,6 +140,28 @@ page: `needs the mod sample_track (>= 1.0.0), which is off`. A mod is always loa
 the list's order is. A `game` newer than the program's (`game = ">= 9.0"`) refuses the mod: `the mod needs the game >=
 9.0.0, this is the game 0.1.0`.
 
+## 4. A stage cut into sections
+
+A stage may have a `sections.toml` beside its `stage.toml`: two sections, the stage's own look and then a storm that
+comes in between two checkpoints (a look file `storm.look` is a copy of the base stage's `localdat` with the colours,
+the light, the sky's turn and the rain changed). [Course sections](Course-sections) is the reference.
+
+```toml
+# mods/sample_sections/stages/flat/sections.toml
+[[section]]
+name = "Clear"
+start = 0
+
+[[section]]
+name = "Storm"
+start = 70
+look = "storm.look"
+blend = [40, 70]       # the look changes between checkpoints 40 and 70, the rain growing from nothing
+```
+
+The stage is driven from a rally like any other stage of a mod (section 3). The race's progress bar has a part for
+each section, and the log names each section a car finishes.
+
 ## Giving a mod away
 
 Zip the folder's contents (`mod.toml` at the zip's root) and name the zip as the mod's id: `sample_track.zip`. The

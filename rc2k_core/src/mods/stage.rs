@@ -4,6 +4,8 @@
 //! stages/<id>/stage.toml   name = "Flat Test"   and   base = 41
 //! stages/<id>/cdat00c      the course, unpacked, in the game's own file format
 //! stages/<id>/localdat     (optional) the stage's settings laid over the base stage's
+//! stages/<id>/sections.toml  (optional) the stage cut into sections (`mods::sections`)
+//! stages/<id>/<name>.look  (optional) a section's look, in the settings' format
 //! ```
 //!
 //! `base` is one of the game's 36 stages: the new stage is driven with that stage's number, so its
@@ -27,8 +29,9 @@ pub const COURSE: &str = "cdat00c";
 /// `localdat`.
 pub const PREFS: &str = "localdat";
 
-/// The files a stage's folder may hold besides its pictures (`picture_number`).
-const FILES: [&str; 3] = [MANIFEST, COURSE, PREFS];
+/// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
+/// looks (`super::sections::is_look_file`).
+const FILES: [&str; 4] = [MANIFEST, COURSE, PREFS, super::sections::FILE];
 
 /// The first and the last picture number a stage's own pictures may have: numbers of the game's
 /// first picture folder that the game has no picture for (and that a picture's alpha partner,
@@ -104,10 +107,14 @@ pub fn files_problem<'a>(keys: impl IntoIterator<Item = &'a str>) -> Option<Stri
                 "{k} is not inside a stage's folder (stages/<name>/...)"
             ));
         };
-        if !FILES.contains(&file) && picture_number(file).is_none() {
+        if !FILES.contains(&file)
+            && picture_number(file).is_none()
+            && !super::sections::is_look_file(file)
+        {
             return Some(format!(
-                "{k} is not a file of a stage (a stage has {}, and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)",
-                FILES.join(", ")
+                "{k} is not a file of a stage (a stage has {}, looks `name{}` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)",
+                FILES.join(", "),
+                super::sections::LOOK_ENDING
             ));
         }
         let place = match stages.iter().position(|(s, _)| *s == id) {

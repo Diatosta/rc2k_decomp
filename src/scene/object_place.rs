@@ -66,6 +66,9 @@ pub struct ObjectPlaceValues {
     pub fading: bool,
     /// Faces of the object are see-through.
     pub see_through: u32,
+    /// Every face of the object is see-through by this (a byte), whatever its flags say; 0 for
+    /// none (a sky drawn over another).
+    pub all_see_through: u32,
     /// the fade value (0x100 = none), twice.
     pub fade: [u32; 2],
     /// the normal's number asked for.
@@ -115,6 +118,7 @@ impl ObjectPlaceValues {
             normal_work: [0; 15],
             fading: false,
             see_through: 0,
+            all_see_through: 0,
             fade: [0; 2],
             reflection_normal_number: 0,
             reflection_point_number: 0,
@@ -163,6 +167,11 @@ impl Merge for ObjectPlaceValues {
         merge_run(&mut self.normal_work, &now.normal_work, &start.normal_work);
         merge_value(&mut self.fading, &now.fading, &start.fading);
         merge_value(&mut self.see_through, &now.see_through, &start.see_through);
+        merge_value(
+            &mut self.all_see_through,
+            &now.all_see_through,
+            &start.all_see_through,
+        );
         merge_run(&mut self.fade, &now.fade, &start.fade);
         merge_value(
             &mut self.reflection_normal_number,
