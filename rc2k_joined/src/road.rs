@@ -1088,7 +1088,15 @@ impl<'a> Terrain<'a> {
             } else {
                 (k as f64 * LAND_FACE).min(shoulder_to)
             };
-            let up = blended(ground + offset, own(offset, k)) - lower;
+            // Where the shoulder is narrower than the stations' reach, the stations from the first
+            // one at the wall on all stand at the wall's place: they take the last one's lump, so
+            // that the land's last face ends at the wall's foot, not a lump's height off it.
+            let lumped = if offset >= shoulder_to {
+                self.land_stations
+            } else {
+                k
+            };
+            let up = blended(ground + offset, own(offset, lumped)) - lower;
             foot = up;
             out.push(Station {
                 left: sign * (ground + offset),
@@ -2451,6 +2459,34 @@ mod tests {
         );
         let narrow = lefts(1900.0);
         assert!((narrow[narrow.len() - 1] - narrow[narrow.len() - 2]).abs() < LAND_LEAST);
+    }
+
+    #[test]
+    fn the_stations_that_meet_at_the_wall_stand_at_one_height_even_on_rough_land() {
+        let (mut a, mut b) = (shaped(8.0), shaped(8.0));
+        (a.wall_left, b.wall_left) = (9.0, 9.0);
+        (a.land.roughness, b.land.roughness) = (Some(0.8), Some(0.8));
+        let terrain = Terrain::new(&a, &b, 2000.0, 7, [None; 2], &NO_FIXES);
+        for row in 0..40 {
+            let stations = terrain.side(&widths(), 400.0 + 8.0 * row as f64, row, true);
+            let land: Vec<&Station> = stations
+                .iter()
+                .filter(|s| s.inward == Band::Verge && s.left > 0.0)
+                .collect();
+            let wall = land[land.len() - 1].left;
+            // The land's last face ends where the wall begins: every station at the wall's place
+            // is as high as the last (the wall's foot).
+            let at_wall: Vec<f64> = land
+                .iter()
+                .filter(|s| (s.left - wall).abs() < LAND_LEAST)
+                .map(|s| s.up)
+                .collect();
+            assert!(at_wall.len() > 1, "row {row}: {at_wall:?}");
+            assert!(
+                at_wall.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-9),
+                "row {row}: {at_wall:?}"
+            );
+        }
     }
 
     #[test]

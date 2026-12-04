@@ -315,6 +315,13 @@ timed places with their stages (`0x018D`). Each is checked as strictly as the re
 the texture table against the faces, sheet rows inside the sheet, map places on the route). The tables of checkpoints
 (sections, places) name the route that is driven, the forwards one.
 
+The road's land ends at the road's wall: where the shoulder is narrower than the land's reach, the land's last stations
+all stand at the wall's place and take one height (the wall's foot), and after the roads and the cut ends are made, a
+land corner of the builder's own that lies at the foot of a wall (the road's own, or the stage's wall or fence it
+meets) but up to a metre off its height is laid on the foot's line (`rc2k_joined::foot`; the wall never moves, the stages'
+own land is left as the original has it). Without that a thin strip showed between the land and the wall, and the
+editor's gaps view marked it in red.
+
 ## The editor's queries and world overlays
 
 A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
