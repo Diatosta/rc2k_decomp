@@ -17,6 +17,7 @@ pub mod api;
 pub mod block;
 pub mod built;
 pub mod draw;
+pub mod editor;
 pub mod error;
 pub mod event;
 #[cfg(all(feature = "guest", target_arch = "wasm32"))]
