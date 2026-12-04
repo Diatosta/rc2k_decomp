@@ -948,3 +948,651 @@ fn a_menu_answer_the_checks_refuse_stops_the_program_with_a_notice() {
     assert!(stopped(&host, "menu").contains("setting"));
     assert!(host.has_program("menu") && !host.has_program("other"));
 }
+
+/// A mod's editor overlay against hand-written modules: the mode it registers, the editor queries
+/// its drawing handler makes (answered from a snapshot of the editor), the checks of the drawing and
+/// the handler that is switched off after it fails too often.
+mod editor_overlay {
+    use super::*;
+    use crate::programs::interface::OverlayResult;
+    use rc2k_core::programs::editor::overlay3::Prim;
+    use rc2k_core::programs::editor::queries::{EditorSnapshot, Revisions};
+    use rc2k_core::stage_edit::image::{CourseImage, HEADER};
+    use rc2k_program::editor::mode::{HostEdits, ModeSpec, OverlaySpec, OverlayValidity};
+    use rc2k_program::editor::overlay3::{Overlay3Cmd, OverlayIn, overlay_reply};
+    use rc2k_program::editor::query::{EditorQuery, SelectionRecord};
+    use rc2k_program::tags::interface as tag;
+
+    /// The handler the mode names for its editor events.
+    const HANDLER: u32 = 9;
+    /// Where the query's arguments are kept in the module.
+    const QUERY_AT: usize = 12288;
+    /// The answer's room.
+    const ROOM: usize = 4096;
+
+    fn mode(valid_for: OverlayValidity) -> ModeSpec {
+        ModeSpec {
+            id: "ovl:edit".into(),
+            label: "Poles".into(),
+            help: String::new(),
+            course_handler: 1,
+            edit_handler: None,
+            handler: HANDLER,
+            documents: vec![],
+            kinds: vec![],
+            tools: vec![],
+            commands: vec![],
+            panels: vec![],
+            overlays: vec![OverlaySpec {
+                id: "pole".into(),
+                label: "Poles".into(),
+                default_on: true,
+                valid_for,
+            }],
+            host_edits: HostEdits(0),
+        }
+    }
+
+    fn init_block(mode: &ModeSpec) -> Vec<u8> {
+        let mut block = BlockWriter::new();
+        InitOut {
+            registrations: Vec::new(),
+            resources: Vec::new(),
+        }
+        .write(&mut block)
+        .unwrap();
+        let mut out = Out::new(1);
+        mode.write(&mut out);
+        block.record_out(tag::OUT_EDITOR_MODE, out).unwrap();
+        block.finish()
+    }
+
+    /// A course with two points at places no other number in an answer is likely to equal.
+    fn snapshot(first: [i32; 3]) -> EditorSnapshot {
+        EditorSnapshot {
+            image: Arc::new(CourseImage {
+                header: [0; HEADER],
+                points: vec![first, [7 * 65536, 8 * 65536, 9 * 65536]],
+                faces: Vec::new(),
+            }),
+            sources: vec!["the test course".into()],
+            origins: Vec::new(),
+            hidden: Default::default(),
+            revisions: Revisions::default(),
+            selection: SelectionRecord {
+                faces: Vec::new(),
+                places: Vec::new(),
+                hover: None,
+                tool: "move".into(),
+            },
+            frame: None,
+            documents: Vec::new(),
+        }
+    }
+
+    fn input() -> OverlayIn {
+        OverlayIn {
+            id: "pole".into(),
+            course_revision: 0,
+            document_revision: 0,
+            selection_revision: 0,
+        }
+    }
+
+    fn query_bytes(q: &EditorQuery) -> Vec<u8> {
+        let mut out = Out::new(1);
+        q.args().write(&mut out);
+        out.finish().unwrap()
+    }
+
+    /// Where `needle` first is in `bytes`.
+    fn at(bytes: &[u8], needle: &[u8]) -> usize {
+        bytes
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .expect("the needle is there")
+    }
+
+    /// The module's `rc2k_call` body for a drawing handler: it asks for the first two points and
+    /// puts the first one's place (metres: units over 65 536) into the reply's line and label, the
+    /// line's far end ten metres up. `patch` is more of the body run before the reply is given.
+    fn pole_module(mode: &ModeSpec, patch: &str) -> Vec<u8> {
+        let ask = EditorQuery::Points { start: 0, count: 2 };
+        let args = query_bytes(&ask);
+        let template = overlay_reply(&[
+            Overlay3Cmd::Origin([0.0; 3]),
+            Overlay3Cmd::Line {
+                a: [1001.0, 1002.0, 1003.0],
+                b: [2001.0, 2002.0, 2003.0],
+                width: 3,
+                rgba: [255, 0, 0, 255],
+            },
+            Overlay3Cmd::Label {
+                at: [3001.0, 3002.0, 3003.0],
+                text: "pole".into(),
+                rgba: [255; 4],
+            },
+        ])
+        .unwrap();
+        // The answer for the snapshot the test uses is as long and laid out as any other with two
+        // points: the first point's place is found in one made here.
+        let answer = rc2k_core::programs::editor::queries::answer(
+            &ask,
+            &snapshot([100 * 65536, 50 * 65536, 3 * 65536]),
+            &mut Default::default(),
+        )
+        .unwrap();
+        let place_at = at(&answer, &(100i32 * 65536).to_le_bytes());
+        let f = |v: f32| at(&template, &v.to_le_bytes()) + REPLY_AT;
+        let metres = |k: usize| {
+            format!(
+                "(f32.div (f32.convert_i32_s (i32.load (i32.const {}))) (f32.const 65536))",
+                ANSWER_AT + place_at + 4 * k
+            )
+        };
+        let mut body = format!(
+            "(local $n i32)
+             (local.set $n (call $query (i32.const 34) (i32.const 1) (i32.const {QUERY_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})))
+             (if (i32.le_s (local.get $n) (i32.const 0)) (then unreachable))\n",
+            args.len()
+        );
+        for (k, (a, b, label)) in [
+            (1001.0, 2001.0, 3001.0),
+            (1002.0, 2002.0, 3002.0),
+            (1003.0, 2003.0, 3003.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            body += &format!("(f32.store (i32.const {}) {})\n", f(a), metres(k));
+            // The far end is ten metres above (y), the same elsewhere.
+            let far = if k == 1 {
+                format!("(f32.add {} (f32.const 10))", metres(k))
+            } else {
+                metres(k)
+            };
+            body += &format!("(f32.store (i32.const {}) {far})\n", f(b));
+            body += &format!("(f32.store (i32.const {}) {})\n", f(label), metres(k));
+        }
+        body += patch;
+        body += &gives(&template);
+        module_with(&init_block(mode), &template, Some(&args), "", &body)
+    }
+
+    fn host_of(wasm: Vec<u8>) -> InterfaceHost {
+        host("ovl", wasm)
+    }
+
+    fn call(host: &mut InterfaceHost, snap: EditorSnapshot) -> OverlayResult {
+        host.call_overlay("ovl", HANDLER, &input(), Arc::new(snap), &mut sources)
+    }
+
+    #[test]
+    fn the_mode_is_registered_with_its_overlay() {
+        let m = mode(OverlayValidity::Every);
+        let mut host = host_of(pole_module(&m, ""));
+        assert_eq!(host.editor_modes("ovl", &mut sources), vec![m]);
+        assert_eq!(host.mods_with_modes(&mut sources), vec!["ovl".to_owned()]);
+        assert!(host.editor_modes("nobody", &mut sources).is_empty());
+    }
+
+    #[test]
+    fn a_drawing_is_made_from_the_editors_points_asked_by_query() {
+        let mut host = host_of(pole_module(&mode(OverlayValidity::Every), ""));
+        let OverlayResult::Drawing(drawing) =
+            call(&mut host, snapshot([100 * 65536, 50 * 65536, 3 * 65536]))
+        else {
+            panic!("a drawing");
+        };
+        assert_eq!(drawing.prims.len(), 2, "{drawing:?}");
+        let Prim::Line { a, b, width, .. } = &drawing.prims[0] else {
+            panic!("a line first");
+        };
+        assert_eq!(
+            (*a, *b, *width),
+            ([100.0, 50.0, 3.0], [100.0, 60.0, 3.0], 3)
+        );
+        assert!(
+            matches!(&drawing.prims[1], Prim::Label { at, text, .. } if *at == [100.0, 50.0, 3.0] && text == "pole")
+        );
+        // Asked again for another course, it draws that one: the answers are of the call's snapshot.
+        let OverlayResult::Drawing(other) =
+            call(&mut host, snapshot([-20 * 65536, 4 * 65536, 15 * 65536]))
+        else {
+            panic!("a drawing");
+        };
+        assert!(matches!(&other.prims[0], Prim::Line { a, .. } if *a == [-20.0, 4.0, 15.0]));
+        assert!(host.take_notices().is_empty());
+        assert_eq!(host.status("ovl"), Some(Status::Running));
+    }
+
+    #[test]
+    fn a_call_has_sixteen_queries_and_the_next_has_them_again() {
+        // The call asks 17 times; the 17th is the quota's code (-6), else it traps.
+        let ask = EditorQuery::Info;
+        let args = query_bytes(&ask);
+        let template = overlay_reply(&[]).unwrap();
+        let body = format!(
+            "(local $i i32) (local $r i32)
+             (loop $l
+               (local.set $r (call $query (i32.const 32) (i32.const 1) (i32.const {QUERY_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})))
+               (local.set $i (i32.add (local.get $i) (i32.const 1)))
+               (if (i32.eq (local.get $i) (i32.const 17))
+                 (then (if (i32.ne (local.get $r) (i32.const -6)) (then unreachable)))
+                 (else (if (i32.le_s (local.get $r) (i32.const 0)) (then unreachable))))
+               (br_if $l (i32.lt_u (local.get $i) (i32.const 17))))
+             {}",
+            args.len(),
+            gives(&template)
+        );
+        let wasm = module_with(
+            &init_block(&mode(OverlayValidity::Every)),
+            &template,
+            Some(&args),
+            "",
+            &body,
+        );
+        let mut host = host_of(wasm);
+        for _ in 0..3 {
+            assert!(
+                matches!(call(&mut host, snapshot([0; 3])), OverlayResult::Drawing(_)),
+                "{:?}",
+                host.status("ovl")
+            );
+        }
+    }
+
+    #[test]
+    fn a_drawing_the_checks_refuse_is_nothing_and_three_in_twenty_switch_the_handler_off() {
+        // The line's first coordinate is not a number.
+        let m = mode(OverlayValidity::Every);
+        let template = overlay_reply(&[Overlay3Cmd::Line {
+            a: [1001.0, 0.0, 0.0],
+            b: [0.0; 3],
+            width: 1,
+            rgba: [0; 4],
+        }])
+        .unwrap();
+        let bad = at(&template, &1001.0f32.to_le_bytes()) + REPLY_AT;
+        let body = format!(
+            "(f32.store (i32.const {bad}) (f32.const nan)) {}",
+            gives(&template)
+        );
+        let mut host = host_of(module_with(&init_block(&m), &template, None, "", &body));
+        for _ in 0..3 {
+            let OverlayResult::Refused(why) = call(&mut host, snapshot([0; 3])) else {
+                panic!("refused");
+            };
+            assert!(why.contains("drawing that"), "{why}");
+        }
+        // Switched off, with a notice naming the mod; the program itself still runs.
+        assert_eq!(call(&mut host, snapshot([0; 3])), OverlayResult::Off);
+        let notices = host.take_notices();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(
+            notices[0].contains("The ovl mod") && notices[0].contains("overlay"),
+            "{notices:?}"
+        );
+        assert_eq!(host.status("ovl"), Some(Status::Running));
+    }
+
+    #[test]
+    fn a_handler_that_runs_over_its_allowance_is_refused_for_the_call_not_stopped() {
+        let m = mode(OverlayValidity::Every);
+        let body = "(loop $l (br $l)) (i32.const 0)";
+        let template = overlay_reply(&[]).unwrap();
+        let mut host = host_of(module_with(&init_block(&m), &template, None, "", body));
+        let OverlayResult::Refused(why) = call(&mut host, snapshot([0; 3])) else {
+            panic!("refused");
+        };
+        assert!(why.contains("instructions"), "{why}");
+        assert_eq!(host.status("ovl"), Some(Status::Running));
+    }
+
+    #[test]
+    fn a_program_that_traps_is_stopped_like_any_other() {
+        let m = mode(OverlayValidity::Every);
+        let template = overlay_reply(&[]).unwrap();
+        let mut host = host_of(module_with(
+            &init_block(&m),
+            &template,
+            None,
+            "",
+            "unreachable",
+        ));
+        assert_eq!(call(&mut host, snapshot([0; 3])), OverlayResult::Off);
+        assert!(matches!(host.status("ovl"), Some(Status::Stopped(_))));
+        assert_eq!(host.take_notices().len(), 1);
+    }
+
+    #[test]
+    fn an_editor_query_outside_an_editor_call_is_refused_with_not_allowed() {
+        // A HUD-style call (the closing of a profile) asks for the editor's info: -4.
+        let args = query_bytes(&EditorQuery::Info);
+        let template = empty_block();
+        let body = format!(
+            "(if (i32.ne (call $query (i32.const 32) (i32.const 1) (i32.const {QUERY_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})) (i32.const -4)) (then unreachable))
+             {}",
+            args.len(),
+            gives(&template)
+        );
+        let init = {
+            let mut block = BlockWriter::new();
+            InitOut {
+                registrations: vec![Registration {
+                    event: Event::ProfileClosing,
+                    handler: 3,
+                    param: Param::None,
+                }],
+                resources: Vec::new(),
+            }
+            .write(&mut block)
+            .unwrap();
+            block.finish()
+        };
+        let mut host = host_of(module_with(&init, &template, Some(&args), "", &body));
+        assert_eq!(
+            host.call("ovl", &closing_call(), &mut sources),
+            CallResult::Reply(Decoded::Nothing)
+        );
+        assert!(host.take_notices().is_empty());
+    }
+
+    /// Where the sample mod keeps its second reply (the empty drawing), past the first.
+    const EMPTY_AT: usize = 20480;
+
+    /// The sample mod of the editor overlays: it asks which face is selected, then for that face's
+    /// four corners' places, and draws a pole over each corner, a diamond on top of each and an
+    /// outline joining the tops; with no face selected it draws nothing. Hand-written, to be looked
+    /// at in the editor (`write_the_sample_mod`).
+    fn picked_face_poles(mode: &ModeSpec) -> Vec<u8> {
+        use rc2k_program::editor::overlay3::MarkerShape;
+        use rc2k_program::editor::query::{FaceRecord, Header, PointRecord};
+        const POLE: f32 = 6.0;
+        let selection = query_bytes(&EditorQuery::Selection);
+        // The two queries that take a number: its place in their arguments is found by a sentinel.
+        const SENTINEL: u32 = 0x00BE_EF01;
+        let faces = query_bytes(&EditorQuery::Faces {
+            start: SENTINEL,
+            count: 1,
+        });
+        let points = query_bytes(&EditorQuery::Points {
+            start: SENTINEL,
+            count: 1,
+        });
+        let number_at = |args: &[u8]| at(args, &(i64::from(SENTINEL)).to_le_bytes());
+        // Where the answers keep what is read: found in answers made here with sentinels in them.
+        let record = |tag: u16, write: &dyn Fn(&mut Out)| {
+            let mut block = BlockWriter::new();
+            let mut head = Out::new(1);
+            Header::default().write(&mut head);
+            block
+                .record_out(rc2k_program::editor::query::Header::TAG, head)
+                .unwrap();
+            let mut out = Out::new(1);
+            write(&mut out);
+            block.record_out(tag, out).unwrap();
+            block.finish()
+        };
+        use rc2k_program::tags::query as qtag;
+        let sel = record(qtag::ANSWER_EDITOR_SELECTION, &|out| {
+            SelectionRecord {
+                faces: vec![0x0A0B_0C0D],
+                places: Vec::new(),
+                hover: None,
+                tool: String::new(),
+            }
+            .write(out);
+        });
+        let face_at = at(&sel, &0x0A0B_0C0Du32.to_le_bytes());
+        let corner_numbers = [0x1100_0001u32, 0x1100_0002, 0x1100_0003, 0x1100_0004];
+        let face = record(qtag::ANSWER_EDITOR_FACE, &|out| {
+            FaceRecord {
+                number: 0,
+                kind: 0,
+                texture: 0,
+                second_texture: 0,
+                switches: 0,
+                corners: corner_numbers,
+                lights: [0; 4],
+                origin_source: 0,
+                origin_number: 0,
+                hidden: false,
+            }
+            .write(out);
+        });
+        let corner_at: Vec<usize> = corner_numbers
+            .iter()
+            .map(|c| at(&face, &c.to_le_bytes()))
+            .collect();
+        let place = [0x2200_0001i32, 0x2200_0002, 0x2200_0003];
+        let point = record(qtag::ANSWER_EDITOR_POINT, &|out| {
+            PointRecord { number: 0, place }.write(out);
+        });
+        let place_at: Vec<usize> = place.iter().map(|c| at(&point, &c.to_le_bytes())).collect();
+        // The drawing: per corner a pole, a diamond on top; then the outline of the tops, a label.
+        let mut next = 0u32;
+        let mut fresh = || {
+            next += 1;
+            5000.0 + next as f32
+        };
+        let mut place3 = || [fresh(), fresh(), fresh()];
+        let mut commands = vec![Overlay3Cmd::Origin([0.0; 3])];
+        let mut bases = Vec::new();
+        let mut tops = Vec::new();
+        for _ in 0..4 {
+            let (a, b, marker) = (place3(), place3(), place3());
+            commands.push(Overlay3Cmd::Line {
+                a,
+                b,
+                width: 3,
+                rgba: [255, 220, 40, 255],
+            });
+            commands.push(Overlay3Cmd::Marker {
+                at: marker,
+                shape: MarkerShape::Diamond,
+                size: 12,
+                rgba: [255, 255, 255, 255],
+            });
+            bases.push((a, b, marker));
+        }
+        for _ in 0..4 {
+            tops.push(place3());
+        }
+        commands.push(Overlay3Cmd::Poly {
+            points: tops.clone(),
+            rgba: [60, 220, 255, 255],
+            filled: false,
+        });
+        let label = place3();
+        commands.push(Overlay3Cmd::Label {
+            at: label,
+            text: "the picked face".into(),
+            rgba: [255, 255, 255, 255],
+        });
+        let template = overlay_reply(&commands).unwrap();
+        let f = |v: f32| at(&template, &v.to_le_bytes()) + REPLY_AT;
+        // The body.
+        let mut body = format!(
+            "(local $n i32) (local $c i32)
+             (local.set $n (call $query (i32.const 37) (i32.const 1) (i32.const {QUERY_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})))
+             (if (i32.le_s (local.get $n) (i32.const 0)) (then unreachable))
+             (if (i32.eqz (i32.load (i32.const {})))
+               (then
+                 (i32.store (local.get $out) (i32.const {EMPTY_AT}))
+                 (i32.store offset=4 (local.get $out) (i32.const {}))
+                 (return (i32.const 0))))\n",
+            selection.len(),
+            ANSWER_AT + face_at - 4,
+            empty_block().len(),
+        );
+        // The arguments of the two numbered queries are after the selection's, side by side.
+        let faces_args = QUERY_AT + selection.len();
+        let points_args = faces_args + faces.len();
+        body += &format!(
+            "(i64.store (i32.const {}) (i64.extend_i32_u (i32.load (i32.const {}))))
+             (local.set $n (call $query (i32.const 33) (i32.const 1) (i32.const {faces_args}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})))
+             (if (i32.le_s (local.get $n) (i32.const 0)) (then unreachable))\n",
+            faces_args + number_at(&faces),
+            ANSWER_AT + face_at,
+            faces.len()
+        );
+        // The corners' point numbers are copied aside before the next answers cover them.
+        const CORNERS: usize = 16384;
+        for (k, c) in corner_at.iter().enumerate() {
+            body += &format!(
+                "(i32.store (i32.const {}) (i32.load (i32.const {})))\n",
+                CORNERS + 4 * k,
+                ANSWER_AT + c
+            );
+        }
+        for k in 0..4 {
+            body += &format!(
+                "(i64.store (i32.const {}) (i64.extend_i32_u (i32.load (i32.const {}))))
+                 (local.set $n (call $query (i32.const 34) (i32.const 1) (i32.const {points_args}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})))
+                 (if (i32.le_s (local.get $n) (i32.const 0)) (then unreachable))\n",
+                points_args + number_at(&points),
+                CORNERS + 4 * k,
+                points.len()
+            );
+            let metres = |axis: usize| {
+                format!(
+                    "(f32.div (f32.convert_i32_s (i32.load (i32.const {}))) (f32.const 65536))",
+                    ANSWER_AT + place_at[axis]
+                )
+            };
+            let (a, b, marker) = bases[k];
+            for axis in 0..3 {
+                let up = if axis == 1 { POLE } else { 0.0 };
+                body += &format!("(f32.store (i32.const {}) {})\n", f(a[axis]), metres(axis));
+                body += &format!(
+                    "(f32.store (i32.const {}) (f32.add {} (f32.const {up})))\n",
+                    f(b[axis]),
+                    metres(axis)
+                );
+                body += &format!(
+                    "(f32.store (i32.const {}) (f32.add {} (f32.const {up})))\n",
+                    f(marker[axis]),
+                    metres(axis)
+                );
+                body += &format!(
+                    "(f32.store (i32.const {}) (f32.add {} (f32.const {up})))\n",
+                    f(tops[k][axis]),
+                    metres(axis)
+                );
+                if k == 0 {
+                    body += &format!(
+                        "(f32.store (i32.const {}) (f32.add {} (f32.const {})))\n",
+                        f(label[axis]),
+                        metres(axis),
+                        if axis == 1 { POLE + 2.0 } else { 0.0 }
+                    );
+                }
+            }
+        }
+        body += &gives(&template);
+        // The module: the selection's, the faces' and the points' arguments in a row, an empty reply.
+        let mut args = selection.clone();
+        args.extend_from_slice(&faces);
+        args.extend_from_slice(&points);
+        module_with_empty(&init_block(mode), &template, &args, &body)
+    }
+
+    /// `module_with`, with the arguments at `QUERY_AT` and an empty reply at `EMPTY_AT`.
+    fn module_with_empty(init_block: &[u8], reply: &[u8], args: &[u8], body: &str) -> Vec<u8> {
+        let text = format!(
+            r#"(module
+  (import "rc2k" "read" (func $read (param i32 i32 i64 i32 i32) (result i32)))
+  (import "rc2k" "size" (func $size (param i32 i32) (result i64)))
+  (import "rc2k" "log" (func $log (param i32 i32 i32) (result i32)))
+  (import "rc2k" "progress" (func $progress (param i32 i32) (result i32)))
+  (import "rc2k" "fail" (func $fail (param i32 i32) (result i32)))
+  (import "rc2k" "query" (func $query (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 16)
+  (data (i32.const {INIT_AT}) "{init_data}")
+  (data (i32.const {REPLY_AT}) "{reply_data}")
+  (data (i32.const {QUERY_AT}) "{args_data}")
+  (data (i32.const {EMPTY_AT}) "{empty_data}")
+  (global $brk (mut i32) (i32.const 65536))
+  (func (export "rc2k_api") (result i32) i32.const 2)
+  (func (export "rc2k_alloc") (param $n i32) (result i32) (local $p i32)
+    global.get $brk local.set $p
+    global.get $brk local.get $n i32.add global.set $brk
+    local.get $p)
+  (func (export "rc2k_free") (param i32 i32))
+  (func (export "rc2k_init") (param $in i32) (param $len i32) (param $out i32) (result i32)
+    (i32.store (local.get $out) (i32.const {INIT_AT}))
+    (i32.store offset=4 (local.get $out) (i32.const {init_len}))
+    (i32.const 0))
+  (func (export "rc2k_call") (param $handler i32) (param $in i32) (param $len i32) (param $out i32) (result i32)
+    {body})
+)"#,
+            init_data = lit(init_block),
+            init_len = init_block.len(),
+            reply_data = lit(reply),
+            args_data = lit(args),
+            empty_data = lit(&empty_block()),
+        );
+        wat::parse_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    #[test]
+    fn the_sample_mod_draws_poles_over_the_selected_face_and_nothing_with_none() {
+        let m = mode(OverlayValidity::UntilChange(
+            rc2k_program::editor::mode::CHANGE_SELECTION
+                | rc2k_program::editor::mode::CHANGE_COURSE,
+        ));
+        let mut host = host_of(picked_face_poles(&m));
+        let corners = [[10, 50, 10], [20, 50, 10], [10, 52, 20], [20, 52, 20]];
+        let mut snap = snapshot([0; 3]);
+        {
+            let image = Arc::make_mut(&mut snap.image);
+            image.points = corners.iter().map(|c| c.map(|v| v * 65536)).collect();
+            let mut face = [0u8; rc2k_core::stage_edit::image::FACE];
+            for k in 0..4 {
+                face[4 + 4 * k..8 + 4 * k].copy_from_slice(&(k as u32).to_le_bytes());
+            }
+            image.faces.push(face);
+        }
+        // Nothing selected: an empty drawing.
+        let OverlayResult::Drawing(none) = call(&mut host, snap.clone()) else {
+            panic!("a drawing");
+        };
+        assert!(none.prims.is_empty(), "{none:?}");
+        // Face 0 selected: four poles, four diamonds, the outline and the label.
+        snap.selection.faces = vec![0];
+        let OverlayResult::Drawing(poles) = call(&mut host, snap) else {
+            panic!("a drawing");
+        };
+        assert_eq!(poles.prims.len(), 10, "{poles:?}");
+        for (k, c) in corners.iter().enumerate() {
+            let Prim::Line { a, b, .. } = &poles.prims[2 * k] else {
+                panic!("a pole");
+            };
+            assert_eq!(*a, c.map(f64::from));
+            assert_eq!(
+                *b,
+                [f64::from(c[0]), f64::from(c[1]) + 6.0, f64::from(c[2])]
+            );
+        }
+        let Prim::Poly { points, .. } = &poles.prims[8] else {
+            panic!("the outline");
+        };
+        assert_eq!(points[2], [10.0, 58.0, 20.0]);
+        assert!(
+            matches!(&poles.prims[9], Prim::Label { at, .. } if *at == [10.0, 58.0, 10.0] || *at == [10.0, 58.0, 10.0])
+        );
+    }
+
+    /// Writes the sample mod's module where `RC2K_EX4_WASM` says (to look at it in the editor).
+    #[test]
+    #[ignore = "writes a file; run by hand"]
+    fn write_the_sample_mod() {
+        let path = std::env::var("RC2K_EX4_WASM").expect("RC2K_EX4_WASM names the file");
+        let m = mode(OverlayValidity::UntilChange(
+            rc2k_program::editor::mode::CHANGE_SELECTION
+                | rc2k_program::editor::mode::CHANGE_COURSE,
+        ));
+        std::fs::write(path, picked_face_poles(&m)).unwrap();
+    }
+}

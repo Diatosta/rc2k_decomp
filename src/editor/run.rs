@@ -73,6 +73,7 @@ pub(super) mod key {
     pub const R: usize = 0x13;
     pub const Z: usize = 0x2C;
     pub const V: usize = 0x2F;
+    pub const O: usize = 0x18;
     pub const Y: usize = 0x15;
     pub const DELETE: usize = 0x6E;
     pub const TAB: usize = 0x0F;
@@ -408,6 +409,8 @@ fn begin(
         panels: super::state::Panels::default(),
         last_click: [f32::NEG_INFINITY; 2],
         quit_after: false,
+        course_revision: 0,
+        mod_overlays: super::mod_overlays::ModOverlays::default(),
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -450,6 +453,7 @@ fn open(
         editor.check_structure = true;
         editor.nearby_stale = true;
         editor.scene_stale = true;
+        editor.course_changed();
         editor.points_stale = false;
         editor.behind_car = false;
         editor.base_table = base_table(race);
@@ -1092,6 +1096,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::H) {
             editor.asks.hide = Some(!down(key::ALT));
+        }
+        if pressed(key::O) && editor.mod_overlays.any() {
+            editor.message = editor.mod_overlays.toggle().to_owned();
         }
         if editor.grab.is_some() {
             use rc2k_core::stage_edit::handle::Axis;

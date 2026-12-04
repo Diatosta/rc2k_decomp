@@ -73,6 +73,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
     match did {
         Some(Changed::Face { face, removed }) => {
             editor.scene_stale = true;
+            editor.course_changed();
             editor.message = format!(
                 "face {face} {}",
                 if removed { "taken away" } else { "put back" }
@@ -80,6 +81,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
         }
         Some(Changed::Points(points)) => {
             editor.points_stale = true;
+            editor.course_changed();
             editor.touched.extend(points.iter().copied());
             editor.message = format!(
                 "{} point(s) moved ({} other face(s) follow)",
@@ -91,7 +93,9 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             // Faces were added or deleted: their numbers may have changed, so what was picked is let go.
             editor.users = editor.image.point_users();
             editor.scene_stale = true;
+            editor.course_changed();
             editor.points_stale = true;
+            editor.course_changed();
             editor.hits.clear();
             editor.picked = 0;
             editor.selected.clear();
@@ -281,6 +285,7 @@ pub(super) fn switch_mode(editor: &mut Editor) {
 pub(super) fn cancel_drag(editor: &mut Editor) {
     if editor.drag.take().is_some() {
         editor.points_stale = true;
+        editor.course_changed();
         editor.message = "move cancelled".to_owned();
     }
 }
@@ -709,6 +714,7 @@ fn follow_drag(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         let amount = along - drag.start;
         drag.amount = snap.map_or(amount, |step| handle::snap(amount, step));
         editor.points_stale = true;
+        editor.course_changed();
     }
 }
 
@@ -718,6 +724,7 @@ fn end_drag(editor: &mut Editor) {
         return;
     };
     editor.points_stale = true;
+    editor.course_changed();
     let points: Vec<u32> = drag.points.iter().map(|(p, _)| *p).collect();
     let delta = handle::delta(drag.axis, drag.amount);
     if delta == [0; 3] {
@@ -884,6 +891,7 @@ fn follow_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
     if let Some(hit) = hit {
         grab.offset = handle::grab_offset(grab.start, hit, grab.lock);
         editor.points_stale = true;
+        editor.course_changed();
     }
 }
 
@@ -893,6 +901,7 @@ fn keep_grab(editor: &mut Editor) {
         return;
     };
     editor.points_stale = true;
+    editor.course_changed();
     let points: Vec<u32> = grab.points.iter().map(|(p, _)| *p).collect();
     let delta: Point = grab.offset.map(handle::to_fixed);
     if delta == [0; 3] {
@@ -928,6 +937,7 @@ fn hide_faces(editor: &mut Editor, hide: bool) {
         editor.view_hidden.clear();
     }
     editor.scene_stale = true;
+    editor.course_changed();
 }
 
 /// What the editor's keys asked for (G grab, X Y Z, Enter, H, Ctrl+J), done where the mouse and the view are.

@@ -376,6 +376,11 @@ pub struct Editor {
     pub last_click: [f32; 2],
     /// The window's own close was asked for: the program leaves once the editor has closed.
     pub quit_after: bool,
+    /// How many times the course the editor holds changed since it was opened (an edit, an undo, a
+    /// move in a drag): what a mod's overlay drawing is good for is counted by it.
+    pub course_revision: u32,
+    /// The overlays the mods' editor modes offer.
+    pub mod_overlays: super::mod_overlays::ModOverlays,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be
@@ -479,6 +484,11 @@ pub struct TextureEntry {
 }
 
 impl Editor {
+    /// The course changed: the scene is to show it, and the mods' overlays are asked again.
+    pub fn course_changed(&mut self) {
+        self.course_revision = self.course_revision.wrapping_add(1);
+    }
+
     /// The flying speed `by` steps faster (slower when negative), said in the panel.
     pub fn step_speed(&mut self, by: i32) {
         self.speed = self
@@ -504,6 +514,7 @@ impl Editor {
     pub fn cancel_grab(&mut self) {
         if self.grab.take().is_some() {
             self.points_stale = true;
+            self.course_changed();
             self.message = "grab cancelled".to_owned();
         }
     }

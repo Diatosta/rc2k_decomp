@@ -224,6 +224,7 @@ The same words and keys as the join editor's.
 | H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); also a checkbox in the panel |
 | V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; also a checkbox in the panel |
+| O | Shows or hides every overlay the mods' editor modes draw in the view (only when a mod offers some; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | 1, 2, 3 | The Move, New face and New wall tools; Enter makes the new face or wall |
