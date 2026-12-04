@@ -242,6 +242,20 @@ pub fn count_down(c: &mut StepCounters, f: &StepFacts) -> Option<u32> {
     last
 }
 
+/// The steps a counter counts a car standing still for before the car is stopped (three
+/// seconds).
+pub const STAND_STILL_STEPS: u32 = 300;
+
+/// The stop counters of a car that moves, for a course on which standing still counts in a row:
+/// a counter that has begun counting starts again.
+pub fn restart_stand_timers(counters: &mut [u32]) {
+    for counter in counters {
+        if (1..STAND_STILL_STEPS).contains(counter) {
+            *counter = 1;
+        }
+    }
+}
+
 /// The three stop counters in turn; one that is not 0: at 300 the car's outcome (no result for
 /// the first two, the line crossed for the third) and done; else while `speed` is below `one` (or unordered) it goes up,
 /// and on reaching 300 (unsigned) the same.

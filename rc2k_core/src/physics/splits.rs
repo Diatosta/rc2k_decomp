@@ -32,15 +32,26 @@ pub struct Compared {
 /// The car's `time` against the ten `kept` for the split (signed differences, x10 wrapping);
 /// `name(c)` is asked for a kept time's name only when it is the nearest so far.
 pub fn compare_split(time: u32, kept: &[u32; 10], name: impl Fn(usize) -> u32) -> Compared {
+    compare_known(time, &kept.map(Some), name)
+}
+
+/// `compare_split` against the kept times there are (`None`: the drive has no time at this
+/// split): the place is one past the number of those ahead, so it counts only the drives that
+/// are there; with all ten known it is the game's (11 less one for each time beaten).
+pub fn compare_known(time: u32, kept: &[Option<u32>; 10], name: impl Fn(usize) -> u32) -> Compared {
+    let known = kept.iter().flatten().count() as u32;
     let mut f = SplitFigures {
-        place: 11,
+        place: known + 1,
         gap_ahead: 999_999,
         gap_behind: (-999_999i32) as u32,
         name_ahead: u32::MAX,
         name_behind: u32::MAX,
     };
     let mut last = time;
-    for (c, &k) in kept.iter().enumerate() {
+    for (c, k) in kept.iter().enumerate() {
+        let Some(&k) = k.as_ref() else {
+            continue;
+        };
         let beaten = (time.wrapping_sub(k) as i32) < 0;
         last = time.wrapping_sub(k).wrapping_mul(10);
         if beaten {
@@ -137,11 +148,16 @@ pub(crate) const LAST_SPLIT: u32 = 0x40;
 
 /// The checkpoint found and the car's split, checked before anything is written.
 pub fn check_tracked(checkpoint: u32, split: u32) -> Result<(), Invalid> {
+    check_tracked_within(checkpoint, split, LAST_SPLIT)
+}
+
+/// `check_tracked` for a race whose splits' tables hold more: the highest split is `last`.
+pub fn check_tracked_within(checkpoint: u32, split: u32, last: u32) -> Result<(), Invalid> {
     if checkpoint > LAST_CHECKPOINT {
         return Err(Invalid("a checkpoint past the tables"));
     }
-    if split > LAST_SPLIT {
-        return Err(Invalid("a split past 0x40"));
+    if split > last {
+        return Err(Invalid("a split past the splits' tables"));
     }
     Ok(())
 }

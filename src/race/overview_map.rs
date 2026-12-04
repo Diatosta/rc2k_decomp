@@ -8,7 +8,7 @@ use crate::errors::Refused;
 use crate::race::game_map_store::GameMap;
 use crate::race::game_map_store::Tile;
 use crate::race::owner::Race;
-use rc2k_core::race::map::{TILE, TILES, pixel_width};
+use rc2k_core::race::map::{TILE, pixel_width, tile_index};
 use rc2k_core::race::overview::{Fit, SIDE};
 
 /// The players the overview map serves.
@@ -38,11 +38,8 @@ pub fn with_picture<R>(
 /// The pixel of the map at (`x`, `y`) in the tiles' bytes (`wide` bytes a pixel), `None` for a
 /// tile without pixels or a black pixel.
 fn map_pixel(map: &GameMap, wide: usize, black: u32, (x, y): (u32, u32)) -> Option<u32> {
-    let (tx, ty) = (x / TILE, y / TILE);
-    if tx >= TILES || ty >= TILES {
-        return None;
-    }
-    let Some(Tile::At(at)) = map.tiles.get((ty * TILES + tx) as usize) else {
+    let n = tile_index(x / TILE, y / TILE, map.side)?;
+    let Some(Tile::At(at)) = map.tiles.get(n as usize) else {
         return None;
     };
     let from = at + (((y % TILE) * TILE + x % TILE) as usize) * wide;
@@ -93,9 +90,10 @@ pub fn update(race: &Race, gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> 
         };
         let made = race.course.stage.game_map.with(|map| {
             let used = |x: u32, y: u32| {
-                matches!(map.tiles.get((y * TILES + x) as usize), Some(Tile::At(_)))
+                tile_index(x, y, map.side)
+                    .is_some_and(|n| matches!(map.tiles.get(n as usize), Some(Tile::At(_))))
             };
-            Fit::of(used).map(|fit| {
+            Fit::of(map.side, used).map(|fit| {
                 (
                     fit,
                     fit.paint(|x, y| map_pixel(map, wide, black, (x, y)), blend),

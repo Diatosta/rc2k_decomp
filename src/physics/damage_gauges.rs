@@ -39,6 +39,14 @@ fn hold_at(damage: &DamageModel, at: &mut f32) {
 /// The damage gauges' step: each gauge raised by its rate times this step's shares and hit
 /// figures, then held 0 ..= `gauge_top`.
 pub fn steps(car: &mut Car, damage: &mut DamageModel, work: &RaceWork) {
+    // A course of several stages wears the car at the share of one stage's (`race::course_rules`).
+    let share = crate::race::course_rules::wear_divisor().map(|divisor| {
+        let mut before = [0.0; WORN_GAUGES];
+        for (kept, gauge) in before.iter_mut().zip(worn_gauges(car)) {
+            *kept = *gauge;
+        }
+        (before, divisor)
+    });
     raise(damage, &mut car.engine_damage, |g| {
         add_product(damage.gauge_rates[0], damage.gauge_step, g)
     });
@@ -307,6 +315,11 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel, work: &RaceWork) {
             g,
         )
     });
+    if let Some((before, divisor)) = share {
+        for (gauge, before) in worn_gauges(car).zip(before) {
+            *gauge = rc2k_core::race::course_rules::gauge_after(before, *gauge, divisor);
+        }
+    }
     gauge_totals(car, damage);
     if damage.drive_kind == 0 {
         car.turbo_damage = 0.0;
@@ -516,8 +529,45 @@ fn gauge_totals(car: &mut Car, m: &mut DamageModel) {
     );
 }
 
+/// How many gauges `worn_gauges` gives.
+const WORN_GAUGES: usize = 11 + 9 + 4 + 6 + 4 + 4;
+
+/// The gauges the step raises with wear and hits (not the totals worked from them).
+fn worn_gauges(car: &mut Car) -> impl Iterator<Item = &mut f32> {
+    [
+        &mut car.engine_damage,
+        &mut car.exhaust_damage,
+        &mut car.turbo_damage,
+        &mut car.cooling_damage,
+        &mut car.clutch_damage,
+        &mut car.differential_damage,
+        &mut car.body_hit_damage,
+        &mut car.electrics_damage,
+        &mut car.steering_damage,
+        &mut car.brake_wear_a,
+        &mut car.brake_wear_b,
+    ]
+    .into_iter()
+    .chain(car.gear_wear.iter_mut())
+    .chain(car.wheel_hit_damage.iter_mut())
+    .chain(car.light_damage.iter_mut())
+    .chain(car.suspension_damage.iter_mut())
+    .chain(car.tyre_wears.iter_mut())
+}
+
 #[cfg(test)]
 mod reference_vectors_tests;
 
 #[cfg(test)]
 mod plain_matches_x87_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_worn_gauge_is_kept() {
+        let mut car = Car::new();
+        assert_eq!(worn_gauges(&mut car).count(), WORN_GAUGES);
+    }
+}

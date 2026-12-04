@@ -194,6 +194,11 @@ impl RaceResult {
         }
     }
 
+    /// How many split times the record's own data holds (the sixteen the game keeps).
+    pub fn split_times_in_data(&self) -> usize {
+        self.data.len()
+    }
+
     /// The car's time at split `split` kept in the record from its data on: sixteen words in
     /// `data`, then on into the impact marks; a split whose word is past the record is refused
     /// and nothing is written.

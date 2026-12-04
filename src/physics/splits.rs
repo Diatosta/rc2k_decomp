@@ -7,6 +7,28 @@
 //! names and the test.
 
 use crate::physics::car_store::{Car, put_dwords};
+use crate::race::owner_shared::RaceShared;
+
+/// Keeps split `split`'s figure for the work car: into the car as `put_split_time` does, but in a
+/// race on a course whose places the car has no room for (a program's course has more than the
+/// car's 0x40) into the race's own record of what each car crossed (`race::course_splits`), with
+/// the stage time.
+pub(super) fn keep_split_time(
+    shared: &RaceShared,
+    split: usize,
+    figure: u32,
+) -> Result<(), crate::errors::BadInput> {
+    let current = shared.work().current_car as usize;
+    let mut car = shared.car_mut();
+    if crate::race::program_course::is_active() {
+        crate::race::course_splits::record(current, split, car.stage_time, figure);
+        if let Some(cell) = car.split_times.get_mut(split) {
+            *cell = figure;
+        }
+        return Ok(());
+    }
+    put_split_time(&mut car, split, figure)
+}
 
 /// Split `split`'s time into the car. The splits run to 0x3F (`split_due` refuses a later one),
 /// past the sixteen figures of `split_times`: they go into the car's next fields, named here in the

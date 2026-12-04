@@ -26,6 +26,7 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     crate::race::sections::apply_look(race, o.scene)?;
     crate::drive::replay_step::replay_step(o, race)?;
     crate::race::sections::after_tick(race)?;
+    crate::race::course_rules::after_tick(race)?;
     // Only a tick that moved the cars (a credits race's skipped ticks did not) is a state to
     // blend from.
     crate::race::blend::note_tick(race);

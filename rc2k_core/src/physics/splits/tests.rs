@@ -48,10 +48,36 @@ fn compared() {
 }
 
 #[test]
+fn compared_with_the_times_there_are() {
+    let mut kept = [None; 10];
+    kept[1] = Some(200);
+    kept[4] = Some(500);
+    kept[7] = Some(800);
+    // Beating one of the three is the second place of the three there are, not the tenth.
+    let c = compare_known(300, &kept, |c| 0x100 + c as u32);
+    assert_eq!(c.figures.place, 2);
+    assert_eq!(
+        (c.figures.name_ahead, c.figures.name_behind),
+        (0x101, 0x104)
+    );
+    // Behind all three is the fourth of them; a car alone against none is the first.
+    assert_eq!(compare_known(900, &kept, |_| 0).figures.place, 4);
+    assert_eq!(compare_known(900, &[None; 10], |_| 0).figures.place, 1);
+    // All ten known is the game's comparison.
+    let all = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+    assert_eq!(
+        compare_known(450, &all.map(Some), |c| c as u32),
+        compare_split(450, &all, |c| c as u32)
+    );
+}
+
+#[test]
 fn tracked() {
     assert!(check_tracked(LAST_CHECKPOINT, 0x40).is_ok());
     assert!(check_tracked(LAST_CHECKPOINT + 1, 0).is_err());
     assert!(check_tracked(0, 0x41).is_err());
+    assert!(check_tracked_within(0, 0x41, 0xFF).is_ok());
+    assert!(check_tracked_within(0, 0x100, 0xFF).is_err());
     assert!(at_split_end(3, 2) && !at_split_end(0, 0));
     assert!(split_ahead(1, 2) && !split_ahead(2, 2));
 }

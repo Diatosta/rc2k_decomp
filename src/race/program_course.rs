@@ -41,6 +41,8 @@ pub struct Chosen {
     /// The program and course a replay (or a host) names: the build is refused unless it is the
     /// same program and gives the same course.
     pub expect: Option<ProgramRecord>,
+    /// The rules of play on the course, with the settings they read as the player chose them.
+    pub rules: rc2k_core::mods::rally::ResolvedRules,
 }
 
 /// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
@@ -273,9 +275,24 @@ pub fn build(
         args: chosen.args.clone(),
         stages: chosen.stages.clone(),
         course,
+        rules: chosen.rules,
     };
     let mut kept = state();
     kept.built = Some(Arc::new(prepared));
     kept.record = Some(record);
     Ok(())
+}
+
+/// Whether the chosen course is driven the way the game's other group of stages is (its stages
+/// reversed): the time trial's other table of best times holds the drives of such a course.
+pub fn reversed() -> bool {
+    state()
+        .chosen
+        .as_ref()
+        .is_some_and(|c| c.stages.first().is_some_and(|s| s.backwards))
+}
+
+/// The rules of play on the chosen course.
+pub fn rules() -> Option<rc2k_core::mods::rally::ResolvedRules> {
+    state().chosen.as_ref().map(|c| c.rules)
 }
