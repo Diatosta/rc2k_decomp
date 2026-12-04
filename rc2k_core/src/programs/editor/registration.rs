@@ -451,7 +451,7 @@ mod tests {
         let why = refused(mode(), |m| m.tools[0].key = Some(Key::plain(b'G')));
         assert!(why.contains("tool pick") && why.contains("G"), "{why}");
         let why = refused(mode(), |m| {
-            m.commands[0].key = Some(Key::with(KeyCode::Char(b'S'), CTRL))
+            m.commands[0].key = Some(Key::with(KeyCode::Char(b'S'), CTRL));
         });
         assert!(why.contains("Ctrl+S"), "{why}");
         let why = refused(mode(), |m| m.commands[0].key = m.tools[0].key);
@@ -460,7 +460,7 @@ mod tests {
             "{why}"
         );
         let why = refused(mode(), |m| {
-            m.tools[0].key = Some(Key::with(KeyCode::Function(1), 0))
+            m.tools[0].key = Some(Key::with(KeyCode::Function(1), 0));
         });
         assert!(why.contains("F1"), "{why}");
     }
@@ -535,7 +535,7 @@ mod tests {
                         order: 0
                     };
                     2
-                ]
+                ];
             },
             |m| {
                 m.overlays = vec![
@@ -546,7 +546,7 @@ mod tests {
                         valid_for: OverlayValidity::Static
                     };
                     2
-                ]
+                ];
             },
         ] {
             let mut m = mode();

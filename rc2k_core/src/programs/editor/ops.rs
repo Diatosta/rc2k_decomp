@@ -64,7 +64,7 @@ pub fn check_op(op: &Op) -> Result<(), Refusal> {
         Op::Select(selection) => check_selection(selection)?,
         Op::FocusCamera(place) => check_place(place)?,
         Op::Status { text, .. } => {
-            check_text("status", text, MAX_EDITOR_STATUS_CHARS, false, false)?
+            check_text("status", text, MAX_EDITOR_STATUS_CHARS, false, false)?;
         }
         Op::Popup { items } => {
             if items.is_empty() || items.len() > MAX_EDITOR_POPUP_ITEMS {
@@ -248,7 +248,7 @@ mod tests {
         ];
         for op in bad {
             assert!(
-                decode_ops(EditorEvent::Tool, &reply(&[op.clone()])).is_err(),
+                decode_ops(EditorEvent::Tool, &reply(std::slice::from_ref(&op))).is_err(),
                 "{op:?}"
             );
         }
@@ -261,7 +261,7 @@ mod tests {
         ];
         for op in edge {
             assert!(
-                decode_ops(EditorEvent::Tool, &reply(&[op.clone()])).is_ok(),
+                decode_ops(EditorEvent::Tool, &reply(std::slice::from_ref(&op))).is_ok(),
                 "{op:?}"
             );
         }
