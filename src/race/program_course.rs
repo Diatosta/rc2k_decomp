@@ -266,7 +266,9 @@ pub fn build(
                     "race::program_course: {} was stopped by the player",
                     chosen.rally
                 ));
-                return Err(Refused::from(Recover("The course was not built: it was stopped.")));
+                return Err(Refused::from(Recover(
+                    "The course was not built: it was stopped.",
+                )));
             }
             let Built {
                 result,
