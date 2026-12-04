@@ -54,21 +54,28 @@ impl Building {
     /// Waits for the end and checks what the program gave.
     pub fn finish(self) -> Result<Built, ProgramError> {
         let Finished { output, .. } = self.running.finish()?;
-        let mod_id = &self.mod_id;
-        let result = decode_course_result(&output.bytes, &RESULT_CONTEXT).map_err(|refusal| {
-            let error = ProgramError::Misbehaved(format!(
-                "returned something the game refuses: it {}",
-                refusal.0
-            ));
-            crate::program_log::log(&format!("program of {mod_id} refused: {error}"));
-            error
-        })?;
-        Ok(Built {
-            result,
-            stats: output.stats,
-            output: output.bytes,
-        })
+        let mut built = from_output(&self.mod_id, output.bytes)?;
+        built.stats = output.stats;
+        Ok(built)
     }
+}
+
+/// The checked result of a program's output block (as the program gave it, or as a kept build
+/// holds it). Refused with the reason, which is also in the log.
+pub fn from_output(mod_id: &str, output: Vec<u8>) -> Result<Built, ProgramError> {
+    let result = decode_course_result(&output, &RESULT_CONTEXT).map_err(|refusal| {
+        let error = ProgramError::Misbehaved(format!(
+            "returned something the game refuses: it {}",
+            refusal.0
+        ));
+        crate::program_log::log(&format!("program of {mod_id} refused: {error}"));
+        error
+    })?;
+    Ok(Built {
+        result,
+        stats: Stats::default(),
+        output,
+    })
 }
 
 /// Starts the course builder `module` of mod `mod_id` on `input` (`course_builder_input`), reading

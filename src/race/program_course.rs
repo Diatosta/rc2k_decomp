@@ -9,14 +9,17 @@
 //! race ends (`finish`). Nothing here knows which mod's program it is.
 
 use crate::errors::{Recover, Refused};
+use crate::programs::cache::{self, Recording};
 use crate::programs::course_build::{self, Built};
 use crate::programs::runtime::Limits;
 use rc2k_core::programs::host::{FileError, Files};
-use rc2k_core::programs::key::HOST_REVISION;
+use rc2k_core::programs::key::{self, Digest, HOST_REVISION};
 use rc2k_core::programs::output::{SettingInput, StageInput, course_builder_input};
 use rc2k_core::programs::prepared::{Prepared, is_extra_kind};
+use rc2k_core::programs::record::ProgramRecord;
 use rc2k_core::programs::sheets::Image;
 use rc2k_program::built::{ExtraPicture, Sheet};
+use rc2k_program::kind::Kind;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -35,6 +38,9 @@ pub struct Chosen {
     pub args: Vec<(String, i64)>,
     /// The stages, in the order driven.
     pub stages: Vec<StageInput>,
+    /// The program and course a replay (or a host) names: the build is refused unless it is the
+    /// same program and gives the same course.
+    pub expect: Option<ProgramRecord>,
 }
 
 /// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
@@ -44,6 +50,8 @@ type Sources = HashMap<(u32, bool, u32), Arc<Image>>;
 struct State {
     chosen: Option<Chosen>,
     built: Option<Arc<Prepared>>,
+    /// What the built course is known by: for a replay's or a network game's record.
+    record: Option<ProgramRecord>,
     /// Made when the first picture is kept.
     sources: Option<Sources>,
 }
@@ -51,6 +59,7 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     chosen: None,
     built: None,
+    record: None,
     sources: None,
 });
 
@@ -75,6 +84,7 @@ pub fn choose(chosen: Option<Chosen>) {
     ACTIVE.store(chosen.is_some(), Ordering::Release);
     kept.chosen = chosen;
     kept.built = None;
+    kept.record = None;
     kept.sources = None;
 }
 
@@ -90,6 +100,14 @@ pub fn built() -> Option<Arc<Prepared>> {
         return None;
     }
     state().built.clone()
+}
+
+/// The program, inputs and course hash of the built course, for a replay to keep.
+pub fn record() -> Option<ProgramRecord> {
+    if !is_active() {
+        return None;
+    }
+    state().record.clone()
 }
 
 /// The pictures the course loads beyond the first stage's lists, each as the kind
@@ -167,6 +185,12 @@ pub fn build(
         Refused::from(Recover(Box::leak(text.into_boxed_str())))
     };
     let program = crate::mods::course_builder(&chosen.mod_id).map_err(&refuse)?;
+    let module = Digest::of(&program.module);
+    if let Some(expect) = &chosen.expect {
+        expect
+            .check_program(&module)
+            .map_err(|why| refuse(format!("the race {why}")))?;
+    }
     let settings: Vec<SettingInput> = chosen
         .args
         .iter()
@@ -178,34 +202,60 @@ pub fn build(
         .collect();
     let input = course_builder_input(HOST_REVISION, &chosen.stages, &settings)
         .map_err(|e| refuse(format!("the input {}", e.0)))?;
-    let building = course_build::start(
-        &chosen.mod_id,
-        program.module,
-        program.api,
-        input,
-        Box::new(BuilderFiles { own: program.own }),
-        Limits::standard(),
-    )
-    .map_err(|e| refuse(e.to_string()))?;
-    let session = &o.system.session;
-    while !building.is_finished() {
-        if session.flags.quitting.is_set() {
-            building.cancel();
+    let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
+    let api = program.api;
+    let mut files = BuilderFiles { own: program.own };
+    let kept = cache::lookup(&inputs_key, &mut files)
+        .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok());
+    let (result, output, how) = match kept {
+        Some(Built { result, output, .. }) => {
+            progress.mark(100)?;
+            (result, output, "read from the kept build".to_owned())
         }
-        progress.mark((building.progress().clamp(0.0, 1.0) * 100.0) as u32)?;
-        std::thread::sleep(POLL);
+        None => {
+            let (recording, reads) = Recording::new(Box::new(files));
+            let building = course_build::start(
+                &chosen.mod_id,
+                program.module,
+                api,
+                input,
+                Box::new(recording),
+                Limits::standard(),
+            )
+            .map_err(|e| refuse(e.to_string()))?;
+            let session = &o.system.session;
+            while !building.is_finished() {
+                if session.flags.quitting.is_set() {
+                    building.cancel();
+                }
+                progress.mark((building.progress().clamp(0.0, 1.0) * 100.0) as u32)?;
+                std::thread::sleep(POLL);
+            }
+            let Built {
+                result,
+                stats,
+                output,
+            } = building
+                .finish()
+                .map_err(|e| refuse(format!("the program {e}")))?;
+            cache::store(&inputs_key, &reads.reads(), &output);
+            (result, output, format!("built in {} ms", stats.millis))
+        }
+    };
+    let course = Digest::of(&output);
+    if let Some(expect) = &chosen.expect {
+        expect
+            .check_course(&course)
+            .map_err(|why| refuse(format!("the race {why}")))?;
     }
-    let Built { result, stats, .. } = building
-        .finish()
-        .map_err(|e| refuse(format!("the program {e}")))?;
     crate::program_log::log(&format!(
-        "race::program_course: {} built: {} faces, {} checkpoints, {} sheets, {} textures, {} ms",
+        "race::program_course: {} {how} (course {}): {} faces, {} checkpoints, {} sheets, {} textures",
         chosen.rally,
+        course.prefix(8),
         result.summary.faces,
         result.summary.checks_forward,
         result.parts.sheets.len(),
         result.parts.textures.as_ref().map_or(0, Vec::len),
-        stats.millis
     ));
     let prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
     let sections = prepared.sections();
@@ -214,6 +264,18 @@ pub fn build(
         sections.iter().map(|s| s.start).collect::<Vec<_>>()
     ));
     crate::race::sections::offer(sections);
-    state().built = Some(Arc::new(prepared));
+    let record = ProgramRecord {
+        mod_id: chosen.mod_id.clone(),
+        rally: chosen.rally.clone(),
+        module,
+        api,
+        host_revision: HOST_REVISION,
+        args: chosen.args.clone(),
+        stages: chosen.stages.clone(),
+        course,
+    };
+    let mut kept = state();
+    kept.built = Some(Arc::new(prepared));
+    kept.record = Some(record);
     Ok(())
 }

@@ -191,6 +191,7 @@ impl StageTables {
             mod_id: program.mod_id.as_str().to_owned(),
             args: program.args.clone(),
             stages,
+            expect: None,
         })
     }
 

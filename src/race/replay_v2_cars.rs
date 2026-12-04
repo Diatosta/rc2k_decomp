@@ -93,6 +93,7 @@ pub(super) fn cars_of_race(
         mods: crate::mods::records(),
         stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
         rally: crate::records::mod_rallies::rally_of_event(menus, stages),
+        program: crate::race::program_course::record(),
         rivals,
         league: Some(league),
     }

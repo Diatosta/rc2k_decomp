@@ -5,6 +5,7 @@
 //! what the two sides say to each other is `rc2k_program`.
 
 pub mod answers;
+pub mod cache;
 pub mod control;
 pub mod course;
 pub mod editor;
@@ -16,6 +17,7 @@ pub mod limits;
 pub mod output;
 pub mod prepared;
 pub mod reads;
+pub mod record;
 pub mod sheets;
 
 use std::fmt;
