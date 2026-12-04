@@ -21,6 +21,7 @@ const ONE: u32 = 0x3F80_0000;
 /// Sets up the overlay's stage parts (see the module header).
 pub(super) fn init_overlay(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
     crate::hud::layout_common::start_gear_log(&mut race.hud.get().borrow_mut());
+    crate::race::course_splits::set_up(race)?;
     race.frame.panel.borrow_mut().overview_drawn = 0;
     {
         // Logic in `rc2k_core::race::panel::{overlay_parts, half_length, OVERLAY_SIZES,

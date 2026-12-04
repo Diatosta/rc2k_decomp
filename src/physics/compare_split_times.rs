@@ -12,7 +12,7 @@ use crate::race::league_store::League;
 use crate::race::state_store::RaceState;
 use crate::race::work_store::RaceWork;
 use rc2k_core::drive::replay_frames::plays_inputs;
-use rc2k_core::physics::splits::{LAST_COMPARED_SPLIT, compare_split};
+use rc2k_core::physics::splits::{LAST_COMPARED_SPLIT, compare_known};
 
 // Core: `rc2k_core::physics::splits::compare_split`.
 pub fn compare_split_times(
@@ -22,7 +22,8 @@ pub fn compare_split_times(
     state: &RaceState,
     car: &mut Car,
 ) -> Result<(), Refused> {
-    if car.splits_recorded > LAST_COMPARED_SPLIT {
+    let course = crate::race::program_course::is_active();
+    if car.splits_recorded > LAST_COMPARED_SPLIT && !course {
         return Err(BadInput("a split past 27").into());
     }
     // A replay compares against the table its race had; one written before it was kept, against
@@ -42,13 +43,26 @@ pub fn compare_split_times(
     }
     let time = car.stage_time;
     league.car_time = time;
-    // Splits 16 .. 27 read past the sixteen rows (a slip kept as is).
+    // Splits 16 .. 27 read past the sixteen rows (a slip kept as is); the places of a program's
+    // course are compared with the drives made for it, by place.
     let first = car.splits_recorded.wrapping_mul(10) as usize;
-    let mut kept = [0u32; 10];
-    for (k, part) in kept.iter_mut().enumerate() {
-        *part = league.kept_time(first + k)?;
+    let mut nations = league.names;
+    let mut kept = [Some(0u32); 10];
+    if course {
+        let made =
+            crate::race::course_splits::made_runs(|| crate::race::route_made_runs::made_runs(o))?;
+        let ten =
+            rc2k_core::race::route_reference::kept_at(made.iter(), car.splits_recorded as usize);
+        for (k, one) in ten.iter().enumerate() {
+            kept[k] = one.map(|kept| kept.time);
+            nations[k] = one.map_or(u32::MAX, |kept| kept.nation);
+        }
+    } else {
+        for (k, part) in kept.iter_mut().enumerate() {
+            *part = Some(league.kept_time(first + k)?);
+        }
     }
-    let c = compare_split(time, &kept, |c| league.names[c]);
+    let c = compare_known(time, &kept, |c| nations[c]);
     let f = c.figures;
     for (k, v) in [
         f.place,
@@ -67,10 +81,13 @@ pub fn compare_split_times(
     if current > 3 {
         return Ok(());
     }
-    // From the record's data on, and no further than the record.
-    state
-        .data_mut()
-        .result_mut(current as usize)
-        .set_split_time(car.splits_recorded as usize, time)?;
+    // From the record's data on, and no further than the record; a course's later places are in
+    // the race's own record of the crossings.
+    let mut data = state.data_mut();
+    let result = data.result_mut(current as usize);
+    if course && car.splits_recorded as usize >= result.split_times_in_data() {
+        return Ok(());
+    }
+    result.set_split_time(car.splits_recorded as usize, time)?;
     Ok(())
 }

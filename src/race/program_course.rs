@@ -217,3 +217,12 @@ pub fn build(
     state().built = Some(Arc::new(prepared));
     Ok(())
 }
+
+/// Whether the chosen course is driven the way the game's other group of stages is (its stages
+/// reversed): the time trial's other table of best times holds the drives of such a course.
+pub fn reversed() -> bool {
+    state()
+        .chosen
+        .as_ref()
+        .is_some_and(|c| c.stages.first().is_some_and(|s| s.backwards))
+}
