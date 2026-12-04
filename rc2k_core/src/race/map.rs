@@ -67,20 +67,27 @@ pub fn scrolled_views(third_only: bool, players: u32) -> &'static [usize] {
     }
 }
 
-/// The map's tiles: 8 x 8 of 16 x 16 pixels from a first tile; the table is 0x80 x 0x80.
+/// The map's tiles: 8 x 8 of 16 x 16 pixels from a first tile; the game's tables are 0x80 x 0x80,
+/// a connected rally's as large as its route needs.
 pub const TILE: u32 = 16;
 pub const TILES: u32 = 0x80;
 pub const BLITTED: u32 = 8;
 
-/// A tile's index in the table, None outside it (no tile: black drawn).
-pub fn tile_index(x: u32, y: u32) -> Option<u32> {
-    (x < TILES && y < TILES).then(|| y * TILES + x)
+/// A table's size in tiles (columns, rows).
+pub type Side = (u32, u32);
+
+/// The game's own tables' size.
+pub const GAME_SIDE: Side = (TILES, TILES);
+
+/// A tile's index in a table of `side`, None outside it (no tile: black drawn).
+pub fn tile_index(x: u32, y: u32, side: Side) -> Option<u32> {
+    (x < side.0 && y < side.1).then(|| y * side.0 + x)
 }
 
-/// Whether any of the 8 x 8 from (x, y) is inside the table.
-pub fn any_inside(x: u32, y: u32) -> bool {
+/// Whether any of the 8 x 8 from (x, y) is inside a table of `side`.
+pub fn any_inside(x: u32, y: u32, side: Side) -> bool {
     (0..BLITTED).any(|row| {
-        (0..BLITTED).any(|col| tile_index(x.wrapping_add(col), y.wrapping_add(row)).is_some())
+        (0..BLITTED).any(|col| tile_index(x.wrapping_add(col), y.wrapping_add(row), side).is_some())
     })
 }
 
@@ -128,11 +135,14 @@ mod tests {
 
     #[test]
     fn tiles() {
-        assert_eq!(tile_index(1, 2), Some(0x101));
-        assert_eq!(tile_index(0x80, 0), None);
-        assert_eq!(tile_index(0, u32::MAX), None);
-        assert!(any_inside(0x7F, 0x7F) && any_inside(u32::MAX - 3, 0));
-        assert!(!any_inside(0x80, 0) && !any_inside(u32::MAX - 8, 0));
+        assert_eq!(tile_index(1, 2, GAME_SIDE), Some(0x101));
+        assert_eq!(tile_index(0x80, 0, GAME_SIDE), None);
+        assert_eq!(tile_index(0, u32::MAX, GAME_SIDE), None);
+        assert!(any_inside(0x7F, 0x7F, GAME_SIDE) && any_inside(u32::MAX - 3, 0, GAME_SIDE));
+        assert!(!any_inside(0x80, 0, GAME_SIDE) && !any_inside(u32::MAX - 8, 0, GAME_SIDE));
+        // A larger table holds more tiles, rows of its own width.
+        assert_eq!(tile_index(0x80, 1, (300, 200)), Some(300 + 0x80));
+        assert_eq!(tile_index(300, 1, (300, 200)), None);
         assert!(check_tiles(0, 1, false).is_err());
         assert!(check_tiles(1, 0, true).is_err());
         assert!(check_tiles(1, 0, false).is_ok());

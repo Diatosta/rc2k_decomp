@@ -27,7 +27,7 @@ pub(super) fn blit_map_tiles(
         lock_texture::lock_texture_in, unlock_texture::unlock_texture,
     };
     use rc2k_core::race::map::{
-        BLITTED, any_inside, check_tiles, pixel_width, tile_index, tile_row,
+        BLITTED, GAME_SIDE, any_inside, check_tiles, pixel_width, tile_index, tile_row,
     };
     if !lock_texture_in(gfx, texture)? {
         return Ok(());
@@ -38,7 +38,9 @@ pub(super) fn blit_map_tiles(
         crate::gfx::surface::handle(gfx)?,
     );
     let tiles = u32::from(game_map.is_taken());
-    if let Err(e) = check_tiles(pixels, tiles, any_inside(first_x, first_y)) {
+    // The table's size (the game's own while none is taken).
+    let side = game_map.with(|m| m.side).unwrap_or(GAME_SIDE);
+    if let Err(e) = check_tiles(pixels, tiles, any_inside(first_x, first_y, side)) {
         { unlock_texture(gfx, texture) }?;
         return Err(e.into());
     }
@@ -51,7 +53,7 @@ pub(super) fn blit_map_tiles(
             // The tile's pixels, copied out whole once (16 x 16 of them, contiguous); none drawn
             // black. A tile marked but never filled holds 1 in the table: read there, refused.
             let len = (TILE * TILE) as usize * wide as usize;
-            let source = match tile_index(x, y) {
+            let source = match tile_index(x, y, side) {
                 Some(n) => game_map.with(|m| match m.tiles.get(n as usize) {
                     Some(Tile::None) => Ok(None),
                     Some(Tile::At(at)) => m

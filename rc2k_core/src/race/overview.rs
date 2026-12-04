@@ -17,11 +17,12 @@ pub struct Fit {
 
 impl Fit {
     /// The fit that centres the used tiles' bounding box in the picture, the longer side filling
-    /// it; `None` when no tile is used. `used(x, y)` says whether tile (x, y) is.
-    pub fn of(used: impl Fn(u32, u32) -> bool) -> Option<Fit> {
+    /// it; `None` when no tile is used. `used(x, y)` says whether tile (x, y) of a table of `side`
+    /// tiles is.
+    pub fn of(side: super::map::Side, used: impl Fn(u32, u32) -> bool) -> Option<Fit> {
         let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
-        for y in 0..super::map::TILES {
-            for x in 0..super::map::TILES {
+        for y in 0..side.1 {
+            for x in 0..side.0 {
                 if used(x, y) {
                     (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
                 }
@@ -91,11 +92,15 @@ impl Fit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::race::map::GAME_SIDE;
 
     #[test]
     fn a_square_course_fills_the_picture() {
         // A 32 x 32 block of tiles at (10, 20).
-        let fit = Fit::of(|x, y| (10..42).contains(&x) && (20..52).contains(&y)).unwrap();
+        let fit = Fit::of(GAME_SIDE, |x, y| {
+            (10..42).contains(&x) && (20..52).contains(&y)
+        })
+        .unwrap();
         assert_eq!(fit.ratio, 4.0);
         assert_eq!(fit.origin, (160.0, 320.0));
         assert_eq!(fit.in_picture((160.0, 320.0)), (0.0, 0.0));
@@ -108,7 +113,7 @@ mod tests {
     #[test]
     fn a_wide_course_is_centred_in_the_other_direction() {
         // 16 tiles wide, 8 high: 256 x 128 map pixels in a 2-pixel-to-one picture.
-        let fit = Fit::of(|x, y| x < 16 && y < 8).unwrap();
+        let fit = Fit::of(GAME_SIDE, |x, y| x < 16 && y < 8).unwrap();
         assert_eq!(fit.ratio, 2.0);
         // The course's vertical middle (64) is the picture's (64).
         assert_eq!(fit.in_picture((0.0, 64.0)).1, 64.0);
@@ -117,7 +122,7 @@ mod tests {
 
     #[test]
     fn no_tiles_no_fit() {
-        assert_eq!(Fit::of(|_, _| false), None);
+        assert_eq!(Fit::of(GAME_SIDE, |_, _| false), None);
     }
 
     #[test]
