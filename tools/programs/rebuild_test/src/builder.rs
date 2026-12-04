@@ -25,6 +25,9 @@ const POINT: usize = 12;
 const PREFS_SIZE: usize = 0x206C;
 /// The sky the first look of a rally has.
 const SKY_SLOT: u32 = 1;
+/// The most a face is lifted in all, in thousandths of a metre (more is refused: the way to see an
+/// edit the game turns down).
+const MOST_LIFT: i64 = 10_000;
 /// The type byte nothing draws, and the bytes a type below it is drawn.
 const HIDDEN: u8 = 0x80;
 const DRAWN_BELOW: u8 = 0x10;
@@ -176,6 +179,8 @@ fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
         .origins;
     let known = kinds();
     let mut added = 0u32;
+    // How far each face has been lifted, in thousandths of a metre: a face is lifted only so far.
+    let mut lifted: Vec<(u32, i64)> = Vec::new();
     for entry in entries.iter().filter(|e| e.phase == 1) {
         let Some(kind) = known.iter().find(|k| k.id == entry.kind) else {
             continue;
@@ -211,6 +216,23 @@ fn second(base: &[u8], entries: &[EntryIn<'_>]) -> Result<Vec<u8>, String> {
                         _ => None,
                     })
                     .ok_or("a lift entry without its height")?;
+                let face = face_of(&values, F_FACE)?;
+                let total = match lifted.iter_mut().find(|(f, _)| *f == face) {
+                    Some((_, total)) => {
+                        *total += i64::from(milli);
+                        *total
+                    }
+                    None => {
+                        lifted.push((face, i64::from(milli)));
+                        i64::from(milli)
+                    }
+                };
+                if total > MOST_LIFT {
+                    return Err(format!(
+                        "face {face} would be lifted {} mm, past the {MOST_LIFT} mm this test mod allows",
+                        total
+                    ));
+                }
                 let delta = i32::try_from(i64::from(milli) * i64::from(UNIT) / 1000)
                     .map_err(|_| "a lift too high")?;
                 let mut corners: Vec<u32> = (0..4).map(|k| dword(&course, at + 4 + 4 * k)).collect();
