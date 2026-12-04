@@ -17,6 +17,8 @@ mod layout;
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
+mod mod_overlays;
+#[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
 mod panel;

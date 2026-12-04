@@ -224,12 +224,13 @@ The same words and keys as the join editor's.
 | H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); also a checkbox in the panel |
 | V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; also a checkbox in the panel |
+| O | Shows or hides every overlay the mods' editor modes draw in the view (only when a mod offers some; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | 1, 2, 3 | The Move, New face and New wall tools; Enter makes the new face or wall |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 
-**Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge; an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
+**Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
 
 **Corners at one place.** Where faces keep their own points at one spot, a click picking corners chooses every point within 2 cm (one marker, with the count); G and Ctrl+J move them together, and the merge counts the place once (two corners already at one place are refused).
 

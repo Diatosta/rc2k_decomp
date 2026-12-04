@@ -167,6 +167,35 @@ pub const MAX_EDITOR_QUERY_BYTES_PER_OPEN: usize = 64 << 20;
 pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 pub const EDITOR_FAILURE_WINDOW: u32 = 20;
 
+/// The most faces and points one query of the editor's course returns.
+pub const MAX_EDITOR_QUERY_FACES: usize = 2048;
+pub const MAX_EDITOR_QUERY_POINTS: usize = 4096;
+/// The most hits of an `EditorPick` answer.
+pub const MAX_EDITOR_PICK_HITS: usize = 16;
+/// The most gap stretches one `EditorGaps` answer has, and the widest circle (metres) it looks in.
+pub const MAX_EDITOR_QUERY_GAPS: usize = 4096;
+pub const MAX_EDITOR_GAP_RADIUS_MM: i64 = 200_000;
+/// The most entries one `EditorDocument` answer has (a document is read in chunks).
+pub const MAX_EDITOR_QUERY_ENTRIES: usize = 512;
+/// The most sources (labels of where faces come from) the course names.
+pub const MAX_EDITOR_SOURCES: usize = 64;
+
+// ---- The editor's world overlays (`editor::overlay3`). ----
+
+/// The most commands (an `Origin` counts), the most vertices (a line 2, a polygon its corners, a
+/// marker or a label 1) and the most corners of a polygon one overlay's drawing has.
+pub const MAX_OVERLAY_COMMANDS: usize = 2048;
+pub const MAX_OVERLAY_VERTICES: usize = 16_000;
+pub const MAX_OVERLAY_POLY_POINTS: usize = 16;
+/// The most characters of a label.
+pub const MAX_OVERLAY_LABEL_CHARS: usize = 64;
+/// A line's width and a marker's size, in pixels, are within these.
+pub const MAX_OVERLAY_LINE_PX: u8 = 8;
+pub const MAX_OVERLAY_MARKER_PX: u8 = 32;
+/// A drawn place's coordinates, and an origin's, are within this either way, in metres (the
+/// course's own range: its 16.16 numbers run to 32 768 m).
+pub const MAX_OVERLAY_METRES: f64 = 32_768.0;
+
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);
     assert!(MAX_OPPONENTS < MAX_HUD_CARS);

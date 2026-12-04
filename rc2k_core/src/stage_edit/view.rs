@@ -36,7 +36,12 @@ impl Projection {
 
     /// Where a point of the course (whole 16.16 numbers) is on the screen, if it is ahead.
     pub fn project(&self, p: [i32; 3]) -> Option<[f64; 2]> {
-        let [x, y, z] = self.eye(p.map(f64::from));
+        self.project_units(p.map(f64::from))
+    }
+
+    /// Like `project`, for a place in 16.16 numbers that is not whole.
+    pub fn project_units(&self, p: [f64; 3]) -> Option<[f64; 2]> {
+        let [x, y, z] = self.eye(p);
         (z >= NEAREST).then(|| {
             let s = self.scale / z;
             [self.centre[0] + x * s, self.centre[1] - y * s]
@@ -47,27 +52,67 @@ impl Projection {
     /// off (an outline stays drawn while the camera is close to it); `None` when all of it is
     /// behind.
     pub fn project_segment(&self, a: [i32; 3], b: [i32; 3]) -> Option<([f64; 2], [f64; 2])> {
-        let (ea, eb) = (self.eye(a.map(f64::from)), self.eye(b.map(f64::from)));
+        self.project_segment_units(a.map(f64::from), b.map(f64::from))
+    }
+
+    /// Like `project_segment`, for places in 16.16 numbers that are not whole.
+    pub fn project_segment_units(&self, a: [f64; 3], b: [f64; 3]) -> Option<([f64; 2], [f64; 2])> {
+        let (ea, eb) = (self.eye(a), self.eye(b));
         if ea[2] < NEAREST && eb[2] < NEAREST {
             return None;
         }
         // The end behind the plane is moved along the segment to where it meets the plane.
-        let cut = |inside: [f64; 3], outside: [f64; 3]| -> [f64; 3] {
-            let t = (NEAREST - inside[2]) / (outside[2] - inside[2]);
-            std::array::from_fn(|k| inside[k] + (outside[k] - inside[k]) * t)
-        };
         let (ea, eb) = if ea[2] < NEAREST {
-            (cut(eb, ea), eb)
+            (meet_plane(eb, ea), eb)
         } else if eb[2] < NEAREST {
-            (ea, cut(ea, eb))
+            (ea, meet_plane(ea, eb))
         } else {
             (ea, eb)
         };
-        let flat = |e: [f64; 3]| {
-            let s = self.scale / e[2];
-            [self.centre[0] + e[0] * s, self.centre[1] - e[1] * s]
-        };
-        Some((flat(ea), flat(eb)))
+        Some((self.flatten(ea), self.flatten(eb)))
+    }
+
+    /// The polygon with these corners (16.16 numbers) on the screen, with what is behind the near
+    /// plane cut off (not dropped: the polygon stays as far as the plane lets it). The corners of
+    /// the result follow the polygon's order; empty when all of it is behind, or less than a
+    /// triangle is left.
+    pub fn project_polygon_units(&self, corners: &[[f64; 3]]) -> Vec<[f64; 2]> {
+        let eye: Vec<[f64; 3]> = corners.iter().map(|&c| self.eye(c)).collect();
+        let mut clipped: Vec<[f64; 3]> = Vec::with_capacity(eye.len() + 1);
+        for (k, &here) in eye.iter().enumerate() {
+            let before = eye[(k + eye.len() - 1) % eye.len()];
+            let (here_in, before_in) = (here[2] >= NEAREST, before[2] >= NEAREST);
+            if here_in != before_in {
+                // The edge from the previous corner crosses the plane: the polygon gets a corner there.
+                clipped.push(if here_in {
+                    meet_plane(here, before)
+                } else {
+                    meet_plane(before, here)
+                });
+            }
+            if here_in {
+                clipped.push(here);
+            }
+        }
+        if clipped.len() < 3 {
+            return Vec::new();
+        }
+        clipped.into_iter().map(|e| self.flatten(e)).collect()
+    }
+
+    /// An eye-space place (ahead of the plane) on the screen.
+    fn flatten(&self, e: [f64; 3]) -> [f64; 2] {
+        let s = self.scale / e[2];
+        [self.centre[0] + e[0] * s, self.centre[1] - e[1] * s]
+    }
+
+    /// The matrix, scale and centre as the frame has them.
+    pub fn parts(&self) -> ([f32; 16], f32, [f32; 2]) {
+        (
+            self.matrix.map(|v| v as f32),
+            self.scale as f32,
+            self.centre.map(|v| v as f32),
+        )
     }
 
     /// Like `project`, with the depth (how far ahead of the eye, in whole 16.16 numbers) as the
@@ -112,6 +157,13 @@ impl Projection {
             direction: direction.map(|v| v / units),
         })
     }
+}
+
+/// The place on the segment from `inside` (ahead of the near plane) to `outside` (behind it) where
+/// the segment meets the plane.
+fn meet_plane(inside: [f64; 3], outside: [f64; 3]) -> [f64; 3] {
+    let t = (NEAREST - inside[2]) / (outside[2] - inside[2]);
+    std::array::from_fn(|k| inside[k] + (outside[k] - inside[k]) * t)
 }
 
 fn invert(a: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
@@ -174,6 +226,58 @@ mod tests {
         assert_eq!(b, [50.0 + 2.0 * 100.0, 40.0]);
         // Both behind: nothing.
         assert!(view.project_segment([0, 0, 0], [0, 0, -5000]).is_none());
+    }
+
+    #[test]
+    fn a_polygon_is_cut_at_the_near_plane_not_dropped() {
+        let mut m = [0f32; 16];
+        (m[0], m[5], m[10]) = (1.0, 1.0, 1.0);
+        let view = Projection::new(m, 100.0, [50.0, 40.0]);
+        let z = |units: f64| units * 65536.0;
+        // A triangle wholly ahead keeps its three corners, in order.
+        let ahead = [
+            [0.0, 0.0, z(2.0)],
+            [z(1.0), 0.0, z(2.0)],
+            [0.0, z(1.0), z(2.0)],
+        ];
+        let flat = view.project_polygon_units(&ahead);
+        assert_eq!(flat.len(), 3);
+        assert_eq!(Some(flat[1]), view.project_units(ahead[1]));
+        // One corner behind the eye: a quad is left (two corners, and two where the edges meet the plane).
+        let cut = [
+            [0.0, 0.0, z(2.0)],
+            [z(1.0), 0.0, z(2.0)],
+            [0.0, z(1.0), z(-2.0)],
+        ];
+        let flat = view.project_polygon_units(&cut);
+        assert_eq!(flat.len(), 4, "{flat:?}");
+        assert!(flat.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
+        // Two corners behind: a triangle is left. All behind, or a line: nothing.
+        let two = [
+            [0.0, 0.0, z(2.0)],
+            [z(1.0), 0.0, z(-2.0)],
+            [0.0, z(1.0), z(-2.0)],
+        ];
+        assert_eq!(view.project_polygon_units(&two).len(), 3);
+        let behind = [
+            [0.0, 0.0, z(-1.0)],
+            [z(1.0), 0.0, z(-1.0)],
+            [0.0, z(1.0), z(-1.0)],
+        ];
+        assert!(view.project_polygon_units(&behind).is_empty());
+        assert!(view.project_polygon_units(&[]).is_empty());
+    }
+
+    #[test]
+    fn whole_and_fractional_places_project_alike() {
+        let view = looking(0.3);
+        let p = [120 * 65536, 40 * 65536, 30 * 65536];
+        assert_eq!(view.project_units(p.map(f64::from)), view.project(p));
+        let q = [0, 0, 0];
+        assert_eq!(
+            view.project_segment_units(p.map(f64::from), q.map(f64::from)),
+            view.project_segment(p, q)
+        );
     }
 
     #[test]

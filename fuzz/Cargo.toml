@@ -216,3 +216,17 @@ path = "fuzz_targets/program_editor_document.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "program_editor_overlay"
+path = "fuzz_targets/program_editor_overlay.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_query"
+path = "fuzz_targets/program_editor_query.rs"
+test = false
+doc = false
+bench = false

@@ -2,9 +2,10 @@
 //! show through. The stage editor shows them in red; they are found from the faces and points of
 //! the course image alone.
 //!
-//! A flat face's edge is covered when a flat face lies within `COVER_TOLERANCE` of a probe a little
-//! outside it, or when a wall goes down from the edge. Only the foot of an upright face is looked at
-//! (the top of a wall or a fence is open by its nature), and it is covered by any face under it.
+//! A flat face's edge is covered when a flat face lies within the tolerance of a probe a little
+//! outside it, or when a wall goes down from the edge along its line. Only the foot of an upright
+//! face is looked at (the top of a wall or a fence is open by its nature), and it is covered by any
+//! face under it. The distances are a `Rules` (the defaults suit the stages; a mod may pass its own).
 
 use super::image::{CourseImage, UNIT, is_drawn};
 use std::collections::HashMap;
@@ -12,20 +13,20 @@ use std::collections::HashMap;
 /// A face with a height share of its normal below this stands upright.
 const UPRIGHT_BELOW: f64 = 0.5;
 
-/// An edge's samples are this many metres apart.
-const SAMPLE_STEP: f64 = 0.5;
+/// An edge's samples are this many metres apart, by default (`Rules::default`).
+pub const SAMPLE_STEP: f64 = 0.5;
 
 /// A point is covered by a face lying within this many metres of it (in all three directions: the
 /// tolerance is the vertical one for a face over or under the point).
 pub const COVER_TOLERANCE: f64 = 0.25;
 
-/// How far under a flat face's edge an upright face is looked for, in metres: a wall that goes down
-/// from the edge closes the surface there.
-const WALL_BELOW: f64 = 0.4;
+/// How far a wall must go down from a flat face's edge, in metres, to close the surface there (a
+/// fence standing on the edge reaches no lower than it).
+pub const WALL_DROP: f64 = 0.3;
 
 /// How far outside a flat face's edge the surface is looked for, in metres: the edge is open unless
 /// a flat face lies there.
-const PROBE_OUT: f64 = 0.3;
+pub const FLAT_REACH: f64 = 0.3;
 
 /// The shortest open stretch of an edge worth showing, in metres.
 const SHORTEST_GAP: f64 = 0.5;
@@ -38,6 +39,55 @@ const SHORTEST_FOOT: f64 = 0.5;
 
 /// A point in metres.
 pub type Metres = [f64; 3];
+
+/// The distances the gap finder works with, in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rules {
+    /// How far outside a flat face's edge the surface is looked for.
+    pub flat_reach: f64,
+    /// How far a wall must go down from a flat face's edge, along its line, to close it.
+    pub wall_drop: f64,
+    /// How near a face must lie to a point to cover it.
+    pub tolerance: f64,
+    /// How far apart an edge's samples are.
+    pub sample_step: f64,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            flat_reach: FLAT_REACH,
+            wall_drop: WALL_DROP,
+            tolerance: COVER_TOLERANCE,
+            sample_step: SAMPLE_STEP,
+        }
+    }
+}
+
+impl Rules {
+    /// The least and the most each distance may be, in metres (a mod's own rules are held to them).
+    pub const LEAST: f64 = 0.02;
+    pub const MOST: f64 = 8.0;
+
+    /// The rules, refused when a distance is not a number within `LEAST ..= MOST`.
+    pub fn checked(self) -> Result<Self, String> {
+        for (name, v) in [
+            ("flat reach", self.flat_reach),
+            ("wall drop", self.wall_drop),
+            ("tolerance", self.tolerance),
+            ("sample step", self.sample_step),
+        ] {
+            if !(Self::LEAST..=Self::MOST).contains(&v) {
+                return Err(format!(
+                    "the gap rules' {name} is {v} m, not within {} to {} m",
+                    Self::LEAST,
+                    Self::MOST
+                ));
+            }
+        }
+        Ok(self)
+    }
+}
 
 /// A stretch of a face's edge that no other face covers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -192,26 +242,34 @@ struct Cover {
     /// Each triangle with its face and whether the face lies about flat (not upright).
     triangles: Vec<(u32, bool, [Metres; 3])>,
     cells: HashMap<(i32, i32), Vec<usize>>,
+    /// The outline of each upright face.
+    rings: HashMap<u32, Vec<Metres>>,
+    rules: Rules,
 }
 
 impl Cover {
-    fn new(faces: &[(u32, Vec<Metres>)]) -> Self {
+    fn new(faces: &[(u32, Vec<Metres>)], rules: Rules) -> Self {
         let mut cover = Cover {
             triangles: Vec::new(),
             cells: HashMap::new(),
+            rings: HashMap::new(),
+            rules,
         };
         for (face, corners) in faces {
             let flat = flatness(corners).is_some_and(|f| f >= UPRIGHT_BELOW);
+            if !flat {
+                cover.rings.insert(*face, ring(corners));
+            }
             for t in triangles(corners) {
                 let n = cover.triangles.len();
                 cover.triangles.push((*face, flat, t));
                 let low = cell_of(
-                    t.iter().map(|c| c[0]).fold(f64::MAX, f64::min) - COVER_TOLERANCE,
+                    t.iter().map(|c| c[0]).fold(f64::MAX, f64::min) - rules.tolerance,
                     t.iter().map(|c| c[2]).fold(f64::MAX, f64::min) - COVER_TOLERANCE,
                 );
                 let high = cell_of(
-                    t.iter().map(|c| c[0]).fold(f64::MIN, f64::max) + COVER_TOLERANCE,
-                    t.iter().map(|c| c[2]).fold(f64::MIN, f64::max) + COVER_TOLERANCE,
+                    t.iter().map(|c| c[0]).fold(f64::MIN, f64::max) + rules.tolerance,
+                    t.iter().map(|c| c[2]).fold(f64::MIN, f64::max) + rules.tolerance,
                 );
                 for x in low.0..=high.0 {
                     for z in low.1..=high.1 {
@@ -231,7 +289,7 @@ impl Cover {
                 let (face, flat, t) = &self.triangles[n];
                 fits(*flat)
                     && *face != owner
-                    && point_triangle_distance(p, t[0], t[1], t[2]) <= COVER_TOLERANCE
+                    && point_triangle_distance(p, t[0], t[1], t[2]) <= self.rules.tolerance
             })
         })
     }
@@ -243,15 +301,45 @@ impl Cover {
         self.near(p, owner, |flat| flat || any_face)
     }
 
-    /// Whether an upright face other than `owner` lies below `p` (the edge goes on down).
-    fn wall_below(&self, p: Metres, owner: u32) -> bool {
-        self.near([p[0], p[1] - WALL_BELOW, p[2]], owner, |flat| !flat)
+    /// Whether an upright face other than `owner` goes down from `p`: an edge of it runs along the
+    /// line through `p` (within the tolerance) and it reaches `wall_drop` lower than `p`. A face
+    /// that only lies near `p` does not close the edge: it must share its line.
+    fn wall_down_from(&self, p: Metres, owner: u32) -> bool {
+        self.cells.get(&cell_of(p[0], p[2])).is_some_and(|list| {
+            list.iter().any(|&n| {
+                let (face, flat, _) = &self.triangles[n];
+                if *flat || *face == owner {
+                    return false;
+                }
+                let Some(ring) = self.rings.get(face) else {
+                    return false;
+                };
+                let lowest = ring.iter().map(|c| c[1]).fold(f64::MAX, f64::min);
+                lowest <= p[1] - self.rules.wall_drop
+                    && (0..ring.len()).any(|k| {
+                        point_segment_distance(p, ring[k], ring[(k + 1) % ring.len()])
+                            <= self.rules.tolerance
+                    })
+            })
+        })
     }
+}
+
+/// The distance from `p` to the segment `a b`.
+pub fn point_segment_distance(p: Metres, a: Metres, b: Metres) -> f64 {
+    let ab = sub(b, a);
+    let long = dot(ab, ab);
+    let t = if long < 1e-12 {
+        0.0
+    } else {
+        (dot(sub(p, a), ab) / long).clamp(0.0, 1.0)
+    };
+    length(sub(p, std::array::from_fn(|k| a[k] + ab[k] * t)))
 }
 
 /// The point a little outside `edge` of the polygon with these corners, in the face's own plane and
 /// away from the face: where the surface must go on for the edge not to be a gap.
-fn probe_outside(corners: &[Metres], edge: &[Metres; 2], at: Metres) -> Metres {
+fn probe_outside(corners: &[Metres], edge: &[Metres; 2], at: Metres, reach: f64) -> Metres {
     let n = corners.len() as f64;
     let centre: Metres = std::array::from_fn(|k| corners.iter().map(|c| c[k]).sum::<f64>() / n);
     let along = sub(edge[1], edge[0]);
@@ -267,7 +355,7 @@ fn probe_outside(corners: &[Metres], edge: &[Metres; 2], at: Metres) -> Metres {
     if l < 1e-9 {
         return at;
     }
-    std::array::from_fn(|k| at[k] + out[k] / l * PROBE_OUT)
+    std::array::from_fn(|k| at[k] + out[k] / l * reach)
 }
 
 /// The edges of a face the gap finder looks at: all of a flat face's, and only the foot (the
@@ -295,19 +383,30 @@ fn edges_to_check(corners: &[Metres], flat: Option<f64>) -> Vec<[Metres; 2]> {
 /// lies against: where the surface has a gap and the sky may show. `faces` are the faces to look at
 /// (`faces_near`, with a little more than `radius` so that their neighbours are known).
 pub fn gaps(image: &CourseImage, centre: (f64, f64), radius: f64, faces: &[u32]) -> Vec<Gap> {
+    gaps_with(image, centre, radius, faces, Rules::default())
+}
+
+/// `gaps` with distances of its own.
+pub fn gaps_with(
+    image: &CourseImage,
+    centre: (f64, f64),
+    radius: f64,
+    faces: &[u32],
+    rules: Rules,
+) -> Vec<Gap> {
     let corners: Vec<(u32, Vec<Metres>)> = faces
         .iter()
         .map(|&n| (n, face_metres(image, n)))
         .filter(|(_, c)| c.len() >= 3)
         .collect();
-    let cover = Cover::new(&corners);
+    let cover = Cover::new(&corners, rules);
     let mut out = Vec::new();
     for (face, c) in &corners {
         let flat = flatness(c);
         let upright = flat.is_some_and(|f| f < UPRIGHT_BELOW);
         for edge in edges_to_check(c, flat) {
             let long = length(sub(edge[1], edge[0]));
-            let steps = (long / SAMPLE_STEP).ceil().max(1.0) as usize;
+            let steps = (long / rules.sample_step).ceil().max(1.0) as usize;
             let mut open_from: Option<Metres> = None;
             let mut last_open: Option<Metres> = None;
             for s in 0..=steps {
@@ -322,11 +421,11 @@ pub fn gaps(image: &CourseImage, centre: (f64, f64), radius: f64, faces: &[u32])
                 let probe = if upright {
                     p
                 } else {
-                    probe_outside(c, &edge, p)
+                    probe_outside(c, &edge, p, rules.flat_reach)
                 };
                 if near
                     && !cover.covered(probe, *face, upright)
-                    && (upright || !cover.wall_below(p, *face))
+                    && (upright || !cover.wall_down_from(p, *face))
                 {
                     open_from.get_or_insert(p);
                     last_open = Some(p);
@@ -455,6 +554,94 @@ mod tests {
                 .all(|g| !(g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)),
             "{found:?}"
         );
+    }
+
+    fn with_upright(corners: [[i32; 3]; 4]) -> (CourseImage, Vec<u32>) {
+        let mut image = straight(1, 0, 0);
+        let base = image.points.len() as u32;
+        image
+            .points
+            .extend(corners.map(|[x, y, z]| [x * UNIT, y * UNIT, z * UNIT]));
+        let mut wall = image.faces[0];
+        for k in 0..4 {
+            set_dword(&mut wall, 4 + 4 * k, base + k as u32);
+        }
+        image.faces.push(wall);
+        let faces = vec![0, image.faces.len() as u32 - 1];
+        (image, faces)
+    }
+
+    #[test]
+    fn a_wall_going_down_from_the_edge_closes_it_only_where_it_shares_the_edges_line() {
+        let rim = |found: &[Gap]| found.iter().any(|g| g.face == 0 && g.from[0] == 0.0);
+        // Its top edge is the rim and it goes 10 m down: the surface goes on (down).
+        let (image, faces) = with_upright([[0, 50, -4], [0, 50, 4], [0, 40, -4], [0, 40, 4]]);
+        assert!(!rim(&gaps(&image, (4.0, 0.0), 40.0, &faces)));
+        // A wall of the same size a metre out, not touching the rim: it does not close it.
+        let (image, faces) = with_upright([[-1, 50, -4], [-1, 50, 4], [-1, 40, -4], [-1, 40, 4]]);
+        assert!(rim(&gaps(&image, (4.0, 0.0), 40.0, &faces)));
+        // A wall that starts a metre under the rim is near it but not on its line.
+        let (image, faces) = with_upright([[0, 49, -4], [0, 49, 4], [0, 40, -4], [0, 40, 4]]);
+        assert!(rim(&gaps(&image, (4.0, 0.0), 40.0, &faces)));
+        // Only half of the rim has a wall: the other half stays open.
+        let (image, faces) = with_upright([[0, 50, -4], [0, 50, 0], [0, 40, -4], [0, 40, 0]]);
+        let found = gaps(&image, (4.0, 0.0), 40.0, &faces);
+        let open: Vec<&Gap> = found
+            .iter()
+            .filter(|g| g.face == 0 && g.from[0] == 0.0)
+            .collect();
+        assert_eq!(open.len(), 1, "{found:?}");
+        assert!(open[0].from[2].min(open[0].to[2]) >= -0.5, "{open:?}");
+    }
+
+    #[test]
+    fn a_wall_that_reaches_less_than_the_drop_does_not_close_the_edge_and_the_rules_move_it() {
+        let rim = |found: &[Gap]| found.iter().any(|g| g.face == 0 && g.from[0] == 0.0);
+        // A wall on the rim that goes down 0.2 m: less than the default 0.3 m.
+        let (image, faces) = with_upright([[0, 50, -4], [0, 50, 4], [0, 49, -4], [0, 49, 4]]);
+        let short = || {
+            let mut image = image.clone();
+            // 0.2 m down instead of a metre: the wall's lower points move up.
+            let n = image.points.len();
+            for p in &mut image.points[n - 2..] {
+                p[1] = 50 * UNIT - UNIT / 5;
+            }
+            image
+        };
+        assert!(rim(&gaps(&short(), (4.0, 0.0), 40.0, &faces)));
+        let rules = Rules {
+            wall_drop: 0.1,
+            ..Rules::default()
+        };
+        assert!(!rim(&gaps_with(&short(), (4.0, 0.0), 40.0, &faces, rules)));
+        // A metre down closes it with the defaults.
+        assert!(!rim(&gaps(&image, (4.0, 0.0), 40.0, &faces)));
+    }
+
+    #[test]
+    fn rules_outside_their_range_or_not_numbers_are_refused() {
+        assert_eq!(Rules::default().checked(), Ok(Rules::default()));
+        for bad in [0.0, -1.0, 9.0, f64::NAN, f64::INFINITY] {
+            for n in 0..4 {
+                let mut rules = Rules::default();
+                [
+                    &mut rules.flat_reach,
+                    &mut rules.wall_drop,
+                    &mut rules.tolerance,
+                    &mut rules.sample_step,
+                ][n]
+                    .clone_from(&bad);
+                assert!(rules.checked().is_err(), "{n} {bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_point_is_that_far_from_a_segment() {
+        let (a, b) = ([0.0, 0.0, 0.0], [4.0, 0.0, 0.0]);
+        assert!((point_segment_distance([2.0, 3.0, 0.0], a, b) - 3.0).abs() < 1e-9);
+        assert!((point_segment_distance([-3.0, 4.0, 0.0], a, b) - 5.0).abs() < 1e-9);
+        assert!((point_segment_distance([1.0, 1.0, 0.0], a, a) - 2f64.sqrt()).abs() < 1e-9);
     }
 
     #[test]

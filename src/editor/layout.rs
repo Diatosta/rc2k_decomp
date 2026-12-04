@@ -85,6 +85,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     } else if let Some(screen) = Screen::of(o, ui) {
         blender_keys(ui, &screen, editor);
         mouse(ui, &screen, editor);
+        super::mod_overlays::draw(o, ui, &screen, editor);
         overlay(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
@@ -205,6 +206,8 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
                 editor.nearby = None;
             }
+            super::mod_overlays::shelf_box(ui, editor);
+            ui.separator();
             if ui.button_with_size("Behind the car (C)", [wide, 0.0]) {
                 editor.behind_car = true;
             }

@@ -2,7 +2,7 @@
 //! into it when the mods in force change, the developer watch (`--mod-dev`), and the notices it
 //! raises, shown over the race while they are fresh.
 
-use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
+use super::interface::{CallResult, EventCall, InterfaceHost, OverlayResult, Spec, Status};
 use super::interpreter::Interpreter;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -52,6 +52,39 @@ pub(crate) fn call(
 ) -> CallResult {
     with(|host| {
         host.call(mod_id, call, &mut |id| {
+            crate::programs::answers::take(o, id)
+        })
+    })
+}
+
+/// The editor modes of every mod that registered some, with the mod's id.
+pub(crate) fn editor_modes(
+    o: crate::owners::Owners<'static>,
+) -> Vec<(String, rc2k_program::editor::mode::ModeSpec)> {
+    with(|host| {
+        let mut sources = |id: &str| crate::programs::answers::take(o, id);
+        let mods = host.mods_with_modes(&mut sources);
+        mods.into_iter()
+            .flat_map(|id| {
+                host.editor_modes(&id, &mut sources)
+                    .into_iter()
+                    .map(move |mode| (id.clone(), mode))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    })
+}
+
+/// Calls the mod's editor handler for an overlay's drawing (`InterfaceHost::call_overlay`).
+pub(crate) fn call_overlay(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+    handler: u32,
+    input: &rc2k_program::editor::overlay3::OverlayIn,
+    snapshot: std::sync::Arc<rc2k_core::programs::editor::queries::EditorSnapshot>,
+) -> OverlayResult {
+    with(|host| {
+        host.call_overlay(mod_id, handler, input, snapshot, &mut |id| {
             crate::programs::answers::take(o, id)
         })
     })
