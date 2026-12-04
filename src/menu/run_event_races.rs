@@ -145,6 +145,7 @@ impl races::EventRaces for Game<'_> {
             Step::RaceInfo => {
                 // An event's stage is the game's own, whatever the stage choice last showed.
                 crate::mods::stage_redirect::clear();
+                crate::race::program_course::finish();
                 // The summary's block, 0 for none (the race reads it:
                 // `RACE_STATE.settings.rivals`).
                 race.shared.state.data_mut().settings.rivals =

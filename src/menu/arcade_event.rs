@@ -174,6 +174,7 @@ impl arcade::Arcade for Game<'_> {
             // The repair's result is not used: the race starts from 0.
             Step::Race => {
                 crate::mods::stage_redirect::clear();
+                crate::race::program_course::finish();
                 crate::menu::arcade_levels::set_mod_direction(self.owners)?;
                 crate::race::single_rally_race::single_rally_race(
                     self.owners,

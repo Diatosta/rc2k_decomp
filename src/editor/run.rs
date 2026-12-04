@@ -181,6 +181,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                 return Ok(true);
             };
             // The mod's course is read where the game's base stage's would be.
+            crate::race::program_course::finish();
             crate::mods::stage_redirect::select(Some(&made));
             let target = Target::Stage(StageTarget {
                 name: made.def.id.clone(),
@@ -219,6 +220,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     };
     load::hold_raw(false);
     crate::mods::stage_redirect::clear();
+    crate::race::program_course::finish();
     let quit_after = state::lock().as_ref().is_some_and(|e| e.quit_after);
     state::close();
     if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
