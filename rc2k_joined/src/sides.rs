@@ -27,6 +27,11 @@ pub const LIGHT_BINS: usize = 5;
 /// The places of a bin's light distribution that are kept (the least, the greatest and nine
 /// between).
 pub const LIGHT_PLACES: usize = 11;
+/// The share of a bin's vertices, the darkest first, that the road's land takes no light from.
+/// The dark of a stage's land is its shade (under its trees and walls, or the whole stage's dusk):
+/// a road's open land with no tree over it is lit like the stage's open land, and a road that
+/// meets a dark stage would otherwise darken its grass for a kilometre with nothing to shade it.
+pub const LIGHT_SHADED: f64 = 0.5;
 /// The factor from the median absolute deviation to the standard deviation of a normal spread.
 const MAD_TO_SD: f64 = 1.4826;
 /// The fewest stretches of wall the wander is taken from.
@@ -61,12 +66,12 @@ fn median(values: &[f64]) -> Option<f64> {
 
 /// How the land's mesh is lit by its shape: the light a vertex of the land has depends on how far
 /// it stands over its neighbours (its curvature: the crests, the hollows, the flat), with the
-/// spread of the stage's own (its shaded places, its open ones).
+/// spread of the stage's own open places (its shaded ones, `LIGHT_SHADED`, are left out).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LandLight {
     /// The curvatures (metres) that divide the stage's land vertices into five equal shares.
     edges: [f64; LIGHT_BINS - 1],
-    /// For each share, the light at the places of its distribution, least first.
+    /// For each share, the light at the places of the open part of its distribution, least first.
     places: [[u8; LIGHT_PLACES]; LIGHT_BINS],
 }
 
@@ -156,7 +161,9 @@ pub fn measure_land(faces: &[LandFace], point: impl Fn(usize) -> [f64; 3]) -> La
                 .map(|c| c.1)
                 .collect();
             lights.sort_unstable();
-            std::array::from_fn(|place| lights[(lights.len() - 1) * place / (LIGHT_PLACES - 1)])
+            let last = lights.len() - 1;
+            let first = (last as f64 * LIGHT_SHADED).round() as usize;
+            std::array::from_fn(|place| lights[first + (last - first) * place / (LIGHT_PLACES - 1)])
         });
         LandLight { edges, places }
     });
@@ -559,6 +566,26 @@ mod tests {
         let hollow = light.draw(-2.0, 0.5);
         assert!(hollow > crest, "{hollow} {crest}");
         assert!(light.draw(0.0, 0.0) <= light.draw(0.0, 1.0));
+    }
+
+    #[test]
+    fn the_stages_shade_is_left_out_of_the_land_light() {
+        // Half of a stage's flat land lit 255 and half under shade at 40: the road's land takes
+        // the open light at every place of the distribution, not the shade.
+        let (faces, heights) = grid(
+            40,
+            |_, _| 0.0,
+            |x, z| if (x + z) % 2 == 0 { 255 } else { 40 },
+        );
+        let light = measure_land(&faces, place(&heights)).light.unwrap();
+        for unit in [0.0, 0.3, 0.7, 1.0] {
+            assert_eq!(light.draw(0.0, unit), 255, "{unit}");
+        }
+        // A darker open land still has its own spread, with the shade below it left out.
+        let (faces, heights) = grid(40, |_, _| 0.0, |x, z| (60 + 10 * ((x + 3 * z) % 20)) as u8);
+        let light = measure_land(&faces, place(&heights)).light.unwrap();
+        assert!(light.draw(0.0, 0.0) >= 150, "{}", light.draw(0.0, 0.0));
+        assert!(light.draw(0.0, 0.0) < light.draw(0.0, 1.0));
     }
 
     fn slices(distance: impl Fn(i64) -> f64, height: impl Fn(i64) -> f64) -> Vec<WallSlice> {
