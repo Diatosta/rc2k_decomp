@@ -273,7 +273,7 @@ mod tests {
                 p.start_state = Some(StartState {
                     damage: vec![],
                     tyre_wear: None,
-                })
+                });
             },
         ] {
             let mut with = ok(spec());
