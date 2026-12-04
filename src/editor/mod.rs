@@ -33,6 +33,8 @@ mod overview;
 #[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]
+mod probe;
+#[cfg(debug_ui)]
 mod program;
 #[cfg(debug_ui)]
 mod run;
@@ -90,5 +92,32 @@ pub fn open_program_mode(mod_id: &str, mode: &str, target: &str) -> Result<(), S
     {
         let _ = (mod_id, mode, target);
         Err("this build has no stage editor".to_owned())
+    }
+}
+
+/// A question of a test driver put to the open editor (`tools/remote.py editorcam` and the
+/// others): the camera put somewhere, where a place or a point is on the window, what is picked.
+/// The editor answers at its next frame (`probe_answer`).
+pub fn probe(id: &str, words: &[&str]) -> Result<(), String> {
+    #[cfg(debug_ui)]
+    {
+        probe::ask(id, probe::parse(words)?)
+    }
+    #[cfg(not(debug_ui))]
+    {
+        let _ = (id, words);
+        Err("this build has no stage editor".to_owned())
+    }
+}
+
+/// The answer to the last `probe`, with the id it was asked under.
+pub fn probe_answer() -> Option<(String, String)> {
+    #[cfg(debug_ui)]
+    {
+        probe::answered()
+    }
+    #[cfg(not(debug_ui))]
+    {
+        None
     }
 }

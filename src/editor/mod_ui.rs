@@ -17,9 +17,9 @@ use rc2k_core::programs::editor::ops::decode_ops;
 use rc2k_core::programs::editor::queries::{EditorSnapshot, Frame, Revisions, entries_of};
 use rc2k_core::programs::editor::ui::{Counts, command_enabled, disabled_reason, section_shown};
 use rc2k_core::programs::interface::page::decode_page;
+use rc2k_core::stage_edit::corner_picks;
 use rc2k_core::stage_edit::image::UNIT;
 use rc2k_core::stage_edit::pick::{Hit, pick};
-use rc2k_core::stage_edit::selection::{COINCIDENT, coincident};
 use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_program::editor::calls::{
     ClickIn, CommandIn, EditorCallIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent, ToolIn,
@@ -91,13 +91,14 @@ pub fn keys_to_requests(
     asks
 }
 
-/// The corner places picked, in the order the editor holds them, each once: the places of the points
-/// the move tool moves and of the corners picked to be merged (a click on each of two corners).
+/// The corner places picked, in the order they were picked, each once.
 fn picked_places(editor: &Editor) -> Vec<[i32; 3]> {
     let mut places: Vec<[i32; 3]> = Vec::new();
-    let held = editor.corners.iter().copied();
-    let merging = editor.merge_picks.iter().map(|c| c.point);
-    for place in merging.chain(held).filter_map(|p| editor.shown(p)) {
+    for place in editor
+        .merge_picks
+        .iter()
+        .filter_map(|c| editor.shown(c.point))
+    {
         if !places.contains(&place) {
             places.push(place);
         }
@@ -143,6 +144,7 @@ pub(super) fn undo_document(editor: &mut Editor) -> bool {
     match editor.modes.undo_owner() {
         Some(Owner::Document) => {
             editor.modes.timeline.undo();
+            editor.drop_picks();
             let said = match editor.modes.open.as_mut().and_then(|m| m.document.undo()) {
                 Some(step) => format!("undone: {}", step.label),
                 None => "nothing to undo".to_owned(),
@@ -164,6 +166,7 @@ pub(super) fn redo_document(editor: &mut Editor) -> bool {
     match editor.modes.redo_owner() {
         Some(Owner::Document) => {
             editor.modes.timeline.redo();
+            editor.drop_picks();
             let said = match editor.modes.open.as_mut().and_then(|m| m.document.redo()) {
                 Some(step) => format!("done again: {}", step.label),
                 None => "nothing to redo".to_owned(),
@@ -370,17 +373,26 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
                     })
                     .unwrap_or_default();
                 editor.picked = 0;
-                editor.corners.clear();
+                editor.drop_picks();
             }
             Op::Select(Selection::Places(places)) => {
+                // The places the program names are the picks, each through a face that uses a
+                // point standing there; none picks nothing.
                 editor.mode = Mode::Corner;
-                let mut corners = Vec::new();
-                for place in places {
-                    corners.extend(coincident(&editor.image.points, place, COINCIDENT));
+                editor.drop_picks();
+                let standing = corner_picks::standing_at(
+                    &editor.image.points,
+                    &places,
+                    corner_picks::SAME_PLACE,
+                );
+                for points in standing {
+                    let through = points
+                        .into_iter()
+                        .find_map(|p| Some((editor.face_of_point(p)?, p)));
+                    if let Some((face, point)) = through {
+                        editor.pick_corner(face, point);
+                    }
                 }
-                corners.sort_unstable();
-                corners.dedup();
-                editor.corners = corners;
             }
             Op::Select(Selection::Entries(ids)) => {
                 if let Some(open) = editor.modes.open.as_mut() {
@@ -407,8 +419,12 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             _ => {}
         }
     }
-    if !said && applied.steps > 0 {
-        editor.message = format!("{who}: the document changed (Ctrl+Z takes it back)");
+    if applied.steps > 0 {
+        // The document's entries moved places: the places picked are not where they were.
+        editor.drop_picks();
+        if !said {
+            editor.message = format!("{who}: the document changed (Ctrl+Z takes it back)");
+        }
     }
 }
 

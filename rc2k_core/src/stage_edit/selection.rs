@@ -147,10 +147,11 @@ impl Depth {
         }
     }
 
-    /// Whether nothing nearer than the point was drawn over it.
-    fn shows(&self, p: Seen) -> bool {
+    /// Whether nothing nearer than the point was drawn over it, but for `through` (a depth): a
+    /// point that far behind the nearest face, or less, counts as on it.
+    fn shows(&self, p: Seen, through: f64) -> bool {
         self.index([p[0].floor() as i64, p[1].floor() as i64])
-            .is_some_and(|i| p[2] <= self.nearest[i] * (1.0 + DEPTH_SLACK))
+            .is_some_and(|i| p[2] <= self.nearest[i] * (1.0 + DEPTH_SLACK) + through)
     }
 }
 
@@ -161,6 +162,18 @@ pub fn box_pick(
     rect: Rect,
     items: impl IntoIterator<Item = (u32, Seen)>,
     faces: impl IntoIterator<Item = [Seen; 3]>,
+) -> Vec<u32> {
+    box_pick_through(rect, items, faces, 0.0)
+}
+
+/// `box_pick`, an item counting as seen too when it lies at most `through` (a depth, as the items'
+/// are) behind the nearest face over it: the corners of a fence stand behind the faces of the fence
+/// beside them and are still what the box means.
+pub fn box_pick_through(
+    rect: Rect,
+    items: impl IntoIterator<Item = (u32, Seen)>,
+    faces: impl IntoIterator<Item = [Seen; 3]>,
+    through: f64,
 ) -> Vec<u32> {
     let inside: Vec<(u32, Seen)> = items
         .into_iter()
@@ -175,7 +188,7 @@ pub fn box_pick(
     }
     inside
         .into_iter()
-        .filter(|(_, at)| depth.shows(*at))
+        .filter(|(_, at)| depth.shows(*at, through))
         .map(|(n, _)| n)
         .collect()
 }
@@ -279,6 +292,14 @@ mod tests {
         // At x = 30, 1/z = 1/2 + (1/12 - 1/2) * 0.3 = 0.375: z = 2.67.
         let items = [(1, [30.0, 20.0, 2.5]), (2, [30.0, 21.0, 3.5])];
         assert_eq!(box_pick(rect(), items, [slant]), vec![1]);
+    }
+
+    #[test]
+    fn an_item_just_behind_a_face_is_taken_when_the_box_looks_through_that_far() {
+        let items = [(1, [30.0, 30.0, 10.4]), (2, [31.0, 30.0, 12.0])];
+        assert!(box_pick(rect(), items, [wall(10.0)]).is_empty());
+        // Half a unit of depth behind the face at depth 10: the first is taken, the second not.
+        assert_eq!(box_pick_through(rect(), items, [wall(10.0)], 0.5), vec![1]);
     }
 
     #[test]

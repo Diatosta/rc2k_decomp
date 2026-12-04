@@ -254,6 +254,8 @@ pub fn revert(editor: &mut Editor) -> Result<String, String> {
         }
     }
     let done = load(editor)?;
+    // The entries changed, so the places picked are not where they were.
+    editor.drop_picks();
     Ok(if folder {
         format!("the documents are as the mod's folder has them: {done}")
     } else {

@@ -1020,7 +1020,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.picked = 0;
     editor.facts = None;
     editor.selected.clear();
-    editor.corners.clear();
+    editor.drop_picks();
     editor.drag = None;
     editor.new_corners.clear();
     editor.wall_run.clear();
@@ -1661,6 +1661,8 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             show_camera(race, &editor.camera);
+            // The car's engine is heard from where the camera is, as in the race's views.
+            crate::physics::viewer_sound::place_first_car(race, o.sound);
         }
         silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;

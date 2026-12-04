@@ -6,12 +6,18 @@
 use super::panel::{CORNER_CHOSEN, Screen};
 use super::state::{Editor, Mode, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
+use rc2k_core::stage_edit::corner_picks;
+use rc2k_core::stage_edit::image::UNIT;
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::selection::{self, Combine, Rect, Seen};
-use std::collections::BTreeSet;
+use rc2k_core::stage_edit::weld::Corner;
 
 /// The fewest window pixels a drag must cover, across or down, to be a box and not a click.
 pub(super) const LEAST_BOX: f32 = 4.0;
+
+/// How far behind the face over it, in the course's fixed point, a corner a box covers may be and
+/// still be taken: a metre.
+const CORNER_THROUGH: i32 = UNIT;
 
 /// The most corners marked with a square each; a box that took more is marked by its places only
 /// in the message.
@@ -105,26 +111,55 @@ pub(super) fn finish(
             .filter_map(|p| Some((p, screen.projection.project_deep(editor.shown(p)?)?)))
             .collect(),
     };
-    let took = selection::box_pick(rect, items, hiding(editor, screen));
+    // A box of faces takes the ones that can be seen. A box of corners takes the corners at a
+    // face's surface as well as the ones just behind it (the end of one fence stands up to a metre
+    // behind the face of the fence beside it), but not what is far behind.
+    let through = if mode == Mode::Corner {
+        f64::from(CORNER_THROUGH)
+    } else {
+        0.0
+    };
+    let took = selection::box_pick_through(rect, items, hiding(editor, screen), through);
     editor.hits.clear();
     editor.picked = 0;
     match mode {
         Mode::Faces => {
             editor.selected = combine.apply(&editor.selected, &took);
-            editor.corners.clear();
+            editor.drop_picks();
             editor.message = format!("box: {} face(s) chosen", editor.selected.len());
         }
         Mode::Corner => {
-            let now: BTreeSet<u32> = editor.corners.iter().copied().collect();
-            editor.corners = combine.apply(&now, &took).into_iter().collect();
-            editor.message = format!("box: {} corner(s) chosen", editor.corners.len());
+            let found: Vec<Corner> = took
+                .iter()
+                .filter_map(|&point| {
+                    Some(Corner {
+                        face: editor.face_of_point(point)?,
+                        point,
+                    })
+                })
+                .collect();
+            let changed = corner_picks::apply_box(
+                &editor.image.points,
+                &mut editor.merge_picks,
+                &found,
+                combine,
+            );
+            editor.sync_corners();
+            editor.message = format!(
+                "box: {changed} place(s) {}, {} picked",
+                if combine == Combine::Subtract {
+                    "taken away"
+                } else {
+                    "picked"
+                },
+                editor.merge_picks.len()
+            );
         }
     }
     editor.refusal = None;
 }
 
-/// The box being drawn, and the corners chosen in picking corners: a square at each place, with
-/// the count where several corners stand there.
+/// The box being drawn, and the corners chosen in picking corners: a square at each place.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     let list = ui.get_foreground_draw_list();
     if let Some(b) = editor.boxing {
@@ -138,17 +173,15 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
     let size = ui.current_font_size();
     let r = size * 0.35;
-    // The corners by the place they are shown at, counted.
-    let mut places: std::collections::BTreeMap<
-        [i32; 3],
-        (rc2k_core::stage_edit::image::Point, usize),
-    > = std::collections::BTreeMap::new();
+    // The corners by the place they are shown at.
+    let mut places: std::collections::BTreeMap<[i32; 3], rc2k_core::stage_edit::image::Point> =
+        std::collections::BTreeMap::new();
     for &p in editor.corners.iter().take(MOST_MARKS) {
         let Some(at) = editor.shown(p) else { continue };
         let cell = at.map(|v| v.div_euclid(selection::COINCIDENT));
-        places.entry(cell).or_insert((at, 0)).1 += 1;
+        places.entry(cell).or_insert(at);
     }
-    for (place, count) in places.into_values() {
+    for place in places.into_values() {
         let Some(at) = screen.on_window(place) else {
             continue;
         };
@@ -159,12 +192,5 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
         )
         .filled(true)
         .build();
-        if count > 1 {
-            list.add_text(
-                [at[0] + size * 0.6, at[1] - size * 0.9],
-                CORNER_CHOSEN,
-                count.to_string(),
-            );
-        }
     }
 }

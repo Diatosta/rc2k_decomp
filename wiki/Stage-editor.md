@@ -48,7 +48,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
-4. **Pick.** Click a face: the Item panel says what it is. Shift+click adds to the selection, dragging a box chooses every face (or, picking corners, every corner) inside it that faces the camera and is not hidden behind other faces (Shift+drag adds, Ctrl+drag takes away, Escape or a right click gives the box up), Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.
+4. **Pick.** Click a face: the Item panel says what it is. Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
@@ -75,7 +75,7 @@ opened from the list with the panel's new stage form already open (see [New stag
 
 Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
 stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
-button saves. The car stands still with its engine idling: the keys that fly the camera are not the car's.
+button saves. The car stands still with its engine idling: the keys that fly the camera are not the car's. Its engine is heard from where the camera is, as in the race's views: it fades with the distance and is all but silent far from the car.
 
 ## Flying
 
@@ -232,7 +232,7 @@ The same words and keys as the join editor's.
 
 **Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
 
-**Corners at one place.** Where faces keep their own points at one spot, a click picking corners chooses every point within 2 cm (one marker, with the count); G and Ctrl+J move them together, and the merge counts the place once (two corners already at one place are refused).
+**Corners at one place.** A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (two corners already at one place are refused). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
 
 **Merging corners.** With corners being picked, click the first corner, then the second; both are marked on screen
 and numbered 1 and 2 (a third click starts again; Shift+click adds more corners, numbered on). Ctrl+J opens a small menu at the mouse: "At first" (the corner picked first), "At last" (the one picked last) and
