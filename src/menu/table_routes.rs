@@ -357,6 +357,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::hud::box_ratio::step(matches!(f, ItemFn::NextHudBox));
             Ok(())
         }
+        ItemFn::PreviousGpu | ItemFn::NextGpu => {
+            crate::render::gpu_choice::step(matches!(f, ItemFn::NextGpu));
+            Ok(())
+        }
         ItemFn::PreviousWindowMode | ItemFn::NextWindowMode => {
             use crate::platform::window_mode as wm;
             wm::set(wm::get().step(matches!(f, ItemFn::NextWindowMode)));

@@ -15,6 +15,7 @@ mod flush;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+pub(crate) mod gpu_choice;
 mod gpu_frame;
 pub(crate) mod hires;
 pub(crate) mod mirror;

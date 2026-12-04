@@ -181,7 +181,7 @@ mod rate_damage;
 mod record_face_contacts;
 pub(crate) mod reset_car;
 pub(crate) mod reset_car_grades;
-mod reset_car_on_line;
+pub(crate) mod reset_car_on_line;
 mod reset_point_blocked;
 mod reset_when_stuck;
 mod restore_saved_car;

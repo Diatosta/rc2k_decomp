@@ -11,6 +11,8 @@ pub mod arch;
 #[cfg(target_os = "ios")]
 pub mod dns_sd;
 pub mod gl;
+#[cfg(not(any(handheld, web, apple)))]
+pub mod gpu_list;
 #[cfg(debug_ui)]
 pub mod imgui;
 #[cfg(handheld)]

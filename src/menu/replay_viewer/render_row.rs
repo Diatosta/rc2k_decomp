@@ -204,7 +204,7 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
         strength,
     );
     if locked_here {
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
     }
     Ok(())
 }
@@ -274,6 +274,7 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         sound: chosen.sound,
         from,
         to,
+        pictures: !crate::video::encoder_found(),
         hud_bits: crate::drive::replay_cameras::shown_hud().unwrap_or([
             race.shared.view().player_options[0],
             race.shared.view().player_options[1],

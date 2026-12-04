@@ -35,6 +35,9 @@
                                          and the new screen to draw SETTLE frames; exit 1 when nothing changed
     remote.py pilot seconds              the game's computer driver drives the player's car, with a trace
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
+    remote.py speed N                    the game's clock speed, 1 to 16 times the wall clock (the debug window's game speed)
+    remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
+    remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
     remote.py stop                       quits, then ends it
@@ -540,6 +543,10 @@ def main():
         pilot(float(rest[0]))
     elif command == 'drive' and rest in (['on'], ['off']):
         print(ask('drive ' + rest[0]))
+    elif command == 'speed' and len(rest) == 1:
+        print(ask('speed ' + rest[0]))
+    elif command == 'teleport' and len(rest) == 1:
+        print(ask('teleport ' + rest[0]))
     elif command == 'wait':
         seconds = float(rest.pop()) if rest and rest[-1].replace('.', '').isdigit() else 10.0
         text = wait(rest, seconds)
@@ -551,7 +558,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'debugui', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

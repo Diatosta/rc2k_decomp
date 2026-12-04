@@ -70,7 +70,7 @@ fn settle(def: &PageDef, highlight: usize, direction: Direction) -> Result<usize
 fn tapped_item(def: &PageDef, laid: &[crate::install::page_pieces::Piece]) -> Option<usize> {
     use crate::install::page_pieces::Piece;
     use rc2k_core::install::model::Owner;
-    let (x, y) = crate::shell::touch_menu::take_installer_tap()?;
+    let (x, y) = crate::input::touch_pages::take_installer_tap()?;
     let inside = |piece: &Piece| {
         let (px, py) = (piece.x as i32 as f32, piece.y as i32 as f32);
         let width = piece.width as f32;
@@ -86,7 +86,7 @@ fn tapped_item(def: &PageDef, laid: &[crate::install::page_pieces::Piece]) -> Op
     let found = found as usize;
     let usable = def.items.get(found).is_some_and(|item| !item.unusable());
     if usable {
-        crate::shell::touch_menu::tap_used();
+        crate::input::touch_pages::tap_used();
     }
     usable.then_some(found)
 }
@@ -119,7 +119,7 @@ pub fn run_page(
         i::page_actions::start(install, page, &mut def, install.highlights.get(page))?;
     // A tap on the page is for its items (`shell::touch_menu`).
     #[cfg(touch_screen)]
-    let _taps = crate::shell::touch_menu::InstallerPage::begin();
+    let _taps = crate::input::touch_pages::InstallerPage::begin();
     'page: {
         mark_highlight(list_state, &mut def, highlight);
         highlight = settle(&def, highlight, Direction::Forward)?;

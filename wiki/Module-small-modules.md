@@ -75,7 +75,7 @@ owners, so that the crate `rc2k_platform` itself names no game type.
 | `pump` | `src/shell/events.rs` | The window's, pads', keys' and fingers' events (decoded by `platform::event`) as the quit switch, focus, the pending key, the menus' keys and typed text. |
 | `main` | `src/shell/android.rs` | The Android activity's entry: prepares the folder (`platform::android::prepare`) and runs the game. |
 | `play_film_now` | `src/shell/film.rs` | Plays a film (the AVI and MPEG readers, the picture, the sound). |
-| `finger`, `tick`, `take_installer_tap` | `src/shell/touch_menu.rs` | A touch screen's gestures as the keys the menus take (touch builds). |
+| `finger`, `tick`, `take_installer_tap` | `src/shell/touch_menu.rs`, `src/input/touch_pages.rs` | A touch screen's gestures as the keys the menus take (touch builds). |
 | `follow`, `note_resize` | `src/shell/window_follow.rs` | A window the player resized is taken as the race's size (a running race's frame is made again at it). |
 | `report_timing` | `src/shell/timing_report.rs` | The log's line every five seconds on where the time went. |
 | `choose_screen_modes`, `set_mode_now`, `lock_surface`, `unlock_surface` | `src/shell/screen.rs` | The screen's modes, its pixels and its window, with `window_system.rs` (the renderer the window runs, swapped while the game runs; `window_system_panel.rs` is the handheld's version, whose panel has none of that). |

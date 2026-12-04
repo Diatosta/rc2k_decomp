@@ -122,8 +122,9 @@ mod tests {
     // are the same. It changed again with the graphics page's added items (anisotropic filtering,
     // anti-aliasing and sharp scaling rows, the button to the page's second part) and the buttons
     // pages' default controls item. The lists' hash is as it was. Then the arcade menu got six
-    // more items, for the mods' rallies, and the options menu one, the mods' page.
-    const FROZEN_MENUS: u64 = 0x773a_edf2_e4d6_66d6;
+    // more items, for the mods' rallies, and the options menu one, the mods' page. It changed again with
+    // the video card row's keys (previous and next card).
+    const FROZEN_MENUS: u64 = 0x12e8_c437_3d38_3b54;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save

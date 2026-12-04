@@ -43,6 +43,7 @@ mod mark_items;
 pub(crate) mod mods_window;
 mod palettes;
 mod panel;
+mod pictures_notice;
 pub(crate) mod render_dialog;
 mod render_progress;
 pub(crate) mod render_row;

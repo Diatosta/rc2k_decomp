@@ -47,6 +47,29 @@ impl Plot {
         ]
     }
 
+    /// The value under the window place `at`, when it is inside the plot.
+    pub fn value_at(&self, at: [f32; 2]) -> Option<(f32, f32)> {
+        let inside = at[0] >= self.at[0]
+            && at[0] <= self.at[0] + self.size[0]
+            && at[1] >= self.at[1]
+            && at[1] <= self.at[1] + self.size[1];
+        inside.then(|| {
+            (
+                self.x[0] + (at[0] - self.at[0]) / self.size[0] * (self.x[1] - self.x[0]),
+                self.y[0]
+                    + (self.at[1] + self.size[1] - at[1]) / self.size[1] * (self.y[1] - self.y[0]),
+            )
+        })
+    }
+
+    /// A filled dot of `radius` pixels on a value.
+    pub fn dot(&self, ui: &Ui, at: (f32, f32), radius: f32, colour: [f32; 4]) {
+        ui.get_window_draw_list()
+            .add_circle(self.place(at), radius, colour)
+            .filled(true)
+            .build();
+    }
+
     /// Lines at each `step_x` and `step_y`, with their values; the zero line brighter.
     pub fn grid(&self, ui: &Ui, step_x: f32, step_y: f32) {
         let list = ui.get_window_draw_list();

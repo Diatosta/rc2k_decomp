@@ -261,7 +261,10 @@ video. `--encoder software` never uses the card's. On a Radeon RX 9070 XT a 1920
 at 60 frames a second took about a quarter of the time with the card's encoder (and a fifth of
 the processor time); the log's last `video:` line says where the time of a render went (read-back
 from the card, copy, waiting for the encoder, sound, simulation and drawing). With no `ffmpeg` the frames are written as numbered PNG files in a folder named
-after the video (`run_frames/frame_000001.png`, ...) and the log says so; `ffmpeg -framerate 60
+after the video (`run_frames/frame_000001.png`, ...) and the log says so (the viewer's render dialog asks first:
+see [Differences from the original](Differences-from-the-original)); they are filtered (Sub) and deflated
+at level 2 on the processors less one threads, each frame keeping its number, which is about 200 frames a second at 1920 x 1080
+on 16 threads (a single thread at the former level took 170 ms a frame) and 1.3 MB a frame instead of 1.7; `ffmpeg -framerate 60
 -i run_frames/frame_%06d.png run.mp4` makes the video from them; the sound is
 `run_frames/audio.wav` (16-bit stereo, 44100 Hz).
 `--renderer` chooses the renderer as always: the software renderer needs no graphics card, and
@@ -294,7 +297,7 @@ The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`,
 
 | Switch | Effect |
 | --- | --- |
-| `--renderer <gpu \| gl \| software>` | What draws the 3D. `gpu` (the default): the GPU API first, then OpenGL 3.3, then the software rasteriser, each if the one before does not start. `gl`: OpenGL (desktop only), the rasteriser if it does not start. `software`: the rasteriser only, which needs no GPU and uses several processor cores. On the handheld `gles` is another name for `gpu`. Any other value stops the program before anything loads, with the names that are valid. The switch wins over the environment variable `RC2K_RENDERER`, and that over the renderer the advanced page keeps in `var/rc2k.toml`. A renderer chosen on the advanced page while the game runs is swapped in at once (desktop) and then outranks all of these until the program ends. The log's `render:` lines say which renderer started. |
+| `--renderer <gpu \| gl \| software>` | What draws the 3D. `gpu` (the default): the GPU API first, then OpenGL 3.3, then the software rasteriser, each if the one before does not start. `gl`: OpenGL (desktop only), the rasteriser if it does not start. `software`: the rasteriser only, which needs no GPU and uses several processor cores. On the handheld `gles` is another name for `gpu`. Any other value stops the program before anything loads, with the names that are valid. The switch wins over the environment variable `RC2K_RENDERER`, and that over the renderer the advanced page keeps in `var/rc2k.toml`. The graphics card the GPU renderer uses is chosen on the graphics page (video card row; where the system lists several cards, its software devices such as llvmpipe left out). A renderer chosen on the advanced page while the game runs is swapped in at once (desktop) and then outranks all of these until the program ends. The log's `render:` lines say which renderer started. |
 | `--mod-hud` | With `--render-replay`: the video shows the HUD pieces of the mods in force (without it the video has none, as it always had). |
 | `--mod-dev` | For mod authors: watch the program files (`.wasm`) of the mods in folders; one that changes is loaded again at once, in the menus or in a race. A build that fails shows its own notice. |
 | `--pointer <mouse \| touch>` | How the pages are laid out for this run: for a mouse and the keys, or for a finger (taller buttons with more room between them, hints that name the slides instead of the keys). Without it the options file's `pointer` is used, and without that the build's own: `touch` on the phones and tablets, `mouse` elsewhere. On a desktop build `touch` only shows the touch layout (the taps themselves are taken by touch builds only); the mouse and the keys still work. Any other value stops the program before anything loads. |

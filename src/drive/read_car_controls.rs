@@ -16,8 +16,8 @@ use rc2k_core::drive::replay_frames::plays_inputs;
 
 /// Does a computer drive this step?
 fn computer(shared: &RaceShared, net: &crate::net::owner::Net) -> bool {
-    // A test's switch (`tools/remote.py pilot`): the computer at a player's wheel.
-    if crate::remote::autodrive() && shared.work().current_car < shared.view().players {
+    // A held race's computer at a player's wheel (`tools/remote.py pilot`): its own controls.
+    if crate::drive::pilot::direct(net) && shared.work().current_car < shared.view().players {
         return true;
     }
     // A network race's computer drivers: every machine drives them, the host's messages keep
@@ -116,7 +116,7 @@ pub fn read_car_controls(
     race_owner.shared.work_mut().driver_start_blend = blend;
     // A test's switch (`tools/remote.py pilot`): a player's car has no computer's skill
     // (its blend near 0 holds the wanted speed down), so it drives at the full blend.
-    if crate::remote::autodrive()
+    if crate::drive::pilot::direct(net)
         && race_owner.shared.work().current_car < race_owner.shared.view().players
     {
         race_owner.shared.work_mut().driver_start_blend = 1.0f32;
@@ -135,10 +135,10 @@ pub fn read_car_controls(
     }
     // A test's switch (`tools/remote.py pilot`): a stalled car reset as a player would,
     // with the reset key.
-    if crate::remote::autodrive()
+    if crate::drive::pilot::direct(net)
         && race_owner.shared.work().current_car < race_owner.shared.view().players
     {
-        let keys = crate::remote::autodrive_keys(race_owner, race_owner.shared.car().checkpoint);
+        let keys = crate::drive::pilot::driver_keys(race_owner, race_owner.shared.car().checkpoint);
         if keys != 0 {
             // Off the throttle and on the brake while the key is held, as a player would:
             // the reset needs the car slow throughout.

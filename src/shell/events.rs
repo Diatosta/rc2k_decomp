@@ -848,6 +848,6 @@ fn set_viewer_sideways(race: &crate::race::owner::Race) {
     static IN_VIEWER: AtomicBool = AtomicBool::new(false);
     let viewing = race.course.in_race() && race.shared.replay_file().hold_car_revs;
     if IN_VIEWER.swap(viewing, Relaxed) != viewing {
-        crate::shell::touch_menu::set_direct_sideways(viewing);
+        crate::input::touch_pages::set_direct_sideways(viewing);
     }
 }

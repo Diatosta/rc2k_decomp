@@ -39,6 +39,8 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Mods in a network game**: the host's mods that change play are the session's; a machine that lacks them takes them from the host if its player agrees: [Mods](Mods#mods-in-a-network-game).
 - **Replays rendered to a video**, from the viewer's camera button in a third row and from the command line:
   [Replays](#replays).
+- **A render with no `ffmpeg` says so before it starts**, with how to get `ffmpeg`, and saves its numbered
+  pictures about thirty times faster: [Replays](#replays).
 - **A replay looks the same at every viewing** (camera cuts, lit roadside objects, particles): [Replays](#replays).
 - **The render dialog, its progress panel and the notices scale with the screen** (laid out for 600
   lines and enlarged on a taller one, so they are not tiny on a 1440-line or a phone's screen); video
@@ -88,6 +90,12 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling); there
   the same button reads "first page" and comes back, as on the advanced page; "test new mode" is on both,
   and "back" leaves the page from either. Pad, keyboard and mouse move through both like the other pages.
+- **Video card** (graphics page 1): the row, greyed in the original, names the graphics card the
+  GPU renderer runs on and, where the system lists more than one (a laptop's integrated and
+  discrete cards, two discrete cards), steps through them with the left and right keys; "test new
+  mode" then makes the renderer again on the card chosen, and it is kept in `var/rc2k.toml`. With one
+  card the row only names it, greyed; with the software rasteriser it says so. The log's `render:`
+  lines name every card the system lists and the one the renderer got.
 - **Rain and snow** (graphics page 2): on or off
   for the next race, kept in `var/ral.cfg` as before.
 - **3D resolution** (graphics page 2): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,
@@ -301,7 +309,13 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - **Pause** (a key or a button) asks the same "leave?" question as Escape, where the original
   waited for a key.
 - The developers' debug pages are a window over the game ([The debug window](The-debug-window));
-  not on 32-bit Windows or the handheld.
+  not on 32-bit Windows or the handheld. Its Driving tab puts the computer driver at the players'
+  wheels and runs the game 1x to 16x, at any moment of a race; a race the computer drove does not
+  count for the times and records, and a replay of it plays back as driven. Its Teleport tab puts
+  the first player's car on a checkpoint (a click on the plan of the line, a number, the stage's
+  start); a race with a teleport does not count either and its replay is not saved
+  by itself. A computer driver that stalls twice in one place is put on 20 checkpoints on,
+  as a teleport (its replay is then not saved either).
 
 ## Sound
 
@@ -392,7 +406,14 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   and a cancel button. Cancelling (button, Escape or a click) ends the copy and removes everything it
   wrote; when it ends well a notice says the video is ready, and the viewer is where it was. The
   copy does not save the options or the best times. Without an `ffmpeg` on the path the frames are
-  numbered pictures (a notice says so, with the folder's name). A notice also says when the encoder
+  numbered pictures: pressing "render" first opens a question that says no video can be made, that the
+  pictures are much slower and large (about so many MB for each second of the replay at the chosen size), how
+  to get `ffmpeg` on the system in use (the package manager on Linux, `ffmpeg.exe` beside `rc2k.exe` or on the
+  PATH on Windows, Homebrew on macOS), and offers "save the pictures" or "cancel" (back to the dialog); the
+  progress panel then says "saving pictures: no ffmpeg", and a notice at the end gives the folder's name.
+  The pictures are encoded on several threads (the processors less one) with a fast filter and deflate level,
+  so they come about 30 times faster than before (about 200 frames a second at 1920 x 1080 on a 16-thread
+  processor, instead of 6) and about a quarter smaller. A notice also says when the encoder
   stopped (its first message), when the card's encoder made a damaged picture and the video was
   rendered again in software, and when the sound could not be joined. From the command line, `--render-replay <slot|file> --out <video> [--size WxH]
   [--fps N] [--quality low|medium|high|best] [--no-sound] [--from SECONDS] [--to SECONDS]` does it

@@ -129,6 +129,10 @@ pub mod id {
     pub const FULL_SCREEN: u32 = FIRST + 0xE3;
     pub const BORDERLESS: u32 = FIRST + 0xE4;
     pub const CUSTOM: u32 = FIRST + 0xE5;
+    /// The graphics page's video card row where the 3D runs on the software rasteriser, and
+    /// where no card can be listed.
+    pub const GPU_SOFTWARE: u32 = FIRST + 0x1F4;
+    pub const GPU_AUTOMATIC: u32 = FIRST + 0x1F5;
     /// The advanced page's row for frames drawn between the ticks.
     pub const SMOOTH_FRAMES: u32 = FIRST + 0xB9;
     /// The advanced page's row for the controls a loaded saved game brings.
@@ -261,6 +265,16 @@ pub mod id {
     pub const RENDER_ENCODER_FAILED: u32 = FIRST + 0x179;
     pub const RENDER_ENCODER_REDONE: u32 = FIRST + 0x17A;
     pub const RENDER_SOUND_FAILED: u32 = FIRST + 0x17B;
+    /// The question asked before a render with no `ffmpeg` (its title; its text, "{}" the
+    /// megabytes a second of the replay takes; how to get `ffmpeg` on Linux, Windows and macOS;
+    /// the button that saves the pictures anyway) and the progress panel's name for that sink.
+    pub const RENDER_PICTURES_TITLE: u32 = FIRST + 0x1ED;
+    pub const RENDER_PICTURES_ASK: u32 = FIRST + 0x1EE;
+    pub const RENDER_INSTALL_LINUX: u32 = FIRST + 0x1EF;
+    pub const RENDER_INSTALL_WINDOWS: u32 = FIRST + 0x1F0;
+    pub const RENDER_INSTALL_MAC: u32 = FIRST + 0x1F1;
+    pub const RENDER_PICTURES_SAVE: u32 = FIRST + 0x1F2;
+    pub const RENDER_SINK_PICTURES: u32 = FIRST + 0x1F3;
     /// The lead-in of the dialog that goes back to the main menu ("{}" the trouble).
     pub const BACK_TO_MENU: u32 = FIRST + 0xFF;
     /// The save code page (`save_code`): its texts follow each other from the options menu's
@@ -455,6 +469,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("graphics.full_screen", id::FULL_SCREEN),
     ("graphics.borderless", id::BORDERLESS),
     ("graphics.custom", id::CUSTOM),
+    ("graphics.gpu_software", id::GPU_SOFTWARE),
+    ("graphics.gpu_automatic", id::GPU_AUTOMATIC),
     ("lobby.save_replay", id::SAVE_REPLAY),
     ("lobby.settings", id::LOBBY_SETTINGS),
     ("lobby.replay_not_saved", id::REPLAY_NOT_SAVED),
@@ -506,6 +522,13 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.render_encoder_failed", id::RENDER_ENCODER_FAILED),
     ("viewer.render_encoder_redone", id::RENDER_ENCODER_REDONE),
     ("viewer.render_sound_failed", id::RENDER_SOUND_FAILED),
+    ("viewer.render_pictures_title", id::RENDER_PICTURES_TITLE),
+    ("viewer.render_pictures_ask", id::RENDER_PICTURES_ASK),
+    ("viewer.render_install_linux", id::RENDER_INSTALL_LINUX),
+    ("viewer.render_install_windows", id::RENDER_INSTALL_WINDOWS),
+    ("viewer.render_install_mac", id::RENDER_INSTALL_MAC),
+    ("viewer.render_pictures_save", id::RENDER_PICTURES_SAVE),
+    ("viewer.render_sink_pictures", id::RENDER_SINK_PICTURES),
     ("dialog.error", id::DIALOG_ERROR),
     ("dialog.notice", id::DIALOG_NOTICE),
     ("dialog.quit", id::DIALOG_QUIT),

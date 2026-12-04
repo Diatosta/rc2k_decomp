@@ -52,7 +52,7 @@ impl PictureSurface for GameSurface<'_> {
         crate::shell::screen::lock_surface(self.0, self.1)
     }
     fn unlock(&mut self) {
-        crate::shell::screen::unlock_surface(self.0);
+        crate::gfx::surface::unlock_surface(self.0);
     }
     fn pixels(&self) -> u32 {
         crate::gfx::surface::handle(self.0)

@@ -3,26 +3,16 @@
 //! a drag is the arrow keys, a single tap is Enter on what is highlighted (wherever the finger
 //! was; it is sent once the double-tap window has passed, so a double tap never also chooses),
 //! a double tap is Escape. Nothing else acts. The pages that take their own taps
-//! (`InstallerPage`) get a tap when the finger lifts; one they act on (`tap_used`) is not the
+//! (`input::touch_pages::InstallerPage`) get a tap when the finger lifts; one they act on (`input::touch_pages::tap_used`) is not the
 //! first of a double tap.
 
 use crate::input::menu_pad::MenuAction;
+use crate::input::touch_pages::{gestures, give_installer_tap, pages_running};
 use crate::owners::Owners;
 use crate::platform::ffi::sdl;
-use rc2k_core::input::menu_touch::{Gesture, Gestures, Phase};
+use rc2k_core::input::menu_touch::{Gesture, Phase};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-
-static GESTURES: Mutex<Gestures> = Mutex::new(Gestures::new());
-
-/// How many pages that take their own taps are running (the installer's pages, the port's own
-/// dialog-style pages: they keep their own pieces and highlight, not the menus' items), so a tap
-/// is left for the innermost page to take (`take_installer_tap`). A page opened by another
-/// (the save code page's scan, a notice over it) counts one more; each leaving counts one less.
-static INSTALLER: AtomicUsize = AtomicUsize::new(0);
-
-/// The last tap on the installer's page not yet taken, in the frame's pixels.
-static INSTALLER_TAP: Mutex<Option<(f32, f32)>> = Mutex::new(None);
 
 /// The menu on show when the fingers in progress (or the tap waiting for its window) went down.
 static DOWN_ON: Mutex<Option<crate::menu::menus_store::MenuId>> = Mutex::new(None);
@@ -85,9 +75,7 @@ pub fn finger(
         return;
     };
     let menu = o.menus.screens.loop_flags.menu.get().ok();
-    let mut recogniser = GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut recogniser = gestures();
     // A tap acts once, when the finger lifts, and only on the screen it went down on: a screen
     // change drops the touches in progress.
     let mut on_screen = DOWN_ON
@@ -138,9 +126,7 @@ pub fn tick(o: &Owners<'static>, window: sdl::Window, now: u64) {
             .set_key_state(rc2k_core::input::scan_codes::ESCAPE, 0);
     }
     let menu = o.menus.screens.loop_flags.menu.get().ok();
-    let mut recogniser = GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut recogniser = gestures();
     // A finger whose lifting was never seen would make the next one a pair.
     if recogniser.drop_stale(now) > 0 {
         recogniser.take_stale();
@@ -191,28 +177,14 @@ fn act(o: &Owners<'static>, window: sdl::Window, gestures: Vec<Gesture>, now: u6
     }
 }
 
-/// Whether sideways drags give the key on the finger's side (a page that is not a carousel).
-pub fn set_direct_sideways(on: bool) {
-    GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .set_direct_sideways(on);
-}
-
 /// A finger's lifting that could not reach `finger` (no window): the finger leaves the list.
 pub fn forget(id: u64) {
-    GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .forget(id);
+    gestures().forget(id);
 }
 
 /// Every finger lifted (a race began, the app went to the background).
 pub fn release_all() {
-    GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .release_all();
+    gestures().release_all();
     forget_queued();
 }
 
@@ -261,7 +233,7 @@ fn hand_over_queued(o: &Owners<'static>) {
 /// A single tap at (`x`, `y`) in the window's pixels: Enter, wherever it was. The installer's
 /// page, which keeps pieces of its own, is given where it was in the frame's pixels instead.
 fn tap(o: &Owners<'static>, window: sdl::Window, x: f32, y: f32) {
-    if INSTALLER.load(Relaxed) == 0 {
+    if !pages_running() {
         press(o, MenuAction::Enter);
         return;
     }
@@ -284,60 +256,6 @@ fn tap(o: &Owners<'static>, window: sdl::Window, x: f32, y: f32) {
             .map(|(fx, fy)| (fx as f32, fy as f32))
         });
     if let Some(point) = point {
-        *INSTALLER_TAP
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(point);
+        give_installer_tap(point);
     }
-}
-
-/// While it lives, the page (the installer's, or a dialog-style page of the port's own) is the
-/// one taps are for. Pages may nest.
-pub struct InstallerPage;
-
-impl InstallerPage {
-    pub fn begin() -> Self {
-        INSTALLER.fetch_add(1, Relaxed);
-        set_immediate(true);
-        *INSTALLER_TAP
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        InstallerPage
-    }
-}
-
-impl Drop for InstallerPage {
-    fn drop(&mut self) {
-        if INSTALLER.fetch_sub(1, Relaxed) == 1 {
-            set_immediate(false);
-        }
-        *INSTALLER_TAP
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
-}
-
-/// Pages that take their own taps get them when the finger lifts, not after the double-tap
-/// window; the game's menus keep the window.
-fn set_immediate(on: bool) {
-    GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .set_immediate(on);
-}
-
-/// The page acted on the tap it took (it was on a button): the tap is not the first of a double
-/// tap (a double tap off a button is Back).
-pub fn tap_used() {
-    GESTURES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .tap_used();
-}
-
-/// The tap on the installer's page since the last call, if any: where, in the frame's pixels.
-pub fn take_installer_tap() -> Option<(f32, f32)> {
-    INSTALLER_TAP
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take()
 }

@@ -57,6 +57,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.window_mode = (window != Default::default()).then(|| window.name().to_owned());
     let hud_box = crate::hud::box_ratio::get();
     options.display.hud_box = (hud_box != Default::default()).then(|| hud_box.name().to_owned());
+    options.display.gpu = crate::render::gpu_choice::chosen();
     options.display.smooth_frames = crate::race::blend::smooth_on();
     options.display.hires = crate::render::hires::chosen();
     options.display.hires_memory = crate::render::hires::budget_mb();
@@ -115,6 +116,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
             .map(rc2k_core::hud::anchor::BoxRatio::of)
             .unwrap_or_default(),
     );
+    crate::render::gpu_choice::set_chosen(d.gpu.clone());
     // The size set by hand wins; else the size the file kept beyond the game's table.
     // A video's size wins over both.
     let wanted = crate::video::size()

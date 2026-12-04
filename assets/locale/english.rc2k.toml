@@ -136,6 +136,8 @@ window = "window"
 full_screen = "full screen"
 borderless = "borderless"
 custom = "custom"
+gpu_software = "not used (software)"
+gpu_automatic = "automatic"
 
 # The replay viewer's row that renders the replay to a video file.
 [viewer]
@@ -169,6 +171,13 @@ render_no_ffmpeg = "No ffmpeg was found on the PATH, so there is no video: the f
 render_encoder_failed = "The video encoder stopped: {}"
 render_encoder_redone = "The graphics card's encoder made a damaged picture, so the video was rendered again with the software encoder."
 render_sound_failed = "The sound could not be joined to the video: it has no sound."
+render_pictures_title = "No ffmpeg was found: no video can be made"
+render_pictures_ask = "The frames can be saved as numbered pictures instead. That is much slower and takes a lot of room: about {} MB for every second of the replay at this size."
+render_install_linux = "To get ffmpeg, install it with your system's package manager, for example \"sudo apt install ffmpeg\", and render again."
+render_install_windows = "To get ffmpeg, put ffmpeg.exe in the folder of rc2k.exe, or in a folder on the PATH, and render again."
+render_install_mac = "To get ffmpeg, install it with Homebrew (\"brew install ffmpeg\") and render again."
+render_pictures_save = "save the pictures"
+render_sink_pictures = "saving pictures: no ffmpeg"
 render_speed = "{} frames a second"
 render_left = "{} left"
 render_encoder = "encoder"

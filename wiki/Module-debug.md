@@ -4,7 +4,7 @@
 
 The developers' debug pages, shown as a window over the game (Ctrl+F11 opens it, Ctrl+F12
 freezes a race). The original game had these pages hidden; here they are a tabbed Dear ImGui
-window that reads the game's variables while it runs. The window exists in the 64-bit desktop
+window that reads the game's variables while it runs. Its Driving tab changes the game's behaviour: the computer at the players' wheels (`drive::pilot`) and the game's clock speed (`clock::game_speed`), which live outside the window. The window exists in the 64-bit desktop
 builds only; on other builds the module's calls do nothing.
 
 ## State
@@ -17,11 +17,11 @@ in statics (the freeze flag in `src/debug/overlay.rs`, timings in `src/debug/tim
 | Item | File | What it does |
 | --- | --- | --- |
 | `toggle`, `event`, `draw`, `is_open` | `src/debug/imgui_sdl.rs` (stand-ins in `src/debug/mod.rs` where the window is not built) | The doors the rest of the game uses: open or close, pass an input event, draw the window. |
-| `take_keys`, `frozen` | `src/debug/overlay.rs` | The two key combinations, and whether the race is frozen. |
+| `take_keys`, `frozen` | `src/debug/overlay.rs` | The key combinations (the window, the freeze, the computer driver, the game speed), and whether the race is frozen. |
 | `build` | `src/debug/ui.rs` | Builds the window's pages each frame. |
 | `imgui_sdl` | `src/debug/imgui_sdl.rs` | Dear ImGui on SDL: the window, its input and drawing. |
 | `Stage`, `start`, `stop` | `src/debug/timing.rs` | The profiler's named stages, timed by the code they wrap. |
-| `tab` | `src/debug/switches.rs`, `kstar.rs`, `dyno.rs`, `gpu_cuts.rs`, `dev_front_end.rs` | One function per tab: switches, the developers' modes, the dyno, GPU diagnostics, the developers' front-end shortcuts. |
+| `tab` | `src/debug/switches.rs`, `kstar.rs`, `dyno.rs`, `gpu_cuts.rs`, `driving.rs`, `dev_front_end.rs` | One function per tab: switches, the developers' modes, the dyno, GPU diagnostics, the computer driver and game speed, the developers' front-end shortcuts. |
 
 ## How it is laid out
 
