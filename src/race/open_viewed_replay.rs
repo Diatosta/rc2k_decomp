@@ -122,7 +122,8 @@ pub fn open_viewed_replay(
     race.viewer_buffers_mut().live_cameras =
         [crate::race::viewer_buffers_store::LIVE_CAMERA_START; 4];
     // A replay of the own format has its cars after the header and a tail to each block.
-    let own = rc2k_core::race::replay_v2::is_own_version(shared.replays().header.get_u32(VERSION_AT));
+    let own =
+        rc2k_core::race::replay_v2::is_own_version(shared.replays().header.get_u32(VERSION_AT));
     race.viewer_buffers_mut().v2 = own;
     {
         let mut v2 = replay.v2().lock();

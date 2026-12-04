@@ -49,13 +49,16 @@ fn polygon(
     texel: [f32; 2],
 ) -> Result<(), Refused> {
     crate::hud::set_batch_depth::set_batch_depth(hud, pen.vertices);
-    for (n, corner) in corners.iter().enumerate() {
-        let at = &pen.vertices.vertices[n];
-        at.x.set(corner[0]);
-        at.y.set(corner[1]);
-        at.colour.set(colour(rgba));
-        at.u.set(texel[0]);
-        at.v.set(texel[1]);
+    {
+        let mut vertices = pen.vertices.write();
+        for (n, corner) in corners.iter().enumerate() {
+            let at = &mut vertices[n];
+            at.x = corner[0];
+            at.y = corner[1];
+            at.colour = colour(rgba);
+            at.u = texel[0];
+            at.v = texel[1];
+        }
     }
     pen.polygons.scalars.borrow_mut().polygon_vertex_count = corners.len() as u32;
     crate::hud::add_polygon::add_polygon(frame, hud, pen)

@@ -268,9 +268,9 @@ pub fn set_list_pages(pages: Option<u32>) {
 
 /// The page after or before `page` on the replays' screen: the replays' five ranges, or a list's
 /// own pages.
-pub fn step_replay_page(page: u32, up: bool) -> u32 {
+pub fn step_replay_page(page: u32, up: bool, using: rc2k_core::saves::auto_slots::ListUse) -> u32 {
     match LIST_PAGES.load(std::sync::atomic::Ordering::Relaxed) {
-        0 => rc2k_core::menu::steps::replay_range(page, up),
+        0 => rc2k_core::saves::auto_slots::Kind::Replay.step_page(page, up, using),
         pages => rc2k_core::menu::steps::list_page(page, up, pages),
     }
 }

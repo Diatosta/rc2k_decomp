@@ -19,7 +19,7 @@ use crate::menu::owner::Tables;
 use crate::menu::screen_loop::Entry;
 use rc2k_core::menu::player::Player;
 use rc2k_core::menu::steps;
-use rc2k_core::saves::auto_slots::{Kind, ListUse};
+use rc2k_core::saves::auto_slots::ListUse;
 
 /// The current player's record.
 fn player<'a>(
@@ -94,7 +94,8 @@ pub(super) fn step_replay_range(
     using: ListUse,
 ) -> Result<(), BadInput> {
     let page = tables.pages.read().replay_page;
-    tables.pages.write().replay_page = Kind::Replay.step_page(page, up, using);
+    tables.pages.write().replay_page =
+        crate::screens::best_scores::step_replay_page(page, up, using);
     crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text, strings)
 }
 

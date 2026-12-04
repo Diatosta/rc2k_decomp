@@ -71,7 +71,7 @@ pub fn update_mud_texture(
         return Ok(());
     }
     // A big picture of the texture shows the mud as specks.
-    if let Some(level) = crate::d3d::device::system_level_id(texture) {
+    if let Some(level) = crate::draw_calls::texture_store::levels::system_level_id(texture) {
         crate::render::hires::paints_a_tint(level);
     }
     // The throws.

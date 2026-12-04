@@ -37,7 +37,7 @@ pub(super) fn string_frame_locked(
     Ok(())
 }
 /// A frame with a text built by the caller where the messages are, centred as they are.
-pub(super) fn text_frame(o: crate::owners::Owners<'static>, text: &[u8]) -> Result<(), Refused> {
+pub(crate) fn text_frame(o: crate::owners::Owners<'static>, text: &[u8]) -> Result<(), Refused> {
     let Some(locked) = lock_surface(o.gfx, o.system) else {
         return Ok(());
     };

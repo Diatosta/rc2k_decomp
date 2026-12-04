@@ -146,7 +146,7 @@ fn part_of(race: &Race, views: u32, player: usize, screen: (u32, u32)) -> Option
     let split = if views > 2 {
         Split::many(views, crate::race::split_layout::index())
     } else {
-        Split::of(2, race.shared.vars.get().split.get() == 1)
+        Split::of(2, race.shared.vars().split == 1)
     };
     split.and_then(|split| split.part_of(views, player as u32, screen))
 }
@@ -219,9 +219,9 @@ pub(crate) fn draw(
     let mut guard = engine();
     let engine = guard.get_or_insert_with(Engine::default);
     engine.frame += 1;
-    let screen = pen.system.session.screen.get();
-    let screen = (screen.width.get(), screen.height.get());
-    let views = race.shared.view.get().views.get();
+    let screen = pen.system.session.screen.copied();
+    let screen = (screen.width, screen.height);
+    let views = race.shared.view().views;
     let mode = if race.course.replay_mode() == 2 {
         ViewMode::Replay
     } else {

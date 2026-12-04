@@ -98,7 +98,7 @@ fn pick_web(o: Owners<'static>) -> Pick {
 #[cfg(not(web))]
 fn pick_desktop(o: Owners<'static>, folder: bool) -> Pick {
     use crate::platform::ffi::sdl;
-    let window = crate::platform::SCREEN
+    let window = crate::shell::screen::SCREEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()

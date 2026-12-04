@@ -1028,7 +1028,7 @@ impl RecordRef {
     /// The record, to write; refused for the end mark.
     pub fn record_mut(self, stages: &mut StageTables) -> Result<&mut Record, BadInput> {
         self.table
-            .rows_mut(stages)
+            .rows_mut(stages)?
             .get_mut(self.index)
             .ok_or(BadInput("a table's end mark read as a record"))
     }

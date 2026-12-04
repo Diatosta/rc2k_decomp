@@ -5,8 +5,8 @@
 use crate::errors::{BadInput, Refused};
 use crate::menu::name_lists::NAME_LEN;
 use crate::owners::Owners;
-use crate::race::replay::{SLOT_NONE, SLOTS};
-use crate::strings::append_string_by_id::{StringOwners, own_text, push_string};
+use crate::race::replay::{LISTED, SLOT_NONE, SLOTS};
+use crate::strings::append_string_by_id::{own_text, push_string};
 use rc2k_core::mods::rally::COURSES;
 use rc2k_core::stage_edit::list::{game_label, mod_label};
 use rc2k_core::strings::own::id;
@@ -35,7 +35,7 @@ fn page_of(all: &[Choice], last: Choice) -> u32 {
 /// The text of string `string`.
 fn game_text(o: Owners<'static>, string: u32) -> Result<Vec<u8>, BadInput> {
     let mut text = Vec::new();
-    push_string(StringOwners::of(o), &mut text, string)?;
+    push_string(o.string_owners(), &mut text, string)?;
     Ok(text)
 }
 
@@ -45,10 +45,8 @@ fn game_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadInput> {
     let not_found =
         BadInput("a course of the editor's list that is in no track of the stage tables");
     let track = rc2k_core::mods::rally::track_of_course(course).ok_or(not_found)?;
-    let entry = o
-        .system
-        .records()
-        .stage_tables
+    let stages = o.system.records().stage_tables();
+    let entry = stages
         .trak_pak
         .tracks
         .get(track as usize)
@@ -113,14 +111,14 @@ pub fn pick(
         labels.get(),
         pages.read().replay_page,
     );
-    let mut table = [0u8; SLOTS * NAME_LEN];
+    let mut table = [0u8; LISTED * NAME_LEN];
     for (slot, name) in shown.iter().enumerate() {
         // A slot holds a name and its closing zero.
         let len = name.len().min(NAME_LEN - 1);
         table[slot * NAME_LEN..][..len].copy_from_slice(&name[..len]);
     }
     replays.names.write(&table);
-    replays.kinds.write(&[SLOT_NONE; SLOTS]);
+    replays.kinds.write(&[SLOT_NONE; LISTED]);
     labels.set(crate::menu::menus_store::LabelData {
         string: id::STAGE_LIST_TITLE,
         ..held.2
@@ -133,7 +131,7 @@ pub fn pick(
     replays.kinds.write(&held.1);
     labels.set(held.2);
     pages.write().replay_page = held.3;
-    Ok(all.get(slot? as usize).copied())
+    Ok(slot?.and_then(|slot| all.get(slot as usize).copied()))
 }
 
 #[cfg(test)]

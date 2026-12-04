@@ -5,10 +5,10 @@
 //! in the menus. The texts (names) are the game's own, in the language the game loaded.
 
 use crate::errors::BadInput;
-use crate::menu::cars_store::CarTables;
+use crate::game_data::cars_store::CarTables;
 use crate::owners::Owners;
 use crate::records::stages_store::{StageTables, TrackField};
-use crate::strings::append_string_by_id::{StringOwners, push_string};
+use crate::strings::append_string_by_id::push_string;
 use rc2k_core::content::registry::{
     GAME_RALLIES, GAME_STAGES, GameCar, GameContent, GameStage, ModRows, Registry,
 };
@@ -90,10 +90,10 @@ pub(crate) fn mod_rows() -> ModRows {
 /// Refused, in words: a string of the tables the game cannot make, or rows that are not the game's
 /// (`Registry::build`).
 pub(crate) fn registry(o: Owners<'static>) -> Result<Registry, String> {
-    let strings = StringOwners::of(o);
+    let strings = o.string_owners();
     let content = game_content(
         &o.system.records().stage_tables(),
-        &o.menus.cars.table.read(),
+        &o.data.cars.table.read(),
         |id| {
             let mut bytes = Vec::new();
             push_string(strings, &mut bytes, id)?;
@@ -107,7 +107,7 @@ pub(crate) fn registry(o: Owners<'static>) -> Result<Registry, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::menu::cars_store::CarTable;
+    use crate::game_data::cars_store::CarTable;
     use rc2k_core::mods::rally::COURSES;
 
     /// The registry with no mod is the game's tables: the rallies' stages, the stages' track
@@ -127,7 +127,7 @@ mod tests {
             for (k, stage) in rally.stages.iter().enumerate() {
                 let track = n * 6 + k;
                 assert_eq!(stage.place, COURSES[track]);
-                assert_eq!(stage.place, stages.trak_pak.tracks[track].stage.get());
+                assert_eq!(stage.place, stages.trak_pak.tracks[track].stage);
                 // The forward set's stage k of the rally is the track's.
                 assert_eq!(stages.events[6 + n].records[1 + k].track() as usize, track);
             }

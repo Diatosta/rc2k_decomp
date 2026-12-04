@@ -270,7 +270,7 @@ pub fn stick_at_start() {
 }
 
 /// The stand-in gamepad (`gamepad attach`): its id and its handle, open for setting its values.
-static GAMEPAD: Mutex<Option<(SDL_JoystickID, sdl_input::Joystick)>> = Mutex::new(None);
+static GAMEPAD: Mutex<Option<(sdl_input::JoystickId, sdl_input::Joystick)>> = Mutex::new(None);
 
 /// The stand-in gamepad's commands: `attach`, `axis n v`, `button n 0|1`, `detach` (SDL's gamepad
 /// axis and button numbers; a trigger rests at -32768).
@@ -449,7 +449,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
             .collect::<Vec<_>>()
             .join(","),
         screens.event.read().shown.car,
-        CAR.input_throttle.get()
+        CAR.input_throttle
     )
 }
 

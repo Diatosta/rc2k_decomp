@@ -80,7 +80,10 @@ fn row_place(race: &Race) -> Result<Option<Place>, Refused> {
         return Ok(None);
     };
     let uv = race.viewer_panel().rectangle_at(offset)?;
-    let (upper, lower) = (item_place_of(race, 0)?, item_place_of(race, *LOWER_ROW.start())?);
+    let (upper, lower) = (
+        item_place_of(race, 0)?,
+        item_place_of(race, *LOWER_ROW.start())?,
+    );
     Ok(Some(Place {
         uv,
         width: (uv[2] as i32).unsigned_abs(),

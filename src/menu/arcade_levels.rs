@@ -69,7 +69,7 @@ pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
     }
     let stages = &*o.system.records().stage_tables();
     let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
-    let cheat = o.menus.play.cheats.read().cheats & rc2k_core::menu::arcade_event::CHEAT != 0;
+    let cheat = o.data.cheats.read().cheats & rc2k_core::menu::arcade_event::CHEAT != 0;
     o.race.shared.state.data_mut().settings.direction =
         stages.direction_of(record, 1) ^ u32::from(cheat);
     Ok(())

@@ -13,7 +13,6 @@
 //! times), the championship rallies' best times, and the record holders of every stage record.
 
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::Run as _;
 use crate::owners::Owners;
 use rc2k_core::mods::play_set::PlaySet;
 use rc2k_core::mods::rally_records::{GAME_TABLES, GameRecords, HOLDER_WORDS, RALLY_TIMES_LEN};
@@ -72,14 +71,15 @@ fn capture(o: Owners<'static>) -> Result<Snapshot, BadInput> {
         *table = o.saves.best_tables.typed(n).bytes()?;
     }
     let mut rally_times = Vec::with_capacity(RALLY_TIMES_LEN);
-    for rally in &o.saves.rally_times.rallies {
-        rally_times.extend(crate::saves::options_state::Field::TimeEntries(rally).read()?);
+    for rally in 0..o.saves.rally_times.rallies.len() {
+        rally_times.extend(o.saves.rally_times.table_bytes(rally));
     }
     let stages = &o.system.records().stage_tables();
     let mut holders = Vec::with_capacity(holder_count(o));
     for table in crate::menu::set_up_front_end::record_tables(o.system) {
         for record in table.rows(stages) {
-            holders.extend(HOLDER_WORDS.map(|w| record.bits(w)));
+            let words = record.to_words();
+            holders.extend(HOLDER_WORDS.map(|w| words[w]));
         }
     }
     Ok(Snapshot {
@@ -106,21 +106,15 @@ fn restore(o: Owners<'static>, records: &Snapshot) -> Result<(), BadInput> {
         o.saves.best_tables.typed(n).set_bytes(bytes)?;
     }
     let each = RALLY_TIMES_LEN / o.saves.rally_times.rallies.len();
-    for (rally, bytes) in o
-        .saves
-        .rally_times
-        .rallies
-        .iter()
-        .zip(records.rally_times.chunks(each))
-    {
-        crate::saves::options_state::Field::TimeEntries(rally).write(bytes)?;
+    for (rally, bytes) in records.rally_times.chunks(each).enumerate() {
+        o.saves.rally_times.set_table_bytes(rally, bytes);
     }
-    let stages = &o.system.records().stage_tables();
+    let mut stages = o.system.records().stage_tables_mut();
     let mut words = records.holders.iter();
     for table in crate::menu::set_up_front_end::record_tables(o.system) {
-        for record in table.rows(stages) {
+        for record in table.rows_mut(&mut stages)? {
             for w in HOLDER_WORDS {
-                record.set_bits(w, *words.next().ok_or(WRONG)?);
+                record.set_word(w, *words.next().ok_or(WRONG)?);
             }
         }
     }

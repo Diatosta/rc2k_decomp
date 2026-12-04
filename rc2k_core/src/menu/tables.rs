@@ -187,7 +187,11 @@ mod tests {
         assert_eq!([advanced.id, save.id, mods.id, back.id], [7, 8, 9, 10]);
         for (n, item) in menu.items.iter().enumerate() {
             assert_eq!(item.id as usize, n + 1);
-            assert!(item.links[..2].iter().all(|&l| (1..=10).contains(&l.word())));
+            assert!(
+                item.links[..2]
+                    .iter()
+                    .all(|&l| (1..=10).contains(&l.word()))
+            );
         }
         // Up from an item is the one above it, down the one below, with the ends joined.
         for (n, item) in menu.items.iter().enumerate() {

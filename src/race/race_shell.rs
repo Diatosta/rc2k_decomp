@@ -162,7 +162,7 @@ pub fn set_start_states(
         // A car a mod adds is a car of this race only while the mod is in force; in a network
         // game the mods in force are the session's, the same on every machine.
         let (cars, limit) = if one {
-            let race_cars = shared.view.get().race_cars.get() as usize;
+            let race_cars = shared.view().race_cars as usize;
             (
                 race_cars.clamp(1, 8),
                 crate::race::active_cars::count() as u32,
@@ -173,9 +173,9 @@ pub fn set_start_states(
                 crate::race::active_cars::count() as u32,
             )
         };
-        if shared.vars.get().race_car_kinds[..cars]
+        if shared.vars().race_car_kinds[..cars]
             .iter()
-            .any(|kind| kind.get() >= limit)
+            .any(|&kind| kind >= limit)
         {
             return Err(BadInput(if one {
                 "a car the session's mods do not have"

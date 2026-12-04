@@ -54,8 +54,7 @@ pub(super) fn run(o: Owners<'static>, reloads: Reloads, records: bool) -> Result
 fn language(o: Owners<'static>) -> Result<(), Refused> {
     let units = crate::strings::units::units(o.strings);
     let players: Vec<u32> = o
-        .menus
-        .play
+        .data
         .slots
         .records
         .iter()
@@ -66,7 +65,7 @@ fn language(o: Owners<'static>) -> Result<(), Refused> {
     };
     crate::language::load_language::load_language(o, compile)?;
     crate::strings::units::set_units(o.strings, units);
-    for (record, units) in o.menus.play.slots.records.iter().zip(players) {
+    for (record, units) in o.data.slots.records.iter().zip(players) {
         record.update(|p| p.metric_units = units);
     }
     Ok(())
@@ -86,7 +85,7 @@ fn fonts(o: Owners<'static>) -> Result<(), Refused> {
 fn sounds(o: Owners<'static>) -> Result<(), Refused> {
     crate::sound::stop_music::stop_music(o);
     crate::sound::queue::send_command_in(o.audio, rc2k_core::audio::commands::Command::Free);
-    crate::sound::wait_for_commands::wait_in_game(o);
+    crate::sound::wait_for_commands::wait_for_sound_commands(o);
     crate::sound::apply_settings::apply_settings(o)
 }
 

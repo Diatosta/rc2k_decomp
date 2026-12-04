@@ -151,8 +151,8 @@ fn commit_stores(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
                 return Err(BadInput("a saved game file could not be written").into());
             }
             // The slot's own-format file would be read in its place.
-            crate::files::directories::delete_file(&crate::saves::read_savegame_slot::own_path(
-                &path,
+            crate::files::directories::delete_file(&crate::files::host_path(
+                &crate::saves::read_savegame_slot::own_path(&path),
             ));
             crate::saves::read_savegame_slot::read_savegame_slot_in(o.saves, u32::from(g.slot))?;
         }

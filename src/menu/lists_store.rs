@@ -756,7 +756,7 @@ impl MenuLists {
         let own = self.stored_list_len(parts, list)?;
         match car_lists::entry_among(own, added, n) {
             car_lists::Entry::Kept(n) => self.stored_car_entry(parts, list, n),
-            car_lists::Entry::Added(k) => Ok(crate::menu::cars_store::car_handle(
+            car_lists::Entry::Added(k) => Ok(crate::game_data::cars_store::car_handle(
                 rc2k_core::race::car_def::CARS + k as usize,
             )),
             car_lists::Entry::End => Ok(u32::MAX),

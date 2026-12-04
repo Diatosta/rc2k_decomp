@@ -114,7 +114,7 @@ pub fn write_built(saves: &Saves, path: &[u8]) -> Result<Written, Refused> {
     if own.fits_original() {
         Ok(write_file_from(path, &bytes[..FILE_LEN])?.into())
     } else {
-        crate::files::directories::delete_file(path);
+        crate::files::directories::delete_file(&crate::files::host_path(path));
         Ok(Written::Whole)
     }
 }

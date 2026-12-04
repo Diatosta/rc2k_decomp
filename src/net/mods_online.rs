@@ -123,8 +123,10 @@ fn wait(
             return Ok(Waited::TimedOut);
         }
         let shown = rc2k_core::files::ansi::ansi_bytes(&text());
-        crate::net::lobby::run_frame(o, || crate::net::message_frame::text_frame(o, &shown))?;
-        if crate::input::take_key::take_key(o.input) == rc2k_core::menu::keys::ESCAPE {
+        crate::net::lobby::run_frame(o, || {
+            crate::menu::net_screens::message_frame::text_frame(o, &shown)
+        })?;
+        if crate::input::take_key::take_key(o.input) == rc2k_core::input::scan_codes::ESCAPE {
             return Ok(Waited::Cancelled);
         }
         std::thread::sleep(Duration::from_millis(5));

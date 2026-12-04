@@ -6,7 +6,6 @@
 //! mod, else made up as the game makes up its own (a random driver at the class's time).
 
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::Run as _;
 use crate::owners::Owners;
 use crate::records::mod_rallies::ModRallyTable;
 use crate::records::stages_store::RecordTable;
@@ -75,7 +74,7 @@ fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> Sta
     let record = &RecordTable::Mod(k).rows(stages)[1 + n];
     StageRecords {
         times,
-        holders: HOLDER_WORDS.map(|w| record.bits(w)),
+        holders: HOLDER_WORDS.map(|w| record.to_words()[w]),
     }
 }
 
@@ -120,10 +119,13 @@ fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRe
                 }
             });
         }
-        let record = &RecordTable::Mod(k).rows(stages)[1 + n];
-        for (&w, &v) in HOLDER_WORDS.iter().zip(&stage.holders) {
-            record.set_bits(w, v);
-        }
+        stages.change_mod_rally(k, |rally| {
+            if let Some(record) = rally.events.records.get_mut(1 + n) {
+                for (&w, &v) in HOLDER_WORDS.iter().zip(&stage.holders) {
+                    record.set_word(w, v);
+                }
+            }
+        });
     }
 }
 
@@ -131,16 +133,25 @@ fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRe
 /// times at the stage's class time.
 fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), Refused> {
     use crate::saves::default_times::{GameSource, apply as put, read_record, to_nowhere};
-    let stages = &o.system.records().stage_tables();
-    let so = crate::strings::append_string_by_id::StringOwners::of(*o);
+    let so = o.string_owners();
     let rally = RecordTable::Mod(k);
+    // The holders are made in a scratch table of the game's shape (a mod's rally is made from the
+    // mods in force and kept in no file), then put in the rally's.
+    let mut scratch = crate::records::stages_store::StageTables::new();
+    scratch.events[0] = table.events;
     crate::records::default_stage_records::default_stage_records(
         so,
-        o.menus,
         &o.race.shared.random,
-        stages,
-        rally,
+        &mut scratch,
+        RecordTable::Event(0),
+        o.data,
     )?;
+    let made = scratch.events[0];
+    o.system
+        .records()
+        .stage_tables()
+        .change_mod_rally(k, |rally| rally.events = made);
+    let stages = &*o.system.records().stage_tables();
     // The times are made as for the original stage (the maker knows the game's 36 only), then
     // put in the rally's own slots.
     let six = (0..STAGES)
@@ -157,7 +168,7 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
         &mut GameSource {
             log: &mut to_nowhere,
             so,
-            menus: o.menus,
+            data: o.data,
             race: o.race,
         },
         &[six],
@@ -185,11 +196,11 @@ fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
     if k >= rc2k_core::menu::arcade::MOST_MOD_LEVELS {
         return Ok(());
     }
-    let so = crate::strings::append_string_by_id::StringOwners::of(*o);
+    let so = o.string_owners();
     let entries = rc2k_core::saves::defaults::class_times(&mut GameSource {
         log: &mut to_nowhere,
         so,
-        menus: o.menus,
+        data: o.data,
         race: o.race,
     })?;
     o.saves.best_tables.level_scores.with(|t| {

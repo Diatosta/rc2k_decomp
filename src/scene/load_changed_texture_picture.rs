@@ -37,7 +37,7 @@ pub fn load_changed_texture_picture(
     };
     let (loaded, big) = load_texture_picture(race, gfx, wanted, texture, scene, system)?;
     // The texture is given another picture: the one it had is dropped before the upload's writes.
-    let level = crate::d3d::device::system_level_id(texture);
+    let level = crate::draw_calls::texture_store::levels::system_level_id(texture);
     if let Some(level) = level {
         crate::render::hires::forget(level);
     }

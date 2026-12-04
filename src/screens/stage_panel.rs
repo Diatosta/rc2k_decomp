@@ -118,7 +118,7 @@ pub(super) fn draw_stage_body_in(
         crate::mods::stage_redirect::select(
             o.system
                 .records()
-                .stage_tables
+                .stage_tables()
                 .mod_stage_of(record)
                 .as_ref(),
         );

@@ -10,11 +10,11 @@ use crate::platform::caps;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::menu::items::Look;
-use rc2k_core::screens::menus::Behind;
 use rc2k_core::options::advanced::{
     Kind, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS, Renderer,
     mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
 };
+use rc2k_core::screens::menus::Behind;
 use rc2k_core::screens::settings_pages::SPLIT_LEFT_CHARS;
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;

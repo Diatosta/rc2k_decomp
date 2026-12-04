@@ -8,7 +8,6 @@
 //! They are in none of the game's files: the best times and holders are kept in
 //! `var\rc2k_mods.toml` (`crate::saves::mod_records`).
 
-use crate::memory::session::Run as _;
 use crate::mods::{ModRally, ModStage};
 use crate::records::stages_store::{EventRecords, Record, RecordRef, RecordTable, StageTables};
 use rc2k_core::mods::rally::{Direction, STAGES};
@@ -41,6 +40,22 @@ impl Generations {
         current.get_or_insert_with(|| Box::leak(make().into_boxed_slice()))
     }
 
+    /// The generation in force with rally `k`'s table changed by `change`: a new generation (the
+    /// old one stays, lent out as it was). Nothing is made when there is no generation.
+    fn changed(&self, k: usize, change: impl FnOnce(&mut ModRallyTable)) {
+        let mut current = self
+            .current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(tables) = *current {
+            let mut next = tables.to_vec();
+            if let Some(table) = next.get_mut(k) {
+                change(table);
+                *current = Some(Box::leak(next.into_boxed_slice()));
+            }
+        }
+    }
+
     /// The next `get` makes the tables again from the mods then in force.
     fn forget(&self) {
         *self
@@ -51,6 +66,7 @@ impl Generations {
 }
 
 /// A mod's rally as a table of the stage choice.
+#[derive(Clone)]
 pub struct ModRallyTable {
     pub rally: ModRally,
     /// The text id of the rally's name.
@@ -76,7 +92,7 @@ fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u
     let event =
         stage.track as usize / STAGES + usize::from(stage.direction == Direction::Forward) * 6;
     let original = &stages.events[event].records[1 + stage.track as usize % STAGES];
-    let mut words = std::array::from_fn(|k| original.bits(k));
+    let mut words = original.to_words();
     words[15] = slot;
     for k in rc2k_core::mods::rally_records::HOLDER_WORDS {
         words[k] = 0;
@@ -100,6 +116,12 @@ impl StageTables {
     /// force changed (`mods::apply`).
     pub fn remake_mod_rallies(&self) {
         self.mod_rallies.forget();
+    }
+
+    /// Rally `k`'s table changed by `change` (its records' holders, when saved ones are put in).
+    pub fn change_mod_rally(&self, k: usize, change: impl FnOnce(&mut ModRallyTable)) {
+        self.mod_rallies();
+        self.mod_rallies.changed(k, change);
     }
 
     pub fn mod_rally_count(&self) -> usize {
@@ -169,7 +191,7 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
     let mut rows = [[0; Record::WORDS]; 7];
     // The header is the forward set's of the first stage's rally, with this rally's name.
     let header = &stages.events[6 + rally.stages[0].track as usize / STAGES].records[0];
-    rows[0] = std::array::from_fn(|k| header.bits(k));
+    rows[0] = header.to_words();
     rows[0][14] = name_id;
     let mut original_slots = [0; STAGES];
     for n in 0..STAGES {
@@ -182,7 +204,7 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         rally,
         name_id,
         first_slot,
-        events: EventRecords::new(rows),
+        events: EventRecords::new(rows.map(Record::from_words)),
         original_slots,
     }
 }
@@ -264,7 +286,7 @@ mod tests {
                 0
             );
         }
-        assert_eq!(t.events.end.get(), u32::MAX);
+        assert_eq!(t.events.end, u32::MAX);
     }
 
     /// The core's course list is the game's stage table: every course is a track's stage number,
@@ -274,7 +296,7 @@ mod tests {
     fn every_course_is_a_track_the_game_runs_both_ways() {
         let stages = StageTables::new();
         for (track, course) in COURSES.iter().enumerate() {
-            assert_eq!(stages.trak_pak.tracks[track].stage.get(), *course);
+            assert_eq!(stages.trak_pak.tracks[track].stage, *course);
             for event in [track / 6, 6 + track / 6] {
                 let row = &stages.events[event].records[1 + track % 6];
                 assert_eq!(row.track() as usize, track, "event {event}");

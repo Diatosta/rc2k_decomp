@@ -1157,12 +1157,12 @@ pub fn reset_stale_cars(o: Owners<'static>) -> Result<(), Refused> {
 
 /// A player whose car is numbered `limit` or more has the game's first car, with its class.
 pub fn reset_cars_past(o: Owners<'static>, limit: u32) -> Result<(), Refused> {
-    for record in &o.menus.play.slots.records {
+    for record in &o.data.slots.records {
         if record.get().car_number < limit {
             continue;
         }
-        let first = crate::menu::cars_store::car_entry(o.menus, 0)?;
-        let car = crate::menu::cars_store::description(&o.menus.cars.table, first)?;
+        let first = crate::game_data::cars_store::car_entry(&o.data.cars.table, 0)?;
+        let car = crate::game_data::cars_store::description(&o.data.cars.table, first)?;
         record.update(|p| p.take_car(car.car, car.class));
     }
     Ok(())

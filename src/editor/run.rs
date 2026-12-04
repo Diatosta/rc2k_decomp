@@ -496,23 +496,23 @@ pub(super) fn forward(camera: &Camera) -> [f64; 3] {
 
 /// The car's camera set to the editor's: what the frame draws the view from.
 fn show_camera(race: &Race, camera: &Camera) {
-    let car = &race.car_blocks().cars[0];
+    let mut blocks = race.car_blocks_mut();
+    let car = &mut blocks.cars[0];
     for (k, v) in camera.place.iter().enumerate() {
-        car.camera_position
-            .set_bits_at(k, (v * f64::from(UNIT)).round() as i32 as u32);
+        car.camera_position[k] = f32::from_bits((v * f64::from(UNIT)).round() as i32 as u32);
     }
-    car.camera_heading.set(engine_turn(camera.yaw));
-    car.camera_pitch.set(engine_turn(PITCH_SIGN * camera.pitch));
-    car.camera_roll_turn.set(0);
-    car.camera_offset_turns.set_bits([0; 3]);
+    car.camera_heading = engine_turn(camera.yaw);
+    car.camera_pitch = engine_turn(PITCH_SIGN * camera.pitch);
+    car.camera_roll_turn = 0;
+    car.camera_offset_turns = [0.0; 3];
 }
 
 /// The camera put behind the first car, looking along it.
 fn behind_car(race: &Race) -> Camera {
     let car = &race.car_blocks().cars[0];
     let at: [f64; 3] =
-        std::array::from_fn(|k| f64::from(car.position.bits_at(k) as i32) / f64::from(UNIT));
-    let yaw = radians_of(car.car_heading.get());
+        std::array::from_fn(|k| f64::from(car.position[k].to_bits() as i32) / f64::from(UNIT));
+    let yaw = radians_of(car.car_heading);
     let mut camera = Camera {
         place: at,
         yaw,
@@ -971,7 +971,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             k => held(k),
         }
     };
-    let pressed = |k: usize| devices.keys_pressed.get(k) & 1 != 0;
+    let pressed = |k: usize| devices.keys_pressed.byte(k) & 1 != 0;
     let control = down(key::CONTROL);
     let eaten = std::mem::take(&mut editor.escape_eaten);
     if pressed(key::ESCAPE) && !eaten {
@@ -1135,14 +1135,14 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
 /// The editor's loop with the race's HUD off (the countdown, the clock, the gauges, the map): the
 /// race's own "no place" state, which its panel and mirror are not drawn in, is set for the loop.
 fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
-    race.replay.finish_mut().no_place = 1;
+    race.replay.finish_mut().no_place = true;
     // The race is frozen while the editor is open, so the engine's sound has no new revs to follow:
     // held (as a replay's are), it stays at what the frozen car has instead of going on rising by
     // the last change for as long as the editor is open.
-    race.shared.replay_file().hold_car_revs.set(1);
+    race.shared.replay_file_mut().hold_car_revs = true;
     let result = frames(race, o);
-    race.shared.replay_file().hold_car_revs.set(0);
-    race.replay.finish_mut().no_place = 0;
+    race.shared.replay_file_mut().hold_car_revs = false;
+    race.replay.finish_mut().no_place = false;
     result
 }
 
@@ -1342,15 +1342,15 @@ fn template_record(race: &Race, editor: &Editor, texture: u16) -> Result<[u8; 0x
 fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let system = o.system;
     for c in 0..8 {
-        race.car_blocks().cars[c as usize].reset_marker.set(10);
+        race.car_blocks_mut().cars[c as usize].reset_marker = 10;
     }
     system.window_loop().paused.set(0);
-    race.shared.vars.get().scene_switch.set(0);
+    race.shared.vars_mut().scene_switch = false;
     crate::drive::race_parts::restart_clock(race, &system.session.picture_clock);
     let mut last = Instant::now();
     loop {
         crate::drive::race_parts::restart_clock(race, &system.session.picture_clock);
-        if system.session.flags.window_active.get() == 0 {
+        if !system.session.flags.window_active.is_set() {
             std::thread::sleep(std::time::Duration::from_millis(20));
             last = Instant::now();
             continue;
@@ -1436,8 +1436,8 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
 fn silence_controls(o: Owners<'static>) {
     let devices = &o.input.devices;
     for key in 0..crate::input::store::KEYS {
-        devices.keys_down.set(key, 0);
-        devices.keys_now.set(key, 0);
-        devices.keys_pressed.set(key, 0);
+        devices.keys_down.set_byte(key, 0);
+        devices.keys_now.set_byte(key, 0);
+        devices.keys_pressed.set_byte(key, 0);
     }
 }

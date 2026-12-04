@@ -331,8 +331,8 @@ mod tests {
             nearest_camera_1: [0; ROOM],
             nearest_camera_2: [0; ROOM],
             line_length: 0,
-            replay_cameras_1: [0; 1024],
-            replay_cameras_2: [0; 1024],
+            replay_cameras_1: [0; CAMERAS],
+            replay_cameras_2: [0; CAMERAS],
         });
         let mut plain = Box::new(Checkpoints::new());
         let mut next = 0u32;

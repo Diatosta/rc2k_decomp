@@ -8,9 +8,8 @@
 )]
 
 use crate::errors::BadInput;
-use crate::memory::session::Cell32;
 use crate::physics::car_store::Car;
-use crate::physics::reset_car_grades::gauges;
+use crate::physics::reset_car_grades::gauge_bits;
 use crate::race::owner::Race;
 use rc2k_core::race::snapshot::{
     BLOCK_SPLITS, CarSnapshot, RaceSnapshot, RawCar, ViewSnapshot, Weather,
@@ -22,36 +21,36 @@ const ARCADE_RUN_KIND: u32 = 2;
 
 /// The figures of block `block`'s car, as the HUD reads them.
 fn raw_car(race: &Race, block: usize) -> Result<RawCar, BadInput> {
-    let car: &Car = race
-        .car_blocks()
+    let blocks = race.car_blocks();
+    let car: &Car = blocks
         .cars
         .get(block)
         .ok_or(BadInput("a car block past the blocks"))?;
-    let part = race
-        .car_parts()
+    let parts = race.car_parts();
+    let part = parts
         .cars
         .get(block)
         .ok_or(BadInput("a car's drawing state past the blocks"))?;
-    let place = if race.shared.vars.get().run_kind.get() == ARCADE_RUN_KIND {
-        car.mode2_place.get()
+    let place = if race.shared.vars().run_kind == ARCADE_RUN_KIND {
+        car.mode2_place
     } else {
-        car.two_car_place.get()
+        car.two_car_place
     };
-    let words = gauges(car);
-    let gauge_bits: [u32; DAMAGE_GAUGES] = std::array::from_fn(|k| words[k].bits());
+    let words = gauge_bits(car);
+    let gauge_bits: [u32; DAMAGE_GAUGES] = std::array::from_fn(|k| words[k]);
     Ok(RawCar {
         slot: block as u8,
         place,
-        checkpoint: car.checkpoint.get(),
-        speed_digits: car.engine_sound_speed_int.get(),
-        dial: rc2k_core::race::panel::shown_whole(part.shown_engine_speed.get()) as u32,
-        gear: car.gear.get(),
-        steering: car.steering.get() as i32,
-        throttle: car.throttle.get(),
-        brake: car.brake.get(),
-        stage_time: car.stage_time.get() as i32,
-        splits_passed: car.splits_passed.get(),
-        split_times: std::array::from_fn::<u32, BLOCK_SPLITS, _>(|k| car.split_times[k].get()),
+        checkpoint: car.checkpoint,
+        speed_digits: car.engine_sound_speed_int,
+        dial: rc2k_core::race::panel::shown_whole(part.shown_engine_speed) as u32,
+        gear: car.gear,
+        steering: car.steering as i32,
+        throttle: car.throttle,
+        brake: car.brake,
+        stage_time: car.stage_time as i32,
+        splits_passed: car.splits_passed,
+        split_times: std::array::from_fn::<u32, BLOCK_SPLITS, _>(|k| car.split_times[k]),
         gauges: gauge_bits,
     })
 }
@@ -59,16 +58,13 @@ fn raw_car(race: &Race, block: usize) -> Result<RawCar, BadInput> {
 /// The weather the effects run now.
 pub(crate) fn weather(effects: &crate::effects::owner::Effects) -> Result<Weather, BadInput> {
     let marks = effects.settings()?;
-    Ok(Weather::of_effects(
-        marks.rain_drops.get(),
-        marks.snow_flakes.get(),
-    ))
+    Ok(Weather::of_effects(marks.rain_drops, marks.snow_flakes))
 }
 
 /// The cars of the race, by block number: every car that has a block, at most `MAX_HUD_CARS`.
 fn blocks_in_race(race: &Race) -> Result<Vec<usize>, BadInput> {
-    let work = race.shared.work.get();
-    let count = (race.shared.view.get().race_cars.get() as usize).max(1);
+    let work = race.shared.work();
+    let count = (race.shared.view().race_cars as usize).max(1);
     let mut blocks = Vec::new();
     for n in 0..count.min(MAX_HUD_CARS) {
         if work.has_car_block(n) {
@@ -85,7 +81,7 @@ pub(crate) fn take(
     effects: &crate::effects::owner::Effects,
     player: usize,
 ) -> Result<RaceSnapshot, BadInput> {
-    let viewed = race.shared.view.get().view_number(player)?;
+    let viewed = race.shared.view().view_number(player)?;
     let cars = blocks_in_race(race)?
         .into_iter()
         .map(|block| {
@@ -99,8 +95,7 @@ pub(crate) fn take(
         .cars
         .get(viewed)
         .ok_or(BadInput("a view's car block past the blocks"))?
-        .camera_view
-        .get();
+        .camera_view;
     let view = ViewSnapshot {
         player: player as u8,
         car: viewed as u8,
@@ -127,7 +122,7 @@ pub(crate) fn check_against_panel(race: &Race) {
                 panel.view_a.whole,
                 panel.view_a.speed,
                 panel.view_a.gear,
-                panel.view_a.place,
+                panel.view_a.place.unwrap_or(u32::MAX),
                 panel.view_a.time,
             ],
         ),
@@ -137,12 +132,12 @@ pub(crate) fn check_against_panel(race: &Race) {
                 panel.view_b.whole,
                 panel.view_b.speed,
                 panel.view_b.gear,
-                panel.view_b.place,
+                panel.view_b.place.unwrap_or(u32::MAX),
                 panel.view_b.time,
             ],
         ),
     ] {
-        let Ok(block) = race.shared.view.get().view_number(view) else {
+        let Ok(block) = race.shared.view().view_number(view) else {
             continue;
         };
         let car = raw_car(race, block).map(|raw| CarSnapshot::from_raw(&raw));
@@ -171,9 +166,9 @@ pub(crate) fn check_against_panel(race: &Race) {
         for (what, mine, theirs) in held {
             // In the arcade mode the first view's place and time are the mode's own: not compared.
             // With one player the panel's place is the car's first split gap, a time, not a place.
-            let players = race.shared.view.get().players.get();
+            let players = race.shared.view().players;
             let own_figures = what == "place" && players < 2
-                || race.shared.vars.get().run_kind.get() == ARCADE_RUN_KIND
+                || race.shared.vars().run_kind == ARCADE_RUN_KIND
                     && view == 0
                     && matches!(what, "place" | "time");
             if mine != theirs && !own_figures {
@@ -233,24 +228,27 @@ mod tests {
     /// names, and the snapshot's whole number grades the same (the thresholds are whole numbers).
     #[test]
     fn the_gauges_are_the_values_the_hud_grades() {
-        let car = Car::new();
-        for (k, (value, _, _)) in GRADES.iter().enumerate() {
-            value(&car).set(10.0 + 2.0 * k as f32 + 0.3);
-        }
-        let words = gauges(&car);
-        let read: Vec<u32> = words.iter().map(Cell32::bits).collect();
-        assert_eq!(read.len(), GAUGES.len());
-        for (k, (value, level, thresholds)) in GRADES.iter().enumerate() {
-            let at = GAUGES
+        let mut car = Car::new();
+        let place = |k: usize| {
+            GAUGES
                 .iter()
                 .position(|g| g.name == GRADED[k])
-                .unwrap_or_else(|| panic!("no gauge {}", GRADED[k]));
-            assert_eq!(read[at], value(&car).bits(), "{}", GRADED[k]);
+                .unwrap_or_else(|| panic!("no gauge {}", GRADED[k]))
+        };
+        for k in 0..GRADES.len() {
+            crate::physics::reset_car_grades::gauge_words(&mut car)[place(k)]
+                .set_bits((10.0 + 2.0 * k as f32 + 0.3).to_bits());
+        }
+        let read = gauge_bits(&car);
+        assert_eq!(read.len(), GAUGES.len());
+        for (k, (value, level, thresholds)) in GRADES.iter().enumerate() {
+            let at = place(k);
+            assert_eq!(read[at], value(&car).to_bits(), "{}", GRADED[k]);
             let whole = gauge_value(read[at]);
             assert_eq!(whole, 10 + 2 * k as u32, "{}", GRADED[k]);
             // The level the base game would give the value, from the whole number.
             let (graded, _) = rc2k_core::race::cars::grade(whole as f32, thresholds);
-            let (exact, _) = rc2k_core::race::cars::grade(value(&car).get(), thresholds);
+            let (exact, _) = rc2k_core::race::cars::grade(value(&car), thresholds);
             assert_eq!(graded, exact, "{}", GRADED[k]);
             let _ = level;
         }

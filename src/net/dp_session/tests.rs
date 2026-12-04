@@ -774,7 +774,7 @@ fn wait_until(ready: impl Fn() -> bool) {
 
 fn joined_guest(host_port: u16) -> Arc<Session> {
     let at = SocketAddr::from(([127, 0, 0, 1], host_port));
-    Session::join_with(at, Arc::new(quiet), b"").expect("joined")
+    Session::join_with(at, b"").expect("joined")
 }
 
 #[test]

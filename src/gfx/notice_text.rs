@@ -399,9 +399,8 @@ fn paint(
             let own = match ink {
                 Ink::Shape(rgb) => rgb,
                 Ink::Own | Ink::Tint { .. } => {
-                    let c = |i: usize| {
-                        ((sum[i] / (share * taps.len() as f32)).round() as u32).min(255)
-                    };
+                    let c =
+                        |i: usize| ((sum[i] / (share * taps.len() as f32)).round() as u32).min(255);
                     match ink {
                         Ink::Tint { peak, rgb } => {
                             // The letter's brightness against the brightest the font has.
@@ -481,7 +480,7 @@ fn peak(o: Owners<'static>, object: usize) -> Option<u32> {
 pub fn draw_run(o: Owners<'static>, run: &rc2k_core::programs::hud::text::TextRun) {
     use crate::gfx::surface::Target;
     let real = crate::gfx::surface::surface(o.gfx);
-    let Some(Target::Locked(handle)) = real.target else {
+    let Some(Target::Locked(_)) = real.target else {
         return;
     };
     let bpp = real.bytes_per_pixel;
