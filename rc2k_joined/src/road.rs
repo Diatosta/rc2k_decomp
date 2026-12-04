@@ -177,6 +177,9 @@ pub const LAND_FACE: f64 = 8.0;
 const LAND_LEAST: f64 = 0.05;
 /// The most faces across the land between the ground's edge and the wall.
 const LAND_FACES: usize = 6;
+/// The most stations between a wall's foot and the backdrop's, which follow the stages' land
+/// behind a fence.
+const FLOOR_STATIONS: usize = 5;
 /// The metres over which the road's ground eases from the stage's own at a join into the road's
 /// own shape.
 const MEET: f64 = 80.0;
@@ -645,6 +648,10 @@ enum Band {
     /// The station at a backdrop's foot: the band that ends in it (from the wall's top) has no
     /// face; the floor between the foot of what stands before it and this one has (`floor_between`).
     Gap,
+    /// A station on the floor before a backdrop, between the wall's foot and the backdrop's: where
+    /// the stage's land goes on behind its fence the floor is in faces as wide as the stage's are.
+    /// The band that ends in it has a floor face like a gap's.
+    Floor,
 }
 
 /// The bands whose textures fade (`Band`): road, verge (the land from the edge strip to the wall)
@@ -816,6 +823,9 @@ struct Terrain<'a> {
     /// The stations across the land between the ground's edge and the wall (every side has as
     /// many, as wide as the widest shoulder needs).
     land_stations: usize,
+    /// The stations between the wall's foot and the backdrop's where the stage's land goes on
+    /// behind its fence (every side has as many).
+    floor_stations: usize,
     /// The left and the right side's ripple.
     ripples: [Ripple; 2],
     /// The left and the right side's hills.
@@ -861,11 +871,24 @@ impl<'a> Terrain<'a> {
             .fold(0.0, f64::max);
         let nearest = from.ground_half.min(to.ground_half);
         let faces = ((farthest - nearest).max(0.0) / LAND_FACE).ceil() as usize;
+        // The land the stages have between their fence and the tree wall behind it, at the joins.
+        let floor = [from, to]
+            .iter()
+            .flat_map(|p| [true, false].map(|left| (*p, left)))
+            .filter_map(|(p, left)| {
+                let near = stage_barrier(p, left).filter(|b| b.height <= FENCE_HEIGHT)?;
+                let far = p.meeting.sides[usize::from(!left)].far?;
+                Some(far.distance - near.distance)
+            })
+            .fold(0.0, f64::max);
         Self {
             from,
             to,
             total,
             land_stations: faces.clamp(1, LAND_FACES),
+            floor_stations: ((floor / LAND_FACE).ceil() as usize)
+                .saturating_sub(1)
+                .min(FLOOR_STATIONS),
             wall_rows: rows(from).max(rows(to)).clamp(1, WALL_ROWS),
             ripples: [Ripple::new(mix(&[seed, 1])), Ripple::new(mix(&[seed, 2]))],
             hills: [0, 1].map(|side| Waves::new(mix(&[seed, HILLS, side]), HILL_SCALE)),
@@ -1163,26 +1186,40 @@ impl<'a> Terrain<'a> {
         };
         // Where the stage's tree wall stands on higher land than the road's foot there, the backdrop
         // is as much taller: its top is the stage's.
-        let (back_left, back_tall) = match side_land.far.filter(|_| fence.is_some()) {
+        let (back_left, back_foot, back_tall) = match side_land.far.filter(|_| fence.is_some()) {
             Some(far) => (
                 lerp(far.distance, own_back, ease).max(wall_left + 1.0),
-                lerp(
-                    (far.height + far.foot - foot).max(far.height),
-                    own_back_tall,
-                    ease,
-                ),
+                // The backdrop stands on the stage's own land beside it (the tree wall's foot,
+                // which is higher than the road's wall's where the land rises), and goes down to
+                // the road's own foot as the stage's land eases into it.
+                lerp(far.foot, foot, ease),
+                lerp(far.height, own_back_tall, ease),
             ),
-            None => (own_back, lerp(join_back_tall, own_back_tall, ease)),
+            None => (own_back, foot, lerp(join_back_tall, own_back_tall, ease)),
         };
+        // The land between the wall and the backdrop, in faces as wide as the stages': where the
+        // stage's land goes on behind its fence the stages' faces have corners at this spacing, and
+        // the builder's land is laid on them from the outside (`stitch`).
+        for k in 1..=self.floor_stations {
+            let share = k as f64 / (self.floor_stations + 1) as f64;
+            out.push(Station {
+                left: sign * lerp(wall_left, back_left, share),
+                up: lerp(foot, back_foot, share),
+                inward: Band::Floor,
+                row: 0,
+                fence: None,
+                covered: false,
+            });
+        }
         out.push(Station {
             left: sign * back_left,
-            up: foot,
+            up: back_foot,
             inward: Band::Gap,
             row: 0,
             fence: None,
             covered: false,
         });
-        let mut up = foot;
+        let mut up = back_foot;
         for (k, rise) in row_rises(&rows, back_tall).iter().enumerate() {
             up += rise;
             out.push(Station {
@@ -1199,13 +1236,13 @@ impl<'a> Terrain<'a> {
         let far_left = back_left + BACK_GAP;
         out.push(Station {
             left: sign * far_left,
-            up: foot,
+            up: back_foot,
             inward: Band::Gap,
             row: 0,
             fence: None,
             covered: false,
         });
-        let mut up = foot;
+        let mut up = back_foot;
         for (k, rise) in row_rises(&rows, back_tall).iter().enumerate() {
             up += rise;
             out.push(Station {
@@ -1223,7 +1260,7 @@ impl<'a> Terrain<'a> {
             let beyond = f64::from(k) * HILL_STEP;
             out.push(Station {
                 left: sign * (far_left + beyond),
-                up: foot + HILL_SLOPE * beyond,
+                up: back_foot + HILL_SLOPE * beyond,
                 inward: Band::Gap,
                 row: 0,
                 fence: None,
@@ -1539,7 +1576,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // (the right side's stations run towards the road, the left's away from it).
             let outer = if b < centre_band { b } else { b + 1 };
             // The floor between a backdrop's foot and the foot before it.
-            if band == Band::Gap {
+            if matches!(band, Band::Gap | Band::Floor) {
                 if let Some((lo, hi)) = floor_between(&grid_sections[r], b, centre_band) {
                     // Where the stage's wall (or the tree wall behind a fence) still stands there is
                     // no floor behind it, as the stages have none.
@@ -1573,7 +1610,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 Band::Verge => (dominant.verge, true, Some(dominant)),
                 Band::EdgeLeft => (dominant.edge[0], true, None),
                 Band::EdgeRight => (dominant.edge[1], true, None),
-                Band::Gap => continue,
+                Band::Gap | Band::Floor => continue,
                 Band::Wall | Band::Back => match grid_sections[r][outer].fence {
                     Some(fence) => (fence, false, None),
                     None => {
