@@ -1589,10 +1589,12 @@ mod editor_overlay {
     #[ignore = "writes a file; run by hand"]
     fn write_the_sample_mod() {
         let path = std::env::var("RC2K_EX4_WASM").expect("RC2K_EX4_WASM names the file");
-        let m = mode(OverlayValidity::UntilChange(
+        let mut m = mode(OverlayValidity::UntilChange(
             rc2k_program::editor::mode::CHANGE_SELECTION
                 | rc2k_program::editor::mode::CHANGE_COURSE,
         ));
+        // The mode's id starts with the id of the mod the module goes into.
+        m.id = "ex4poles:edit".into();
         std::fs::write(path, picked_face_poles(&m)).unwrap();
     }
 }
