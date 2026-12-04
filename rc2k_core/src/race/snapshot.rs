@@ -7,8 +7,10 @@
 //! splits. A part of it is handed to a program only when the program asked for it
 //! (`rc2k_program::hud::INPUT_*`, `CarSnapshot::state`).
 
-use rc2k_program::hud::{CarState, INPUT_DAMAGE, INPUT_POSITION, INPUT_SPEED, INPUT_TIMES};
-use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
+use rc2k_program::hud::{
+    CarState, INPUT_COURSE, INPUT_DAMAGE, INPUT_POSITION, INPUT_SPEED, INPUT_TIMES,
+};
+use rc2k_program::limits::{DAMAGE_GAUGES, MAX_COURSE_PLACES, MAX_HUD_CARS, MAX_SPLITS, WHEELS};
 use std::fmt;
 
 /// The version of the snapshot's figures.
@@ -254,9 +256,11 @@ impl CarSnapshot {
     pub fn from_raw(raw: &RawCar) -> Result<CarSnapshot, Unreadable> {
         let bad = |what: String| Err(Unreadable(what));
         let passed = raw.splits_passed as usize;
-        if passed > BLOCK_SPLITS || passed > MAX_SPLITS {
+        // A course a program built times more places than a block keeps times for: the car's times
+        // are the first `BLOCK_SPLITS` of them, and the course's own record (`INPUT_COURSE`) has the rest.
+        if passed > MAX_COURSE_PLACES {
             return bad(format!(
-                "car {} has passed {passed} splits; its block keeps {BLOCK_SPLITS}",
+                "car {} has passed {passed} splits; a course has at most {MAX_COURSE_PLACES} places",
                 raw.slot
             ));
         }
@@ -282,7 +286,10 @@ impl CarSnapshot {
             brake: (raw.brake as f32 / PEDAL_FULL).min(1.0),
             stage_ms: ms(u32::try_from(raw.stage_time).unwrap_or(0)),
             penalty_ms: 0,
-            splits: raw.split_times[..passed].iter().map(|&t| ms(t)).collect(),
+            splits: raw.split_times[..passed.min(BLOCK_SPLITS).min(MAX_SPLITS)]
+                .iter()
+                .map(|&t| ms(t))
+                .collect(),
             damage: raw.gauges.map(gauge_value),
         })
     }
@@ -296,7 +303,11 @@ impl CarSnapshot {
             slot: self.slot,
             position: if position { self.position } else { 0 },
             lap: if position { self.lap } else { 0 },
-            checkpoint: if position { self.checkpoint } else { 0 },
+            checkpoint: if position || inputs & INPUT_COURSE != 0 {
+                self.checkpoint
+            } else {
+                0
+            },
             speed: if speed { self.speed as f32 } else { 0.0 },
             rpm: if speed { self.rpm as f32 } else { 0.0 },
             gear: if speed { self.gear } else { 0 },
@@ -508,7 +519,7 @@ mod tests {
         assert_eq!(none.position, 0);
         for bad in [
             RawCar {
-                splits_passed: 17,
+                splits_passed: 257,
                 ..raw()
             },
             RawCar { gear: 8, ..raw() },

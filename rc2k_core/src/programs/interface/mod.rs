@@ -9,6 +9,7 @@
 
 pub mod action;
 pub mod calls;
+pub mod debug;
 pub mod draw;
 pub mod entries;
 pub mod page;

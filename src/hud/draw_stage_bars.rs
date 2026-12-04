@@ -15,6 +15,9 @@ pub(super) const STAGE_BARS_DROP_2: u32 = 0x11E;
 
 /// The two players' bars `dy` lower (see the header).
 pub fn draw_stage_bars(frame: &Frame, hud: &mut Hud, pen: Pen, dy: u32) -> Result<(), Refused> {
+    if crate::hud::replaced::progress_bar() {
+        return Ok(());
+    }
     let (a, b) = {
         let overlay = frame.overlay();
         (overlay.overlay_part_kinds_a, overlay.overlay_part_kinds_b)

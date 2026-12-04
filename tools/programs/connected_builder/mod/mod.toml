@@ -14,6 +14,17 @@ kind = "course_builder"
 file = "programs/connected_editor.wasm"
 api = 2
 kind = "interface"
+# The rolling progress bar and the debug section are made of the course's timed places alone.
+hud_inputs = ["course"]
+
+# The connected rally's progress bar replaces the game's on the courses of this mod and of the mods
+# that depend on it: a window of the course with the car a third in, and a thin bar of the whole.
+[[hud_pieces]]
+id = "route_bar"
+name = "Route bar"
+per_player = true
+default_on = true
+replaces = "progress_bar"
 
 # The joins the player's earlier editor wrote (the game's `var/rc2k_joins.toml`, before the editor was
 # a mode) are read once into the rallies' documents, if the file is there.

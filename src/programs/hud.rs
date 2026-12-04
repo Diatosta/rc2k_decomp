@@ -22,13 +22,16 @@ use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::programs::hud::geometry::{Shapes, shapes_of};
 use rc2k_core::programs::hud::options::{PieceOptions, Row, Saved};
+use rc2k_core::programs::hud::replace::Replaceable;
 use rc2k_core::programs::hud::timing::{Cached, Governor, due};
 use rc2k_core::programs::hud::view::ViewBox;
 use rc2k_core::programs::interface::draw::DrawContext;
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
 use rc2k_core::race::view::{PlayerPart, Split};
+use rc2k_program::course::{CarCourse, CourseIn, CoursePlace};
 use rc2k_program::event::Event;
-use rc2k_program::hud::{HudFrameIn, HudView, ViewMode};
+use rc2k_program::hud::{HudFrameIn, HudView, INPUT_COURSE, ViewMode};
+use rc2k_program::limits::MAX_COURSE_PLACES;
 use rc2k_program::registration::Param;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -201,6 +204,70 @@ fn snapshot_of(
     }
 }
 
+/// The course a call is told of: the timed places (none off a course that times places) and, for
+/// each car, how far along it is and what it made of the places it crossed.
+pub(crate) fn course_of(cars: &[rc2k_program::hud::CarState]) -> CourseIn {
+    let Some(places) = crate::race::course_splits::places() else {
+        return CourseIn::default();
+    };
+    CourseIn {
+        places: places
+            .places
+            .iter()
+            .zip(&places.at)
+            .take(MAX_COURSE_PLACES)
+            .map(|(place, &metres)| CoursePlace {
+                stage: place.stage,
+                role: place.role,
+                checkpoint: place.checkpoint,
+                metres: metres as f32,
+            })
+            .collect(),
+        cars: cars
+            .iter()
+            .map(|car| CarCourse {
+                slot: car.slot,
+                along: crate::race::course_splits::metres_at(u32::from(car.checkpoint)) as f32,
+                figures: crate::race::course_splits::crossings(usize::from(car.slot))
+                    .iter()
+                    .take(MAX_COURSE_PLACES)
+                    .map(|crossing| crossing.figure)
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// Whether the piece's mod has a say on the course of this race: a piece that replaces one of the
+/// game's draws only on a course a program builds, of its own mod or of a mod that needs it.
+fn applies_here(piece: &HudPiece) -> bool {
+    crate::race::program_course::chosen_mod()
+        .is_some_and(|builder| crate::mods::course_of_mod_or_dependant(&builder, &piece.mod_id))
+}
+
+/// Whether a piece of a mod in force replaces the game's piece `replaced`: the piece is switched on
+/// for the player, its mod's program has not stopped, and the mods' HUD is shown at all (a render
+/// of a replay leaves it out, and then keeps the game's own).
+pub(crate) fn replaces(replaced: Replaceable) -> bool {
+    if crate::video::active() && !IN_RENDERS.load(Ordering::Relaxed) {
+        return false;
+    }
+    let pieces = crate::mods::hud_pieces();
+    if pieces.iter().all(|p| p.def.replaces != Some(replaced)) {
+        return false;
+    }
+    let mut guard = engine();
+    let engine = guard.get_or_insert_with(Engine::default);
+    pieces.iter().any(|piece| {
+        piece.def.replaces == Some(replaced)
+            && applies_here(piece)
+            && options_of(engine)
+                .get(&piece.mod_id, &piece.def.id, piece.def.default_on)
+                .is_on()
+            && !super::session::is_stopped(&piece.mod_id)
+    })
+}
+
 /// Draws the mods' HUD pieces on the frame the game's HUD has just drawn.
 pub(crate) fn draw(
     o: Owners<'static>,
@@ -232,7 +299,7 @@ pub(crate) fn draw(
     let mut shown: Vec<Arc<Shapes>> = Vec::new();
     for piece in &pieces {
         let options = options_of(engine).get(&piece.mod_id, &piece.def.id, piece.def.default_on);
-        if !options.is_on() {
+        if !options.is_on() || (piece.def.replaces.is_some() && !applies_here(piece)) {
             continue;
         }
         let players: Vec<usize> = if piece.def.per_player {
@@ -310,6 +377,11 @@ pub(crate) fn draw(
                         weather: weather_code(snapshot.view.weather),
                     },
                     viewed: snapshot.view.car,
+                    course: if piece.inputs & INPUT_COURSE != 0 {
+                        course_of(&cars)
+                    } else {
+                        CourseIn::default()
+                    },
                     cars: cars.clone(),
                 };
                 let Ok(input) = input.block() else {

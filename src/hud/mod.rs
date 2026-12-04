@@ -38,6 +38,7 @@ pub(crate) mod overlay_pass;
 pub(crate) mod overlay_states;
 pub(crate) mod owner;
 pub(crate) mod pen;
+mod replaced;
 pub(crate) mod safe_inset;
 mod set_batch_depth;
 mod set_batch_texture;

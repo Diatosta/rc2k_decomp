@@ -16,6 +16,8 @@ pub mod action;
 pub mod api;
 pub mod block;
 pub mod built;
+pub mod course;
+pub mod debug;
 pub mod draw;
 pub mod editor;
 pub mod error;

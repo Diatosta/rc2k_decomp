@@ -85,6 +85,14 @@ pub const WHEELS: usize = 4;
 /// The most split times of a car in a record.
 pub const MAX_SPLITS: usize = 64;
 
+/// The most timed places of a course a call is told of, and the most places of one car's record.
+pub const MAX_COURSE_PLACES: usize = 256;
+/// The debug window's section: the most buttons and marks, and the longest title and label.
+pub const MAX_DEBUG_BUTTONS: usize = 128;
+pub const MAX_DEBUG_MARKS: usize = 128;
+pub const MAX_DEBUG_TITLE_BYTES: usize = 32;
+pub const MAX_DEBUG_LABEL_BYTES: usize = 40;
+
 /// The most players a race has from one start, and the most opponents it may add.
 pub const MAX_PLAYERS: usize = 4;
 pub const MAX_OPPONENTS: usize = 7;

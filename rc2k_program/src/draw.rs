@@ -384,10 +384,11 @@ impl DrawCmd {
 
 /// Writes a draw list's records into a block.
 pub fn write_draw_list(commands: &[DrawCmd], block: &mut BlockWriter) -> Result<(), BlockError> {
+    let mut out = Out::new(1);
     for command in commands {
-        let mut out = Out::new(1);
+        out.reset(1);
         command.write(&mut out);
-        block.record_out(command.tag(), out)?;
+        block.record(command.tag(), out.bytes()?)?;
     }
     Ok(())
 }

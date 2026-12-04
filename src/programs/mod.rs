@@ -23,6 +23,8 @@ mod connected_golden;
 mod connected_joins_golden;
 pub(crate) mod content;
 pub(crate) mod course_build;
+#[cfg(debug_ui)]
+pub(crate) mod debug_section;
 pub(crate) mod game_files;
 pub(crate) mod hud;
 pub(crate) mod interface;

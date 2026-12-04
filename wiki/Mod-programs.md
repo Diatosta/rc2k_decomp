@@ -206,7 +206,7 @@ A mod lists its pieces of HUD in `mod.toml` (`[[hud_pieces]]`, at most three: an
 `default_on`) and its interface program registers a `hud.frame` handler for each piece, and for no other: a piece with
 no handler, or a handler for a piece the manifest does not list, stops the program at its start. A program's
 `[[programs]]` entry says which parts of the race the pieces are told of (`hud_inputs`: `damage`, `speed`, `times`,
-`position`); a part it did not ask for is empty.
+`position`, `course`); a part it did not ask for is empty.
 
 - **When.** Each frame of a race or a replay, after the game's own HUD and before the notice strips of the cars, for
   each player's view: a piece with `per_player` is called for each view it is on for, any other piece once, drawn over
@@ -243,8 +243,38 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
 - **Replays.** The HUD is presentation only: it is not in a replay, and a replay is watched with the HUD of the mods
   the list has on, whether or not it was made with them. `--render-replay` leaves it out unless `--mod-hud` is given, so
   a render is what it was.
+- **The course** (`hud_inputs = ["course"]`). A piece told of the course gets, besides the cars, the course's timed
+  places in order (`rc2k_program::course::CoursePlace`: the stage a place belongs to, its role (start, split or
+  finish), its checkpoint and how many metres along the course it lies; none on a stage of the game that times no
+  places) and, for each car, how far along the course it is and the figure it made at each place it crossed (the place in
+  the field or among the rivals, as the game's split colours are made). Nothing of it is of any mod: a course a program
+  built, a stage of the game and a course of sections give the same. A list that is `UntilChange` of the course is called
+  again when a car passes a checkpoint.
+- **Replacing a piece of the game's HUD.** A `[[hud_pieces]]` entry may say `replaces = "progress_bar"` (the one
+  piece there is so far; more are added to the list in `rc2k_core::programs::hud::replace`, each with an id that stays).
+  Where the piece is on for the player, its mod's program has not stopped and the mods' HUD is shown, the game does not
+  draw the progress bar (the strip, its parts and the markers on it) and the mod's piece is drawn in its place. A mod has at most one
+  piece for each piece of the game; an id that is none of the game's is refused with the list.
+  **Where it applies:** only on a race of a course a program builds, of the mod itself or of a mod that `depends` on it
+  (however far down the chain, `Mods`); never on the game's own stages and never on the courses of mods that do not
+  need it. So a mod that depends on `connected` has `connected`'s rolling bar on its own courses without using anything
+  else of it, and the game's plain stage bar stays on every stage of the game with `connected` on. The piece is
+  not drawn at all where it does not apply.
 - **What a call costs** (a program that draws nothing itself, so the figures are the game's side: the call, the checks of
   the list and its shapes; measured with a stub program, `measure_hud_call_costs` in the host's tests, 2026-12-03):
+
+### The debug window's section
+
+In a build with the debug window, a mod's interface program may register a `debug.section` handler (no parameter). The
+Teleport tab asks for it, once for each race and when the mods change, for every mod in force whose say reaches the
+course of the race (as for the replacing pieces above), telling it the course's timed places (the `course` input
+without cars). The reply (`rc2k_program::debug::DebugSection`, checked in `rc2k_core::programs::interface::debug`) is a
+title, at most 128 **buttons** (a label of at most 40 plain characters and a checkpoint) and at most 128 **marks** (a
+label, a checkpoint and a colour). A button asks the game to put the first player's car on that checkpoint, as the tab's
+own do; a mark is a dot of its colour on the tab's plan, listed under the section. A button or mark at a checkpoint the
+race does not have is left out (said in the log). A car put on the line makes the race a teleported one: it
+does not count and its replay is not saved by itself. The game adds nothing connected-like to the tab: the connected
+mod's section lists the start of each stage and the middle of each join, made from the timed places' roles.
 
 ### Menu entries
 

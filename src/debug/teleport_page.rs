@@ -1,6 +1,8 @@
 //! The "Teleport" tab: the line of checkpoints drawn on the plan with the car on it; a click puts
 //! the first player's car on the nearest checkpoint, at rest and facing along the line. Also a
-//! checkpoint number and the start of the stage. A teleported race does not count and its replay is not saved by itself.
+//! checkpoint number and the start of the stage. The mods that have a say on the race's course add
+//! their own section: buttons for checkpoints and marks on the plan (`programs::debug_section`). A
+//! teleported race does not count and its replay is not saved by itself.
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -52,7 +54,7 @@ fn ask(ui: &Ui, n: &mut usize, label: &str, checkpoint: u32) {
 }
 
 /// The tab.
-pub fn tab(race: &Race, ui: &Ui) {
+pub fn tab(o: &crate::owners::Owners<'static>, race: &Race, ui: &Ui) {
     let Some(places) = places(race).filter(|p| p.len() > 1) else {
         ui.text_disabled("No race on the line (no checkpoints).");
         return;
@@ -82,6 +84,13 @@ pub fn tab(race: &Race, ui: &Ui) {
     let clicked = ui.is_item_clicked();
     let line: Vec<(f32, f32)> = places.iter().map(|p| (p.0 as f32, p.1 as f32)).collect();
     plot.path(ui, &line, [0.45, 0.6, 0.9, 1.0]);
+    let sections = crate::programs::debug_section::sections(*o, places.len() as u32);
+    for section in sections.iter() {
+        for mark in &section.section.marks {
+            let [r, g, b, a] = mark.color.map(|c| f32::from(c) / 255.0);
+            plot.dot(ui, line[mark.checkpoint as usize], 4.0, [r, g, b, a]);
+        }
+    }
     let at = race.shared.car().position.map(|c| c.to_bits() as i32);
     let car = (at[0] as f32 / UNIT as f32, at[2] as f32 / UNIT as f32);
     plot.dot(ui, car, 4.0, [1.0, 1.0, 1.0, 1.0]);
@@ -112,6 +121,31 @@ pub fn tab(race: &Race, ui: &Ui) {
     }
     let mut n = 0;
     ask(ui, &mut n, "Start of the stage", 0);
+    for section in sections.iter() {
+        ui.separator();
+        let title = if section.section.title.is_empty() {
+            &section.mod_name
+        } else {
+            &section.section.title
+        };
+        ui.text(format!("{} ({})", title, section.mod_name));
+        let mut n = 0;
+        for (k, button) in section.section.buttons.iter().enumerate() {
+            ask(
+                ui,
+                &mut n,
+                &format!("{}##{}{k}", button.label, section.mod_name),
+                button.checkpoint,
+            );
+        }
+        for mark in &section.section.marks {
+            let [r, g, b, a] = mark.color.map(|c| f32::from(c) / 255.0);
+            ui.text_colored(
+                [r, g, b, a],
+                format!("{}: checkpoint {}", mark.label, mark.checkpoint),
+            );
+        }
+    }
     if crate::drive::teleport::teleported() {
         ui.text("A car was teleported in this race: it does not count, its replay is not saved.");
     }
