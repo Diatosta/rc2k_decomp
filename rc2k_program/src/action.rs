@@ -462,6 +462,15 @@ impl Action {
         }
     }
 
+    /// The output block of a call that answers with an action (a program's side).
+    pub fn block(&self) -> Result<Vec<u8>, crate::block::BlockError> {
+        let mut block = crate::block::BlockWriter::new();
+        let mut out = Out::new(1);
+        self.write(&mut out);
+        block.record(crate::tags::interface::OUT_ACTION, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
     pub fn write(&self, out: &mut Out) {
         out.u8(self.verb() as u8);
         match self {

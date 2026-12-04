@@ -37,6 +37,41 @@ pub fn hud_open() -> bool {
     HUD_OPEN.load(Ordering::Relaxed)
 }
 
+/// The menu entries the open mod's program adds to the mods' page (`Place::ModsPages`): asked when
+/// the mod's page opens and again after each pick, shown on a page of their own.
+struct ModMenu {
+    rows: Vec<rc2k_core::menu::places::Row>,
+    /// Whether their page shows.
+    open: bool,
+    page: usize,
+}
+
+static MOD_MENU: Mutex<ModMenu> = Mutex::new(ModMenu {
+    rows: Vec::new(),
+    open: false,
+    page: 0,
+});
+
+/// How many entries a page of them shows (the mods' list part's ten, so the notes fit under).
+pub const MENU_PER_PAGE: usize = rc2k_core::options::advanced::MODS_PER_PAGE;
+
+fn mod_menu() -> std::sync::MutexGuard<'static, ModMenu> {
+    MOD_MENU
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the open mod's menu entries show.
+pub fn menu_open() -> bool {
+    mod_menu().open
+}
+
+/// The open mod's menu entries (none while it shows none) and the page of them shown.
+pub fn menu_rows() -> (Vec<rc2k_core::menu::places::Row>, usize) {
+    let menu = mod_menu();
+    (menu.rows.clone(), menu.page)
+}
+
 /// The mods' page waits for the mod to remove: the next mod chosen (Enter) is removed, after the
 /// question.
 static REMOVING: AtomicBool = AtomicBool::new(false);
@@ -62,7 +97,7 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
     if REMOVING.swap(false, Ordering::Relaxed) {
         return Ok(true);
     }
-    if close_hud(o) {
+    if close_hud(o) || close_menu(o) {
         return Ok(true);
     }
     if open_mod().is_none() {
@@ -75,6 +110,11 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
 /// The screen has been left: no mod's page stays open for the next screen's Escape.
 pub(super) fn close() {
     HUD_OPEN.store(false, Ordering::Relaxed);
+    *mod_menu() = ModMenu {
+        rows: Vec::new(),
+        open: false,
+        page: 0,
+    };
     OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
     REMOVING.store(false, Ordering::Relaxed);
 }
@@ -84,6 +124,21 @@ pub(super) fn close() {
 pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
     REMOVING.store(false, Ordering::Relaxed);
     if close_hud(o) {
+        return Ok(());
+    }
+    if menu_open() {
+        // A long list goes on to its next page; a short one, or the last, back to the mod's page.
+        let mut menu = mod_menu();
+        let pages = rc2k_core::menu::places::pages(menu.rows.len(), MENU_PER_PAGE);
+        if pages > 1 {
+            menu.page =
+                rc2k_core::menu::places::next_page(menu.page, menu.rows.len(), MENU_PER_PAGE);
+            drop(menu);
+            highlight(o, FIRST_ROW_ITEM);
+        } else {
+            drop(menu);
+            close_menu(o);
+        }
         return Ok(());
     }
     if let Some(place) = open_mod() {
@@ -113,6 +168,40 @@ fn close_hud(o: Owners<'static>) -> bool {
     let row = open_mod().map_or(0, |place| 1 + crate::mods::settings_of(place).len());
     highlight(o, FIRST_ROW_ITEM + row as u32);
     true
+}
+
+/// The open mod's menu entries' page, if it shows, goes back to the mod's page with their row
+/// highlighted (true: it was open).
+fn close_menu(o: Owners<'static>) -> bool {
+    {
+        let mut menu = mod_menu();
+        if !menu.open {
+            return false;
+        }
+        menu.open = false;
+        menu.page = 0;
+    }
+    let row = open_mod().map_or(0, menu_row_of);
+    highlight(o, FIRST_ROW_ITEM + row as u32);
+    true
+}
+
+/// The row of the open mod's page that opens its menu entries: after its switch, its settings and
+/// its HUD pieces' row.
+pub fn menu_row_of(place: usize) -> usize {
+    1 + crate::mods::settings_of(place).len()
+        + usize::from(!crate::mods::hud_pieces_at(place).is_empty())
+}
+
+/// The open mod's menu entries asked for again (the mod's program is called).
+fn refresh_menu(o: Owners<'static>) {
+    let id = open_mod().and_then(|place| crate::mods::rows().get(place).map(|row| row.id.clone()));
+    let rows = id.map_or_else(Vec::new, |id| {
+        crate::programs::menus::entries_of(o, &id, rc2k_program::menu::Place::ModsPages)
+    });
+    let mut menu = mod_menu();
+    menu.page = rc2k_core::menu::places::clamp_page(menu.page, rows.len(), MENU_PER_PAGE);
+    menu.rows = rows;
 }
 
 /// The highlight put on item `item`. The screen's loop keeps the highlight in its saved item
@@ -329,19 +418,62 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     if hud_open() {
         return step_hud(o, place, row, up);
     }
+    if menu_open() {
+        return pick_entry(o, row);
+    }
     if row == 0 {
         crate::mods::toggle(place);
-        return apply_mods(o);
+        apply_mods(o)?;
+        // The mod's program is in force or not now: what it adds is asked for again.
+        refresh_menu(o);
+        return Ok(());
     }
     let settings = crate::mods::settings_of(place).len();
-    if usize::from(row) == 1 + settings && !crate::mods::hud_pieces_at(place).is_empty() {
+    let hud = !crate::mods::hud_pieces_at(place).is_empty();
+    if usize::from(row) == 1 + settings && hud {
         // The row of the HUD pieces opens their page.
         HUD_OPEN.store(true, Ordering::Relaxed);
         highlight(o, FIRST_ROW_ITEM);
         return Ok(());
     }
+    if usize::from(row) == 1 + settings + usize::from(hud) && !mod_menu().rows.is_empty() {
+        // The row of the mod's menu entries opens their page, the entries asked for again.
+        refresh_menu(o);
+        let mut menu = mod_menu();
+        menu.open = !menu.rows.is_empty();
+        menu.page = 0;
+        drop(menu);
+        highlight(o, FIRST_ROW_ITEM);
+        return Ok(());
+    }
     crate::mods::step_setting(place, usize::from(row) - 1, up);
     crate::mods::apply_values(o)?;
+    reload_background(o)
+}
+
+/// A key on the row slot `row` of the page of the open mod's menu entries: the entry is picked, its
+/// mod's program is asked what to do and what it answers is done (`programs::menus::pick`), and the
+/// entries are asked for again, as the pick may have changed them.
+fn pick_entry(o: Owners<'static>, row: u8) -> Result<(), Refused> {
+    use crate::programs::menus::Picked;
+    let (rows, page) = menu_rows();
+    let first = rc2k_core::menu::places::page_rows(page, rows.len(), MENU_PER_PAGE).start;
+    let Some(entry) = rows.get(first + usize::from(row)) else {
+        return Ok(());
+    };
+    let picked = crate::programs::menus::pick(
+        o,
+        rc2k_program::menu::Place::ModsPages,
+        entry,
+        0,
+        page as u32,
+    )?;
+    match picked {
+        Picked::OpenSettings => {
+            close_menu(o);
+        }
+        Picked::Done | Picked::NotAnEntry => refresh_menu(o),
+    }
     reload_background(o)
 }
 
@@ -411,10 +543,30 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
                 REMOVING.store(false, Ordering::Relaxed);
                 return crate::menu::mods_install::remove(o, place);
             }
-            match crate::mods::rows().get(place) {
-                // A mod with settings opens its page, where it is switched with the first row.
-                Some(mod_row) if mod_row.settings > 0 || mod_row.hud_pieces > 0 => {
+            let rows = crate::mods::rows();
+            // What the mod's program adds to its page is asked for here, once.
+            let entries = rows.get(place).map(|mod_row| {
+                crate::programs::menus::entries_of(
+                    o,
+                    &mod_row.id,
+                    rc2k_program::menu::Place::ModsPages,
+                )
+            });
+            match rows.get(place) {
+                // A mod with settings, HUD pieces or menu entries opens its page, where it is
+                // switched with the first row.
+                Some(mod_row)
+                    if mod_row.settings > 0
+                        || mod_row.hud_pieces > 0
+                        || entries.as_ref().is_some_and(|e| !e.is_empty()) =>
+                {
                     OPEN_MOD.store(place, Ordering::Relaxed);
+                    {
+                        let mut menu = mod_menu();
+                        menu.rows = entries.unwrap_or_default();
+                        menu.page = 0;
+                        menu.open = false;
+                    }
                     highlight(o, FIRST_ROW_ITEM);
                 }
                 Some(_) => {

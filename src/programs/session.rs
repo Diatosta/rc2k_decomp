@@ -57,6 +57,18 @@ pub(crate) fn call(
     })
 }
 
+/// Whether the mod has an interface program.
+pub(crate) fn has_interface(mod_id: &str) -> bool {
+    host().as_ref().is_some_and(|h| h.has_program(mod_id))
+}
+
+/// Stops the mod's program for an answer the game cannot do (see `InterfaceHost::refuse`).
+pub(crate) fn refuse(mod_id: &str, why: &str) {
+    if let Some(host) = host().as_mut() {
+        host.refuse(mod_id, why);
+    }
+}
+
 /// The mods in force changed or were read again: `specs` are the programs now.
 pub(crate) fn reload(specs: Vec<Spec>) {
     RELOADS.fetch_add(1, Ordering::Relaxed);

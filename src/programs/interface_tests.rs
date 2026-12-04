@@ -10,10 +10,12 @@ use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::interface::draw::DrawContext;
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
 use rc2k_core::programs::key::Digest;
+use rc2k_program::action::{Action, MessageKind};
 use rc2k_program::block::BlockWriter;
 use rc2k_program::draw::{DrawCmd, RectF, write_draw_list};
 use rc2k_program::event::Event;
-use rc2k_program::query::QueryArgs;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, Pick, PickIn, Place, Visibility};
+use rc2k_program::query::{MenuState, QueryArgs};
 use rc2k_program::registration::{InitOut, Param, Registration};
 use rc2k_program::wire::Out;
 use std::sync::Arc;
@@ -816,4 +818,133 @@ fn write_stub_hud_mod() {
          [[hud_pieces]]\nid = \"bar\"\nname = \"Bar\"\n",
     )
     .unwrap();
+}
+
+fn menu_call(event: Event, param: Param, input: &[u8]) -> EventCall<'_> {
+    EventCall {
+        event,
+        param,
+        input,
+        context: ReplyContext {
+            draw: DrawContext {
+                pictures: 0,
+                fonts: 1,
+            },
+        },
+        menu_state: None,
+    }
+}
+
+/// A program that answers `menu.entries` (handler 1) with `entries` and `menu.pick` (handler 2)
+/// with `action`.
+fn menu_program(entries: &EntriesOut, action: &Action) -> InterfaceHost {
+    let (entries, action) = (entries.block().unwrap(), action.block().unwrap());
+    let init = registrations(&[
+        (Event::MenuEntries, 1, Param::Place(Place::ModsPages)),
+        (Event::MenuPick, 2, Param::None),
+    ]);
+    let call = format!(
+        "(if (result i32) (i32.eq (local.get $handler) (i32.const 1)) (then {}) (else {}))",
+        gives(&entries),
+        gives_at(SECOND_REPLY_AT, &action)
+    );
+    host(
+        "menu",
+        module_with(&init, &entries, Some(&action), "(nop)", &call),
+    )
+}
+
+fn one_entry(key: &str) -> EntriesOut {
+    EntriesOut {
+        add: vec![Entry {
+            key: key.into(),
+            label: "Say hello".into(),
+            order: Order::Last,
+            enabled: true,
+            visibility: Visibility::Shown,
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb() {
+    let action = Action::ShowMessage {
+        text: "Hello".into(),
+        kind: MessageKind::Info,
+    };
+    let mut host = menu_program(&one_entry("hello"), &action);
+    let input = EntriesIn {
+        place: Place::ModsPages,
+        base: Vec::new(),
+        state: MenuState {
+            page: 0,
+            entry: String::new(),
+            players: 1,
+            cars: Vec::new(),
+        },
+    }
+    .block()
+    .unwrap();
+    let call = menu_call(Event::MenuEntries, Param::Place(Place::ModsPages), &input);
+    assert_eq!(
+        host.call("menu", &call, &mut sources),
+        CallResult::Reply(Decoded::Entries(one_entry("hello")))
+    );
+    // The place it did not register for is not called.
+    let other = menu_call(Event::MenuEntries, Param::Place(Place::MainModes), &input);
+    assert_eq!(
+        host.call("menu", &other, &mut sources),
+        CallResult::NoHandler
+    );
+    let pick = PickIn {
+        pick: Pick {
+            place: Place::ModsPages,
+            key: "hello".into(),
+            player: 0,
+            page: 0,
+        },
+        state: MenuState {
+            page: 0,
+            entry: "menu:hello".into(),
+            players: 1,
+            cars: Vec::new(),
+        },
+    }
+    .block()
+    .unwrap();
+    assert_eq!(
+        host.call(
+            "menu",
+            &menu_call(Event::MenuPick, Param::None, &pick),
+            &mut sources
+        ),
+        CallResult::Reply(Decoded::Action(action))
+    );
+    assert!(host.take_notices().is_empty());
+}
+
+#[test]
+fn a_menu_answer_the_checks_refuse_stops_the_program_with_a_notice() {
+    // Hiding the way to the options, which the game keeps.
+    let hide = EntriesOut {
+        hide: vec!["options.mods".into()],
+        ..Default::default()
+    };
+    let mut host = menu_program(&hide, &Action::Nothing);
+    let call = menu_call(Event::MenuEntries, Param::Place(Place::ModsPages), &[]);
+    assert_eq!(host.call("menu", &call, &mut sources), CallResult::Off);
+    assert!(stopped(&host, "menu").contains("menu.entries"));
+    assert_eq!(host.take_notices().len(), 1);
+    // A pick answered with no verb at all, or with a race the pick may start but this is not it.
+    let mut host = menu_program(&one_entry("x"), &Action::Nothing);
+    let pick = menu_call(Event::MenuPick, Param::None, &[]);
+    assert!(matches!(
+        host.call("menu", &pick, &mut sources),
+        CallResult::Reply(Decoded::Action(Action::Nothing))
+    ));
+    // The game refusing what it was told afterwards also stops the program.
+    host.refuse("menu", "its action named a setting the mod has not");
+    assert!(stopped(&host, "menu").contains("setting"));
+    assert!(host.has_program("menu") && !host.has_program("other"));
 }

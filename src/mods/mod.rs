@@ -1409,6 +1409,41 @@ pub fn step_setting(place: usize, index: usize, up: bool) {
     write_saved(&s.saved);
 }
 
+/// A program's request to give the mod `mod_id`'s own setting `name` the value its number names (a
+/// switch's 0 or 1, a slider's number, a choice's place in its list): kept in the player's values
+/// like a step on the settings page. Refused, in words: no such mod or setting, a number that is
+/// none of the setting's values. `apply_values` puts it in force.
+pub fn set_own_setting(mod_id: &str, name: &str, number: i64) -> Result<(), String> {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else {
+        return Err("no mods are read".to_owned());
+    };
+    let Some(m) = accepted_of(&s.folders, mod_id) else {
+        return Err(format!("the mod {mod_id} is not one that is read"));
+    };
+    let Some(def) = m.manifest.settings.iter().find(|d| d.id == name) else {
+        return Err(format!("the mod {mod_id} has no setting `{name}`"));
+    };
+    let value = def.value_from_number(number)?;
+    let (resolved, _) = s.saved.resolve(mod_id, &m.manifest.settings);
+    if resolved.iter().any(|(id, v)| id == name && *v == value) {
+        return Ok(());
+    }
+    log(&format!("{mod_id}: its program sets {name} to {value}"));
+    s.saved.set(mod_id, name, &value);
+    write_saved(&s.saved);
+    Ok(())
+}
+
+/// How many settings the mod `mod_id` offers (0 for a mod that is not read).
+pub fn setting_count(mod_id: &str) -> usize {
+    let guard = state();
+    guard
+        .as_ref()
+        .and_then(|s| accepted_of(&s.folders, mod_id))
+        .map_or(0, |m| m.manifest.settings.len())
+}
+
 /// The values the player chose put in force, in the menus: what the mods whose values changed
 /// have files for is read again. Called after the settings page changed a value. Nothing while a
 /// replay's or a saved game's mods are in force or an event is played (the values count again

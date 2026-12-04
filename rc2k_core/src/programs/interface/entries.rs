@@ -117,24 +117,7 @@ mod tests {
     }
 
     fn build(out: &EntriesOut) -> Vec<u8> {
-        let mut block = BlockWriter::new();
-        for e in &out.add {
-            let mut o = Out::new(1);
-            e.write(&mut o);
-            block.record_out(tag::OUT_ENTRY_ADD, o).unwrap();
-        }
-        for key in &out.hide {
-            let mut o = Out::new(1);
-            o.text(key);
-            block.record_out(tag::OUT_ENTRY_HIDE, o).unwrap();
-        }
-        for r in &out.replace {
-            let mut o = Out::new(1);
-            o.text(&r.target);
-            r.entry.write(&mut o);
-            block.record_out(tag::OUT_ENTRY_REPLACE, o).unwrap();
-        }
-        block.finish()
+        out.block().unwrap()
     }
 
     #[test]
@@ -274,6 +257,62 @@ mod tests {
         assert!(
             decode_entries(&block.finish(), Place::MainModes).is_err(),
             "trailing byte"
+        );
+    }
+
+    /// A fixed-seed stand-in for the fuzz target: bytes cut and flipped from valid answers are
+    /// refused or give entries inside the limits that leave the game's rows alone, and what is
+    /// let through puts on a list without a panic.
+    #[test]
+    fn mutated_answers_are_refused_or_safe_to_put_on_a_list() {
+        use crate::menu::places::{Contribution, base_list, resolve};
+        let valid = EntriesOut {
+            add: vec![entry("a"), entry("b")],
+            hide: vec!["g".into()],
+            replace: vec![Replacement {
+                target: "h".into(),
+                entry: entry("c"),
+            }],
+        };
+        let seed_bytes = build(&valid);
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut accepted = 0;
+        for round in 0..20_000 {
+            let mut bytes = seed_bytes.clone();
+            for _ in 0..1 + next() % 4 {
+                let at = (next() as usize) % bytes.len();
+                match next() % 3 {
+                    0 => bytes[at] ^= 1 << (next() % 8),
+                    1 => bytes[at] = next() as u8,
+                    _ => bytes.truncate(at.max(1)),
+                }
+            }
+            let place = Place::ALL[round % Place::ALL.len()];
+            let Ok(out) = decode_entries(&bytes, place) else {
+                continue;
+            };
+            accepted += 1;
+            assert!(out.add.len() <= MAX_ENTRIES_PER_CALL);
+            assert!(out.hide.iter().all(|k| !is_protected(place, k)));
+            assert!(out.replace.iter().all(|r| !is_protected(place, &r.target)));
+            let base = base_list(place, &[], str::to_owned);
+            let contribution = Contribution {
+                mod_id: "m".into(),
+                mod_name: "M".into(),
+                out,
+            };
+            let resolved = resolve(place, &base, &[contribution]);
+            assert!(resolved.rows.len() <= base.len() + 2 * MAX_ENTRIES_PER_CALL);
+        }
+        assert!(
+            accepted > 0,
+            "no mutation was accepted: the test tests nothing"
         );
     }
 }

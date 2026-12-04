@@ -23,6 +23,7 @@ pub(crate) mod interface;
 #[cfg(test)]
 mod interface_tests;
 pub(crate) mod interpreter;
+pub(crate) mod menus;
 pub(crate) mod runtime;
 pub(crate) mod session;
 #[cfg(test)]

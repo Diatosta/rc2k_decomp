@@ -123,7 +123,7 @@ plays (a stage's own pictures are among them, being part of the stage) makes its
 or off by Enter, as ever). The first row is the mod itself (Enter or left and right switch it), then a row for each
 setting: left and right (or Enter) step the value, a switch turning over, a slider stopping at its ends, a choice going
 round. A mod that draws HUD has a last row, "HUD pieces", whose value says how many of its pieces are shown ("1 of 1 shown");
-Enter opens their page (who sees each piece, its size and its place), and the help line under the rows says so. The page opens with its first row highlighted. The button under the rows, or Escape, goes back to the list. A value takes effect at once: what the mod's files were read for
+Enter opens their page (who sees each piece, its size and its place), and the help line under the rows says so. A mod whose program adds menu entries to the mods list ([Mod programs](Mod-programs#menu-entries)) has a row after those, "menu entries" ("5 entries"): Enter opens a page of them, and Enter on an entry does what the mod's program answers (a message, a change of one of its own settings, its settings page). The page opens with its first row highlighted. The button under the rows, or Escape, goes back to the list. A value takes effect at once: what the mod's files were read for
 is read again, as when a mod is switched. Values are kept for each mod in `var/rc2k_mod_settings.toml`, a table for each
 mod:
 

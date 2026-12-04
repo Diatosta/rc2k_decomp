@@ -172,6 +172,31 @@ pub struct EntriesOut {
     pub replace: Vec<Replacement>,
 }
 
+impl EntriesOut {
+    /// The output block of a `menu.entries` call (a program's side). Refused: more than a block
+    /// holds.
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut block = BlockWriter::new();
+        for entry in &self.add {
+            let mut out = Out::new(1);
+            entry.write(&mut out);
+            block.record(tag::OUT_ENTRY_ADD, &out.finish()?)?;
+        }
+        for key in &self.hide {
+            let mut out = Out::new(1);
+            out.text(key);
+            block.record(tag::OUT_ENTRY_HIDE, &out.finish()?)?;
+        }
+        for replacement in &self.replace {
+            let mut out = Out::new(1);
+            out.text(&replacement.target);
+            replacement.entry.write(&mut out);
+            block.record(tag::OUT_ENTRY_REPLACE, &out.finish()?)?;
+        }
+        Ok(block.finish())
+    }
+}
+
 /// A row the place already has, as `menu.entries` is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BaseEntry {
