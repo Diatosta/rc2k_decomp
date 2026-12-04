@@ -6,7 +6,12 @@ use super::Refusal;
 use super::output::CourseResult;
 use crate::race::extended_course::{self, ExtraTexture, Extras, Traits};
 use crate::race::faces::BYTE_TEXTURES;
+use crate::race::sections::{Blend, Look, Section};
 use crate::race::stage_files::PREFS_SIZE;
+
+/// How far along a stretch of the course (of its checkpoints) a look holds before it changes into
+/// the next one's, which it reaches at the next stretch's first checkpoint.
+const LOOK_HOLDS: f64 = 0.75;
 
 /// A built course for a race.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +26,39 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// The course's sections for the race (`race::sections::offer`): each stretch of the result
+    /// with its bank's look, changing into the next stretch's look over the last quarter of the
+    /// stretch. The first section starts at checkpoint 0.
+    pub fn sections(&self) -> Vec<Section> {
+        let result = &self.result;
+        result
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(n, section)| {
+                let bank = &result.banks[section.bank as usize];
+                let start = if n == 0 { 0 } else { section.first };
+                let blend = n.checked_sub(1).and_then(|before| {
+                    let b = &result.sections[before];
+                    let held = b.first + (f64::from(b.last - b.first) * LOOK_HOLDS).ceil() as u32;
+                    (held < start).then_some(Blend {
+                        from: held.max(b.first),
+                        to: start,
+                    })
+                });
+                Section {
+                    name: None,
+                    start,
+                    blend,
+                    look: Look {
+                        prefs: bank.prefs.clone(),
+                        sky_slot: bank.sky_slot,
+                    },
+                }
+            })
+            .collect()
+    }
+
     /// Makes the result ready. Refused: textures or pictures the container cannot hold, which the
     /// result's own checks let through only if the two disagree.
     pub fn new(result: CourseResult) -> Result<Prepared, Refusal> {
@@ -85,7 +123,18 @@ mod tests {
                 sky_slot: 1,
                 prefs: vec![3; PREFS_SIZE],
             }],
-            sections: Vec::new(),
+            sections: vec![
+                crate::programs::output::Section {
+                    first: 0,
+                    last: 100,
+                    bank: 0,
+                },
+                crate::programs::output::Section {
+                    first: 120,
+                    last: 200,
+                    bank: 0,
+                },
+            ],
             places: Vec::new(),
             report: String::new(),
             parts: Parts {
@@ -105,6 +154,21 @@ mod tests {
                 frames: [k as u16 % 256; 8],
             })
             .collect()
+    }
+
+    #[test]
+    fn the_sections_change_look_over_the_last_quarter_of_each_stretch() {
+        let prepared = Prepared::new(result(None, None)).unwrap();
+        let sections = prepared.sections();
+        assert_eq!(sections.len(), 2);
+        assert_eq!((sections[0].start, sections[0].blend), (0, None));
+        assert_eq!(sections[1].start, 120);
+        assert_eq!(sections[1].blend, Some(Blend { from: 75, to: 120 }));
+        assert_eq!(sections[1].look.sky_slot, 1);
+        assert!(
+            crate::race::sections::Sections::new(sections, 200).is_ok(),
+            "the table the race checks"
+        );
     }
 
     #[test]
