@@ -422,7 +422,9 @@ involved: the menus are the only way in.
   takes away keeps its place and is given a type byte nothing draws (not a marker), a texture or a lift changes the face or
   its points in place, new faces and points stand after the last. The game says what the second phase did as an edit list over
   the first (`rc2k_core::stage_edit::rebuild`): looks, moved points and hidden faces change the scene as it is, with the
-  camera and the selection kept; added faces make the scene again at the same camera. A second phase that does not keep the
+  camera and the selection kept; added faces make the scene again at the same camera. When the editor opens, the second phase
+  is run once with the document's entries before the stage loads, so the first frame already shows the course the document
+  makes (a second phase that fails there leaves the first phase's course, and the editor asks for it again and says why). A second phase that does not keep the
   numbers (or changes the textures past the 256th) is not an edit list: the editor begins again from its course, which costs
   the selection and a scene made again. A second phase the game refuses (a trap, a time out, a result that does not check)
   undoes the document's last step and says why in red; the scene keeps the last course that was good. The course is shown again

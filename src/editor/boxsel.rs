@@ -159,24 +159,54 @@ pub(super) fn finish(
     editor.refusal = None;
 }
 
-const BOX_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
-const BOX_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
+/// The box's colours: a light blue wash, a dark band under a white line (seen on pale ground and on
+/// dark alike).
+const BOX_FILL: [f32; 4] = [0.45, 0.7, 1.0, 0.22];
+const BOX_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.9];
 const BOX_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
-/// The box being drawn, and the corners chosen in picking corners: a square at each place.
-pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
+/// How long a box that was let go stays drawn, fading, in seconds.
+const AFTERGLOW: f32 = 0.4;
+
+/// The line's width in window pixels at the interface's scale (a pixel at 720 lines high).
+fn line(ui: &Ui, pixels: f32) -> f32 {
+    (pixels * ui.current_font_size() / 13.0).max(pixels)
+}
+
+/// One box: wash, dark band and white line, all at `fade` of their strength.
+fn draw_box(ui: &Ui, from: [f32; 2], to: [f32; 2], fade: f32) {
     let list = ui.get_foreground_draw_list();
+    let faded = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * fade];
+    list.add_rect(from, to, faded(BOX_FILL))
+        .filled(true)
+        .build();
+    list.add_rect(from, to, faded(BOX_SHADOW))
+        .thickness(line(ui, 4.0))
+        .build();
+    list.add_rect(from, to, faded(BOX_EDGE))
+        .thickness(line(ui, 2.0))
+        .build();
+}
+
+/// The box being drawn (and the one just let go, fading), and the corners chosen in picking
+/// corners: a square at each place. Drawn after everything else the editor puts in the view.
+pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
+    if editor.mode == Mode::Corner {
+        marks(ui, screen, editor);
+    }
     if let Some(b) = editor.boxing {
-        let to = ui.mouse_pos();
-        // A faint fill and a dark edge under the white one: a thin white line alone is lost
-        // against the pale parts of a course (sky, road dust, fences).
-        list.add_rect(b.from, to, BOX_FILL).filled(true).build();
-        list.add_rect(b.from, to, BOX_SHADOW).thickness(3.0).build();
-        list.add_rect(b.from, to, BOX_EDGE).thickness(1.0).build();
+        draw_box(ui, b.from, ui.mouse_pos(), 1.0);
+    } else if let Some((from, to, when)) = editor.boxed {
+        let fade = 1.0 - when.elapsed().as_secs_f32() / AFTERGLOW;
+        if fade > 0.0 {
+            draw_box(ui, from, to, fade);
+        }
     }
-    if editor.mode != Mode::Corner {
-        return;
-    }
+}
+
+/// A square at each place chosen in picking corners.
+fn marks(ui: &Ui, screen: &Screen, editor: &Editor) {
+    let list = ui.get_foreground_draw_list();
     let size = ui.current_font_size();
     let r = size * 0.35;
     // The corners by the place they are shown at.

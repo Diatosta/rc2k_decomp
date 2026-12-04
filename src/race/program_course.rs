@@ -62,6 +62,10 @@ pub struct EditorBuild {
     pub edit_handler: Option<u32>,
     /// The entries that take part before the build.
     pub entries: Vec<EntryInput>,
+    /// The entries of the second phase as the document has them when the editor opens: the course
+    /// the race loads has them applied, so that the first frame shows the course as the document
+    /// makes it and nothing is loaded again.
+    pub after_entries: Vec<EntryInput>,
 }
 
 /// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
@@ -73,6 +77,9 @@ struct State {
     built: Option<Arc<Prepared>>,
     /// The program's output block as it was given, for the editor's second phase.
     output: Option<Arc<Vec<u8>>>,
+    /// The first phase's course, when the course built applies the document's second phase
+    /// (the editor's later second phases are of the first phase's course).
+    first_phase: Option<(Arc<Prepared>, Vec<EntryInput>)>,
     /// What the built course is known by: for a replay's or a network game's record.
     record: Option<ProgramRecord>,
     /// Made when the first picture is kept.
@@ -83,6 +90,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     chosen: None,
     built: None,
     output: None,
+    first_phase: None,
     record: None,
     sources: None,
 });
@@ -118,6 +126,7 @@ pub fn choose(chosen: Option<Chosen>) {
     kept.chosen = chosen;
     kept.built = None;
     kept.output = None;
+    kept.first_phase = None;
     kept.record = None;
     kept.sources = None;
 }
@@ -126,6 +135,15 @@ pub fn choose(chosen: Option<Chosen>) {
 pub fn finish() {
     choose(None);
     crate::race::sections::withdraw();
+}
+
+/// The first phase's course and the second phase's entries applied to it, when the course that is
+/// built has the document's second phase applied (the editor's base for the changes that follow).
+pub fn first_phase() -> Option<(Arc<Prepared>, Vec<EntryInput>)> {
+    if !is_active() {
+        return None;
+    }
+    state().first_phase.clone()
 }
 
 /// The built course, when it is built.
@@ -326,6 +344,34 @@ pub fn build(
             (result, output, format!("built in {} ms", stats.millis))
         }
     };
+    // The editor's document may have entries of the second phase: they are applied now, so that the
+    // course the race loads is the one the document makes. A second phase that fails leaves the
+    // first phase's course as it is: the editor asks for it again once open and tells the reason.
+    let (result, first_phase) = match &chosen.editor {
+        Some(e) if !e.after_entries.is_empty() && e.edit_handler.is_some() => {
+            match run_second_phase(&chosen, &output, &e.after_entries) {
+                Ok(second) => {
+                    let first =
+                        Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
+                    crate::program_log::log(&format!(
+                        "race::program_course: the document's second phase applied at the opening ({} ms)",
+                        second.stats.millis
+                    ));
+                    (
+                        second.result,
+                        Some((Arc::new(first), e.after_entries.clone())),
+                    )
+                }
+                Err(why) => {
+                    crate::program_log::log(&format!(
+                        "race::program_course: the document's second phase is not applied at the opening: {why}"
+                    ));
+                    (result, None)
+                }
+            }
+        }
+        _ => (result, None),
+    };
     let course = Digest::of(&output);
     if let Some(expect) = &chosen.expect {
         expect
@@ -373,6 +419,7 @@ pub fn build(
     let mut kept = state();
     kept.built = Some(Arc::new(prepared));
     kept.output = Some(Arc::new(output));
+    kept.first_phase = first_phase;
     kept.record = Some(record);
     Ok(())
 }
@@ -462,6 +509,53 @@ pub fn build_for_page(
     Ok(())
 }
 
+/// The program's job for the editor's second phase on `base` (the first phase's output) with
+/// `entries`: the program, and its input.
+fn second_phase_job(
+    chosen: &Chosen,
+    base: &[u8],
+    entries: &[EntryInput],
+) -> Result<(crate::mods::BuilderProgram, Vec<u8>), String> {
+    let editor = chosen
+        .editor
+        .as_ref()
+        .ok_or("the course is not the editor's")?;
+    let handler = editor.edit_handler.ok_or("the mode has no second phase")?;
+    let settings = settings_of(chosen);
+    let input = course_builder_input_for(
+        HOST_REVISION,
+        &chosen.stages,
+        &settings,
+        Some(&EditorInput {
+            target: &editor.target,
+            handler,
+            base: Some(base),
+            entries,
+        }),
+    )
+    .map_err(|e| format!("the input {}", e.0))?;
+    let program = crate::mods::course_builder(&chosen.mod_id)?;
+    Ok((program, input))
+}
+
+/// The editor's second phase run to its end on the first phase's `output`.
+fn run_second_phase(
+    chosen: &Chosen,
+    output: &[u8],
+    entries: &[EntryInput],
+) -> Result<Built, String> {
+    let (program, input) = second_phase_job(chosen, output, entries)?;
+    course_build::run(
+        &chosen.mod_id,
+        program.module,
+        program.api,
+        input,
+        Box::new(BuilderFiles { own: program.own }),
+        Limits::standard(),
+    )
+    .map_err(|e| e.to_string())
+}
+
 /// Starts the editor's second phase on the course that is built: the program is given the first
 /// phase's output and the entries it applies. Refused, in words: no editor build is chosen or built,
 /// or its mode has no second phase.
@@ -473,25 +567,7 @@ pub fn start_second_phase(entries: &[EntryInput]) -> Result<course_build::Buildi
     };
     let chosen = chosen.ok_or("no course is chosen")?;
     let base = base.ok_or("the course is not built")?;
-    let editor = chosen
-        .editor
-        .as_ref()
-        .ok_or("the course is not the editor's")?;
-    let handler = editor.edit_handler.ok_or("the mode has no second phase")?;
-    let settings = settings_of(&chosen);
-    let input = course_builder_input_for(
-        HOST_REVISION,
-        &chosen.stages,
-        &settings,
-        Some(&EditorInput {
-            target: &editor.target,
-            handler,
-            base: Some(&base),
-            entries,
-        }),
-    )
-    .map_err(|e| format!("the input {}", e.0))?;
-    let program = crate::mods::course_builder(&chosen.mod_id)?;
+    let (program, input) = second_phase_job(&chosen, &base, entries)?;
     course_build::start(
         &chosen.mod_id,
         program.module,
