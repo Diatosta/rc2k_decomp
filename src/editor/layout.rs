@@ -83,6 +83,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
             None => {}
         }
     } else if let Some(screen) = Screen::of(o, ui) {
+        super::probe::serve(o, &screen, editor);
         blender_keys(ui, &screen, editor);
         mouse(ui, &screen, editor);
         super::mod_ui::process(o, &screen, editor);

@@ -8,6 +8,7 @@
 pub mod build;
 pub mod check;
 pub mod closing;
+pub mod corner_picks;
 pub mod describe;
 pub mod document;
 pub mod edits;

@@ -637,6 +637,19 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::editor::open_program_mode(mod_id, mode, target)
                 .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
         ),
+        // The open stage editor asked: the camera put somewhere, where a place or a point is on
+        // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
+        (
+            "editorcam" | "editorat" | "editorpoint" | "editorface" | "editorsound" | "editorinfo",
+            words,
+        ) => {
+            let mut question = vec![&command["editor".len()..]];
+            question.extend(words.iter().copied());
+            match crate::editor::probe(id, &question) {
+                Ok(()) => return,
+                Err(why) => Some(format!("error: {why}")),
+            }
+        }
         // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
         ("speed", [n]) => n
             .parse::<u32>()
@@ -761,6 +774,9 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
         String::from_utf8_lossy(&bytes)
             .lines()
             .for_each(|line| run(o, line));
+    }
+    if let Some((id, answer)) = crate::editor::probe_answer() {
+        reply(&id, &answer);
     }
 }
 

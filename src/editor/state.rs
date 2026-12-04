@@ -2,16 +2,19 @@
 //! The pure rules are `rc2k_core::stage_edit`.
 
 use rc2k_core::stage_edit::build::Corner;
+use rc2k_core::stage_edit::corner_picks;
 use rc2k_core::stage_edit::edits::Base;
 use rc2k_core::stage_edit::gaps::{self, Gap};
 use rc2k_core::stage_edit::handle::Axis;
 use rc2k_core::stage_edit::image::{
-    CourseImage, FaceBytes, MARKER, Packed, Point, PointUsers, face_cell,
+    CourseImage, FaceBytes, MARKER, Packed, Point, PointUsers, face_cell, is_drawn,
 };
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::pad::PadTracker;
 use rc2k_core::stage_edit::pick::Hit;
+use rc2k_core::stage_edit::selection::COINCIDENT;
 use rc2k_core::stage_edit::session::Session;
+use rc2k_core::stage_edit::weld;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
 
@@ -290,8 +293,8 @@ pub struct Editor {
     /// The faces the move tool moves (in `Faces` mode).
     pub selected: BTreeSet<u32>,
     pub mode: Mode,
-    /// The corner points the move tool moves (in `Corner` mode): the points standing at one place
-    /// (a click) or the ones a box took.
+    /// The corner points the move tool moves (in `Corner` mode): every point a face uses that
+    /// stands at a picked place (`sync_corners`).
     pub corners: Vec<u32>,
     /// A box being drawn with the left button, if one is.
     pub boxing: Option<Boxing>,
@@ -353,7 +356,8 @@ pub struct Editor {
     pub map: Option<super::overview::Map>,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
-    /// The corners picked to merge, in the order picked.
+    /// The corners picked in `Corner` mode, one for each place and in the order picked (a click, a
+    /// box and a mod's selection all pick through `pick_corner` and `corner_picks`).
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
     /// The merge menu (Ctrl+J) is to be opened by the next frame, and whether it is open.
     pub merge_ask: bool,
@@ -643,16 +647,75 @@ impl Editor {
         }
     }
 
-    /// The corner at `point` chosen with the points that stand at its place (within 2 cm).
+    /// A face to pick `point` through: one that uses it, is drawn, and is neither taken away nor
+    /// hidden in the view.
+    pub fn face_of_point(&self, point: u32) -> Option<u32> {
+        self.users.of(point).iter().copied().find(|f| {
+            !self.session.is_removed(*f)
+                && !self.view_hidden.contains(f)
+                && self.image.faces.get(*f as usize).is_some_and(is_drawn)
+        })
+    }
+
+    /// The picks start again from the corner at `point` alone.
     pub fn choose_corner(&mut self, point: u32) {
-        use rc2k_core::stage_edit::selection::{COINCIDENT, coincident};
-        self.corners = match self.image.points.get(point as usize) {
-            Some(&at) => coincident(&self.image.points, at, COINCIDENT),
-            None => Vec::new(),
+        self.merge_picks.clear();
+        let face = self
+            .face_of_point(point)
+            .or_else(|| self.picked_face())
+            .unwrap_or(0);
+        self.pick_corner(face, point);
+    }
+
+    /// The corner at `point` picked through `face`, unless a corner at its place is picked already
+    /// (`false` then).
+    pub fn pick_corner(&mut self, face: u32, point: u32) -> bool {
+        let added = corner_picks::add_new(
+            &self.image.points,
+            &mut self.merge_picks,
+            &[weld::Corner { face, point }],
+        ) == 1;
+        self.sync_corners();
+        added
+    }
+
+    /// Nothing picked.
+    pub fn drop_picks(&mut self) {
+        self.merge_picks.clear();
+        self.corners.clear();
+    }
+
+    /// `corners` made again from the picks: the points a face uses that stand at a picked place, in
+    /// the order the places were picked (a place's own point among them).
+    pub fn sync_corners(&mut self) {
+        let valid: Vec<&weld::Corner> = self
+            .merge_picks
+            .iter()
+            .filter(|c| (c.point as usize) < self.image.points.len())
+            .collect();
+        let places: Vec<Point> = valid
+            .iter()
+            .map(|c| self.image.points[c.point as usize])
+            .collect();
+        let used = |p: u32| {
+            self.users
+                .of(p)
+                .iter()
+                .any(|f| !self.session.is_removed(*f))
         };
-        if !self.corners.contains(&point) {
-            self.corners.push(point);
+        let mut corners: Vec<u32> = Vec::new();
+        for (pick, standing) in valid.iter().zip(corner_picks::standing_at(
+            &self.image.points,
+            &places,
+            COINCIDENT,
+        )) {
+            for p in std::iter::once(pick.point).chain(standing.into_iter().filter(|&p| used(p))) {
+                if !corners.contains(&p) {
+                    corners.push(p);
+                }
+            }
         }
+        self.corners = corners;
     }
 
     /// Where a point is shown: its place in the image, or where a drag has it now.

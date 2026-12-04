@@ -99,8 +99,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.hits.clear();
             editor.picked = 0;
             editor.selected.clear();
-            editor.corners.clear();
-            editor.merge_picks.clear();
+            editor.drop_picks();
             editor.message = format!(
                 "{} face(s) and {} point(s) added so far",
                 editor.session.list().added_faces.len(),
@@ -270,7 +269,7 @@ pub(super) fn next_hit(editor: &mut Editor) {
     if !editor.hits.is_empty() {
         editor.picked = (editor.picked + 1) % editor.hits.len();
         editor.selected = editor.picked_face().into_iter().collect();
-        editor.corners.clear();
+        editor.sync_corners();
     }
 }
 
@@ -307,8 +306,7 @@ pub(super) fn switch_mode(editor: &mut Editor) {
         Mode::Faces => Mode::Corner,
         Mode::Corner => Mode::Faces,
     };
-    editor.corners.clear();
-    editor.merge_picks.clear();
+    editor.drop_picks();
     editor.message = match editor.mode {
         Mode::Faces => "picking faces (Tab for corners)".to_owned(),
         Mode::Corner => {
@@ -387,7 +385,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         )
     };
     editor.hits = hits;
-    editor.corners.clear();
+    editor.sync_corners();
     match (editor.picked_face(), add) {
         (Some(face), true) => {
             if !editor.selected.remove(&face) {
@@ -812,26 +810,14 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
         return;
     };
     if !add && editor.merge_picks.len() >= 2 {
-        editor.merge_picks.clear();
+        editor.drop_picks();
     }
-    if add && editor.merge_picks.iter().any(|c| c.point == point) {
-        editor.refuse(format!("not added: point {point} is picked already"));
+    if !editor.pick_corner(face, point) {
+        editor.refuse(format!(
+            "not added: the place of point {point} is picked already"
+        ));
         return;
     }
-    if add {
-        let before = std::mem::take(&mut editor.corners);
-        editor.choose_corner(point);
-        for p in before {
-            if !editor.corners.contains(&p) {
-                editor.corners.push(p);
-            }
-        }
-    } else {
-        editor.choose_corner(point);
-    }
-    editor
-        .merge_picks
-        .push(rc2k_core::stage_edit::weld::Corner { face, point });
     editor.refusal = None;
     let n = editor.merge_picks.len();
     editor.message = match n {
@@ -878,8 +864,7 @@ fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
         Ok(changed) => {
             let count = editor.merge_picks.len();
             said(editor, Some(changed), "");
-            editor.merge_picks.clear();
-            editor.corners.clear();
+            editor.drop_picks();
             editor.refusal = None;
             editor.message = format!("merged {count} corners: {}", at.name());
         }
@@ -1006,7 +991,7 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         hide_faces(editor, hide);
     }
     if asks.merge {
-        if editor.merge_picks.len() == 2 {
+        if editor.merge_picks.len() >= 2 {
             editor.merge_ask = true;
         } else {
             editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
