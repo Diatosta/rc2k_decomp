@@ -315,6 +315,31 @@ timed places with their stages (`0x018D`). Each is checked as strictly as the re
 the texture table against the faces, sheet rows inside the sheet, map places on the route). The tables of checkpoints
 (sections, places) name the route that is driven, the forwards one.
 
+## The editor's queries and world overlays
+
+A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
+Both are answered and checked by the game (`rc2k_core::programs::editor::{queries, overlay3}`).
+
+**Queries** (topics 32 to 41, only in a call of an editor event of the mode, otherwise refused with `-4`): the course's
+counts, box and sources (`Info`), a run of faces (up to 2048) or points (up to 4096) by number, the faces with a corner
+near a place (`FacesNear`, up to 2048: more is refused, ask a smaller circle), the faces of one source's face
+(`FacesOfOrigin`), the selection, the camera and the view of the last frame, the faces a line of sight meets (`Pick`, up to
+16, the hidden ones left out), the gaps near a place (`Gaps`; the distances are the editor's own unless the program gives
+four, each between 0.02 and 8 m) and a run of a document's entries (up to 512). Each answer starts with a header record: how
+many times the course, the document and the selection changed, and how many items there are in all. Lengths in arguments
+are whole millimetres. A call may make 16 queries and take 1 MB of answers, and one open editor 4096 and 64 MB; a refused
+query gives the program a code (`-6` over the quota, `-7` for arguments, `-8` for what the editor has none of).
+
+**Overlays**: the mode registers overlays (an id, a label, on or off at first, and how long a drawing stays good: until
+the course or the document changes, until what a mask names changes, while the camera is within so many metres, or never).
+`editor.overlay` returns a list of commands in the course's own space in metres: `Origin` (an `f64` place the offsets after it
+are from), `Line` (1 to 8 pixels), `Poly` (3 to 16 corners, outline or filled; a fill is meant for a convex polygon), `Marker`
+(cross, square, circle, diamond, 1 to 32 pixels) and `Label` (up to 64 characters). At most 2048 commands and 16 000
+vertices; every number must be finite and within 32 768 m of the origin of the course, or the whole drawing is refused. The
+editor projects the drawing with its own view (a line or polygon that crosses the near plane is cut there, not dropped),
+draws it under its windows, and asks again only when the drawing's validity is over. Blending is alpha only. A handler that fails
+3 of its last 20 calls is switched off for the session, with a notice naming the mod.
+
 ## What exists, and what comes next
 
 - `rc2k_program`: the block, the kinds, the API names and signatures, the typed errors and the `guest` side.

@@ -88,6 +88,8 @@ pub mod interface {
     pub const IN_HUD_VIEW: u16 = 0x0208;
     /// Input of `hud.frame`, once per car shown.
     pub const IN_HUD_CAR: u16 = 0x0209;
+    /// Input of `editor.overlay`, once: which overlay and what the drawing depends on.
+    pub const IN_EDITOR_OVERLAY: u16 = 0x020C;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
@@ -138,11 +140,26 @@ pub mod interface {
     /// Output of `editor.doc_write`, once: the document's text (UTF-8).
     pub const OUT_EDITOR_TEXT: u16 = 0x02A3;
 
+    /// Output of `editor.overlay`: the place the following coordinates are offsets from.
+    pub const OUT_OVERLAY_ORIGIN: u16 = 0x02A4;
+    /// Output of `editor.overlay`: a line, a polygon, a marker and a label, in drawing order.
+    pub const OUT_OVERLAY_LINE: u16 = 0x02A5;
+    pub const OUT_OVERLAY_POLY: u16 = 0x02A6;
+    pub const OUT_OVERLAY_MARKER: u16 = 0x02A7;
+    pub const OUT_OVERLAY_LABEL: u16 = 0x02A8;
+
     /// Every tag a program may output, by the reply it belongs to.
     pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_RESOURCE, OUT_EDITOR_MODE];
     pub const EDITOR_OPS_TAGS: &[u16] = &[OUT_EDITOR_OP];
     pub const EDITOR_PARSE_TAGS: &[u16] = &[OUT_EDITOR_ENTRY];
     pub const EDITOR_WRITE_TAGS: &[u16] = &[OUT_EDITOR_TEXT];
+    pub const EDITOR_OVERLAY_TAGS: &[u16] = &[
+        OUT_OVERLAY_ORIGIN,
+        OUT_OVERLAY_LINE,
+        OUT_OVERLAY_POLY,
+        OUT_OVERLAY_MARKER,
+        OUT_OVERLAY_LABEL,
+    ];
     pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD, OUT_ENTRY_HIDE, OUT_ENTRY_REPLACE];
     pub const ACTION_TAGS: &[u16] = &[OUT_ACTION];
     pub const PAGE_TAGS: &[u16] = &[
@@ -182,6 +199,17 @@ pub mod query {
     pub const ANSWER_STANDING: u16 = 0x0309;
     pub const ANSWER_PROFILE: u16 = 0x030A;
     pub const ANSWER_STATS: u16 = 0x030B;
+
+    /// The answers of the editor's topics (`editor::query`): a header, then one record per item.
+    pub const ANSWER_EDITOR_HEADER: u16 = 0x0320;
+    pub const ANSWER_EDITOR_INFO: u16 = 0x0321;
+    pub const ANSWER_EDITOR_FACE: u16 = 0x0322;
+    pub const ANSWER_EDITOR_POINT: u16 = 0x0323;
+    pub const ANSWER_EDITOR_SELECTION: u16 = 0x0324;
+    pub const ANSWER_EDITOR_CAMERA: u16 = 0x0325;
+    pub const ANSWER_EDITOR_HIT: u16 = 0x0326;
+    pub const ANSWER_EDITOR_GAP: u16 = 0x0327;
+    pub const ANSWER_EDITOR_ENTRY: u16 = 0x0328;
 }
 
 #[cfg(test)]
@@ -235,6 +263,7 @@ mod tests {
             IN_HUD_CAR,
             IN_RESULTS,
             IN_TOKEN,
+            IN_EDITOR_OVERLAY,
         ];
         let mut outputs = Vec::new();
         for set in [
@@ -246,6 +275,7 @@ mod tests {
             EDITOR_OPS_TAGS,
             EDITOR_PARSE_TAGS,
             EDITOR_WRITE_TAGS,
+            EDITOR_OVERLAY_TAGS,
         ] {
             outputs.extend_from_slice(set);
         }
@@ -276,6 +306,15 @@ mod tests {
             ANSWER_STANDING,
             ANSWER_PROFILE,
             ANSWER_STATS,
+            ANSWER_EDITOR_HEADER,
+            ANSWER_EDITOR_INFO,
+            ANSWER_EDITOR_FACE,
+            ANSWER_EDITOR_POINT,
+            ANSWER_EDITOR_SELECTION,
+            ANSWER_EDITOR_CAMERA,
+            ANSWER_EDITOR_HIT,
+            ANSWER_EDITOR_GAP,
+            ANSWER_EDITOR_ENTRY,
         ];
         for (n, tag) in all.into_iter().enumerate() {
             assert_eq!(tag >> 8, 3);
