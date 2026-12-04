@@ -40,6 +40,9 @@ pub(super) fn draw_markers(
     pen: Pen,
     rows: [u32; 2],
 ) -> Result<(), Refused> {
+    if crate::hud::replaced::progress_bar() {
+        return Ok(());
+    }
     {
         let k = hud.block.uv_scale_x;
         let distances = frame.panel.borrow().distance;

@@ -22,6 +22,7 @@ use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::programs::hud::geometry::{Shapes, shapes_of};
 use rc2k_core::programs::hud::options::{PieceOptions, Row, Saved};
+use rc2k_core::programs::hud::replace::Replaceable;
 use rc2k_core::programs::hud::timing::{Cached, Governor, due};
 use rc2k_core::programs::hud::view::ViewBox;
 use rc2k_core::programs::interface::draw::DrawContext;
@@ -199,6 +200,28 @@ fn snapshot_of(
             None
         }
     }
+}
+
+/// Whether a piece of a mod in force replaces the game's piece `replaced`: the piece is switched on
+/// for the player, its mod's program has not stopped, and the mods' HUD is shown at all (a render
+/// of a replay leaves it out, and then keeps the game's own).
+pub(crate) fn replaces(replaced: Replaceable) -> bool {
+    if crate::video::active() && !IN_RENDERS.load(Ordering::Relaxed) {
+        return false;
+    }
+    let pieces = crate::mods::hud_pieces();
+    if pieces.iter().all(|p| p.def.replaces != Some(replaced)) {
+        return false;
+    }
+    let mut guard = engine();
+    let engine = guard.get_or_insert_with(Engine::default);
+    pieces.iter().any(|piece| {
+        piece.def.replaces == Some(replaced)
+            && options_of(engine)
+                .get(&piece.mod_id, &piece.def.id, piece.def.default_on)
+                .is_on()
+            && !super::session::is_stopped(&piece.mod_id)
+    })
 }
 
 /// Draws the mods' HUD pieces on the frame the game's HUD has just drawn.

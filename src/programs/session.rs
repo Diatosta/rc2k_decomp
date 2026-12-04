@@ -123,6 +123,15 @@ pub(crate) fn has_interface(mod_id: &str) -> bool {
     host().as_ref().is_some_and(|h| h.has_program(mod_id))
 }
 
+/// Whether the mod's interface program has stopped (a mod whose program is gone draws nothing, so it
+/// replaces nothing of the game's).
+pub(crate) fn is_stopped(mod_id: &str) -> bool {
+    matches!(
+        host().as_ref().and_then(|h| h.status(mod_id)),
+        Some(Status::Stopped(_))
+    )
+}
+
 /// Stops the mod's program for an answer the game cannot do (see `InterfaceHost::refuse`).
 pub(crate) fn refuse(mod_id: &str, why: &str) {
     if let Some(host) = host().as_mut() {

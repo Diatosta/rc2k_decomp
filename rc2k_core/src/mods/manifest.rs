@@ -17,12 +17,14 @@
 //! was built for), `kind` (`course_builder`, the default, or `interface`, which needs api 2) and, for an
 //! interface program, `hud_inputs` (which parts of the race its HUD pieces are told of: `damage`,
 //! `speed`, `times`, `position`). Its HUD pieces are `[[hud_pieces]]`: `id`, `name`, `per_player` (drawn
-//! once for each player's view) and `default_on`. A field this program does not know is refused, so a
+//! once for each player's view), `default_on` and `replaces` (the game's own piece of HUD it is drawn
+//! instead of, `programs::hud::replace`). A field this program does not know is refused, so a
 //! manifest written for a later program is not half understood.
 
 use super::id::ModId;
 use super::overlay::checked_key;
 use super::setting_def::{self, Def, RawSetting, RawVariant, Variant};
+use crate::programs::hud::replace::Replaceable;
 use rc2k_program::api::SUPPORTED_VERSIONS;
 use rc2k_program::kind::Kind;
 use serde::Deserialize;
@@ -212,6 +214,8 @@ struct RawHudPiece {
     per_player: bool,
     #[serde(default = "yes")]
     default_on: bool,
+    /// The piece of the game's HUD this one replaces (`programs::hud::replace`).
+    replaces: Option<String>,
 }
 
 fn yes() -> bool {
@@ -227,6 +231,8 @@ pub struct HudPieceDef {
     /// Drawn once for each player's view (else once, over the whole screen).
     pub per_player: bool,
     pub default_on: bool,
+    /// The piece of the game's own HUD this one is drawn instead of, while it is on.
+    pub replaces: Option<Replaceable>,
 }
 
 /// The longest piece id.
@@ -244,11 +250,16 @@ impl RawHudPiece {
         crate::programs::interface::text::check_id("piece id", &self.id, MOST_PIECE_ID_BYTES)
             .map_err(|e| bad(&e.to_string()))?;
         plain(&self.name, "hud_pieces name")?;
+        let replaces = match &self.replaces {
+            Some(id) => Some(Replaceable::from_id(id).map_err(|why| bad(&why))?),
+            None => None,
+        };
         Ok(HudPieceDef {
             id: self.id,
             name: self.name,
             per_player: self.per_player,
             default_on: self.default_on,
+            replaces,
         })
     }
 }
@@ -467,6 +478,14 @@ impl Manifest {
                 return Err(format!(
                     "mod.toml: hud_pieces: `{}` is listed twice",
                     piece.id
+                ));
+            }
+            if let Some(replaced) = piece.replaces
+                && hud_pieces.iter().any(|p| p.replaces == Some(replaced))
+            {
+                return Err(format!(
+                    "mod.toml: hud_pieces: two pieces replace `{}`",
+                    replaced.id()
                 ));
             }
             hud_pieces.push(piece);
@@ -800,6 +819,37 @@ mod tests {
             .collect();
         assert_eq!(pieces, [("damage", true, true), ("clock", false, false)]);
         assert!(Manifest::parse(GOOD).unwrap().hud_pieces.is_empty());
+    }
+
+    #[test]
+    fn a_piece_may_replace_one_of_the_games_and_no_two_the_same() {
+        let piece = |id: &str, replaces: &str| {
+            format!("[[hud_pieces]]\nid = \"{id}\"\nname = \"N\"\nreplaces = \"{replaces}\"\n")
+        };
+        let m = Manifest::parse(&format!("{GOOD}{UI}{}", piece("bar", "progress_bar"))).unwrap();
+        assert_eq!(m.hud_pieces[0].replaces, Some(Replaceable::ProgressBar));
+        assert_eq!(
+            Manifest::parse(&format!(
+                "{GOOD}{UI}[[hud_pieces]]\nid = \"a\"\nname = \"N\"\n"
+            ))
+            .unwrap()
+            .hud_pieces[0]
+                .replaces,
+            None
+        );
+        for bad in [
+            piece("bar", "speedometer"),
+            format!(
+                "{}{}",
+                piece("a", "progress_bar"),
+                piece("b", "progress_bar")
+            ),
+        ] {
+            assert!(
+                Manifest::parse(&format!("{GOOD}{UI}{bad}")).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
