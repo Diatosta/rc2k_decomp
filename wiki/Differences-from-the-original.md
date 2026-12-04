@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **Sample mods come with the builds**: `mods/` beside the program holds a sample track, rally and car, a damage HUD, the connected rally and a 2048 x 2048 test-card texture, ready to switch on at options, mods (their sources are the reference for modders: `mods/README.md`, [Making a mod](Making-a-mod)).
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
 - **Replacement textures of any size**: a texture's picture replaced by a larger one (`TX0900.png`, or the PCX itself at a larger size) drawn by the GPU renderer: [Graphics and the screen](#graphics-and-the-screen).

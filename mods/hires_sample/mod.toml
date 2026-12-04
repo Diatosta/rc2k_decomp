@@ -1,0 +1,6 @@
+id = "hires_sample"
+name = "High-resolution sample"
+version = "1.0.0"
+author = "Sample"
+description = "A 2048 x 2048 test card for the start plate of Clocaenog, the first Wales stage (the original picture is 128 x 128)."
+game = ">= 0.1"
