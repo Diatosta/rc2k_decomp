@@ -135,7 +135,15 @@ fn round_a_race(
     race_end::release_textures(o.scene, o.gfx);
     shared.switches.borrow_mut().mask_kind = 0;
     race_shell::clear_player_absences(race);
-    f()?;
+    if let Err(trouble) = f() {
+        // A race that stopped half way (a course that could not be built): the menus' screen mode,
+        // sounds and scene are put back before the trouble goes on up to the main menu.
+        race_end::tear_down_after_trouble(o);
+        for ((word, _), v) in menus.into_iter().zip(kept) {
+            shared.state.set_word(word, v);
+        }
+        return Err(trouble);
+    }
     step(o, Call::StopMusic)?;
     step(o, Call::SetMenuScreenMode)?;
     step(o, Call::ShowLoadingPicture)?;
