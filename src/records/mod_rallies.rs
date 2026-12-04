@@ -51,9 +51,20 @@ impl Generations {
             let mut next = tables.to_vec();
             if let Some(table) = next.get_mut(k) {
                 change(table);
+                table.reversed = table.reversed_rows();
                 *current = Some(Box::leak(next.into_boxed_slice()));
             }
         }
+    }
+
+    /// The tables in force set to `tables`.
+    #[cfg(test)]
+    fn install_for_test(&self, tables: Vec<ModRallyTable>) {
+        *self
+            .current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(Box::leak(tables.into_boxed_slice()));
     }
 
     /// The next `get` makes the tables again from the mods then in force.
@@ -79,8 +90,12 @@ pub struct ModRallyTable {
     pub stage_count: usize,
     /// The slot of the rally's first stage in the best times tables.
     pub first_slot: u32,
-    /// The header record and the six stages.
+    /// The header record and the six stages, in the order of the rally's file (the order the
+    /// simulation drives them): the records kept are of these, a stage's by its place here.
     pub events: EventRecords,
+    /// The same rows in the other lists' order (`RecordTable::ModReversed`): a rally of drives'
+    /// stages reversed and numbered by their new places, the rest as they are.
+    pub reversed: EventRecords,
     /// How each stage is driven.
     pub directions: [Direction; STAGES],
     /// The stage record's original best-times slot, by stage (the map and the pictures are by
@@ -107,6 +122,41 @@ fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u
         words[k] = 0;
     }
     words
+}
+
+impl ModRallyTable {
+    /// Whether the other lists show the rally's stages in the reverse order (a rally of drives:
+    /// each drive's place is its own, as a game's rally is the other lists' first or last).
+    fn reverses(&self) -> bool {
+        self.rally.rally.follows_set() && self.stage_count > 1
+    }
+
+    /// `events` in the other lists' order.
+    fn reversed_rows(&self) -> EventRecords {
+        let mut rows = self.events;
+        if self.reverses() {
+            for place in 0..self.stage_count {
+                rows.records[1 + place] = self.events.records[self.stage_count - place];
+                rows.records[1 + place].set_word(NUMBER_WORD, place as u32 + 1);
+            }
+        }
+        rows
+    }
+
+    /// The place (from 0) in the rally's file of the drive `place` of a list's table is, `place`
+    /// counted from 0 in the order of `table`'s list.
+    pub fn drive_at(&self, table: RecordTable, place: usize) -> usize {
+        match table {
+            RecordTable::ModReversed(_) if self.reverses() => self.stage_count - 1 - place,
+            _ => place,
+        }
+    }
+
+    /// The first stage of the arcade's list: the arcade shows the rally's drives in the reverse
+    /// order.
+    pub fn first_in_arcade(&self) -> usize {
+        self.drive_at(RecordTable::ModReversed(0), 0)
+    }
 }
 
 impl StageTables {
@@ -140,21 +190,20 @@ impl StageTables {
     /// How many stages the stage choice's rally `sub` of `group` has: the game's six, or what a
     /// mod's rally shows.
     pub fn stages_in(&self, group: u32, sub: u32) -> u32 {
-        match self.group_event_table(group, sub) {
-            Ok(RecordTable::Mod(k)) => {
-                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
-            }
+        match self
+            .group_event_table(group, sub)
+            .map(RecordTable::mod_rally)
+        {
+            Ok(Some(k)) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
             _ => STAGES as u32,
         }
     }
 
     /// How many stages the rally `record` is a stage of has: six, or what a mod's rally shows.
     pub fn stages_of(&self, record: RecordRef) -> u32 {
-        match record.table {
-            RecordTable::Mod(k) => {
-                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
-            }
-            _ => STAGES as u32,
+        match record.table.mod_rally() {
+            Some(k) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
+            None => STAGES as u32,
         }
     }
 
@@ -162,11 +211,9 @@ impl StageTables {
     /// a program builds: the one stage of a rally of one drive (the whole course) or a stage of a
     /// rally of drives.
     pub fn drive_of(&self, record: RecordRef) -> Option<(&ModRallyTable, usize)> {
-        let RecordTable::Mod(k) = record.table else {
-            return None;
-        };
+        let k = record.table.mod_rally()?;
         let table = self.mod_rallies().get(k)?;
-        let n = record.index.checked_sub(1)?;
+        let n = table.drive_at(record.table, record.index.checked_sub(1)?);
         (n < table.stage_count && table.rally.rally.drive(n).is_some()).then_some((table, n))
     }
 
@@ -184,10 +231,8 @@ impl StageTables {
 
     /// How many stages arcade level `level` has: six, or what the level's mod rally shows.
     pub fn stages_in_level(&self, level: u32) -> u32 {
-        match self.level_table(level) {
-            Ok(RecordTable::Mod(k)) => {
-                self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32
-            }
+        match self.level_table(level).map(RecordTable::mod_rally) {
+            Ok(Some(k)) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
             _ => STAGES as u32,
         }
     }
@@ -206,27 +251,24 @@ impl StageTables {
     /// game's rallies and the drives of a rally of drives, the rally's own for a mod's other
     /// rallies.
     pub fn direction_of(&self, record: RecordRef, group: u32) -> u32 {
-        match record.table {
-            RecordTable::Mod(k) => self
-                .mod_rallies()
-                .get(k)
-                .filter(|table| !table.rally.rally.follows_set())
-                .and_then(|table| table.directions.get(record.index.checked_sub(1)?))
-                .map_or(group, |d| d.group()),
-            _ => group,
-        }
+        record
+            .table
+            .mod_rally()
+            .and_then(|k| {
+                let table = self.mod_rallies().get(k)?;
+                (!table.rally.rally.follows_set())
+                    .then(|| table.directions.get(record.index.checked_sub(1)?))
+                    .flatten()
+            })
+            .map_or(group, |d| d.group())
     }
 
     /// The stage of a mod that the race of `record` is driven on, when it is a stage of a rally of
     /// a mod and that stage is one a mod adds.
     pub fn mod_stage_of(&self, record: RecordRef) -> Option<ModStage> {
-        match record.table {
-            RecordTable::Mod(k) => record
-                .index
-                .checked_sub(1)
-                .and_then(|n| self.mod_rallies().get(k)?.mod_stages.get(n)?.clone()),
-            _ => None,
-        }
+        let table = self.mod_rallies().get(record.table.mod_rally()?)?;
+        let n = table.drive_at(record.table, record.index.checked_sub(1)?);
+        table.mod_stages.get(n)?.clone()
     }
 
     /// The course the race of `record` asks a program for, when it is a stage of a rally of a mod
@@ -305,10 +347,8 @@ pub fn rally_of_event(
         let event = menus.screens.event.read();
         (event.stage.group, event.stage.sub)
     };
-    match stages.group_event_table(group, sub).ok()? {
-        RecordTable::Mod(k) => Some(stages.mod_rally(k).rally.id.clone()),
-        _ => None,
-    }
+    let k = stages.group_event_table(group, sub).ok()?.mod_rally()?;
+    Some(stages.mod_rally(k).rally.id.clone())
 }
 
 fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
@@ -333,7 +373,7 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
             }
         }
     }
-    ModRallyTable {
+    let mut table = ModRallyTable {
         stage_count,
         drive_name_ids: std::array::from_fn(|n| {
             rally.rally.drives.get(n)?.name.as_ref()?;
@@ -345,8 +385,11 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         name_id,
         first_slot,
         events: EventRecords::new(rows.map(Record::from_words)),
+        reversed: EventRecords::new(rows.map(Record::from_words)),
         original_slots,
-    }
+    };
+    table.reversed = table.reversed_rows();
+    table
 }
 
 #[cfg(test)]
@@ -442,6 +485,77 @@ mod tests {
                 Some(rc2k_core::strings::own::MOD_FIRST + 0x80 + 6 + n as u32)
             );
         }
+    }
+
+    /// The arcade and the second stage group list a rally of drives the other way round, each
+    /// drive with its own slot, name and way, numbered by its place in the list; the first
+    /// group's list is the file's order.
+    #[test]
+    fn the_other_lists_show_the_drives_reversed_with_their_own_records() {
+        let mut stages = StageTables::new();
+        stages.mod_rallies.install_for_test(vec![drives_table(0)]);
+        let first = stages
+            .group_event_table(0, crate::records::stages_store::RALLIES_IN_GROUP as u32)
+            .unwrap();
+        let second = stages
+            .group_event_table(1, crate::records::stages_store::RALLIES_IN_GROUP as u32)
+            .unwrap();
+        assert_eq!(first, RecordTable::Mod(0));
+        assert_eq!(second, RecordTable::ModReversed(0));
+        assert_eq!(
+            stages
+                .level_table(rc2k_core::menu::arcade::FIRST_MOD_LEVEL)
+                .unwrap(),
+            second
+        );
+        for place in 0..STAGES {
+            let simulation = first.row(&stages, place as u32 + 1).unwrap();
+            let arcade = second.row(&stages, place as u32 + 1).unwrap();
+            let drive = STAGES - 1 - place;
+            assert_eq!(stages.drive_of(simulation).unwrap().1, place);
+            assert_eq!(stages.drive_of(arcade).unwrap().1, drive);
+            let record = arcade.record(&stages).unwrap();
+            assert_eq!(
+                record.event_slot(),
+                stages.mod_rally(0).first_slot + drive as u32
+            );
+            assert_eq!(record.number(), place as u32 + 1);
+            assert_eq!(
+                stages.course_name_of(arcade),
+                stages.mod_rally(0).drive_name_ids[drive]
+            );
+        }
+        let table = stages.mod_rally(0);
+        assert_eq!(table.first_in_arcade(), STAGES - 1);
+        assert_eq!(
+            first
+                .row(&stages, 0)
+                .unwrap()
+                .record(&stages)
+                .unwrap()
+                .tag(),
+            5
+        );
+        assert_eq!(
+            second
+                .row(&stages, 0)
+                .unwrap()
+                .record(&stages)
+                .unwrap()
+                .tag(),
+            5
+        );
+    }
+
+    /// A rally that is not of drives is listed the same in every list.
+    #[test]
+    fn a_rally_of_stages_is_listed_the_same_in_every_list() {
+        let t = table([Direction::Forward; STAGES]);
+        assert_eq!(
+            t.reversed.records.map(|r| r.to_words()),
+            t.events.records.map(|r| r.to_words())
+        );
+        assert_eq!(t.first_in_arcade(), 0);
     }
 
     /// The rally's records are the game's stages' own in the direction asked, with slots of

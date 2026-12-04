@@ -13,7 +13,10 @@
 //!
 //! A rally of drives has six `[[drive]]`s in place of the stages: each is a stage of the rally whose
 //! course a program builds from six of the game's stages, which go the way the stage set says
-//! (forwards in the simulation, backwards in the arcade):
+//! (forwards in the simulation, backwards in the arcade). The file lists the drives once, in the
+//! order the simulation drives them; the second stage group and the arcade show them in the reverse
+//! order, as the game's own lists go through its rallies, and a drive keeps its records wherever
+//! it is listed:
 //!
 //! ```toml
 //! [[drive]]

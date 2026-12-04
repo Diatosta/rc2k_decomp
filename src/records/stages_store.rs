@@ -539,6 +539,7 @@ impl ImageName for RecordTable {
             RecordTable::Event(k) => 0x737FC2 + 0x480 * k as u32,
             // No place in the old image: past all of it.
             RecordTable::Mod(k) => 0x800000 + 0x480 * k as u32,
+            RecordTable::ModReversed(k) => 0x900000 + 0x480 * k as u32,
         }
     }
 }
@@ -866,7 +867,7 @@ impl StageTables {
         if let Some(k) = (sub as usize).checked_sub(RALLIES_IN_GROUP)
             && k < self.mod_rally_count()
         {
-            return Ok(RecordTable::Mod(k));
+            return Ok(RecordTable::of_mod_in_group(k, group));
         }
         let entry = list
             .entry_on(sub as usize)
@@ -881,7 +882,8 @@ impl StageTables {
         if let Some(k) = rc2k_core::menu::arcade::mod_rally_of_level(level)
             && k < self.mod_rally_count()
         {
-            return Ok(RecordTable::Mod(k));
+            // The arcade goes through the rallies as the second stage group does.
+            return Ok(RecordTable::of_mod_in_group(k, 1));
         }
         let entry = LEVEL_TABLES
             .get(level as usize)
@@ -914,8 +916,33 @@ impl StageTables {
 pub enum RecordTable {
     Championship,
     Event(usize),
-    /// The rally `k` of the mods in force (`mod_rallies`).
+    /// The rally `k` of the mods in force (`mod_rallies`), its stages in the order the simulation
+    /// drives them.
     Mod(usize),
+    /// The same rally as the game's other lists show it (the second stage group's and the
+    /// arcade's, which go through the rallies the other way round): the stages of a rally of
+    /// drives in the reverse order, the stage's records its own.
+    ModReversed(usize),
+}
+
+impl RecordTable {
+    /// The mod rally this table shows, in either order.
+    pub fn mod_rally(self) -> Option<usize> {
+        match self {
+            RecordTable::Mod(k) | RecordTable::ModReversed(k) => Some(k),
+            _ => None,
+        }
+    }
+
+    /// The mod's table for stage group `group`: the list of the first and third groups, and the
+    /// second and fourth groups' (the arcade's too), which the game runs the other way round.
+    fn of_mod_in_group(k: usize, group: u32) -> RecordTable {
+        if group.is_multiple_of(2) {
+            RecordTable::Mod(k)
+        } else {
+            RecordTable::ModReversed(k)
+        }
+    }
 }
 
 /// A record of a table: row `index`, or (at `index` == the rows' count) the -1 that ends
@@ -935,6 +962,10 @@ impl RecordTable {
                 let table = stages.mod_rally(k);
                 &table.events.records[..=table.stage_count]
             }
+            RecordTable::ModReversed(k) => {
+                let table = stages.mod_rally(k);
+                &table.reversed.records[..=table.stage_count]
+            }
         }
     }
 
@@ -942,7 +973,7 @@ impl RecordTable {
         match self {
             RecordTable::Championship => stages.championship_end,
             RecordTable::Event(k) => stages.events[k].end,
-            RecordTable::Mod(k) => stages.mod_rally(k).events.end,
+            RecordTable::Mod(k) | RecordTable::ModReversed(k) => stages.mod_rally(k).events.end,
         }
     }
 
@@ -952,7 +983,9 @@ impl RecordTable {
         match self {
             RecordTable::Championship => Ok(&mut stages.championship),
             RecordTable::Event(k) => Ok(&mut stages.events[k].records),
-            RecordTable::Mod(_) => Err(BadInput("a mod's rally table is made, not written")),
+            RecordTable::Mod(_) | RecordTable::ModReversed(_) => {
+                Err(BadInput("a mod's rally table is made, not written"))
+            }
         }
     }
 
