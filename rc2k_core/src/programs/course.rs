@@ -22,8 +22,9 @@ const NONE: u32 = u32::MAX;
 /// Where a marker names its ground face.
 const NAMED_AT: usize = 0x3C;
 /// The coordinate a scene point may reach, either way, in the points' 16.16 fixed point: the world
-/// the cells' keys (eleven bits a side) can address.
-pub const WORLD_LIMIT: i32 = 1 << 30;
+/// the cells' keys (eleven bits a side of 32 m) can address is the whole of a 32-bit number, and a
+/// joined rally of six stages is longer than half of it.
+pub const WORLD_LIMIT: i32 = i32::MAX;
 
 /// What the caller knows of the course the program was asked for.
 #[derive(Clone, Copy, Debug)]
@@ -130,6 +131,17 @@ fn follow(image: &CourseImage, kind: u8, most: usize, name: &str) -> Result<usiz
 /// Checks `file` as a course a program returned. The reasons begin with a verb, to follow "a
 /// course that".
 pub fn validate_course(file: &[u8], context: &CourseContext<'_>) -> Result<CourseSummary, Refusal> {
+    validate_course_with(file, context, &[])
+}
+
+/// `validate_course` for a course whose textures past the first 256 are the result's own table
+/// (`kinds`, in order) and not its container's. Refused: kinds given for a container, which has its
+/// own.
+pub fn validate_course_with(
+    file: &[u8],
+    context: &CourseContext<'_>,
+    kinds: &[u32],
+) -> Result<CourseSummary, Refusal> {
     if file.len() > context.most_bytes {
         return Err(Refusal::new(format!(
             "is {} bytes, more than the {} allowed",
@@ -140,6 +152,11 @@ pub fn validate_course(file: &[u8], context: &CourseContext<'_>) -> Result<Cours
     let parts = extended_course::split(file).map_err(|e| Refusal::new(format!("is {}", e.0)))?;
     let (image, extras) = CourseImage::parse_file(file)
         .map_err(|e| Refusal::new(format!("is not a course file: {e}")))?;
+    if parts.extended && !kinds.is_empty() {
+        return Err(Refusal::new(
+            "is a container with textures of its own and a table of textures beside it",
+        ));
+    }
     if image.faces.is_empty() || image.faces.len() > MOST_FACES {
         return Err(Refusal::new(format!(
             "has {} faces, the game takes 1 to {MOST_FACES}",
@@ -206,6 +223,7 @@ pub fn validate_course(file: &[u8], context: &CourseContext<'_>) -> Result<Cours
         .chain(std::iter::repeat(0))
         .take(BYTE_TEXTURES)
         .chain(extras.kinds())
+        .chain(kinds.iter().copied())
         .collect();
     if let Some(why) = texture_problem(&image, &table) {
         return Err(Refusal::new(format!("has {why}")));

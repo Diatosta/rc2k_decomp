@@ -25,3 +25,8 @@ rqrr = { version = "0.11", default-features = false }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The connected rally's builder: only a test checks that the numbers the game keeps of its result's
+# parts are the builder's own (`programs::output`). The engine does not depend on it.
+rc2k_joined = { path = "../rc2k_joined" }

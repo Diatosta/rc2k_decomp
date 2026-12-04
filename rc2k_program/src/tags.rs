@@ -42,6 +42,22 @@ pub mod course_builder {
     pub const OUT_PLACES: u16 = 0x0184;
     /// Output, once: the report's text (UTF-8, lines ended by a newline).
     pub const OUT_REPORT: u16 = 0x0185;
+    /// Output, optional, once: the preferences the race loads (their exact size).
+    pub const OUT_PREFS: u16 = 0x0186;
+    /// Output, optional, once: the course's one texture table (`built::TextureEntry`s).
+    pub const OUT_TEXTURES: u16 = 0x0187;
+    /// Output, optional, once: the kinds of the object slots beyond the stage table's.
+    pub const OUT_SLOTS: u16 = 0x0188;
+    /// Output, optional, once: the pictures the course loads beyond the stage's lists.
+    pub const OUT_PICTURES: u16 = 0x0189;
+    /// Output, optional, once per fade sheet (`built::Sheet`).
+    pub const OUT_SHEET: u16 = 0x018A;
+    /// Output, optional, once: the texture info records the game's info has none of.
+    pub const OUT_INFO: u16 = 0x018B;
+    /// Output, optional, once: the route's map (`built::Map`).
+    pub const OUT_MAP: u16 = 0x018C;
+    /// Output, optional, once: the timed places with their stages (`built::TimedPlace`).
+    pub const OUT_TIMED: u16 = 0x018D;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -169,7 +185,21 @@ mod tests {
             assert_eq!(tag >> 8, kind);
             assert!(tag & 0xFF < 0x80);
         }
-        let outputs = [OUT_COURSE, OUT_BANK, OUT_SECTIONS, OUT_PLACES, OUT_REPORT];
+        let outputs = [
+            OUT_COURSE,
+            OUT_BANK,
+            OUT_SECTIONS,
+            OUT_PLACES,
+            OUT_REPORT,
+            OUT_PREFS,
+            OUT_TEXTURES,
+            OUT_SLOTS,
+            OUT_PICTURES,
+            OUT_SHEET,
+            OUT_INFO,
+            OUT_MAP,
+            OUT_TIMED,
+        ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);
             assert!(tag & 0xFF >= 0x80);

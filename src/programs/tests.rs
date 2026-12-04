@@ -608,3 +608,60 @@ fn a_program_in_rust_reads_a_file_and_reports() {
     let block = Block::parse(&again.bytes).unwrap();
     assert!(String::from_utf8_lossy(block.required(OUT_REPORT).unwrap()).contains("call 2"));
 }
+
+/// The course builder pipeline (`course_build::run`) with `wasm`.
+fn build_with(wasm: Vec<u8>) -> Result<super::course_build::Built, ProgramError> {
+    super::course_build::run(
+        "test",
+        wasm,
+        1,
+        b"input".to_vec(),
+        Box::new(OneFile),
+        quick(),
+    )
+}
+
+#[test]
+fn a_course_builder_that_returns_no_course_is_refused_with_the_reason() {
+    // The answer is a block (the handlers' list again) without a course in it.
+    let why = build_with(module(INIT_OK, CALL_OK, "")).unwrap_err();
+    let ProgramError::Misbehaved(text) = &why else {
+        panic!("{why:?}");
+    };
+    assert!(
+        text.contains("refuses") && text.contains("course") && text.contains("missing"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_course_builder_that_returns_bytes_that_are_no_block_is_refused() {
+    let why = build_with(module(
+        INIT_OK,
+        "(i32.store (local.get $out) (i32.const 1024))
+         (i32.store offset=4 (local.get $out) (i32.const 20))
+         (i32.const 0)",
+        "",
+    ))
+    .unwrap_err();
+    let text = why.to_string();
+    assert!(text.contains("not a block"), "{text}");
+}
+
+#[test]
+fn a_course_builder_that_loops_hits_its_fuel() {
+    let wasm = module(INIT_OK, "(loop $l (br $l)) (i32.const 0)", "");
+    let why = super::course_build::run(
+        "test",
+        wasm,
+        1,
+        Vec::new(),
+        Box::new(OneFile),
+        Limits {
+            fuel: 120_000_000,
+            ..quick()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(why, ProgramError::OutOfFuel);
+}

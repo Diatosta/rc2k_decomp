@@ -1,7 +1,7 @@
 # The game's logic, platform-free (Linux and Windows tests): `rc2k_core/`.
 [workspace]
 members = ["rc2k_base", "rc2k_core", "rc2k_joined", "rc2k_derive", "rc2k_platform", "rc2k_program", "android", "tools/web/codes"]
-exclude = ["fuzz", "tools/programs/flat_report"]
+exclude = ["fuzz", "tools/programs/flat_report", "tools/programs/connected_builder"]
 
 [workspace.lints.clippy]
 borrow_as_ptr = "warn"
@@ -52,6 +52,8 @@ wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stab
 [dev-dependencies]
 rc2k_base = { path = "rc2k_base", features = ["test-support"] }
 rc2k_platform = { path = "rc2k_platform", features = ["test-support"] }
+# The connected rally's builder, run natively beside its program by the golden test (`src/programs/connected_golden.rs`).
+rc2k_joined = { path = "rc2k_joined" }
 # The text format of WebAssembly, for the tests' hand-written modules (`src/programs/tests.rs`).
 wat = "1.264"
 
