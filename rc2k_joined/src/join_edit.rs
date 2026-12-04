@@ -740,6 +740,8 @@ pub enum Hiding {
 pub struct SkippedEdit {
     /// The line of the edit in the joins text.
     pub line: usize,
+    /// The edit's place in the list (from 1).
+    pub index: usize,
     pub reason: String,
 }
 
@@ -752,22 +754,23 @@ pub struct Applied {
     pub skipped: Vec<SkippedEdit>,
     /// What the report says of how names were matched: a line for each edit that found a face of
     /// its merge other than by the name it holds (`line`, how).
-    pub notes: Vec<(usize, String)>,
+    pub notes: Vec<(usize, usize, String)>,
 }
 
 impl Applied {
     /// What the edits that were left out and the ones that found their faces another way say, as
-    /// lines for a report. `label` names the edit at a line of the joins text.
-    pub fn notes_lines(&self, label: impl Fn(usize) -> String) -> Vec<String> {
+    /// lines for a report, the edits named by their place in the list (a build from a document and
+    /// one from the same tables of a joins file say the same).
+    pub fn notes_lines(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .skipped
             .iter()
-            .map(|s| format!("{} was left out: {}", label(s.line), s.reason))
+            .map(|s| format!("edit {} was left out: {}", s.index, s.reason))
             .collect();
         out.extend(
             self.notes
                 .iter()
-                .map(|(line, how)| format!("{}: {how}", label(*line))),
+                .map(|(_, index, how)| format!("edit {index}: {how}")),
         );
         if out.len() > MOST_NOTE_LINES {
             let more = out.len() - MOST_NOTE_LINES;
@@ -802,17 +805,18 @@ pub fn apply_hiding(
     // course with every entry before the new one applied.
     let mut finder = Finder::new(image, frame);
     let mut hidden: Vec<usize> = Vec::new();
-    for e in edits {
+    for (index, e) in edits.iter().enumerate() {
         let mut note = None;
         match apply_one(image, &mut finder, &mut hidden, e, &mut note) {
             Ok(()) => {
                 done.applied += 1;
                 if let Some(how) = note {
-                    done.notes.push((e.line, how));
+                    done.notes.push((e.line, index + 1, how));
                 }
             }
             Err(reason) => done.skipped.push(SkippedEdit {
                 line: e.line,
+                index: index + 1,
                 reason,
             }),
         }
@@ -1556,9 +1560,7 @@ mod tests {
         assert_eq!(done.skipped.len(), 1);
         assert_eq!(done.skipped[0].line, 3);
         assert_eq!(image.faces.len(), before - 1);
-        assert!(
-            done.notes_lines(|l| format!("edit at line {l}"))[0].contains("line 3 was left out")
-        );
+        assert!(done.notes_lines()[0].contains("edit 1 was left out"));
     }
 
     #[test]
@@ -1601,7 +1603,7 @@ mod tests {
         let done = apply(&mut found, &[merge(gone)], &frame);
         assert_eq!((done.applied, done.skipped.len()), (1, 0));
         assert_eq!(done.notes.len(), 1);
-        assert!(done.notes[0].1.contains("places"), "{:?}", done.notes);
+        assert!(done.notes[0].2.contains("places"), "{:?}", done.notes);
         // Face 3's corner 0 is a point of its own now, where face 2's corner 1 is.
         assert_ne!(dword(&found.faces[3], 4), dword(&image.faces[3], 4));
         let (a, b) = (

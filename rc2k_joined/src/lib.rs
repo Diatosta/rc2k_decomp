@@ -1440,7 +1440,7 @@ pub fn build_rally(
         let frame = join_frame::RouteFrame::new(route, spans).map_err(BuildError::new)?;
         let done = join_edit::apply(&mut combined, &by_hand.edits, &frame);
         report.edits = done.applied;
-        report.edit_notes = done.notes_lines(|line| format!("edit at line {line}"));
+        report.edit_notes = done.notes_lines();
     }
     let packed = combined.pack();
     report.checkpoints = chain.len();

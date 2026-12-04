@@ -340,6 +340,13 @@ pub fn build(
         result.parts.sheets.len(),
         result.parts.textures.as_ref().map_or(0, Vec::len),
     ));
+    // An entry of the rally's document that did not apply is left out of the build, not a failure.
+    for left_out in &result.parts.skipped {
+        crate::program_log::log(&format!(
+            "race::program_course: {}: entry {} of the rally's document did not apply and was left out: {}",
+            chosen.rally, left_out.entry, left_out.reason
+        ));
+    }
     let prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
     let sections = prepared.sections();
     crate::program_log::log(&format!(
