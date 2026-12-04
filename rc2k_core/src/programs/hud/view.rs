@@ -1,6 +1,7 @@
 //! A view's HUD units on the real screen.
 
-use crate::hud::anchor::BoxRatio;
+use crate::hud::anchor::{self, BoxRatio, Keep};
+use crate::hud::place::{Place, Placement};
 use rc2k_program::draw::{Anchor, HAnchor, VAnchor};
 
 /// How high a view is in HUD units: the base HUD's own layout height, so a mod's pieces and the
@@ -121,6 +122,28 @@ impl ViewBox {
         ]
     }
 
+    /// Where the game's own progress bar's parts lie across the view, in units from the view's
+    /// left edge: its first part's left edge and its last part's right edge, as the game's layout
+    /// puts them in this view's box (`one_player`: the view is the whole screen of a single
+    /// player's race, else a part of a split screen).
+    pub fn bar_units(&self, one_player: bool) -> (f32, f32) {
+        let (width, height) = (self.area.w as u32, self.area.h as u32);
+        let placement = Placement::of(&Place {
+            rule: Keep::Bar as u32,
+            width,
+            inset: [0, 0, width, height],
+            hud_box: BoxRatio::Full,
+            virtual_screen: (anchor::VIRTUAL_WIDTH, anchor::VIRTUAL_HEIGHT),
+            marker_k: [1.0, 0.0],
+            x_span: (0.0, 0.0),
+            y_span: (0.0, 0.0),
+            in_part: !one_player,
+            one_player,
+        });
+        let (from, to) = anchor::BAR_WINDOW;
+        (placement.x(from) / self.scale, placement.x(to) / self.scale)
+    }
+
     /// The screen's pixel at `x`, `y` units from the `anchor`, put by `style`.
     pub fn to_pixels(&self, anchor: Anchor, style: &Style, x: f32, y: f32) -> [f32; 2] {
         let (w, h) = self.units;
@@ -168,6 +191,35 @@ mod tests {
             ViewBox::new([0, 0, 1920, 1080], [0, 0, 1920, 1080], BoxRatio::FourThree).unwrap();
         assert_eq!(boxed.units, (800.0, 600.0));
         assert_eq!(boxed.area.x, 240.0);
+    }
+
+    #[test]
+    fn the_bar_takes_the_width_between_its_caps() {
+        // 4:3: the layout itself.
+        let four_three =
+            ViewBox::new([0, 0, 1024, 768], [0, 0, 1024, 768], BoxRatio::Full).unwrap();
+        let (left, right) = four_three.bar_units(true);
+        assert!((left - 137.0).abs() < 1e-3 && (right - 687.0).abs() < 1e-3);
+        // 16:9: the caps keep their size, the middle stretches (units 1066.67 across).
+        let wide = ViewBox::new([0, 0, 1920, 1080], [0, 0, 1920, 1080], BoxRatio::Full).unwrap();
+        let (left, right) = wide.bar_units(true);
+        assert!((left - 137.0).abs() < 1e-3);
+        assert!((right - (wide.units.0 - 113.0)).abs() < 1e-2);
+        // A 21:9 box on a 32:9 window is a view of its own.
+        let boxed = ViewBox::new(
+            [0, 0, 3840, 1080],
+            [0, 0, 3840, 1080],
+            BoxRatio::TwentyOneNine,
+        )
+        .unwrap();
+        let (left, right) = boxed.bar_units(true);
+        assert!((left - 137.0).abs() < 1e-3);
+        assert!((right - (boxed.units.0 - 113.0)).abs() < 1e-2);
+        // A part of a split screen narrower than 4:3 has the layout across its width.
+        let part = ViewBox::new([0, 0, 512, 768], [0, 0, 512, 768], BoxRatio::Full).unwrap();
+        let (left, right) = part.bar_units(false);
+        assert!((left - 137.0 * part.units.0 / 800.0).abs() < 1e-2);
+        assert!((right - 687.0 * part.units.0 / 800.0).abs() < 1e-2);
     }
 
     #[test]

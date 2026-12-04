@@ -42,7 +42,9 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   place: for one corner its x, y (up) and z, for several corners or faces their centre (a change moves them all by it).
   A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
   Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
-  the car does not drive on it, wet look) on the selected faces; then "Textures" (the
+  the car does not drive on it, wet surface) on the selected faces, each with a tooltip saying what it does (a solid wall is
+  an invisible wall at the face's edges; a wet surface gives the wheels the grip of wet ground whatever the texture, the
+  face's looks do not change); then "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New wall), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera

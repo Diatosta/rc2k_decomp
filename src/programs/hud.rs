@@ -30,7 +30,7 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
 use rc2k_core::race::view::{PlayerPart, Split};
 use rc2k_program::course::{CarCourse, CourseIn, CoursePlace};
 use rc2k_program::event::Event;
-use rc2k_program::hud::{HudFrameIn, HudScreen, HudView, INPUT_COURSE, ViewMode};
+use rc2k_program::hud::{HudBar, HudFrameIn, HudScreen, HudView, INPUT_COURSE, ViewMode};
 use rc2k_program::limits::MAX_COURSE_PLACES;
 use rc2k_program::registration::Param;
 use std::collections::{HashMap, HashSet};
@@ -385,6 +385,10 @@ pub(crate) fn draw(
                             width,
                             height,
                         }
+                    },
+                    bar: {
+                        let (left, right) = view.bar_units(views < 2);
+                        HudBar { left, right }
                     },
                     course: if piece.inputs & INPUT_COURSE != 0 {
                         course_of(&cars)

@@ -1031,6 +1031,7 @@ mod tests {
                     .collect(),
             ),
             slots: vec![(40, 0x123)],
+            skipped: Vec::new(),
             pictures: vec![
                 built::ExtraPicture {
                     picture: 2000,

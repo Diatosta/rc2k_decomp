@@ -10,7 +10,9 @@
 //! under the strip shows the whole course. A call costs at most `MAX_RECTS` rectangles of the
 //! view's 512 vertices: what does not fit is left out, stripes first.
 //!
-//! Units: the game's HUD places (800 across), the strip anchored at the top and centre.
+//! Units: the game's HUD places (600 high, 800 across at 4:3), the strip anchored at the top and
+//! centre. The bar's parts lie where the game's own bar puts them (`HudBar`: its left and right
+//! ends in the view, which a wide view stretches), the end caps outside with the clocks.
 
 use rc2k_program::block::BlockWriter;
 use rc2k_program::course::{CarCourse, CourseIn, CoursePlace, ROLE_FINISH, ROLE_START};
@@ -21,13 +23,41 @@ use rc2k_program::draw::{
 use rc2k_program::guest::Failure;
 use rc2k_program::hud::{HudFrameIn, INPUT_COURSE};
 
+/// Where the bar's parts lie across the strip: its left edge in units from the view's centre (the
+/// anchor) and its width.
+#[derive(Clone, Copy)]
+struct Span {
+    left: f32,
+    width: f32,
+}
+
+impl Span {
+    /// The game's bar of the view.
+    fn of(input: &HudFrameIn) -> Span {
+        Span {
+            left: input.bar.left - input.view.width / 2.0,
+            width: input.bar.right - input.bar.left,
+        }
+    }
+
+    fn right(&self) -> f32 {
+        self.left + self.width
+    }
+
+    /// A place across the bar: `metres` of `span`, rounded.
+    fn pixel(&self, metres: f64, span: f64) -> f32 {
+        if span <= 0.0 {
+            return 0.0;
+        }
+        let width = f64::from(self.width);
+        (width * metres / span).round().clamp(0.0, width) as f32
+    }
+}
+
 /// The metres of course the main bar shows (about the length of an average stage of Wales).
 const WINDOW_METRES: f64 = 21_600.0;
 /// How far into the window the car is: a third.
 const CAR_SHARE: f64 = 1.0 / 3.0;
-/// The bar's width in the game's HUD places, and where its parts begin.
-const WIDTH: f64 = 553.0;
-const BAR_LEFT: f32 = 0x89 as f32 - 400.0;
 /// The strip's frame colour and the stage colours the game's bar has (red, green, blue).
 const FRAME: Rgba = [33, 36, 99, 255];
 const BLACK: Rgba = [0, 0, 0, 255];
@@ -106,14 +136,6 @@ impl Route {
     }
 }
 
-/// A place across the bar's width: `metres` of `span`, rounded.
-fn pixel(metres: f64, span: f64) -> f32 {
-    if span <= 0.0 {
-        return 0.0;
-    }
-    (WIDTH * metres / span).round().clamp(0.0, WIDTH) as f32
-}
-
 /// The draw list being made, with the rectangles it has cost.
 struct Canvas {
     cmds: Vec<DrawCmd>,
@@ -158,9 +180,9 @@ fn kinds(figures: &[u32]) -> Vec<[u8; 3]> {
 
 /// The strip's frame, as the game's one-player strip has it: its end pieces and the black line under
 /// it reach the screen's edges (`edges`, left and right from the view's centre, the anchor).
-fn frame(c: &mut Canvas, (edge_left, edge_right): (f32, f32)) {
-    let left = BAR_LEFT;
-    let right = 0x2AF as f32 - 400.0;
+fn frame(c: &mut Canvas, bar: Span, (edge_left, edge_right): (f32, f32)) {
+    let left = bar.left;
+    let right = bar.right();
     c.rect(
         edge_left,
         0.0,
@@ -187,13 +209,13 @@ fn frame(c: &mut Canvas, (edge_left, edge_right): (f32, f32)) {
 }
 
 /// The screen's left and right edges in units from the view's centre (where the list's anchor
-/// puts its zero): never inside the 800 units the bar's frame spans.
+/// puts its zero): never inside the view, which the bar's frame spans.
 fn screen_edges(input: &HudFrameIn) -> (f32, f32) {
     let (screen, view) = (&input.screen, &input.view);
     let middle = view.width / 2.0;
     (
-        (screen.left - middle).min(-400.0),
-        (screen.left + screen.width - middle).max(400.0),
+        (screen.left - middle).min(-middle),
+        (screen.left + screen.width - middle).max(middle),
     )
 }
 
@@ -216,6 +238,7 @@ fn line_mark(c: &mut Canvas, role: u8, x: f32, top: f32, height: f32) {
 /// of the stretch that ends at place `i + 1`. Returns the car's place across the bar.
 fn main_band(
     c: &mut Canvas,
+    bar: Span,
     route: &Route,
     (lo, hi): (f64, f64),
     car: f64,
@@ -225,15 +248,15 @@ fn main_band(
     let span = hi - lo;
     let (top, height) = (BAND_TOP, BAND_HEIGHT);
     // The border above and below the whole bar.
-    c.rect(BAR_LEFT, top, WIDTH as f32 + 1.0, 1.0, BLACK);
-    c.rect(BAR_LEFT, top + height, WIDTH as f32 + 1.0, 1.0, BLACK);
+    c.rect(bar.left, top, bar.width + 1.0, 1.0, BLACK);
+    c.rect(bar.left, top + height, bar.width + 1.0, 1.0, BLACK);
     let places = &route.places;
     for (i, pair) in places.windows(2).enumerate() {
         let (from, to) = (pair[0].at.max(lo), pair[1].at.min(hi));
         if to <= from {
             continue;
         }
-        let (a, b) = (pixel(from - lo, span), pixel(to - lo, span));
+        let (a, b) = (bar.pixel(from - lo, span), bar.pixel(to - lo, span));
         let road = route.road_after(i);
         let driven = kinds.get(i).copied();
         let fill = if road {
@@ -248,32 +271,39 @@ fn main_band(
         } else {
             alpha(driven.unwrap_or(AHEAD), SEE_THROUGH)
         };
-        c.rect(BAR_LEFT + a, top + 1.0, b - a, height - 1.0, fill);
+        c.rect(bar.left + a, top + 1.0, b - a, height - 1.0, fill);
         if road && stripes {
             let mut x = a + 3.0;
             while x < b - 2.0 && c.room(2) {
-                c.rect(BAR_LEFT + x, top + 1.0, 1.0, height - 1.0, STRIPE);
+                c.rect(bar.left + x, top + 1.0, 1.0, height - 1.0, STRIPE);
                 x += STRIPE_EVERY;
             }
         }
         // A line between parts (a black line with the frame's colour either side).
         if pair[1].at < hi && c.room(2) {
-            c.rect(BAR_LEFT + b - 1.0, top, 3.0, height + 1.0, BLACK);
-            c.rect(BAR_LEFT + b, top, 1.0, height + 1.0, alpha_of(FRAME, SOLID));
+            c.rect(bar.left + b - 1.0, top, 3.0, height + 1.0, BLACK);
+            c.rect(bar.left + b, top, 1.0, height + 1.0, alpha_of(FRAME, SOLID));
         }
     }
     for p in places {
         if p.at > lo && p.at < hi && c.room(3) {
-            line_mark(c, p.role, BAR_LEFT + pixel(p.at - lo, span), top, height);
+            line_mark(
+                c,
+                p.role,
+                bar.left + bar.pixel(p.at - lo, span),
+                top,
+                height,
+            );
         }
     }
-    pixel((car - lo).clamp(0.0, span), span)
+    bar.pixel((car - lo).clamp(0.0, span), span)
 }
 
 /// The thin bar under the strip: the whole course, a part for each stage and each road, driven
 /// ones coloured, the window's two ends and the car's mark.
-fn thin_bar(c: &mut Canvas, route: &Route, window: (f64, f64), car: f64) {
-    let (left, right) = (0x85 as f32 - 400.0, 0x2B3 as f32 - 400.0);
+fn thin_bar(c: &mut Canvas, bar: Span, route: &Route, window: (f64, f64), car: f64) {
+    // The tab reaches four places past the bar's parts either side.
+    let (left, right) = (bar.left - 4.0, bar.right() + 4.0);
     let bottom = STRIP_BOTTOM;
     let bar_top = bottom + THIN_TOP;
     let bar_end = bar_top + THIN_HEIGHT + 1.0;
@@ -281,9 +311,9 @@ fn thin_bar(c: &mut Canvas, route: &Route, window: (f64, f64), car: f64) {
     c.rect(left, bottom, right - left, THIN_TOP, frame);
     c.rect(left, bar_top, 4.0, bar_end - bar_top, frame);
     c.rect(
-        0x2B0 as f32 - 400.0,
+        bar.right() + 1.0,
         bar_top,
-        right - (0x2B0 as f32 - 400.0),
+        right - (bar.right() + 1.0),
         bar_end - bar_top,
         frame,
     );
@@ -310,11 +340,11 @@ fn thin_bar(c: &mut Canvas, route: &Route, window: (f64, f64), car: f64) {
     if from < span {
         bounds.push((from, span, false));
     }
-    let x0 = BAR_LEFT;
-    c.rect(x0, bar_top, WIDTH as f32 + 1.0, 1.0, BLACK);
-    c.rect(x0, bar_top + THIN_HEIGHT, WIDTH as f32 + 1.0, 1.0, BLACK);
+    let x0 = bar.left;
+    c.rect(x0, bar_top, bar.width + 1.0, 1.0, BLACK);
+    c.rect(x0, bar_top + THIN_HEIGHT, bar.width + 1.0, 1.0, BLACK);
     for &(a, b, road) in &bounds {
-        let (pa, pb) = (pixel(a, span), pixel(b, span));
+        let (pa, pb) = (bar.pixel(a, span), bar.pixel(b, span));
         let reached = car >= b;
         let color = match (road, reached) {
             (true, true) => ROAD_PASSED,
@@ -334,14 +364,14 @@ fn thin_bar(c: &mut Canvas, route: &Route, window: (f64, f64), car: f64) {
     }
     for metres in [window.0, window.1] {
         c.rect(
-            x0 + pixel(metres, span),
+            x0 + bar.pixel(metres, span),
             bar_top - 1.0,
             1.0,
             THIN_HEIGHT + 3.0,
             WHITE,
         );
     }
-    let at = x0 + pixel(car.clamp(0.0, span), span);
+    let at = x0 + bar.pixel(car.clamp(0.0, span), span);
     c.rect(at - 2.0, bar_top - 2.0, 5.0, THIN_HEIGHT + 4.0, BLACK);
     c.rect(at - 1.0, bar_top - 1.0, 3.0, THIN_HEIGHT + 2.0, WHITE);
 }
@@ -367,6 +397,7 @@ pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
     // A course with no places, or places that are not in order: nothing to draw.
     if let (Some(route), Some(car)) = (Route::of(&input.course), car_of(&input)) {
         let metres = f64::from(car.along);
+        let bar = Span::of(&input);
         let window = route.window(metres);
         let kinds = kinds(&car.figures);
         commands.push(DrawCmd::Anchor(Anchor {
@@ -381,9 +412,9 @@ pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
                 cmds: Vec::new(),
                 rects: 0,
             };
-            frame(&mut c, screen_edges(&input));
-            let at = main_band(&mut c, &route, window, metres, &kinds, stripes);
-            thin_bar(&mut c, &route, window, metres);
+            frame(&mut c, bar, screen_edges(&input));
+            let at = main_band(&mut c, bar, &route, window, metres, &kinds, stripes);
+            thin_bar(&mut c, bar, &route, window, metres);
             let fits = c.rects < MAX_RECTS;
             best = Some((c, at));
             if fits {
@@ -393,7 +424,7 @@ pub fn hud_piece(input: &[u8]) -> Result<Vec<u8>, Failure> {
         if let Some((c, at)) = best {
             commands.extend(c.cmds);
             // The car's marker: a triangle over the band.
-            let x = BAR_LEFT + at;
+            let x = bar.left + at;
             commands.push(DrawCmd::Poly {
                 points: vec![
                     Point { x: x - 5.0, y: 0.0 },

@@ -794,7 +794,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
             how.push("the car does not drive on it");
         }
         if bits & switch::WET != 0 {
-            how.push("wet by the look");
+            how.push("wet surface (grip)");
         }
         lines.push(format!(
             "Type byte {}, texture {}{}, switches {bits:#06x}{}",
