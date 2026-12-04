@@ -49,7 +49,7 @@ pub mod switch {
     pub const SOLID_WALL: u16 = 0xC00;
     /// The car does not drive on it.
     pub const NO_DRIVE: u16 = 0x80;
-    /// It looks wet.
+    /// The wheels take it as a wet surface (its grip), whatever its texture is.
     pub const WET: u16 = 0x1000;
 }
 

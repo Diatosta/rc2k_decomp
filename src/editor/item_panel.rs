@@ -4,7 +4,7 @@
 use super::panel::{move_by, next_hit, switch_selected, toggle_removed, units_text};
 use super::state::{Editor, Mode, Tool};
 use super::{browser, stage_ui, tool_ui};
-use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
 use rc2k_core::stage_edit::look::switch;
@@ -144,6 +144,31 @@ fn selection(ui: &Ui, editor: &mut Editor) {
     ui.text_disabled(format!("Centre {}", units_text(centre)));
 }
 
+/// How wide a switch's tooltip is, in font heights.
+const TIP_EMS: f32 = 30.0;
+
+/// The switches of a face the Item panel offers: the name, the bits and what they do.
+const SWITCHES: [(&str, u16, &str); 3] = [
+    (
+        "Solid wall",
+        switch::SOLID_WALL,
+        "An invisible wall: a car whose wheel crosses the edge of this face, onto another face or back from one, \
+         meets a wall there and is stopped. The face still draws and can be driven on as it is. \
+         (Both wall bits of the face; the game's own walls have one bit on each of two faces.)",
+    ),
+    (
+        "The car does not drive on it",
+        switch::NO_DRIVE,
+        "The car does not drive on this face: it is only drawn (a fence, a wall, scenery).",
+    ),
+    (
+        "Wet surface (grip)",
+        switch::WET,
+        "The wheels take this face as a wet surface, whatever its texture is: the grip is that of wet \
+         ground. Only the grip changes, not how the face looks.",
+    ),
+];
+
 /// The picked face: what it is, taking it away, and its switches.
 fn face(ui: &Ui, editor: &mut Editor) {
     match &editor.facts {
@@ -180,11 +205,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
         .map(rc2k_core::stage_edit::image::switches);
     let _off = ui.begin_disabled_with_cond(first.is_none());
     let bits = first.unwrap_or(0);
-    for (name, mask) in [
-        ("Solid wall", switch::SOLID_WALL),
-        ("The car does not drive on it", switch::NO_DRIVE),
-        ("Wet look", switch::WET),
-    ] {
+    for (name, mask, what) in SWITCHES {
         let mut on = bits & mask == mask;
         if ui.checkbox(name, &mut on) {
             if on {
@@ -192,6 +213,13 @@ fn face(ui: &Ui, editor: &mut Editor) {
             } else {
                 switch_selected(editor, 0, mask);
             }
+        }
+        // Also while no face is picked (the switches are then greyed out).
+        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.tooltip(|| {
+                let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * TIP_EMS);
+                ui.text(what);
+            });
         }
     }
 }
