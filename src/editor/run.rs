@@ -69,6 +69,7 @@ pub(super) mod key {
     pub const Q: usize = 0x10;
     pub const E: usize = 0x12;
     pub const C: usize = 0x2E;
+    pub const P: usize = 0x19;
     pub const M: usize = 0x32;
     pub const R: usize = 0x13;
     pub const Z: usize = 0x2C;
@@ -500,6 +501,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         mod_id,
         message: String::new(),
         behind_car: true,
+        placing: false,
+        place_request: None,
         close: false,
         confirm_close: false,
         confirm_revert: false,
@@ -1095,7 +1098,9 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             let corner = editor.tool == Tool::Move
                 && editor.mode == Mode::Corner
                 && super::panel::corner_at_centre(editor, &projection, centre);
-            if editor.tool == Tool::Mod {
+            if editor.placing {
+                super::place_car::click(editor, &projection, centre);
+            } else if editor.tool == Tool::Mod {
                 // The pad's pick is a click at the middle of the screen (in the window's pixels).
                 let [w, h] = [width as f32, height as f32];
                 editor.modes.requests.push(super::mode::Request::GameClick {
@@ -1167,6 +1172,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if pressed(key::ESCAPE) && !eaten {
         if editor.boxing.take().is_some() {
             editor.message = "box cancelled".to_owned();
+        } else if editor.placing {
+            super::place_car::toggle(editor);
         } else if editor.drag.is_some() {
             super::panel::cancel_drag(editor);
         } else if editor.grab.is_some() {
@@ -1232,6 +1239,16 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::C) {
             editor.behind_car = true;
+        }
+        // A mode that has a command on P keeps it: the place mode is then the shelf's button.
+        let mode_has_p = editor.modes.open.as_ref().is_some_and(|open| {
+            open.spec
+                .commands
+                .iter()
+                .any(|c| c.key == Some(rc2k_program::editor::keys::Key::plain(b'P')))
+        });
+        if pressed(key::P) && !mode_has_p {
+            super::place_car::toggle(editor);
         }
         if pressed(key::R) {
             editor.reload = editor.stale;
@@ -1642,6 +1659,19 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 prepare_reload(editor);
                 if RELOAD.load(Ordering::Relaxed) {
                     return Ok(());
+                }
+            }
+            if let Some(at) = editor.place_request.take() {
+                match super::place_car::put(race, at)? {
+                    super::place_car::Placed::Done => {
+                        editor.placing = false;
+                        editor.refusal = None;
+                        editor.message =
+                            "the car is placed there (C puts the camera behind it)".to_owned();
+                    }
+                    super::place_car::Placed::Refused(why) => {
+                        editor.refuse(format!("not placed: {why}"));
+                    }
                 }
             }
             if editor.behind_car {

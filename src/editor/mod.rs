@@ -33,6 +33,8 @@ mod overview;
 #[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]
+mod place_car;
+#[cfg(debug_ui)]
 mod probe;
 #[cfg(debug_ui)]
 mod program;

@@ -1025,11 +1025,12 @@ pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
     let size = ui.current_font_size();
     let [w, _] = ui.io().display_size();
     list.add_text(
-        [w - size * 22.0, size * 0.5],
+        [w - size * 28.0, size * 0.5],
         STATUS,
-        match editor.mode {
-            Mode::Faces => "Picking: faces (Tab for corners)",
-            Mode::Corner => "Picking: corners (Tab for faces)",
+        match (editor.placing, editor.mode) {
+            (true, _) => "Placing the car: click the ground (P or Esc leaves)",
+            (false, Mode::Faces) => "Picking: faces (Tab for corners)",
+            (false, Mode::Corner) => "Picking: corners (Tab for faces)",
         },
     );
     for (n, pick) in editor.merge_picks.iter().enumerate() {
@@ -1081,7 +1082,13 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .max((at[1] - begun.from[1]).abs());
             if moved < super::boxsel::LEAST_BOX {
                 // Hardly moved: a click where it began.
-                if editor.tool == Tool::Mod {
+                if editor.placing {
+                    super::place_car::click(
+                        editor,
+                        &screen.projection,
+                        game_place(screen, begun.from),
+                    );
+                } else if editor.tool == Tool::Mod {
                     let held = super::mod_ui::modifier_bits(
                         ui.io().key_shift(),
                         ui.io().key_ctrl(),
@@ -1110,7 +1117,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     click(editor, screen, begun.from, begun.combine == Combine::Add);
                     editor.last_click = begun.from;
                 }
-            } else {
+            } else if !editor.placing {
                 super::boxsel::finish(editor, screen, begun.from, at, begun.combine);
             }
         }
