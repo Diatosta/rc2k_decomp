@@ -17,7 +17,7 @@ const NETWORK_ITEM: u32 = 3;
 pub fn hidden(item: &MenuItem) -> bool {
     match item.action {
         ItemFn::NetworkRallyLoop => !caps::NETWORK,
-        ItemFn::ModArcade(n) => usize::from(n) > crate::mods::rally_count().min(MOST_MOD_LEVELS),
+        ItemFn::ModArcade(n) => usize::from(n) > crate::mods::arcade_level_count(),
         _ => false,
     }
 }
@@ -36,7 +36,7 @@ pub(super) fn carousel_entry(item: u32) -> u32 {
 /// The arcade level choice's carousel entry of an item: its number less one, and less another for
 /// each of the mods' levels before it that has no rally.
 pub(super) fn arcade_entry(item: u32) -> u32 {
-    let rallies = crate::mods::rally_count().min(MOST_MOD_LEVELS) as u32;
+    let rallies = crate::mods::arcade_level_count() as u32;
     // The mods' items are 7 to 12, their rally's number their place from 1 in them.
     let first = FIRST_MOD_LEVEL + 1;
     let hidden_before = (first..item.min(first + MOST_MOD_LEVELS as u32))

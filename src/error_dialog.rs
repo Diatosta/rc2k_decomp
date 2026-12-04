@@ -4,6 +4,7 @@
 //! (Up / Down choose, Enter confirms, Escape takes the last way).
 //!
 //! - `fatal` ends the program through it: the message, "Quit", the log kept.
+//! - `working` tells the player of something that takes a moment, in the same panel with no way on.
 //! - `notice` tells the player of a trouble the game has recovered from, and goes on after
 //!   Enter. A notice raised before the window exists (the options file's) waits in a queue for
 //!   `show_pending`, which the main loop runs once the screen is there.
@@ -114,6 +115,25 @@ pub fn notice(text: &str) {
 /// `notice` of the own text `id` in the language in use, its "{}" replaced by `with`.
 pub fn notice_with(id: u32, with: &str) {
     notice(&text_with(id, with));
+}
+
+/// The panel with the own text `id` in the language in use and no way on, drawn once, for work
+/// that takes a moment (the page the player was on is drawn again afterwards). Nothing is drawn
+/// where no dialog can be (`ready`) or another is up; the work goes on all the same.
+pub fn working(id: u32) {
+    let Some(o) = ready() else { return };
+    if SHOWING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::shell::frame::pump_messages_now(o);
+    crate::gfx::surface::unlock_surface(o.gfx);
+    if let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) {
+        let title = own(o, DIALOG_NOTICE);
+        draw(o, &title, &own(o, id), "", "", &[], 0);
+        drop(locked);
+        crate::shell::frame::show_frame_now(o);
+    }
+    SHOWING.store(false, Ordering::SeqCst);
 }
 
 /// `notice_with`, once for each `key` in the run.
@@ -597,6 +617,7 @@ mod tests {
     #[test]
     fn nothing_is_shown_without_a_window() {
         notice("a notice in a test");
+        working(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING);
         fatal("an error in a test");
         assert!(PENDING.lock().unwrap().is_empty());
     }

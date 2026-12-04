@@ -17,6 +17,7 @@ use crate::errors::BadInput;
 use crate::menu::champ_store::TimesVariable;
 use crate::screens::game_screen::Held;
 use rc2k_core::files::records::RecordKind;
+use rc2k_core::menu::arcade::ModLevel;
 
 /// A record (0xA4 bytes in the options file): a stage, a service area, a rally's end or a
 /// welcome (`tag`), with its two record holders.
@@ -540,6 +541,9 @@ impl ImageName for RecordTable {
             // No place in the old image: past all of it.
             RecordTable::Mod(k) => 0x800000 + 0x480 * k as u32,
             RecordTable::ModReversed(k) => 0x900000 + 0x480 * k as u32,
+            RecordTable::ModDrive(k, drive) => {
+                0xA00000 + 0x480 * (k * rc2k_core::mods::rally::STAGES + drive) as u32
+            }
         }
     }
 }
@@ -875,15 +879,19 @@ impl StageTables {
         listed_table(entry)
     }
 
-    /// Arcade level `level`'s event table: the game's six levels', then the mods' rallies';
+    /// Arcade level `level`'s event table: the game's six levels', then the mods' levels';
     /// refused for a level past those (the -1 ends the game's list).
     pub fn level_table(&self, level: u32) -> Result<RecordTable, BadInput> {
         // Past the game's levels are the mods' rallies, a level each.
-        if let Some(k) = rc2k_core::menu::arcade::mod_rally_of_level(level)
-            && k < self.mod_rally_count()
+        if let Some(n) = rc2k_core::menu::arcade::mod_level_of(level)
+            && let Some(mod_level) = self.mod_levels().get(n)
         {
-            // The arcade goes through the rallies as the second stage group does.
-            return Ok(RecordTable::of_mod_in_group(k, 1));
+            // The arcade goes through the rallies as the second stage group does; a rally of drives
+            // has a level for each drive.
+            return Ok(match *mod_level {
+                ModLevel::Rally(k) => RecordTable::of_mod_in_group(k, 1),
+                ModLevel::Drive { rally, drive, .. } => RecordTable::ModDrive(rally, drive),
+            });
         }
         let entry = LEVEL_TABLES
             .get(level as usize)
@@ -923,13 +931,18 @@ pub enum RecordTable {
     /// arcade's, which go through the rallies the other way round): the stages of a rally of
     /// drives in the reverse order, the stage's records its own.
     ModReversed(usize),
+    /// One drive of a rally of drives (the rally `k` of the mods, the drive's place in its file) as
+    /// an arcade level of its own: the heading and the one stage.
+    ModDrive(usize, usize),
 }
 
 impl RecordTable {
     /// The mod rally this table shows, in either order.
     pub fn mod_rally(self) -> Option<usize> {
         match self {
-            RecordTable::Mod(k) | RecordTable::ModReversed(k) => Some(k),
+            RecordTable::Mod(k) | RecordTable::ModReversed(k) | RecordTable::ModDrive(k, _) => {
+                Some(k)
+            }
             _ => None,
         }
     }
@@ -966,6 +979,9 @@ impl RecordTable {
                 let table = stages.mod_rally(k);
                 &table.reversed.records[..=table.stage_count]
             }
+            RecordTable::ModDrive(k, drive) => {
+                &stages.mod_rally(k).drive_levels[drive].records[..=1]
+            }
         }
     }
 
@@ -973,7 +989,9 @@ impl RecordTable {
         match self {
             RecordTable::Championship => stages.championship_end,
             RecordTable::Event(k) => stages.events[k].end,
-            RecordTable::Mod(k) | RecordTable::ModReversed(k) => stages.mod_rally(k).events.end,
+            RecordTable::Mod(k) | RecordTable::ModReversed(k) | RecordTable::ModDrive(k, _) => {
+                stages.mod_rally(k).events.end
+            }
         }
     }
 
@@ -983,7 +1001,7 @@ impl RecordTable {
         match self {
             RecordTable::Championship => Ok(&mut stages.championship),
             RecordTable::Event(k) => Ok(&mut stages.events[k].records),
-            RecordTable::Mod(_) | RecordTable::ModReversed(_) => {
+            RecordTable::Mod(_) | RecordTable::ModReversed(_) | RecordTable::ModDrive(..) => {
                 Err(BadInput("a mod's rally table is made, not written"))
             }
         }

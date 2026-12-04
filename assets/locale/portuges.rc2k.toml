@@ -305,6 +305,7 @@ stage_list_new = "nova etapa"
 [stage_page]
 drive_no_record = "nenhum"
 drive_stages = "Etapas:"
+building = "a construir o percurso, um momento..."
 
 [split_screen]
 three = "3 jogadores no mesmo ecrã"
