@@ -230,11 +230,11 @@ mod tests {
             hide: vec![key.into()],
             ..Default::default()
         };
-        assert!(decode_entries(&build(&hide("main.mods")), Place::MainModes).is_err());
+        assert!(decode_entries(&build(&hide("main.options")), Place::MainModes).is_err());
         assert!(decode_entries(&build(&hide("anything")), Place::ModsPages).is_err());
         let replace = EntriesOut {
             replace: vec![Replacement {
-                target: "mods.all_off".into(),
+                target: "options.mods".into(),
                 entry: entry("x"),
             }],
             ..Default::default()

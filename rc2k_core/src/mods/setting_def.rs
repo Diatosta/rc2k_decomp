@@ -126,6 +126,38 @@ impl Def {
         }
     }
 
+    /// The value a program's number names for this setting: a switch's 0 (off) or 1 (on), a
+    /// slider's own number, a choice's place in its list (from 0). Refused: a number that is none
+    /// of the setting's values.
+    pub fn value_from_number(&self, number: i64) -> Result<Value, String> {
+        let value = match &self.kind {
+            Kind::Switch => match number {
+                0 => Value::Switch(false),
+                1 => Value::Switch(true),
+                _ => return Err(format!("{number} is not 0 or 1, the values of a switch")),
+            },
+            Kind::Slider { .. } => Value::Number(number),
+            Kind::Choice(choices) => {
+                let id = usize::try_from(number)
+                    .ok()
+                    .and_then(|at| choices.get(at))
+                    .map(|(id, _)| id.clone())
+                    .ok_or_else(|| {
+                        format!("{number} is not one of the {} choices", choices.len())
+                    })?;
+                Value::Choice(id)
+            }
+        };
+        if self.allows(&value) {
+            Ok(value)
+        } else {
+            Err(format!(
+                "{number} is not a value of the setting `{}`",
+                self.id
+            ))
+        }
+    }
+
     /// The value one step from `value` (up: later, a switch turns over): the ends stay, except that
     /// a choice goes round. A value the setting does not allow gives the default.
     pub fn stepped(&self, value: &Value, up: bool) -> Value {
@@ -458,6 +490,21 @@ mod tests {
             }
         );
         assert_eq!(all[2].default, Value::Choice("dry".into()));
+    }
+
+    #[test]
+    fn a_programs_number_names_a_value_of_each_kind_or_is_refused() {
+        let all = defs(&format!("{SWITCH}{SLIDER}{CHOICE}")).unwrap();
+        assert_eq!(all[0].value_from_number(1), Ok(Value::Switch(true)));
+        assert_eq!(all[0].value_from_number(0), Ok(Value::Switch(false)));
+        assert!(all[0].value_from_number(2).is_err());
+        assert_eq!(all[1].value_from_number(6), Ok(Value::Number(6)));
+        assert!(all[1].value_from_number(5).is_err());
+        assert!(all[1].value_from_number(12).is_err());
+        assert!(all[1].value_from_number(i64::MIN).is_err());
+        assert_eq!(all[2].value_from_number(1), Ok(Value::Choice("wet".into())));
+        assert!(all[2].value_from_number(2).is_err());
+        assert!(all[2].value_from_number(-1).is_err());
     }
 
     #[test]
