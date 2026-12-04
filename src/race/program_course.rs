@@ -33,8 +33,10 @@ const POLL: std::time::Duration = std::time::Duration::from_millis(20);
 /// The course the chosen rally asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
-    /// The rally's content id, for the log.
+    /// The rally's content id.
     pub rally: String,
+    /// Which stage of the rally (from 0) the course is (0 for a rally of one drive).
+    pub drive: usize,
     /// The mod whose course builder builds it.
     pub mod_id: String,
     /// The numbers the rally gives the program.
@@ -88,6 +90,15 @@ static STATE: Mutex<State> = Mutex::new(State {
 /// Whether a course is chosen: read where the loaders choose between the stage's files and the
 /// built course.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// How many courses the program has built in this run (not read from a kept build): what the menus
+/// made of the kept builds may be out of date after one.
+static BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How many courses the program has built so far in this run.
+pub fn builds() -> u32 {
+    BUILDS.load(Ordering::Relaxed)
+}
 
 fn state() -> MutexGuard<'static, State> {
     STATE
@@ -294,6 +305,7 @@ pub fn build(
                 .finish()
                 .map_err(|e| refuse(format!("the program {e}")))?;
             cache::store(&inputs_key, &reads.reads(), &output);
+            BUILDS.fetch_add(1, Ordering::Relaxed);
             (result, output, format!("built in {} ms", stats.millis))
         }
     };
@@ -304,9 +316,20 @@ pub fn build(
             .map_err(|why| refuse(format!("the race {why}")))?;
     }
     crate::program_log::log(&format!(
-        "race::program_course: {} {how} (course {}): {} faces, {} checkpoints, {} sheets, {} textures",
+        "race::program_course: {}{} {how} (course {}, {}): {} faces, {} checkpoints, {} sheets, {} textures",
         chosen.rally,
+        // A replay's course is not of a stage of the rally the player chose.
+        if chosen.expect.is_some() {
+            String::new()
+        } else {
+            format!(" stage {}", chosen.drive + 1)
+        },
         course.prefix(8),
+        if chosen.stages.first().is_some_and(|s| s.backwards) {
+            "backwards"
+        } else {
+            "forwards"
+        },
         result.summary.faces,
         result.summary.checks_forward,
         result.parts.sheets.len(),
@@ -335,6 +358,24 @@ pub fn build(
     kept.output = Some(Arc::new(output));
     kept.record = Some(record);
     Ok(())
+}
+
+/// The map of the course `chosen` asks for, when the build of that course is kept on disk (the
+/// kept build's map is read; the program is not run, so nothing is built): what the stage page
+/// shows of a course not yet raced in this run.
+pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
+    let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
+    let module = Digest::of(&program.module);
+    let input =
+        course_builder_input_for(HOST_REVISION, &chosen.stages, &settings_of(chosen), None).ok()?;
+    let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
+    let mut files = BuilderFiles { own: program.own };
+    let output = cache::lookup(&inputs_key, &mut files)?;
+    course_build::from_output(&chosen.mod_id, output)
+        .ok()?
+        .result
+        .parts
+        .map
 }
 
 /// Starts the editor's second phase on the course that is built: the program is given the first
@@ -400,9 +441,9 @@ pub fn reversed() -> bool {
         .is_some_and(|c| c.stages.first().is_some_and(|s| s.backwards))
 }
 
-/// The content id of the rally the chosen course is of.
-pub fn rally_id() -> Option<String> {
-    state().chosen.as_ref().map(|c| c.rally.clone())
+/// The content id of the rally the chosen course is of, and the place of its stage (from 0).
+pub fn rally_id() -> Option<(String, usize)> {
+    state().chosen.as_ref().map(|c| (c.rally.clone(), c.drive))
 }
 
 /// The rules of play on the chosen course.

@@ -212,6 +212,7 @@ mod reset_single_event;
 pub(crate) mod restore_text;
 mod results_setups;
 pub(crate) mod results_store;
+pub(crate) mod route_page;
 pub(crate) mod run_a8_championship;
 pub(crate) mod run_championship;
 mod run_draw_list;

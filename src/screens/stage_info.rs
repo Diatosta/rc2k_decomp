@@ -107,6 +107,8 @@ pub fn draw_rally_stage_info(
         o,
         gfx,
         record,
+        // The arcade's set is the second group.
+        1,
         true,
         crate::gfx::typefaces::fonts::TIME,
         canvas,

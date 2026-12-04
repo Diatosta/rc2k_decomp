@@ -31,8 +31,10 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     use crate::gfx::picture_as_surface::picture_as_surface;
     let stages = &system.records().stage_tables();
     let mode = menus.play.champ_view.read().stage_mode;
+    let mut group = 0;
     let record = match mode {
         MapStage::ArcadeLevel => {
+            group = crate::menu::arcade_levels::arcade_group(o);
             let table: u32 = menus.play.arcade.read().level;
             crate::records::stages_store::row(
                 stages,
@@ -50,6 +52,7 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
             let s = selection_in(menus, system)?.ok_or(crate::errors::BadInput(
                 "no stage tables for the choice: the original reads through null",
             ))?;
+            group = s.group;
             crate::records::stages_store::row(
                 stages,
                 s.table,
@@ -65,8 +68,25 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
             data,
         )?,
     )?;
-    if load_picture_with_overlay_in(&menus.texts.ukmap_png, &overlay, gfx, system, o.strings)? {
-        return Err(NO_MAP.into());
+    // A stage whose course a program built shows its own map when the build is kept.
+    match crate::menu::route_page::picture_of(stages, record, group) {
+        Some(route) => {
+            if !crate::gfx::load_picture::load_picture_with(&menus.texts.ukmap_png, gfx, system)? {
+                return Err(NO_MAP.into());
+            }
+            crate::gfx::lay_route_picture::lay_route_picture_in(gfx, &route)?;
+        }
+        None => {
+            if load_picture_with_overlay_in(
+                &menus.texts.ukmap_png,
+                &overlay,
+                gfx,
+                system,
+                o.strings,
+            )? {
+                return Err(NO_MAP.into());
+            }
+        }
     }
     convert_picture_now_in(gfx)?;
     crate::gfx::picture_as_surface::take_mode_flags(gfx);
@@ -179,6 +199,6 @@ pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
         "no stage tables for the choice: the race has no course to choose",
     ))?;
     let stages = &*o.system.records().stage_tables();
-    crate::race::program_course::choose(stages.mod_course_of(selection.record)?);
+    crate::race::program_course::choose(stages.mod_course_of(selection.record, selection.group)?);
     Ok(())
 }

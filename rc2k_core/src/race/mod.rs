@@ -36,6 +36,7 @@ pub mod render_pictures;
 pub mod replay;
 pub mod replay_v2;
 pub mod results;
+pub mod route_bar;
 pub mod route_clock;
 pub mod route_reference;
 pub mod seal;

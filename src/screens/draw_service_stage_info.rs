@@ -44,7 +44,8 @@ pub fn draw_service_stage_info(
         draw_stage_heading(o, record, canvas)?;
     }
     build_second_heading(o, record)?;
-    draw_stage_body(o, gfx, record, false, canvas)?;
+    let group = o.menus.screens.event.read().stage.group;
+    draw_stage_body(o, gfx, record, group, false, canvas)?;
     draw_records_from(
         o,
         system,

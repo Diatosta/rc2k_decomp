@@ -50,7 +50,7 @@ pub fn draw_time_trial_stage_select(
         return Err(BadInput("no time trial best-times table: the original reads near 0").into());
     }
     build_second_heading(o, sel.record)?;
-    draw_stage_body(o, gfx, sel.record, true, canvas)?;
+    draw_stage_body(o, gfx, sel.record, sel.group, true, canvas)?;
     if let Some(too_wide) = draw_drive_without_records(o, system, set, sel.record, canvas)? {
         return Ok(too_wide);
     }

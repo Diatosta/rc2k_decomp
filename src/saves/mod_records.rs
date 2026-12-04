@@ -96,8 +96,8 @@ fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> Sta
 
 /// A drive of the rally whose best times slots start at the one holding `slot` made the ten best
 /// times of table `set` at `slot` with `time`: the time it had at each place is kept with it, and
-/// the drives that left the list are dropped. Nothing for a stage that is not of a rally of one
-/// drive.
+/// the drives of that slot that left the list are dropped. Only a stage whose course a program
+/// builds has any; the others' are never asked for.
 pub fn enter_run_of_slot(
     best: &crate::saves::best_times::BestTables,
     set: usize,
@@ -105,9 +105,9 @@ pub fn enter_run_of_slot(
     time: u32,
     times: Vec<u32>,
 ) {
-    let Some(k) = slot
+    let Some((k, stage)) = slot
         .checked_sub(crate::records::mod_rallies::FIRST_SLOT)
-        .map(|past| past as usize / STAGES)
+        .map(|past| (past as usize / STAGES, past as usize % STAGES))
     else {
         return;
     };
@@ -121,17 +121,25 @@ pub fn enter_run_of_slot(
         .unwrap_or_default();
     let listed = |key: u32| list.iter().any(|e| e.head.key == key);
     let mut kept = drives();
-    kept.retain(|(of, d)| *of != k || d.set != set || listed(d.time));
+    kept.retain(|(of, d)| *of != k || d.stage != stage || d.set != set || listed(d.time));
     if listed(time)
         && !times.is_empty()
         && times.len() <= rc2k_core::mods::rally_records::MOST_PLACES
         && !kept
             .iter()
-            .any(|(of, d)| *of == k && d.set == set && d.time == time)
+            .any(|(of, d)| *of == k && d.stage == stage && d.set == set && d.time == time)
     {
-        kept.push((k, SectionDrive { set, time, times }));
+        kept.push((
+            k,
+            SectionDrive {
+                stage,
+                set,
+                time,
+                times,
+            },
+        ));
     }
-    kept.sort_by_key(|(of, d)| (*of, d.set, d.time));
+    kept.sort_by_key(|(of, d)| (*of, d.stage, d.set, d.time));
 }
 
 /// What the best drives of rally `k` crossed.
@@ -235,17 +243,23 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     let mut six: [_; STAGES] = six
         .try_into()
         .map_err(|_| BadInput("a mod rally without its six stages"))?;
-    if table.stage_count == 1 {
-        // The one drive covers all six stages: its made-up times are those of their sum, not of a
-        // first stage that no whole drive could ever beat.
-        let mut drive = 0u32;
-        for stage in &table.rally.stages {
-            let set = stage.track as usize / STAGES
-                + usize::from(stage.direction == Direction::Forward) * 6;
-            let row = RecordTable::Event(set).row(stages, 1 + stage.track % STAGES as u32)?;
-            drive = drive.saturating_add(read_record(stages, row)?.length);
+    // A stage whose course a program builds covers all six of its stages: its made-up times are
+    // those of their sum, not of a first stage that no whole drive could ever beat.
+    for (n, record) in six.iter_mut().enumerate().take(table.stage_count) {
+        let Some(drive) = table.rally.rally.drive(n) else {
+            continue;
+        };
+        let mut length = 0u32;
+        for stage in drive.stages {
+            let rc2k_core::mods::rally::Place::Game { track, .. } = stage.place else {
+                continue;
+            };
+            let set =
+                track as usize / STAGES + usize::from(stage.direction == Direction::Forward) * 6;
+            let row = RecordTable::Event(set).row(stages, 1 + track % STAGES as u32)?;
+            length = length.saturating_add(read_record(stages, row)?.length);
         }
-        six[0].length = drive;
+        record.length = length;
     }
     let mut filled = rc2k_core::saves::defaults::stage_times(
         &mut GameSource {
@@ -399,6 +413,31 @@ mod tests {
             stages: vec![Times::default(); FIRST_SLOT as usize],
             made,
         });
+    }
+
+    /// The drives of a rally of six built stages are kept with the stage they were driven on: the
+    /// place of its slot in the rally.
+    #[test]
+    fn a_best_drive_is_kept_with_its_stage_of_the_rally() {
+        let best = BestTables::new();
+        // The second rally's third stage: its slot is the eighth the mods have.
+        let slot = FIRST_SLOT + (STAGES + 2) as u32;
+        let mut list = Times::default();
+        for (n, entry) in list.iter_mut().enumerate() {
+            entry.head.key = 7_000 + 100 * n as u32;
+        }
+        let mut made = vec![Times::default(); 12];
+        made[STAGES + 2] = list;
+        best.time_trial_times.set(StageTimes {
+            stages: vec![Times::default(); FIRST_SLOT as usize],
+            made,
+        });
+        enter_run_of_slot(&best, 2, slot, 7_300, vec![3_000, 7_300]);
+        // The slot before it (the rally's second stage) has no such time: not kept.
+        enter_run_of_slot(&best, 2, slot - 1, 7_300, vec![3_000, 7_300]);
+        let kept = drives_of(1);
+        assert_eq!(kept.len(), 1);
+        assert_eq!((kept[0].stage, kept[0].set), (2, 2));
     }
 
     /// A drive that makes the ten best keeps its times at the course's places, and a file written

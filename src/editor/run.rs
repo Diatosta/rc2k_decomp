@@ -231,6 +231,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
     crate::mods::stage_redirect::clear();
     crate::race::program_course::choose(Some(crate::race::program_course::Chosen {
         rally: format!("the editor's {}", request.mode),
+        drive: 0,
         mod_id: request.mod_id.clone(),
         args: Vec::new(),
         stages: vec![rc2k_core::programs::output::StageInput {

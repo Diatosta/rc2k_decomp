@@ -75,6 +75,13 @@ pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
     Ok(())
 }
 
+/// The stage group an arcade level's stages are driven as: the second (backwards), the other way
+/// round with the cheat that turns the arcade's stages round.
+pub(crate) fn arcade_group(o: Owners<'static>) -> u32 {
+    let cheat = o.data.cheats.read().cheats & rc2k_core::menu::arcade_event::CHEAT != 0;
+    1 ^ u32::from(cheat)
+}
+
 /// Before a mod level's race: the course its rally's program builds, when it names one (the race
 /// then asks the program for it, as a single rally's does).
 pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
@@ -84,7 +91,7 @@ pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
     }
     let stages = &*o.system.records().stage_tables();
     let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
-    crate::race::program_course::choose(stages.mod_course_of(record)?);
+    crate::race::program_course::choose(stages.mod_course_of(record, arcade_group(o))?);
     Ok(())
 }
 

@@ -17,7 +17,7 @@
 //! course times.
 //!
 //! ```toml
-//! version = 2                   # 1 is read too (it has no routes)
+//! version = 3                   # 1 and 2 are read too (1 has no routes, 2 no drives of six stages)
 //!
 //! [[rally]]
 //! id = "tours:grand"
@@ -42,6 +42,20 @@
 //! time = 123456                 # its time in the table (hundredths), to find it there
 //! times = [30000, 61000, 123456]
 //!
+//! [[rally]]
+//! id = "tours:all"              # a rally of drives: six stages, each a built course
+//! fingerprint = "..."
+//!
+//! [[rally.stage]]               # six, as for any rally
+//! times = ["<bytes>", ...]
+//! holders = [ ... ]
+//!
+//! [[rally.drive]]               # a best drive's time at each place its stage's course times
+//! stage = 2                     # the stage (0 .. 5) the drive is of
+//! set = 0
+//! time = 123456
+//! times = [30000, 61000, 123456]
+//!
 //! [[game]]
 //! mods = ["tuning:0123456789abcdef"]   # the mods in force that change play, in order
 //! tables = ["<bytes>", ...]     # the best times file's six tables, as the file holds them
@@ -63,7 +77,7 @@ use crate::saves::entries::{ENTRY_LEN, PER_LIST, STAGE_LEN, TIME_LEN};
 use serde::{Deserialize, Serialize};
 
 /// The file's version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// The oldest version still read.
 pub const OLDEST_VERSION: u32 = 1;
 /// The most places a drive's times are kept for (the most a course times).
@@ -89,6 +103,8 @@ pub struct StageRecords {
 /// times (the sections' ends among them), in order; the last is the drive's own time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionDrive {
+    /// The stage of the rally (0 .. `STAGES`) the drive is of: always 0 for a rally of one drive.
+    pub stage: usize,
     /// The table of times (0 .. `SETS`) the drive is one of.
     pub set: usize,
     /// The drive's time in that table, to find its entry there.
@@ -159,9 +175,15 @@ struct RawStage {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawDrive {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    stage: usize,
     set: usize,
     time: u32,
     times: Vec<u32>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize)]
@@ -184,6 +206,9 @@ struct RawRally {
     stage: Vec<RawStage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<RawRoute>,
+    /// The best drives of a rally of six stages that are courses a program builds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    drive: Vec<RawDrive>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -306,6 +331,23 @@ impl RecordsFile {
                     .map_err(|_| bad("a stage's record holders are not 22 words"))?;
                 Ok::<_, String>(StageRecords { times, holders })
             };
+            let drive_of = |d: &RawDrive, stages: usize| {
+                if d.stage >= stages
+                    || d.set >= SETS
+                    || d.times.is_empty()
+                    || d.times.len() > MOST_PLACES
+                {
+                    return Err(bad(
+                        "a drive is not of a stage, a table of times and places",
+                    ));
+                }
+                Ok(SectionDrive {
+                    stage: d.stage,
+                    set: d.set,
+                    time: d.time,
+                    times: d.times.clone(),
+                })
+            };
             let (stages, drives) = match &r.route {
                 None => {
                     let stages = r
@@ -316,25 +358,21 @@ impl RecordsFile {
                     if stages.len() != STAGES {
                         return Err(bad("it does not have six stages"));
                     }
-                    (stages, Vec::new())
+                    let drives = r
+                        .drive
+                        .iter()
+                        .map(|d| drive_of(d, STAGES))
+                        .collect::<Result<Vec<_>, String>>()?;
+                    (stages, drives)
                 }
                 Some(route) => {
-                    if !r.stage.is_empty() {
+                    if !r.stage.is_empty() || !r.drive.is_empty() {
                         return Err(bad("it has both stages and a route"));
                     }
                     let drives = route
                         .drive
                         .iter()
-                        .map(|d| {
-                            if d.set >= SETS || d.times.is_empty() || d.times.len() > MOST_PLACES {
-                                return Err(bad("a drive is not of a table of times and places"));
-                            }
-                            Ok(SectionDrive {
-                                set: d.set,
-                                time: d.time,
-                                times: d.times.clone(),
-                            })
-                        })
+                        .map(|d| drive_of(d, COURSE_STAGES))
                         .collect::<Result<Vec<_>, String>>()?;
                     (vec![stage_records(&route.times, &route.holders)?], drives)
                 }
@@ -416,6 +454,7 @@ impl RecordsFile {
                             .drives
                             .iter()
                             .map(|d| RawDrive {
+                                stage: d.stage,
                                 set: d.set,
                                 time: d.time,
                                 times: d.times.clone(),
@@ -430,6 +469,19 @@ impl RecordsFile {
                             Vec::new()
                         } else {
                             r.stages.iter().map(stage).collect()
+                        },
+                        drive: if route.is_some() {
+                            Vec::new()
+                        } else {
+                            r.drives
+                                .iter()
+                                .map(|d| RawDrive {
+                                    stage: d.stage,
+                                    set: d.set,
+                                    time: d.time,
+                                    times: d.times.clone(),
+                                })
+                                .collect()
                         },
                         route,
                     }
@@ -509,11 +561,13 @@ mod tests {
         records.stages.truncate(COURSE_STAGES);
         records.drives = vec![
             SectionDrive {
+                stage: 0,
                 set: 2,
                 time: 123_456,
                 times: vec![30_000, 61_000, 123_456],
             },
             SectionDrive {
+                stage: 0,
                 set: 0,
                 time: 130_000,
                 times: vec![1, 2, 130_000],
@@ -538,13 +592,51 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_the_first_version_is_read_and_written_as_the_second() {
+    fn a_file_of_an_earlier_version_is_read_and_written_as_the_current() {
         let mut file = RecordsFile::default();
         file.put(records("a:one", 1, 1));
-        let old = file.to_text().replacen("version = 2", "version = 1", 1);
-        let read = RecordsFile::parse(&old).unwrap();
-        assert_eq!(read, file);
-        assert!(read.to_text().starts_with("version = 2"));
+        for old in [1, 2] {
+            let text = file
+                .to_text()
+                .replacen("version = 3", &format!("version = {old}"), 1);
+            let read = RecordsFile::parse(&text).unwrap();
+            assert_eq!(read, file);
+            assert!(read.to_text().starts_with("version = 3"));
+        }
+    }
+
+    #[test]
+    fn a_rally_of_six_built_stages_keeps_the_drives_of_each_stage() {
+        let mut six = records("a:all", 3, 3);
+        six.drives = [(0, 2, 90_000), (4, 3, 95_000), (4, 3, 99_000)]
+            .into_iter()
+            .map(|(stage, set, time)| SectionDrive {
+                stage,
+                set,
+                time,
+                times: vec![time / 2, time],
+            })
+            .collect();
+        let mut file = RecordsFile::default();
+        file.put(six.clone());
+        let text = file.to_text();
+        assert_eq!(text.matches("[[rally.stage]]").count(), STAGES);
+        assert_eq!(text.matches("[[rally.drive]]").count(), 3);
+        assert!(text.contains("stage = 4") && !text.contains("[rally.route]"));
+        let back = RecordsFile::parse(&text).unwrap();
+        assert_eq!(back, file);
+        assert_eq!(back.of("a:all", Fingerprint(3)).unwrap().drives, six.drives);
+        // A drive of a stage past the sixth, or in a route past its one stage, is refused.
+        let past = text.replacen("stage = 4", "stage = 6", 1);
+        assert!(RecordsFile::parse(&past).unwrap_err().contains("drive"));
+        let mut route = RecordsFile::default();
+        route.put(self::route("a:joined", 2, 2));
+        let wrong = route.to_text().replacen(
+            "[[rally.route.drive]]",
+            "[[rally.route.drive]]\nstage = 1",
+            1,
+        );
+        assert!(RecordsFile::parse(&wrong).unwrap_err().contains("drive"));
     }
 
     #[test]
@@ -657,9 +749,9 @@ mod tests {
         let good = file.to_text();
         assert!(RecordsFile::parse("").is_err());
         assert!(
-            RecordsFile::parse("version = 3")
+            RecordsFile::parse("version = 4")
                 .unwrap_err()
-                .contains("version 3")
+                .contains("version 4")
         );
         let cut = good.replacen(
             "fingerprint = \"0000000000000001\"",
@@ -683,7 +775,7 @@ mod tests {
                 .unwrap_err()
                 .contains("arcade scores")
         );
-        let twice = format!("{good}\n{}", good.replacen("version = 2\n", "", 1));
+        let twice = format!("{good}\n{}", good.replacen("version = 3\n", "", 1));
         assert!(RecordsFile::parse(&twice).unwrap_err().contains("twice"));
     }
 

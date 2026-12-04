@@ -64,6 +64,9 @@ fn remember_length(key: String, metres: f64) {
 /// The course's places, set up with the race.
 static PLACES: Mutex<Option<Arc<Places>>> = Mutex::new(None);
 
+/// The places (their numbers) that bound the parts of the progress bar (`rc2k_core::race::route_bar`).
+static BAR: Mutex<Option<Arc<Vec<usize>>>> = Mutex::new(None);
+
 /// The drives made for the course's time trial (worked out when the first split is compared).
 static MADE: Mutex<Option<Arc<Vec<Run>>>> = Mutex::new(None);
 
@@ -84,6 +87,41 @@ pub fn clear() {
     *MADE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *BAR.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// The places that bound the progress bar's parts, when the course's places are known: the bar has
+/// a part from each to the next.
+pub fn bar_boundaries() -> Option<Arc<Vec<usize>>> {
+    BAR.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// The lengths, in the course's own distances, of the progress bar's parts: from each place that
+/// bounds a part to the next. None for a race whose course has no places.
+pub fn bar_spans(race: &Race) -> Result<Option<Vec<u32>>, Refused> {
+    let Some(bounds) = bar_boundaries() else {
+        return Ok(None);
+    };
+    let list = race.physics.split_tables().checkpoints;
+    let checkpoints = race.checkpoints();
+    let distance = |place: usize| -> Result<u32, BadInput> {
+        let checkpoint = list
+            .get(place)
+            .ok_or(BadInput("a bar part past the split list"))?;
+        checkpoints
+            .read(|tables| tables.distances.get(*checkpoint as usize).copied())
+            .ok_or(BadInput("a bar part's checkpoint past the distances"))
+    };
+    let at = bounds
+        .iter()
+        .map(|&place| distance(place))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(
+        at.windows(2).map(|w| w[1].wrapping_sub(w[0])).collect(),
+    ))
 }
 
 /// The course's places, when the race has them.
@@ -202,6 +240,13 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
     if let (Some(key), Some(&end)) = (crate::race::program_course::chosen_key(), at.last()) {
         remember_length(key, end);
     }
+    let roles: Vec<u8> = timed.iter().map(|place| place.role).collect();
+    *BAR.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some(Arc::new(rc2k_core::race::route_bar::boundaries(
+            &roles,
+            rc2k_core::race::panel::MOST_OVERLAY_PARTS as usize,
+        )));
     *PLACES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) =

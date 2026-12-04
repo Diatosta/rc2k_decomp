@@ -782,7 +782,7 @@ fn both_countdown_lights(race: &Race) -> Result<(), BadInput> {
 pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
     // A course made of sections colours its own parts, not the game's splits (a course may time
     // more places than the game's colour buffer holds).
-    if crate::race::sections::is_active() {
+    if crate::race::sections::is_active() || crate::race::course_splits::places().is_some() {
         return Ok(());
     }
     let fill: u32 = race.physics.split_tables().split_colour_count;
@@ -804,6 +804,26 @@ fn both_split_colours(race: &Race) -> Result<(), Refused> {
     check_split_colours(race)?;
     for view in 0..2 {
         let car = race.shared.view().view_number(view)?;
+        if let Some(bounds) = crate::race::course_splits::bar_boundaries() {
+            // A built course: a part between the places the bar keeps, coloured by the car's
+            // crossing of the place its part ends at, the rest not reached.
+            let crossed = crate::race::course_splits::crossings(car);
+            let figures: Vec<u32> = bounds
+                .iter()
+                .skip(1)
+                .map_while(|&place| crossed.get(place.checked_sub(1)?).map(|c| c.figure))
+                .collect();
+            let mut colours = rc2k_core::race::frame::split_colours(&figures);
+            colours.resize(bounds.len() - 1, rc2k_core::race::frame::SPLIT_UNREACHED);
+            let mut overlay = race.frame.overlay_mut();
+            let buffer = if view == 0 {
+                &mut overlay.overlay_part_kinds_a
+            } else {
+                &mut overlay.overlay_part_kinds_b
+            };
+            buffer[..colours.len()].copy_from_slice(&colours);
+            continue;
+        }
         if let Some(table) = crate::race::sections::table() {
             // A course made of sections: a part for each, coloured by the section's end the car
             // crossed, the rest not reached.

@@ -1,6 +1,6 @@
 id = "connected"
 name = "Connected rally"
-version = "1.1.0"
+version = "1.2.0"
 author = "Sample"
 description = "The road builder of the connected rally as a course builder program (the stages of a rally joined by generated road), and its join editor, a mode of the stage editor."
 game = ">= 0.1"
