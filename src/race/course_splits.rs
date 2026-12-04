@@ -67,6 +67,10 @@ static PLACES: Mutex<Option<Arc<Places>>> = Mutex::new(None);
 /// The places (their numbers) that bound the parts of the progress bar (`rc2k_core::race::route_bar`).
 static BAR: Mutex<Option<Arc<Vec<usize>>>> = Mutex::new(None);
 
+/// The metres along the course of each checkpoint number from the course's first place: the
+/// engine's own distances are 32-bit and wrap on a course as long as a rally's.
+static ALONG: Mutex<Option<Arc<Vec<f64>>>> = Mutex::new(None);
+
 /// The drives made for the course's time trial (worked out when the first split is compared).
 static MADE: Mutex<Option<Arc<Vec<Run>>>> = Mutex::new(None);
 
@@ -89,6 +93,22 @@ pub fn clear() {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     *BAR.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *ALONG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+/// How far along the course checkpoint `checkpoint` is, in metres from the first place (0 before
+/// it and when the race has no places).
+pub fn metres_at(checkpoint: u32) -> f64 {
+    let along = ALONG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    along
+        .and_then(|a| a.get(checkpoint as usize).copied())
+        .unwrap_or(0.0)
+        .max(0.0)
 }
 
 /// The places that bound the progress bar's parts, when the course's places are known: the bar has
@@ -247,6 +267,9 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
             &roles,
             rc2k_core::race::panel::MOST_OVERLAY_PARTS as usize,
         )));
+    *ALONG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(along));
     *PLACES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) =

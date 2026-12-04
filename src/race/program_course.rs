@@ -152,6 +152,11 @@ pub fn chosen_key() -> Option<String> {
     state().chosen.as_ref().map(Chosen::course_key)
 }
 
+/// The mod whose course builder builds the course chosen for the race, when one is.
+pub fn chosen_mod() -> Option<String> {
+    state().chosen.as_ref().map(|chosen| chosen.mod_id.clone())
+}
+
 /// The program, inputs and course hash of the built course, for a replay to keep.
 pub fn record() -> Option<ProgramRecord> {
     if !is_active() {

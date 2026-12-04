@@ -672,6 +672,25 @@ pub fn rows() -> Vec<Row> {
     rows
 }
 
+/// Whether the course of mod `builder` is one the mod `owner` has a say on: its own, or that of a
+/// mod that needs it (`depends`, however far). Only mods in force count.
+pub fn course_of_mod_or_dependant(builder: &str, owner: &str) -> bool {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return false;
+    };
+    let needs = |id: &str| -> Vec<String> {
+        accepted_of(&s.folders, id).map_or_else(Vec::new, |m| {
+            m.manifest
+                .depends
+                .iter()
+                .map(|(d, _)| d.to_string())
+                .collect()
+        })
+    };
+    depends::is_or_needs(&needs, builder, owner)
+}
+
 /// A piece of HUD a mod's interface program draws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HudPiece {

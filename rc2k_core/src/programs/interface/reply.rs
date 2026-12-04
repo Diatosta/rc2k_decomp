@@ -22,6 +22,7 @@ pub enum Decoded {
     Action(Action),
     Page(Page),
     Draw(DrawList),
+    Debug(rc2k_program::debug::DebugSection),
     /// An event with no reply: the block was empty.
     Nothing,
 }
@@ -49,6 +50,7 @@ pub fn decode_reply(
         Reply::Action { .. } => decode_action(bytes, event).map(Decoded::Action),
         Reply::Page => decode_page(bytes).map(Decoded::Page),
         Reply::Draw => decode_draw_list(bytes, &context.draw).map(Decoded::Draw),
+        Reply::Debug => super::debug::decode_debug_section(bytes).map(Decoded::Debug),
         Reply::Nothing => {
             let block = Block::parse(bytes).map_err(block_problem)?;
             if block.is_empty() {

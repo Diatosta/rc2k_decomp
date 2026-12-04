@@ -4,7 +4,9 @@
 //! caller measures and says how long a frame's calls took.
 
 use rc2k_program::draw::Valid;
-use rc2k_program::hud::{CarState, INPUT_DAMAGE, INPUT_POSITION, INPUT_SPEED, INPUT_TIMES};
+use rc2k_program::hud::{
+    CarState, INPUT_COURSE, INPUT_DAMAGE, INPUT_POSITION, INPUT_SPEED, INPUT_TIMES,
+};
 use rc2k_program::limits::MAX_RATE_DIVISOR;
 use std::collections::VecDeque;
 
@@ -102,6 +104,10 @@ pub fn change_digest(mask: u32, cars: &[CarState]) -> u64 {
         if mask & INPUT_POSITION != 0 {
             mix.word(u32::from(car.position));
             mix.word(u32::from(car.lap));
+            mix.word(u32::from(car.checkpoint));
+        }
+        if mask & INPUT_COURSE != 0 {
+            // A car's way along the course and what it made of the places are the checkpoint's.
             mix.word(u32::from(car.checkpoint));
         }
     }

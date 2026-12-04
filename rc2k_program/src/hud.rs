@@ -14,8 +14,10 @@ pub const INPUT_DAMAGE: u32 = 1;
 pub const INPUT_SPEED: u32 = 1 << 1;
 pub const INPUT_TIMES: u32 = 1 << 2;
 pub const INPUT_POSITION: u32 = 1 << 3;
+/// The course's timed places and each car's way along it (`course::CourseIn`).
+pub const INPUT_COURSE: u32 = 1 << 4;
 /// Every part there is.
-pub const INPUT_ALL: u32 = INPUT_DAMAGE | INPUT_SPEED | INPUT_TIMES | INPUT_POSITION;
+pub const INPUT_ALL: u32 = INPUT_DAMAGE | INPUT_SPEED | INPUT_TIMES | INPUT_POSITION | INPUT_COURSE;
 
 /// What the view shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +191,8 @@ pub struct HudFrameIn {
     /// The slot of the car the view follows.
     pub viewed: u8,
     pub cars: Vec<CarState>,
+    /// The course (with `INPUT_COURSE`; else empty).
+    pub course: crate::course::CourseIn,
 }
 
 impl HudFrameIn {
@@ -207,6 +211,7 @@ impl HudFrameIn {
             car.write(&mut out);
             block.record(tag::IN_HUD_CAR, &out.finish()?)?;
         }
+        self.course.write(&mut block, MAX_HUD_CARS)?;
         Ok(block.finish())
     }
 }
@@ -226,7 +231,13 @@ impl HudFrameIn {
             }
             cars.push(CarState::read(&mut crate::wire::Rec::open(record)?.fields)?);
         }
-        Some(HudFrameIn { view, viewed, cars })
+        let course = crate::course::CourseIn::read(&block, MAX_HUD_CARS)?;
+        Some(HudFrameIn {
+            view,
+            viewed,
+            cars,
+            course,
+        })
     }
 }
 
@@ -357,10 +368,19 @@ mod tests {
             view,
             viewed: 2,
             cars: alloc::vec![sample_car(), sample_car()],
+            course: crate::course::CourseIn {
+                places: alloc::vec![crate::course::CoursePlace {
+                    stage: 1,
+                    role: crate::course::ROLE_START,
+                    checkpoint: 0,
+                    metres: 0.0,
+                }],
+                cars: alloc::vec![],
+            },
         };
         let bytes = input.block().unwrap();
         let block = Block::parse(&bytes).unwrap();
-        assert_eq!(block.len(), 3);
+        assert_eq!(block.len(), 4);
         let mut rec = crate::wire::Rec::open(block.required(tag::IN_HUD_VIEW).unwrap()).unwrap();
         assert_eq!(HudView::read(&mut rec.fields), Some(view));
         assert_eq!(rec.fields.u8(), Some(2));

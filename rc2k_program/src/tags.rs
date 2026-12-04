@@ -116,6 +116,11 @@ pub mod interface {
     /// Input of `editor.doc_parse`, once: the document, the target and the text to read
     /// (`editor::calls::DocParseIn`).
     pub const IN_EDITOR_DOC_PARSE: u16 = 0x0213;
+    /// Input of `hud.frame` (with the `course` input) and `debug.section`, once per timed place of
+    /// the course, in order (`course::CoursePlace`).
+    pub const IN_COURSE_PLACE: u16 = 0x0214;
+    /// Input of `hud.frame` (with the `course` input), once per car shown (`course::CarCourse`).
+    pub const IN_COURSE_CAR: u16 = 0x0215;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
@@ -168,6 +173,11 @@ pub mod interface {
     /// Output of `editor.doc_write`, once: the document's text (UTF-8).
     pub const OUT_EDITOR_TEXT: u16 = 0x02A3;
 
+    /// Output of `debug.section`: the section's title, once; then a button and a mark each.
+    pub const OUT_DEBUG_TITLE: u16 = 0x02B0;
+    pub const OUT_DEBUG_BUTTON: u16 = 0x02B1;
+    pub const OUT_DEBUG_MARK: u16 = 0x02B2;
+
     /// Output of `editor.overlay`: the place the following coordinates are offsets from.
     pub const OUT_OVERLAY_ORIGIN: u16 = 0x02A4;
     /// Output of `editor.overlay`: a line, a polygon, a marker and a label, in drawing order.
@@ -188,6 +198,7 @@ pub mod interface {
         OUT_OVERLAY_MARKER,
         OUT_OVERLAY_LABEL,
     ];
+    pub const DEBUG_TAGS: &[u16] = &[OUT_DEBUG_TITLE, OUT_DEBUG_BUTTON, OUT_DEBUG_MARK];
     pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD, OUT_ENTRY_HIDE, OUT_ENTRY_REPLACE];
     pub const ACTION_TAGS: &[u16] = &[OUT_ACTION];
     pub const PAGE_TAGS: &[u16] = &[
@@ -299,6 +310,8 @@ mod tests {
             IN_PAGE_EVENT,
             IN_HUD_VIEW,
             IN_HUD_CAR,
+            IN_COURSE_PLACE,
+            IN_COURSE_CAR,
             IN_RESULTS,
             IN_TOKEN,
             IN_EDITOR_OVERLAY,
@@ -317,6 +330,7 @@ mod tests {
             ACTION_TAGS,
             PAGE_TAGS,
             DRAW_TAGS,
+            DEBUG_TAGS,
             EDITOR_OPS_TAGS,
             EDITOR_PARSE_TAGS,
             EDITOR_WRITE_TAGS,

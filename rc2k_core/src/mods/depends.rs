@@ -86,6 +86,24 @@ fn cycle(kept: &[Info<'_>]) -> Option<Vec<usize>> {
     None
 }
 
+/// Whether the mod `from` is the mod `target` or needs it, directly or through the mods it needs
+/// (`needs_of(id)` gives the ids of the mods `id` depends on). A cycle does not loop.
+pub fn is_or_needs(needs_of: &dyn Fn(&str) -> Vec<String>, from: &str, target: &str) -> bool {
+    let mut seen: Vec<String> = Vec::new();
+    let mut open = vec![from.to_owned()];
+    while let Some(id) = open.pop() {
+        if id == target {
+            return true;
+        }
+        if seen.contains(&id) {
+            continue;
+        }
+        open.extend(needs_of(&id));
+        seen.push(id);
+    }
+    false
+}
+
 /// The places of `kept` in the order they are loaded in: the player's order, except that a mod
 /// comes after the mods it needs (the first mod of the list whose needs are all placed goes next).
 /// `kept` must have no cycle and no missing dependency (`problem` is none); a mod's need that is
@@ -134,6 +152,21 @@ mod tests {
 
     fn gone(id: &ModId) -> String {
         format!("is not in force ({id})")
+    }
+
+    #[test]
+    fn a_mod_is_or_needs_another_through_any_chain() {
+        let needs = |id: &str| -> Vec<String> {
+            match id {
+                "c" => vec!["b".to_owned()],
+                "b" => vec!["a".to_owned(), "c".to_owned()],
+                _ => Vec::new(),
+            }
+        };
+        assert!(is_or_needs(&needs, "a", "a"));
+        assert!(is_or_needs(&needs, "c", "a"));
+        assert!(!is_or_needs(&needs, "a", "c"));
+        assert!(!is_or_needs(&needs, "c", "z"));
     }
 
     #[test]

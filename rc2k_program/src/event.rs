@@ -39,6 +39,8 @@ pub enum Reply {
     Page,
     /// A draw list.
     Draw,
+    /// A section of the debug window.
+    Debug,
     /// A course (the course builder's own record set).
     Course,
     /// Nothing: an empty block.
@@ -69,6 +71,8 @@ pub enum Event {
     PageEvent = 4,
     /// A frame of a view: a draw list.
     HudFrame = 5,
+    /// The debug window's section of the mod is shown (debug builds): its buttons and marks.
+    DebugSection = 6,
     /// The player's profile is open: the program's own data may be read.
     ProfileLoaded = 16,
     /// The profile is about to close.
@@ -89,12 +93,13 @@ pub enum Event {
 
 impl Event {
     /// Every event.
-    pub const ALL: [Event; 13] = [
+    pub const ALL: [Event; 14] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
         Event::PageEvent,
         Event::HudFrame,
+        Event::DebugSection,
         Event::ProfileLoaded,
         Event::ProfileClosing,
         Event::RaceStarted,
@@ -121,6 +126,7 @@ impl Event {
             Event::PageBuild => "page.build",
             Event::PageEvent => "page.event",
             Event::HudFrame => "hud.frame",
+            Event::DebugSection => "debug.section",
             Event::ProfileLoaded => "profile.loaded",
             Event::ProfileClosing => "profile.closing",
             Event::RaceStarted => "race.started",
@@ -167,6 +173,7 @@ impl Event {
             Event::MenuPick | Event::PageEvent => Reply::Action { required: true },
             Event::PageBuild => Reply::Page,
             Event::HudFrame => Reply::Draw,
+            Event::DebugSection => Reply::Debug,
             Event::CourseBuild => Reply::Course,
             Event::ProfileClosing | Event::RaceStarted => Reply::Nothing,
             _ => Reply::Action { required: false },
@@ -202,7 +209,7 @@ mod tests {
             }
         }
         assert_eq!(Event::from_code(0), None);
-        assert_eq!(Event::from_code(6), None);
+        assert_eq!(Event::from_code(7), None);
     }
 
     #[test]

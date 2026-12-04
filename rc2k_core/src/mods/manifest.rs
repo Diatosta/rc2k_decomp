@@ -16,7 +16,7 @@
 //! `[[programs]]`: `file` (the module's place in the mod), `api` (the version of the program API it
 //! was built for), `kind` (`course_builder`, the default, or `interface`, which needs api 2) and, for an
 //! interface program, `hud_inputs` (which parts of the race its HUD pieces are told of: `damage`,
-//! `speed`, `times`, `position`). Its HUD pieces are `[[hud_pieces]]`: `id`, `name`, `per_player` (drawn
+//! `speed`, `times`, `position`, `course`). Its HUD pieces are `[[hud_pieces]]`: `id`, `name`, `per_player` (drawn
 //! once for each player's view), `default_on` and `replaces` (the game's own piece of HUD it is drawn
 //! instead of, `programs::hud::replace`). A field this program does not know is refused, so a
 //! manifest written for a later program is not half understood.
@@ -197,11 +197,12 @@ pub struct ProgramDef {
 }
 
 /// The names `hud_inputs` takes and the part of the race each is.
-const HUD_INPUTS: [(&str, u32); 4] = [
+const HUD_INPUTS: [(&str, u32); 5] = [
     ("damage", rc2k_program::hud::INPUT_DAMAGE),
     ("speed", rc2k_program::hud::INPUT_SPEED),
     ("times", rc2k_program::hud::INPUT_TIMES),
     ("position", rc2k_program::hud::INPUT_POSITION),
+    ("course", rc2k_program::hud::INPUT_COURSE),
 ];
 
 /// A `[[hud_pieces]]` entry as the file has it.
@@ -297,7 +298,7 @@ impl RawProgram {
                 .find(|(known, _)| known == name)
                 .ok_or_else(|| {
                     bad(&format!(
-                        "`hud_inputs` has `{name}`, which is none of damage, speed, times or position"
+                        "`hud_inputs` has `{name}`, which is none of damage, speed, times, position or course"
                     ))
                 })?;
             hud_inputs |= bit;
