@@ -678,7 +678,7 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
         });
         draw_handle(ui, &view, lit);
     }
-    if editor.pad_seen {
+    if editor.pad_seen && editor.pad_driving {
         // The pad's cursor, at the middle of the screen.
         let [w, h] = ui.io().display_size();
         let list = ui.get_foreground_draw_list();
@@ -1050,6 +1050,14 @@ pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
 /// The mouse's work on the handle, the camera and the picking.
 pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let at = ui.mouse_pos();
+    if ui.io().mouse_delta() != [0.0, 0.0]
+        || [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+            .iter()
+            .any(|&b| ui.is_mouse_down(b))
+    {
+        // The mouse drives: the pad's cursor goes until the pad is used again.
+        editor.pad_driving = false;
+    }
     if editor.grab.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {
             editor.cancel_grab();
