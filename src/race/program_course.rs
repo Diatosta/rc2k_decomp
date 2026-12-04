@@ -12,6 +12,7 @@ use crate::errors::{Recover, Refused};
 use crate::programs::cache::{self, Recording};
 use crate::programs::course_build::{self, Built};
 use crate::programs::runtime::Limits;
+use rc2k_core::input::scan_codes;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::key::{self, Digest, HOST_REVISION};
 use rc2k_core::programs::output::{
@@ -260,12 +261,30 @@ pub fn build(
             )
             .map_err(|e| refuse(e.to_string()))?;
             let session = &o.system.session;
+            // The window's events are taken while the program runs, so that the system never sees
+            // the game hang; Escape stops the build and the player is taken back to the menu.
+            crate::input::take_key::take_key(o.input);
+            let mut stopped = false;
             while !building.is_finished() {
-                if session.flags.quitting.is_set() {
+                crate::shell::frame::pump_messages_now(o);
+                let escape = crate::input::take_key::take_key(o.input) == scan_codes::ESCAPE;
+                if session.flags.quitting.is_set() || escape {
+                    stopped = escape;
                     building.cancel();
                 }
                 progress.mark((building.progress().clamp(0.0, 1.0) * 100.0) as u32)?;
                 std::thread::sleep(POLL);
+            }
+            if stopped {
+                // The program ends at its next call to the game; what it gives is not wanted.
+                let _ = building.finish();
+                crate::program_log::log(&format!(
+                    "race::program_course: {} was stopped by the player",
+                    chosen.rally
+                ));
+                return Err(Refused::from(Recover(
+                    "The course was not built: it was stopped.",
+                )));
             }
             let Built {
                 result,

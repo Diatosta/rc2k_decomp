@@ -99,10 +99,11 @@ impl Extras {
         self.textures.is_empty() && self.pictures.is_empty()
     }
 
-    /// The pictures the textures' kinds name, each once, in the order of the textures.
+    /// The pictures the textures' kinds name, each once, in the order of the textures. A kind
+    /// below 16 is a part of the game's own texture sheet (picture 0), which no stage lists.
     pub fn pictures_of_kinds(&self) -> Vec<u32> {
         let mut pictures: Vec<u32> = Vec::new();
-        for texture in self.textures.iter().filter(|t| t.kind != 0) {
+        for texture in self.textures.iter().filter(|t| t.kind >= 1 << 4) {
             let picture = texture.kind >> 4;
             if !pictures.contains(&picture) {
                 pictures.push(picture);
@@ -589,5 +590,13 @@ mod tests {
         named.pictures = vec![5, 6, 7];
         assert_eq!(named.first(1).pictures, [5]);
         assert_eq!(named.pictures_of_kinds(), [5, 6]);
+    }
+
+    #[test]
+    fn a_kind_of_the_games_own_sheet_names_no_picture_a_stage_lists() {
+        let mut extras = kinds(&[2, 0x50, 0x52, 0]);
+        assert_eq!(extras.pictures_of_kinds(), [5]);
+        extras.pictures = extras.pictures_of_kinds();
+        assert_eq!(extras.problem(), None);
     }
 }

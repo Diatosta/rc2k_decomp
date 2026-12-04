@@ -63,7 +63,8 @@ fn summary(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text(line);
     }
-    if editor.stale {
+    // A mod's program course is shown again at once after each change: nothing to wait for or press.
+    if editor.stale && editor.program.is_none() {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             NOTICE,

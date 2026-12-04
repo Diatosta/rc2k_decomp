@@ -345,7 +345,8 @@ draws it under its windows, and asks again only when the drawing's validity is o
 A mod's editor mode may name a course builder of the mod as its source (`ModeSpec::course_handler`, and `edit_handler` for the
 second phase). The player opens it from a menu entry of the mod: the entry's pick returns the verb `OpenEditor { mode, target }`
 (only from the pick of a menu entry, only a mode of the mod's own, a target that is a key of `a-z 0-9 _ -`, 48 characters at
-most). The game builds the course on the programs' worker (the loading bar shows how far the program says it is), keeps the
+most). The game builds the course on the programs' worker (the loading bar shows how far the program says it is, and the
+window keeps answering the system meanwhile; **Escape** stops the build and goes back to the menu), keeps the
 build on disk like a race's, and opens the stage editor on it at the editor's camera. No race, replay or network game is
 involved: the menus are the only way in.
 
@@ -365,7 +366,9 @@ involved: the menus are the only way in.
   camera and the selection kept; added faces make the scene again at the same camera. A second phase that does not keep the
   numbers (or changes the textures past the 256th) is not an edit list: the editor begins again from its course, which costs
   the selection and a scene made again. A second phase the game refuses (a trap, a time out, a result that does not check)
-  undoes the document's last step and says why in red; the scene keeps the last course that was good.
+  undoes the document's last step and says why in red; the scene keeps the last course that was good. The course is shown again
+at once after each change (there is no "load it again" line or button on such a course), and undo and redo take the document's steps and the
+stage editor's own one after the other, in the order they were made.
 
 The editor's own tools (moving, taking faces away, new faces, looks) are refused on such a course: the mod's document is what
 changes it. What is saved is the document, never the course: each document is a TOML file `<template>` of the mod's folder with
