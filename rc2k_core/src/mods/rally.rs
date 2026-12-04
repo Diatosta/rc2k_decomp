@@ -11,13 +11,25 @@
 //! stage = "flat"               # or a stage a mod adds: its own (`stages/flat/`) or `mod:flat`
 //! ```
 //!
+//! A rally may name a course program (`[course]`): the rally's race then asks that program for
+//! the course, built from the six stages, and drives it in place of the stages' own files.
+//!
+//! ```toml
+//! [course]
+//! program = "joined:course_builder"   # `<mod>:<kind>`: a program of a mod in force
+//! [course.args]                       # the numbers (or switches) the program is given, if it has any
+//! steps = 4
+//! ```
+//!
 //! The stage's own texts, map and pictures are the original stage's (a mod's stage has the ones
 //! of its base stage, `super::stage`). The file is one of the
 //! mod's data files, so it is part of the mod's fingerprint: a replay or a saved game made in
 //! the rally is played back only with the same rally.
 
 use super::id::{ContentId, ModId};
+use rc2k_program::kind::Kind;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// The stages of a rally.
 pub const STAGES: usize = 6;
@@ -77,6 +89,21 @@ pub struct Stage {
     pub direction: Direction,
 }
 
+/// The most arguments a course program is given, and the longest name one has.
+pub const MOST_ARGS: usize = 16;
+pub const MOST_ARG_NAME: usize = 64;
+
+/// A course program a rally names, and what it is given beside the stages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseProgram {
+    /// The mod whose program it is.
+    pub mod_id: ModId,
+    /// The kind of program (only a course builder builds a course).
+    pub kind: Kind,
+    /// The arguments, by name: a number, or a switch as 0 or 1.
+    pub args: Vec<(String, i64)>,
+}
+
 /// A rally, checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rally {
@@ -84,6 +111,8 @@ pub struct Rally {
     pub id: String,
     pub name: String,
     pub stages: [Stage; STAGES],
+    /// The program that builds the rally's course from its stages, when the rally names one.
+    pub course: Option<CourseProgram>,
 }
 
 #[derive(Deserialize)]
@@ -96,10 +125,75 @@ struct RawStage {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawCourse {
+    program: String,
+    #[serde(default)]
+    args: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Raw {
     name: String,
+    course: Option<RawCourse>,
     #[serde(default)]
     stage: Vec<RawStage>,
+}
+
+/// The course program `[course]` names. Refused, in words: a program that is not `<mod>:<kind>`,
+/// a kind that builds no course, an argument whose name the program cannot be given.
+fn course_program(raw: &RawCourse) -> Result<CourseProgram, String> {
+    let (mod_text, kind_text) = raw
+        .program
+        .split_once(':')
+        .ok_or_else(|| format!("`program` {:?} is not `<mod>:<kind>`", raw.program))?;
+    let mod_id = ModId::new(mod_text)
+        .map_err(|e| format!("`program` {:?}: the mod's name: {e}", raw.program))?;
+    let kind = Kind::from_name(kind_text).ok_or_else(|| {
+        format!(
+            "`program` {:?}: {kind_text:?} is no kind of program",
+            raw.program
+        )
+    })?;
+    if kind != Kind::CourseBuilder {
+        return Err(format!(
+            "`program` {:?}: only a course builder builds a rally's course",
+            raw.program
+        ));
+    }
+    if raw.args.len() > MOST_ARGS {
+        return Err(format!(
+            "`course.args` has {} arguments, at most {MOST_ARGS}",
+            raw.args.len()
+        ));
+    }
+    let args = raw
+        .args
+        .iter()
+        .map(|(name, value)| {
+            if name.is_empty()
+                || name.len() > MOST_ARG_NAME
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(format!(
+                    "`course.args` name {name:?} is not a short name of lower-case letters, digits and `_`"
+                ));
+            }
+            let number = match value {
+                toml::Value::Boolean(on) => i64::from(*on),
+                toml::Value::Integer(n) => *n,
+                _ => {
+                    return Err(format!(
+                        "`course.args` {name:?} is neither a number nor a switch (true / false)"
+                    ));
+                }
+            };
+            Ok((name.clone(), number))
+        })
+        .collect::<Result<_, String>>()?;
+    Ok(CourseProgram { mod_id, kind, args })
 }
 
 /// The rally's name when `key` (a file's key in the mod, `overlay::key`) is a rally file.
@@ -182,10 +276,29 @@ impl Rally {
             };
             stages.push(Stage { place, direction });
         }
+        let course = raw
+            .course
+            .as_ref()
+            .map(|course| course_program(course).map_err(&fail))
+            .transpose()?;
+        if course.is_some()
+            && let Some(n) = stages.iter().position(|s| matches!(s.place, Place::Mod(_)))
+        {
+            return Err(fail(format!(
+                "stage {}: a rally with a course program joins stages of the game's own",
+                n + 1
+            )));
+        }
+        if course.is_some() && stages.iter().any(|s| s.direction != stages[0].direction) {
+            return Err(fail(
+                "a rally with a course program has its stages all go one way".into(),
+            ));
+        }
         Ok(Rally {
             id: id.to_owned(),
             name,
             stages: stages.try_into().expect("six stages"),
+            course,
         })
     }
 
@@ -322,6 +435,80 @@ mod tests {
             let e = Rally::parse(&modid(), "grand", &bad).unwrap_err();
             assert!(e.contains(want), "{e}");
         }
+    }
+
+    #[test]
+    fn a_rally_may_name_a_course_program_with_arguments() {
+        let text = format!(
+            "name = \"Joined\"\n[course]\nprogram = \"joined:course_builder\"\n[course.args]\nsteps = 4\nsmooth = true\n{}",
+            GOOD.split_once('\n').unwrap().1
+        );
+        let r = Rally::parse(&modid(), "grand", &text).unwrap_err();
+        // GOOD has a reversed stage: a program's rally goes one way.
+        assert!(r.contains("one way"), "{r}");
+        let one_way = text.replace("direction = \"reverse\"\n", "");
+        let r = Rally::parse(&modid(), "grand", &one_way).unwrap();
+        let course = r.course.unwrap();
+        assert_eq!(course.mod_id.as_str(), "joined");
+        assert_eq!(course.kind, Kind::CourseBuilder);
+        assert_eq!(
+            course.args,
+            [("smooth".to_owned(), 1), ("steps".to_owned(), 4)]
+        );
+        assert_eq!(Rally::parse(&modid(), "grand", GOOD).unwrap().course, None);
+    }
+
+    #[test]
+    fn a_bad_course_program_is_refused_with_the_reason() {
+        for (course, want) in [
+            ("[course]\nprogram = \"joined\"\n", "<mod>:<kind>"),
+            (
+                "[course]\nprogram = \"Joined:course_builder\"\n",
+                "the mod's name",
+            ),
+            ("[course]\nprogram = \"joined:sky\"\n", "no kind"),
+            (
+                "[course]\nprogram = \"joined:interface\"\n",
+                "only a course builder",
+            ),
+            (
+                "[course]\nprogram = \"joined:course_builder\"\n[course.args]\nBad = 1\n",
+                "short name",
+            ),
+            (
+                "[course]\nprogram = \"joined:course_builder\"\n[course.args]\nx = \"text\"\n",
+                "x",
+            ),
+            (
+                "[course]\nprogram = \"joined:course_builder\"\nspeed = 3\n",
+                "speed",
+            ),
+        ] {
+            // `name` comes first in the file: the table is put after it.
+            let (name, rest) = GOOD.split_once('\n').unwrap();
+            let one_way = rest.replace("direction = \"reverse\"\n", "");
+            let e =
+                Rally::parse(&modid(), "grand", &format!("{name}\n{course}{one_way}")).unwrap_err();
+            assert!(
+                e.contains(want) && e.contains("rallies/grand.toml"),
+                "{course}: {e}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_program_rally_joins_the_games_own_stages() {
+        let (name, rest) = GOOD.split_once('\n').unwrap();
+        let text = format!(
+            "{name}\n[course]\nprogram = \"joined:course_builder\"\n{}",
+            rest.replace("direction = \"reverse\"\n", "").replacen(
+                "course = 41",
+                "stage = \"flat\"",
+                1
+            )
+        );
+        let e = Rally::parse(&modid(), "grand", &text).unwrap_err();
+        assert!(e.contains("stage 1") && e.contains("game's own"), "{e}");
     }
 
     #[test]

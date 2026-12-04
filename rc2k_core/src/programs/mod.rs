@@ -13,7 +13,9 @@ pub mod interface;
 pub mod key;
 pub mod limits;
 pub mod output;
+pub mod prepared;
 pub mod reads;
+pub mod sheets;
 
 use std::fmt;
 
