@@ -55,6 +55,7 @@ mod clear_forces;
 mod clear_records;
 mod compare_split_times;
 mod contact_force;
+pub(crate) mod viewer_sound;
 
 pub(crate) mod acceleration_figures;
 mod acceleration_run;
