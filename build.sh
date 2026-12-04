@@ -10,7 +10,9 @@
 #
 # dist/<target>/ holds the program and everything it needs beside it, the same for every
 # target: copy the folder's contents into the game's folder (the one with `files` and `var`)
-# and it runs. Cargo's own folders stay as they were (target/, target/x64, target/linux ..).
+# and it runs. Its `mods/` holds the sample mods of the repository's `mods/` with their programs
+# built (WebAssembly: needs the toolchain's wasm32-unknown-unknown target, see mods/README.md).
+# Cargo's own folders stay as they were (target/, target/x64, target/linux ..).
 #
 # deploy.local (not in git; shell variables) names where --deploy copies each target:
 #     DEPLOY_WINDOWS=<folder>        windows
@@ -138,6 +140,15 @@ deploy_to_folder() {
     mkdir -p "$dest"
     for item in "$DIST"/* "$DIST-debug"/*; do
         [ -e "$item" ] || continue
+        if [ "$item" = "$DIST/mods" ]; then
+            # the player's own mods stay: only the mods this build holds are replaced
+            mkdir -p "$dest/mods"
+            for mod in "$item"/*; do
+                rm -rf "$dest/mods/$(basename "$mod")"
+                cp -R "$mod" "$dest/mods/"
+            done
+            continue
+        fi
         rm -rf "$dest/$(basename "$item")"
         cp -R "$item" "$dest/"
     done
@@ -152,7 +163,21 @@ need_deploy_line() {
     fi
 }
 
+# The sample mods (`mods/`, the reference for modders) with their programs built, into
+# dist/<target>/mods/: put in the game's folder, the game finds them at options, mods. Their
+# programs are WebAssembly (tools/programs/build_mods.sh), which stops here when the toolchain's
+# WebAssembly target is missing. The browser build holds no game folder, so none there.
+add_mods() {
+    [ "$TARGET" = web ] && return 0
+    tools/programs/build_mods.sh
+    rm -rf "$DIST/mods"
+    mkdir -p "$DIST/mods"
+    cp -R mods/. "$DIST/mods/"
+    rm -f "$DIST/mods/README.md"
+}
+
 report() {
+    add_mods
     echo "built $DIST/:"
     (cd "$DIST" && find . -type f -exec ls -l {} + | awk '{printf "  %10d  %s\n", $5, $NF}')
 }

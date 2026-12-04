@@ -15,14 +15,16 @@ with -Deploy copies that folder into the game's folder. The Windows side of buil
                           it deploys there
     -DebugBuild           an unoptimised build
 
-dist\<target>\ holds rc2k.exe and SDL3.dll: all the program needs beside the game's own
+dist\<target>\ holds rc2k.exe, SDL3.dll and the mods folder: all the program needs beside the game's own
 files.
 
 What it does:
   1. finds Visual Studio's C++ tools (vswhere);
   2. downloads SDL's ready-made library (the version and SHA-256 pinned in tools/fetch_sdl3.sh)
      and checks its hash;
-  3. runs cargo for the target and gathers dist\<target>\.
+  3. builds the sample mods' programs (WebAssembly: needs the wasm32-unknown-unknown target of the
+     pinned toolchain, 1.100.0);
+  4. runs cargo for the target and gathers dist\<target>\, with the mods in dist\<target>\mods.
 
 Needs:
   - rustup (the toolchain named in rust-toolchain.toml is installed on first use);
@@ -124,6 +126,40 @@ function Get-Sdl {
     } finally { Remove-Item -Recurse -Force $work }
 }
 
+# The sample mods' programs (WebAssembly, `mods\<id>\mod.toml` names the files, the source of
+# <name>.wasm is tools\programs\<name>): built with the game's pinned toolchain into each mod's
+# programs folder, as tools/programs/build_mods.sh does on the other systems. Stops when the
+# toolchain's WebAssembly target is missing.
+function Build-Mods {
+    $toolchain = '1.100.0'
+    $wasm = 'wasm32-unknown-unknown'
+    if (-not ((rustup toolchain list) -match "^$toolchain")) {
+        Fail "the toolchain $toolchain the mods' programs are built with is missing: rustup toolchain install $toolchain --target $wasm"
+    }
+    if (-not ((rustup "+$toolchain" target list --installed) -contains $wasm)) {
+        Fail "the WebAssembly target is missing for ${toolchain}: rustup +$toolchain target add $wasm"
+    }
+    foreach ($manifest in Get-ChildItem (Join-Path $Repo 'mods\*\mod.toml')) {
+        $modDir = $manifest.Directory.FullName
+        foreach ($line in Get-Content $manifest.FullName) {
+            if ($line -notmatch '^file\s*=\s*"(programs/([^"/]+)\.wasm)"') { continue }
+            $name = $Matches[2]
+            $source = Join-Path $Repo "tools\programs\$name"
+            if (-not (Test-Path (Join-Path $source 'Cargo.toml'))) { Fail "$($manifest.FullName) names $name.wasm, but $source has no Cargo.toml" }
+            Write-Host "== $($manifest.Directory.Name): programs/$name.wasm"
+            $env:CARGO_TARGET_DIR = Join-Path $Repo "target\mods_wasm\$name"
+            Push-Location $source
+            try { cargo "+$toolchain" build --release --target $wasm } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_DIR }
+            if ($LASTEXITCODE -ne 0) { Fail "the program $name failed to build" }
+            $out = Join-Path $modDir "programs\$name.wasm"
+            New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+            Copy-Item -Force (Join-Path $Repo "target\mods_wasm\$name\$wasm\release\$name.wasm") $out
+        }
+    }
+}
+
+Write-Host "== mods' programs"
+Build-Mods
 Write-Host "== SDL"
 Get-Sdl
 Write-Host "== rc2k.exe ($triple, $profileName)"
@@ -139,11 +175,14 @@ foreach ($f in $files) { if (-not (Test-Path $f)) { Fail "missing after the buil
 if (Test-Path $Dist) { Remove-Item -Recurse -Force $Dist }
 New-Item -ItemType Directory -Force $Dist | Out-Null
 foreach ($f in $files) { Copy-Item -Force $f $Dist }
+# The sample mods, with their programs, as dist\<target>\mods (the README stays in the repository).
+Copy-Item -Recurse -Force (Join-Path $Repo 'mods') $Dist
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Dist 'mods\README.md')
 Write-Host "built $Dist\:"
 Get-ChildItem $Dist | ForEach-Object { Write-Host ("  {0,10}  {1}" -f $_.Length, $_.Name) }
 
 if ($deployTo) {
     if (-not (Test-Path $deployTo)) { New-Item -ItemType Directory -Force $deployTo | Out-Null }
     Get-ChildItem $Dist | ForEach-Object { Copy-Item -Force -Recurse $_.FullName $deployTo }
-    Write-Host "deployed rc2k.exe and SDL3.dll to $deployTo"
+    Write-Host "deployed rc2k.exe, SDL3.dll and the mods to $deployTo"
 }

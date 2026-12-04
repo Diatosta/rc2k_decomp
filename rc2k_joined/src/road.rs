@@ -175,16 +175,12 @@ const LEAST_LAND: f64 = 1.0;
 pub const LAND_FACE: f64 = 8.0;
 /// A band of the ground narrower than this, on both of a face's rows, has no face, in metres.
 const LAND_LEAST: f64 = 0.05;
-/// The most faces across the land between the ground's edge and the wall.
-const LAND_FACES: usize = 6;
 /// The most stations between a wall's foot and the backdrop's, which follow the stages' land
 /// behind a fence.
 const FLOOR_STATIONS: usize = 5;
 /// The metres over which the road's ground eases from the stage's own at a join into the road's
 /// own shape.
 const MEET: f64 = 80.0;
-/// How many standard deviations of the wall's wander the land is made wide enough for.
-const WANDER_REACH: f64 = 2.0;
 /// A wall lower than this (metres) has no faces.
 const WALL_LEAST: f64 = 0.15;
 /// The metres of road a fence takes to run from where the stage has it to the road's wall, for
@@ -225,12 +221,11 @@ const WALL_CLEAR: f64 = 0.8;
 const SINK: f64 = 0.1;
 /// The backdrop wall stands this many metres behind the wall, stacked of the same pictures, and
 /// is this many times as tall (at least `BACK_LEAST` metres), so that what lies beyond the wall
-/// is not seen over it; a second backdrop as tall stands this far behind that, and the ground is
-/// floored from each wall to the next.
+/// is not seen over it, and the ground is floored from the wall to it and from it on.
 const BACK_GAP: f64 = 6.0;
 const BACK_SCALE: f64 = 1.5;
 const BACK_LEAST: f64 = 14.0;
-/// The land beyond the backdrops: this many stretches of this many metres, each rising by the
+/// The land beyond the backdrop: this many stretches of this many metres, each rising by the
 /// slope (metres per metre).
 const HILL_STEPS: u32 = 2;
 const HILL_STEP: f64 = 40.0;
@@ -820,9 +815,6 @@ struct Terrain<'a> {
     total: f64,
     /// The faces a wall is stacked of.
     wall_rows: usize,
-    /// The stations across the land between the ground's edge and the wall (every side has as
-    /// many, as wide as the widest shoulder needs).
-    land_stations: usize,
     /// The stations between the wall's foot and the backdrop's where the stage's land goes on
     /// behind its fence (every side has as many).
     floor_stations: usize,
@@ -857,20 +849,6 @@ impl<'a> Terrain<'a> {
                 1
             }
         };
-        // The widest shoulder the road has: the walls' distances at the ends and at the joins,
-        // from the narrowest ground.
-        let farthest = [from, to]
-            .iter()
-            .flat_map(|p| {
-                p.meeting
-                    .sides
-                    .iter()
-                    .filter_map(|s| s.wall.map(|w| w.distance))
-                    .chain([p.wall_left + WANDER_REACH * p.wander.distance.up])
-            })
-            .fold(0.0, f64::max);
-        let nearest = from.ground_half.min(to.ground_half);
-        let faces = ((farthest - nearest).max(0.0) / LAND_FACE).ceil() as usize;
         // The land the stages have between their fence and the tree wall behind it, at the joins.
         let floor = [from, to]
             .iter()
@@ -885,7 +863,6 @@ impl<'a> Terrain<'a> {
             from,
             to,
             total,
-            land_stations: faces.clamp(1, LAND_FACES),
             floor_stations: ((floor / LAND_FACE).ceil() as usize)
                 .saturating_sub(1)
                 .min(FLOOR_STATIONS),
@@ -1100,36 +1077,20 @@ impl<'a> Terrain<'a> {
                 covered: false,
             },
         ];
-        // The land from the ground's edge to the wall, rising or falling as the stages' does, in
-        // faces as wide as the stages' (a picture is laid over a whole face): where the shoulder is
-        // narrower the stations meet at the wall, and the faces between them have no width.
+        // The land from the ground's edge to the wall is one face across (a picture laid over the
+        // whole of it, as over the floor behind a wall), rising or falling from the ground's edge
+        // to the wall's foot as the stages' does; where the shoulder is narrower the two
+        // stations meet at the wall, and the face between them has no width.
         let shoulder_to = wall_left - ground;
-        let mut foot = 0.0;
-        for k in 1..=self.land_stations {
-            let offset = if k == self.land_stations {
-                shoulder_to
-            } else {
-                (k as f64 * LAND_FACE).min(shoulder_to)
-            };
-            // Where the shoulder is narrower than the stations' reach, the stations from the first
-            // one at the wall on all stand at the wall's place: they take the last one's lump, so
-            // that the land's last face ends at the wall's foot, not a lump's height off it.
-            let lumped = if offset >= shoulder_to {
-                self.land_stations
-            } else {
-                k
-            };
-            let up = blended(ground + offset, own(offset, lumped)) - lower;
-            foot = up;
-            out.push(Station {
-                left: sign * (ground + offset),
-                up,
-                inward: Band::Verge,
-                row: 0,
-                fence: None,
-                covered: false,
-            });
-        }
+        let foot = blended(ground + shoulder_to, own(shoulder_to, 1)) - lower;
+        out.push(Station {
+            left: sign * wall_left,
+            up: foot,
+            inward: Band::Verge,
+            row: 0,
+            fence: None,
+            covered: false,
+        });
         // The rows of the stack are as tall as the stages' faces are, scaled to the wall's height.
         let rows: Vec<f64> = (0..self.wall_rows)
             .map(|k| {
@@ -1231,8 +1192,8 @@ impl<'a> Terrain<'a> {
                 covered: true,
             });
         }
-        // A second backdrop behind the first, with its own floor, so that nothing is seen through
-        // the trees' gaps to what lies beyond the road's scenery.
+        // The land runs on beyond the backdrop: the hills behind it close the view, so no second
+        // backdrop stands there (three sets of trees were more than the view needs).
         let far_left = back_left + BACK_GAP;
         out.push(Station {
             left: sign * far_left,
@@ -1242,20 +1203,8 @@ impl<'a> Terrain<'a> {
             fence: None,
             covered: false,
         });
-        let mut up = back_foot;
-        for (k, rise) in row_rises(&rows, back_tall).iter().enumerate() {
-            up += rise;
-            out.push(Station {
-                left: sign * far_left,
-                up,
-                inward: Band::Back,
-                row: k,
-                fence: None,
-                covered: false,
-            });
-        }
-        // The land runs on beyond the last backdrop, rising: its floors (`Band::Gap`) are what is
-        // seen above and beyond a low wall where no backdrop stands.
+        // The land rising on beyond: its floors (`Band::Gap`) are what is seen above and beyond a
+        // low wall where no backdrop stands.
         for k in 1..=HILL_STEPS {
             let beyond = f64::from(k) * HILL_STEP;
             out.push(Station {
@@ -2467,7 +2416,7 @@ mod tests {
     }
 
     #[test]
-    fn the_land_is_laid_in_faces_as_wide_as_the_stages_and_a_narrow_shoulder_has_fewer() {
+    fn the_land_is_one_face_across_from_the_grounds_edge_to_the_wall() {
         let mut far = shaped(8.0);
         far.wall_left = 30.0;
         let mut near = shaped(8.0);
@@ -2479,8 +2428,8 @@ mod tests {
             .map(|&x| terrain.cross_section(&widths(), x, 0).len())
             .collect();
         assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
-        // Where it is wide the faces are about the stages' 8 m; where it is narrow the stations
-        // meet at the wall.
+        // The ground's edge and the wall's foot are the land's only stations, however wide the
+        // shoulder is; where it is narrow the face is narrower.
         let lefts = |x: f64| -> Vec<f64> {
             terrain
                 .side(&widths(), x, 0, true)
@@ -2490,40 +2439,13 @@ mod tests {
                 .collect()
         };
         let wide = lefts(200.0);
-        assert!(
-            wide.windows(2).all(|w| w[1] - w[0] <= LAND_FACE + 1e-9),
-            "{wide:?}"
-        );
+        assert_eq!(wide.len(), 2, "{wide:?}");
+        assert!(wide[1] - wide[0] > LAND_FACE, "{wide:?}");
         let narrow = lefts(1900.0);
-        assert!((narrow[narrow.len() - 1] - narrow[narrow.len() - 2]).abs() < LAND_LEAST);
-    }
-
-    #[test]
-    fn the_stations_that_meet_at_the_wall_stand_at_one_height_even_on_rough_land() {
-        let (mut a, mut b) = (shaped(8.0), shaped(8.0));
-        (a.wall_left, b.wall_left) = (9.0, 9.0);
-        (a.land.roughness, b.land.roughness) = (Some(0.8), Some(0.8));
-        let terrain = Terrain::new(&a, &b, 2000.0, 7, [None; 2], &NO_FIXES);
-        for row in 0..40 {
-            let stations = terrain.side(&widths(), 400.0 + 8.0 * row as f64, row, true);
-            let land: Vec<&Station> = stations
-                .iter()
-                .filter(|s| s.inward == Band::Verge && s.left > 0.0)
-                .collect();
-            let wall = land[land.len() - 1].left;
-            // The land's last face ends where the wall begins: every station at the wall's place
-            // is as high as the last (the wall's foot).
-            let at_wall: Vec<f64> = land
-                .iter()
-                .filter(|s| (s.left - wall).abs() < LAND_LEAST)
-                .map(|s| s.up)
-                .collect();
-            assert!(at_wall.len() > 1, "row {row}: {at_wall:?}");
-            assert!(
-                at_wall.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-9),
-                "row {row}: {at_wall:?}"
-            );
-        }
+        assert!(
+            narrow[1] - narrow[0] < wide[1] - wide[0],
+            "{narrow:?} {wide:?}"
+        );
     }
 
     #[test]
@@ -2616,18 +2538,11 @@ mod tests {
             (d.iter().map(|x| x * x).sum::<f64>() / d.len() as f64).sqrt()
         };
         assert!(
-            step(&lumpy_up) > 3.0 * step(&plain_up),
+            step(&lumpy_up) > 2.0 * step(&plain_up),
             "{} {}",
             step(&lumpy_up),
             step(&plain_up)
         );
-        // Close to the ground's edge the land is still smooth (the lumps grow with the offset).
-        let near = lumpy.side(&widths(), 600.0, 3, true);
-        let first = near
-            .iter()
-            .find(|s| s.inward == Band::Verge && s.left > 6.0)
-            .unwrap();
-        assert!(first.up.abs() < 2.0);
     }
 
     #[test]
@@ -2647,7 +2562,7 @@ mod tests {
                     if edge_only {
                         verge.first().unwrap().up
                     } else {
-                        verge.iter().rfind(|s| s.left < 20.0).unwrap().up
+                        verge.last().unwrap().up
                     }
                 })
                 .collect()

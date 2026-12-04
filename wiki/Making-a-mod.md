@@ -3,11 +3,14 @@
 *Category: [Mods](Mods)*
 
 Three small mods show the three kinds of content a mod can add, and how they fit together: the folders
-`sample_track`, `sample_car` and `sample_rally`. The game does not come with them: this page says how to make each (the
-track with the stage editor, the other two by writing the files shown below), so that they are made from your own copy
-of the game. A mod is used by having its folder in the game's `mods` folder (or zipping it: the files at the zip's root,
+`sample_track`, `sample_car` and `sample_rally`. They are in the repository's `mods/` folder, which a build of the game
+brings as `mods/` beside the program (`./build.sh <target>`: `dist/<target>/mods/`), with `mods/README.md` listing
+them and the other samples (`damage_hud`, `connected` and `hires_sample`, below). This page says how each is made (the
+track with the stage editor, the other two by writing the files shown below), to make one from your own copy of the
+game. A mod is used by having its folder in the game's `mods` folder (or zipping it: the files at the zip's root,
 the zip named as the folder), starting the game and switching it on at options, **mods**. [Mods](Mods) is the
-reference: the folder, the manifest, the order, the checks.
+reference: the folder, the manifest, the order, the checks. The samples hold nothing of the original game: the track's
+course is made from nothing by the editor and only names textures of the base stage by number.
 
 ```
 mods/
@@ -161,6 +164,20 @@ blend = [40, 70]       # the look changes between checkpoints 40 and 70, the rai
 
 The stage is driven from a rally like any other stage of a mod (section 3). The race's progress bar has a part for
 each section, and the log names each section a car finishes.
+
+## 4. The other samples
+
+- **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`; its notes,
+  `NOTES.md` there, say how the program is built). See [Mod programs](Mod-programs).
+- **`connected`**: the connected rally, a course builder and a stage-editor mode, both programs
+  (`tools/programs/connected_builder`, `tools/programs/connected_editor`).
+- **`hires_sample`**: one picture of 2048 x 2048, a test card ("2048", a fine grid and rings), in place of the texture
+  of the start banner. It shows that a replacement may be any size ([Replacement textures](Replacement-textures)); the
+  picture is made by `tools/hires_sample/make_picture.py` and kept in the mod.
+
+The programs are built by `./build.sh <target>` (or `build.cmd`) with the game's pinned toolchain; the
+`wasm32-unknown-unknown` target must be installed for it (`rustup +1.100.0 target add wasm32-unknown-unknown`), or the
+build stops saying so. By hand: `tools/programs/build_mods.sh`.
 
 ## Giving a mod away
 
