@@ -15,6 +15,7 @@ pub mod page;
 pub mod query;
 pub mod registration;
 pub mod reply;
+pub mod start;
 pub mod text;
 
 use super::Refusal;

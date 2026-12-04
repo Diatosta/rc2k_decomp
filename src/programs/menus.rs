@@ -219,9 +219,27 @@ fn run(
             }
             Ok(Picked::Done)
         }
-        // Not allowed by what a menu pick may ask for, yet (a page or a race start have their own
+        // A page has its own lane; the decoder lets it through, so the game says no here.
         // lanes); the decoder lets them through, so the game says no here.
-        Action::OpenPage(_) | Action::StartRace(_) => {
+        Action::StartRace(spec) => {
+            // Every id and number is looked up again now; a description the game cannot start as
+            // it says is refused with the reason, and the program is told off.
+            let launch = super::content::registry(o)
+                .and_then(|registry| {
+                    rc2k_core::programs::interface::start::launch_of(&spec, &registry)
+                })
+                .map_err(|why| {
+                    let why = format!("asked for a race the game cannot start: {why}");
+                    log(&format!("{mod_id}: {why}"));
+                    super::session::refuse(mod_id, &why);
+                });
+            if let Ok(launch) = launch {
+                log(&format!("{mod_id}: starts a race ({})", spec.token));
+                crate::menu::launch::run_asked(o, &launch)?;
+            }
+            Ok(Picked::Done)
+        }
+        Action::OpenPage(_) => {
             let why = format!(
                 "asked for {:?}, which a menu entry cannot do yet",
                 action.verb()

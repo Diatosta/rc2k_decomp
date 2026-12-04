@@ -356,6 +356,28 @@ content id (`mod:name`) in its own format's `STGE` section, with the file marked
 does not know mods refuses it: played back, the stage's course is the mod's (a replay of a stage whose mod is not
 switched on, but installed, is played with the set it was made with, as any replay is: the mod of the stage, and its edit lists, are in force for it and the player's own set comes back after; a replay of a stage of a mod that is not installed is refused, naming it).
 
+### Rallies whose course a program builds
+
+A rally may name a course builder of a mod in force; the race on it then drives the course that program builds from the
+rally's six stages (see [Mod programs](Mod-programs#a-rally-whose-course-a-program-builds)):
+
+```toml
+name = "Wales joined"
+
+[course]
+program = "connected:course_builder"   # <mod>:<kind>; only a course builder builds a course
+
+[course.args]                          # numbers or switches the program is given (none needed by most)
+steps = 4
+
+[[stage]]
+course = 41                            # the stages of the game's own, all driven one way
+```
+
+The stages must be the game's own and all go the same way (`direction` the same in all six). The mod named must be in
+force when the race starts; the build takes 10 to 40 seconds, with the loading bar showing the program's progress. The
+rally appears in the stage choice as any rally of a mod does.
+
 A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
 so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
 the 36, a direction that is neither, not six stages, a name too long or not ASCII) refuses its mod, naming the file

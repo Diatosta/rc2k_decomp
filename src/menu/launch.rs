@@ -136,6 +136,12 @@ pub fn race_over(o: Owners<'static>) {
     }
 }
 
+/// The race a mod's program asked for (`programs::menus`), started as a launch is: the menus' own
+/// event with the choices answered, after the game has checked every part of it.
+pub(crate) fn run_asked(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
+    run(o, launch)
+}
+
 /// The event the launch asks for, with the launch's choices, run from the main menu's set-up;
 /// after it the main menu goes on.
 fn run(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {

@@ -155,8 +155,12 @@ pub fn build(
     o: crate::owners::Owners<'static>,
     progress: &mut dyn crate::race::loading_bar_frame::Progress,
 ) -> Result<(), Refused> {
-    let Some(chosen) = state().chosen.clone().filter(|_| built().is_none()) else {
-        return Ok(());
+    let chosen = {
+        let kept = state();
+        match (&kept.chosen, &kept.built) {
+            (Some(chosen), None) => chosen.clone(),
+            _ => return Ok(()),
+        }
     };
     let refuse = |why: String| {
         crate::program_log::log(&format!("race::program_course: {}: {why}", chosen.rally));
@@ -208,7 +212,12 @@ pub fn build(
         stats.millis
     ));
     let prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
-    crate::race::sections::offer(prepared.sections());
+    let sections = prepared.sections();
+    crate::program_log::log(&format!(
+        "race::program_course: sections start at checkpoints {:?}",
+        sections.iter().map(|s| s.start).collect::<Vec<_>>()
+    ));
+    crate::race::sections::offer(sections);
     state().built = Some(Arc::new(prepared));
     Ok(())
 }

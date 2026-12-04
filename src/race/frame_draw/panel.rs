@@ -780,6 +780,11 @@ fn both_countdown_lights(race: &Race) -> Result<(), BadInput> {
 
 /// `split_colours`' refusal, for both views, before anything is written.
 pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
+    // A course made of sections colours its own parts, not the game's splits (a course may time
+    // more places than the game's colour buffer holds).
+    if crate::race::sections::is_active() {
+        return Ok(());
+    }
     let fill: u32 = race.physics.split_tables().split_colour_count;
     for view in 0..2 {
         let n = race

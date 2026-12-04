@@ -189,9 +189,9 @@ mod tests {
     fn slots_in_car_blocks_limit_the_cars() {
         let mut r = result(None, None);
         assert_eq!(Prepared::new(r.clone()).unwrap().most_cars(), None);
-        // Slot 0x4F is below the car blocks; 0xAB is in block 7, 0x64 in block 1.
+        // Slot 0x4F is below the car blocks; 0xAB is in block 4, 0x64 in block 1.
         r.parts.slots = vec![(0x4F, 5), (0xAB, 6)];
-        assert_eq!(Prepared::new(r.clone()).unwrap().most_cars(), Some(7));
+        assert_eq!(Prepared::new(r.clone()).unwrap().most_cars(), Some(4));
         r.parts.slots.push((0x64, 7));
         assert_eq!(Prepared::new(r).unwrap().most_cars(), Some(1));
     }
