@@ -34,7 +34,8 @@ mod overview;
 mod panel;
 #[cfg(debug_ui)]
 mod place_car;
-#[cfg(debug_ui)]
+// Only the remote test driver asks the editor questions.
+#[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
 #[cfg(debug_ui)]
 mod program;
@@ -100,6 +101,7 @@ pub fn open_program_mode(mod_id: &str, mode: &str, target: &str) -> Result<(), S
 /// A question of a test driver put to the open editor (`tools/remote.py editorcam` and the
 /// others): the camera put somewhere, where a place or a point is on the window, what is picked.
 /// The editor answers at its next frame (`probe_answer`).
+#[cfg(feature = "remote")]
 pub fn probe(id: &str, words: &[&str]) -> Result<(), String> {
     #[cfg(debug_ui)]
     {
@@ -113,6 +115,7 @@ pub fn probe(id: &str, words: &[&str]) -> Result<(), String> {
 }
 
 /// The answer to the last `probe`, with the id it was asked under.
+#[cfg(feature = "remote")]
 pub fn probe_answer() -> Option<(String, String)> {
     #[cfg(debug_ui)]
     {
