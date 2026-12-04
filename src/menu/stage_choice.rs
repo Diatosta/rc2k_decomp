@@ -129,22 +129,48 @@ pub(super) fn previous_stage_sub(menus: &Menus, rallies: u32, draw: Draw) -> Res
     )
 }
 
-/// `menu::next_stage_number`: 6 or more (unsigned) to 1, else on.
-pub(super) fn next_stage_number(menus: &Menus, draw: Draw) -> Result<(), Refused> {
+/// `menu::next_stage_number`: the rally's stages or more (unsigned) to 1, else on.
+pub(super) fn next_stage_number(menus: &Menus, stages: u32, draw: Draw) -> Result<(), Refused> {
     step(
         &menus.screens.event,
         EventWord::StageNumber,
-        |n| rc2k_core::menu::steps::stage_number(n, true),
+        |n| rc2k_core::menu::steps::stage_number(n, true, stages),
         draw,
     )
 }
 
-/// `menu::previous_stage_number`: below 2 (signed) to 6, else back one.
-pub(super) fn previous_stage_number(menus: &Menus, draw: Draw) -> Result<(), Refused> {
+/// `menu::previous_stage_number`: below 2 (signed) to the rally's stages, else back one.
+pub(super) fn previous_stage_number(
+    menus: &Menus,
+    stages: u32,
+    draw: Draw,
+) -> Result<(), Refused> {
     step(
         &menus.screens.event,
         EventWord::StageNumber,
-        |n| rc2k_core::menu::steps::stage_number(n, false),
+        |n| rc2k_core::menu::steps::stage_number(n, false, stages),
         draw,
     )
+}
+
+/// How many stages the choice's rally has (its group's and sub's): the game's six, or what a mod's
+/// rally shows (`ModRallyTable::stage_count`).
+pub(super) fn stages_of_choice(o: Owners<'static>) -> u32 {
+    let (group, sub) = {
+        let event = o.menus.screens.event.read();
+        (event.stage.group, event.stage.sub)
+    };
+    o.system.records().stage_tables().stages_in(group, sub)
+}
+
+/// The choice's stage number put within its rally's stages, as a step to another rally leaves it:
+/// the stage 4 of a rally of six, then a rally of one drive, is its first.
+pub(super) fn keep_number_within(o: Owners<'static>) {
+    let stages = stages_of_choice(o);
+    let event = &o.menus.screens.event;
+    let number = EventWord::StageNumber.get(event);
+    EventWord::StageNumber.set(
+        event,
+        rc2k_core::menu::steps::stage_number_within(number, stages),
+    );
 }

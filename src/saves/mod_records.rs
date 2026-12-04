@@ -11,7 +11,7 @@ use crate::records::mod_rallies::ModRallyTable;
 use crate::records::stages_store::RecordTable;
 use rc2k_core::mods::rally::STAGES;
 use rc2k_core::mods::rally_records::{
-    HOLDER_WORDS, RallyRecords, RecordsFile, SCORES_LEN, SETS, StageRecords,
+    HOLDER_WORDS, RallyRecords, RecordsFile, SCORES_LEN, SETS, SectionDrive, StageRecords,
 };
 use rc2k_core::saves::entries::{BestTime, ENTRY_LEN, Entry, PER_LIST, TIME_LEN, Times};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +21,16 @@ const PATH: &[u8] = b"var\\rc2k_mods.toml";
 
 /// Whether the rallies' records are made (once for each set of mods in force).
 static MADE: AtomicBool = AtomicBool::new(false);
+
+/// What the best drives of the rallies of one drive in force crossed (see `enter_run`), by the
+/// rally's place among the rallies of the mods: read with the records, written with them.
+static DRIVES: std::sync::Mutex<Vec<(usize, SectionDrive)>> = std::sync::Mutex::new(Vec::new());
+
+fn drives() -> std::sync::MutexGuard<'static, Vec<(usize, SectionDrive)>> {
+    DRIVES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The four tables of times a stage keeps, in the file's order: what the stage page shows for
 /// the first group (the championship's stages), for the second (the arcade's courses), then the
@@ -78,6 +88,49 @@ fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> Sta
     }
 }
 
+/// A drive of rally `k` (one of one drive) made the ten best times of table `set` at `slot` with
+/// `time`: the time it had at the end of each section is kept with it, and the drives that left
+/// the list are dropped.
+pub fn enter_run(
+    o: &Owners<'static>,
+    k: usize,
+    set: usize,
+    slot: usize,
+    time: u32,
+    sections: Vec<u32>,
+) {
+    let Some(table) = tables(o).get(set) else {
+        return;
+    };
+    let list: Times = table
+        .with(|t| t.at(slot).copied())
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let listed = |key: u32| list.iter().any(|e| !e.head.is_vacant() && e.head.key == key);
+    let mut kept = drives();
+    kept.retain(|(of, d)| *of != k || d.set != set || listed(d.time));
+    if listed(time)
+        && !sections.is_empty()
+        && sections.len() <= rc2k_core::mods::rally_records::MOST_SECTIONS
+        && !kept
+            .iter()
+            .any(|(of, d)| *of == k && d.set == set && d.time == time)
+    {
+        kept.push((k, SectionDrive { set, time, sections }));
+    }
+    kept.sort_by_key(|(of, d)| (*of, d.set, d.time));
+}
+
+/// What the best drives of rally `k` crossed.
+pub fn drives_of(k: usize) -> Vec<SectionDrive> {
+    drives()
+        .iter()
+        .filter(|(of, _)| *of == k)
+        .map(|(_, d)| d.clone())
+        .collect()
+}
+
 /// Rally `k`'s ten best arcade scores as the file keeps them.
 fn gather_scores(o: &Owners<'static>, k: usize) -> Option<Vec<u8>> {
     let list = o
@@ -108,6 +161,10 @@ fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) {
 /// `records` put into the tables and the records of rally `k`.
 fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRecords) {
     let stages = &o.system.records().stage_tables();
+    let mut kept = drives();
+    kept.retain(|(of, _)| *of != k);
+    kept.extend(records.drives.iter().map(|d| (k, d.clone())));
+    drop(kept);
     for (n, stage) in records.stages.iter().enumerate() {
         let slot = table.first_slot as usize + n;
         for (t, bytes) in tables(o).into_iter().zip(&stage.times) {
@@ -156,7 +213,9 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     // put in the rally's own slots.
     let six = (0..STAGES)
         .map(|n| {
-            let mut record = read_record(stages, rally.row(stages, n as u32 + 1)?)?;
+            // A rally of one drive has the one row; its unused slots are filled as the first's.
+            let row = (n as u32).min(table.stage_count as u32 - 1) + 1;
+            let mut record = read_record(stages, rally.row(stages, row)?)?;
             record.picked = table.original_slots[n];
             Ok(record)
         })
@@ -229,7 +288,12 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     let file = read_file()?;
     for (k, table) in rallies.iter().enumerate() {
         let id = table.rally.id.to_string();
-        match file.of(&id, table.rally.fingerprint) {
+        // Records of a rally that was a rally of six stages when they were kept (or the other way
+        // round) are of no use to it now: made up.
+        let kept = file
+            .of(&id, table.rally.fingerprint)
+            .filter(|records| records.stages.len() == table.stage_count);
+        match kept {
             Some(records) => {
                 apply(&o, k, table, records);
                 match &records.scores {
@@ -270,7 +334,10 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
         file.put(RallyRecords {
             id: table.rally.id.to_string(),
             fingerprint: table.rally.fingerprint,
-            stages: std::array::from_fn(|n| gather(&o, k, table, n)),
+            stages: (0..table.stage_count)
+                .map(|n| gather(&o, k, table, n))
+                .collect(),
+            drives: drives_of(k),
             scores: gather_scores(&o, k),
         });
     }
