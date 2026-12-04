@@ -41,17 +41,32 @@ fn settings(race: &Race) -> [(Word, u32); 5] {
     ]
 }
 
-/// The stage of a mod the replay was made on, in force for its load; the game's own stage when it
+/// The stage of a mod the replay was made on, in force for its load, or the course of a mod's
+/// program it was made on (chosen, to be built where the race loads); the game's own stage when it
 /// was made on one. Refused, naming it, when the replay was made on a stage of a mod this
 /// install does not have switched on: its course would be another stage's.
 fn select_replays_stage(race: &Race) -> Result<(), Refused> {
-    let named = race
-        .replay
-        .v2()
-        .lock()
-        .ext
-        .as_ref()
-        .and_then(|e| e.stage.clone());
+    let (named, program) = {
+        let v2 = race.replay.v2().lock();
+        let ext = v2.ext.as_ref();
+        (
+            ext.and_then(|e| e.stage.clone()),
+            ext.and_then(|e| e.program.clone()),
+        )
+    };
+    if let Some(program) = program {
+        // The course is built again (or read from the kept build) where the race loads, and
+        // refused there unless it is the program and the course the replay was made on.
+        crate::mods::stage_redirect::clear();
+        crate::race::program_course::choose(Some(crate::race::program_course::Chosen {
+            rally: program.rally.clone(),
+            mod_id: program.mod_id.clone(),
+            args: program.args.clone(),
+            stages: program.stages.clone(),
+            expect: Some(program),
+        }));
+        return Ok(());
+    }
     let Some(named) = named else {
         crate::mods::stage_redirect::clear();
         crate::race::program_course::finish();

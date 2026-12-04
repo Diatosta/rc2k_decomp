@@ -16,6 +16,7 @@
 )]
 
 pub(crate) mod answers;
+pub(crate) mod cache;
 #[cfg(test)]
 mod connected_golden;
 pub(crate) mod content;

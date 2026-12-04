@@ -26,6 +26,7 @@
 
 use crate::mods::id::ContentId;
 use crate::mods::record::{self, ModRecord};
+use crate::programs::record::ProgramRecord;
 use crate::race::layouts;
 use crate::race::lights::PlayerCars;
 use crate::race::replay::HEADER_MAGIC;
@@ -516,6 +517,8 @@ pub struct Extension {
     /// The rally of a mod the race was made in (none: a rally of the game's, or a stage chosen by
     /// itself).
     pub rally: Option<ContentId>,
+    /// The course program that built the race's course (`PROG`): none for a stage's own files.
+    pub program: Option<ProgramRecord>,
     /// The rivals a split's place was ranked against in the race (`RIVL`); none in a file
     /// written before it was kept.
     pub rivals: Option<Vec<Rival>>,
@@ -556,6 +559,7 @@ const TAG_NEXT: [u8; 4] = *b"NEXT";
 const TAG_MODS: [u8; 4] = *b"MODS";
 const TAG_STAGE: [u8; 4] = *b"STGE";
 const TAG_RALLY: [u8; 4] = *b"RALY";
+const TAG_PROGRAM: [u8; 4] = *b"PROG";
 const TAG_ADDED: [u8; 4] = *b"CARX";
 /// A car a mod adds in the `CARX` section: its place among the cars, then its content id padded
 /// with zeros.
@@ -632,6 +636,9 @@ impl Extension {
         if let Some(rally) = &self.rally {
             put_section(&mut out, TAG_RALLY, &record::rally_to_bytes(rally));
         }
+        if let Some(program) = &self.program {
+            put_section(&mut out, TAG_PROGRAM, &program.to_bytes());
+        }
         let added: Vec<(usize, &ContentId)> = self
             .cars
             .iter()
@@ -654,7 +661,10 @@ impl Extension {
     /// The header's version a file with this extension has: `VERSION_MODDED` when a mod changed how
     /// the game plays.
     pub fn version(&self) -> u32 {
-        if self.stage.is_some() || self.mods.iter().any(ModRecord::changes_play) {
+        if self.stage.is_some()
+            || self.program.is_some()
+            || self.mods.iter().any(ModRecord::changes_play)
+        {
             VERSION_MODDED
         } else {
             VERSION
@@ -667,6 +677,7 @@ impl Extension {
         let mut at = 0;
         let (mut cars, mut layout_ok, mut mods, mut stage, mut rally) =
             (None, false, Vec::new(), None, None);
+        let mut program = None;
         let (mut rivals, mut league) = (None, None);
         let mut added = Vec::new();
         while at + 8 <= bytes.len() {
@@ -679,6 +690,9 @@ impl Extension {
                 TAG_MODS => mods = record::from_bytes(body)?,
                 TAG_STAGE => stage = Some(std::str::from_utf8(body).ok()?.parse().ok()?),
                 TAG_RALLY => rally = Some(record::rally_from_bytes(body)?),
+                // A record this game cannot read is not skipped: the course it names would be
+                // another one.
+                TAG_PROGRAM => program = Some(ProgramRecord::from_bytes(body)?),
                 TAG_ADDED => added = parse_added(body)?,
                 TAG_BLKS => {
                     let w = |k: usize| {
@@ -706,6 +720,7 @@ impl Extension {
             mods,
             stage,
             rally,
+            program,
             rivals,
             league,
         };
@@ -773,7 +788,10 @@ impl Extension {
     /// `old_format_holds`, and made with no mod (that format has no place for them, and its files
     /// are read by programs that do not know mods).
     pub fn fits_old_format(&self) -> bool {
-        self.old_format_holds() && self.mods.is_empty() && self.stage.is_none()
+        self.old_format_holds()
+            && self.mods.is_empty()
+            && self.stage.is_none()
+            && self.program.is_none()
     }
 
     /// Whether the viewer has more than one layout to choose from: two players or more.
@@ -1197,6 +1215,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
             cars: vec![
@@ -1236,6 +1255,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: Some(rivals),
             league: Some(LeagueTable {
                 names: std::array::from_fn(|n| 0x5A5 + n as u32),
@@ -1268,6 +1288,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
             cars: vec![
@@ -1291,6 +1312,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
             cars: vec![
@@ -1322,6 +1344,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
             cars: (0..players)
@@ -1381,6 +1404,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
             cars: (0..n)
@@ -1467,6 +1491,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
             cars: vec![
@@ -1505,6 +1530,7 @@ mod tests {
                 mods: vec![],
                 stage: None,
                 rally: None,
+                program: None,
                 rivals: None,
                 league: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
@@ -1583,6 +1609,7 @@ mod tests {
             mods: vec![],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
         };
@@ -1600,6 +1627,7 @@ mod tests {
             mods: vec![mod_record("wales", &[Area::Tables])],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
         };
@@ -1626,6 +1654,7 @@ mod tests {
             mods: vec![mod_record("wales", &[Area::Tables])],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
         };
@@ -1657,6 +1686,7 @@ mod tests {
             mods: vec![mod_record("skins", &[Area::Pictures, Area::Sounds])],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
         };
@@ -1674,6 +1704,46 @@ mod tests {
         assert_eq!(Extension::parse(&bytes), None);
     }
 
+    /// A race on a course a program built keeps the program's record, and its file is of the modded
+    /// version; a record this game cannot read refuses the extension (its course would be
+    /// another one).
+    #[test]
+    fn the_program_of_a_course_round_trips_and_makes_the_file_modded() {
+        use crate::programs::key::{Digest, HOST_REVISION};
+        let program = ProgramRecord {
+            mod_id: "connected".into(),
+            rally: "connected:wales".into(),
+            module: Digest::of(b"m"),
+            api: 1,
+            host_revision: HOST_REVISION,
+            args: vec![("seed".into(), 7)],
+            stages: vec![crate::programs::output::StageInput {
+                place: 41,
+                backwards: false,
+            }],
+            course: Digest::of(b"course"),
+        };
+        let mut ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+            stage: None,
+            rally: None,
+            program: Some(program),
+            rivals: None,
+            league: None,
+        };
+        assert_eq!(ext.version(), VERSION_MODDED);
+        assert!(!ext.fits_old_format());
+        assert_eq!(Extension::parse(&ext.to_bytes()), Some(ext.clone()));
+        let mut bytes = ext.to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"PROG").unwrap();
+        bytes[at + 8] = 9;
+        assert_eq!(Extension::parse(&bytes), None);
+        ext.program = None;
+        assert_eq!(ext.version(), VERSION);
+        assert!(!ext.to_bytes().windows(4).any(|w| w == b"PROG"));
+    }
+
     /// A race on a mod's stage keeps the stage's content id, and its file is of the modded version,
     /// which a program that does not know the section refuses.
     #[test]
@@ -1683,6 +1753,7 @@ mod tests {
             mods: vec![],
             stage: Some("flats:flat".parse().unwrap()),
             rally: None,
+            program: None,
             rivals: None,
             league: None,
         };
@@ -1710,6 +1781,7 @@ mod tests {
             mods: vec![mod_record("wales", &[Area::Courses])],
             stage: None,
             rally: None,
+            program: None,
             rivals: None,
             league: None,
         };
@@ -1738,6 +1810,7 @@ mod tests {
                 mods: vec![],
                 stage: None,
                 rally: None,
+                program: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],

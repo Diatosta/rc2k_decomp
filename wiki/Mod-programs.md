@@ -326,7 +326,7 @@ the texture table against the faces, sheet rows inside the sheet, map places on 
 - The check round runs `cargo audit` and the fuzz targets `program_block`, `program_course`, `program_result` and
   `program_host` (the calls' pointers, lengths and paths against a lent memory).
 
-Next: the cache on disk and the replays' record of the module's hash.
+The built courses are kept on disk and recorded in replays (below).
 
 ## A rally whose course a program builds
 
@@ -347,11 +347,35 @@ stage's files. Nothing of the game's loaders knows which mod's program it is:
   64 MB) and taken apart as a file is.
 - Its sections go to [Course sections](Course-sections) (`race::sections::offer`): each stretch of the result with its
   bank's look, which holds for three quarters of the stretch and changes into the next one's over the rest.
-- The race is a single stage on the built course (the game's own stage bar is left to the sections' bars). A race
-  on a built course keeps no replay yet; its best times are the rally's own.
+- The race is a single stage on the built course (the game's own stage bar is left to the sections' bars). Its best
+  times are the rally's own.
 
-Not yet: the route's map (the minimap shows the first stage's), the places of the stage bar beyond the game's 63 splits
-(a race refuses at the 64th place it passes) and the cache on disk.
+Not yet: the route's map (the minimap shows the first stage's) and the places of the stage bar beyond the game's 63
+splits (a race refuses at the 64th place it passes).
+
+### The kept build
+
+A build takes up to half a minute, so the game keeps what a program built in `var/cache/programs`, and the second start
+of the same rally reads it instead of running the program. Two files are kept for a build: a list of the game files
+the program read (`<inputs key>.deps`: each path with the SHA-256 of what it got, or a mark for a file that was not
+there) and the program's output block (`<build key>.bin`). The inputs key is the SHA-256 of the kind, the API version,
+the module, the game's host revision and the input block (stages, arguments); the build key adds every file read with its hash.
+A start finds the list by the inputs key, hashes the files again, and takes the result only if each is what it was: change
+a stage, a model, the mod's own data or the program, and the kept build is not used. The result is checked as a fresh one
+is. Each file ends in its own hash and names its key: a short, altered, other-version or misnamed file is a miss (the
+reason is in `rc2k.log`), never a crash and never used. The folder holds at most 8 builds and 1 GB (the oldest go first)
+and nothing else; files are written whole or not at all, and nothing is written for a run that failed.
+
+### Replays of a built course
+
+A race on a built course is recorded as any race is, with one more section in the replay (`PROG`): the mod, the rally,
+the program's module hash, the API version and host revision, the arguments, the stages with their directions and the
+SHA-256 of the program's output (the course). A replay holds no course bytes. Playing it builds the course again (or reads
+the kept build) and refuses, with the reason shown and logged, when the mod is not switched on, when the program is
+another module than the one the race was made with ("was made with another version of the program of ..."), when the game's
+program host has another revision, or when the program built another course than the recorded one ("was made on a course
+that the program of ... built from other files"). A replay with a `PROG` section has the modded version number, so a game
+that does not know it refuses the file; replays without one are unchanged.
 
 ### Starting a race from a program
 
