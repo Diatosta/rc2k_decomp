@@ -445,10 +445,8 @@ wherever it is listed. The file has either
 `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both, and a drive's stages are the game's
 own. The menus list the stage by the first of its six stages (its record, its pictures and weather), with the drive's name
 as its heading, its length, time and road surfaces (the six stages' own, or the built course's once it was built in this
-run) and its own map: once the course has been built (the kept build on disk is read; nothing is built for the page) the
-stage page shows the course's map, the map tiles the program made for the whole course shrunk to fit with the start and finish
-markers where the course starts and ends, and until then the first stage's own map and markers. Every stage keeps its own table of ten best times in each of the four sets, and the stage page's records,
-the time trial and the single rally work as for any rally; the arcade plays the six drives one after another, each with
+run) and its own map: the stage page shows the course's map, the map tiles the program made for the whole course, as large as it can be in the room the game's own maps are drawn in (turned, in steps of five degrees up to a quarter turn either way, where a turn lets it be larger), shrunk with a Lanczos filter and lightly sharpened, its edge fading out into the page, with the start and finish markers where the course starts and ends. The page asks for the course when the stage is chosen: the kept build on disk is read, and a course with none is built there (a panel says "the route is being built, one moment..."; Escape stops it) and kept, so the race starts from it. Every stage keeps its own table of ten best times in each of the four sets, and the stage page's records,
+the time trial and the single rally work as for any rally; the arcade has a level for each drive (below), each with
 the one clock of a drive (see above). A race on a drive keeps the time it had at every place the course times, as a
 rally of one drive does, for each stage (`[[rally.drive]]` with the stage's place, `stage = 2`, in version 3 of the
 records file; versions 1 and 2 are still read). The progress bar of the race shows a part between every two places the
@@ -473,14 +471,17 @@ in both stage sets; the stage panel's "stage 3/6" is the original stage's own nu
 direction for each stage is the rally's, not the set's (but for a rally of drives, below, which goes the set's way). The championship is the game's own: it does not list mod
 rallies.
 
-**In the arcade**: the level choice has an object for each of the first six rallies of the mods in force, after the
-game's six (the numbers 1 to 6 again, the rally's name under them). Such a level is open from the start, sets no "level
-won" mark and gives no secret car; its six stages are played in the order and direction the rally has (the cheat that
+**In the arcade**: the level choice has an object for each of the first six levels the rallies of the mods in force make, after the
+game's six (the numbers 1 to 6 again, the level's name under them). A rally makes one level, named as the rally; a rally of
+drives makes a level of each of its drives, named "<rally> <n>" ("Connected 1" to "Connected 6"), n counting in the arcade's
+order (the last drive of the rally's file is 1) and each level one stage, the whole drive, driven backwards on its joined
+course. Such a level is open from the start, sets no "level won" mark and gives no secret car; its stages are played in the order and direction the rally has (the cheat that
 turns the arcade's stages round turns them round too), and winning or losing it ends the event, as the game's last
 level does (a lost one can be retried first). Its rivals and start shares are those of the game's arcade level of the
 rally its first stage is in. Its ten best arcade scores are kept, with the rally's stage times, in `var/rc2k_mods.toml`
-(see below); the stage times are the rally's own, shared with the single rally and the time trial. More than six
-rallies are in the stage choice but not in the arcade.
+(see below); the stage times are the rally's own, shared with the single rally and the time trial. The file keeps the
+scores of a rally's first level only: the other levels of a rally of drives start each run with made-up scores. More than six
+levels are in the stage choice but not in the arcade.
 
 Records: `var/rc2k_mods.toml` keeps, for each rally, the ten best times of each stage in the four tables the stage
 pages and races use, and the stage's two record holders, and the ten best arcade scores (`scores`, a file without them

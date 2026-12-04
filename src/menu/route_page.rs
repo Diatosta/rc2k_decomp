@@ -1,7 +1,7 @@
-//! The map the stage page shows of a stage whose course a program built: the course's own map
-//! (`rc2k_core::programs::route_picture`), made from the kept build of the course when there is
-//! one (nothing is built for the page: a course not yet built shows its first stage's own map
-//! and markers), and kept until the program builds another course (which may be this one, edited).
+//! The map the stage page shows of a stage whose course a program builds: the course's own map
+//! (`rc2k_core::programs::route_picture`), made from the build of the course, which the page asks
+//! for when the stage is chosen (`build_for`: read from the kept build, or built there with a
+//! notice) and kept until the program builds another course (which may be this one, edited).
 
 use crate::records::stages_store::{RecordRef, StageTables};
 use rc2k_core::programs::route_picture::{RoutePicture, render};
@@ -17,6 +17,27 @@ const KEPT: usize = 24;
 type Made = (String, Option<Arc<RoutePicture>>, u32);
 
 static MADE: Mutex<Vec<Made>> = Mutex::new(Vec::new());
+
+/// Builds the course of the stage `record`, driven in stage group `group`, when it is one a program
+/// builds and no build of it is kept, telling the player while it builds. Refused: the build was
+/// stopped or failed.
+pub fn build_for(
+    o: crate::owners::Owners<'static>,
+    record: RecordRef,
+    group: u32,
+) -> Result<(), crate::errors::Refused> {
+    let stages = &*o.system.records().stage_tables();
+    let Some(chosen) = stages.mod_course_of(record, group).ok().flatten() else {
+        return Ok(());
+    };
+    // The page was shown before: its map is kept.
+    if picture_of(stages, record, group).is_some() {
+        return Ok(());
+    }
+    crate::race::program_course::build_for_page(o, &chosen, || {
+        crate::error_dialog::working(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING);
+    })
+}
 
 /// The map picture of the stage `record`, driven in stage group `group`, when its course is one a
 /// program built and the build is kept.

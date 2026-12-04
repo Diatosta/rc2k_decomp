@@ -13,12 +13,59 @@ pub const FIRST_MOD_LEVEL: u32 = 6;
 /// The most mod rallies the arcade's level choice has room for (items 7 to 12 of its menu).
 pub const MOST_MOD_LEVELS: usize = 6;
 
-/// The mod rally (its place among the mods' rallies) an arcade level is, if it is one.
-pub fn mod_rally_of_level(level: u32) -> Option<usize> {
+/// The mods' level (its place among the levels the mods' rallies make, `mod_levels`) an arcade level
+/// is, if it is one.
+pub fn mod_level_of(level: u32) -> Option<usize> {
     level
         .checked_sub(FIRST_MOD_LEVEL)
         .map(|k| k as usize)
         .filter(|&k| k < MOST_MOD_LEVELS)
+}
+
+/// What an arcade level of the mods is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModLevel {
+    /// A rally as a whole (its place among the mods' rallies).
+    Rally(usize),
+    /// One drive of a rally of drives: the rally, the drive's place in the rally's file, and its
+    /// number among the rally's levels (from 1, in the arcade's order).
+    Drive {
+        rally: usize,
+        drive: usize,
+        number: usize,
+    },
+}
+
+impl ModLevel {
+    /// The place of the level's rally among the mods' rallies.
+    pub fn rally(self) -> usize {
+        match self {
+            ModLevel::Rally(rally) | ModLevel::Drive { rally, .. } => rally,
+        }
+    }
+}
+
+/// The arcade levels the mods' rallies make, in the order of the rallies: a rally of drives gives a
+/// level to each of its drives (`drives` is how many it has, the arcade going through them from
+/// the last of the rally's file to the first, as it does the game's rallies, each numbered from
+/// 1 in that order), any other rally one level (`drives` is 0). The arcade has room for
+/// `MOST_MOD_LEVELS`: the rest are left out.
+pub fn mod_levels(drives: impl IntoIterator<Item = usize>) -> Vec<ModLevel> {
+    let mut levels = Vec::new();
+    for (rally, drives) in drives.into_iter().enumerate() {
+        if drives == 0 {
+            levels.push(ModLevel::Rally(rally));
+        }
+        for number in 1..=drives {
+            levels.push(ModLevel::Drive {
+                rally,
+                drive: drives - number,
+                number,
+            });
+        }
+    }
+    levels.truncate(MOST_MOD_LEVELS);
+    levels
 }
 
 /// The arcade level of the game that has the rally of a track (its place in the game's stage
@@ -87,10 +134,42 @@ mod tests {
 
     #[test]
     fn the_mods_levels_follow_the_games() {
-        assert_eq!(mod_rally_of_level(5), None);
-        assert_eq!(mod_rally_of_level(6), Some(0));
-        assert_eq!(mod_rally_of_level(11), Some(5));
-        assert_eq!(mod_rally_of_level(12), None);
+        assert_eq!(mod_level_of(5), None);
+        assert_eq!(mod_level_of(6), Some(0));
+        assert_eq!(mod_level_of(11), Some(5));
+        assert_eq!(mod_level_of(12), None);
+    }
+
+    #[test]
+    fn a_rally_of_drives_makes_a_level_of_each_drive_from_the_last() {
+        use ModLevel::{Drive, Rally};
+        assert_eq!(mod_levels([0, 0]), vec![Rally(0), Rally(1)]);
+        assert_eq!(
+            mod_levels([0, 3]),
+            vec![
+                Rally(0),
+                Drive {
+                    rally: 1,
+                    drive: 2,
+                    number: 1
+                },
+                Drive {
+                    rally: 1,
+                    drive: 1,
+                    number: 2
+                },
+                Drive {
+                    rally: 1,
+                    drive: 0,
+                    number: 3
+                },
+            ]
+        );
+        // Six drives fill the arcade's room, and nothing after them has a level.
+        let levels = mod_levels([6, 0]);
+        assert_eq!(levels.len(), MOST_MOD_LEVELS);
+        assert!(levels.iter().all(|l| l.rally() == 0));
+        assert_eq!(mod_levels([]), Vec::new());
     }
 
     #[test]

@@ -281,7 +281,7 @@ pub struct LevelScores {
 impl LevelScores {
     /// The ten scores of arcade level `level`, to read: the game's (the file's), or a mod rally's.
     pub fn arcade_list(&self, level: usize) -> Option<&List> {
-        match crate::menu::arcade::mod_rally_of_level(level as u32) {
+        match crate::menu::arcade::mod_level_of(level as u32) {
             Some(k) => self.made.get(k),
             None => self.levels.get(level),
         }
@@ -290,7 +290,7 @@ impl LevelScores {
     /// The ten scores of arcade level `level`, to change: the game's (the file's) up to the last
     /// level, or a mod rally's.
     pub fn level_mut(&mut self, level: usize) -> Option<&mut List> {
-        match crate::menu::arcade::mod_rally_of_level(level as u32) {
+        match crate::menu::arcade::mod_level_of(level as u32) {
             Some(k) => self.made.get_mut(k),
             None => self.levels.get_mut(level).filter(|_| level < LEVELS - 1),
         }
