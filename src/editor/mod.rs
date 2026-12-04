@@ -74,6 +74,30 @@ pub fn window_closed() -> bool {
     }
 }
 
+/// Puts the editor's camera at a place (metres) looking along a yaw and a pitch (degrees), at
+/// once. Refused: this build has no editor, or it is not open. Only the remote driver asks.
+#[cfg(feature = "remote")]
+pub fn set_camera(place: [f64; 3], yaw_degrees: f64, pitch_degrees: f64) -> Result<(), String> {
+    #[cfg(debug_ui)]
+    {
+        let mut guard = state::lock();
+        let editor = guard
+            .as_mut()
+            .ok_or_else(|| "the stage editor is not open".to_owned())?;
+        editor.camera = state::Camera {
+            place,
+            yaw: yaw_degrees.to_radians(),
+            pitch: pitch_degrees.to_radians(),
+        };
+        Ok(())
+    }
+    #[cfg(not(debug_ui))]
+    {
+        let _ = (place, yaw_degrees, pitch_degrees);
+        Err("this build has no stage editor".to_owned())
+    }
+}
+
 /// Opens the editor on a mode of a mod and a target its program builds the course of, at the
 /// menu's next frame. Refused: this build has no editor.
 pub fn open_program_mode(mod_id: &str, mode: &str, target: &str) -> Result<(), String> {

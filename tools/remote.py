@@ -39,6 +39,7 @@
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
     remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
+    remote.py camera X Y Z YAW PITCH     the stage editor's camera put at a place (metres), looking along a yaw and a pitch (degrees)
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
     remote.py stop                       quits, then ends it
@@ -559,7 +560,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'debugui', 'editor', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'debugui', 'editor', 'invite', 'clipset', 'clipget', 'camframe', 'camera'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

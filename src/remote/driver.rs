@@ -637,6 +637,20 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::editor::open_program_mode(mod_id, mode, target)
                 .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
         ),
+        // The stage editor's camera put at a place (metres) looking along a yaw and a pitch
+        // (degrees): `camera X Y Z YAW PITCH`, so a shot can be taken from any spot.
+        ("camera", [x, y, z, yaw, pitch]) => {
+            let v: Vec<f64> = [x, y, z, yaw, pitch]
+                .iter()
+                .filter_map(|w| w.parse().ok())
+                .collect();
+            Some(if v.len() == 5 {
+                crate::editor::set_camera([v[0], v[1], v[2]], v[3], v[4])
+                    .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string())
+            } else {
+                "error: camera takes five numbers".to_string()
+            })
+        }
         // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
         ("speed", [n]) => n
             .parse::<u32>()
