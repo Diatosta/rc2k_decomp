@@ -30,7 +30,7 @@ use std::fmt::Write;
 /// The file's format number.
 pub const FORMAT: u32 = 1;
 
-fn field_of<'a>(kind: &'a EntryKind, tag: u16) -> Result<&'a Field, EditError> {
+fn field_of(kind: &EntryKind, tag: u16) -> Result<&Field, EditError> {
     kind.field(tag)
         .ok_or_else(|| EditError::new(format!("{} has no field {tag}", kind.name)))
 }

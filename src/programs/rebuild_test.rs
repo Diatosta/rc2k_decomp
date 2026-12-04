@@ -147,7 +147,7 @@ fn the_second_phase_keeps_the_first_phases_numbers_and_is_measured() {
             edits.added_faces.len(),
             edits.added_points.len()
         );
-        assert_eq!(edits.removed.len(), usize::from(list.len() >= 1));
+        assert_eq!(edits.removed.len(), usize::from(!list.is_empty()));
         assert_eq!(edits.changed.len(), usize::from(list.len() >= 2));
         assert_eq!(edits.added_faces.len(), usize::from(list.len() >= 4));
         if list.len() >= 3 {
