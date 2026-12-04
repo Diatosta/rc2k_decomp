@@ -139,6 +139,7 @@ pub fn finish() {
 
 /// The first phase's course and the second phase's entries applied to it, when the course that is
 /// built has the document's second phase applied (the editor's base for the changes that follow).
+#[cfg(debug_ui)]
 pub fn first_phase() -> Option<(Arc<Prepared>, Vec<EntryInput>)> {
     if !is_active() {
         return None;
