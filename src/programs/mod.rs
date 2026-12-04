@@ -19,6 +19,8 @@ pub(crate) mod answers;
 pub(crate) mod cache;
 #[cfg(test)]
 mod connected_golden;
+#[cfg(test)]
+mod connected_joins_golden;
 pub(crate) mod content;
 pub(crate) mod course_build;
 pub(crate) mod game_files;

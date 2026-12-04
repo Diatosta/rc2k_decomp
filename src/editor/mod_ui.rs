@@ -91,19 +91,27 @@ pub fn keys_to_requests(
     asks
 }
 
+/// The corner places picked, in the order the editor holds them, each once: the places of the points
+/// the move tool moves and of the corners picked to be merged (a click on each of two corners).
+fn picked_places(editor: &Editor) -> Vec<[i32; 3]> {
+    let mut places: Vec<[i32; 3]> = Vec::new();
+    let held = editor.corners.iter().copied();
+    let merging = editor.merge_picks.iter().map(|c| c.point);
+    for place in merging.chain(held).filter_map(|p| editor.shown(p)) {
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    places
+}
+
 /// What is selected, as the commands and sections are shown by.
 pub fn counts(editor: &Editor) -> Counts {
     let faces = match editor.mode {
         Mode::Faces => editor.selected.len(),
         Mode::Corner => usize::from(editor.picked_face().is_some()),
     };
-    let mut places: Vec<[i32; 3]> = editor
-        .corners
-        .iter()
-        .filter_map(|&p| editor.shown(p))
-        .collect();
-    places.sort_unstable();
-    places.dedup();
+    let places = picked_places(editor);
     Counts {
         faces,
         places: places.len(),
@@ -219,11 +227,7 @@ pub(super) fn snapshot(
     };
     let places = match editor.mode {
         Mode::Faces => Vec::new(),
-        Mode::Corner => editor
-            .corners
-            .iter()
-            .filter_map(|&p| editor.shown(p))
-            .collect(),
+        Mode::Corner => picked_places(editor),
     };
     let documents = match (&editor.modes.open, for_mode) {
         (Some(open), Some(mode)) if open.spec.id == mode => entries_of(&open.document),
@@ -767,6 +771,7 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
             editor.modes.stage_steps = steps;
             editor.message = format!("{}: {} is open", available.mod_name, available.spec.label);
             if editor.program.is_some() {
+                super::legacy_import::run(o, screen, editor);
                 match super::document_file::load(editor) {
                     Ok(done) => editor.message = format!("{}: {done}", available.mod_name),
                     Err(why) => editor.refuse(format!(

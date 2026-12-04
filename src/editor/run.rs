@@ -501,6 +501,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         behind_car: true,
         close: false,
         confirm_close: false,
+        confirm_revert: false,
         escape_eaten: false,
         show_ghosts: true,
         users,
@@ -951,7 +952,7 @@ fn prepare_reload(editor: &mut Editor) {
             return;
         }
     };
-    if packed.file.len() > rc2k_core::race::loading::FIRST_PART {
+    if packed.file.len() > course_room(editor) {
         editor.message =
             "the edited course is larger than the game's room for a course: not shown".to_owned();
         return;
@@ -964,6 +965,16 @@ fn prepare_reload(editor: &mut Editor) {
     ));
     load::give_engine_file(Some(packed.file));
     RELOAD.store(true, Ordering::Relaxed);
+}
+
+/// The most bytes the course the editor shows may have: a course file's room, or, for a course a
+/// mod's program built (held whole in memory, as a joined rally's is), the room the game gives those.
+fn course_room(editor: &Editor) -> usize {
+    if editor.program.is_some() {
+        rc2k_core::race::loading::MOST_WIDE
+    } else {
+        rc2k_core::race::loading::FIRST_PART
+    }
 }
 
 /// A stage of the mod made of the stage open, as the panel's form says; the line to tell the player.
@@ -991,7 +1002,7 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
 /// fit the game's room for a course.
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     let image = match CourseImage::parse_file(&file) {
-        Ok((image, _)) if file.len() <= rc2k_core::race::loading::FIRST_PART => image,
+        Ok((image, _)) if file.len() <= course_room(editor) => image,
         _ => {
             editor.message = "the saved course cannot be loaded again".to_owned();
             return false;
@@ -1313,7 +1324,17 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::Y) {
             super::panel::redo(editor);
         }
-        if pressed(key::J) {
+        // A mode that has a command on Ctrl+J has it: the editor's own merge is for a stage.
+        let mode_has_it = editor.modes.open.as_ref().is_some_and(|open| {
+            open.spec.commands.iter().any(|c| {
+                c.key
+                    == Some(rc2k_program::editor::keys::Key::with(
+                        rc2k_program::editor::keys::KeyCode::Char(b'J'),
+                        rc2k_program::editor::keys::CTRL,
+                    ))
+            })
+        });
+        if pressed(key::J) && !mode_has_it {
             editor.asks.merge = true;
         }
         if let Some(open) = &editor.modes.open

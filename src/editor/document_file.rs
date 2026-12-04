@@ -36,8 +36,9 @@ fn mod_is_folder(mod_id: &str) -> bool {
     super::save::mods_root().is_ok_and(|root| root.join(mod_id).join("mod.toml").is_file())
 }
 
-/// The text of a document's file, if the mod has one: from its folder, or from its archive.
-fn read(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, String> {
+/// The text of a document's file as the mod has it, in its folder or in its archive: what a revert
+/// goes back to.
+fn read_mods_own(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, String> {
     let file = template.replace("{target}", target);
     let folder = super::save::mods_root().and_then(|root| path_of(&root, mod_id, template, target));
     // A mod that is a folder is read from its folder (a file missing is a document with no entries).
@@ -61,6 +62,61 @@ fn read(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, St
             Err(_) => Ok(None),
         },
         Err(_) => Ok(None),
+    }
+}
+
+/// The text of a document's file, if the mod has one: what the player saved in the store when the
+/// mod is an archive, else the file in the mod's folder or archive.
+fn read(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, String> {
+    let relative = document_path(template, target).map_err(|e| e.to_string())?;
+    if !mod_is_folder(mod_id)
+        && let Some(bytes) = crate::mods::store::read(mod_id, &relative)?
+    {
+        return String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| format!("{relative} in the store is not UTF-8 text"));
+    }
+    read_mods_own(mod_id, template, target)
+}
+
+/// Whether a document of the target is already kept anywhere the mode would read it: a copy in the
+/// store, or a file of the mod with entries in it (an empty file the mod ships does not count).
+pub(super) fn holds_entries(
+    mod_id: &str,
+    template: &str,
+    target: &str,
+    spec: &ModeSpec,
+    schema: &Schema,
+    document: &str,
+) -> Result<bool, String> {
+    let relative = document_path(template, target).map_err(|e| e.to_string())?;
+    if !mod_is_folder(mod_id) && crate::mods::store::read(mod_id, &relative)?.is_some() {
+        return Ok(true);
+    }
+    match read_mods_own(mod_id, template, target)? {
+        None => Ok(false),
+        Some(text) => parse_text(schema, &spec.id, document, &text)
+            .map(|entries| !entries.is_empty())
+            .map_err(|e| format!("{}: {}", template.replace("{target}", target), e.0)),
+    }
+}
+
+/// `text` kept as the document of the target: in the mod's folder, or in the store for a mod in an
+/// archive.
+pub(super) fn write_document(
+    mod_id: &str,
+    template: &str,
+    target: &str,
+    text: &str,
+) -> Result<(), String> {
+    if mod_is_folder(mod_id) {
+        let root = open_mod(mod_id)?.root;
+        write_file(&path_of(&root, mod_id, template, target)?, text)?;
+        set_wrote();
+        Ok(())
+    } else {
+        let relative = document_path(template, target).map_err(|e| e.to_string())?;
+        crate::mods::store::write(mod_id, &relative, text.as_bytes())
     }
 }
 
@@ -128,7 +184,13 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
         open.spec.id.clone(),
     );
     let schema = open.document.schema().clone();
-    let mod_folder = open_mod(&mod_id)?;
+    // A mod in a folder is saved into it (its author's case); a mod in an archive into the store.
+    let folder = mod_is_folder(&mod_id);
+    let mod_folder = if folder {
+        Some(open_mod(&mod_id)?)
+    } else {
+        None
+    };
     let mut saved = Vec::new();
     for spec in open.spec.documents.clone() {
         if !open.document.is_dirty(&spec.name) {
@@ -143,16 +205,60 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
                 &faces,
             )
             .map_err(|e| e.0)?;
-        let path = path_of(&mod_folder.root, &mod_id, &spec.template, &target)?;
-        write_file(&path, &text)?;
+        match &mod_folder {
+            Some(mod_folder) => {
+                let path = path_of(&mod_folder.root, &mod_id, &spec.template, &target)?;
+                write_file(&path, &text)?;
+            }
+            None => {
+                let relative = document_path(&spec.template, &target).map_err(|e| e.to_string())?;
+                crate::mods::store::write(&mod_id, &relative, text.as_bytes())?;
+            }
+        }
         open.document.mark_saved(&spec.name).map_err(|e| e.0)?;
         saved.push(spec.template.replace("{target}", &target));
     }
     if saved.is_empty() {
         return Ok("nothing to save: the documents are as the files have them".into());
     }
-    set_wrote();
-    Ok(format!("saved {} in mods/{mod_id}", saved.join(", ")))
+    if folder {
+        set_wrote();
+        Ok(format!("saved {} in mods/{mod_id}", saved.join(", ")))
+    } else {
+        Ok(format!(
+            "saved {} in your store for {mod_id}",
+            saved.join(", ")
+        ))
+    }
+}
+
+/// The open mode's documents back as the mod's files have them: a store copy of a mod in an archive
+/// is taken away, then the documents are read again (the entries and unsaved steps of the player's
+/// are gone). The line to tell, or the reason it was not.
+pub fn revert(editor: &mut Editor) -> Result<String, String> {
+    let Some(open) = editor.modes.open.as_ref() else {
+        return Err("no mode is open".into());
+    };
+    let (mod_id, target) = (open.mod_id.clone(), open.target.clone());
+    let templates: Vec<String> = open
+        .spec
+        .documents
+        .iter()
+        .map(|d| d.template.clone())
+        .collect();
+    let folder = mod_is_folder(&mod_id);
+    if !folder {
+        for template in &templates {
+            let relative = document_path(template, &target).map_err(|e| e.to_string())?;
+            crate::mods::store::remove(&mod_id, &relative)?;
+        }
+    }
+    let done = load(editor)?;
+    Ok(if folder {
+        format!("the documents are as the mod's folder has them: {done}")
+    } else {
+        format!("your saved copy is gone, the documents are the mod's own: {done}")
+    })
 }
 
 /// `text` written to `path`: the file there kept as `.bak`, the new one written beside it and moved

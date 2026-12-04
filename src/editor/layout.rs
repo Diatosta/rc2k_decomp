@@ -94,6 +94,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     windows(ui, editor);
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
+    super::mod_panel::revert_question(ui, editor);
     close_question(ui, editor);
 }
 

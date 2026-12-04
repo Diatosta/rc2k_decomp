@@ -25,6 +25,10 @@ use super::join_frame::RouteFrame;
 /// The farthest a made face's centre may lie from where its name says, in metres.
 pub const FIND_WITHIN: f64 = 0.6;
 
+/// The `kind` that stands for any picture: a stage face named so is found by its number alone (the
+/// check that the file is the one the name was made for is the namer's to do without).
+pub const ANY_KIND: u16 = u16::MAX;
+
 /// The most a corner may be moved by one entry, in metres.
 pub const MOST_MOVE: f64 = 200.0;
 
@@ -49,6 +53,8 @@ pub enum FaceKey {
         up: f64,
         kind: u16,
     },
+    /// A face the builder made, by where its centre is in the course (metres).
+    Centre { at: [f64; 3], kind: u16 },
 }
 
 /// A face's name as the file spells it: the fields of one of the two kinds.
@@ -67,6 +73,9 @@ pub struct FaceRef {
     pub out: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub up: Option<f64>,
+    /// Where the centre of a made face is in the course, in metres, instead of its place on the road.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub centre: Option<[f64; 3]>,
     pub kind: u16,
 }
 
@@ -74,21 +83,33 @@ impl FaceRef {
     /// The name read. Refused: fields that are neither a stage's face (`stage`, `face`) nor a
     /// made face's place (`at`, `side`, `out`, `up`).
     pub fn key(&self) -> Result<FaceKey, String> {
-        match (self.stage, self.face, self.at, self.side, self.out, self.up) {
-            (Some(stage), Some(face), None, None, None, None) => Ok(FaceKey::Stage {
+        match (
+            self.stage,
+            self.face,
+            self.at,
+            self.side,
+            self.out,
+            self.up,
+            self.centre,
+        ) {
+            (Some(stage), Some(face), None, None, None, None, None) => Ok(FaceKey::Stage {
                 stage,
                 face,
                 kind: self.kind,
             }),
-            (None, None, Some(at), Some(side), Some(out), Some(up)) => Ok(FaceKey::Piece {
+            (None, None, Some(at), Some(side), Some(out), Some(up), None) => Ok(FaceKey::Piece {
                 at,
                 side,
                 out,
                 up,
                 kind: self.kind,
             }),
+            (None, None, None, None, None, None, Some(at)) => Ok(FaceKey::Centre {
+                at,
+                kind: self.kind,
+            }),
             _ => Err(
-                "a face is named by `stage` and `face`, or by `at`, `side`, `out` and `up` (and its `kind`)"
+                "a face is named by `stage` and `face`, by `at`, `side`, `out` and `up`, or by its `centre` (and its `kind`)"
                     .to_owned(),
             ),
         }
@@ -114,6 +135,11 @@ impl FaceRef {
                 side: Some(side),
                 out: Some(out),
                 up: Some(up),
+                kind,
+                ..Self::default()
+            },
+            FaceKey::Centre { at, kind } => Self {
+                centre: Some(at),
                 kind,
                 ..Self::default()
             },
@@ -535,7 +561,7 @@ impl<'a> Finder<'a> {
                     format!("stage {stage} has no face {face} in the built course")
                 })?;
                 let found = self.image.origin[n].map_or(0, |o| u16::from(o.kind));
-                if found != kind {
+                if kind != ANY_KIND && found != kind {
                     return Err(format!(
                         "face {face} of stage {stage} is of picture {found}, not {kind}"
                     ));
@@ -559,32 +585,44 @@ impl<'a> Finder<'a> {
                     up,
                     centre.1 + left.1 * sign * out,
                 ];
-                let (cx, cz) = cell(want[0], want[2]);
-                let mut best: Option<(f64, usize)> = None;
-                for x in cx - 1..=cx + 1 {
-                    for z in cz - 1..=cz + 1 {
-                        for &(n, c) in self.made.get(&(x, z)).into_iter().flatten() {
-                            if texture_of(&self.image.faces[n]) != kind {
-                                continue;
-                            }
-                            let d = ((c[0] - want[0]).powi(2)
-                                + (c[1] - want[1]).powi(2)
-                                + (c[2] - want[2]).powi(2))
-                            .sqrt();
-                            if d <= FIND_WITHIN && best.is_none_or(|b| d < b.0) {
-                                best = Some((d, n));
-                            }
-                        }
-                    }
-                }
-                best.map(|b| b.1).ok_or_else(|| {
+                self.nearest(want, kind).ok_or_else(|| {
                     format!(
                         "no face of picture {kind} made by the builder at {at} m, {out} m to the {} of the route, {up} m high (within {FIND_WITHIN} m)",
                         if side == Side::Left { "left" } else { "right" }
                     )
                 })
             }
+            FaceKey::Centre { at, kind } => self.nearest(at, kind).ok_or_else(|| {
+                format!(
+                    "no face of picture {kind} made by the builder with its centre at ({}, {}, {}) m (within {FIND_WITHIN} m)",
+                    at[0], at[1], at[2]
+                )
+            }),
         }
+    }
+
+    /// The face the builder made, of picture `kind`, whose centre is nearest `want` (metres), if one
+    /// is within `FIND_WITHIN` of it.
+    fn nearest(&self, want: [f64; 3], kind: u16) -> Option<usize> {
+        let (cx, cz) = cell(want[0], want[2]);
+        let mut best: Option<(f64, usize)> = None;
+        for x in cx - 1..=cx + 1 {
+            for z in cz - 1..=cz + 1 {
+                for &(n, c) in self.made.get(&(x, z)).into_iter().flatten() {
+                    if texture_of(&self.image.faces[n]) != kind {
+                        continue;
+                    }
+                    let d = ((c[0] - want[0]).powi(2)
+                        + (c[1] - want[1]).powi(2)
+                        + (c[2] - want[2]).powi(2))
+                    .sqrt();
+                    if d <= FIND_WITHIN && best.is_none_or(|b| d < b.0) {
+                        best = Some((d, n));
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 }
 
@@ -621,13 +659,34 @@ fn up_share(c: &[[f64; 3]; 4]) -> f64 {
     if l > 0.0 { n[1] / l } else { 0.0 }
 }
 
-/// Applies the edits to the finished course `image`. `frame` measures the made faces' names. Returns
-/// how many edits were applied. Refused: a name that finds no face, a corner a face does not have, a
-/// marker (only geometry may be hidden or changed), a move of more than `MOST_MOVE` metres.
+/// What is done with a face an edit hides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hiding {
+    /// The face is taken away and the faces after it numbered on.
+    Remove,
+    /// The face keeps its number and is given this type byte, which nothing draws: every other face
+    /// keeps its number too, so the course is the edit list's over the course before it.
+    Mark(u8),
+}
+
+/// Applies the edits to the finished course `image`, taking hidden faces away. `frame` measures the
+/// made faces' names. Returns how many edits were applied. Refused: a name that finds no face, a
+/// corner a face does not have, a marker (only geometry may be hidden or changed), a move of more
+/// than `MOST_MOVE` metres.
 pub fn apply(
     image: &mut CourseImage,
     edits: &[PlanEdit],
     frame: &RouteFrame,
+) -> Result<usize, BuildError> {
+    apply_hiding(image, edits, frame, Hiding::Remove)
+}
+
+/// `apply`, with the way hidden faces are left said.
+pub fn apply_hiding(
+    image: &mut CourseImage,
+    edits: &[PlanEdit],
+    frame: &RouteFrame,
+    hiding: Hiding,
 ) -> Result<usize, BuildError> {
     if edits.is_empty() {
         return Ok(0);
@@ -757,7 +816,14 @@ pub fn apply(
     if !hidden.is_empty() {
         hidden.sort_unstable();
         hidden.dedup();
-        image.retain_faces(|n, _| hidden.binary_search(&n).is_err());
+        match hiding {
+            Hiding::Remove => image.retain_faces(|n, _| hidden.binary_search(&n).is_err()),
+            Hiding::Mark(kind) => {
+                for &n in &hidden {
+                    image.faces[n][0] = kind;
+                }
+            }
+        }
     }
     Ok(applied)
 }

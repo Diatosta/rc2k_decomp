@@ -121,6 +121,67 @@ struct RawProgram {
     hud_inputs: Vec<String>,
 }
 
+/// A `[[legacy_import]]` entry as the file has it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLegacyImport {
+    from: String,
+    #[serde(default)]
+    targets: Vec<String>,
+}
+
+/// The most files a mod reads once from the player's old data, the most targets each is read for,
+/// and the largest such file.
+pub const MOST_LEGACY_IMPORTS: usize = 2;
+pub const MOST_LEGACY_TARGETS: usize = 64;
+pub const MOST_LEGACY_BYTES: u64 = 4 << 20;
+/// The files of the game's `var` folder a mod may read once: the game's own older files whose
+/// content moved into a mod. Only these, so that a mod cannot read the player's settings, records
+/// or any other file of theirs.
+pub const LEGACY_FILES: &[&str] = &["rc2k_joins.toml"];
+
+/// An old file of the player's, a file of the game's `var` folder that an earlier version of the
+/// mod's work kept (the connected rally's `rc2k_joins.toml`): the game reads it once for each of the
+/// mod's editor `targets` and hands the text to the mod's own reader, which gives the entries of that
+/// target's document. The mod never sees a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyImport {
+    /// The file's name in `var` (lower case letters, digits, `_`, `-`, `.`, and `.toml`, `.txt` or
+    /// `.json`).
+    pub file: String,
+    pub targets: Vec<String>,
+}
+
+impl RawLegacyImport {
+    fn checked(self) -> Result<LegacyImport, String> {
+        let bad = |why: &str| format!("mod.toml: legacy_import: `{}`: {why}", self.from);
+        let Some(file) = self.from.strip_prefix("var/") else {
+            return Err(bad(
+                "the file is one of the game's `var` folder: `var/<name>`",
+            ));
+        };
+        if !LEGACY_FILES.contains(&file) {
+            return Err(bad(&format!(
+                "the game's old files a mod may read are {}",
+                LEGACY_FILES.join(", ")
+            )));
+        }
+        if self.targets.is_empty() || self.targets.len() > MOST_LEGACY_TARGETS {
+            return Err(bad(&format!(
+                "`targets` lists 1 to {MOST_LEGACY_TARGETS} editor targets"
+            )));
+        }
+        for target in &self.targets {
+            crate::programs::editor::registration::check_target(target)
+                .map_err(|e| bad(&format!("target `{target}`: {e}")))?;
+        }
+        Ok(LegacyImport {
+            file: file.to_owned(),
+            targets: self.targets,
+        })
+    }
+}
+
 /// A program of a mod: a WebAssembly module in the mod and the version of the API it was built for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProgramDef {
@@ -263,6 +324,9 @@ struct Raw {
     /// The pieces of HUD the mod's interface program draws.
     #[serde(default)]
     hud_pieces: Vec<RawHudPiece>,
+    /// The old files of the player's the mod reads once.
+    #[serde(default)]
+    legacy_import: Vec<RawLegacyImport>,
     /// The options the mod offers.
     #[serde(default)]
     settings: Vec<RawSetting>,
@@ -293,6 +357,8 @@ pub struct Manifest {
     pub programs: Vec<ProgramDef>,
     /// The pieces of HUD the mod's interface program draws, in the order the page lists them.
     pub hud_pieces: Vec<HudPieceDef>,
+    /// The old files of the player's the mod reads once (`LegacyImport`).
+    pub legacy_imports: Vec<LegacyImport>,
 }
 
 impl Manifest {
@@ -375,6 +441,25 @@ impl Manifest {
             }
             programs.push(program);
         }
+        if raw.legacy_import.len() > MOST_LEGACY_IMPORTS {
+            return Err(format!(
+                "mod.toml: legacy_import: at most {MOST_LEGACY_IMPORTS} files"
+            ));
+        }
+        let mut legacy_imports: Vec<LegacyImport> = Vec::new();
+        for import in raw.legacy_import {
+            let import = import.checked()?;
+            if legacy_imports.iter().any(|i| i.file == import.file) {
+                return Err(format!(
+                    "mod.toml: legacy_import: `var/{}` is listed twice",
+                    import.file
+                ));
+            }
+            legacy_imports.push(import);
+        }
+        if !legacy_imports.is_empty() && !programs.iter().any(|p| p.kind == Kind::Interface) {
+            return Err("mod.toml: legacy_import: the file is read by an interface program, which the mod has none of".to_owned());
+        }
         let mut hud_pieces: Vec<HudPieceDef> = Vec::new();
         for piece in raw.hud_pieces {
             let piece = piece.checked()?;
@@ -417,6 +502,7 @@ impl Manifest {
             variants,
             programs,
             hud_pieces,
+            legacy_imports,
         })
     }
 }
@@ -457,6 +543,46 @@ mod tests {
     fn an_unknown_field_is_refused() {
         let e = Manifest::parse(&format!("{GOOD}colour = 3")).unwrap_err();
         assert!(e.contains("colour"), "{e}");
+    }
+
+    #[test]
+    fn a_legacy_import_names_a_file_of_var_and_its_targets() {
+        let ui = "[[programs]]\nfile = \"a.wasm\"\napi = 2\nkind = \"interface\"\n";
+        let import = |from: &str, targets: &str| {
+            format!("{GOOD}{ui}[[legacy_import]]\nfrom = \"{from}\"\ntargets = {targets}\n")
+        };
+        let m = Manifest::parse(&import(
+            "var/rc2k_joins.toml",
+            "[\"wales_fwd\", \"manx_back\"]",
+        ))
+        .unwrap();
+        assert_eq!(
+            m.legacy_imports,
+            [LegacyImport {
+                file: "rc2k_joins.toml".into(),
+                targets: vec!["wales_fwd".into(), "manx_back".into()]
+            }]
+        );
+        for bad in [
+            import("rc2k_joins.toml", "[\"a\"]"),
+            import("var/../x.toml", "[\"a\"]"),
+            import("var/sub/x.toml", "[\"a\"]"),
+            import("var/.hidden.toml", "[\"a\"]"),
+            import("var/x.exe", "[\"a\"]"),
+            import("var/X.toml", "[\"a\"]"),
+            // The player's own files are not the game's old files.
+            import("var/rc2k.toml", "[\"a\"]"),
+            import("var/rc2k_mods.toml", "[\"a\"]"),
+            import("var/rc2k_joins.toml", "[]"),
+            import("var/rc2k_joins.toml", "[\"../a\"]"),
+        ] {
+            assert!(Manifest::parse(&bad).is_err(), "{bad}");
+        }
+        // Read by an interface program.
+        let no_program =
+            format!("{GOOD}[[legacy_import]]\nfrom = \"var/rc2k_joins.toml\"\ntargets = [\"a\"]\n");
+        assert!(Manifest::parse(&no_program).is_err());
+        assert!(Manifest::parse(GOOD).unwrap().legacy_imports.is_empty());
     }
 
     #[test]

@@ -1,0 +1,4 @@
+# The entries of the document "joins" of the mode connected:joins.
+format = 1
+mode = "connected:joins"
+document = "joins"

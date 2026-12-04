@@ -1,0 +1,161 @@
+version = 1
+
+# Joins fixed by hand (the format is in the module's documentation, `joins.rs`, and in the wiki's
+# Connected-rally page). One entry per road between two stages. The commented example below is
+# kept as a reminder of the fields.
+#
+# [[join]]
+# stages = [41, 42]               # the road from stage 41 to stage 42
+# ease = { from = 80.0, to = 80.0 }  # metres the wall and ground take to turn into the road's
+#
+# [[join.cut]]                    # a stage face the builder keeps, taken away
+# stage = 41
+# face = 1234                     # the face's number in the stage's course file
+# kind = 3                        # its type byte (the file is refused if it differs)
+#
+# [[join.keep]]                   # a stage face the builder's rules take away, kept
+# stage = 42
+# face = 4321
+# kind = 3
+#
+# [[join.run]]                    # a wall or fence run beside the road
+# stage = 41                      # whose end it is at
+# side = "left"
+# from = 12.0                     # metres along the road from that stage's end
+# to = 40.0
+# height = 3.0                    # optional: the barrier's own
+# distance = 6.0                  # optional: the barrier's own, from the road's middle
+# picture = "barrier"             # or "wall", "terrain", or a texture number of the stage
+#
+# [[join.extend]]                 # the stage's barrier carried on past where its faces end
+# stage = 41
+# side = "right"
+# length = 20.0
+#
+# [[join.cut_faces]]              # a range of a stage's faces taken away (each of the one type)
+# stage = 41
+# first = 1200
+# last = 1210
+# kind = 3
+#
+# Corrections placed by metres along the road from a stage's end (negative: inside the stage):
+# [[join.ground]]                 # the road's land beside a stretch, wider and / or lower
+# stage = 41
+# side = "left"
+# from = 10.0
+# to = 60.0
+# widen = 4.0                     # metres out (0 to 60)
+# lower = 1.0                     # metres down (-20 to 20: negative raises)
+#
+# [[join.tree_wall]]              # the road's wall of trees and its backdrops
+# stage = 42
+# side = "right"
+# from = 0.0
+# to = 80.0
+# action = "move"                 # "move" (with a `distance` from the road's middle) or "drop"
+# distance = 30.0                 # (drop takes an optional part = "wall", "backdrop" or "both")
+#
+# [[join.light]]                  # the baked light of the road's land (0 to 255)
+# stage = 41
+# side = "right"
+# from = 0.0
+# to = 40.0
+# value = 90
+#
+# [[join.start_line]]             # the road's end at a stage shifted
+# stage = 42
+# heading = -2.0                  # degrees added to its direction there (positive: to the left)
+# height = 0.5                    # metres added to its level, easing away over `over`
+# over = 60.0
+
+# Wales, stage 43 to 44: the stages' own route points wander a few degrees at their ends (the
+# last segments of stage 43 and the first of stage 44 point a degree or two off the average the
+# road takes its direction from), which showed as a kink where the road meets each. The road
+# leaves and arrives turned toward the stage's own last and first segments.
+[[join]]
+stages = [43, 44]
+
+[[join.start_line]]
+stage = 43
+heading = -0.7
+
+[[join.start_line]]
+stage = 44
+heading = -1.5
+
+# Wales, stage 41 to 42: the stage's ground right of the road past its end (the rules take it away
+# with the rest of what lies beyond the end) is kept for the first 48 m (not its faces by the lake, which would show over the water), where the road's own land
+# is still narrow and the stage's far tree wall stands 40 m out. Without it the ground stopped
+# short of the wall and there was a hole to see through beside the fence.
+[[join]]
+stages = [41, 42]
+
+[[join.keep]]
+stage = 41
+face = 1560
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1561
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1567
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1577
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1628
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1633
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1634
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1639
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1640
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1645
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1661
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1663
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1665
+kind = 1
+
+[[join.keep]]
+stage = 41
+face = 1667
+kind = 1

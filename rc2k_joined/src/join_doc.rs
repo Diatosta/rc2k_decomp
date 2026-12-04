@@ -52,6 +52,9 @@ impl Entry {
                     "right"
                 }
             ),
+            Ok(FaceKey::Centre { at, .. }) => {
+                format!("made face at ({:.1}, {:.1}, {:.1})", at[0], at[1], at[2])
+            }
             Err(_) => "an unnamed face".to_owned(),
         };
         let side = |s: super::joins::SideText| match s {
@@ -127,7 +130,7 @@ impl Entry {
     }
 
     /// The entry as its table of the join.
-    fn to_toml(&self) -> String {
+    pub fn to_toml(&self) -> String {
         fn body<T: Serialize>(t: &T) -> String {
             toml::to_string(t).unwrap_or_default()
         }
@@ -189,6 +192,25 @@ impl Entry {
             Entry::Light(l) => format!("[[join.light]]\n{}", body(l)),
         }
     }
+}
+
+/// The `[[join]]` tables of joins' entries, each with its entries' tables: what a joins file holds
+/// between the editor's markers.
+pub fn tables<'a>(joins: impl Iterator<Item = &'a JoinEntries>) -> String {
+    let mut out = String::new();
+    for join in joins {
+        out.push_str(&format!(
+            "[[join]]\nstages = [{}, {}]\n",
+            join.stages[0], join.stages[1]
+        ));
+        if join.backward {
+            out.push_str("direction = \"backward\"\n");
+        }
+        for entry in &join.entries {
+            out.push_str(&entry.to_toml());
+        }
+    }
+    out
 }
 
 /// What the editor has written for one join (in one direction).
@@ -259,22 +281,16 @@ impl Document {
         }
         out.push_str(BEGIN);
         out.push('\n');
-        for join in used {
-            out.push_str(&format!(
-                "[[join]]\nstages = [{}, {}]\n",
-                join.stages[0], join.stages[1]
-            ));
-            if join.backward {
-                out.push_str("direction = \"backward\"\n");
-            }
-            for entry in &join.entries {
-                out.push_str(&entry.to_toml());
-            }
-        }
+        out.push_str(&tables(used.into_iter()));
         out.push_str(END);
         out.push('\n');
         out.push_str(&self.tail);
         out
+    }
+
+    /// The editor's entries of every join.
+    pub fn joins(&self) -> &[JoinEntries] {
+        &self.present
     }
 
     /// The editor's entries of a join.

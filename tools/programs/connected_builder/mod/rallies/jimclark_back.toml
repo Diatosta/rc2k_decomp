@@ -1,0 +1,28 @@
+name = "Jim Clark joined back"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 71
+direction = "reverse"
+
+[[stage]]
+course = 72
+direction = "reverse"
+
+[[stage]]
+course = 73
+direction = "reverse"
+
+[[stage]]
+course = 74
+direction = "reverse"
+
+[[stage]]
+course = 75
+direction = "reverse"
+
+[[stage]]
+course = 76
+direction = "reverse"

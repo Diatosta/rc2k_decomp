@@ -17,6 +17,7 @@ pub mod pick;
 mod reload;
 mod scan;
 pub mod stage_redirect;
+pub mod store;
 
 use crate::errors::Refused;
 use crate::owners::Owners;
@@ -772,6 +773,27 @@ pub struct BuilderProgram {
     pub own: OwnReader,
 }
 
+/// The old files of the player's the mod reads once (`legacy_import` in its manifest).
+#[cfg(debug_ui)]
+pub fn legacy_imports(mod_id: &str) -> Vec<rc2k_core::mods::manifest::LegacyImport> {
+    let guard = state();
+    guard
+        .as_ref()
+        .and_then(|s| s.folders.iter().find(|f| f.id == mod_id))
+        .and_then(|f| f.result.as_ref().ok())
+        .map_or_else(Vec::new, |m| m.manifest.legacy_imports.clone())
+}
+
+/// Whether the mod `mod_id` is an archive (its files are read, never written).
+#[cfg(debug_ui)]
+pub fn is_archive(mod_id: &str) -> bool {
+    let guard = state();
+    guard
+        .as_ref()
+        .and_then(|s| s.folders.iter().find(|f| f.id == mod_id))
+        .is_some_and(|f| f.archive.is_some())
+}
+
 /// The course builder of mod `mod_id`, which must be in force. Refused, in words: the mod is not in
 /// force, has no course builder, or its module is not the file that was accepted.
 pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
@@ -800,7 +822,14 @@ pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
         ));
     }
     let own: OwnReader = match folder.archive.clone() {
-        Some(archive) => Box::new(move |key| archive.read(key.as_bytes())),
+        // What the player's editor saved for the mod stands before the mod's own file of that name.
+        Some(archive) => {
+            let id = folder.id.clone();
+            Box::new(move |key| match store::read(&id, key) {
+                Ok(Some(saved)) => Ok(saved),
+                Ok(None) | Err(_) => archive.read(key.as_bytes()),
+            })
+        }
         None => {
             let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
                 .map(|root| {

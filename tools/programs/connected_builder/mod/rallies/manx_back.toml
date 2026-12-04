@@ -1,0 +1,28 @@
+name = "Isle of Man joined back"
+
+[course]
+program = "connected:course_builder"
+
+[[stage]]
+course = 21
+direction = "reverse"
+
+[[stage]]
+course = 22
+direction = "reverse"
+
+[[stage]]
+course = 23
+direction = "reverse"
+
+[[stage]]
+course = 24
+direction = "reverse"
+
+[[stage]]
+course = 25
+direction = "reverse"
+
+[[stage]]
+course = 26
+direction = "reverse"

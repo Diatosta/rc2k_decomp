@@ -96,6 +96,15 @@ pub struct PanelEventIn {
     pub value: PageValue,
 }
 
+/// `editor.doc_parse`: the text of a file that is not the document's own (the old file a mod's
+/// `legacy_import` names) is to be read as entries of the document `document` of `target`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocParseIn {
+    pub document: String,
+    pub target: String,
+    pub text: Vec<u8>,
+}
+
 /// Any of the editor events a handler is told about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorCallIn {
@@ -106,6 +115,7 @@ pub enum EditorCallIn {
     Panel(PanelIn),
     PanelEvent(PanelEventIn),
     Overlay(OverlayIn),
+    DocParse(DocParseIn),
 }
 
 fn write_value(out: &mut Out, value: PageValue) {
@@ -216,6 +226,7 @@ impl EditorCallIn {
             EditorCallIn::Panel(_) => tag::IN_EDITOR_PANEL,
             EditorCallIn::PanelEvent(_) => tag::IN_EDITOR_PANEL_EVENT,
             EditorCallIn::Overlay(_) => tag::IN_EDITOR_OVERLAY,
+            EditorCallIn::DocParse(_) => tag::IN_EDITOR_DOC_PARSE,
         }
     }
 
@@ -244,6 +255,9 @@ impl EditorCallIn {
                 write_value(out, e.value);
             }
             EditorCallIn::Overlay(o) => o.write(out),
+            EditorCallIn::DocParse(d) => {
+                out.text(&d.document).text(&d.target).blob(&d.text);
+            }
         }
     }
 
@@ -298,6 +312,11 @@ impl EditorCallIn {
                     value: read_value(f)?,
                 }),
                 tag::IN_EDITOR_OVERLAY => EditorCallIn::Overlay(OverlayIn::read(f)?),
+                tag::IN_EDITOR_DOC_PARSE => EditorCallIn::DocParse(DocParseIn {
+                    document: String::from(f.text()?),
+                    target: String::from(f.text()?),
+                    text: f.blob()?.to_vec(),
+                }),
                 _ => continue,
             };
             return rec.ends(1).then_some(call);
@@ -313,6 +332,11 @@ mod tests {
 
     fn all() -> Vec<EditorCallIn> {
         vec![
+            EditorCallIn::DocParse(DocParseIn {
+                document: "joins".into(),
+                target: "wales_fwd".into(),
+                text: b"version = 1\n".to_vec(),
+            }),
             EditorCallIn::Open(OpenIn {
                 mode: "markers:place".into(),
                 target: "stage-41".into(),

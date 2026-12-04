@@ -1,0 +1,22 @@
+id = "connected"
+name = "Connected rally"
+version = "1.1.0"
+author = "Sample"
+description = "The road builder of the connected rally as a course builder program (the stages of a rally joined by generated road), and its join editor, a mode of the stage editor."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/connected_builder.wasm"
+api = 1
+kind = "course_builder"
+
+[[programs]]
+file = "programs/connected_editor.wasm"
+api = 2
+kind = "interface"
+
+# The joins the player's earlier editor wrote (the game's `var/rc2k_joins.toml`, before the editor was
+# a mode) are read once into the rallies' documents, if the file is there.
+[[legacy_import]]
+from = "var/rc2k_joins.toml"
+targets = ["manx_fwd", "manx_back", "scotland_fwd", "scotland_back", "wales_fwd", "wales_back", "ireland_fwd", "ireland_back", "kielder_fwd", "kielder_back", "jimclark_fwd", "jimclark_back"]

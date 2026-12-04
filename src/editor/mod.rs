@@ -16,6 +16,8 @@ mod item_panel;
 #[cfg(debug_ui)]
 mod layout;
 #[cfg(debug_ui)]
+mod legacy_import;
+#[cfg(debug_ui)]
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
