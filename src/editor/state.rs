@@ -560,10 +560,14 @@ impl Editor {
         table
     }
 
-    /// What an extended course carries: the extra textures, with the pictures their kinds name.
+    /// What an extended course carries: the extra textures, with the pictures their kinds name. A
+    /// course a program built lists none: the program names the pictures its textures need
+    /// (in sheets and extra pictures), and the stage's lists have no room for the textures' own.
     pub fn extras_to_save(&self) -> rc2k_core::race::extended_course::Extras {
         let mut extras = self.extras.clone();
-        extras.pictures = extras.pictures_of_kinds();
+        if self.program.is_none() {
+            extras.pictures = extras.pictures_of_kinds();
+        }
         extras
     }
 

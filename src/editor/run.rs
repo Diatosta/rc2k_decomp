@@ -948,11 +948,14 @@ fn prepare_reload(editor: &mut Editor) {
     ) {
         Ok(packed) => packed,
         Err(why) => {
+            // Not asked again every frame: the next change of the structure asks again.
+            editor.stale = false;
             editor.message = format!("the edited course is not shown: {why}");
             return;
         }
     };
     if packed.file.len() > course_room(editor) {
+        editor.stale = false;
         editor.message =
             "the edited course is larger than the game's room for a course: not shown".to_owned();
         return;
