@@ -56,6 +56,9 @@ pub struct ProgramCourse {
     /// an entry takes effect when the editor is opened again.
     first_for: u64,
     told_first: bool,
+    /// The after-build entries the course opened already has applied (the build did it): the
+    /// document the mode opens is the one shown if its entries are these.
+    applied_at_opening: Option<Vec<EntryInput>>,
 }
 
 struct Running {
@@ -99,7 +102,17 @@ impl ProgramCourse {
             last: None,
             first_for: 0,
             told_first: false,
+            applied_at_opening: None,
         }
+    }
+
+    /// The course the editor opened has the document's after-build entries applied, and its scene
+    /// is numbered as the second phase's (so a later second phase makes the scene again unless it
+    /// changes looks, places and hidden faces only).
+    pub fn applied_at_opening(mut self, entries: Vec<EntryInput>) -> Self {
+        self.applied_at_opening = Some(entries);
+        self.exact = false;
+        self
     }
 
     /// The first phase was built for the document as it is now (its files were read).
@@ -134,6 +147,15 @@ fn entries_of(editor: &Editor, phase: Phase) -> Vec<EntryInput> {
         .collect()
 }
 
+/// Whether two lists of entries are the same entries in the same order (their ids are the
+/// document's own and do not count).
+fn same_entries(a: &[EntryInput], b: &[EntryInput]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.kind == y.kind && x.payload == y.payload)
+}
+
 /// One frame of the builds: a finished second phase is shown, a changed document is asked for, a
 /// newer change cancels the running build.
 pub(super) fn poll(editor: &mut Editor) {
@@ -142,6 +164,21 @@ pub(super) fn poll(editor: &mut Editor) {
     };
     let revision = open.document.phase_revision(Phase::AfterBuild);
     let before = open.document.phase_revision(Phase::BeforeBuild);
+    // The document the mode opened is what the course opened with, when its entries are the ones
+    // the build applied: nothing is built for it.
+    if editor
+        .program
+        .as_ref()
+        .is_some_and(|p| p.applied_at_opening.is_some())
+    {
+        let now = entries_of(editor, Phase::AfterBuild);
+        if let Some(program) = editor.program.as_mut()
+            && let Some(applied) = program.applied_at_opening.take()
+            && same_entries(&applied, &now)
+        {
+            program.shown = revision;
+        }
+    }
     let Some(program) = editor.program.as_mut() else {
         return;
     };
@@ -366,5 +403,37 @@ fn begin_again(editor: &mut Editor, file: Vec<u8>) {
     editor.rebase = Some(file);
     if let Some(program) = editor.program.as_mut() {
         program.exact = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(kind: u16, id: u32, payload: &[u8]) -> EntryInput {
+        EntryInput {
+            phase: Phase::AfterBuild.code(),
+            kind,
+            id,
+            payload: payload.to_vec(),
+        }
+    }
+
+    #[test]
+    fn entries_applied_at_opening_are_compared_without_their_ids() {
+        let applied = [entry(5, 1, b"a"), entry(5, 2, b"b")];
+        assert!(same_entries(
+            &applied,
+            &[entry(5, 7, b"a"), entry(5, 9, b"b")]
+        ));
+        assert!(!same_entries(
+            &applied,
+            &[entry(5, 1, b"b"), entry(5, 2, b"a")]
+        ));
+        assert!(!same_entries(&applied, &[entry(5, 1, b"a")]));
+        assert!(!same_entries(
+            &applied,
+            &[entry(6, 1, b"a"), entry(5, 2, b"b")]
+        ));
     }
 }

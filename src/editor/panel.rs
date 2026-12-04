@@ -1085,6 +1085,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             editor.message = "box cancelled".to_owned();
         } else if !ui.is_mouse_down(MouseButton::Left) {
             editor.boxing = None;
+            editor.boxed = Some((begun.from, at, std::time::Instant::now()));
             let moved = (at[0] - begun.from[0])
                 .abs()
                 .max((at[1] - begun.from[1]).abs());

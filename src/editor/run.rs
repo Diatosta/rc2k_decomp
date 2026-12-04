@@ -153,28 +153,42 @@ pub fn ask_program(request: ProgramRequest) {
     ask();
 }
 
-/// The entries of the mode's document files that are inputs of the first phase.
+/// The entries of the mode's document files, by the phase they are inputs of.
+struct PhaseEntries {
+    before: Vec<rc2k_core::programs::output::EntryInput>,
+    after: Vec<rc2k_core::programs::output::EntryInput>,
+}
+
+/// The entries of the mode's document files, those of the first phase and those of the second.
 fn document_entries(
     request: &ProgramRequest,
     spec: &rc2k_program::editor::mode::ModeSpec,
-) -> Result<Vec<rc2k_core::programs::output::EntryInput>, String> {
+) -> Result<PhaseEntries, String> {
     use rc2k_core::stage_edit::document::Schema;
     use rc2k_program::editor::entry::Phase;
     let schema = Schema::from_mode(spec).map_err(|e| e.0)?;
-    let mut entries = Vec::new();
+    let mut entries = PhaseEntries {
+        before: Vec::new(),
+        after: Vec::new(),
+    };
     let mut id = 0u32;
     for (_, parsed) in
         super::document_file::read_documents(&request.mod_id, &request.target, spec, &schema)?
     {
         for entry in parsed {
             id += 1;
-            if schema.phase_of(entry.kind) == Some(Phase::BeforeBuild) {
-                entries.push(rc2k_core::programs::output::EntryInput {
-                    phase: Phase::BeforeBuild.code(),
-                    kind: entry.kind,
-                    id,
-                    payload: entry.payload,
-                });
+            let Some(phase) = schema.phase_of(entry.kind) else {
+                continue;
+            };
+            let input = rc2k_core::programs::output::EntryInput {
+                phase: phase.code(),
+                kind: entry.kind,
+                id,
+                payload: entry.payload,
+            };
+            match phase {
+                Phase::BeforeBuild => entries.before.push(input),
+                Phase::AfterBuild => entries.after.push(input),
             }
         }
     }
@@ -248,7 +262,8 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
             target: request.target.clone(),
             course_handler: spec.course_handler,
             edit_handler: spec.edit_handler,
-            entries,
+            entries: entries.before,
+            after_entries: entries.after,
         }),
     }));
     Some(Opening {
@@ -513,6 +528,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         mode: Mode::Faces,
         corners: Vec::new(),
         boxing: None,
+        boxed: None,
         drag: None,
         step: FIRST_STEP,
         snap: false,
@@ -566,14 +582,37 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
             .and_then(|built| built.result.parts.origins.clone());
-        editor.program = Some(super::program::ProgramCourse::new(
-            request.mod_id.clone(),
-            request.mode.clone(),
-            request.target.clone(),
-            editor.image.clone(),
-            file_extras,
-            origins,
-        ));
+        // The course the race loaded has the document's second phase applied when the build did
+        // it: the changes that follow are of the first phase's course, the scene is numbered as
+        // the second phase's.
+        let program = match crate::race::program_course::first_phase() {
+            Some((first, applied)) => {
+                let (base, base_extras) = CourseImage::parse_file(&first.file).map_err(|e| {
+                    crate::program_log::log(&format!("editor: the first phase's course: {}", e.0));
+                    crate::errors::Recover(
+                        "The course of the stage cannot be edited (see rc2k.log).",
+                    )
+                })?;
+                super::program::ProgramCourse::new(
+                    request.mod_id.clone(),
+                    request.mode.clone(),
+                    request.target.clone(),
+                    base,
+                    base_extras,
+                    origins,
+                )
+                .applied_at_opening(applied)
+            }
+            None => super::program::ProgramCourse::new(
+                request.mod_id.clone(),
+                request.mode.clone(),
+                request.target.clone(),
+                editor.image.clone(),
+                file_extras,
+                origins,
+            ),
+        };
+        editor.program = Some(program);
         editor.message = format!(
             "the course of {} was built by the mod's program ({} faces)",
             request.target,
