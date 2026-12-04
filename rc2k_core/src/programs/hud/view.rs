@@ -109,6 +109,18 @@ impl ViewBox {
         })
     }
 
+    /// The part's rectangle (the whole screen for one player) in units from the view's own corner
+    /// (unit 0, 0): left, top, width, height. The left and top are zero or less, as the part is at
+    /// least as wide as the HUD's box and the usable area.
+    pub fn screen_units(&self) -> [f32; 4] {
+        [
+            (self.part.x - self.area.x) / self.scale,
+            (self.part.y - self.area.y) / self.scale,
+            self.part.w / self.scale,
+            self.part.h / self.scale,
+        ]
+    }
+
     /// The screen's pixel at `x`, `y` units from the `anchor`, put by `style`.
     pub fn to_pixels(&self, anchor: Anchor, style: &Style, x: f32, y: f32) -> [f32; 2] {
         let (w, h) = self.units;
@@ -177,6 +189,20 @@ mod tests {
         );
         let middle = v.to_pixels(anchor(HAnchor::Centre, VAnchor::Middle), &plain, 0.0, 0.0);
         assert!((middle[0] - 960.0).abs() < 1e-2 && (middle[1] - 540.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn the_screen_reaches_past_the_box_on_both_sides() {
+        // A 4:3 box on 3840 x 1080: 1440 pixels wide from 1200, 1.8 pixels to a unit.
+        let v = ViewBox::new([0, 0, 3840, 1080], [0, 0, 3840, 1080], BoxRatio::FourThree).unwrap();
+        assert_eq!(v.units, (800.0, 600.0));
+        let [left, top, width, height] = v.screen_units();
+        assert!((left + 1200.0 / 1.8).abs() < 1e-3 && top == 0.0 && height == 600.0);
+        assert!((left + width - (800.0 + 1200.0 / 1.8)).abs() < 1e-2);
+        // The whole screen as the box: the screen is the view.
+        let v = ViewBox::new([0, 0, 1920, 1080], [0, 0, 1920, 1080], BoxRatio::Full).unwrap();
+        assert_eq!(v.screen_units()[0], 0.0);
+        assert!((v.screen_units()[2] - v.units.0).abs() < 1e-3);
     }
 
     #[test]

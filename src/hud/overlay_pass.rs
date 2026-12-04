@@ -75,13 +75,15 @@ pub fn overlay_pass(
         engine_tables: race.engine_tables(),
         scope: crate::hud::pen::PartScope::default(),
     };
-    let done = crate::hud::draw_hud::draw_hud(&race.frame, hud, pen);
+    // The mods' pieces come after the game's own HUD, before the views' notice strips: a notice of
+    // the game is never under a mod's drawing. The clocks on the bar's caps are the exception: a
+    // mod's bar that replaces the game's would cover them, so they come after it.
+    let done = crate::hud::draw_hud::draw_hud(&race.frame, hud, pen)
+        .and_then(|()| crate::programs::hud::draw(o, race, hud, pen))
+        .and_then(|()| crate::hud::bar_clocks::draw_over_mods_bar(&race.frame, hud, pen));
     race.frame.panel.borrow_mut().hud_flags[1] = kept[1];
     race.frame.panel.borrow_mut().hud_flags[0] = kept[0];
     done?;
-    // The mods' pieces come after the game's own HUD, before the views' notice strips: a notice of
-    // the game is never under a mod's drawing.
-    crate::programs::hud::draw(o, race, hud, pen)?;
     depth_buffer(part, true);
     crate::scene::full_view_window::full_view_window(race, scene, system);
     crate::scene::set_render_state::set_render_state(part, 3, 3);

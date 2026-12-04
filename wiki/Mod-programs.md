@@ -213,13 +213,20 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
   the whole screen. The call is made on the game's thread; the render thread only sees the checked list.
 - **Told.** One `IN_HUD_VIEW` record (`rc2k_program::hud::HudView`: the player, the view's size in units, its part and safe
   inset, the aspect, the frame number, the milliseconds since the piece was last called, replay or race, the camera and
-  the weather, then the slot of the car the view follows) and one `IN_HUD_CAR` record for each car of the race
+  the weather, then the slot of the car the view follows, then `HudScreen`, where the screen lies, see Where) and one `IN_HUD_CAR` record for each car of the race
   (`CarState`, with the parts the program asked for in `hud_inputs`).
 - **Where.** The program never learns the real resolution. Each view (the whole screen, or a player's part of a split
   screen) is 600 units high; its width follows the part's shape inside the HUD box the player chose (800 at 4:3, about
   1067 at 16:9) and inside the area a phone's notch leaves free. A list's `Anchor` command says whether its
   coordinates are measured from the left, centre or right and the top, middle or bottom of that view, so a piece
-  keeps to its corner at any width. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
+  keeps to its corner at any width. The view is the HUD box, which may
+  be narrower than the screen (a centred 4:3 box on a 32:9 window), so the call is also told where the whole screen
+  (the player's part of it) lies in the view's units (`HudScreen`, written after the viewed car in version 2 of the
+  record; a version 1 record means the screen is the view): its left and top edge, zero or less, measured from the
+  view's left and top (from the left of the view whatever the `Anchor`: with a centre anchor, take the view's half
+  width off), and its width and height, which reach at least over the view. A piece that replaces the progress
+  bar uses them to fill the top edge as the game's own bar does; a record whose numbers are not finite or leave
+  part of the view outside the screen is refused. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
   growing downwards on the screen.
 - **What.** Rectangles, lines (with a width), convex polygons and ring segments are drawn, in order, as flat colours
   with alpha (or added to what is behind, with `Blend`), cut to the clips; the vertex budget is 512 a view. **Texts**

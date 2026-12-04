@@ -90,6 +90,10 @@ pub struct Placement {
     height: u32,
     virtual_height: f32,
     keeps_pixels: bool,
+    /// Where the top bar's band ends on the screen or part, left and right: what lies at the
+    /// layout's own edges (x 0 and 800) goes there, so the band fills the top edge outside the
+    /// HUD's box.
+    band: Option<(f32, f32)>,
 }
 
 impl Placement {
@@ -107,9 +111,10 @@ impl Placement {
             in_part,
             one_player,
         } = *place;
-        // The pieces keep to the HUD's box, centred on the screen (all of it by default); the
-        // divider's own rule stretches over the whole screen.
-        let (box_left, box_width) = if rule >= 3 {
+        // The pieces keep to the HUD's box, centred on the screen (all of it by default), the top
+        // bar's as well; the divider's own rule stretches over the whole screen.
+        let whole = rule >= 3 && rule != Keep::Bar as u32 && rule != Keep::BarMarker as u32;
+        let (box_left, box_width) = if whole {
             (0, w)
         } else {
             let (left, width) = hud_box.area(iw, ih);
@@ -134,7 +139,7 @@ impl Placement {
             XMap::Whole { width: w as f32 }
         } else if wide && rule == Keep::Bar as u32 {
             XMap::Bar {
-                left: ox as f32,
+                left: box_left as f32,
                 box_width,
                 height: ih,
             }
@@ -142,7 +147,7 @@ impl Placement {
             // The marker keeps its shape and puts its right edge at the bar's place for its
             // progress, where the bar's parts end.
             XMap::Marker {
-                edge: ox as f32
+                edge: box_left as f32
                     + anchor::marker_edge_x(low, marker_k[0], marker_k[1], box_width, ih),
                 scale: anchor::layout_scale(box_width, ih) as f32,
                 high,
@@ -194,6 +199,7 @@ impl Placement {
             height: ih,
             virtual_height: ky,
             keeps_pixels: rule == Keep::Pixels as u32,
+            band: (rule == Keep::Bar as u32).then_some((ox as f32, (ox + iw) as f32)),
         }
     }
 
@@ -204,6 +210,14 @@ impl Placement {
 
     /// The screen x of a vertex at layout `x`.
     pub fn x(&self, x: f32) -> f32 {
+        if let Some((left, right)) = self.band {
+            if x == 0.0 {
+                return left;
+            }
+            if x == anchor::VIRTUAL_WIDTH {
+                return right;
+            }
+        }
         match self.x {
             XMap::Beside { left, map } => left + map.x(x),
             XMap::Whole { width } => x * width / 800.0,
@@ -358,6 +372,29 @@ mod tests {
     fn the_divider_stretches_over_the_whole_width() {
         let p = Placement::of(&place(Keep::Whole, 1920, 1080));
         assert_eq!(p.x(400.0), 960.0);
+    }
+
+    #[test]
+    fn the_top_bar_keeps_to_the_hud_box_and_its_band_to_the_screen() {
+        // A 4:3 box on a 32:9 screen: the bar fills the box, the band the whole width.
+        let mut bar = place(Keep::Bar, 3840, 1080);
+        bar.hud_box = BoxRatio::FourThree;
+        let p = Placement::of(&bar);
+        assert_eq!((p.x(0.0), p.x(800.0)), (0.0, 3840.0));
+        assert_eq!((p.x(1.0), p.x(799.0)), (1200.0 + 1.8, 2640.0 - 1.8));
+        // A 16:9 box on it: the caps keep to the box's edges.
+        bar.hud_box = BoxRatio::SixteenNine;
+        let p = Placement::of(&bar);
+        assert_eq!((p.x(0.0), p.x(800.0)), (0.0, 3840.0));
+        assert!((p.x(10.0) - (960.0 + 18.0)).abs() < 1e-3);
+        // The whole screen: the bar over all of it, as before.
+        bar.hud_box = BoxRatio::Full;
+        let p = Placement::of(&bar);
+        assert!((p.x(10.0) - 18.0).abs() < 1e-3);
+        // Only the top bar's own pieces reach the edges.
+        let mut other = place(Keep::Thirds, 3840, 1080);
+        other.hud_box = BoxRatio::FourThree;
+        assert_eq!(Placement::of(&other).x(0.0), 1200.0);
     }
 
     #[test]

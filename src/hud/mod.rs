@@ -9,6 +9,7 @@ mod add_scaled_sprite;
 mod add_solid_quad;
 mod add_sprite;
 mod add_triangle;
+mod bar_clocks;
 mod batch;
 mod block_store;
 pub(crate) mod box_ratio;

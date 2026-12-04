@@ -16,6 +16,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
 - **Replacement textures of any size**: a texture's picture replaced by a larger one (`TX0900.png`, or the PCX itself at a larger size) drawn by the GPU renderer: [Graphics and the screen](#graphics-and-the-screen).
+- **The progress bar follows the HUD area setting and its band fills the whole top edge**: with a 4:3, 16:9 or 21:9 box on a wide window the bar and its clocks keep to the box and the dark band runs on to both edges of the screen; a mod's piece that replaces the bar is told where the screen's edges lie in its units and does the same, and the clocks on the bar's ends stay over a replacing bar: [Graphics and the screen](#graphics-and-the-screen), [Mod programs](Mod-programs#the-mods-hud).
 - **Mods can draw HUD pieces** over the race for each player (flat shapes, anchored to the screen's corners and edges at any width, switched, scaled and moved on the mod's page): [Racing and the HUD](#racing-and-the-hud).
 - **A rally whose course a mod's program builds from its six stages** may time up to 255 places, keeps what each car crossed, shares the car's wear over the stages (or full damage), counts standing still in a row, can change the tyres for each stage and has its own map ([Course sections](Course-sections#a-course-of-several-stages)); the game's own stages and rallies are unchanged.
 - **Mod stages can be cut into sections** with their own look (sky, light, fog, rain or snow, changing gradually from one place to another) and their own times and progress bar parts: [Course sections](Course-sections).
@@ -162,9 +163,10 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Wide screens.** On a screen wider than 4:3 the 3D keeps its field of view up and down and
   shows more to the sides; the HUD keeps its 800 x 600 shape with its pieces in the corners and
   edges. The graphics page 2's "HUD area" row (the whole screen at first) confines the HUD to a
-  centred 4:3, 16:9 or 21:9 box. With one player the progress bar along the top runs over the
-  whole width whatever the box: its end caps, with the clocks, the car's icon and name, keep to
-  the screen's edges and its middle stretches between them; the marker stands at the same place as the parts for its progress, so it meets a part's end and reaches the bar's end at the finish on every screen shape. With two players the one progress bar
+  centred 4:3, 16:9 or 21:9 box. With one player the progress bar along the top keeps to that
+  box (the whole screen at first, so it runs over the whole width): its end caps, with the clocks, the car's icon and name, keep to
+  the box's edges and its middle stretches between them, and its dark band reaches the
+  screen's own edges on both sides, so the whole top edge is filled in every setting; the marker stands at the same place as the parts for its progress, so it meets a part's end and reaches the bar's end at the finish on every screen shape. With two players the one progress bar
   (shared at the top, or at the divider when one is above the other) does the same, and side by
   side each player's HUD lies in their own half of the screen as one player's lies on a wide
   screen (dial at the left corner, map at the right, the box applying inside the half); in two,
