@@ -175,6 +175,12 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
                         entry.failure = Some(why);
                         Overlay3::default()
                     }
+                    OverlayResult::Skipped(why) => {
+                        // Late: this frame keeps what was drawn before, and the next asks again.
+                        entry.failure = Some(why);
+                        continue_with_old(ui, screen, entry);
+                        continue;
+                    }
                     OverlayResult::Off => {
                         entry.failure = Some("switched off".to_owned());
                         Overlay3::default()
@@ -188,6 +194,13 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
         }
     }
     editor.mod_overlays = state;
+}
+
+/// Paints what an entry drew before (when its drawing is late).
+fn continue_with_old(ui: &Ui, screen: &Screen, entry: &Entry) {
+    if let Some((_, drawing)) = &entry.drawn {
+        paint(ui, screen, &drawing.project(&screen.projection));
+    }
 }
 
 /// The window's pixels of a place of the game's screen, if it is a number the draw list takes.

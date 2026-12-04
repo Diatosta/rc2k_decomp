@@ -569,7 +569,10 @@ fn prepare_render_state(race: &Race, o: crate::owners::Owners<'static>) -> Resul
     // since the last): the clock moves only here (`restart_clock` below and in `show_frame` after
     // the present), so it is due at most once a frame. It hears the previous frame's sound spots.
     let begun = crate::debug::timing::start();
-    crate::sound::race_sound_tick::race_sound_tick(&race.frame, o)?;
+    // The stage editor's car is there to show a size, and makes no sound.
+    if !crate::editor::active() {
+        crate::sound::race_sound_tick::race_sound_tick(&race.frame, o)?;
+    }
     crate::debug::timing::stop(crate::debug::timing::Stage::SoundTick, begun);
     // `shine` from `shine_from`: each view's from it (`race::draw_view_scene`).
     crate::scene::set_filters::set_filters(race, part);

@@ -88,6 +88,18 @@ impl BlockWriter {
         Ok(self)
     }
 
+    /// Adds the records of a finished block (one this writer's kind made, kept from an earlier
+    /// call), in order. Refused: bytes that are not a block's header and records after it (the
+    /// records are not read again, so the block must be one a writer made).
+    pub fn append_block(&mut self, block: &[u8]) -> Result<&mut Self, BlockError> {
+        let header = block.get(..HEADER_BYTES).ok_or(BlockError::TooShort)?;
+        if header[..MAGIC.len()] != MAGIC {
+            return Err(BlockError::BadMagic);
+        }
+        self.bytes.extend_from_slice(&block[HEADER_BYTES..]);
+        Ok(self)
+    }
+
     /// Adds a record holding one little-endian `u32`.
     pub fn record_u32(&mut self, tag: u16, value: u32) -> &mut Self {
         self.record(tag, &value.to_le_bytes())
@@ -289,6 +301,27 @@ mod tests {
         w.record_u32(2, 0xAABB_CCDD);
         w.record(1, b"").unwrap();
         w.finish()
+    }
+
+    #[test]
+    fn a_finished_block_is_appended_record_by_record() {
+        let mut w = BlockWriter::new();
+        w.record(9, b"first").unwrap();
+        w.append_block(&sample()).unwrap();
+        w.append_block(&BlockWriter::new().finish()).unwrap();
+        let bytes = w.finish();
+        let block = Block::parse(&bytes).unwrap();
+        let tags: Vec<u16> = block.records().map(|r| r.tag).collect();
+        assert_eq!(tags, vec![9, 1, 2, 1]);
+        // What is not a block is refused.
+        assert_eq!(
+            BlockWriter::new().append_block(b"abc").err(),
+            Some(BlockError::TooShort)
+        );
+        assert_eq!(
+            BlockWriter::new().append_block(b"nope1234").err(),
+            Some(BlockError::BadMagic)
+        );
     }
 
     #[test]

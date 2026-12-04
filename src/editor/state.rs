@@ -315,6 +315,9 @@ pub struct Editor {
     pub points_stale: bool,
     /// A gamepad is connected: the cursor at the middle of the screen is drawn.
     pub pad_seen: bool,
+    /// The pad was the last thing used to drive the editor (the mouse has not moved or clicked
+    /// since): only then is its cursor at the middle of the screen drawn.
+    pub pad_driving: bool,
     pub pad: PadTracker,
     /// What a click does.
     pub tool: Tool,

@@ -520,6 +520,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         touched,
         points_stale: true,
         pad_seen: false,
+        pad_driving: false,
         pad: PadTracker::new(),
         tool: Tool::Move,
         built,
@@ -1079,6 +1080,16 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         save,
         close,
     } = editor.pad.update(&state.unwrap_or_default());
+    if fly != [0.0; 3]
+        || look != [0.0; 2]
+        || nudge != [0; 3]
+        || [
+            pick, remove, next_face, mode, undo, redo, next_speed, save, close,
+        ]
+        .contains(&true)
+    {
+        editor.pad_driving = true;
+    }
     let speed = SPEEDS[editor.speed] * seconds;
     let ahead = forward(&editor.camera);
     let (sy, cy) = portable::sin_cos(editor.camera.yaw);
@@ -1692,8 +1703,6 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             show_camera(race, &editor.camera);
-            // The car's engine is heard from where the camera is, as in the race's views.
-            crate::physics::viewer_sound::place_first_car(race, o.sound);
         }
         silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;

@@ -104,7 +104,7 @@ impl fmt::Display for ProgramError {
             ),
             Self::Trap(what) => write!(f, "stopped: {what}"),
             Self::OutOfFuel => f.write_str("ran more instructions than a call may"),
-            Self::TookTooLong(limit) => write!(f, "took too long (limit {} s)", limit.as_secs()),
+            Self::TookTooLong(limit) => write!(f, "took too long (limit {} ms)", limit.as_millis()),
             Self::OutOfMemory(limit) => {
                 write!(f, "needed more memory than the {} MB allowed", limit >> 20)
             }

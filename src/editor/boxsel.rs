@@ -159,14 +159,20 @@ pub(super) fn finish(
     editor.refusal = None;
 }
 
+const BOX_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.12];
+const BOX_SHADOW: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
+const BOX_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
 /// The box being drawn, and the corners chosen in picking corners: a square at each place.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     let list = ui.get_foreground_draw_list();
     if let Some(b) = editor.boxing {
         let to = ui.mouse_pos();
-        list.add_rect(b.from, to, [1.0, 1.0, 1.0, 0.9])
-            .thickness(1.0)
-            .build();
+        // A faint fill and a dark edge under the white one: a thin white line alone is lost
+        // against the pale parts of a course (sky, road dust, fences).
+        list.add_rect(b.from, to, BOX_FILL).filled(true).build();
+        list.add_rect(b.from, to, BOX_SHADOW).thickness(3.0).build();
+        list.add_rect(b.from, to, BOX_EDGE).thickness(1.0).build();
     }
     if editor.mode != Mode::Corner {
         return;

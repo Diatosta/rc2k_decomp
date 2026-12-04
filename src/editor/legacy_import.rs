@@ -127,7 +127,8 @@ fn one(
         );
         let entries: Vec<ParsedEntry> = match result {
             crate::programs::interface::EditorCall::Done(entries) => entries,
-            crate::programs::interface::EditorCall::Refused(why) => {
+            crate::programs::interface::EditorCall::Refused(why)
+            | crate::programs::interface::EditorCall::Skipped(why) => {
                 return Err(format!("the mod's reader refused {target}: {why}"));
             }
             crate::programs::interface::EditorCall::Off => {

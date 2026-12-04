@@ -88,7 +88,7 @@ opened from the list with the panel's new stage form already open (see [New stag
 
 Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
 stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
-button saves. The car stands still with its engine idling: the keys that fly the camera are not the car's. Its engine is heard from where the camera is, as in the race's views: it fades with the distance and is all but silent far from the car.
+button saves. The car stands still, there only to show a size: the keys that fly the camera are not the car's, and it makes no sound (nor does anything else of the race) while an editor is open; the sounds come back with the next race.
 
 ## Flying
 

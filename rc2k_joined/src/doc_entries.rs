@@ -155,6 +155,16 @@ fn stretch() -> Vec<Field> {
 
 /// The nine kinds, in the order of their numbers.
 pub fn kinds() -> Vec<EntryKind> {
+    known_kinds().to_vec()
+}
+
+/// The kinds, made once: every entry that is decoded or encoded looks its kind up.
+fn known_kinds() -> &'static [EntryKind] {
+    static KINDS: std::sync::OnceLock<Vec<EntryKind>> = std::sync::OnceLock::new();
+    KINDS.get_or_init(build_kinds)
+}
+
+fn build_kinds() -> Vec<EntryKind> {
     let after = Phase::AfterBuild;
     let before = Phase::BeforeBuild;
     let by = |dx, dy, dz| {
@@ -387,8 +397,8 @@ pub fn kinds() -> Vec<EntryKind> {
 }
 
 /// The kind with number `id`.
-pub fn kind_of(id: u16) -> Option<EntryKind> {
-    kinds().into_iter().find(|k| k.id == id)
+pub fn kind_of(id: u16) -> Option<&'static EntryKind> {
+    known_kinds().iter().find(|k| k.id == id)
 }
 
 /// An entry of the document: the join it belongs to (its first stage's number) and the entry.
@@ -760,7 +770,7 @@ pub fn encode(doc: &DocEntry) -> Result<(u16, Vec<u8>), String> {
     let id = kind_id(&doc.entry);
     let bytes = encode_payload(&values_of(doc)?).map_err(|e| format!("{e:?}"))?;
     let kind = kind_of(id).ok_or("a kind that is not there")?;
-    decode_payload(&kind, &bytes).map_err(|e| format!("an entry of {} {e}", kind.name))?;
+    decode_payload(kind, &bytes).map_err(|e| format!("an entry of {} {e}", kind.name))?;
     Ok((id, bytes))
 }
 
@@ -813,7 +823,7 @@ fn side_of(values: &[(u16, Value)]) -> Result<SideText, String> {
 pub fn decode(id: u16, payload: &[u8]) -> Result<DocEntry, String> {
     let kind = kind_of(id).ok_or_else(|| format!("no kind {id}"))?;
     let values =
-        decode_payload(&kind, payload).map_err(|e| format!("an entry of {} {e}", kind.name))?;
+        decode_payload(kind, payload).map_err(|e| format!("an entry of {} {e}", kind.name))?;
     from_values(id, &values)
 }
 

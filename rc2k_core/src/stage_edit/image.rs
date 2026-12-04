@@ -223,16 +223,23 @@ impl CourseImage {
     /// The numbers of a drawn face's corner points: three for a triangle (its fourth names the third
     /// or nothing), four for a quad, in the corners' order.
     pub fn corner_numbers(&self, face: &FaceBytes) -> Vec<u32> {
+        self.corner_numbers_iter(face).collect()
+    }
+
+    /// `corner_numbers` without making a list: the course's faces are many, and a question that
+    /// looks at all of them is not to make one list for each.
+    pub fn corner_numbers_iter(&self, face: &FaceBytes) -> impl Iterator<Item = u32> + '_ {
         let named = |k: usize| dword(face, 4 + 4 * k);
         let count = if named(3) == named(2) || named(3) as usize >= self.points.len() {
             3
         } else {
             4
         };
-        (0..count)
-            .map(named)
+        let words: [u32; 4] = std::array::from_fn(named);
+        words
+            .into_iter()
+            .take(count)
             .filter(|&p| (p as usize) < self.points.len())
-            .collect()
     }
 
     /// A drawn face's corners: three for a triangle, four for a quad.

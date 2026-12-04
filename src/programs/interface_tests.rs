@@ -956,9 +956,12 @@ fn a_menu_answer_the_checks_refuse_stops_the_program_with_a_notice() {
 mod editor_overlay {
     use super::*;
     use crate::programs::interface::OverlayResult;
+    use crate::programs::interface::skips_late_call;
+    use crate::programs::runtime::ProgramError;
     use rc2k_core::programs::editor::overlay3::Prim;
     use rc2k_core::programs::editor::queries::{EditorSnapshot, Revisions};
     use rc2k_core::stage_edit::image::{CourseImage, HEADER};
+    use rc2k_program::editor::event::EditorEvent;
     use rc2k_program::editor::mode::{HostEdits, ModeSpec, OverlaySpec, OverlayValidity};
     use rc2k_program::editor::overlay3::{Overlay3Cmd, OverlayIn, overlay_reply};
     use rc2k_program::editor::query::{EditorQuery, SelectionRecord};
@@ -1249,6 +1252,21 @@ mod editor_overlay {
         };
         assert!(why.contains("instructions"), "{why}");
         assert_eq!(host.status("ovl"), Some(Status::Running));
+    }
+
+    #[test]
+    fn an_overlay_that_is_late_is_skipped_and_not_counted_but_other_failures_are() {
+        let late = ProgramError::TookTooLong(std::time::Duration::from_millis(20));
+        assert!(skips_late_call(EditorEvent::Overlay, &late));
+        // Another event's call over time counts as any failure does; so does running out of
+        // instructions, for the overlay too.
+        assert!(!skips_late_call(EditorEvent::Command, &late));
+        assert!(!skips_late_call(
+            EditorEvent::Overlay,
+            &ProgramError::OutOfFuel
+        ));
+        // The limit is told in milliseconds.
+        assert_eq!(late.to_string(), "took too long (limit 20 ms)");
     }
 
     #[test]

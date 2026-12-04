@@ -128,10 +128,17 @@ pub fn faces_near(
     (0..image.faces.len() as u32)
         .filter(|&n| wanted(n))
         .filter(|&n| {
-            face_metres(image, n).iter().any(|c| {
-                let (dx, dz) = (c[0] - centre.0, c[2] - centre.1);
-                dx * dx + dz * dz <= radius * radius
-            })
+            image
+                .faces
+                .get(n as usize)
+                .filter(|f| is_drawn(f))
+                .is_some_and(|f| {
+                    image.corner_numbers_iter(f).any(|p| {
+                        let c = image.points[p as usize].map(metres);
+                        let (dx, dz) = (c[0] - centre.0, c[2] - centre.1);
+                        dx * dx + dz * dz <= radius * radius
+                    })
+                })
         })
         .collect()
 }
