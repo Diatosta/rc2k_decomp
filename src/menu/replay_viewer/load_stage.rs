@@ -60,6 +60,8 @@ fn select_replays_stage(race: &Race) -> Result<(), Refused> {
         crate::mods::stage_redirect::clear();
         crate::race::program_course::choose(Some(crate::race::program_course::Chosen {
             rally: program.rally.clone(),
+            // A replay plays one course, which no ledger of the rally's drives is kept from.
+            drive: 0,
             mod_id: program.mod_id.clone(),
             args: program.args.clone(),
             stages: program.stages.clone(),

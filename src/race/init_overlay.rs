@@ -10,7 +10,8 @@
 //! are set and each car block's event codes, event count and event position are cleared. The x87
 //! steps go through `math::x87`; `scratch` is left as the `fild` leaves it.
 //!
-//! Refuses more than 0x40 parts.
+//! Refuses more than 0x40 parts. A built course has a part between the places it times
+//! (`rc2k_core::race::route_bar`: no more than 0x40 of them).
 
 use crate::errors::Refused;
 use crate::math::x87;
@@ -31,8 +32,13 @@ pub(super) fn init_overlay(race: &Race, scene: &crate::scene::owner::Scene) -> R
         // A course made of sections has a part for each of them, from the first place the engine
         // times to the finish; the others the stretches between the places the engine lists.
         let first = race.physics.split_tables().checkpoints[0];
+        // A built course has a part between the places it times (each stage's start, splits and
+        // finish); a course made of sections one for each of them; the others the stretches
+        // between the places the engine lists.
         let sections = if (race.shared.vars().checkpoint_count.wrapping_sub(2) as i32) < 0 {
             None
+        } else if let Some(spans) = crate::race::course_splits::bar_spans(race)? {
+            Some(spans)
         } else {
             crate::race::sections::part_spans(race, first)?
         };

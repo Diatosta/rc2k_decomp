@@ -16,7 +16,12 @@ pub fn sprite_table(menus: &Menus) -> u32 {
 
 /// The two blitter calls made for `record`.
 pub fn marker_calls(gfx: &Gfx, menus: &Menus, record: &Record) -> [BlitCall; 2] {
-    let [(x0, y0), (x1, y1)] = record.markers();
+    marker_calls_at(gfx, menus, record.markers())
+}
+
+/// The two markers' calls at the points `markers`.
+pub fn marker_calls_at(gfx: &Gfx, menus: &Menus, markers: [(i32, i32); 2]) -> [BlitCall; 2] {
+    let [(x0, y0), (x1, y1)] = markers;
     [
         BlitCall::sprite(menus, FIRST_GLYPH, x0, y0, clip(gfx).right),
         BlitCall::sprite(menus, SECOND_GLYPH, x1, y1, clip(gfx).right),

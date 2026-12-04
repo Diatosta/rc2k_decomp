@@ -415,6 +415,40 @@ name = "Wales joined"
 description = "Six Welsh stages joined into one long drive, with no service between them."
 ```
 
+### Rallies of drives
+
+A rally may instead have six `[[drive]]`s: each of the rally's six stages is then a course a program builds, from six of
+the game's stages, so a rally of six built stages exists, listed in the menus as a rally of the game's is:
+
+```toml
+name = "Connected"
+
+[[drive]]                              # exactly six, in the order driven
+name = "Isle of Man"                   # optional, at most 28 plain ASCII characters: the stage's name in the choice
+description = "..."                    # optional, as a rally of one drive's
+
+[drive.course]                         # as `[course]` above (a program, its arguments and rules)
+program = "connected:course_builder"
+
+[[drive.stage]]                        # six stages of the game, in the order driven: no `direction`
+course = 21
+```
+
+The stage set decides the way each drive goes, as it does for the game's own rallies: forwards in the simulation,
+backwards in the arcade (the cheat that turns the arcade's stages round turns the drives round too). The file has either
+`[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both, and a drive's stages are the game's
+own. The menus list the stage by the first of its six stages (its record, its pictures and weather), with the drive's name
+as its heading, its length, time and road surfaces (the six stages' own, or the built course's once it was built in this
+run) and its own map: once the course has been built (the kept build on disk is read; nothing is built for the page) the
+stage page shows the course's map, the map tiles the program made for the whole course shrunk to fit with the start and finish
+markers where the course starts and ends, and until then the first stage's own map and markers. Every stage keeps its own table of ten best times in each of the four sets, and the stage page's records,
+the time trial and the single rally work as for any rally; the arcade plays the six drives one after another, each with
+the one clock of a drive (see above). A race on a drive keeps the time it had at every place the course times, as a
+rally of one drive does, for each stage (`[[rally.drive]]` with the stage's place, `stage = 2`, in version 3 of the
+records file; versions 1 and 2 are still read). The progress bar of the race shows a part between every two places the
+course times (the stage starts, splits and finishes), or one part a stage when the course times more than the bar's 64
+parts.
+
 **Records of a drive.** The rally keeps one set of the four tables of ten best times (and the two record holders and the
 ten best arcade scores) for the whole drive, and with each best time of the time trial the stage time the drive had at
 every place the course times (the starts, splits and finishes of its stages), in `var/rc2k_mods.toml` under `[rally.route]` and
@@ -430,7 +464,7 @@ and the reason. The rally's content id is `<mod id>:<id>`.
 
 Where it shows: in the stage choice of a single rally and of the time trial, after the game's six rallies (the same
 in both stage sets; the stage panel's "stage 3/6" is the original stage's own number in its rally). The stage page's
-direction for each stage is the rally's, not the set's. The championship is the game's own: it does not list mod
+direction for each stage is the rally's, not the set's (but for a rally of drives, below, which goes the set's way). The championship is the game's own: it does not list mod
 rallies.
 
 **In the arcade**: the level choice has an object for each of the first six rallies of the mods in force, after the

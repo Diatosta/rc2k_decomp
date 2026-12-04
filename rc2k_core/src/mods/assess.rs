@@ -471,7 +471,11 @@ fn rallies_of(
                 .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
             let rally = Rally::parse(mod_id, id, text)?;
             // The settings a rally's rules are bound to are the rally's own mod's.
-            if let Some(program) = &rally.course {
+            let programs = rally
+                .course
+                .iter()
+                .chain(rally.drives.iter().map(|drive| &drive.course));
+            for program in programs {
                 program
                     .rules
                     .check_settings(settings)

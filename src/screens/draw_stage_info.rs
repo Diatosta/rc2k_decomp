@@ -87,7 +87,7 @@ pub fn draw_stage_info(
     )?;
     let (record, _) = event_stage(screens, system)?;
     draw_stage_heading(o, record, canvas)?;
-    draw_stage_body(o, gfx, record, false, canvas)?;
+    draw_stage_body(o, gfx, record, 0, false, canvas)?;
     draw_records_from(
         o,
         system,

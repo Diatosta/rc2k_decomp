@@ -4,7 +4,7 @@
 //! record rows use.
 
 use crate::errors::{BadInput, Refused};
-use crate::gfx::blit_marker_pair::marker_calls;
+use crate::gfx::blit_marker_pair::{marker_calls, marker_calls_at};
 use crate::gfx::owner::Gfx;
 use crate::menu::menus_store::ItemString;
 use crate::menu::owner::Screens;
@@ -94,10 +94,11 @@ pub(super) fn draw_stage_body(
     o: crate::owners::Owners<'static>,
     gfx: &Gfx,
     record: RecordRef,
+    group: u32,
     keep_entry_34: bool,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
-    draw_stage_body_in(o, gfx, record, keep_entry_34, HEADING_FONT, canvas)
+    draw_stage_body_in(o, gfx, record, group, keep_entry_34, HEADING_FONT, canvas)
 }
 
 /// `draw_stage_body` with the two headings (surface, weather) in `heading_font`: the rally
@@ -107,6 +108,7 @@ pub(super) fn draw_stage_body_in(
     o: crate::owners::Owners<'static>,
     gfx: &Gfx,
     record: RecordRef,
+    group: u32,
     keep_entry_34: bool,
     heading_font: crate::gfx::typefaces::FontId,
     canvas: &mut dyn Canvas,
@@ -126,16 +128,20 @@ pub(super) fn draw_stage_body_in(
     // The logic is in `rc2k_core::screens::stage_panel::body`.
     use rc2k_core::screens::stage_panel::{Entry, Font};
     // The two markers on the map.
-    for call in marker_calls(
-        gfx,
-        menus,
-        record.record(&o.system.records().stage_tables())?,
-    ) {
+    let tables = &o.system.records().stage_tables();
+    let calls = match crate::menu::route_page::picture_of(tables, record, group)
+        .and_then(|route| route.markers)
+    {
+        // A course a program built starts and finishes where its own map puts the markers.
+        Some(markers) => marker_calls_at(gfx, menus, markers),
+        None => marker_calls(gfx, menus, record.record(tables)?),
+    };
+    for call in calls {
         canvas.blit_glyph(call)?;
     }
     // The one drive of a mod's rally says what the whole drive is (its figures, its description),
     // not what its first stage is.
-    let drive = drive_page(o, record)?;
+    let drive = drive_page(o, record, group)?;
     let entry = || -> Result<Entry, Refused> {
         // By name: past the pack's 36 entries the number reads on into what follows it
         // (`trakpak_entry::Track::get`), and every field here may be reached so.
@@ -209,21 +215,28 @@ fn hundredths_of_a_mile(metres: f64) -> u32 {
 fn drive_page(
     o: crate::owners::Owners<'static>,
     record: RecordRef,
+    group: u32,
 ) -> Result<Option<DrivePage>, Refused> {
     use rc2k_core::mods::drive_figures::{StageFigures, combine, description_text};
     let stages = &o.system.records().stage_tables();
-    let Some(table) = stages.drive_of(record) else {
+    let Some((table, place)) = stages.drive_of(record) else {
+        return Ok(None);
+    };
+    let Some(view) = table.rally.rally.drive(place) else {
         return Ok(None);
     };
     let fault = crate::errors::Fault::default();
     let durations = o.menus.lists.read().durations;
     let mut figures = Vec::new();
     let mut names = Vec::new();
-    for stage in &table.rally.stages {
+    for stage in view.stages {
+        let rc2k_core::mods::rally::Place::Game { track, .. } = stage.place else {
+            return Err(BadInput("a drive of a stage that is not the game's").into());
+        };
         let entry = stages
             .trak_pak
             .tracks
-            .get(stage.track as usize)
+            .get(track as usize)
             .ok_or(BadInput("a rally stage past the track pack"))?;
         let field = |f: TrackField| entry.get(f);
         figures.push(StageFigures {
@@ -240,12 +253,12 @@ fn drive_page(
     }
     fault.check()?;
     let built = stages
-        .mod_course_of(record)
+        .mod_course_of(record, group)
         .ok()
         .flatten()
         .and_then(|chosen| crate::race::course_splits::built_length(&chosen.course_key()))
         .map(hundredths_of_a_mile);
-    let text = match &table.rally.rally.description {
+    let text = match view.description {
         Some(text) => rc2k_core::files::ansi::ansi_bytes(text),
         None => {
             let mut line = crate::strings::append_string_by_id::own_text(
@@ -347,12 +360,12 @@ pub(super) fn draw_drive_without_records(
     record: RecordRef,
     canvas: &mut dyn Canvas,
 ) -> Result<Option<bool>, Refused> {
-    let Some(k) = drive_rally(system, record) else {
+    let Some((k, stage)) = drive_rally(system, record) else {
         return Ok(None);
     };
     if crate::saves::mod_records::drives_of(k)
         .iter()
-        .any(|drive| drive.set == set)
+        .any(|drive| drive.stage == stage && drive.set == set)
     {
         return Ok(None);
     }
@@ -366,13 +379,17 @@ pub(super) fn draw_drive_without_records(
     )?))
 }
 
-/// The place among the mods' rallies of the rally `record` is the one stage of, when it is a rally
-/// of one drive.
-fn drive_rally(system: &crate::system::owner::System, record: RecordRef) -> Option<usize> {
+/// The place among the mods' rallies of the rally `record` is a stage of, and the stage's place in
+/// it, when the stage's course is one a program builds.
+fn drive_rally(system: &crate::system::owner::System, record: RecordRef) -> Option<(usize, usize)> {
     let crate::records::stages_store::RecordTable::Mod(k) = record.table else {
         return None;
     };
-    system.records().stage_tables().drive_of(record).map(|_| k)
+    system
+        .records()
+        .stage_tables()
+        .drive_of(record)
+        .map(|(_, n)| (k, n))
 }
 
 // ---- support ----

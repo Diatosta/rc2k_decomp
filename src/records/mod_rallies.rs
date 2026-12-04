@@ -71,6 +71,8 @@ pub struct ModRallyTable {
     pub rally: ModRally,
     /// The text id of the rally's name.
     pub name_id: u32,
+    /// The text id of each stage's name, for the stages of a rally of drives that have one.
+    pub drive_name_ids: [Option<u32>; STAGES],
     /// How many stages the menus show of it (`Rally::menu_stages`): its six, or the one drive of
     /// a rally whose course a program builds. The stage choice, the arcade level and the records
     /// are of this many.
@@ -87,6 +89,9 @@ pub struct ModRallyTable {
     /// The stage of a mod each stage is driven on, where it is not the game's.
     pub mod_stages: [Option<ModStage>; STAGES],
 }
+
+/// The record word that holds the stage's number in its rally (the heading's "1/6").
+const NUMBER_WORD: usize = 16;
 
 /// The record words that belong to a stage's two record holders (`HOLDER_WORDS`) are the
 /// rally's own; the rest are the original stage's.
@@ -153,20 +158,28 @@ impl StageTables {
         }
     }
 
-    /// The mod's rally when `record` is the one stage of a rally of one drive (its one stage is
-    /// the whole course).
-    pub fn drive_of(&self, record: RecordRef) -> Option<&ModRallyTable> {
+    /// The mod's rally and the place of its stage (from 0) when `record` is a stage whose course
+    /// a program builds: the one stage of a rally of one drive (the whole course) or a stage of a
+    /// rally of drives.
+    pub fn drive_of(&self, record: RecordRef) -> Option<(&ModRallyTable, usize)> {
         let RecordTable::Mod(k) = record.table else {
             return None;
         };
         let table = self.mod_rallies().get(k)?;
-        (table.stage_count == 1 && record.index == 1).then_some(table)
+        let n = record.index.checked_sub(1)?;
+        (n < table.stage_count && table.rally.rally.drive(n).is_some()).then_some((table, n))
     }
 
-    /// The text id of the rally's name, when `record` is the one stage of a mod's rally of one
-    /// drive: its heading shows the rally's name in place of a stage's.
+    /// The text id of the name `record`'s heading shows in place of its first stage's, when it is
+    /// a stage whose course a program builds: the rally's name for the one drive of a rally, the
+    /// drive's own name for a stage of a rally of drives (none when it has none).
     pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
-        self.drive_of(record).map(|table| table.name_id)
+        let (table, n) = self.drive_of(record)?;
+        if table.rally.rally.follows_set() {
+            table.drive_name_ids[n]
+        } else {
+            Some(table.name_id)
+        }
     }
 
     /// How many stages arcade level `level` has: six, or what the level's mod rally shows.
@@ -190,13 +203,15 @@ impl StageTables {
     }
 
     /// The way the race of `record` is driven (0 forward, 1 reverse): the stage group's for the
-    /// game's rallies, the rally's own for a mod's.
+    /// game's rallies and the drives of a rally of drives, the rally's own for a mod's other
+    /// rallies.
     pub fn direction_of(&self, record: RecordRef, group: u32) -> u32 {
         match record.table {
-            RecordTable::Mod(k) => record
-                .index
-                .checked_sub(1)
-                .and_then(|n| self.mod_rallies().get(k)?.directions.get(n))
+            RecordTable::Mod(k) => self
+                .mod_rallies()
+                .get(k)
+                .filter(|table| !table.rally.rally.follows_set())
+                .and_then(|table| table.directions.get(record.index.checked_sub(1)?))
                 .map_or(group, |d| d.group()),
             _ => group,
         }
@@ -215,25 +230,24 @@ impl StageTables {
     }
 
     /// The course the race of `record` asks a program for, when it is a stage of a rally of a mod
-    /// that names a course program.
+    /// whose course a program builds (`group` is the stage group it is driven in, which decides
+    /// the way of a rally of drives).
     ///
     /// Refused: the rules of the course read settings the mod no longer has.
     pub fn mod_course_of(
         &self,
         record: RecordRef,
+        group: u32,
     ) -> Result<Option<crate::race::program_course::Chosen>, crate::errors::Recover> {
-        let RecordTable::Mod(k) = record.table else {
+        let Some((mod_rally, n)) = self.drive_of(record) else {
             return Ok(None);
         };
-        let Some(mod_rally) = self.mod_rallies().get(k) else {
+        let rally = &mod_rally.rally.rally;
+        let Some(drive) = rally.drive(n) else {
             return Ok(None);
         };
-        let Some(program) = mod_rally.rally.rally.course.as_ref() else {
-            return Ok(None);
-        };
-        let stages = mod_rally
-            .rally
-            .rally
+        let backwards_all = drive.follows_set && self.direction_of(record, group) == 1;
+        let stages = drive
             .stages
             .iter()
             .map(|stage| {
@@ -242,7 +256,8 @@ impl StageTables {
                 };
                 Some(rc2k_core::programs::output::StageInput {
                     place: course,
-                    backwards: stage.direction == Direction::Reverse,
+                    backwards: backwards_all
+                        || (!drive.follows_set && stage.direction == Direction::Reverse),
                 })
             })
             .collect::<Option<Vec<_>>>();
@@ -250,10 +265,10 @@ impl StageTables {
             return Ok(None);
         };
         // The rules read the settings of the mod the rally is in.
-        let rally = &mod_rally.rally.rally;
         let values =
             crate::mods::resolved_settings(mod_rally.rally.id.mod_id.as_str()).unwrap_or_default();
-        let rules = program
+        let rules = drive
+            .course
             .rules
             .resolve(|id| rc2k_core::mods::setting_values::value_of(&values, id))
             .map_err(|why| {
@@ -263,9 +278,10 @@ impl StageTables {
                 )
             })?;
         Ok(Some(crate::race::program_course::Chosen {
-            rally: rally.id.clone(),
-            mod_id: program.mod_id.as_str().to_owned(),
-            args: program.args.clone(),
+            rally: mod_rally.rally.id.to_string(),
+            drive: n,
+            mod_id: drive.course.mod_id.as_str().to_owned(),
+            args: drive.course.args.clone(),
             stages,
             expect: None,
             rules,
@@ -310,10 +326,19 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         // A rally of one drive is shown as its first stage's row, the rest are not rows.
         if n < stage_count {
             rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
+            // A stage of a rally of drives is numbered by its place in the rally, not by its first
+            // stage's place in the game's.
+            if rally.rally.follows_set() {
+                rows[1 + n][NUMBER_WORD] = n as u32 + 1;
+            }
         }
     }
     ModRallyTable {
         stage_count,
+        drive_name_ids: std::array::from_fn(|n| {
+            rally.rally.drives.get(n)?.name.as_ref()?;
+            crate::mods::drive_name_id(place, n)
+        }),
         directions: std::array::from_fn(|n| rally.stages[n].direction),
         mod_stages: std::array::from_fn(|n| rally.stages[n].mod_stage.clone()),
         rally,
@@ -346,6 +371,7 @@ mod tests {
             }),
             course: None,
             description: None,
+            drives: Vec::new(),
         };
         let mod_id = ModId::new("m").unwrap();
         build(
@@ -362,6 +388,60 @@ mod tests {
                 rally,
             },
         )
+    }
+
+    /// A rally of six drives, each of the six stages of one of the game's rallies.
+    fn drives_table(place: usize) -> ModRallyTable {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        let mut text = String::from("name = \"Drives\"\n");
+        for (n, first) in [21, 31, 41, 51, 61, 71].into_iter().enumerate() {
+            text.push_str(&format!(
+                "[[drive]]\nname = \"Drive {n}\"\n[drive.course]\nprogram = \"m:course_builder\"\n"
+            ));
+            for k in 0..6 {
+                text.push_str(&format!("[[drive.stage]]\ncourse = {}\n", first + k));
+            }
+        }
+        let mod_id = ModId::new("m").unwrap();
+        let rally = rc2k_core::mods::rally::Rally::parse(&mod_id, "all", &text).unwrap();
+        build(
+            &StageTables::new(),
+            place,
+            ModRally {
+                id: rally.content_id(&mod_id),
+                fingerprint: Fingerprint(1),
+                stages: std::array::from_fn(|n| crate::mods::RallyStage {
+                    track: match rally.stages[n].place {
+                        rc2k_core::mods::rally::Place::Game { track, .. } => track,
+                        rc2k_core::mods::rally::Place::Mod(_) => unreachable!("the game's stages"),
+                    },
+                    direction: Direction::Forward,
+                    mod_stage: None,
+                }),
+                rally,
+            },
+        )
+    }
+
+    /// A rally of drives has a stage for each drive, numbered by its place in the rally and named
+    /// by the drive, whose record and pictures are its first stage's; it follows the stage set.
+    #[test]
+    fn a_rally_of_drives_shows_six_stages_numbered_and_named_by_its_drives() {
+        let t = drives_table(1);
+        assert_eq!(t.stage_count, STAGES);
+        assert!(t.rally.rally.follows_set());
+        for n in 0..STAGES {
+            let record = &t.events.records[1 + n];
+            assert_eq!(record.number(), n as u32 + 1);
+            assert_eq!(record.event_slot(), t.first_slot + n as u32);
+            // Each is its first stage's track: courses 21, 31, 41, 51, 61 and 71.
+            assert_eq!(t.original_slots[n], [30, 12, 0, 24, 6, 18][n]);
+            assert_eq!(
+                t.drive_name_ids[n],
+                Some(rc2k_core::strings::own::MOD_FIRST + 0x80 + 6 + n as u32)
+            );
+        }
     }
 
     /// The rally's records are the game's stages' own in the direction asked, with slots of

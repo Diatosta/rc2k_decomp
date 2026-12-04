@@ -61,7 +61,7 @@ fn saved_runs(
     o: Owners<'static>,
     table: &crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>,
 ) -> Vec<Run> {
-    let Some(id) = crate::race::program_course::rally_id() else {
+    let Some((id, stage)) = crate::race::program_course::rally_id() else {
         return Vec::new();
     };
     let stage_tables = o.system.records().stage_tables();
@@ -75,13 +75,13 @@ fn saved_runs(
     };
     let set = usize::from(crate::race::program_course::reversed()) + 2;
     let list = table
-        .with(|t| t.at(rally.first_slot as usize).copied())
+        .with(|t| t.at(rally.first_slot as usize + stage).copied())
         .ok()
         .flatten()
         .unwrap_or_default();
     crate::saves::mod_records::drives_of(k)
         .into_iter()
-        .filter(|d| d.set == set)
+        .filter(|d| d.set == set && d.stage == stage)
         .map(|d| Run {
             nation: list
                 .iter()

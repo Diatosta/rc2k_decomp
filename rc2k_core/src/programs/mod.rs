@@ -18,6 +18,7 @@ pub mod output;
 pub mod prepared;
 pub mod reads;
 pub mod record;
+pub mod route_picture;
 pub mod sheets;
 
 use std::fmt;

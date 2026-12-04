@@ -38,6 +38,7 @@ pub(crate) mod hires_cache;
 mod jade_store;
 mod lay_out_pcx;
 mod lay_out_png;
+pub(crate) mod lay_route_picture;
 pub(crate) mod list_primary_modes;
 pub(crate) mod load_jade;
 pub(crate) mod load_picture;

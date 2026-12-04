@@ -60,7 +60,7 @@ pub fn draw_selected_stage_menu(
     item_1.set(table_title);
 
     build_second_heading(o, sel.record)?;
-    draw_stage_body(o, gfx, sel.record, true, canvas)?;
+    draw_stage_body(o, gfx, sel.record, sel.group, true, canvas)?;
     draw_records_for_group(o, system, sel.group, sel.record, canvas)
 }
 

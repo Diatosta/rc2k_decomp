@@ -1284,6 +1284,17 @@ pub fn rally_name_id(place: usize) -> u32 {
     rc2k_core::strings::own::MOD_FIRST + place as u32
 }
 
+/// The first text id of the drives' names (the rallies' come before it).
+const FIRST_DRIVE_NAME: usize = 0x80;
+
+/// The text id of the name of stage `n` of the rally at `place` in `rallies()`, a rally of drives
+/// (the room holds the first 21 rallies' six; none past it).
+pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
+    let offset = FIRST_DRIVE_NAME + place * rc2k_core::mods::rally::STAGES + n;
+    (offset <= (rc2k_core::strings::own::MOD_LAST - rc2k_core::strings::own::MOD_FIRST) as usize)
+        .then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
+}
+
 /// The text of a mod's text id (a rally's or a new car's name, as the game's text is:
 /// Windows-1252, ASCII here as `Rally::parse` and `NewCar::parse` demand); nothing for an id no
 /// mod gives.
@@ -1307,6 +1318,16 @@ pub fn text(id: u32) -> Vec<u8> {
         return menu_new_car(place).map_or_else(Vec::new, |c| c.car.name.into_bytes());
     }
     let place = (id - MOD_FIRST) as usize;
+    if place >= FIRST_DRIVE_NAME {
+        let (k, n) = (
+            (place - FIRST_DRIVE_NAME) / rc2k_core::mods::rally::STAGES,
+            (place - FIRST_DRIVE_NAME) % rc2k_core::mods::rally::STAGES,
+        );
+        return rallies()
+            .get(k)
+            .and_then(|r| r.rally.drives.get(n)?.name.clone())
+            .map_or_else(Vec::new, String::into_bytes);
+    }
     rallies()
         .get(place)
         .map_or_else(Vec::new, |r| r.rally.name.clone().into_bytes())
