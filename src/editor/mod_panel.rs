@@ -223,8 +223,63 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
             acts.push(Act::Delete(id));
         }
     }
+    ui.separator();
+    let ask_revert = ui.button("Revert to the mod's file");
     for act in acts {
         entry_act(editor, act);
+    }
+    if ask_revert {
+        editor.confirm_revert = true;
+    }
+}
+
+/// The question asked before the document goes back to the mod's file: Revert, or Cancel (Escape).
+pub(super) fn revert_question(ui: &Ui, editor: &mut Editor) {
+    const TITLE: &str = "Revert the document";
+    if editor.confirm_revert && !ui.is_popup_open(TITLE) {
+        ui.open_popup(TITLE);
+    }
+    let mut answer = None;
+    let asked = editor.confirm_revert;
+    let own_file = editor
+        .modes
+        .open
+        .as_ref()
+        .is_some_and(|open| crate::mods::is_archive(&open.mod_id));
+    ui.modal_popup(TITLE, || {
+        if !asked {
+            ui.close_current_popup();
+            return;
+        }
+        ui.text("Go back to the mod's own file?");
+        ui.text(if own_file {
+            "The copy you saved is deleted and every change you made here is lost."
+        } else {
+            "Every change you made here since the last save is lost."
+        });
+        if ui.button("Revert") {
+            answer = Some(true);
+        }
+        ui.same_line();
+        if ui.button("Cancel") || ui.is_key_pressed(crate::platform::ffi::imgui::ui::Key::Escape) {
+            answer = Some(false);
+        }
+        if answer.is_some() {
+            ui.close_current_popup();
+        }
+    });
+    if editor.confirm_revert && answer.is_none() && !ui.is_popup_open(TITLE) {
+        // Closed by the popup's own Escape.
+        answer = Some(false);
+    }
+    let Some(yes) = answer else { return };
+    editor.confirm_revert = false;
+    editor.escape_eaten = !yes;
+    if yes {
+        match super::document_file::revert(editor) {
+            Ok(done) => editor.message = done,
+            Err(why) => editor.refuse(format!("not reverted: {why}")),
+        }
     }
 }
 

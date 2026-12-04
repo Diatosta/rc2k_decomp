@@ -371,9 +371,37 @@ The editor's own tools (moving, taking faces away, new faces, looks) are refused
 changes it. What is saved is the document, never the course: each document is a TOML file `<template>` of the mod's folder with
 `{target}` replaced by the target's key, written by the game (`kind = <number>` and a key for each field; lengths in thousandths of a
 metre, places in course units, a choice by its option's name), read back and compared before the file is written, the old one
-kept as `.bak`, the new one moved into place. A mod in an archive is read, not saved to. `tools/programs/rebuild_test` is a mod made
+kept as `.bak`, the new one moved into place. A mod in an archive is saved to the player's store (`var/mod_data/<mod id>/<the same file name>`, written the same way; the game puts a document there only under the mod's id and only a plain name of a `.toml`, `.txt` or `.json` file up to 1 MB), and what a build of that mod reads of its own data (`programs/...`) is the store's copy when there is one, else the mod's file: the editor's **Revert to the mod's file** button (in the Entries section) asks, then takes the store copy away (for a mod in a folder: drops the unsaved changes) and reads the documents again. A mod may name an old file of the player's that it reads once (`[[legacy_import]]` with `from = "var/<name>"` and the `targets` it is read for, see [Mods](Mods#modtoml)): the first time the editor opens one of the mod's modes the game reads the file (up to 4 MB), hands its text to the mode's handler as `editor.doc_parse` for each target, checks the entries that come back as it checks any document, keeps them as that target's document unless it already has entries, and notes in the store that the file was read. The program never sees a path. `tools/programs/rebuild_test` is a mod made
 to show it (hide a face, change a texture, lift a face, add a quad: keys 4 to 7), and the markers sample has a second mode on the
 course of a stage of the game.
+
+## The connected rally's join editor
+
+`tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`tools/programs/connected_builder/mod`),
+the join editor of the old debug window made a mode of the stage editor. It is opened from the mod's page on the mods list (one entry for
+each rally and way: "Joins: Wales, forwards"), builds the rally's course with the mod's own builder (`tools/programs/connected_builder`,
+10 to 25 s the first time) and opens the stage editor on it. A document is a rally driven one way, `programs/joins/<rally>_<fwd|back>.toml`
+(`wales_fwd`, `manx_back`, ...), of the nine kinds of entries a rally's joins have:
+
+| Kind | Phase | What it does |
+| --- | --- | --- |
+| Hide a face, Move a corner, Lay a face, Take a picture, Merge corners | after the build | change the finished course's faces (the second phase) |
+| Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
+
+A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a face the builder made
+by where its centre is (`centre 1524.5 49.9 1375.2 kind 8`) or, as the old editor wrote it, by its place along the road (`at 12.5 left out 5 up 1.2 kind 3`).
+Each entry names the join it is filed under by the first stage (`join = 41`: the road between stages 41 and 42).
+
+The commands: **Ctrl+J** merges the picked places (click the first corner in corner mode, click or Shift+click the second; a popup asks At first, At last or At middle; one
+entry for each group of corners that meet), **Ctrl+H** hides the picked faces, **Ctrl+T** gives the other picked faces the first one's picture, and the panel's numbers
+and **Move the picked places** move the corners at the picked places. A pole and a word mark the faces the entries name. Every edit is one step of undo, saved with Ctrl+S.
+
+The second phase (`rc2k_joined::program::second`) is the old editor's way of applying edits, `join_edit`, to the course the first phase made: it opens the course again from its
+own numbers (the origins part names each face's stage and number, the sections the route's stages), applies the entries and, in a race, packs the course for the loader
+(hidden faces taken away, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked, new faces and points after the last). A race builds both phases
+in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries as tables of the joins file (the golden test
+`connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.45 s with a few entries (0.1 to 0.2 s natively on the largest rally); a corner or
+merge entry gives a face a point of its own, which the editor shows by making the scene again (not in place).
 
 ## What exists, and what comes next
 

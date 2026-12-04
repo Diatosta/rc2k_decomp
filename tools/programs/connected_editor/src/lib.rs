@@ -12,7 +12,8 @@
 mod merge;
 
 use merge::{CornerAt, merge_places};
-use rc2k_joined::doc_entries::{self, DocEntry, MODE, TEMPLATE};
+use rc2k_joined::doc_entries::{self, DocEntry, MODE};
+use rc2k_joined::editor_mode::{self, C_HIDE, C_MERGE, C_MOVE, C_PICTURE};
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerRefText, CornerText, FaceRef, MergeAt, MergeText, TextureText,
@@ -20,11 +21,6 @@ use rc2k_joined::join_edit::{
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, OpenIn};
-use rc2k_program::editor::keys::{CTRL, Key, KeyCode};
-use rc2k_program::editor::mode::{
-    CHANGE_COURSE, CHANGE_DOCUMENT, CommandSpec, DocumentFormat, DocumentSpec, HostEdits, ModeSpec,
-    OverlaySpec, OverlayValidity, PanelSpec, PanelWhen, SelectionRule,
-};
 use rc2k_program::editor::ops::{Op, ParsedEntry, PopupItem, entries_reply, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
@@ -41,13 +37,9 @@ use rc2k_program::registration::{InitOut, Param, Registration};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-/// The handlers: the mode's editor events, the menu's entries and picks, and the two phases of the
-/// course builder the mod ships.
-const EDITOR: u32 = 1;
+/// The handlers of the menu's entries and picks (the mode's own are `editor_mode`'s).
 const ENTRIES: u32 = 2;
 const PICK: u32 = 3;
-const COURSE: u32 = 4;
-const EDIT: u32 = 5;
 
 /// Room for an answer to a query.
 const ROOM: usize = 192 << 10;
@@ -62,13 +54,7 @@ const MOST_RANGES: usize = 8;
 /// Course units in a metre.
 const UNITS: f64 = 65536.0;
 
-/// The commands' ids.
-const C_MERGE: &str = "merge";
-const C_HIDE: &str = "hide";
-const C_PICTURE: &str = "picture";
-const C_MOVE: &str = "move";
-/// The panel's section and tokens.
-const SECTION: &str = "join";
+/// The panel's tokens.
 const T_DX: u32 = 1;
 const T_DY: u32 = 2;
 const T_DZ: u32 = 3;
@@ -83,84 +69,25 @@ struct Taste {
     by: [i32; 3],
 }
 
+/// Where faces' centres found for the overlay are kept, by stage and face, with the revision of the
+/// course they are of.
+type CentreCache = (u32, HashMap<(u32, u32), Option<[f32; 3]>>);
+
+/// A picked place and the corners of the faces that have one there.
+type PlaceCorners = (Vec<(FaceRecord, usize)>, [i32; 3]);
+
 thread_local! {
     static TASTE: RefCell<Taste> = const { RefCell::new(Taste { by: [0, 25, 0] }) };
     /// The target the mode is open on.
     static TARGET: RefCell<String> = const { RefCell::new(String::new()) };
     /// What the overlay has found out about faces' centres, for the course revision it is of.
-    static CENTRES: RefCell<(u32, HashMap<(u32, u32), Option<[f32; 3]>>)> =
-        RefCell::new((u32::MAX, HashMap::new()));
+    static CENTRES: RefCell<CentreCache> = RefCell::new((u32::MAX, HashMap::new()));
 }
 
 fn status(text: impl Into<String>, refused: bool) -> Op {
     Op::Status {
         text: text.into(),
         refused,
-    }
-}
-
-fn command(id: &str, label: &str, key: Option<Key>, rule: SelectionRule) -> CommandSpec {
-    CommandSpec {
-        id: id.into(),
-        label: label.into(),
-        key,
-        enabled_when: rule,
-    }
-}
-
-fn mode() -> ModeSpec {
-    ModeSpec {
-        id: MODE.into(),
-        label: "Connected rally joins".into(),
-        help: "Pick faces and corner places, then: Ctrl+J merges the picked places (at the first, the last or the middle), \
-               Ctrl+H hides the picked faces, Ctrl+T gives the other picked faces the first one's picture, and the panel \
-               moves the picked corners by the numbers set there. Ctrl+S saves the joins of this rally."
-            .into(),
-        course_handler: COURSE,
-        edit_handler: Some(EDIT),
-        handler: EDITOR,
-        documents: vec![DocumentSpec {
-            name: doc_entries::DOCUMENT.into(),
-            template: TEMPLATE.into(),
-            format: DocumentFormat::Text,
-            max_bytes: 512 << 10,
-        }],
-        kinds: doc_entries::kinds(),
-        tools: Vec::new(),
-        commands: vec![
-            command(
-                C_MERGE,
-                "Merge the picked places",
-                Some(Key::with(KeyCode::Char(b'J'), CTRL)),
-                SelectionRule::Places(2),
-            ),
-            command(
-                C_HIDE,
-                "Hide the picked faces",
-                Some(Key::with(KeyCode::Char(b'H'), CTRL)),
-                SelectionRule::Faces(1),
-            ),
-            command(
-                C_PICTURE,
-                "Give the picked faces the first one's picture",
-                Some(Key::with(KeyCode::Char(b'T'), CTRL)),
-                SelectionRule::Faces(2),
-            ),
-            command(C_MOVE, "Move the picked places", None, SelectionRule::Places(1)),
-        ],
-        panels: vec![PanelSpec {
-            id: SECTION.into(),
-            title: "Joins".into(),
-            when: PanelWhen::Always,
-            order: 1,
-        }],
-        overlays: vec![OverlaySpec {
-            id: "entries".into(),
-            label: "Faces the entries name".into(),
-            default_on: true,
-            valid_for: OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
-        }],
-        host_edits: HostEdits(0),
     }
 }
 
@@ -178,7 +105,7 @@ fn init() -> Result<InitOut, Failure> {
                 param: Param::None,
             },
         ],
-        modes: vec![mode()],
+        modes: vec![editor_mode::mode()],
         ..Default::default()
     })
 }
@@ -212,7 +139,7 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
         add: doc_entries::targets()
             .into_iter()
             .map(|target| MenuEntry {
-                label: format!("Edit the joins: {}", title_of(&target)),
+                label: format!("Joins: {}", title_of(&target)),
                 key: target,
                 order: Order::Last,
                 enabled: true,
@@ -503,7 +430,7 @@ fn picture() -> Result<Vec<Op>, String> {
 }
 
 /// Every picked place with the corners of the faces that have one there.
-fn picked_places(points: &mut Points) -> Result<Vec<(Vec<(FaceRecord, usize)>, [i32; 3])>, String> {
+fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
     let picked = selection()?;
     if picked.places.is_empty() {
         return Err("pick a corner place first".into());
@@ -871,17 +798,13 @@ fn opened(open: &OpenIn) -> Vec<Op> {
 }
 
 fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
-    if let Some(call) = DocParseIn::parse(input) {
-        return import(&call);
-    }
     let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
     let ops = match call {
+        EditorCallIn::DocParse(call) => return import(&call),
         EditorCallIn::Open(open) => opened(&open),
         EditorCallIn::Command(c) => run(&c.command),
-        EditorCallIn::MenuPick(m) => match m.command.as_str() {
-            C_MERGE => merge(m.token).unwrap_or_else(|why| vec![status(why, true)]),
-            other => vec![status(format!("no menu of {other}"), true)],
-        },
+        // The only menu the mode asks for is the merge's (from its key or from the panel's button).
+        EditorCallIn::MenuPick(m) => merge(m.token).unwrap_or_else(|why| vec![status(why, true)]),
         EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),
         EditorCallIn::Tool(_) => Vec::new(),
         EditorCallIn::Panel(_) => {
@@ -901,7 +824,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
 
 fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
     match handler {
-        EDITOR => answer(input).map_err(Failure),
+        editor_mode::EDITOR => answer(input).map_err(Failure),
         ENTRIES => entries(input),
         PICK => pick(input),
         other => {

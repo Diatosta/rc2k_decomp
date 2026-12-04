@@ -631,6 +631,12 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::debug::overlay::toggle_ui();
             Some("ok".to_string())
         }
+        // The stage editor opened on a mode of a mod and a target its program builds the course of,
+        // from whatever menu is up (`tools/remote.py editor MOD MODE TARGET`).
+        ("editor", [mod_id, mode, target]) => Some(
+            crate::editor::open_program_mode(mod_id, mode, target)
+                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
+        ),
         // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
         ("speed", [n]) => n
             .parse::<u32>()

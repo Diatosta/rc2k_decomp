@@ -278,6 +278,8 @@ pub struct Editor {
     pub close: bool,
     /// The question about unsaved edits is on screen (a way out was asked for).
     pub confirm_close: bool,
+    /// The question about going back to the mod's file is on screen (the mode's document).
+    pub confirm_revert: bool,
     /// The question took this frame's Escape itself (the popup's own), so the keys must not take it
     /// again as a way out.
     pub escape_eaten: bool,

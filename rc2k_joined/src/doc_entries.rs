@@ -45,7 +45,9 @@ pub const F_DZ: u16 = 6;
 pub const F_LIKE: u16 = 7;
 pub const F_FLIP: u16 = 8;
 pub const F_SHAPE: u16 = 9;
-pub const F_CORNERS: u16 = 10;
+/// The corners of a laid face or a merge, one text each (the first two for a merge, the first three
+/// for a face laid are needed).
+pub const F_CORNERS: [u16; 4] = [10, 25, 26, 27];
 pub const F_FROM_FACE: u16 = 11;
 pub const F_PLACE: u16 = 12;
 pub const F_STAGE: u16 = 13;
@@ -61,11 +63,11 @@ pub const F_ACTION: u16 = 22;
 pub const F_PART: u16 = 23;
 pub const F_VALUE: u16 = 24;
 
-/// The most characters of a face's name and of a list of corners.
+/// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
-const LIST_CHARS: u16 = 1200;
-/// The most corners a merge joins.
-const MOST_MERGED: usize = 16;
+const CORNER_CHARS: u16 = 250;
+/// The most corners a merge joins, and a face laid has.
+pub const MOST_MERGED: usize = 4;
 /// The longest entry list a kind holds.
 const MOST_ENTRIES: u32 = 2048;
 /// The farthest a corner is moved, a stretch's end is along the road and a barrier stands, in
@@ -286,7 +288,34 @@ pub fn kinds() -> Vec<EntryKind> {
                     FieldType::Int { min: 0, max: 15 },
                     false,
                 ),
-                field(F_CORNERS, "corners", "Corners", text(LIST_CHARS), true),
+                field(
+                    F_CORNERS[0],
+                    "corner1",
+                    "Corner 1",
+                    text(CORNER_CHARS),
+                    true,
+                ),
+                field(
+                    F_CORNERS[1],
+                    "corner2",
+                    "Corner 2",
+                    text(CORNER_CHARS),
+                    true,
+                ),
+                field(
+                    F_CORNERS[2],
+                    "corner3",
+                    "Corner 3",
+                    text(CORNER_CHARS),
+                    true,
+                ),
+                field(
+                    F_CORNERS[3],
+                    "corner4",
+                    "Corner 4",
+                    text(CORNER_CHARS),
+                    false,
+                ),
             ],
         ),
         kind(
@@ -320,7 +349,34 @@ pub fn kinds() -> Vec<EntryKind> {
                     },
                     true,
                 ),
-                field(F_CORNERS, "corners", "Corners", text(LIST_CHARS), true),
+                field(
+                    F_CORNERS[0],
+                    "corner1",
+                    "Corner 1",
+                    text(CORNER_CHARS),
+                    true,
+                ),
+                field(
+                    F_CORNERS[1],
+                    "corner2",
+                    "Corner 2",
+                    text(CORNER_CHARS),
+                    true,
+                ),
+                field(
+                    F_CORNERS[2],
+                    "corner3",
+                    "Corner 3",
+                    text(CORNER_CHARS),
+                    false,
+                ),
+                field(
+                    F_CORNERS[3],
+                    "corner4",
+                    "Corner 4",
+                    text(CORNER_CHARS),
+                    false,
+                ),
             ],
         ),
         kind(KIND_RUN, "Barrier run", before, 0, run),
@@ -535,40 +591,44 @@ fn corner_text(c: &CornerRefText) -> Result<String, String> {
 }
 
 fn anchor_text(a: &AnchorText) -> Result<String, String> {
-    Ok(format!(
-        "{} corner {} by {} {} {}",
-        face_text(&a.face)?,
-        a.corner,
-        a.by[0],
-        a.by[1],
-        a.by[2]
-    ))
+    let mut text = format!("{} corner {}", face_text(&a.face)?, a.corner);
+    if a.by != [0.0; 3] {
+        text.push_str(&format!(" by {} {} {}", a.by[0], a.by[1], a.by[2]));
+    }
+    Ok(text)
 }
 
-fn anchors_of(text: &str) -> Result<Vec<AnchorText>, String> {
-    text.split(';')
-        .map(|part| {
-            let mut w = Words::new(part);
-            let c = corner_of(&mut w)?;
-            w.expect("by")?;
-            let by = [w.float("dx")?, w.float("dy")?, w.float("dz")?];
-            w.done()?;
-            Ok(AnchorText {
-                face: c.face,
-                corner: c.corner,
-                by,
-            })
-        })
-        .collect()
+fn anchor_of(text: &str) -> Result<AnchorText, String> {
+    let mut w = Words::new(text);
+    let c = corner_of(&mut w)?;
+    let by = if w.peek_is("by") {
+        w.expect("by")?;
+        [w.float("dx")?, w.float("dy")?, w.float("dz")?]
+    } else {
+        [0.0; 3]
+    };
+    w.done()?;
+    Ok(AnchorText {
+        face: c.face,
+        corner: c.corner,
+        by,
+    })
 }
 
-fn merged_of(text: &str) -> Result<Vec<CornerRefText>, String> {
-    text.split(';')
-        .map(|part| {
-            let mut w = Words::new(part);
-            let c = corner_of(&mut w)?;
-            w.done()?;
-            Ok(c)
+fn merged_of(text: &str) -> Result<CornerRefText, String> {
+    let mut w = Words::new(text);
+    let c = corner_of(&mut w)?;
+    w.done()?;
+    Ok(c)
+}
+
+/// The texts of the corner fields the values have, in order.
+fn corner_texts(v: &[(u16, Value)]) -> Vec<&str> {
+    F_CORNERS
+        .iter()
+        .filter_map(|tag| match get(v, *tag) {
+            Some(Value::Text(t)) => Some(t.as_str()),
+            _ => None,
         })
         .collect()
 }
@@ -604,8 +664,12 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             if let Some(shape) = q.shape {
                 v.push((F_SHAPE, Value::Int(i32::from(shape))));
             }
-            let corners: Result<Vec<String>, String> = q.corner.iter().map(anchor_text).collect();
-            v.push((F_CORNERS, Value::Text(corners?.join(" ; "))));
+            if q.corner.len() > F_CORNERS.len() {
+                return Err("a face laid has three or four corners".to_owned());
+            }
+            for (tag, a) in F_CORNERS.iter().zip(&q.corner) {
+                v.push((*tag, Value::Text(anchor_text(a)?)));
+            }
         }
         Entry::Texture(t) => {
             v.push((F_FACE, Value::Text(face_text(&t.face)?)));
@@ -620,8 +684,12 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                     MergeAt::Last => 2,
                 }),
             ));
-            let corners: Result<Vec<String>, String> = m.corners.iter().map(corner_text).collect();
-            v.push((F_CORNERS, Value::Text(corners?.join(" ; "))));
+            if m.corners.len() > MOST_MERGED {
+                return Err(format!("a merge joins {MOST_MERGED} corners at most"));
+            }
+            for (tag, c) in F_CORNERS.iter().zip(&m.corners) {
+                v.push((*tag, Value::Text(corner_text(c)?)));
+            }
         }
         Entry::Run(r) => {
             v.push((F_STAGE, Value::Int(r.stage as i32)));
@@ -696,7 +764,7 @@ pub fn encode(doc: &DocEntry) -> Result<(u16, Vec<u8>), String> {
     Ok((id, bytes))
 }
 
-fn get<'a>(values: &'a [(u16, Value)], tag: u16) -> Option<&'a Value> {
+fn get(values: &[(u16, Value)], tag: u16) -> Option<&Value> {
     values.iter().find(|(t, _)| *t == tag).map(|(_, v)| v)
 }
 
@@ -768,7 +836,10 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             ],
         }),
         KIND_QUAD => {
-            let corner = anchors_of(text_of(v, F_CORNERS, "the corners")?)?;
+            let corner = corner_texts(v)
+                .into_iter()
+                .map(anchor_of)
+                .collect::<Result<Vec<_>, _>>()?;
             if !(3..=4).contains(&corner.len()) {
                 return Err("a face laid has three or four corners".to_owned());
             }
@@ -787,7 +858,10 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             from: parse_face(text_of(v, F_FROM_FACE, "the face it takes the picture of")?)?,
         }),
         KIND_MERGE => {
-            let corners = merged_of(text_of(v, F_CORNERS, "the corners")?)?;
+            let corners = corner_texts(v)
+                .into_iter()
+                .map(merged_of)
+                .collect::<Result<Vec<_>, _>>()?;
             if !(2..=MOST_MERGED).contains(&corners.len()) {
                 return Err(format!("a merge joins 2 to {MOST_MERGED} corners"));
             }
@@ -1287,5 +1361,34 @@ mod tests {
         let before = joins_text(&entries, false, |k| !is_after_build(k));
         assert!(before.contains("[[join.run]]") && !before.contains("[[join.hide]]"));
         assert!(joins_text(&entries, true, |_| true).contains("direction = \"backward\""));
+    }
+
+    #[test]
+    fn an_old_joins_files_entries_go_to_the_documents_of_their_rallies() {
+        use crate::join_doc::Document;
+        let text = format!(
+            "version = 1\n{}\n[[join]]\nstages = [41, 42]\n[[join.hide]]\nstage = 41\nface = 7\nkind = 3\n\
+             [[join.run]]\nstage = 42\nside = \"left\"\nfrom = 1.0\nto = 20.0\n\
+             [[join]]\nstages = [21, 22]\ndirection = \"backward\"\n[[join.hide]]\nstage = 22\nface = 9\nkind = 1\n{}\n",
+            crate::join_doc::BEGIN,
+            crate::join_doc::END
+        );
+        let document = Document::new(&text).unwrap();
+        let wales = from_joins(document.joins(), "wales_fwd").unwrap();
+        assert_eq!(wales.len(), 2);
+        assert!(wales.iter().all(|e| e.join == 41));
+        assert!(
+            from_joins(document.joins(), "wales_back")
+                .unwrap()
+                .is_empty()
+        );
+        let manx = from_joins(document.joins(), "manx_back").unwrap();
+        assert_eq!((manx.len(), manx[0].join), (1, 21));
+        assert!(from_joins(document.joins(), "nowhere_fwd").is_err());
+        // What is written for a target reads back as the same entries.
+        assert_eq!(
+            parse_document(&document_text(&wales).unwrap()).unwrap(),
+            wales
+        );
     }
 }

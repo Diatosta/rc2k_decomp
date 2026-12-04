@@ -19,6 +19,7 @@ pub mod closure;
 pub mod course;
 pub mod cut;
 pub mod doc_entries;
+pub mod editor_mode;
 pub mod entries;
 pub mod fade;
 pub mod game;

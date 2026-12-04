@@ -362,3 +362,11 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
     crate::files::state::write_directory(0, &before, true, "test").unwrap();
     assert!(failures.is_empty(), "differ: {failures:?}");
 }
+
+#[test]
+fn the_join_editors_mode_is_one_the_game_takes() {
+    let mode = rc2k_joined::editor_mode::mode();
+    rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
+        .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
+    assert_eq!(mode.kinds.len(), 9);
+}

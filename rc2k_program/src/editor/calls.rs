@@ -105,33 +105,6 @@ pub struct DocParseIn {
     pub text: Vec<u8>,
 }
 
-impl DocParseIn {
-    /// The block the handler is called with.
-    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
-        let mut out = Out::new(1);
-        out.text(&self.document).text(&self.target).blob(&self.text);
-        let mut block = BlockWriter::new();
-        block.record_out(tag::IN_EDITOR_DOC_PARSE, out)?;
-        Ok(block.finish())
-    }
-
-    /// Reads the block a handler was called with: `None` if it is not a `doc_parse` call's.
-    pub fn parse(input: &[u8]) -> Option<DocParseIn> {
-        let block = Block::parse(input).ok()?;
-        let record = block
-            .records()
-            .find(|r| r.tag == tag::IN_EDITOR_DOC_PARSE)?;
-        let mut rec = Rec::open(record.data)?;
-        let f = &mut rec.fields;
-        let call = DocParseIn {
-            document: String::from(f.text()?),
-            target: String::from(f.text()?),
-            text: f.blob()?.to_vec(),
-        };
-        rec.ends(1).then_some(call)
-    }
-}
-
 /// Any of the editor events a handler is told about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorCallIn {
@@ -142,6 +115,7 @@ pub enum EditorCallIn {
     Panel(PanelIn),
     PanelEvent(PanelEventIn),
     Overlay(OverlayIn),
+    DocParse(DocParseIn),
 }
 
 fn write_value(out: &mut Out, value: PageValue) {
@@ -252,6 +226,7 @@ impl EditorCallIn {
             EditorCallIn::Panel(_) => tag::IN_EDITOR_PANEL,
             EditorCallIn::PanelEvent(_) => tag::IN_EDITOR_PANEL_EVENT,
             EditorCallIn::Overlay(_) => tag::IN_EDITOR_OVERLAY,
+            EditorCallIn::DocParse(_) => tag::IN_EDITOR_DOC_PARSE,
         }
     }
 
@@ -280,6 +255,9 @@ impl EditorCallIn {
                 write_value(out, e.value);
             }
             EditorCallIn::Overlay(o) => o.write(out),
+            EditorCallIn::DocParse(d) => {
+                out.text(&d.document).text(&d.target).blob(&d.text);
+            }
         }
     }
 
@@ -334,6 +312,11 @@ impl EditorCallIn {
                     value: read_value(f)?,
                 }),
                 tag::IN_EDITOR_OVERLAY => EditorCallIn::Overlay(OverlayIn::read(f)?),
+                tag::IN_EDITOR_DOC_PARSE => EditorCallIn::DocParse(DocParseIn {
+                    document: String::from(f.text()?),
+                    target: String::from(f.text()?),
+                    text: f.blob()?.to_vec(),
+                }),
                 _ => continue,
             };
             return rec.ends(1).then_some(call);
@@ -349,6 +332,11 @@ mod tests {
 
     fn all() -> Vec<EditorCallIn> {
         vec![
+            EditorCallIn::DocParse(DocParseIn {
+                document: "joins".into(),
+                target: "wales_fwd".into(),
+                text: b"version = 1\n".to_vec(),
+            }),
             EditorCallIn::Open(OpenIn {
                 mode: "markers:place".into(),
                 target: "stage-41".into(),
@@ -416,17 +404,6 @@ mod tests {
                 selection_revision: 3,
             }),
         ]
-    }
-
-    #[test]
-    fn a_doc_parse_call_reads_back() {
-        let call = DocParseIn {
-            document: "joins".into(),
-            target: "wales_fwd".into(),
-            text: b"version = 1\n".to_vec(),
-        };
-        assert_eq!(DocParseIn::parse(&call.block().unwrap()), Some(call));
-        assert_eq!(DocParseIn::parse(&[]), None);
     }
 
     #[test]
