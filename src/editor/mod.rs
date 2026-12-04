@@ -19,6 +19,10 @@ pub mod load;
 #[cfg(debug_ui)]
 mod mod_overlays;
 #[cfg(debug_ui)]
+mod mod_ui;
+#[cfg(debug_ui)]
+mod mode;
+#[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
 mod panel;

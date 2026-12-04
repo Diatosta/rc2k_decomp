@@ -2,13 +2,13 @@
 //! to make sense (a choice has its selection among its options, a number its value in its range).
 
 use super::text::check_text;
-use super::{block_problem, open_block, read_record, too_many};
+use super::{block_problem, malformed, open_block, open_record, read_record, too_many};
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_CHOICE_OPTIONS, MAX_INTERFACE_OUTPUT_BYTES, MAX_LABEL_CHARS, MAX_LIST_ITEMS,
     MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
 };
-use rc2k_program::page::{Page, Widget};
+use rc2k_program::page::{MAX_NUMBER_DECIMALS, Page, Widget};
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
@@ -47,7 +47,12 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
         if widgets.len() == MAX_PAGE_WIDGETS {
             return Err(too_many("widgets", MAX_PAGE_WIDGETS));
         }
-        let widget = read_record(record.tag, record.data, 1, |f| Widget::read(record.tag, f))?;
+        let mut rec = open_record(record.tag, record.data)?;
+        let widget = Widget::read(record.tag, rec.version, &mut rec.fields)
+            .ok_or_else(|| malformed(record.tag))?;
+        if !rec.ends(Widget::version_of(record.tag)) {
+            return Err(malformed(record.tag));
+        }
         check_widget(&widget, &mut budget, &mut tokens, &mut items)?;
         widgets.push(widget);
     }
@@ -124,9 +129,15 @@ fn check_widget(
             max,
             step,
             value,
+            decimals,
         } => {
             token(*t)?;
             budget.label("number label", label, false)?;
+            if *decimals > MAX_NUMBER_DECIMALS {
+                return Err(Refusal::new(format!(
+                    "has a number with {decimals} decimals, more than the {MAX_NUMBER_DECIMALS} allowed"
+                )));
+            }
             if min > max || *step <= 0 || !(*min..=*max).contains(value) {
                 return Err(Refusal::new(format!(
                     "has a number {value} outside its range {min} to {max} or with the step {step}"
@@ -136,6 +147,10 @@ fn check_widget(
         Widget::Button { token: t, label } => {
             token(*t)?;
             budget.label("button label", label, false)?;
+        }
+        Widget::Fact { label, value } => {
+            budget.label("fact label", label, false)?;
+            budget.label("fact value", value, true)?;
         }
     }
     Ok(())
@@ -198,6 +213,7 @@ mod tests {
                 max: 9,
                 step: 1,
                 value: 9,
+                decimals: 0,
             },
             button(6),
         ]);
@@ -258,6 +274,7 @@ mod tests {
                 max: 1,
                 step: 1,
                 value: 3,
+                decimals: 0,
             }],
             vec![Widget::Number {
                 token: 1,
@@ -266,6 +283,7 @@ mod tests {
                 max: 9,
                 step: 0,
                 value: 3,
+                decimals: 0,
             }],
             vec![Widget::Number {
                 token: 1,
@@ -274,6 +292,7 @@ mod tests {
                 max: 9,
                 step: 1,
                 value: 10,
+                decimals: 0,
             }],
             vec![Widget::Button {
                 token: 1,

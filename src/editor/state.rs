@@ -24,6 +24,8 @@ pub enum Tool {
     Face,
     /// Pick the points a new wall runs along.
     Wall,
+    /// The tool of a mod's mode that is open: its clicks go to the mod's program.
+    Mod,
 }
 
 /// What the scene was made from: how the course file the stage was loaded from numbers the editor's
@@ -381,6 +383,8 @@ pub struct Editor {
     pub course_revision: u32,
     /// The overlays the mods' editor modes offer.
     pub mod_overlays: super::mod_overlays::ModOverlays,
+    /// The modes the mods offer, and the one that is open with its document.
+    pub modes: super::mode::ModState,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be
@@ -607,7 +611,7 @@ impl Editor {
     /// A way out of the editor asked for: it closes, or asks first when edits are unsaved.
     pub fn request_close(&mut self) {
         use rc2k_core::stage_edit::closing::{OnRequest, on_request};
-        match on_request(self.session.changed()) {
+        match on_request(self.unsaved()) {
             OnRequest::Close => self.close = true,
             OnRequest::Ask => self.confirm_close = true,
         }

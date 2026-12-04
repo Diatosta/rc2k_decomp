@@ -413,6 +413,7 @@ fn begin(
         quit_after: false,
         course_revision: 0,
         mod_overlays: super::mod_overlays::ModOverlays::default(),
+        modes: super::mode::ModState::default(),
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -920,7 +921,13 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             let corner = editor.tool == Tool::Move
                 && editor.mode == Mode::Corner
                 && super::panel::corner_at_centre(editor, &projection, centre);
-            if editor.tool != Tool::Move {
+            if editor.tool == Tool::Mod {
+                // The pad's pick is a click at the middle of the screen (in the window's pixels).
+                let [w, h] = [width as f32, height as f32];
+                editor.modes.requests.push(super::mode::Request::GameClick {
+                    at: [w / 2.0, h / 2.0],
+                });
+            } else if editor.tool != Tool::Move {
                 super::panel::add_corner(editor, &projection, centre);
             } else if corner {
                 editor.message = format!("{} corner point(s) chosen", editor.corners.len());
@@ -940,6 +947,8 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         // corners or points picked make (those tools have no use for a mode).
         if editor.tool == Tool::Move {
             super::panel::switch_mode(editor);
+        } else if editor.tool == Tool::Mod {
+            editor.modes.requests.push(super::mode::Request::Confirm);
         } else {
             super::panel::make_new(editor);
         }
@@ -992,8 +1001,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             // Escape answers the question: Cancel.
             editor.confirm_close = false;
             editor.quit_after = false;
-        } else if editor.merge_open {
-            // The merge menu closes by itself.
+        } else if editor.merge_open || editor.modes.popup.is_some() {
+            // The merge menu and a mod's popup close by themselves.
+        } else if editor.tool == Tool::Mod {
+            // The mod tool is told and let go; the next Escape closes the editor.
+            editor.modes.requests.push(super::mode::Request::Cancel);
         } else if editor.panels.help {
             editor.panels.help = false;
         } else {
@@ -1073,12 +1085,22 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 }
             }
             // Enter makes the new face or wall (Enter keeps a grab: that is below).
-            if pressed(key::ENTER) && editor.tool != Tool::Move {
+            if pressed(key::ENTER) && editor.tool == Tool::Mod {
+                editor.modes.requests.push(super::mode::Request::Confirm);
+            } else if pressed(key::ENTER) && editor.tool != Tool::Move {
                 super::panel::make_new(editor);
             }
         }
         if pressed(key::G) && editor.grab.is_none() {
             editor.asks.grab = true;
+        }
+        if let Some(open) = &editor.modes.open
+            && editor.grab.is_none()
+            && editor.drag.is_none()
+        {
+            let held = super::mod_ui::modifier_bits(down(key::SHIFT), false, down(key::ALT));
+            let asks = super::mod_ui::keys_to_requests(open, held, pressed);
+            editor.modes.requests.extend(asks);
         }
         if pressed(key::Z) && editor.grab.is_none() {
             editor.wireframe = !editor.wireframe;
@@ -1134,6 +1156,14 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::J) {
             editor.asks.merge = true;
+        }
+        if let Some(open) = &editor.modes.open
+            && editor.grab.is_none()
+            && editor.drag.is_none()
+        {
+            let held = super::mod_ui::modifier_bits(down(key::SHIFT), true, down(key::ALT));
+            let asks = super::mod_ui::keys_to_requests(open, held, pressed);
+            editor.modes.requests.extend(asks);
         }
         if pressed(key::S) {
             super::panel::save_now(editor);

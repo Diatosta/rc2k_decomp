@@ -12,7 +12,7 @@ use crate::block::Fields;
 use crate::limits::*;
 use crate::query::QueryArgs;
 use crate::tags::query as tag;
-use crate::wire::Out;
+use crate::wire::{Out, Rec};
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -322,6 +322,29 @@ impl Header {
             total: f.u32()?,
         })
     }
+}
+
+/// Reads the answer of an editor topic: its header and its items, each read with `read`. `None`:
+/// not an answer of the topic (a record that is cut, or not the topic's).
+pub fn read_answer<T>(
+    bytes: &[u8],
+    topic: EditorTopic,
+    read: impl Fn(&mut Fields<'_>) -> Option<T>,
+) -> Option<(Header, Vec<T>)> {
+    let block = crate::block::Block::parse(bytes).ok()?;
+    let mut header = None;
+    let mut items = Vec::new();
+    for record in block.records() {
+        let mut rec = Rec::open(record.data)?;
+        if record.tag == Header::TAG {
+            header = Some(Header::read(&mut rec.fields)?);
+        } else if record.tag == topic.item_tag() {
+            items.push(read(&mut rec.fields)?);
+        } else {
+            return None;
+        }
+    }
+    Some((header?, items))
 }
 
 fn write_place(out: &mut Out, p: &[i32; 3]) {

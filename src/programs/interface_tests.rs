@@ -71,6 +71,7 @@ fn registrations(regs: &[(Event, u32, Param)]) -> Vec<u8> {
             })
             .collect(),
         resources: Vec::new(),
+        modes: Vec::new(),
     };
     let mut block = BlockWriter::new();
     init.write(&mut block).unwrap();
@@ -998,6 +999,7 @@ mod editor_overlay {
         InitOut {
             registrations: Vec::new(),
             resources: Vec::new(),
+            modes: Vec::new(),
         }
         .write(&mut block)
         .unwrap();
@@ -1285,6 +1287,7 @@ mod editor_overlay {
                     param: Param::None,
                 }],
                 resources: Vec::new(),
+                modes: Vec::new(),
             }
             .write(&mut block)
             .unwrap();
@@ -1596,5 +1599,364 @@ mod editor_overlay {
         // The mode's id starts with the id of the mod the module goes into.
         m.id = "ex4poles:edit".into();
         std::fs::write(path, picked_face_poles(&m)).unwrap();
+    }
+}
+
+/// The sample editor mod `markers` (a program in Rust, built here) against the host: what it
+/// registers, and what it answers to a tool's click, a command and its popup, the panel's events,
+/// the panel and the overlay, with the document kept and changed by the game from its ops.
+mod editor_markers {
+    use super::*;
+    use rc2k_core::programs::editor::ops::decode_ops;
+    use rc2k_core::programs::editor::overlay3::{Overlay3, Prim, decode_overlay};
+    use rc2k_core::programs::editor::queries::{EditorSnapshot, Revisions, entries_of};
+    use rc2k_core::programs::interface::page::decode_page;
+    use rc2k_core::stage_edit::document::view::fields_of;
+    use rc2k_core::stage_edit::document::{Document, Home, Schema};
+    use rc2k_core::stage_edit::image::{CourseImage, HEADER};
+    use rc2k_program::editor::calls::{
+        ClickIn, CommandIn, EditorCallIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent,
+        ToolIn,
+    };
+    use rc2k_program::editor::entry::Value;
+    use rc2k_program::editor::event::EditorEvent;
+    use rc2k_program::editor::ops::{Op, Selection};
+    use rc2k_program::editor::query::SelectionRecord;
+    use rc2k_program::page::{Page, PageValue, Widget};
+
+    const UNIT: i32 = 65536;
+
+    struct Rig {
+        host: InterfaceHost,
+        handler: u32,
+        document: Document,
+        places: Vec<[i32; 3]>,
+    }
+
+    impl Rig {
+        fn new() -> Rig {
+            let wasm = super::super::tests::built_program("markers");
+            let mut host = host("markers", wasm);
+            let mode = host
+                .editor_modes("markers", &mut sources)
+                .pop()
+                .expect("the sample registers its mode");
+            Rig {
+                handler: mode.handler,
+                document: Document::new(Schema::from_mode(&mode).unwrap(), Home::ModFolder),
+                host,
+                places: Vec::new(),
+            }
+        }
+
+        fn snapshot(&self) -> Arc<EditorSnapshot> {
+            Arc::new(EditorSnapshot {
+                image: Arc::new(CourseImage {
+                    header: [0; HEADER],
+                    points: Vec::new(),
+                    faces: Vec::new(),
+                }),
+                sources: vec!["the test course".into()],
+                origins: Vec::new(),
+                hidden: Default::default(),
+                revisions: Revisions {
+                    course: 0,
+                    document: self.document.revision() as u32,
+                    selection: 0,
+                },
+                selection: SelectionRecord {
+                    faces: Vec::new(),
+                    places: self.places.clone(),
+                    hover: None,
+                    tool: "put".into(),
+                },
+                frame: None,
+                documents: entries_of(&self.document),
+            })
+        }
+
+        /// The ops the handler answers an event with, applied to the document like the editor
+        /// does; the effects (status, selection, popup) are given back.
+        fn ops(&mut self, event: EditorEvent, call: EditorCallIn) -> Vec<Op> {
+            let reply = self.host.call_editor(
+                "markers",
+                self.handler,
+                event,
+                &call,
+                self.snapshot(),
+                &mut sources,
+                |bytes| decode_ops(event, bytes).map_err(|e| e.0),
+            );
+            let crate::programs::interface::EditorCall::Done(ops) = reply else {
+                panic!("the call failed: {reply:?}");
+            };
+            self.document.apply_ops(&ops, &0u32).unwrap().effects
+        }
+
+        fn page(&mut self, entries: Vec<u32>) -> Page {
+            let call = EditorCallIn::Panel(PanelIn {
+                section: "list".into(),
+                document_revision: 0,
+                selection_revision: 0,
+                entries,
+            });
+            let reply = self.host.call_editor(
+                "markers",
+                self.handler,
+                EditorEvent::Panel,
+                &call,
+                self.snapshot(),
+                &mut sources,
+                |bytes| decode_page(bytes).map_err(|e| e.0),
+            );
+            let crate::programs::interface::EditorCall::Done(page) = reply else {
+                panic!("the call failed: {reply:?}");
+            };
+            page
+        }
+
+        fn drawing(&mut self) -> Overlay3 {
+            let call = EditorCallIn::Overlay(rc2k_program::editor::overlay3::OverlayIn {
+                id: "pins".into(),
+                course_revision: 0,
+                document_revision: self.document.revision() as u32,
+                selection_revision: 0,
+            });
+            let reply = self.host.call_editor(
+                "markers",
+                self.handler,
+                EditorEvent::Overlay,
+                &call,
+                self.snapshot(),
+                &mut sources,
+                |bytes| decode_overlay(bytes).map_err(|e| e.0),
+            );
+            let crate::programs::interface::EditorCall::Done(drawing) = reply else {
+                panic!("the call failed: {reply:?}");
+            };
+            drawing
+        }
+
+        fn click(&mut self, at: [i32; 3]) -> Vec<Op> {
+            self.ops(
+                EditorEvent::Tool,
+                EditorCallIn::Tool(ToolIn {
+                    tool: "put".into(),
+                    event: ToolEvent::Click(ClickIn {
+                        face: Some(3),
+                        place: Some(at),
+                        screen: [10, 10],
+                        modifiers: 0,
+                    }),
+                }),
+            )
+        }
+
+        fn names(&self) -> Vec<String> {
+            let kind = self.document.schema().kinds()[0].clone();
+            self.document
+                .entries()
+                .iter()
+                .map(|e| {
+                    let fields = fields_of(&kind, &e.payload).unwrap();
+                    match &fields[0].value {
+                        Some(Value::Text(t)) => t.clone(),
+                        other => panic!("{other:?}"),
+                    }
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn the_sample_registers_a_mode_with_a_tool_commands_a_panel_and_an_overlay() {
+        let mut rig = Rig::new();
+        let mode = rig
+            .host
+            .editor_modes("markers", &mut sources)
+            .pop()
+            .unwrap();
+        assert_eq!(mode.id, "markers:place");
+        assert_eq!(mode.tools.len(), 1);
+        assert_eq!(mode.tools[0].key.unwrap().name(), "K");
+        let keys: Vec<String> = mode
+            .commands
+            .iter()
+            .filter_map(|c| c.key.map(|k| k.name()))
+            .collect();
+        assert_eq!(keys, ["P", "Ctrl+K"]);
+        assert_eq!((mode.panels.len(), mode.overlays.len()), (1, 1));
+        assert_eq!(rig.host.status("markers"), Some(Status::Running));
+    }
+
+    #[test]
+    fn a_click_with_the_tool_adds_a_marker_that_undo_takes_back() {
+        let mut rig = Rig::new();
+        let open = rig.ops(
+            EditorEvent::Open,
+            EditorCallIn::Open(OpenIn {
+                mode: "markers:place".into(),
+                target: "stage-41".into(),
+                faces: 10,
+            }),
+        );
+        assert!(matches!(
+            open.as_slice(),
+            [Op::Status { refused: false, .. }]
+        ));
+        let effects = rig.click([2 * UNIT, UNIT, 5 * UNIT]);
+        assert!(matches!(effects.as_slice(), [Op::Status { text, .. }] if text == "Marker 1 put"));
+        assert_eq!(rig.names(), ["Marker 1"]);
+        rig.click([4 * UNIT, UNIT, 5 * UNIT]);
+        assert_eq!(rig.names(), ["Marker 1", "Marker 2"]);
+        assert_eq!(rig.document.history_len().0, 2);
+        rig.document.undo().unwrap();
+        assert_eq!(rig.names(), ["Marker 1"]);
+        // A click that met nothing says so and changes nothing.
+        let reply = rig.ops(
+            EditorEvent::Tool,
+            EditorCallIn::Tool(ToolIn {
+                tool: "put".into(),
+                event: ToolEvent::Click(ClickIn {
+                    face: None,
+                    place: None,
+                    screen: [0, 0],
+                    modifiers: 0,
+                }),
+            }),
+        );
+        assert!(matches!(
+            reply.as_slice(),
+            [Op::Status { refused: true, .. }]
+        ));
+        assert_eq!(rig.names().len(), 1);
+    }
+
+    #[test]
+    fn the_panel_lists_the_markers_and_a_row_chooses_and_shows_one() {
+        let mut rig = Rig::new();
+        rig.click([2 * UNIT, UNIT, 5 * UNIT]);
+        let page = rig.page(Vec::new());
+        assert!(page.widgets.iter().any(|w| matches!(
+            w,
+            Widget::Fact { label, value } if label == "Markers" && value == "1"
+        )));
+        assert!(page.widgets.iter().any(|w| matches!(
+            w,
+            Widget::Number {
+                decimals: 2,
+                value: 300,
+                ..
+            }
+        )));
+        let Some(Widget::List(rows)) = page.widgets.iter().find(|w| matches!(w, Widget::List(_)))
+        else {
+            panic!("a list of the markers: {page:?}");
+        };
+        assert_eq!(rows[0].label, "Marker 1");
+        let id = rig.document.entries()[0].id;
+        let effects = rig.ops(
+            EditorEvent::PanelEvent,
+            EditorCallIn::PanelEvent(PanelEventIn {
+                section: "list".into(),
+                token: rows[0].token,
+                value: PageValue::Index(0),
+            }),
+        );
+        assert!(effects.contains(&Op::Select(Selection::Entries(vec![id]))));
+        assert!(effects.contains(&Op::FocusCamera([2 * UNIT, UNIT, 5 * UNIT])));
+        // The height the panel sets is the height of the next marker.
+        rig.ops(
+            EditorEvent::PanelEvent,
+            EditorCallIn::PanelEvent(PanelEventIn {
+                section: "list".into(),
+                token: 2,
+                value: PageValue::Int(450),
+            }),
+        );
+        rig.click([UNIT, UNIT, UNIT]);
+        let kind = rig.document.schema().kinds()[0].clone();
+        let tall = fields_of(&kind, &rig.document.entries()[1].payload).unwrap();
+        assert_eq!(tall[2].value, Some(Value::Milli(4500)));
+    }
+
+    #[test]
+    fn the_overlay_draws_a_pole_a_diamond_and_the_name_of_each_marker() {
+        let mut rig = Rig::new();
+        assert!(rig.drawing().prims.is_empty());
+        rig.click([2 * UNIT, UNIT, 5 * UNIT]);
+        let drawing = rig.drawing();
+        assert_eq!(drawing.prims.len(), 3, "{drawing:?}");
+        let Prim::Line { a, b, .. } = &drawing.prims[0] else {
+            panic!("a pole first");
+        };
+        assert_eq!((*a, *b), ([2.0, 1.0, 5.0], [2.0, 4.0, 5.0]));
+        assert!(matches!(&drawing.prims[2], Prim::Label { text, .. } if text == "Marker 1"));
+    }
+
+    #[test]
+    fn a_command_with_a_popup_renames_the_chosen_marker_in_one_undo_step() {
+        let mut rig = Rig::new();
+        rig.click([UNIT, UNIT, UNIT]);
+        let id = rig.document.entries()[0].id;
+        let popup = rig.ops(
+            EditorEvent::Command,
+            EditorCallIn::Command(CommandIn {
+                command: "rename".into(),
+                modifiers: 0,
+                entries: vec![id],
+            }),
+        );
+        let [Op::Popup { items }] = popup.as_slice() else {
+            panic!("a popup: {popup:?}");
+        };
+        assert_eq!(
+            items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>()[..2],
+            ["Start", "Finish"]
+        );
+        let picked = items[1].token;
+        rig.ops(
+            EditorEvent::MenuPick,
+            EditorCallIn::MenuPick(MenuPickIn {
+                command: "rename".into(),
+                token: picked,
+                entries: vec![id],
+            }),
+        );
+        assert_eq!(rig.names(), ["Finish"]);
+        assert_eq!(rig.document.history_len().0, 2);
+        rig.document.undo().unwrap();
+        assert_eq!(rig.names(), ["Marker 1"]);
+    }
+
+    #[test]
+    fn a_command_on_the_picked_corner_and_the_clear_command_work_from_the_selection_and_the_document()
+     {
+        let mut rig = Rig::new();
+        rig.places = vec![[3 * UNIT, UNIT, 3 * UNIT]];
+        let command = |rig: &mut Rig, name: &str| {
+            rig.ops(
+                EditorEvent::Command,
+                EditorCallIn::Command(CommandIn {
+                    command: name.into(),
+                    modifiers: 0,
+                    entries: Vec::new(),
+                }),
+            )
+        };
+        command(&mut rig, "at_corner");
+        command(&mut rig, "at_corner");
+        assert_eq!(rig.names(), ["Marker 1", "Marker 2"]);
+        command(&mut rig, "clear");
+        assert!(rig.names().is_empty());
+        // The two removed in one step come back together.
+        rig.document.undo().unwrap();
+        assert_eq!(rig.names().len(), 2);
+        rig.places.clear();
+        let said = command(&mut rig, "at_corner");
+        assert!(matches!(
+            said.as_slice(),
+            [Op::Status { refused: true, .. }]
+        ));
     }
 }

@@ -90,6 +90,14 @@ pub mod interface {
     pub const IN_HUD_CAR: u16 = 0x0209;
     /// Input of `editor.overlay`, once: which overlay and what the drawing depends on.
     pub const IN_EDITOR_OVERLAY: u16 = 0x020C;
+    /// Input of `editor.open`, `editor.tool`, `editor.command`, `editor.menu_pick`, `editor.panel`
+    /// and `editor.panel_event`, once each (`editor::calls`).
+    pub const IN_EDITOR_OPEN: u16 = 0x020D;
+    pub const IN_EDITOR_TOOL: u16 = 0x020E;
+    pub const IN_EDITOR_COMMAND: u16 = 0x020F;
+    pub const IN_EDITOR_MENU_PICK: u16 = 0x0210;
+    pub const IN_EDITOR_PANEL: u16 = 0x0211;
+    pub const IN_EDITOR_PANEL_EVENT: u16 = 0x0212;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
@@ -117,6 +125,8 @@ pub mod interface {
     pub const OUT_WIDGET_TOGGLE: u16 = 0x028B;
     pub const OUT_WIDGET_NUMBER: u16 = 0x028C;
     pub const OUT_WIDGET_BUTTON: u16 = 0x028D;
+    /// A two-column line: a label and a value that cannot be changed.
+    pub const OUT_WIDGET_FACT: u16 = 0x028E;
 
     /// Output of `hud.frame`: a draw command each, in the order they are drawn.
     pub const OUT_DRAW_ANCHOR: u16 = 0x0290;
@@ -170,6 +180,7 @@ pub mod interface {
         OUT_WIDGET_TOGGLE,
         OUT_WIDGET_NUMBER,
         OUT_WIDGET_BUTTON,
+        OUT_WIDGET_FACT,
     ];
     pub const DRAW_TAGS: &[u16] = &[
         OUT_DRAW_ANCHOR,
@@ -264,6 +275,12 @@ mod tests {
             IN_RESULTS,
             IN_TOKEN,
             IN_EDITOR_OVERLAY,
+            IN_EDITOR_OPEN,
+            IN_EDITOR_TOOL,
+            IN_EDITOR_COMMAND,
+            IN_EDITOR_MENU_PICK,
+            IN_EDITOR_PANEL,
+            IN_EDITOR_PANEL_EVENT,
         ];
         let mut outputs = Vec::new();
         for set in [

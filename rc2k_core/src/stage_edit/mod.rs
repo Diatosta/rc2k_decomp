@@ -28,6 +28,7 @@ pub mod session;
 pub mod texture_catalogue;
 pub mod texture_sets;
 pub mod thumbnail;
+pub mod timeline;
 pub mod view;
 pub mod weld;
 pub mod wheel;

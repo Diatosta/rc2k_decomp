@@ -90,6 +90,34 @@ pub(crate) fn call_overlay(
     })
 }
 
+/// Calls the mod's editor handler for any editor event (`InterfaceHost::call_editor`).
+pub(crate) fn call_editor<T>(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+    handler: u32,
+    event: rc2k_program::editor::event::EditorEvent,
+    call: &rc2k_program::editor::calls::EditorCallIn,
+    snapshot: std::sync::Arc<rc2k_core::programs::editor::queries::EditorSnapshot>,
+    decode: impl FnOnce(&[u8]) -> Result<T, String>,
+) -> crate::programs::interface::EditorCall<T> {
+    with(|host| {
+        host.call_editor(
+            mod_id,
+            handler,
+            event,
+            call,
+            snapshot,
+            &mut |id| crate::programs::answers::take(o, id),
+            decode,
+        )
+    })
+}
+
+/// The name of the mod, for what the editor shows of its modes.
+pub(crate) fn mod_name(mod_id: &str) -> Option<String> {
+    host().as_ref().and_then(|h| h.mod_name(mod_id))
+}
+
 /// Whether the mod has an interface program.
 pub(crate) fn has_interface(mod_id: &str) -> bool {
     host().as_ref().is_some_and(|h| h.has_program(mod_id))
