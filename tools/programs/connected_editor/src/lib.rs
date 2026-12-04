@@ -10,8 +10,10 @@
 #![deny(unsafe_code)]
 
 mod merge;
+mod ranges;
 
 use merge::{CornerAt, merge_places};
+use ranges::runs;
 use rc2k_joined::doc_entries::{self, DocEntry, MODE};
 use rc2k_joined::editor_mode::{self, C_HIDE, C_MERGE, C_MOVE, C_PICTURE};
 use rc2k_joined::join_doc::Entry;
@@ -29,6 +31,7 @@ use rc2k_program::editor::query::{
 };
 use rc2k_program::event::Event;
 use rc2k_program::guest::{Failure, Level, editor_query, log};
+use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
 use rc2k_program::menu::{
     EntriesIn, EntriesOut, Entry as MenuEntry, Order, PickIn, Place, Visibility,
 };
@@ -47,12 +50,39 @@ const ROOM: usize = 192 << 10;
 const MOST_FACES: usize = 12;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
 const NEAR_MM: i64 = 40;
-/// Gaps in point numbers that are asked for in one range.
-const POINT_GAP: u32 = 64;
-/// The most ranges of points one command asks for.
-const MOST_RANGES: usize = 8;
+/// The most points one question asks for (the game's limit of one answer is 4096).
+const POINT_SPAN: u32 = 2048;
+/// The most faces one question asks for.
+const FACE_SPAN: u32 = 64;
+/// The most places one command works on: each takes a question of the call's few.
+const MOST_PLACES: usize = 8;
 /// Course units in a metre.
 const UNITS: f64 = 65536.0;
+
+thread_local! {
+    /// How many questions the call being answered has asked the game.
+    static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// A call begins: it has asked nothing yet.
+fn begin_call() {
+    ASKED.with(|a| a.set(0));
+}
+
+/// How many more questions the call may ask the game (the game allows a few to one call).
+fn questions_left() -> usize {
+    (MAX_EDITOR_QUERIES_PER_CALL - ASKED.with(std::cell::Cell::get)) as usize
+}
+
+/// Asks the game `query`, counted against the call's questions; refused, in words, once they are
+/// used.
+fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
+    if questions_left() == 0 {
+        return Err("the command needs more questions than the game allows a call".into());
+    }
+    ASKED.with(|a| a.set(a.get() + 1));
+    editor_query(query, ROOM).map_err(|e| e.to_string())
+}
 
 /// The panel's tokens.
 const T_DX: u32 = 1;
@@ -171,7 +201,7 @@ fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
 // ---- what the game says about the course -----------------------------------------------------
 
 fn info() -> Result<Info, String> {
-    let bytes = editor_query(&EditorQuery::Info, ROOM).map_err(|e| format!("the course: {e}"))?;
+    let bytes = ask(&EditorQuery::Info).map_err(|e| format!("the course: {e}"))?;
     let (_, mut items) = read_answer(&bytes, EditorTopic::Info, Info::read)
         .ok_or("the course's counts do not read")?;
     items
@@ -180,27 +210,39 @@ fn info() -> Result<Info, String> {
 }
 
 fn selection() -> Result<SelectionRecord, String> {
-    let bytes =
-        editor_query(&EditorQuery::Selection, ROOM).map_err(|e| format!("the selection: {e}"))?;
+    let bytes = ask(&EditorQuery::Selection).map_err(|e| format!("the selection: {e}"))?;
     let (_, mut items) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)
         .ok_or("the selection does not read")?;
     items.pop().ok_or_else(|| "no selection".to_owned())
 }
 
-fn face(number: u32) -> Result<FaceRecord, String> {
-    let bytes = editor_query(
-        &EditorQuery::Faces {
-            start: number,
-            count: 1,
-        },
-        ROOM,
-    )
-    .map_err(|e| format!("face {number}: {e}"))?;
-    let (_, mut items) =
-        read_answer(&bytes, EditorTopic::Faces, FaceRecord::read).ok_or("a face does not read")?;
-    items
-        .pop()
-        .ok_or_else(|| format!("face {number} is not there"))
+/// The faces numbered `numbers`, in that order: each question asks for a run of faces close
+/// together in the course.
+fn faces(numbers: &[u32]) -> Result<Vec<FaceRecord>, String> {
+    let ranges = runs(numbers, FACE_SPAN);
+    if ranges.len() > questions_left() {
+        return Err("the faces are spread over too much of the course to look at".into());
+    }
+    let mut found: HashMap<u32, FaceRecord> = HashMap::new();
+    for (first, last) in ranges {
+        let bytes = ask(&EditorQuery::Faces {
+            start: first,
+            count: last - first + 1,
+        })
+        .map_err(|e| format!("faces {first} to {last}: {e}"))?;
+        let (_, items) = read_answer(&bytes, EditorTopic::Faces, FaceRecord::read)
+            .ok_or("a face does not read")?;
+        found.extend(items.into_iter().map(|f| (f.number, f)));
+    }
+    numbers
+        .iter()
+        .map(|n| {
+            found
+                .get(n)
+                .copied()
+                .ok_or_else(|| format!("face {n} is not there"))
+        })
+        .collect()
 }
 
 /// The corner points of a drawn face, in the engine's order (a triangle has three).
@@ -217,22 +259,27 @@ fn corners_of(f: &FaceRecord) -> Vec<u32> {
     out
 }
 
-/// The faces with a corner at `place` and which corner it is of each, as the game numbers them.
-fn corners_at(place: [i32; 3], points: &mut Points) -> Result<Vec<(FaceRecord, usize)>, String> {
+/// The faces with a corner near `place`.
+fn faces_near(place: [i32; 3]) -> Result<Vec<FaceRecord>, String> {
     let mm = |u: i32| (i64::from(u) * 1000 + 32768).div_euclid(65536);
-    let bytes = editor_query(
-        &EditorQuery::FacesNear {
-            x_mm: mm(place[0]),
-            z_mm: mm(place[2]),
-            radius_mm: NEAR_MM,
-        },
-        ROOM,
-    )
+    let bytes = ask(&EditorQuery::FacesNear {
+        x_mm: mm(place[0]),
+        z_mm: mm(place[2]),
+        radius_mm: NEAR_MM,
+    })
     .map_err(|e| format!("the faces near a place: {e} (pick a place with fewer faces round it)"))?;
     let (_, faces) = read_answer(&bytes, EditorTopic::FacesNear, FaceRecord::read)
         .ok_or("the faces near a place do not read")?;
-    let numbers: Vec<u32> = faces.iter().flat_map(corners_of).collect();
-    points.fetch(&numbers)?;
+    Ok(faces)
+}
+
+/// Of `faces` (near `place`), those with a corner at it and which corner it is of each, as the game
+/// numbers them; the points of the corners are in `points`.
+fn corners_at(
+    place: [i32; 3],
+    faces: Vec<FaceRecord>,
+    points: &Points,
+) -> Vec<(FaceRecord, usize)> {
     let mut found = Vec::new();
     for f in faces {
         let corners = corners_of(&f);
@@ -240,7 +287,7 @@ fn corners_at(place: [i32; 3], points: &mut Points) -> Result<Vec<(FaceRecord, u
             found.push((f, k));
         }
     }
-    Ok(found)
+    found
 }
 
 /// Points of the course the command has asked for.
@@ -254,33 +301,23 @@ impl Points {
         self.places.get(&n).copied()
     }
 
-    /// Asks for the points `numbers` name, in ranges of numbers close to one another.
+    /// Asks for the points `numbers` name, in as few questions as can be (the calls' few are
+    /// shared with the other questions): refused when the points are too spread to ask for.
     fn fetch(&mut self, numbers: &[u32]) -> Result<(), String> {
-        let mut wanted: Vec<u32> = numbers
+        let wanted: Vec<u32> = numbers
             .iter()
             .copied()
             .filter(|n| !self.places.contains_key(n))
             .collect();
-        wanted.sort_unstable();
-        wanted.dedup();
-        let mut ranges: Vec<(u32, u32)> = Vec::new();
-        for n in wanted {
-            match ranges.last_mut() {
-                Some((_, end)) if n - *end <= POINT_GAP => *end = n,
-                _ => ranges.push((n, n)),
-            }
-        }
-        if ranges.len() > MOST_RANGES {
+        let ranges = runs(&wanted, POINT_SPAN);
+        if ranges.len() > questions_left() {
             return Err("the faces there are spread over too much of the course to look at".into());
         }
         for (first, last) in ranges {
-            let bytes = editor_query(
-                &EditorQuery::Points {
-                    start: first,
-                    count: last - first + 1,
-                },
-                ROOM,
-            )
+            let bytes = ask(&EditorQuery::Points {
+                start: first,
+                count: last - first + 1,
+            })
             .map_err(|e| format!("points {first} to {last}: {e}"))?;
             let (_, items) = read_answer(&bytes, EditorTopic::Points, PointRecord::read)
                 .ok_or("the points do not read")?;
@@ -363,11 +400,7 @@ fn picked_faces(points: &mut Points) -> Result<Vec<(u32, FaceRecord, FaceRef)>, 
         return Err(format!("pick {MOST_FACES} faces at most"));
     }
     let sources = info()?.sources;
-    let records = picked
-        .faces
-        .iter()
-        .map(|&n| face(n))
-        .collect::<Result<Vec<_>, _>>()?;
+    let records = faces(&picked.faces)?;
     let numbers: Vec<u32> = records.iter().flat_map(corners_of).collect();
     points.fetch(&numbers)?;
     let mut out = Vec::new();
@@ -435,9 +468,18 @@ fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
     if picked.places.is_empty() {
         return Err("pick a corner place first".into());
     }
-    let mut out = Vec::new();
+    if picked.places.len() > MOST_PLACES {
+        return Err(format!("pick {MOST_PLACES} places at most"));
+    }
+    let mut near = Vec::new();
     for &place in &picked.places {
-        let here = corners_at(place, points)?;
+        near.push(faces_near(place)?);
+    }
+    let numbers: Vec<u32> = near.iter().flatten().flat_map(corners_of).collect();
+    points.fetch(&numbers)?;
+    let mut out = Vec::new();
+    for (&place, faces) in picked.places.iter().zip(near) {
+        let here = corners_at(place, faces, points);
         if here.is_empty() {
             return Err("no face has a corner at a picked place".into());
         }
@@ -470,11 +512,11 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
         _ => return Err("no such choice".into()),
     };
     let mut points = Points::default();
+    let sources = info()?.sources;
     let places = picked_places(&mut points)?;
     if places.len() < 2 {
         return Err("pick two places first".into());
     }
-    let sources = info()?.sources;
     let numbered: Vec<Vec<CornerAt>> = places
         .iter()
         .map(|(here, _)| here.iter().map(|(f, k)| (f.number as usize, *k)).collect())
@@ -525,8 +567,8 @@ fn move_places() -> Result<Vec<Op>, String> {
         return Err("set a move in the panel first".into());
     }
     let mut points = Points::default();
-    let places = picked_places(&mut points)?;
     let sources = info()?.sources;
+    let places = picked_places(&mut points)?;
     let mut ops = Vec::new();
     for (here, _) in &places {
         for (f, corner) in here {
@@ -569,14 +611,11 @@ fn run(command: &str) -> Vec<Op> {
 
 fn panel() -> Result<Page, String> {
     let total = {
-        let bytes = editor_query(
-            &EditorQuery::Document {
-                name: doc_entries::DOCUMENT.into(),
-                start: 0,
-                count: 1,
-            },
-            ROOM,
-        )
+        let bytes = ask(&EditorQuery::Document {
+            name: doc_entries::DOCUMENT.into(),
+            start: 0,
+            count: 1,
+        })
         .map_err(|e| format!("the document: {e}"))?;
         read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
             .ok_or("the document does not read")?
@@ -672,7 +711,8 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
 }
 
 /// Where a name's face is, in metres, if it can be told cheaply: a made face by its centre, a stage's
-/// face by asking the game once (up to `budget` such questions a drawing).
+/// face by asking the game (up to `budget` such faces a drawing, and while the call has questions
+/// left).
 fn centre_at(name: &FaceRef, info: &Info, revision: u32, budget: &mut u32) -> Option<[f32; 3]> {
     if let Some(c) = name.centre {
         return Some(c.map(|v| v as f32));
@@ -681,7 +721,8 @@ fn centre_at(name: &FaceRef, info: &Info, revision: u32, budget: &mut u32) -> Op
     if let Some(known) = CENTRES.with(|c| c.borrow().1.get(&(stage, number)).copied()) {
         return known;
     }
-    if *budget == 0 {
+    // A face takes a question, and one more for its points (a few when they are far apart).
+    if *budget == 0 || questions_left() < 2 {
         return None;
     }
     *budget -= 1;
@@ -690,13 +731,17 @@ fn centre_at(name: &FaceRef, info: &Info, revision: u32, budget: &mut u32) -> Op
         .iter()
         .position(|s| *s == format!("stage {stage}"))? as u16;
     let found = (|| {
-        let bytes = editor_query(&EditorQuery::FacesOfOrigin { source, number }, ROOM).ok()?;
+        let bytes = ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
         let (_, faces) = read_answer(&bytes, EditorTopic::FacesOfOrigin, FaceRecord::read)?;
         let f = faces.first()?;
         let mut points = Points::default();
         points.fetch(&corners_of(f)).ok()?;
         centre_of(f, &points).ok().map(|c| c.map(|v| v as f32))
     })();
+    // A face the call had no questions left for is asked again by the next drawing.
+    if found.is_none() && questions_left() == 0 {
+        return None;
+    }
     CENTRES.with(|c| {
         let mut c = c.borrow_mut();
         if c.0 != revision {
@@ -709,14 +754,11 @@ fn centre_at(name: &FaceRef, info: &Info, revision: u32, budget: &mut u32) -> Op
 
 /// A marker and a word over each face an entry names.
 fn drawing() -> Result<Vec<Overlay3Cmd>, String> {
-    let bytes = editor_query(
-        &EditorQuery::Document {
-            name: doc_entries::DOCUMENT.into(),
-            start: 0,
-            count: 512,
-        },
-        ROOM,
-    )
+    let bytes = ask(&EditorQuery::Document {
+        name: doc_entries::DOCUMENT.into(),
+        start: 0,
+        count: 512,
+    })
     .map_err(|e| format!("the document: {e}"))?;
     let (header, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
         .ok_or("the document does not read")?;
@@ -823,6 +865,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
+    begin_call();
     match handler {
         editor_mode::EDITOR => answer(input).map_err(Failure),
         ENTRIES => entries(input),
