@@ -64,6 +64,16 @@ pub fn compare_split_times(
     }
     let c = compare_known(time, &kept, |c| nations[c]);
     let f = c.figures;
+    if course {
+        crate::program_log::log(&format!(
+            "race::course_splits: place {} at {time} against {} drives: place {}, {} behind, {} ahead",
+            car.splits_recorded + 1,
+            kept.iter().flatten().count(),
+            f.place as i32,
+            f.gap_behind as i32,
+            f.gap_ahead as i32
+        ));
+    }
     for (k, v) in [
         f.place,
         f.gap_ahead,

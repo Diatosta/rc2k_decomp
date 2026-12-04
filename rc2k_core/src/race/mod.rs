@@ -9,6 +9,7 @@ pub mod car_marks;
 pub mod car_parts;
 pub mod cars;
 pub mod checkpoints;
+pub mod course_rules;
 pub mod credits;
 pub mod extended_course;
 pub mod face_drawing;

@@ -27,6 +27,7 @@ pub(crate) mod course_hash;
 pub(crate) mod course_lists_store;
 pub(crate) mod course_places;
 pub(crate) mod course_places_store;
+pub(crate) mod course_rules;
 pub(crate) mod course_splits;
 pub(crate) mod course_store;
 mod create_controls;

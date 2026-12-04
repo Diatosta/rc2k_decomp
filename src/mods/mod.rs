@@ -1437,6 +1437,15 @@ pub fn settings_of(place: usize) -> Vec<SettingRow> {
         .collect()
 }
 
+/// The values the player chose for the settings of the mod `id`, the defaults for those not
+/// chosen; none for a mod that is not read.
+pub fn resolved_settings(id: &str) -> Option<Resolved> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    let m = accepted_of(&s.folders, id)?;
+    Some(s.saved.resolve(id, &m.manifest.settings).0)
+}
+
 /// The settings of the mod `id` as a program's `settings` query tells them: each with the value
 /// the player chose. Refused, in words, when the mod's settings are not ones a program is told of.
 pub fn setting_records(id: &str) -> Result<Vec<rc2k_program::query::SettingRecord>, String> {

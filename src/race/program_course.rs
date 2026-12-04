@@ -35,6 +35,8 @@ pub struct Chosen {
     pub args: Vec<(String, i64)>,
     /// The stages, in the order driven.
     pub stages: Vec<StageInput>,
+    /// The rules of play on the course, with the settings they read as the player chose them.
+    pub rules: rc2k_core::mods::rally::ResolvedRules,
 }
 
 /// The pictures the fade sheets are made from, ready to mix, by (picture, whether the texture keeps
@@ -225,4 +227,9 @@ pub fn reversed() -> bool {
         .chosen
         .as_ref()
         .is_some_and(|c| c.stages.first().is_some_and(|s| s.backwards))
+}
+
+/// The rules of play on the chosen course.
+pub fn rules() -> Option<rc2k_core::mods::rally::ResolvedRules> {
+    state().chosen.as_ref().map(|c| c.rules)
 }

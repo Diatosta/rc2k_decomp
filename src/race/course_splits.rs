@@ -94,6 +94,12 @@ pub fn record(car: usize, split: usize, time: u32, figure: u32) {
     };
     list.truncate(split);
     list.push(Crossing { time, figure });
+    drop(all);
+    crate::program_log::log(&format!(
+        "race::course_splits: car {car} crossed place {} at {time} (figure {})",
+        split + 1,
+        figure as i32
+    ));
 }
 
 /// Everything car `car` crossed so far, in order (empty for a car there is not).

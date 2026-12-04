@@ -165,12 +165,21 @@ impl StageTables {
 
     /// The course the race of `record` asks a program for, when it is a stage of a rally of a mod
     /// that names a course program.
-    pub fn mod_course_of(&self, record: RecordRef) -> Option<crate::race::program_course::Chosen> {
+    ///
+    /// Refused: the rules of the course read settings the mod no longer has.
+    pub fn mod_course_of(
+        &self,
+        record: RecordRef,
+    ) -> Result<Option<crate::race::program_course::Chosen>, crate::errors::Recover> {
         let RecordTable::Mod(k) = record.table else {
-            return None;
+            return Ok(None);
         };
-        let mod_rally = self.mod_rallies().get(k)?;
-        let program = mod_rally.rally.rally.course.as_ref()?;
+        let Some(mod_rally) = self.mod_rallies().get(k) else {
+            return Ok(None);
+        };
+        let Some(program) = mod_rally.rally.rally.course.as_ref() else {
+            return Ok(None);
+        };
         let stages = mod_rally
             .rally
             .rally
@@ -185,13 +194,30 @@ impl StageTables {
                     backwards: stage.direction == Direction::Reverse,
                 })
             })
-            .collect::<Option<Vec<_>>>()?;
-        Some(crate::race::program_course::Chosen {
-            rally: mod_rally.rally.rally.id.clone(),
+            .collect::<Option<Vec<_>>>();
+        let Some(stages) = stages else {
+            return Ok(None);
+        };
+        // The rules read the settings of the mod the rally is in.
+        let rally = &mod_rally.rally.rally;
+        let values =
+            crate::mods::resolved_settings(mod_rally.rally.id.mod_id.as_str()).unwrap_or_default();
+        let rules = program
+            .rules
+            .resolve(|id| rc2k_core::mods::setting_values::value_of(&values, id))
+            .map_err(|why| {
+                crate::program_log::log(&format!("records::mod_course_of: {}: {why}", rally.id));
+                crate::errors::Recover(
+                    "The rally's rules read a setting its mod no longer has (see rc2k.log).",
+                )
+            })?;
+        Ok(Some(crate::race::program_course::Chosen {
+            rally: rally.id.clone(),
             mod_id: program.mod_id.as_str().to_owned(),
             args: program.args.clone(),
             stages,
-        })
+            rules,
+        }))
     }
 
     /// Rally `k` of the mods; the tables only ask for those they have.
