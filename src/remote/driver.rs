@@ -621,17 +621,10 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::drive::pilot::set_on(*switch == "on");
             Some("ok".to_string())
         }
-        // The debug window shown or hidden (Ctrl+F11), and the left mouse button pressed or let go
-        // at a place of the window (in separate frames, a click), for tests of its pages.
+        // The debug window shown or hidden (Ctrl+F11), for tests of its pages.
         ("debugui", []) => {
             crate::debug::overlay::toggle_ui();
             Some("ok".to_string())
-        }
-        ("mouse", [x, y, state @ ("down" | "up")]) => {
-            x.parse().ok().zip(y.parse().ok()).map(|(x, y)| {
-                sdl_input::push_mouse_button(x, y, *state == "down");
-                "ok".to_string()
-            })
         }
         // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
         ("speed", [n]) => n

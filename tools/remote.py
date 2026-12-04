@@ -37,7 +37,7 @@
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
     remote.py speed N                    the game's clock speed, 1 to 16 times the wall clock (the debug window's game speed)
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
-    remote.py debugui / mouse X Y down|up   the debug window shown or hidden (Ctrl+F11) / the left button pressed or let go at X Y of the window (a click: down, wait a frame, up)
+    remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
     remote.py stop                       quits, then ends it
