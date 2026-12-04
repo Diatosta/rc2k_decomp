@@ -785,7 +785,7 @@ pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
         .iter()
         .find(|f| f.id == mod_id)
         .ok_or_else(|| format!("no mod {mod_id}"))?;
-    let accepted = folder.result.as_ref().map_err(|e| e.clone())?;
+    let accepted = folder.result.as_ref().map_err(Clone::clone)?;
     let program = accepted
         .programs
         .iter()

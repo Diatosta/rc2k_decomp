@@ -83,7 +83,6 @@ pub mod light_work_store;
 pub mod list_object_face;
 pub mod list_object_faces;
 pub mod list_object_textures;
-pub mod load_blend_sheet;
 pub mod load_changed_texture_picture;
 pub mod load_front_end_objects;
 pub mod load_front_end_objects_logged;

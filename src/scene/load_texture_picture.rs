@@ -24,7 +24,11 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::gfx::load_picture_to_texture::{TexturePicture, read_picture_for_texture};
+use crate::gfx::texture_upload::{Record, ready_picture};
 use crate::logfile::log_int::log_int;
+use rc2k_core::programs::sheets::{CANVAS, Image, render, sources};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 // ---- game data ----
 
@@ -75,9 +79,69 @@ pub fn load_texture_picture(
     // A built course's fade picture is made of others.
     let kind = scene.texture_places().texture_of[texture as usize];
     if let Some(sheet) = crate::race::program_course::sheet(number, kind) {
-        let made = crate::scene::load_blend_sheet::load_blend_sheet(
-            race, gfx, &sheet, texture, scene, system,
-        )?;
+        // A picture a built course makes of other pictures: a fade between two stages' textures.
+        // The pictures it mixes are read as any texture picture is and made ready for the texture
+        // (its alpha made, graded: `gfx::texture_upload::ready_picture`), once each for all the
+        // sheets; the sheet's pixels are mixed from them (`rc2k_core::programs::sheets`) and put
+        // in the picture buffer, to be uploaded as they are (the picture is `ready`).
+        let mut images: HashMap<u32, Arc<Image>> = HashMap::new();
+        for picture in sources(&sheet) {
+            // A picture the sheets mix, read for `texture` and made ready, or as it was kept when an
+            // earlier sheet read it. Another size than a texture's own (256 or less, square) is refused.
+            let record = Record::of(texture, gfx)?;
+            let key = {
+                let r = record.get();
+                (picture, record.keeps_alpha(), r.format)
+            };
+            let image = if let Some(kept) = crate::race::program_course::cached_source(key) {
+                kept
+            } else {
+                let (read, _) = load_texture_picture(race, gfx, picture, texture, scene, system)?;
+                let (width, height) = (read.width as usize, read.height as usize);
+                if width == 0 || height == 0 || width > CANVAS || height > CANVAS {
+                    return Err(
+                        BadInput("a picture of a texture fade is larger than a texture").into(),
+                    );
+                }
+                ready_picture(&record, read.pixels, read.width, read.height, gfx)?;
+                let pixels = crate::gfx::picture::read_bytes(
+                    &gfx.pictures.buffers,
+                    read.pixels,
+                    0,
+                    width * height * 4,
+                )?;
+                let image = Arc::new(Image {
+                    width,
+                    height,
+                    pixels,
+                });
+                crate::race::program_course::keep_source(key, image.clone());
+                image
+            };
+            images.insert(picture, image);
+        }
+        let pixels =
+            render(&sheet, |picture| images.get(&picture).map(|image| &**image)).map_err(|e| {
+                crate::program_log::log(&format!(
+                    "race::program_course: the fade picture {} could not be made: {}",
+                    sheet.picture, e.0
+                ));
+                BadInput("a texture fade's picture could not be made")
+            })?;
+        // The picture buffer as an empty texture picture has it, the sheet written over it.
+        let (buffer, width, height, _) =
+            crate::gfx::read_texture_picture::read_texture_picture(None, gfx, system)?;
+        if (width as usize, height as usize) != (CANVAS, CANVAS) {
+            return Err(BadInput("a picture buffer that is not a sheet's size").into());
+        }
+        crate::gfx::picture::write_bytes(&gfx.pictures.buffers, buffer, 0, &pixels)?;
+        let made = TexturePicture {
+            texture,
+            pixels: buffer,
+            width,
+            height,
+            ready: true,
+        };
         return Ok((made, None));
     }
     write_names(course, number)?;

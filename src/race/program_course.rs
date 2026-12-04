@@ -24,9 +24,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// The most the player waits between two looks at the program: how often the bar is moved.
 const POLL: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// What the player is told when the course could not be built (the reason is in the log).
-const NOT_BUILT: Recover = Recover("The course could not be built (see rc2k.log for the reason).");
-
 /// The course the chosen rally asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
@@ -164,11 +161,10 @@ pub fn build(
     };
     let refuse = |why: String| {
         crate::program_log::log(&format!("race::program_course: {}: {why}", chosen.rally));
-        crate::error_dialog::notice(&format!(
-            "The course of {} could not be built: {why}",
-            chosen.rally
-        ));
-        Refused::from(NOT_BUILT)
+        // The player is told the reason (a refusal's text is kept for the rest of the run: a
+        // refused build ends the race, so there are few).
+        let text = format!("The course of {} could not be built: {why}", chosen.rally);
+        Refused::from(Recover(Box::leak(text.into_boxed_str())))
     };
     let program = crate::mods::course_builder(&chosen.mod_id).map_err(&refuse)?;
     let settings: Vec<SettingInput> = chosen
