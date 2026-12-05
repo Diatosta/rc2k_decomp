@@ -112,6 +112,8 @@ struct JoinText {
     texture: Vec<Spanned<join_edit::TextureText>>,
     #[serde(default)]
     merge: Vec<Spanned<join_edit::MergeText>>,
+    #[serde(default)]
+    corner_light: Vec<Spanned<join_edit::CornerLightText>>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -514,6 +516,10 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             m.get_ref().edit().map_err(|w| bad("a merge", w))?;
             entries.push(Entry::Merge(m.get_ref().clone()));
         }
+        for c in &join.corner_light {
+            c.get_ref().edit().map_err(|w| bad("a corner light", w))?;
+            entries.push(Entry::CornerLight(c.get_ref().clone()));
+        }
         entries.extend(join.run.iter().map(|r| Entry::Run(r.get_ref().clone())));
         entries.extend(
             join.ground
@@ -828,6 +834,10 @@ pub fn plan(
         for m in &join.merge {
             let l = line_of(source, m.span().start);
             out.edits.push(edit(l, m.get_ref().edit())?);
+        }
+        for c in &join.corner_light {
+            let l = line_of(source, c.span().start);
+            out.edits.push(edit(l, c.get_ref().edit())?);
         }
         for s in &join.start_line {
             let l = line_of(source, s.span().start);

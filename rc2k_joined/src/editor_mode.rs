@@ -19,6 +19,9 @@ pub const C_MERGE: &str = "merge";
 pub const C_HIDE: &str = "hide";
 pub const C_PICTURE: &str = "picture";
 pub const C_MOVE: &str = "move";
+pub const C_LIGHT_SET: &str = "light_set";
+pub const C_LIGHT_DARKEN: &str = "light_darken";
+pub const C_LIGHT_LIGHTEN: &str = "light_lighten";
 pub const SECTION: &str = "join";
 
 fn command(id: &str, label: &str, key: Option<Key>, rule: SelectionRule) -> CommandSpec {
@@ -36,7 +39,8 @@ pub fn mode() -> ModeSpec {
         label: "Connected rally joins".into(),
         help: "Pick faces and corner places, then: Ctrl+J merges the picked places (at the first, the last or the middle), \
                Ctrl+H hides the picked faces, Ctrl+T gives the other picked faces the first one's picture, and the panel \
-               moves the picked corners by the numbers set there. Ctrl+S saves the joins of this rally."
+               moves the picked corners by the numbers set there, or sets, darkens or lightens their light (the shade each \
+               face's corner is drawn with) by the numbers set there. Ctrl+S saves the joins of this rally."
             .into(),
         course_handler: COURSE,
         edit_handler: Some(EDIT),
@@ -69,6 +73,24 @@ pub fn mode() -> ModeSpec {
                 SelectionRule::Faces(2),
             ),
             command(C_MOVE, "Move the picked places", None, SelectionRule::Places(1)),
+            command(
+                C_LIGHT_SET,
+                "Set the light of the picked places",
+                None,
+                SelectionRule::Places(1),
+            ),
+            command(
+                C_LIGHT_DARKEN,
+                "Darken the picked places",
+                None,
+                SelectionRule::Places(1),
+            ),
+            command(
+                C_LIGHT_LIGHTEN,
+                "Lighten the picked places",
+                None,
+                SelectionRule::Places(1),
+            ),
         ],
         panels: vec![PanelSpec {
             id: SECTION.into(),
