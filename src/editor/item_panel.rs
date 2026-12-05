@@ -169,24 +169,67 @@ const SWITCHES: [(&str, u16, &str); 3] = [
     ),
 ];
 
-/// The picked face: what it is, taking it away, and its switches.
-fn face(ui: &Ui, editor: &mut Editor) {
-    match &editor.facts {
-        Some(facts) => {
-            let _wrap = ui.push_text_wrap_pos(0.0);
-            for line in &facts.lines {
-                ui.text(line);
-            }
+/// How a switch stands over several faces.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stand {
+    /// All the faces have it.
+    On,
+    /// None has it.
+    Off,
+    /// Some have it, some do not.
+    Mixed,
+}
+
+impl Stand {
+    /// The state of the bits `mask` over the faces' switches.
+    fn of(switches: &[u16], mask: u16) -> Self {
+        let on = switches.iter().filter(|&&s| s & mask == mask).count();
+        match on {
+            0 => Self::Off,
+            n if n == switches.len() => Self::On,
+            _ => Self::Mixed,
         }
-        None => ui.text_disabled("Click a face to see what it is."),
     }
-    let picked = editor.picked_face().is_some();
-    let away = editor
-        .picked_face()
-        .is_some_and(|f| editor.session.is_removed(f));
+}
+
+/// The picked face: what it is, taking it away, and its switches. With several faces selected, what
+/// they share is edited for all of them at once (a switch they differ in shows "mixed"; a click sets
+/// it on all), and the places are not offered.
+fn face(ui: &Ui, editor: &mut Editor) {
+    let several = editor.selected.len() > 1;
+    if several {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        let away = editor
+            .selected
+            .iter()
+            .filter(|&&f| editor.session.is_removed(f))
+            .count();
+        ui.text(format!(
+            "{} faces selected{} - what is changed here changes all of them in one step",
+            editor.selected.len(),
+            if away > 0 {
+                format!(" ({away} taken away)")
+            } else {
+                String::new()
+            }
+        ));
+    } else {
+        match &editor.facts {
+            Some(facts) => {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                for line in &facts.lines {
+                    ui.text(line);
+                }
+            }
+            None => ui.text_disabled("Click a face to see what it is."),
+        }
+    }
+    let faces = super::panel::faces_to_act_on(editor);
+    let picked = !faces.is_empty();
+    let all_away = picked && faces.iter().all(|&f| editor.session.is_removed(f));
     {
         let _off = ui.begin_disabled_with_cond(!picked);
-        if ui.button(if away {
+        if ui.button(if all_away {
             "Put back (Del)"
         } else {
             "Take away (Del)"
@@ -198,16 +241,27 @@ fn face(ui: &Ui, editor: &mut Editor) {
             next_hit(editor);
         }
     }
-    // The switches of the selected faces (the first of them shows their state).
-    let first = super::panel::looks_to_change(editor)
-        .first()
-        .and_then(|&f| editor.image.faces.get(f as usize))
-        .map(rc2k_core::stage_edit::image::switches);
-    let _off = ui.begin_disabled_with_cond(first.is_none());
-    let bits = first.unwrap_or(0);
+    // The switches of the selected faces.
+    let switches: Vec<u16> = super::panel::looks_to_change(editor)
+        .iter()
+        .filter_map(|&f| editor.image.faces.get(f as usize))
+        .map(rc2k_core::stage_edit::image::switches)
+        .collect();
+    let _off = ui.begin_disabled_with_cond(switches.is_empty());
     for (name, mask, what) in SWITCHES {
-        let mut on = bits & mask == mask;
-        if ui.checkbox(name, &mut on) {
+        let stand = if switches.is_empty() {
+            Stand::Off
+        } else {
+            Stand::of(&switches, mask)
+        };
+        let mut on = stand == Stand::On;
+        let label = if stand == Stand::Mixed {
+            format!("{name} (mixed)##{mask}")
+        } else {
+            name.to_owned()
+        };
+        if ui.checkbox(label, &mut on) {
+            // A mixed switch is put on all by the first click.
             if on {
                 switch_selected(editor, mask, 0);
             } else {

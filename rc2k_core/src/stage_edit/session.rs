@@ -109,6 +109,8 @@ impl Step {
 pub enum Changed {
     /// A face and whether it is taken away now.
     Face { face: u32, removed: bool },
+    /// Several faces and whether they are taken away now (one step).
+    Faces { faces: Vec<u32>, removed: bool },
     /// These points are somewhere else now (their places are in the image).
     Points(Vec<u32>),
     /// Faces and points were added or taken off the end, or an added face deleted: the numbers
@@ -213,6 +215,65 @@ impl Session {
             return None;
         }
         Some(self.push(image, Step::Restore(face)))
+    }
+
+    /// Takes faces away (`away`) or puts them back, together, as one step. The ones that cannot
+    /// change (not drawn or an object, or in that state already) are left out; `None` where none
+    /// can. An added face is deleted, which makes the scene's structure change.
+    pub fn set_removed(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+        away: bool,
+    ) -> Option<Changed> {
+        // Highest first: deleting an added face renumbers the faces after it only.
+        let mut wanted: Vec<u32> = faces.to_vec();
+        wanted.sort_unstable_by(|a, b| b.cmp(a));
+        wanted.dedup();
+        let mut steps = Vec::new();
+        let mut done = Vec::new();
+        let mut structure = false;
+        for face in wanted {
+            let Some(&bytes) = image.faces.get(face as usize) else {
+                continue;
+            };
+            if away {
+                if !can_remove(&bytes) || self.is_removed(face) {
+                    continue;
+                }
+                if self.is_added_face(face) {
+                    structure = true;
+                    steps.push(Step::DeleteAdded { face, bytes });
+                } else {
+                    steps.push(Step::Remove(face));
+                }
+            } else {
+                if !self.is_removed(face) {
+                    continue;
+                }
+                steps.push(Step::Restore(face));
+            }
+            done.push(face);
+        }
+        match steps.len() {
+            0 => None,
+            1 if !structure => {
+                let step = steps.remove(0);
+                Some(self.push(image, step))
+            }
+            _ => {
+                self.push(image, Step::Group(steps));
+                done.reverse();
+                Some(if structure {
+                    Changed::Structure
+                } else {
+                    Changed::Faces {
+                        faces: done,
+                        removed: away,
+                    }
+                })
+            }
+        }
     }
 
     /// Moves points to the places given, together, as one step (a new step). Refused, with nothing
@@ -540,6 +601,31 @@ mod tests {
         assert!(!s.is_removed(2));
         assert!(s.undo(&mut image).is_some());
         assert!(s.is_removed(2));
+    }
+
+    #[test]
+    fn several_faces_taken_away_and_put_back_are_one_step() {
+        let (mut image, mut s) = session();
+        s.remove(&mut image, 3).unwrap();
+        // Face 3 is away already: the others go, in one step.
+        let got = s.set_removed(&mut image, &[1, 3, 4, 1], true);
+        assert_eq!(
+            got,
+            Some(Changed::Faces {
+                faces: vec![1, 4],
+                removed: true
+            })
+        );
+        assert_eq!(s.steps(), 2);
+        assert!(s.is_removed(1) && s.is_removed(3) && s.is_removed(4));
+        assert!(s.set_removed(&mut image, &[1, 3, 4], true).is_none());
+        assert!(s.undo(&mut image).is_some());
+        assert!(!s.is_removed(1) && s.is_removed(3) && !s.is_removed(4));
+        assert!(s.redo(&mut image).is_some());
+        assert!(s.is_removed(1) && s.is_removed(4));
+        s.set_removed(&mut image, &[1, 3, 4], false).unwrap();
+        assert!(s.list().removed.is_empty());
+        assert_eq!(s.steps(), 3);
     }
 
     #[test]

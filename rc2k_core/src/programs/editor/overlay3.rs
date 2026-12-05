@@ -218,6 +218,9 @@ pub enum Drawn {
     },
     Marker {
         at: [f64; 2],
+        /// Where the marker is in the course, in metres: the editor hides a marker behind the scene
+        /// and fades it with its distance, as a label.
+        world: [f64; 3],
         shape: MarkerShape,
         size: u8,
         rgba: [u8; 4],
@@ -232,9 +235,9 @@ pub enum Drawn {
     },
 }
 
-/// A label is as it was drawn within this many metres of the eye.
+/// A label or marker is as it was drawn within this many metres of the eye.
 pub const LABEL_FULL_METRES: f64 = 60.0;
-/// A label is gone beyond this many metres from the eye.
+/// A label or marker is gone beyond this many metres from the eye.
 pub const LABEL_GONE_METRES: f64 = 240.0;
 
 /// How much of a label's colour shows at a distance (0 .. 1): all of it near, fading out to
@@ -299,9 +302,11 @@ impl Overlay3 {
                     size,
                     rgba,
                 } => {
-                    if let Some(at) = view.project_units(units(at)) {
+                    let world = *at;
+                    if let Some(at) = view.project_units(units(&world)) {
                         drawn.push(Drawn::Marker {
                             at,
+                            world,
                             shape: *shape,
                             size: *size,
                             rgba: *rgba,

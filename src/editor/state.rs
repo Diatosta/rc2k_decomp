@@ -559,6 +559,20 @@ impl Editor {
         true
     }
 
+    /// Whether a change of the faces' looks is refused because a mod's program builds the course:
+    /// the reason names what the mode offers instead (`instead`).
+    pub fn program_looks_refused(&mut self, instead: &str) -> bool {
+        let Some(program) = &self.program else {
+            return false;
+        };
+        let why = format!(
+            "not changed: this course is built by a mod's program ({}); {instead}",
+            program.mod_id
+        );
+        self.refuse(why);
+        true
+    }
+
     /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.
     pub fn refuse(&mut self, why: impl Into<String>) {
         let why = why.into();

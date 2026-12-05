@@ -15,7 +15,6 @@ use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
-use rc2k_core::stage_edit::edits::can_remove;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
@@ -79,6 +78,15 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
                 if removed { "taken away" } else { "put back" }
             );
         }
+        Some(Changed::Faces { faces, removed }) => {
+            editor.scene_stale = true;
+            editor.course_changed();
+            editor.message = format!(
+                "{} face(s) {}",
+                faces.len(),
+                if removed { "taken away" } else { "put back" }
+            );
+        }
         Some(Changed::Points(points)) => {
             editor.points_stale = true;
             editor.course_changed();
@@ -114,29 +122,37 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
     }
 }
 
-/// The picked face taken away, or put back if it is away.
+/// The picked faces (all the selected, or the one picked) taken away, or put back when they all are
+/// away already, as one step.
 pub(super) fn toggle_removed(editor: &mut Editor) {
     if editor.host_edits_refused() {
         return;
     }
-    let Some(face) = editor.picked_face() else {
+    let faces = faces_to_act_on(editor);
+    if faces.is_empty() {
         editor.message = "no face picked".to_owned();
         return;
-    };
-    if editor.session.is_removed(face) {
-        let did = editor.session.restore(&mut editor.image, face);
-        said(editor, did, "nothing to put back");
-    } else if editor
-        .image
-        .faces
-        .get(face as usize)
-        .is_some_and(can_remove)
-    {
-        let did = editor.session.remove(&mut editor.image, face);
-        said(editor, did, "nothing taken away");
-    } else {
-        editor.message = "only drawn faces and objects are taken away".to_owned();
     }
+    let all_away = faces.iter().all(|&f| editor.session.is_removed(f));
+    let did = editor
+        .session
+        .set_removed(&mut editor.image, &faces, !all_away);
+    let nothing = if all_away {
+        "nothing to put back"
+    } else {
+        "only drawn faces and objects are taken away"
+    };
+    said(editor, did, nothing);
+}
+
+/// The faces an edit of the picked faces acts on: the selection, or the face picked when the
+/// selection is empty.
+pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
+    let mut faces: Vec<u32> = editor.selected.iter().copied().collect();
+    if faces.is_empty() {
+        faces.extend(editor.picked_face());
+    }
+    faces
 }
 
 /// Undo: the step made last, of the stage's edits or of an open mode's document.
@@ -373,7 +389,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         editor.refuse("not picked: the view cannot be turned back into a place on the ground");
         return;
     };
-    let mut hits = pick(&editor.image, &ray, |_| true);
+    let mut hits = pick(&editor.image, &ray, |f| !editor.view_hidden.contains(&f));
     hits.truncate(MOST_HITS);
     editor.picked = 0;
     editor.message = if hits.is_empty() {
@@ -959,6 +975,11 @@ fn hide_faces(editor: &mut Editor, hide: bool) {
             return;
         }
         editor.view_hidden.extend(faces.iter().copied());
+        // What is hidden cannot stay picked: the point of hiding is to reach what is behind it.
+        editor.selected.retain(|f| !editor.view_hidden.contains(f));
+        editor.hits.clear();
+        editor.picked = 0;
+        editor.sync_corners();
         editor.message = format!(
             "{} face(s) hidden from view (Alt+H shows them)",
             faces.len()
@@ -1209,7 +1230,9 @@ pub(super) fn add_corner(
         return;
     };
     let hits = pick(&editor.image, &ray, |f| {
-        !editor.session.is_removed(f) && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        !editor.session.is_removed(f)
+            && !editor.view_hidden.contains(&f)
+            && editor.image.faces.get(f as usize).is_some_and(is_drawn)
     });
     let Some(hit) = hits.first() else {
         editor.refuse("not picked: no face there, click the ground or a wall");
@@ -1441,7 +1464,9 @@ pub(super) fn looks_to_change(editor: &Editor) -> Vec<u32> {
 
 /// The switches `set` put on the selected faces and `clear` taken off them.
 pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
-    if editor.host_edits_refused() {
+    if editor.program_looks_refused(
+        "the switches of faces (solid wall, no driving, wet) are not an entry kind of this mode",
+    ) {
         return;
     }
     let faces = looks_to_change(editor);
@@ -1460,7 +1485,10 @@ pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
 
 /// The texture put on the selected faces.
 pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
-    if editor.host_edits_refused() {
+    if editor.program_looks_refused(
+        "a texture from the list is not an entry kind of this mode: pick the face whose picture it is first, \
+         then the faces that take it, and press Ctrl+T",
+    ) {
         return;
     }
     let faces = looks_to_change(editor);
