@@ -290,6 +290,78 @@ fn style_of(list: &[Sample], fallback: Style) -> Style {
     }
 }
 
+/// A face of the land beside the edge strip, seen near a route's end.
+#[derive(Clone, Copy)]
+struct LandSeen {
+    /// The metres from the route's end to the face's middle, along the route.
+    from_join: f64,
+    /// How near the route the face comes, in metres.
+    inner: f64,
+    sample: Sample,
+}
+
+/// The metres along the route within which faces are one place of the stage's land.
+const SLOT_GAP: f64 = 3.0;
+/// The metres of route a land cycle is looked for in, and how many places of it are compared.
+const CYCLE_SLOTS: usize = 16;
+/// How far (metres) from the first places' distance to the route a place of a cycle may lie: the
+/// stage's land beyond the cycle's strip (another picture, further out) is not part of it.
+const CYCLE_BAND: f64 = 4.0;
+/// The most pictures a cycle has.
+pub const CYCLE_MOST: usize = 6;
+
+/// How the stage lays the land beside its edge strip near the route's end, where it lays its
+/// pictures one after the other along the route (the places of one picture, a face each): the
+/// pictures in the order they follow from the end into the stage (the one nearest the end first),
+/// one for each place of the cycle. None where the land is not laid so: its nearest faces do not
+/// repeat a run of two to `CYCLE_MOST` pictures over at least two rounds.
+fn land_cycle(seen: &[LandSeen], fallback: Style) -> Vec<Style> {
+    let mut by_place: Vec<&LandSeen> = seen.iter().collect();
+    by_place.sort_by(|a, b| a.from_join.total_cmp(&b.from_join));
+    // One face for each place along the route: the nearest to the route.
+    let mut places: Vec<&LandSeen> = Vec::new();
+    let mut first = f64::MIN;
+    for face in by_place {
+        if places.is_empty() || face.from_join - first > SLOT_GAP {
+            places.push(face);
+            first = face.from_join;
+        } else if let Some(last) = places.last_mut()
+            && face.inner < last.inner
+        {
+            *last = face;
+        }
+    }
+    places.truncate(CYCLE_SLOTS);
+    // The strip the first places lie in: the later places that lie farther out are another land.
+    let Some(band) = median(places.iter().take(4).map(|p| p.inner).collect()) else {
+        return Vec::new();
+    };
+    let strip = places
+        .iter()
+        .take_while(|p| (p.inner - band).abs() <= CYCLE_BAND)
+        .count();
+    let places = &places[..strip];
+    let key = |p: &LandSeen| (p.sample.0, p.sample.1);
+    let Some(period) = (2..=CYCLE_MOST).find(|&period| {
+        places.len() >= 2 * period
+            && (0..places.len() - period).all(|k| key(places[k]) == key(places[k + period]))
+            && (1..period).any(|k| key(places[k]) != key(places[0]))
+    }) else {
+        return Vec::new();
+    };
+    (0..period)
+        .map(|phase| {
+            let faces: Vec<Sample> = places
+                .iter()
+                .skip(phase)
+                .step_by(period)
+                .map(|p| p.sample)
+                .collect();
+            style_of(&faces, fallback)
+        })
+        .collect()
+}
+
 /// What is measured near a route's end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
@@ -317,6 +389,10 @@ pub struct Profile {
     /// The styles of the ground's four bands (`styles`) at the route's very end, where the road
     /// meets the stage: none for a band the end has none of.
     pub rim: [Option<Style>; BANDS],
+    /// The stage's land beside the edge strip at the route's very end, where it lays its pictures
+    /// face by face in a cycle (`land_cycle`): for each side (`[left, right]`) the pictures in the
+    /// order they follow from the end into the stage, none where the land has no cycle.
+    pub rim_cycle: [Vec<Style>; 2],
     /// The terrain's face (what the walls' styles fall back on; the road has no terrain).
     pub terrain: Style,
     /// The hedge wall's face, where there are walls.
@@ -413,7 +489,18 @@ impl Profile {
             .iter()
             .map(|&o| format!("{o:.0}:{:.2}", self.hills.at(o)))
             .collect();
-        let lumps = format!("{lumps}, hills {} m, {others}", hills.join(" "));
+        let cycle = |side: &[Style]| -> String {
+            side.iter()
+                .map(|s| s.texture.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let lumps = format!(
+            "{lumps}, hills {} m, {others}, land cycle left [{}] right [{}]",
+            hills.join(" "),
+            cycle(&self.rim_cycle[0]),
+            cycle(&self.rim_cycle[1])
+        );
         format!(
             "road {} to {:.1} m, edge {} / {} to {:.1} m, verge {} to {:.1} m, terrain {}, {}, land rising {} (ripple {:.2} m, {}), {}, {} objects in {:.0} m",
             style(&self.road),
@@ -490,6 +577,7 @@ impl Profile {
         let mut styles = vec![&mut self.road, &mut self.verge, &mut self.terrain];
         styles.extend(self.edge.iter_mut());
         styles.extend(self.rim.iter_mut().flatten());
+        styles.extend(self.rim_cycle.iter_mut().flatten());
         styles.extend(self.wall.as_mut());
         styles.extend(self.crown.iter_mut().map(|c| &mut c.0));
         // The barriers the join's sides have (a fence, the tree wall behind it): their pictures
@@ -529,6 +617,7 @@ impl Profile {
             join_road_half: 4.0,
             centre_half: None,
             rim: [None; BANDS],
+            rim_cycle: [Vec::new(), Vec::new()],
             terrain: Style {
                 switches: 0xC0,
                 ..style
@@ -686,6 +775,7 @@ pub fn measure(image: &CourseImage, chain: &[usize], end: End, furniture: &HashS
     if let Some(rim) = measure_between(image, chain, end, furniture, (0.0, RIM_WINDOW)) {
         let styles = rim.styles();
         profile.rim = std::array::from_fn(|band| styles[band].copied());
+        profile.rim_cycle = rim.rim_cycle;
     }
     if let Some(half) = measure_between(image, chain, end, furniture, (0.0, JOIN_WINDOW))
         .and_then(|at| at.centre_half)
@@ -763,6 +853,9 @@ fn measure_between(
     // The ground that is not road: each face with how near it comes to the route, how far it
     // reaches (its two outer corners' mean), and the side it lies on.
     let mut other_ground: Vec<(Sample, f64, f64, bool)> = Vec::new();
+    // The same faces by side (the left's first): how far from the end each lies, how near the
+    // route it comes, and what it is (`land_cycle` finds the order the stage lays them in).
+    let mut land_seen: [Vec<LandSeen>; 2] = [Vec::new(), Vec::new()];
     let mut terrain_styles = Vec::new();
     let mut wall_styles = Vec::new();
     let mut wall_heights = Vec::new();
@@ -869,6 +962,15 @@ fn measure_between(
                 let left = lefts.iter().sum::<f64>() > 0.0;
                 // A face across the route is never the road's edge.
                 let inner = if crosses { f64::MAX } else { sides[0] };
+                let along_mid = along.iter().sum::<f64>() / 4.0;
+                land_seen[usize::from(!left)].push(LandSeen {
+                    from_join: match end {
+                        End::Start => cum[i] + along_mid,
+                        End::Finish => length - cum[i] - along_mid,
+                    },
+                    inner,
+                    sample,
+                });
                 other_ground.push((sample, inner, (sides[2] + sides[3]) / 2.0, left));
             }
         } else {
@@ -957,6 +1059,10 @@ fn measure_between(
     // strip on a side has the other side's.
     let any_edge = style_of(&edge_of(None), road);
     let verge = style_of(&land_styles, any_edge);
+    let rim_cycle = land_seen.map(|seen| {
+        let land: Vec<LandSeen> = seen.into_iter().filter(|s| !is_edge(s.inner)).collect();
+        land_cycle(&land, verge)
+    });
     let edge = [Some(true), Some(false)].map(|left| style_of(&edge_of(left), any_edge));
     let edge_half = median(
         other_ground
@@ -1078,6 +1184,7 @@ fn measure_between(
         join_road_half: road_half,
         centre_half,
         rim: [None; BANDS],
+        rim_cycle,
         terrain,
         wall,
         wall_height,
@@ -2495,5 +2602,72 @@ mod pattern_tests {
         let mut depths = vec![1; 126];
         depths.push(2);
         assert_eq!(stack_depth(&depths), 1);
+    }
+}
+
+#[cfg(test)]
+mod cycle_tests {
+    use super::*;
+
+    fn style(texture: u8) -> Style {
+        let mut template = [0u8; FACE];
+        template[1] = texture;
+        Style {
+            kind: 7,
+            texture,
+            switches: 0,
+            light: 0x80,
+            template,
+            pattern: ACROSS_FIRST,
+        }
+    }
+
+    fn seen(from_join: f64, inner: f64, texture: u8) -> LandSeen {
+        let style = style(texture);
+        LandSeen {
+            from_join,
+            inner,
+            sample: (style.kind, texture, 0, style.light, style.template, None),
+        }
+    }
+
+    /// Faces 8 m apart along the route, a texture each.
+    fn strip(textures: &[u8]) -> Vec<LandSeen> {
+        textures
+            .iter()
+            .enumerate()
+            .map(|(k, &t)| seen(1.0 + 8.0 * k as f64, 4.5, t))
+            .collect()
+    }
+
+    fn textures(cycle: &[Style]) -> Vec<u8> {
+        cycle.iter().map(|s| s.texture).collect()
+    }
+
+    #[test]
+    fn land_laid_in_turn_is_a_cycle_in_the_order_from_the_end() {
+        let cycle = land_cycle(&strip(&[57, 58, 59, 56, 57, 58, 59, 56, 57, 58]), style(1));
+        assert_eq!(textures(&cycle), vec![57, 58, 59, 56]);
+    }
+
+    #[test]
+    fn land_in_one_picture_or_at_random_is_no_cycle() {
+        assert!(land_cycle(&strip(&[5; 12]), style(1)).is_empty());
+        assert!(land_cycle(&strip(&[5, 6, 7, 5, 8, 6, 5, 7, 6, 5]), style(1)).is_empty());
+        // Not two rounds of a cycle yet.
+        assert!(land_cycle(&strip(&[5, 6, 7, 5, 6]), style(1)).is_empty());
+        assert!(land_cycle(&[], style(1)).is_empty());
+    }
+
+    #[test]
+    fn the_nearest_face_of_a_place_is_the_cycles_and_land_farther_out_is_not() {
+        let mut faces = strip(&[3, 4, 3, 4, 3, 4, 3, 4]);
+        // Another picture further out beside each place does not break the cycle...
+        faces.extend((0..8).map(|k| seen(1.5 + 8.0 * k as f64, 15.0, 99)));
+        assert_eq!(textures(&land_cycle(&faces, style(1))), vec![3, 4]);
+        // ...and the cycle ends where its strip does.
+        let mut faces = strip(&[3, 4, 3, 4, 3, 4]);
+        faces.extend((6..12).map(|k| seen(1.0 + 8.0 * k as f64, 15.0, 99 + k as u8)));
+        assert_eq!(textures(&land_cycle(&faces, style(1))), vec![3, 4]);
     }
 }
