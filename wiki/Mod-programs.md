@@ -386,7 +386,7 @@ below it) is raised to 10 cm under its surface, and a strip of faces is laid bet
 land (or of its ground at the edge of what the cut left; an edge a wall stands on is open, a level face covers an edge, an upright one does not)
 and the builder's open edge that runs along it (up to 16 m off on the plan and 3.5 m in height, in up to three
 passes so that a strip's own edge is met in turn; a builder's land that laps over the stage's by up to 2 m, with its edge hanging
-above or under the stage's, gets one too, and a strip stopping within a metre of the end of an edge goes on to it), with the stage's edge's
+above or under the stage's, gets one too, and a strip stopping within a metre of the end of an edge goes on to it; two edges on one place on the plan but 10 cm or more apart in height, where the builder's edge was moved onto the stage's, get an upright strip, seen from both sides and not driven on, and a strip with one end like that is laid as two faces, a flat triangle and an upright one, since the game draws a quad with such an end as a bow-tie and leaves half of it undrawn), with the stage's edge's
 own points on one side. The stage's land is never moved. Without that the road's floor ran on below the stage's land
 and its edge was a step with the sky showing through at its ends. Last, a point of the builder's that lies within 2 cm of another
 point of the course (a stage's, which never moves, else the builder's of the lowest number) is given up for it, except where a face

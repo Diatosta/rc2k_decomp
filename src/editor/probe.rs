@@ -27,6 +27,9 @@ pub enum Request {
     At([f64; 3]),
     /// Where a point of the course is on the window.
     Point(u32),
+    /// The view's ray through a place of the window (its pixels): where it starts and which way it
+    /// goes (metres), for a measuring tool that casts it against a course.
+    Ray([f64; 2]),
     /// A face's corners: each point's number, place (metres) and place on the window.
     Face(u32),
     /// The faces that have a built course's fade texture (a kind of 16000 and up) for a texture or
@@ -91,6 +94,10 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             let n = numbers(1, 3)?;
             Ok(Request::At([n[0], n[1], n[2]]))
         }
+        Some("ray") => {
+            let n = numbers(1, 2)?;
+            Ok(Request::Ray([n[0], n[1]]))
+        }
         Some("point") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -106,7 +113,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
         Some("car") => Ok(Request::Car),
         Some("info") => Ok(Request::Info),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | point N | face N | fades | car | sound | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | info"
                 .to_owned(),
         ),
     }
@@ -137,6 +144,26 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             "ok".to_owned()
         }
         Request::At(place) => pixels(screen, place.map(|v| (v * f64::from(UNIT)).round() as i32)),
+        Request::Ray(at) => screen
+            .projection
+            .ray([
+                at[0] / f64::from(screen.scale[0]),
+                at[1] / f64::from(screen.scale[1]),
+            ])
+            .map_or_else(
+                || "no ray".to_owned(),
+                |r| {
+                    format!(
+                        "origin {:.4} {:.4} {:.4} direction {:.6} {:.6} {:.6}",
+                        r.origin[0],
+                        r.origin[1],
+                        r.origin[2],
+                        r.direction[0],
+                        r.direction[1],
+                        r.direction[2]
+                    )
+                },
+            ),
         Request::Point(n) => editor
             .shown(*n)
             .map_or_else(|| "no such point".to_owned(), |at| pixels(screen, at)),

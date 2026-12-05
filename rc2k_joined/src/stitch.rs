@@ -8,9 +8,12 @@
 //! are left out, corners under it are moved onto its edge), the builder's points still under it
 //! are raised to just under its surface (`lay_under_land`), and a strip of faces is laid between
 //! each of its open edges and the builder's open edge that runs along it, with the stage's edge's
-//! own points on one side and points on the builder's edge on the other (`lay_on_land`).
+//! own points on one side and points on the builder's edge on the other (`lay_on_land`). Where the
+//! two edges lie on one place on the plan but at different heights (the builder's edge was moved
+//! onto the stage's, at its own height) the strip is a riser: an upright face that closes the
+//! slit the sky shows through.
 
-use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, set_dword};
+use super::course::{CourseImage, FaceBytes, UNIT, dword, is_geometry, set_dword, switches};
 use super::inspect::{self, Class, Metres, UPRIGHT_BELOW};
 use super::land::Land;
 use super::maths;
@@ -47,6 +50,8 @@ pub const UNDER: f64 = 0.1;
 pub const MOST_UNDER: f64 = 3.0;
 /// The most passes of strips: a strip's edge may leave a wedge open that the next one closes.
 const MOST_PASSES: usize = 3;
+/// The kind bit of a face drawn from both sides.
+const TWO_SIDED_KIND: u8 = 0x08;
 /// The side of a cell of the plan edges are kept in, in metres.
 const CELL: f64 = 4.0;
 /// How close, in metres, two places are to be taken as one place (the key of a place is its rounding to it).
@@ -314,13 +319,22 @@ struct Strip {
     stage: (Edge, [f64; 2]),
     mine: (Edge, [f64; 2]),
     reach: f64,
+    /// The two edges lie on one place on the plan and differ in height: the car does not drive on
+    /// the strip, which stands upright (a riser).
+    riser: bool,
 }
 
 /// The faces' normal's vertical sign: whether the quad (or triangle) round its outline `ring`
 /// faces up.
 fn faces_up(ring: &[Metres]) -> bool {
-    let (a, b, c) = (ring[0], ring[1], ring[2]);
-    let n = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    // The outline's signed area on the plan (a first triangle with two corners at one place on
+    // the plan has none).
+    let n: f64 = (0..ring.len())
+        .map(|k| {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            (b[2] + a[2]) * (b[0] - a[0])
+        })
+        .sum();
     n >= 0.0
 }
 
@@ -346,8 +360,8 @@ pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Sti
     total
 }
 
-/// One pass of `lay_on_land`; `lapped` lets it take edges that lie on each other's land (the first
-/// pass only: the strips it made are not such edges).
+/// One pass of `lay_on_land`; `lapped` lets it take edges that lie on each other's land and lay
+/// risers (the first pass only: the strips it made are not such edges).
 fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: bool) -> Stitched {
     let mut count: HashMap<(Key, Key), usize> = HashMap::new();
     let mut level: Vec<Edge> = Vec::new();
@@ -471,7 +485,12 @@ fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: boo
                 maths::hypot(sa[0] - ma[0], sa[2] - ma[2]),
                 maths::hypot(sb[0] - mb[0], sb[2] - mb[2]),
             ];
-            if reach.iter().all(|&r| r < CLOSE) {
+            // Two edges on one place on the plan are no seam only when they are at one height too:
+            // at another the sky shows through between them, and a riser closes it. Only the
+            // first pass lays risers: an upright face does not cover the edges it stands on, so a
+            // later pass would lay the same one again.
+            let step = [(sa[1] - ma[1]).abs(), (sb[1] - mb[1]).abs()];
+            if reach.iter().all(|&r| r < CLOSE) && (!lapped || step.iter().all(|&d| d < CLOSE)) {
                 continue;
             }
             // Two edges that lie on each other's land are a seam only where they are within
@@ -490,6 +509,7 @@ fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: boo
                 stage: (s, [lo, hi]),
                 mine: (*e, [e0.clamp(0.0, 1.0), e1.clamp(0.0, 1.0)]),
                 reach: reach[0].max(reach[1]),
+                riser: reach.iter().all(|&r| r < CLOSE),
             });
         }
     }
@@ -560,29 +580,98 @@ fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: boo
         if ring.len() < 3 {
             continue;
         }
-        // The face looks up, as the builder's land does.
-        let corners: Vec<Metres> = ring.iter().map(|&id| at_image(image, id)).collect();
-        if !faces_up(&corners) {
-            ring.reverse();
-        }
-        let mut face = image.faces[e.face];
-        // The builder's face as the template: its picture and switches; the corners are the
-        // strip's, a triangle's fourth corner the third.
-        let order: Vec<usize> = if ring.len() == 4 {
-            vec![ring[0], ring[1], ring[3], ring[2]]
-        } else {
-            vec![ring[0], ring[1], ring[2], ring[2]]
+        // An end of the strip where its two corners lie on one place on the plan (at two heights)
+        // is a vertical edge; the game draws a quad as a fan of triangles and a quad with such an
+        // end projects as a bow-tie, half of it wound the wrong way and left undrawn. Such a strip
+        // is laid as two faces: the flat triangle and the upright one under the vertical edge.
+        let upright_end = |a: usize, b: usize| {
+            let (p, q) = (at_image(image, a), at_image(image, b));
+            maths::hypot(p[0] - q[0], p[2] - q[2]) < CLOSE
         };
-        for (k, id) in order.into_iter().enumerate() {
-            set_dword(&mut face, 4 + 4 * k, id as u32);
+        let pieces: Vec<(Vec<usize>, bool)> =
+            match (ring.len(), upright_end(s_hi, m_b), upright_end(m_a, s_lo)) {
+                (4, true, false) => {
+                    vec![(vec![s_lo, s_hi, m_a], false), (vec![s_hi, m_b, m_a], true)]
+                }
+                (4, false, true) => {
+                    vec![(vec![s_lo, s_hi, m_b], false), (vec![m_a, s_lo, m_b], true)]
+                }
+                _ => vec![(ring, strip.riser)],
+            };
+        for (ring, riser) in pieces {
+            made.faces += usize::from(lay_piece(image, e.face, ring, riser));
         }
-        face[0x18..0x20].fill(0);
-        face[0x30..0x40].fill(0);
-        debug_assert_eq!(face.len(), FACE);
-        image.faces.push(face);
-        made.faces += 1;
     }
     made
+}
+
+/// Lays one face of a strip, the outline `ring` (three or four corners) made like face `template`.
+/// A `riser` stands upright and the car does not drive on it. Whether a face was laid.
+fn lay_piece(image: &mut CourseImage, template: usize, mut ring: Vec<usize>, riser: bool) -> bool {
+    if ring.len() < 3 {
+        return false;
+    }
+    // The face looks up, as the builder's land does.
+    let corners: Vec<Metres> = ring.iter().map(|&id| at_image(image, id)).collect();
+    if !faces_up(&corners) {
+        ring.reverse();
+    }
+    let mut face = image.faces[template];
+    // The builder's face as the template: its picture and switches; the corners are the strip's,
+    // a triangle's fourth corner the third.
+    let order: Vec<usize> = if ring.len() == 4 {
+        vec![ring[0], ring[1], ring[3], ring[2]]
+    } else {
+        vec![ring[0], ring[1], ring[2], ring[2]]
+    };
+    let stands = stands_up(
+        &order
+            .iter()
+            .map(|&id| at_image(image, id))
+            .collect::<Vec<_>>(),
+    );
+    for (k, id) in order.into_iter().enumerate() {
+        set_dword(&mut face, 4 + 4 * k, id as u32);
+    }
+    face[0x18..0x20].fill(0);
+    face[0x30..0x40].fill(0);
+    // A strip with a triangle that stands upright is seen from the side the slit is seen from,
+    // whichever that is: it is drawn from both.
+    if stands {
+        make_two_sided(&mut face);
+    }
+    if riser {
+        let bits = switches(&face) | inspect::NOT_DRIVEN_ON;
+        face[2..4].copy_from_slice(&bits.to_le_bytes());
+    }
+    image.faces.push(face);
+    true
+}
+
+/// Makes `face` drawn from both sides, its back lit as its front.
+fn make_two_sided(face: &mut FaceBytes) {
+    face[0] |= TWO_SIDED_KIND;
+    face.copy_within(0x14..0x18, 0x28);
+}
+
+/// Whether one of the two triangles the game draws of a face with these four corners (0, 1, 2 and
+/// 3, 2, 1) stands upright: a strip between edges of different heights that lie on one place on
+/// the plan is all upright, one between edges that meet at a corner only partly.
+fn stands_up(corners: &[Metres]) -> bool {
+    [[0, 1, 2], [3, 2, 1]].iter().any(|t| {
+        let (a, b, c) = (corners[t[0]], corners[t[1]], corners[t[2]]);
+        let (u, v) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
+        let normal = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let long = maths::hypot(maths::hypot(normal[0], normal[1]), normal[2]);
+        long > 0.0 && normal[1].abs() / long < UPRIGHT_BELOW
+    })
 }
 
 fn at_image(image: &CourseImage, id: usize) -> Metres {
@@ -681,7 +770,7 @@ pub fn weld_near_points(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::course::HEADER;
+    use crate::course::{FACE, HEADER};
 
     fn quad(image: &mut CourseImage, corners: [[f64; 3]; 4]) {
         let unit = f64::from(UNIT);
@@ -946,5 +1035,56 @@ mod tests {
         assert_eq!(lay_on_land(&mut lapped, |n| n == 1).faces, 1);
         let mut deep = scene(-0.5, 0.0, [0.0, 8.0]);
         assert_eq!(lay_on_land(&mut deep, |n| n == 1).faces, 1);
+    }
+
+    #[test]
+    fn edges_on_one_place_at_two_heights_get_an_upright_strip_seen_from_both_sides() {
+        // The builder's edge lies on the stage's, 0.7 m above it: the sky shows through between.
+        let mut image = scene(0.0, 0.7, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut image, |n| n == 1).faces, 1);
+        let strip = image.faces[2];
+        assert!(strip[0] & TWO_SIDED_KIND != 0, "seen from both sides");
+        assert!(
+            switches(&strip) & inspect::NOT_DRIVEN_ON != 0,
+            "not driven on"
+        );
+        assert!(
+            corners(&image, 2).iter().all(|c| c[0].abs() < 1e-3),
+            "upright, on the edge"
+        );
+        // Edges at one place and one height are one seam: nothing to lay.
+        let mut level = scene(0.0, 0.05, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut level, |n| n == 1), Stitched::default());
+    }
+
+    #[test]
+    fn a_strip_with_one_upright_end_is_two_faces_a_flat_one_and_an_upright_one() {
+        // The builder's edge runs from the stage's (0.7 m above it) at z = 0 to 2 m west at z = 8:
+        // laid as one quad it would project as a bow-tie, half of it wound the wrong way.
+        let mut image = empty();
+        quad(
+            &mut image,
+            [
+                [0.0, 1.0, 0.0],
+                [8.0, 1.0, 0.0],
+                [0.0, 1.0, 8.0],
+                [8.0, 1.0, 8.0],
+            ],
+        );
+        quad(
+            &mut image,
+            [
+                [-8.0, 1.7, 0.0],
+                [0.0, 1.7, 0.0],
+                [-10.0, 1.7, 8.0],
+                [-2.0, 1.7, 8.0],
+            ],
+        );
+        assert_eq!(lay_on_land(&mut image, |n| n == 1).faces, 2);
+        let (flat, upright) = (image.faces[2], image.faces[3]);
+        assert_eq!(corners(&image, 2).len(), 3);
+        assert_eq!(corners(&image, 3).len(), 3);
+        assert!(flat[0] & TWO_SIDED_KIND == 0 && upright[0] & TWO_SIDED_KIND != 0);
+        assert!(faces_up(&corners(&image, 2)), "the flat one looks up");
     }
 }

@@ -13,7 +13,7 @@ use super::course::{
 pub const UPRIGHT_BELOW: f64 = 0.5;
 
 /// The switches bit of a face the car does not drive on.
-const NOT_DRIVEN_ON: u16 = 0x80;
+pub const NOT_DRIVEN_ON: u16 = 0x80;
 
 /// A gap's samples along an edge are this many metres apart.
 const SAMPLE_STEP: f64 = 0.5;
