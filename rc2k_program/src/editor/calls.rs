@@ -105,6 +105,67 @@ pub struct DocParseIn {
     pub text: Vec<u8>,
 }
 
+/// One of the editor's own edits of faces a mode takes over (`HostEdits`): what the player did with
+/// the editor's own panel, to be made entries of the mode's document instead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostEditIn {
+    /// A texture of the course's table put on faces: the table's entry and its kind (the entry's
+    /// number changes when the course is built again; the kind does not).
+    Texture {
+        texture: u16,
+        kind: u32,
+        faces: Vec<u32>,
+    },
+    /// Switch bits of faces: `set` put on, `clear` taken off (a bit in both is set).
+    Switches {
+        set: u16,
+        clear: u16,
+        faces: Vec<u32>,
+    },
+}
+
+/// `editor.translate`: an edit of the editor's own is to be turned into ops.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TranslateIn {
+    pub edit: HostEditIn,
+}
+
+impl TranslateIn {
+    fn write(&self, out: &mut Out) {
+        match &self.edit {
+            HostEditIn::Texture {
+                texture,
+                kind,
+                faces,
+            } => {
+                out.u8(0).u16(*texture).u32(*kind);
+                write_ids(out, faces);
+            }
+            HostEditIn::Switches { set, clear, faces } => {
+                out.u8(1).u16(*set).u16(*clear);
+                write_ids(out, faces);
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<TranslateIn> {
+        let edit = match f.u8()? {
+            0 => HostEditIn::Texture {
+                texture: f.u16()?,
+                kind: f.u32()?,
+                faces: read_ids(f)?,
+            },
+            1 => HostEditIn::Switches {
+                set: f.u16()?,
+                clear: f.u16()?,
+                faces: read_ids(f)?,
+            },
+            _ => return None,
+        };
+        Some(TranslateIn { edit })
+    }
+}
+
 /// Any of the editor events a handler is told about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorCallIn {
@@ -116,6 +177,7 @@ pub enum EditorCallIn {
     PanelEvent(PanelEventIn),
     Overlay(OverlayIn),
     DocParse(DocParseIn),
+    Translate(TranslateIn),
 }
 
 fn write_value(out: &mut Out, value: PageValue) {
@@ -227,6 +289,7 @@ impl EditorCallIn {
             EditorCallIn::PanelEvent(_) => tag::IN_EDITOR_PANEL_EVENT,
             EditorCallIn::Overlay(_) => tag::IN_EDITOR_OVERLAY,
             EditorCallIn::DocParse(_) => tag::IN_EDITOR_DOC_PARSE,
+            EditorCallIn::Translate(_) => tag::IN_EDITOR_TRANSLATE,
         }
     }
 
@@ -258,6 +321,7 @@ impl EditorCallIn {
             EditorCallIn::DocParse(d) => {
                 out.text(&d.document).text(&d.target).blob(&d.text);
             }
+            EditorCallIn::Translate(t) => t.write(out),
         }
     }
 
@@ -317,6 +381,7 @@ impl EditorCallIn {
                     target: String::from(f.text()?),
                     text: f.blob()?.to_vec(),
                 }),
+                tag::IN_EDITOR_TRANSLATE => EditorCallIn::Translate(TranslateIn::read(f)?),
                 _ => continue,
             };
             return rec.ends(1).then_some(call);
@@ -396,6 +461,20 @@ mod tests {
                 section: "list".into(),
                 token: 2,
                 value: PageValue::Int(-5),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Texture {
+                    texture: 216,
+                    kind: 32193,
+                    faces: vec![4, 5],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Switches {
+                    set: 0xC00,
+                    clear: 0x80,
+                    faces: vec![9],
+                },
             }),
             EditorCallIn::Overlay(OverlayIn {
                 id: "pins".into(),

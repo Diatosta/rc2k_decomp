@@ -9,6 +9,7 @@ use crate::platform::ffi::imgui::ui::{
     Context, ManagedTextureId, OwnedTextureData, TextureFormat, TextureRegion, TextureSubresource,
 };
 use rc2k_core::gfx::big_picture::{BigPicture, decode};
+use rc2k_core::programs::sheets::{CANVAS, Image, render, sources};
 use rc2k_core::stage_edit::texture_sets::TextureId;
 use rc2k_core::stage_edit::thumbnail::{self, PAGE_SIDE, Region, SIDE};
 use std::cell::RefCell;
@@ -66,6 +67,9 @@ struct Store {
     sheets: Vec<(String, Option<BigPicture>)>,
     room: Vec<u8>,
     failures: usize,
+    /// The built course the fade textures' thumbnails were made for (its address): a course built
+    /// again makes other fades, so theirs are made again.
+    fades_for: usize,
 }
 
 thread_local! {
@@ -84,26 +88,53 @@ pub fn forget_pages() {
     });
 }
 
+/// Whether the texture is one a built course's fade sheet makes (the game's own info does not have
+/// it).
+fn is_fade(id: &TextureId) -> bool {
+    matches!(id, TextureId::Game(kind) if *kind >= INFO_RECORDS)
+}
+
 /// The thumbnail of `id`, asking for it to be made when it has not been.
 pub fn look(id: &TextureId) -> Look {
-    STORE.with_borrow_mut(|store| match store.slots.get(id) {
-        Some(Slot::Cell(index)) => {
-            let (page, x, y) = thumbnail::cell(*index);
-            let side = PAGE_SIDE as f32;
-            Look::Ready {
-                page: store.pages[page],
-                top_left: [x as f32 / side, y as f32 / side],
-                bottom_right: [(x + SIDE) as f32 / side, (y + SIDE) as f32 / side],
-            }
+    STORE.with_borrow_mut(|store| {
+        if is_fade(id) {
+            store.forget_fades_of_other_courses();
         }
-        Some(Slot::Failed) => Look::Failed,
-        None => {
-            if !store.wanted.contains(id) {
-                store.wanted.push(id.clone());
-            }
-            Look::Pending
-        }
+        store.look(id)
     })
+}
+
+impl Store {
+    /// The thumbnails of the fades dropped when the course built is not the one they were made for.
+    fn forget_fades_of_other_courses(&mut self) {
+        let now = crate::race::program_course::built()
+            .map_or(0, |built| std::sync::Arc::as_ptr(&built) as usize);
+        if now != self.fades_for {
+            self.fades_for = now;
+            self.slots.retain(|id, _| !is_fade(id));
+        }
+    }
+
+    fn look(&mut self, id: &TextureId) -> Look {
+        match self.slots.get(id) {
+            Some(Slot::Cell(index)) => {
+                let (page, x, y) = thumbnail::cell(*index);
+                let side = PAGE_SIDE as f32;
+                Look::Ready {
+                    page: self.pages[page],
+                    top_left: [x as f32 / side, y as f32 / side],
+                    bottom_right: [(x + SIDE) as f32 / side, (y + SIDE) as f32 / side],
+                }
+            }
+            Some(Slot::Failed) => Look::Failed,
+            None => {
+                if !self.wanted.contains(id) {
+                    self.wanted.push(id.clone());
+                }
+                Look::Pending
+            }
+        }
+    }
 }
 
 /// Whether the game's info names a part of a picture for texture `kind` (a place on a sheet that
@@ -188,6 +219,7 @@ impl Store {
     /// has no part for it).
     fn make(&mut self, id: &TextureId) -> Result<Vec<u8>, String> {
         match id {
+            TextureId::Game(kind) if *kind >= INFO_RECORDS => self.make_fade(*kind),
             TextureId::Game(kind) => {
                 let record = self.record(*kind)?;
                 let picture = kind / 16;
@@ -219,6 +251,51 @@ impl Store {
                 Ok(thumbnail::thumbnail(sheet, region))
             }
         }
+    }
+
+    /// The thumbnail of a texture of a built course's fade sheet: the sheet is mixed from the
+    /// pictures it names (as the loader does), and the place the course's own info record names is
+    /// cut from it.
+    fn make_fade(&mut self, kind: u32) -> Result<Vec<u8>, String> {
+        let built = crate::race::program_course::built()
+            .ok_or("the course has no fade pictures (it is not built by a program)")?;
+        let parts = &built.result.parts;
+        let record = parts
+            .info_records
+            .iter()
+            .find(|r| r.texture == kind)
+            .ok_or("the course's info has no record for it")?
+            .record;
+        let picture = kind / 16;
+        let sheet = parts
+            .sheets
+            .iter()
+            .find(|s| s.picture == picture)
+            .ok_or("the course has no fade sheet of its picture")?;
+        let mut images: HashMap<u32, Image> = HashMap::new();
+        for source in sources(sheet) {
+            let big = self.sheet(&format!("a{source}"), || {
+                vec![
+                    format!("files\\a\\tx{source:04}.png").into_bytes(),
+                    format!("files\\a\\tx{source:04}.pcx").into_bytes(),
+                ]
+            })?;
+            images.insert(source, canvas_image(big)?);
+        }
+        let pixels = render(sheet, |p| images.get(&p)).map_err(|e| e.0)?;
+        let mixed = BigPicture {
+            width: CANVAS as u32,
+            height: CANVAS as u32,
+            pixels: pixels
+                .as_chunks::<PIXEL>()
+                .0
+                .iter()
+                .map(|p| u32::from_le_bytes(*p))
+                .collect(),
+        };
+        let region = thumbnail::region(&record, (CANVAS as u32, CANVAS as u32))
+            .ok_or("its info record names no part of the picture")?;
+        Ok(thumbnail::thumbnail(&mixed, region))
     }
 
     /// The game's info record of texture `kind`.
@@ -283,6 +360,28 @@ impl Store {
         }
         None
     }
+}
+
+/// A picture as the sheets' mixing takes it: a square no larger than a sheet's side (a larger
+/// replacement picture is sampled down to it), the bytes of each pixel as the picture's number
+/// holds them (the mixing treats the colour bytes alike).
+fn canvas_image(big: &BigPicture) -> Result<Image, String> {
+    let side = big.width as usize;
+    if side == 0 || big.height as usize != side {
+        return Err("a picture of its fade is not square".to_owned());
+    }
+    let size = side.min(CANVAS);
+    let pixels = (0..size * size)
+        .flat_map(|n| {
+            let (x, y) = (n % size * side / size, n / size * side / size);
+            big.pixels[y * side + x].to_le_bytes()
+        })
+        .collect();
+    Ok(Image {
+        width: size,
+        height: size,
+        pixels,
+    })
 }
 
 /// The stage of a mod in force that `mod_id` and `stage` name.

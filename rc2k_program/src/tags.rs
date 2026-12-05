@@ -124,6 +124,9 @@ pub mod interface {
     pub const IN_COURSE_PLACE: u16 = 0x0214;
     /// Input of `hud.frame` (with the `course` input), once per car shown (`course::CarCourse`).
     pub const IN_COURSE_CAR: u16 = 0x0215;
+    /// Input of `editor.translate`, once: one of the editor's own edits of faces
+    /// (`editor::calls::TranslateIn`).
+    pub const IN_EDITOR_TRANSLATE: u16 = 0x0216;
     /// Input of the race events, once: the race's results.
     pub const IN_RESULTS: u16 = 0x020A;
     /// Input of `race.started`, once: the token the program gave the race.
@@ -326,6 +329,7 @@ mod tests {
             IN_EDITOR_PANEL,
             IN_EDITOR_PANEL_EVENT,
             IN_EDITOR_DOC_PARSE,
+            IN_EDITOR_TRANSLATE,
         ];
         let mut outputs = Vec::new();
         for set in [

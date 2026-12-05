@@ -22,6 +22,8 @@ use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::view::Projection;
+use rc2k_program::editor::calls::HostEditIn;
+use rc2k_program::editor::mode::HostEdits;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
@@ -1465,14 +1467,16 @@ pub(super) fn looks_to_change(editor: &Editor) -> Vec<u32> {
 
 /// The switches `set` put on the selected faces and `clear` taken off them.
 pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
-    if editor.program_looks_refused(
-        "the switches of faces (solid wall, no driving, wet) are not an entry kind of this mode",
-    ) {
-        return;
-    }
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
+        return;
+    }
+    if editor.mode_takes(HostEdits::SWITCHES) {
+        editor.ask_mode(HostEditIn::Switches { set, clear, faces });
+        return;
+    }
+    if editor.program_looks_refused("the switches of faces cannot be changed in this course") {
         return;
     }
     match editor
@@ -1486,15 +1490,28 @@ pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
 
 /// The texture put on the selected faces.
 pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
-    if editor.program_looks_refused(
-        "a texture from the list is not an entry kind of this mode: pick the face whose picture it is first, \
-         then the faces that take it, and press Ctrl+T",
-    ) {
-        return;
-    }
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
+        return;
+    }
+    if editor.mode_takes(HostEdits::TEXTURE) {
+        // The mode names the texture by its kind: its entry's number changes when the course is built again.
+        let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+            editor.refuse(format!("not changed: the course has no texture {texture}"));
+            return;
+        };
+        editor.ask_mode(HostEditIn::Texture {
+            texture,
+            kind,
+            faces,
+        });
+        return;
+    }
+    if editor.program_looks_refused(
+        "a texture from the list cannot be put on faces in this course: pick the face whose picture it is first, \
+         then the faces that take it, and press Ctrl+T",
+    ) {
         return;
     }
     match editor

@@ -198,7 +198,9 @@ impl HostEdits {
     pub const TEXTURE: u8 = 4;
     pub const ADD_FACE: u8 = 8;
     pub const ADD_WALL: u8 = 16;
-    pub const ALL: u8 = 31;
+    /// The switches of faces (solid wall, no driving, wet surface).
+    pub const SWITCHES: u8 = 32;
+    pub const ALL: u8 = 63;
 
     pub const fn is_valid(self) -> bool {
         self.0 & !Self::ALL == 0
@@ -483,7 +485,8 @@ pub(crate) mod tests {
     #[test]
     fn host_edit_bits_are_closed() {
         assert!(HostEdits(HostEdits::ALL).is_valid());
-        assert!(!HostEdits(32).is_valid());
+        assert!(!HostEdits(64).is_valid());
+        assert!(HostEdits(HostEdits::SWITCHES).takes(HostEdits::SWITCHES));
         assert!(HostEdits(3).takes(HostEdits::HIDE));
         assert!(!HostEdits(1).takes(HostEdits::HIDE));
     }

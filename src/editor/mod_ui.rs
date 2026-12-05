@@ -23,6 +23,7 @@ use rc2k_core::stage_edit::pick::{Hit, pick};
 use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_program::editor::calls::{
     ClickIn, CommandIn, EditorCallIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent, ToolIn,
+    TranslateIn,
 };
 use rc2k_program::editor::event::EditorEvent;
 use rc2k_program::editor::keys::{ALT, CTRL, Key, KeyCode, SHIFT};
@@ -713,6 +714,15 @@ fn handle(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, request: Re
                     token,
                     entries,
                 }),
+            );
+        }
+        Request::HostEdit(edit) => {
+            call_for_ops(
+                o,
+                screen,
+                editor,
+                EditorEvent::Translate,
+                EditorCallIn::Translate(TranslateIn { edit }),
             );
         }
         Request::Panel {

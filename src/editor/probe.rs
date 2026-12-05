@@ -6,8 +6,13 @@
 use super::panel::Screen;
 use super::state::{Editor, Mode, Tool};
 use crate::owners::Owners;
-use rc2k_core::stage_edit::image::UNIT;
+use rc2k_core::race::faces::{second_texture_of, texture_of};
+use rc2k_core::stage_edit::image::{UNIT, is_drawn};
 use std::sync::Mutex;
+
+/// The texture kinds a built course's fade sheets give, and the most faces `fades` lists.
+const FADE_KINDS: u32 = 16000;
+const MOST_FADES_LISTED: usize = 12;
 
 /// What is asked.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +29,9 @@ pub enum Request {
     Point(u32),
     /// A face's corners: each point's number, place (metres) and place on the window.
     Face(u32),
+    /// The faces that have a built course's fade texture (a kind of 16000 and up) for a texture or
+    /// a second texture: how many, and the first few with their centres (metres).
+    Fades,
     /// The first car: its place (metres), heading, pitch and roll (degrees).
     Car,
     /// The first car's engine sound: how far it is heard from and how loud.
@@ -93,12 +101,14 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Face)
             .ok_or_else(|| "a face's number expected".to_owned()),
+        Some("fades") => Ok(Request::Fades),
         Some("sound") => Ok(Request::Sound),
         Some("car") => Ok(Request::Car),
         Some("info") => Ok(Request::Info),
-        _ => {
-            Err("cam X Y Z YAW PITCH | at X Y Z | point N | face N | car | sound | info".to_owned())
-        }
+        _ => Err(
+            "cam X Y Z YAW PITCH | at X Y Z | point N | face N | fades | car | sound | info"
+                .to_owned(),
+        ),
     }
 }
 
@@ -150,7 +160,51 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                     ))
                 })
                 .collect();
-            format!("face {n} type {:#x}: {}", bytes[0], corners.join("; "))
+            let table = editor.texture_table();
+            let kind = |t: u16| table.get(usize::from(t)).copied().unwrap_or(0);
+            let (first, second) = (texture_of(bytes), second_texture_of(bytes));
+            format!(
+                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) switches {:#06x}: {}",
+                bytes[0],
+                kind(first),
+                kind(second),
+                rc2k_core::stage_edit::image::switches(bytes),
+                corners.join("; ")
+            )
+        }
+        Request::Fades => {
+            let table = editor.texture_table();
+            let is_fade = |t: u16| table.get(usize::from(t)).is_some_and(|&k| k >= FADE_KINDS);
+            let found: Vec<(usize, [f64; 3])> = editor
+                .image
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| {
+                    is_drawn(f) && (is_fade(texture_of(f)) || is_fade(second_texture_of(f)))
+                })
+                .map(|(n, f)| {
+                    let points = editor.image.face_points(f);
+                    let mut sum = [0.0f64; 3];
+                    for &p in &points {
+                        for (k, v) in editor.image.points[p as usize].iter().enumerate() {
+                            sum[k] += f64::from(*v) / f64::from(UNIT);
+                        }
+                    }
+                    (n, sum.map(|v| v / points.len().max(1) as f64))
+                })
+                .collect();
+            let list: Vec<String> = found
+                .iter()
+                .step_by((found.len() / MOST_FADES_LISTED).max(1))
+                .take(MOST_FADES_LISTED)
+                .map(|(n, c)| format!("{n} ({:.1} {:.1} {:.1})", c[0], c[1], c[2]))
+                .collect();
+            format!(
+                "{} faces with a fade texture: {}",
+                found.len(),
+                list.join(", ")
+            )
         }
         Request::Car => {
             let blocks = o.race.car_blocks();

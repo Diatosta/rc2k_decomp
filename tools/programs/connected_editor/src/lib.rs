@@ -22,12 +22,13 @@ use rc2k_joined::editor_mode::{
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     CornerLightText, LightBy,
-    ANY_KIND, CornerRefText, CornerText, FaceRef, MergeAt, MergeText, TextureText,
+    ANY_KIND, CornerRefText, CornerText, FaceRef, FacesSwitchesText, FacesTextureText, MOST_FACES as MOST_ENTRY_FACES,
+    MergeAt, MergeText, TextureText,
 };
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
-use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, OpenIn};
+use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, HostEditIn, OpenIn, TranslateIn};
 use rc2k_program::editor::ops::{Op, ParsedEntry, PopupItem, entries_reply, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
@@ -64,6 +65,9 @@ const FACE_ROOM: usize = 64;
 const POINT_ROOM: usize = 24;
 /// The most faces one command works on.
 const MOST_FACES: usize = 12;
+/// The most faces one of the editor's own edits (a texture from the list, the switches) is made
+/// entries of: the faces are asked for in a few questions, and each entry names a dozen of them.
+const MOST_TRANSLATED: usize = 96;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
 const NEAR_MM: i64 = 40;
 /// The most points one question asks for (the game's limit of one answer is 4096).
@@ -408,12 +412,7 @@ fn centre_of(f: &FaceRecord, points: &Points) -> Result<[f64; 3], String> {
 /// How a face is named in the document: a stage's face by its stage and number, a face the builder
 /// made by where its centre is (as its corners are now, `corners`) and its picture.
 fn name_at(f: &FaceRecord, sources: &[String], corners: &[[i32; 3]]) -> FaceRef {
-    let stage = (f.origin_source != 0)
-        .then(|| sources.get(usize::from(f.origin_source)))
-        .flatten()
-        .and_then(|s| s.strip_prefix("stage "))
-        .and_then(|s| s.parse::<u32>().ok());
-    match stage {
+    match stage_of(f, sources) {
         Some(stage) => FaceRef {
             stage: Some(stage),
             face: Some(f.origin_number),
@@ -426,6 +425,15 @@ fn name_at(f: &FaceRecord, sources: &[String], corners: &[[i32; 3]]) -> FaceRef 
             ..FaceRef::default()
         },
     }
+}
+
+/// The stage a face is of, when it is one of a stage's own.
+fn stage_of(f: &FaceRecord, sources: &[String]) -> Option<u32> {
+    (f.origin_source != 0)
+        .then(|| sources.get(usize::from(f.origin_source)))
+        .flatten()
+        .and_then(|s| s.strip_prefix("stage "))
+        .and_then(|s| s.parse::<u32>().ok())
 }
 
 /// How a face is named in the document as the course is now.
@@ -485,6 +493,105 @@ fn picked_faces(points: &mut Points) -> Result<Vec<(u32, FaceRecord, FaceRef)>, 
         out.push((*n, f, name));
     }
     Ok(out)
+}
+
+/// The faces numbered `numbers`, drawn ones, with their names (the places of a stage's face's
+/// corners are not asked for: its name has none).
+fn named_faces(numbers: &[u32]) -> Result<Vec<FaceRef>, String> {
+    if numbers.is_empty() {
+        return Err("pick a face first".into());
+    }
+    if numbers.len() > MOST_TRANSLATED {
+        return Err(format!("pick {MOST_TRANSLATED} faces at most"));
+    }
+    let sources = info()?.sources;
+    let records = faces(numbers)?;
+    let mut points = Points::default();
+    let corners: Vec<u32> = records
+        .iter()
+        .filter(|f| stage_of(f, &sources).is_none())
+        .flat_map(corners_of)
+        .collect();
+    points.fetch(&corners)?;
+    numbers
+        .iter()
+        .zip(&records)
+        .map(|(n, f)| {
+            if f.kind >= 0x10 {
+                return Err(format!(
+                    "face {n} is a marker: only drawn faces take entries"
+                ));
+            }
+            name_of_known(f, &sources, &points)
+        })
+        .collect()
+}
+
+/// A face's name, the places of its corners being known when it needs them.
+fn name_of_known(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRef, String> {
+    if stage_of(f, sources).is_some() {
+        return Ok(name_at(f, sources, &[]));
+    }
+    name_of(f, sources, points)
+}
+
+/// One of the editor's own edits of faces made entries of the document: a texture of the course's
+/// table (named by its kind), or switch bits put on and taken off. A dozen faces to an entry; one
+/// undo step for all.
+fn translate(call: &TranslateIn) -> Vec<Op> {
+    let made = match &call.edit {
+        HostEditIn::Texture { kind, faces, .. } => faces_entries(
+            faces,
+            |names| {
+                Entry::FacesTexture(FacesTextureText {
+                    faces: names,
+                    texture: *kind,
+                })
+            },
+            format!("faces given the texture of kind {kind}"),
+        ),
+        HostEditIn::Switches { set, clear, faces } => faces_entries(
+            faces,
+            |names| {
+                Entry::FacesSwitches(FacesSwitchesText {
+                    faces: names,
+                    set: *set,
+                    clear: *clear,
+                })
+            },
+            format!(
+                "switches of faces ({})",
+                match (*set, *clear) {
+                    (set, 0) => format!("{set:#x} put on"),
+                    (0, clear) => format!("{clear:#x} taken off"),
+                    (set, clear) => format!("{set:#x} put on, {clear:#x} taken off"),
+                }
+            ),
+        ),
+    };
+    made.unwrap_or_else(|why| vec![status(why, true)])
+}
+
+/// The entries `make` gives for the faces `numbers`, a dozen to an entry, as one step.
+fn faces_entries(
+    numbers: &[u32],
+    make: impl Fn(Vec<FaceRef>) -> Entry,
+    label: String,
+) -> Result<Vec<Op>, String> {
+    let names = named_faces(numbers)?;
+    let mut ops = Vec::new();
+    for chunk in names.chunks(MOST_ENTRY_FACES) {
+        let refs: Vec<&FaceRef> = chunk.iter().collect();
+        ops.push(entry_op(make(chunk.to_vec()), &refs)?);
+    }
+    let n = names.len();
+    Ok(vec![
+        Op::Group {
+            label: label.clone(),
+            ops,
+        },
+        status(format!("{n} face(s): {label}"), false),
+    ])
 }
 
 fn hide() -> Result<Vec<Op>, String> {
@@ -1226,6 +1333,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
         // The only menu the mode asks for is the merge's (from its key or from the panel's button).
         EditorCallIn::MenuPick(m) => merge(m.token).unwrap_or_else(|why| vec![status(why, true)]),
         EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),
+        EditorCallIn::Translate(t) => translate(&t),
         EditorCallIn::Tool(_) => Vec::new(),
         EditorCallIn::Panel(_) => {
             let page = panel()?;

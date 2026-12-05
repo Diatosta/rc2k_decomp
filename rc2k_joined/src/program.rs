@@ -715,7 +715,15 @@ pub fn second_numbered(
         Finish::Pack => Hiding::Remove,
         Finish::Keep => Hiding::Mark(HIDDEN),
     };
-    let done = join_edit::apply_hiding(&mut image, &plan.edits, &frame, hiding);
+    // The course's texture table, whose entries the entries of faces' textures name by their kinds.
+    let kinds: Vec<u32> = Parts::read(&block)
+        .map_err(|e| format!("the first phase's parts: {e}"))?
+        .textures
+        .unwrap_or_default()
+        .iter()
+        .map(|t| t.kind)
+        .collect();
+    let done = join_edit::apply_hiding(&mut image, &plan.edits, &frame, &kinds, hiding);
     let edits = done.applied;
     let skipped = skipped_of(&done, after);
     let records = {
