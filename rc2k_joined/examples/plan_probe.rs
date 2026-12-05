@@ -77,25 +77,21 @@ fn main() {
             }
         }
     }
-    // BOWTIES=1: the faces whose triangles (the game's two, or the fan the quad is drawn as) are
-    // wound opposite ways on the plan: seen from above half of one is drawn and half is not.
+    // BOWTIES=1: the builder's and the stages' faces whose two triangles (the game's: corners 0, 1, 2
+    // and 3, 2, 1) face opposite ways: half of one is drawn and half is not. Two-sided faces show
+    // both halves. BOWTIES=list prints them.
     if std::env::var_os("BOWTIES").is_some() {
-        let area = |a: [f64; 3], b: [f64; 3], c: [f64; 3]| {
-            (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])
-        };
         let (mut stage_bad, mut made_bad) = (0, 0);
         for n in 0..image.faces.len() {
             let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
                 continue;
             };
             let c = &info.corners;
-            if c.len() != 4 || info.flatness.is_none_or(|f| f < 0.5) {
+            if c.len() != 4 || image.faces[n][0] & 0x08 != 0 {
                 continue;
             }
-            let tri = [area(c[0], c[1], c[2]), area(c[3], c[2], c[1])];
-            let fan = [area(c[0], c[1], c[3]), area(c[0], c[3], c[2])];
-            let signs = |v: [f64; 2]| v[0] * v[1] < 0.0;
-            if signs(tri) || signs(fan) {
+            let corners: [[f64; 3]; 4] = [c[0], c[1], c[2], c[3]];
+            if rc2k_joined::bow_tie::is_bow_tie(&corners) {
                 if info.made.is_some() {
                     made_bad += 1
                 } else {
@@ -103,10 +99,14 @@ fn main() {
                 }
                 if std::env::var("BOWTIES").unwrap_or_default() == "list" {
                     println!(
-                        "bowtie face {n} builder {} tri {tri:?} fan {fan:?} at ({:.0},{:.0})",
+                        "bowtie face {n} builder {} {:?} shape {:02x} tex {} at ({:.0},{:.0}) corners {:.1?}",
                         info.made.is_some(),
+                        info.class,
+                        info.shape,
+                        info.texture,
                         info.centre[0],
-                        info.centre[2]
+                        info.centre[2],
+                        info.corners
                     );
                 }
             }

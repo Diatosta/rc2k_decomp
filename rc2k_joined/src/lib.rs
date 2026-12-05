@@ -13,6 +13,7 @@
 //! chain of checkpoints from the first stage's start to the last stage's finish.
 
 pub mod blend;
+pub mod bow_tie;
 pub mod cache;
 pub mod calls;
 pub mod closure;
@@ -1509,6 +1510,8 @@ pub fn build_rally(
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
     report.welded_points = stitch::weld_near_points(&mut combined, |face| made[face]);
+    // No face of the builder's is half undrawn (a quad whose two triangles face opposite ways).
+    bow_tie::unfold(&mut combined, |face| made[face]);
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
     // The joins file's edits of the finished course's faces come last of all, applied to the course
@@ -1542,6 +1545,12 @@ pub fn build_rally(
         let done = join_edit::apply(&mut combined, &by_hand.edits, &frame, &kinds);
         report.edits = done.applied;
         report.edit_notes = done.notes_lines();
+        // An edit may move a corner of a face of the builder's across the others.
+        let origin = &combined.origin;
+        let made: Vec<bool> = (0..combined.faces.len())
+            .map(|n| origin.get(n).copied().flatten().is_none())
+            .collect();
+        bow_tie::unfold(&mut combined, |face| made[face]);
     }
     let packed = combined.pack();
     report.checkpoints = chain.len();
