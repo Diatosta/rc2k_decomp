@@ -403,6 +403,18 @@ free end of the road's wall within 3 m of a stage's wall, or within 10 m where t
 nearest point of the stage's wall; and a free end of the road's wall within 14 m of a free end of a stage's wall it goes on from is drawn
 out to it. The stage's walls never move.
 
+A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and its land
+there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not reach the
+stage's walls that stay, and they hung in the air over a hole. After the roads are laid (`rc2k_joined::floating`), the walls the cut
+left in the strip across a joined end (from 12 m before it to the 12 m beyond) that have no land within 2 m of their foot, from 4 m
+under it to 1 m over it, are taken away. The report counts them.
+
+The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be climbing: a
+road that began level from the end of a 10 % climb made a crest the car jumped from at speed. The road now leaves the first stage
+with the grade the route has over its last four checkpoints and arrives at the second with the grade its first four have (at most
+25 %), each easing to the level over 80 m (`road::road_height`), so that the crest is no tighter than a car at about 150 km/h
+stays on the road for.
+
 A stage's land is darkened at its corners beside its tree wall (the wall's shadow). Where the road is joined the stage's walls are cut
 off and the road's stand elsewhere, so a stage's land near the join could keep dark corners with no wall beside them, a band of
 shadow across open land. Corners of the stage's land that are shaded (light below 0x80), that lie within 25 m of one of the road's

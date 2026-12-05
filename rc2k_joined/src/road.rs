@@ -641,18 +641,35 @@ fn arc_line(from: Place, to: Place, radius: f64, step: f64) -> Option<Vec<Centre
     Some(out)
 }
 
+/// The metres over which the road takes the grade its stage ends or begins with down to the level
+/// (`road_height`): a car that crosses the crest at speed stays on the road when the road's bend
+/// is no tighter than gravity allows at about 150 km/h.
+const GRADE_EASE: f64 = 80.0;
+/// The steepest grade (metres up per metre along) the road takes from a stage's end.
+const GRADE_MOST: f64 = 0.25;
+
 /// The road's height at `along` of `total` metres: from the first end's to the second's, eased,
-/// with a gentle swell between.
-fn road_height(from: f64, to: f64, along: f64, total: f64) -> f64 {
+/// with a gentle swell between. The road leaves the first stage with the grade it ends on and
+/// arrives at the second with the grade it begins with (`grades`, metres up per metre along the
+/// way the road runs), each easing out over `GRADE_EASE` metres: a road that leaves a climb level
+/// makes a crest the car jumps from.
+fn road_height(from: f64, to: f64, grades: [f64; 2], along: f64, total: f64) -> f64 {
     let t = (along / total).clamp(0.0, 1.0);
     let ease = t * t * (3.0 - 2.0 * t);
     let swell = 1.2 * maths::sin(along / 150.0) * maths::sin(std::f64::consts::PI * t);
-    from + (to - from) * ease + swell
+    let reach = GRADE_EASE.min(total / 3.0);
+    // Zero at the end it starts from and where it stops, with the grade `grade` at the end.
+    let run_out = |grade: f64, metres: f64| {
+        let left = (1.0 - metres / reach).max(0.0);
+        grade.clamp(-GRADE_MOST, GRADE_MOST) * metres.max(0.0) * left * left
+    };
+    from + (to - from) * ease + swell + run_out(grades[0], along)
+        - run_out(grades[1], total - along)
 }
 
 /// The road's level at `along` metres from its first end, with the joins file's corrections.
 fn level_at(spec: &RoadSpec, along: f64, total: f64) -> f64 {
-    road_height(spec.from.y, spec.to.y, along, total) + spec.fixes.level(total, along)
+    road_height(spec.from.y, spec.to.y, spec.grades, along, total) + spec.fixes.level(total, along)
 }
 
 /// How much of the road's roadside at `t` (the share of the road's length) is the first stage's
@@ -1531,6 +1548,9 @@ pub struct RoadSpec<'a> {
     /// How far each object slot's model reaches from its place, in metres
     /// (`roadside::model_reach`): every slot the profiles' roadsides name.
     pub reach: std::collections::HashMap<u8, f64>,
+    /// The grades the route has where the road leaves the first stage and where it arrives at the
+    /// second, in metres up per metre along the way the road runs (`road_height`).
+    pub grades: [f64; 2],
 }
 
 /// Appends the road to `image` and joins the route's links: the first stage's last checkpoint
@@ -2709,6 +2729,28 @@ mod tests {
     }
 
     #[test]
+    fn the_road_leaves_and_arrives_with_the_grade_of_its_stages_easing_to_the_level() {
+        let grade = |g: [f64; 2], along: f64| {
+            let h = |a: f64| road_height(100.0, 100.0, g, a, 1000.0);
+            (h(along + 0.5) - h(along - 0.5)) / 1.0
+        };
+        // Leaving a 10 % climb: it begins with the climb's grade and is level beyond the run-out.
+        assert!((grade([0.1, 0.0], 0.6) - 0.1).abs() < 0.01);
+        assert!(grade([0.1, 0.0], GRADE_EASE + 5.0).abs() < 0.01);
+        // Arriving on a descent: it ends with the descent's grade.
+        assert!((grade([0.0, -0.08], 999.4) + 0.08).abs() < 0.01);
+        // The ends' heights are the stages' own, and no bend is tighter than the run-out gives.
+        assert_eq!(road_height(100.0, 120.0, [0.1, -0.1], 0.0, 1000.0), 100.0);
+        assert!((road_height(100.0, 120.0, [0.1, -0.1], 1000.0, 1000.0) - 120.0).abs() < 1e-9);
+        let (a, b, c) = (
+            grade([0.1, 0.0], 5.0),
+            grade([0.1, 0.0], 10.0),
+            grade([0.1, 0.0], 15.0),
+        );
+        assert!(a > b && b > c, "{a} {b} {c}");
+    }
+
+    #[test]
     fn the_land_between_the_ground_and_the_wall_is_in_faces_no_wider_than_the_stages() {
         let mut far = shaped(8.0);
         far.wall_left = 30.0;
@@ -3158,6 +3200,7 @@ mod tests {
             runs: Vec::new(),
             fixes: Fixes::default(),
             reach: [(6, reach)].into(),
+            grades: [0.0; 2],
         };
         let made = generate(&mut image, &spec).unwrap();
         (image, made, far, last, profile)
@@ -3357,6 +3400,7 @@ mod tests {
             runs,
             fixes,
             reach: std::collections::HashMap::new(),
+            grades: [0.0; 2],
         };
         generate(&mut image, &spec)?;
         Ok((image, far + 1))

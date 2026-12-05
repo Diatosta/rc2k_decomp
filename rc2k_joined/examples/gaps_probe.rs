@@ -193,6 +193,52 @@ fn main() {
                 );
             }
         }
+        if let Ok(list) = std::env::var("CHAIN") {
+            // The route's checkpoints near a place (x, z, radius): number, place, the step in height
+            // from the one before and the heading's turn there, in degrees.
+            let v: Vec<f64> = list
+                .split(',')
+                .filter_map(|w| w.trim().parse().ok())
+                .collect();
+            let chain = image.chain().unwrap();
+            let unit = f64::from(rc2k_joined::course::UNIT);
+            let at = |c: usize| {
+                let p = image.marker_place(c);
+                [
+                    f64::from(p[0]) / unit,
+                    f64::from(p[1]) / unit,
+                    f64::from(p[2]) / unit,
+                ]
+            };
+            let mut before: Option<([f64; 3], f64)> = None;
+            for (k, &c) in chain.iter().enumerate() {
+                let p = at(c);
+                let heading = chain
+                    .get(k + 1)
+                    .map(|&d| {
+                        let q = at(d);
+                        (q[0] - p[0]).atan2(q[2] - p[2]).to_degrees()
+                    })
+                    .unwrap_or(0.0);
+                if (p[0] - v[0]).hypot(p[2] - v[1]) <= v[2] {
+                    let (step, turn, run) = before.map_or((0.0, 0.0, 0.0), |(b, h)| {
+                        let mut t = heading - h;
+                        while t > 180.0 {
+                            t -= 360.0;
+                        }
+                        while t < -180.0 {
+                            t += 360.0;
+                        }
+                        (p[1] - b[1], t, (p[0] - b[0]).hypot(p[2] - b[2]))
+                    });
+                    println!(
+                        "check {k} {:.1},{:.2},{:.1} step {step:.2} over {run:.1} m turn {turn:.1}",
+                        p[0], p[1], p[2]
+                    );
+                }
+                before = Some((p, heading));
+            }
+        }
         if let Ok(list) = std::env::var("POINTS") {
             for id in list.split(',').filter_map(|w| w.trim().parse::<u32>().ok()) {
                 let p = image.points[id as usize];

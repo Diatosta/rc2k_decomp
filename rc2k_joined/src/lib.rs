@@ -470,6 +470,31 @@ fn heading_at(image: &CourseImage, chain: &[usize], from: usize, to: usize) -> f
     maths::atan2(f64::from(b[2] - a[2]), f64::from(b[0] - a[0]))
 }
 
+/// How steeply the route climbs at its end (`at_end`) or its start, in metres up per metre of the
+/// way it runs, over its last or first `GRADE_SPAN` checkpoints.
+fn grade_of(image: &CourseImage, chain: &[usize], at_end: bool) -> f64 {
+    let span = GRADE_SPAN.min(chain.len().saturating_sub(1));
+    if span == 0 {
+        return 0.0;
+    }
+    let (a, b) = if at_end {
+        (chain[chain.len() - 1 - span], chain[chain.len() - 1])
+    } else {
+        (chain[0], chain[span])
+    };
+    let (p, q) = (image.marker_place(a), image.marker_place(b));
+    let unit = f64::from(course::UNIT);
+    let run = maths::hypot(f64::from(q[0] - p[0]), f64::from(q[2] - p[2])) / unit;
+    if run < 1.0 {
+        0.0
+    } else {
+        f64::from(q[1] - p[1]) / unit / run
+    }
+}
+
+/// The checkpoints at a route's end over which its grade is measured.
+const GRADE_SPAN: usize = 4;
+
 fn place_of(image: &CourseImage, marker: usize, heading: f64) -> road::Place {
     let p = image.marker_place(marker);
     let unit = f64::from(course::UNIT);
@@ -1283,6 +1308,10 @@ pub fn build_rally(
             runs,
             fixes: by_hand.roads[i - 1].fixes.clone(),
             reach,
+            grades: [
+                grade_of(&combined, before_chain, true),
+                grade_of(&combined, &next_chain, false),
+            ],
         };
         let road_start = combined.faces.len();
         let made = road::generate(&mut combined, &spec).map_err(|e| {
