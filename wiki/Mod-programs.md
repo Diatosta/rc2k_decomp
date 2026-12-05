@@ -408,6 +408,18 @@ shadow across open land. Corners of the stage's land that are shaded (light belo
 walls and have no wall's foot within 3.5 m, are given the light of the brightest corner of their face (`rc2k_joined::shade`); shade
 beside a wall stays.
 
+Four more rules keep the road's look close to the stages': the floor behind the road's walls takes the land's own light (the middle of
+the stage's land light at no curvature, eased from the stage's measured light beside a join), where it had the one flat light of the
+land beside the road, which is dark where that land is shaded by trees and left a dark field beside a bright one; the last row of the
+road, which lies over the second stage's first faces, ends the road's own ground where the stage's ground begins under it (within
+half a metre of its surface; none is laid where the stage's lies under all of it), so the two roads do not lie one on the other; a stage's other pictures of its land lie as patches that fade
+out (a vertex of the land draws one, and the faces round it show it as their second picture, opaque at that corner and clear at the
+others) instead of whole faces with hard edges, and a stage's road that alternates between two pictures (those that a quarter of the
+faces under its checkpoints each have) alternates between them on the road too; and the fades of the textures (over the road's middle,
+and from a stage's own pictures at a join) take the step of each face of the land and the edge strips by chance between the two
+nearest steps (the road's own faces keep the steps, the wheels' surface follows them), and run half a step into the plain pictures
+either side, so the change is a mottle and not a line.
+
 ## The editor's queries and world overlays
 
 A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
