@@ -52,6 +52,18 @@ fn main() {
         let (places, direction) = doc_entries::stages_of(&target).unwrap();
         let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
+        println!(
+            "{target}: {} floating walls taken",
+            built.report.floating_walls
+        );
+        if std::env::var("REPORT").is_ok() {
+            for r in &built.report.roads {
+                println!(
+                    "road {}->{}: {:.0} m\n  from: {}\n  to: {}",
+                    r.from, r.to, r.length, r.from_look, r.to_look
+                );
+            }
+        }
         let all: Vec<usize> = (0..image.faces.len()).collect();
         let gaps = inspect::gaps(&image, (0.0, 0.0), 1.0e9, &all);
         let made = gaps

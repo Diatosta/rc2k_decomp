@@ -156,6 +156,54 @@ pub fn beyond(
     }
 }
 
+/// The shortest a face that stands must be to be a wall or a fence (not a kerb), in metres.
+const STANDING_LEAST: f64 = 0.5;
+
+/// The stage's faces that stand (walls, fences, trees) and begin beyond a joined end `from`
+/// (looking away from `inward`) that the cut left: what the cut leaves of what stands lies up to
+/// `CUT_FROM` metres on, where the road's own walls meet it, but where the road turns away
+/// from the end's line the road's land does not reach them (see `floating::drop_unsupported`).
+pub fn standing_beyond(image: &CourseImage, from: &RoutePoint, inward: &RoutePoint) -> Vec<usize> {
+    let (dx, dz) = (from.place.0 - inward.place.0, from.place.1 - inward.place.1);
+    let length = maths::hypot(dx, dz).max(1e-9);
+    let (ox, oz) = (dx / length, dz / length);
+    let unit = f64::from(course::UNIT);
+    image
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, face)| course::is_geometry(face) && !course::is_ground(face))
+        .filter(|(_, face)| {
+            let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+            if steepness(&corners) >= LEVEL {
+                return false;
+            }
+            let heights = corners.iter().map(|c| f64::from(c[1]) / unit);
+            let (low, high) = heights.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+            // In the strip across the end, from `CUT_FROM` metres before it (where nothing is cut)
+            // to the metres beyond it the cut leaves what stands.
+            let frame: Vec<(f64, f64)> = corners
+                .iter()
+                .map(|c| {
+                    let (rx, rz) = (
+                        f64::from(c[0]) / unit - from.place.0,
+                        f64::from(c[2]) / unit - from.place.1,
+                    );
+                    (rx * ox + rz * oz, -rx * oz + rz * ox)
+                })
+                .collect();
+            let nearest = frame.iter().map(|f| f.0).fold(f64::MAX, f64::min);
+            let farthest = frame.iter().map(|f| f.0).fold(f64::MIN, f64::max);
+            let side = frame.iter().map(|f| f.1.abs()).fold(f64::MAX, f64::min);
+            high - low >= STANDING_LEAST
+                && farthest > 0.0
+                && nearest >= -CUT_FROM
+                && side < CUT_WIDTH
+        })
+        .map(|(n, _)| n)
+        .collect()
+}
+
 /// The quad's edges, as corner pairs (the triangles are 0, 1, 2 and 3, 2, 1).
 const EDGES: [(usize, usize); 4] = [(0, 1), (0, 2), (1, 3), (2, 3)];
 
