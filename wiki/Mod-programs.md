@@ -533,11 +533,11 @@ course of a stage of the game.
 the join editor of the old debug window made a mode of the stage editor. It is opened from the mod's page on the mods list (one entry for
 each rally and way: "Joins: Wales, forwards"), builds the rally's course with the mod's own builder (`tools/programs/connected_builder`,
 10 to 25 s the first time) and opens the stage editor on it. A document is a rally driven one way, `programs/joins/<rally>_<fwd|back>.toml`
-(`wales_fwd`, `manx_back`, ...), of the nine kinds of entries a rally's joins have:
+(`wales_fwd`, `manx_back`, ...), of the ten kinds of entries a rally's joins have:
 
 | Kind | Phase | What it does |
 | --- | --- | --- |
-| Hide a face, Move a corner, Lay a face, Take a picture, Merge corners | after the build | change the finished course's faces (the second phase) |
+| Hide a face, Move a corner, Lay a face, Take a picture, Merge corners, Light of corners | after the build | change the finished course's faces (the second phase) |
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
 
 A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a face the builder made
@@ -546,7 +546,7 @@ Each entry names the join it is filed under by the first stage (`join = 41`: the
 
 The commands: **Ctrl+J** merges the picked places (click the first corner in corner mode, click or Shift+click the second, or drag a box over the corners, Shift adding to the picks; a place is picked once and the picks are dropped when the merge is made; a popup asks At first, At last or At middle; one
 entry for each group of corners that meet; up to 12 places at once, since an entry holds 12 corners at most (fields `corner1` .. `corner12`; documents written when it held four read as they were); more picks are refused with that reason), **Ctrl+H** hides the picked faces, **Ctrl+T** gives the other picked faces the first one's picture, and the panel's numbers
-and **Move the picked places** move the corners at the picked places. A pole and a word mark the faces the entries name. Every edit is one step of undo, saved with Ctrl+S.
+and **Move the picked places** move the corners at the picked places. The panel's **Light** number with **Set the light of the picked places**, and **Step** with **Darken** and **Lighten**, make a *Light of corners* entry for the corners of the faces at each picked place (a face's own corner: the light 0 dark to 255 full that the corner is drawn with, set `to` a value, or `step`ped by an amount, kept within 0 to 255; the entry is the table `[[join.corner_light]]` with `to` or `step` and a `[[join.corner_light.corner]]` for each corner, up to 12 to an entry); the faces the entry names are marked "lit". In this mode the stage editor's own Light section and the texture list refuse with a reason pointing here: a texture is given by Ctrl+T (the picture of another face), and the switches of a face (solid wall, no driving, wet) are not an entry kind of the mode. A pole and a word mark the faces the entries name. Every edit is one step of undo, saved with Ctrl+S.
 
 The second phase (`rc2k_joined::program::second`) is the old editor's way of applying edits, `join_edit`, to the course the first phase made: it opens the course again from its
 own numbers (the origins part names each face's stage and number, the sections the route's stages), applies the entries and, in a race, packs the course for the loader

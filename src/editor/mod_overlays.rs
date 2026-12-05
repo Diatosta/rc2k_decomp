@@ -12,7 +12,9 @@ use super::state::Editor;
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::Ui;
 use crate::programs::interface::OverlayResult;
-use rc2k_core::programs::editor::overlay3::{Drawn, Overlay3, Stamp, label_fade, still_good};
+use rc2k_core::programs::editor::overlay3::{
+    Drawn, Overlay3, Stamp, is_mark_line, label_fade, still_good,
+};
 use rc2k_core::stage_edit::pick::sight_blocked;
 use rc2k_program::editor::mode::OverlaySpec;
 use rc2k_program::editor::overlay3::{MarkerShape, OverlayIn};
@@ -300,15 +302,44 @@ fn colour(rgba: [u8; 4]) -> [f32; 4] {
     rgba.map(|c| f32::from(c) / 255.0)
 }
 
+/// How much of a label's or marker's colour shows at `world` (metres) from the eye.
+fn fade_at(editor: &Editor, world: [f64; 3]) -> f32 {
+    let eye = editor.camera.place;
+    let metres = (0..3)
+        .map(|k| (eye[k] - world[k]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    label_fade(metres) as f32
+}
+
 fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &Editor) {
     let list = ui.get_background_draw_list();
     for item in drawn {
         match item {
-            Drawn::Line { a, b, width, rgba } => {
+            Drawn::Line {
+                a,
+                b,
+                world,
+                width,
+                rgba,
+            } => {
+                // A short line is a part of a mark (its pole): it fades and hides as the mark does.
+                let mut c = colour(*rgba);
+                if is_mark_line(world) {
+                    // Seen from its upper end, which is where the mark's marker and label are.
+                    let top = if world[0][1] >= world[1][1] {
+                        world[0]
+                    } else {
+                        world[1]
+                    };
+                    let fade = fade_at(editor, top);
+                    if fade <= 0.0 || !sight.shows(editor, top) {
+                        continue;
+                    }
+                    c[3] *= fade;
+                }
                 if let (Some(a), Some(b)) = (on_window(screen, *a), on_window(screen, *b)) {
-                    list.add_line(a, b, colour(*rgba))
-                        .thickness(f32::from(*width))
-                        .build();
+                    list.add_line(a, b, c).thickness(f32::from(*width)).build();
                 }
             }
             Drawn::Outline { segments, rgba } => {
@@ -333,15 +364,26 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &
             }
             Drawn::Marker {
                 at,
+                world,
                 shape,
                 size,
                 rgba,
             } => {
+                let fade = fade_at(editor, *world);
+                // As a label: far markers are gone before the scene is asked, and the ones it hides
+                // stay hidden.
+                if fade <= 0.0 {
+                    continue;
+                }
                 let Some(at) = on_window(screen, *at) else {
                     continue;
                 };
+                if !sight.shows(editor, *world) {
+                    continue;
+                }
                 let r = f32::from(*size) * HALF;
-                let c = colour(*rgba);
+                let mut c = colour(*rgba);
+                c[3] *= fade;
                 match shape {
                     MarkerShape::Cross => {
                         list.add_line([at[0] - r, at[1]], [at[0] + r, at[1]], c)
@@ -379,12 +421,7 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &
                 text,
                 rgba,
             } => {
-                let eye = editor.camera.place;
-                let metres = (0..3)
-                    .map(|k| (eye[k] - world[k]).powi(2))
-                    .sum::<f64>()
-                    .sqrt();
-                let fade = label_fade(metres) as f32;
+                let fade = fade_at(editor, *world);
                 // Far labels are gone before the scene is asked, and the ones it hides stay hidden.
                 if fade > 0.0
                     && let Some(at) = on_window(screen, *at)

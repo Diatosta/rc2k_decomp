@@ -10,8 +10,8 @@
 use crate::Direction;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
-    ANY_KIND, AnchorText, CornerRefText, CornerText, FaceRef, MergeAt, MergeText, QuadText, Side,
-    TextureText,
+    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, MergeAt, MergeText,
+    QuadText, Side, TextureText,
 };
 use crate::joins::{GroundText, LightText, PictureText, RunText, SideText, TreeWallText};
 use rc2k_program::editor::entry::{
@@ -34,6 +34,7 @@ pub const KIND_RUN: u16 = 6;
 pub const KIND_GROUND: u16 = 7;
 pub const KIND_TREE_WALL: u16 = 8;
 pub const KIND_LIGHT: u16 = 9;
+pub const KIND_CORNER_LIGHT: u16 = 10;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -65,6 +66,9 @@ pub const F_LOWER: u16 = 21;
 pub const F_ACTION: u16 = 22;
 pub const F_PART: u16 = 23;
 pub const F_VALUE: u16 = 24;
+/// A corner light's value (0 to 255) and step (-255 to 255); an entry has one of the two.
+pub const F_CORNER_TO: u16 = 36;
+pub const F_CORNER_STEP: u16 = 37;
 
 /// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
@@ -175,7 +179,7 @@ fn stretch() -> Vec<Field> {
     ]
 }
 
-/// The nine kinds, in the order of their numbers.
+/// The ten kinds, in the order of their numbers.
 pub fn kinds() -> Vec<EntryKind> {
     known_kinds().to_vec()
 }
@@ -363,6 +367,34 @@ fn build_kinds() -> Vec<EntryKind> {
         kind(KIND_GROUND, "Road's land", before, 0, ground),
         kind(KIND_TREE_WALL, "Wall of trees", before, 0, tree_wall),
         kind(KIND_LIGHT, "Light of the land", before, 0, light),
+        kind(
+            KIND_CORNER_LIGHT,
+            "Light of corners",
+            after,
+            MOST_MERGED as u8,
+            vec![
+                field(
+                    F_CORNER_TO,
+                    "to",
+                    "Light (0 to 255)",
+                    FieldType::Int { min: 0, max: 255 },
+                    false,
+                ),
+                field(
+                    F_CORNER_STEP,
+                    "step",
+                    "Or step the light by",
+                    FieldType::Int {
+                        min: -255,
+                        max: 255,
+                    },
+                    false,
+                ),
+            ]
+            .into_iter()
+            .chain(corner_fields(MOST_MERGED, 1))
+            .collect(),
+        ),
     ]
 }
 
@@ -390,6 +422,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::Ground(_) => KIND_GROUND,
         Entry::TreeWall(_) => KIND_TREE_WALL,
         Entry::Light(_) => KIND_LIGHT,
+        Entry::CornerLight(_) => KIND_CORNER_LIGHT,
     }
 }
 
@@ -397,7 +430,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
 pub fn is_after_build(kind: u16) -> bool {
     matches!(
         kind,
-        KIND_HIDE | KIND_CORNER | KIND_QUAD | KIND_TEXTURE | KIND_MERGE
+        KIND_HIDE | KIND_CORNER | KIND_QUAD | KIND_TEXTURE | KIND_MERGE | KIND_CORNER_LIGHT
     )
 }
 
@@ -672,6 +705,22 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((*tag, Value::Text(corner_text(c)?)));
             }
         }
+        Entry::CornerLight(c) => {
+            if let Some(to) = c.to {
+                v.push((F_CORNER_TO, Value::Int(i32::from(to))));
+            }
+            if let Some(step) = c.step {
+                v.push((F_CORNER_STEP, Value::Int(i32::from(step))));
+            }
+            if c.corners.len() > MOST_MERGED {
+                return Err(format!(
+                    "a corner light names {MOST_MERGED} corners at most"
+                ));
+            }
+            for (tag, k) in F_CORNERS.iter().zip(&c.corners) {
+                v.push((*tag, Value::Text(corner_text(k)?)));
+            }
+        }
         Entry::Run(r) => {
             v.push((F_STAGE, Value::Int(r.stage as i32)));
             v.push((F_SIDE, side(r.side)));
@@ -855,6 +904,27 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                     _ => return Err("where the corners meet is missing".to_owned()),
                 },
             })
+        }
+        KIND_CORNER_LIGHT => {
+            let corners = corner_texts(v, MOST_MERGED)
+                .into_iter()
+                .map(merged_of)
+                .collect::<Result<Vec<_>, _>>()?;
+            let number = |tag| match get(v, tag) {
+                Some(Value::Int(n)) => Some(*n),
+                _ => None,
+            };
+            let entry = CornerLightText {
+                corners,
+                to: number(F_CORNER_TO)
+                    .map(|n| u8::try_from(n).map_err(|_| "the light is 0 to 255"))
+                    .transpose()?,
+                step: number(F_CORNER_STEP)
+                    .map(|n| i16::try_from(n).map_err(|_| "the step is -255 to 255"))
+                    .transpose()?,
+            };
+            entry.edit()?;
+            Entry::CornerLight(entry)
         }
         KIND_RUN => Entry::Run(RunText {
             stage: stage(v)?,
@@ -1256,6 +1326,28 @@ mod tests {
                 ],
                 place: MergeAt::Last,
             })),
+            e(Entry::CornerLight(CornerLightText {
+                corners: vec![
+                    CornerRefText {
+                        face: a.clone(),
+                        corner: 2,
+                    },
+                    CornerRefText {
+                        face: b.clone(),
+                        corner: 1,
+                    },
+                ],
+                to: None,
+                step: Some(-40),
+            })),
+            e(Entry::CornerLight(CornerLightText {
+                corners: vec![CornerRefText {
+                    face: a.clone(),
+                    corner: 0,
+                }],
+                to: Some(90),
+                step: None,
+            })),
             e(Entry::Run(RunText {
                 stage: 41,
                 side: SideText::Right,
@@ -1356,9 +1448,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_nine_with_unique_numbers_and_tags() {
+    fn the_kinds_are_ten_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -1368,7 +1460,7 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 9);
+        assert_eq!(ids.len(), 10);
     }
 
     #[test]

@@ -5,9 +5,9 @@
 //! faces and points at its end and the faces' looks as changed (the faces taken away stay in it).
 
 use super::EditError;
-use super::edits::{Base, EditList, LookChange, PointMove, can_remove, removal_key};
+use super::edits::{Base, EditList, LightChange, LookChange, PointMove, can_remove, removal_key};
 use super::image::{CourseImage, FaceBytes, Point, is_drawn};
-use super::look::{AddedFace, Look};
+use super::look::{AddedFace, Look, lights_of, put_lights};
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +23,14 @@ struct LookStep {
     face: u32,
     before: Look,
     after: Look,
+}
+
+/// One face's corner lights a step changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LightStep {
+    face: u32,
+    before: [u8; 4],
+    after: [u8; 4],
 }
 
 /// One step the editor took.
@@ -54,6 +62,8 @@ enum Step {
     },
     /// Some faces' looks changed together.
     Looks(Vec<LookStep>),
+    /// Some faces' corner lights changed together.
+    Lights(Vec<LightStep>),
     /// Steps done together, in order (undone together, last first).
     Group(Vec<Step>),
 }
@@ -99,6 +109,16 @@ impl Step {
                     })
                     .collect(),
             ),
+            Step::Lights(faces) => Step::Lights(
+                faces
+                    .iter()
+                    .map(|l| LightStep {
+                        face: l.face,
+                        before: l.after,
+                        after: l.before,
+                    })
+                    .collect(),
+            ),
             Step::Group(steps) => Step::Group(steps.iter().rev().map(Step::inverse).collect()),
         }
     }
@@ -109,6 +129,8 @@ impl Step {
 pub enum Changed {
     /// A face and whether it is taken away now.
     Face { face: u32, removed: bool },
+    /// Several faces and whether they are taken away now (one step).
+    Faces { faces: Vec<u32>, removed: bool },
     /// These points are somewhere else now (their places are in the image).
     Points(Vec<u32>),
     /// Faces and points were added or taken off the end, or an added face deleted: the numbers
@@ -213,6 +235,65 @@ impl Session {
             return None;
         }
         Some(self.push(image, Step::Restore(face)))
+    }
+
+    /// Takes faces away (`away`) or puts them back, together, as one step. The ones that cannot
+    /// change (not drawn or an object, or in that state already) are left out; `None` where none
+    /// can. An added face is deleted, which makes the scene's structure change.
+    pub fn set_removed(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+        away: bool,
+    ) -> Option<Changed> {
+        // Highest first: deleting an added face renumbers the faces after it only.
+        let mut wanted: Vec<u32> = faces.to_vec();
+        wanted.sort_unstable_by(|a, b| b.cmp(a));
+        wanted.dedup();
+        let mut steps = Vec::new();
+        let mut done = Vec::new();
+        let mut structure = false;
+        for face in wanted {
+            let Some(&bytes) = image.faces.get(face as usize) else {
+                continue;
+            };
+            if away {
+                if !can_remove(&bytes) || self.is_removed(face) {
+                    continue;
+                }
+                if self.is_added_face(face) {
+                    structure = true;
+                    steps.push(Step::DeleteAdded { face, bytes });
+                } else {
+                    steps.push(Step::Remove(face));
+                }
+            } else {
+                if !self.is_removed(face) {
+                    continue;
+                }
+                steps.push(Step::Restore(face));
+            }
+            done.push(face);
+        }
+        match steps.len() {
+            0 => None,
+            1 if !structure => {
+                let step = steps.remove(0);
+                Some(self.push(image, step))
+            }
+            _ => {
+                self.push(image, Step::Group(steps));
+                done.reverse();
+                Some(if structure {
+                    Changed::Structure
+                } else {
+                    Changed::Faces {
+                        faces: done,
+                        removed: away,
+                    }
+                })
+            }
+        }
     }
 
     /// Moves points to the places given, together, as one step (a new step). Refused, with nothing
@@ -379,6 +460,39 @@ impl Session {
         Ok(self.push(image, Step::Looks(steps)))
     }
 
+    /// Sets faces' four corner lights together (one step): each face with the lights it is to have.
+    /// Refused, with nothing changed: a face that is not a drawn face of the course or is taken
+    /// away, or nothing that changes.
+    pub fn set_lights(
+        &mut self,
+        image: &mut CourseImage,
+        lights: &[(u32, [u8; 4])],
+    ) -> Result<Changed, EditError> {
+        let mut steps: Vec<LightStep> = Vec::new();
+        for &(face, after) in lights {
+            let Some(bytes) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!("face {face} is not in the course")));
+            };
+            if !is_drawn(bytes) || self.is_removed(face) {
+                return Err(EditError::new(format!(
+                    "face {face} is not a drawn face that is there"
+                )));
+            }
+            let before = lights_of(bytes);
+            if before != after && !steps.iter().any(|l| l.face == face) {
+                steps.push(LightStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+        }
+        if steps.is_empty() {
+            return Err(EditError::new("nothing changes"));
+        }
+        Ok(self.push(image, Step::Lights(steps)))
+    }
+
     pub fn undo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.undo.pop()?;
         self.redo.push(step.clone());
@@ -467,6 +581,25 @@ impl Session {
                 }
                 Changed::Structure
             }
+            Step::Lights(faces) => {
+                for l in faces {
+                    if let Some(bytes) = image.faces.get_mut(l.face as usize) {
+                        put_lights(bytes, l.after);
+                    }
+                    if l.face < self.base.faces {
+                        let from = self.list.lit.get(&l.face).map_or(l.before, |c| c.from);
+                        if l.after == from {
+                            self.list.lit.remove(&l.face);
+                        } else {
+                            self.list
+                                .lit
+                                .insert(l.face, LightChange { from, to: l.after });
+                        }
+                    }
+                }
+                self.sync_added(image);
+                Changed::Looks(faces.iter().map(|l| l.face).collect())
+            }
             Step::Looks(faces) => {
                 for l in faces {
                     if let Some(bytes) = image.faces.get_mut(l.face as usize) {
@@ -540,6 +673,66 @@ mod tests {
         assert!(!s.is_removed(2));
         assert!(s.undo(&mut image).is_some());
         assert!(s.is_removed(2));
+    }
+
+    #[test]
+    fn corner_lights_are_one_step_kept_against_the_files_own() {
+        let (mut image, mut s) = session();
+        let file = lights_of(&image.faces[2]);
+        let dim = [10, file[1], file[2], 20];
+        assert_eq!(
+            s.set_lights(&mut image, &[(2, dim), (4, dim), (2, dim)]),
+            Ok(Changed::Looks(vec![2, 4]))
+        );
+        assert_eq!(lights_of(&image.faces[4]), dim);
+        assert_eq!(s.list().lit.len(), 2);
+        assert_eq!(
+            s.list().lit[&2],
+            LightChange {
+                from: file,
+                to: dim
+            }
+        );
+        assert!(s.set_lights(&mut image, &[(2, dim)]).is_err(), "no change");
+        assert_eq!(s.steps(), 1);
+        s.undo(&mut image).unwrap();
+        assert_eq!(lights_of(&image.faces[2]), file);
+        assert!(s.list().lit.is_empty());
+        s.redo(&mut image).unwrap();
+        assert_eq!(s.list().lit.len(), 2);
+        // The list's text round trips and applies to a fresh image.
+        let again = EditList::parse(&s.list().to_text()).unwrap();
+        assert_eq!(again.lit, s.list().lit);
+        let mut fresh = straight(6, 10, 10);
+        again.apply(&mut fresh).unwrap();
+        assert_eq!(lights_of(&fresh.faces[2]), dim);
+        s.remove(&mut image, 4).unwrap();
+        assert!(s.set_lights(&mut image, &[(4, file)]).is_err());
+    }
+
+    #[test]
+    fn several_faces_taken_away_and_put_back_are_one_step() {
+        let (mut image, mut s) = session();
+        s.remove(&mut image, 3).unwrap();
+        // Face 3 is away already: the others go, in one step.
+        let got = s.set_removed(&mut image, &[1, 3, 4, 1], true);
+        assert_eq!(
+            got,
+            Some(Changed::Faces {
+                faces: vec![1, 4],
+                removed: true
+            })
+        );
+        assert_eq!(s.steps(), 2);
+        assert!(s.is_removed(1) && s.is_removed(3) && s.is_removed(4));
+        assert!(s.set_removed(&mut image, &[1, 3, 4], true).is_none());
+        assert!(s.undo(&mut image).is_some());
+        assert!(!s.is_removed(1) && s.is_removed(3) && !s.is_removed(4));
+        assert!(s.redo(&mut image).is_some());
+        assert!(s.is_removed(1) && s.is_removed(4));
+        s.set_removed(&mut image, &[1, 3, 4], false).unwrap();
+        assert!(s.list().removed.is_empty());
+        assert_eq!(s.steps(), 3);
     }
 
     #[test]

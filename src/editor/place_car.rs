@@ -41,7 +41,9 @@ pub(super) fn click(editor: &mut Editor, projection: &Projection, game: [f64; 2]
         return;
     };
     let hits = pick(&editor.image, &ray, |f| {
-        !editor.session.is_removed(f) && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        !editor.session.is_removed(f)
+            && !editor.view_hidden.contains(&f)
+            && editor.image.faces.get(f as usize).is_some_and(is_drawn)
     });
     let Some(hit) = hits.first() else {
         editor.refuse("not placed: no face there, click the ground or the road");

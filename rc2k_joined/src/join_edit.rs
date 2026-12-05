@@ -1,7 +1,7 @@
 //! The join editor's edits of a built course's faces, as the joins file holds them: a face taken
 //! away (`hide`), a corner of a face moved (`corner`), a face made between corners of others
 //! (`quad`), a face's picture changed (`texture`) and two corners of two faces brought together
-//! (`merge`). Each is applied to the finished course, after
+//! (`merge`), and the light of faces' corners set or stepped (`corner_light`). Each is applied to the finished course, after
 //! every rule of the builder, so what the editor shows is what is changed.
 //!
 //! A face is named so that a rebuilt course finds it again: a face of a stage's own file by the
@@ -32,6 +32,9 @@ pub const CORNER_WITHIN: f64 = 0.3;
 /// The `kind` that stands for any picture: a stage face named so is found by its number alone (the
 /// check that the file is the one the name was made for is the namer's to do without).
 pub const ANY_KIND: u16 = u16::MAX;
+
+/// Where the four corner lights of a face's record begin.
+const LIGHTS_AT: usize = 0x14;
 
 /// The most lines of notes about edits a report holds.
 const MOST_NOTE_LINES: usize = 100;
@@ -191,6 +194,31 @@ pub enum Edit {
         corners: Vec<CornerKey>,
         place: MergeAt,
     },
+    /// The light of corners of faces (each face's own corner, not the faces that share its point)
+    /// set to a value or stepped.
+    CornerLight {
+        corners: Vec<CornerKey>,
+        light: LightBy,
+    },
+}
+
+/// What a `corner_light` entry does to the light of its corners (0 dark .. 255 full).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightBy {
+    /// Every corner gets this light.
+    To(u8),
+    /// Every corner's light goes up (positive) or down by this much, kept within 0..=255.
+    Step(i16),
+}
+
+impl LightBy {
+    /// The light a corner of light `old` gets.
+    pub fn apply(self, old: u8) -> u8 {
+        match self {
+            LightBy::To(value) => value,
+            LightBy::Step(by) => (i16::from(old) + by).clamp(0, 255) as u8,
+        }
+    }
 }
 
 /// A corner of a face.
@@ -339,6 +367,53 @@ impl TryFrom<MergeWire> for MergeText {
         Ok(Self {
             corners,
             place: wire.place,
+        })
+    }
+}
+
+/// A `corner_light` entry: the corners (a list of `corner` tables) and the light they get, either
+/// `to` a value or `step`ped by an amount (one of the two).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CornerLightText {
+    #[serde(rename = "corner")]
+    pub corners: Vec<CornerRefText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<i16>,
+}
+
+impl CornerLightText {
+    /// What the entry does to the light: `to` or `step`, not both and not neither.
+    pub fn light(&self) -> Result<LightBy, String> {
+        match (self.to, self.step) {
+            (Some(to), None) => Ok(LightBy::To(to)),
+            (None, Some(step)) if step != 0 && step.abs() <= 255 => Ok(LightBy::Step(step)),
+            (None, Some(_)) => Err("a light step is -255 to 255, not 0".to_owned()),
+            _ => Err(
+                "a corner light has `to` (a light) or `step` (an amount), one of them".to_owned(),
+            ),
+        }
+    }
+
+    pub fn edit(&self) -> Result<Edit, String> {
+        if self.corners.is_empty() {
+            return Err("a corner light names a corner at least".to_owned());
+        }
+        let corners = self
+            .corners
+            .iter()
+            .map(|c| {
+                Ok(CornerKey {
+                    face: c.face.key()?,
+                    corner: c.corner,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Edit::CornerLight {
+            corners,
+            light: self.light()?,
         })
     }
 }
@@ -953,6 +1028,20 @@ fn apply_one(
                 move_corner(image, finder, n, k, to);
             }
         }
+        Edit::CornerLight { corners, light } => {
+            // Found all before any is lit: one that is not there refuses the entry whole.
+            let mut found = Vec::with_capacity(corners.len());
+            for c in corners {
+                if c.corner > 3 {
+                    return Err(format!("face has no corner {}", c.corner));
+                }
+                found.push((find(image, finder, &c.face)?, c.corner));
+            }
+            for (n, k) in found {
+                let at = LIGHTS_AT + k;
+                image.faces[n][at] = light.apply(image.faces[n][at]);
+            }
+        }
         Edit::Texture { face, from } => {
             let (n, f) = (find(image, finder, face)?, find(image, finder, from)?);
             let (texture, second) = (
@@ -1487,6 +1576,73 @@ mod tests {
         };
         applied(&mut image, &[edit(texture)], &frame);
         assert_eq!((image.faces[target][1], image.faces[target][0x21]), (9, 5));
+    }
+
+    #[test]
+    fn corner_lights_are_set_or_stepped_in_the_corners_named_only() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let (a, b) = (
+            image.face_from(41, 1).unwrap(),
+            image.face_from(41, 2).unwrap(),
+        );
+        image.faces[a][0x14..0x18].copy_from_slice(&[100, 100, 100, 100]);
+        image.faces[b][0x14..0x18].copy_from_slice(&[250, 10, 10, 10]);
+        let corners = vec![
+            CornerKey {
+                face: stage_face(1),
+                corner: 1,
+            },
+            CornerKey {
+                face: stage_face(2),
+                corner: 0,
+            },
+        ];
+        let step = Edit::CornerLight {
+            corners: corners.clone(),
+            light: LightBy::Step(20),
+        };
+        applied(&mut image, &[edit(step)], &frame);
+        assert_eq!(image.faces[a][0x14..0x18], [100, 120, 100, 100]);
+        assert_eq!(image.faces[b][0x14..0x18], [255, 10, 10, 10]);
+        let set = Edit::CornerLight {
+            corners,
+            light: LightBy::To(7),
+        };
+        applied(&mut image, &[edit(set)], &frame);
+        assert_eq!(image.faces[a][0x14..0x18], [100, 7, 100, 100]);
+        assert_eq!(image.faces[b][0x14..0x18], [7, 10, 10, 10]);
+        // A face that is not there refuses the whole entry: nothing is lit.
+        let gone = Edit::CornerLight {
+            corners: vec![
+                CornerKey {
+                    face: stage_face(1),
+                    corner: 0,
+                },
+                CornerKey {
+                    face: stage_face(99),
+                    corner: 0,
+                },
+            ],
+            light: LightBy::To(0),
+        };
+        refused(&mut image, edit(gone), &frame);
+        assert_eq!(image.faces[a][0x14], 100);
+    }
+
+    #[test]
+    fn a_corner_light_entry_has_a_value_or_a_step() {
+        let text = |body: &str| -> Result<CornerLightText, _> {
+            toml::from_str(&format!(
+                "{body}\n[[corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n"
+            ))
+        };
+        assert_eq!(text("to = 5").unwrap().light(), Ok(LightBy::To(5)));
+        assert_eq!(text("step = -30").unwrap().light(), Ok(LightBy::Step(-30)));
+        assert!(text("").unwrap().light().is_err());
+        assert!(text("to = 5\nstep = 3").unwrap().light().is_err());
+        assert!(text("step = 0").unwrap().light().is_err());
+        assert!(text("step = 300").unwrap().light().is_err());
     }
 
     #[test]

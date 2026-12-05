@@ -10,7 +10,8 @@ use serde::Serialize;
 
 use super::BuildError;
 use super::join_edit::{
-    AnchorText, CornerText, FaceKey, FaceRef, MergeAt, MergeText, QuadText, TextureText,
+    AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, MergeAt, MergeText, QuadText,
+    TextureText,
 };
 use super::joins::{GroundText, LightText, RunText, TreeWallText};
 
@@ -31,6 +32,7 @@ pub enum Entry {
     Quad(QuadText),
     Texture(TextureText),
     Merge(MergeText),
+    CornerLight(CornerLightText),
     Run(RunText),
     Ground(GroundText),
     TreeWall(TreeWallText),
@@ -93,6 +95,20 @@ impl Entry {
                     MergeAt::First => "at the first",
                     MergeAt::Last => "at the last",
                 }
+            ),
+            Entry::CornerLight(c) => format!(
+                "light {} of {}",
+                match (c.to, c.step) {
+                    (Some(to), _) => format!("set to {to}"),
+                    (None, Some(step)) if step < 0 => format!("darkened by {}", -step),
+                    (None, Some(step)) => format!("lightened by {step}"),
+                    (None, None) => "unchanged".to_owned(),
+                },
+                c.corners
+                    .iter()
+                    .map(|k| format!("corner {} of {}", k.corner, name(&k.face)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Entry::Run(r) => format!(
                 "run, stage {} end, {}, {:.1} to {:.1} m",
@@ -182,6 +198,23 @@ impl Entry {
                         "[[join.merge.corner]]\n{}corner = {}\n",
                         body(&c.face),
                         c.corner
+                    ));
+                }
+                out
+            }
+            Entry::CornerLight(c) => {
+                let mut out = String::from("[[join.corner_light]]\n");
+                if let Some(to) = c.to {
+                    out.push_str(&format!("to = {to}\n"));
+                }
+                if let Some(step) = c.step {
+                    out.push_str(&format!("step = {step}\n"));
+                }
+                for k in &c.corners {
+                    out.push_str(&format!(
+                        "[[join.corner_light.corner]]\n{}corner = {}\n",
+                        body(&k.face),
+                        k.corner
                     ));
                 }
                 out
@@ -568,6 +601,20 @@ mod tests {
                 ],
                 place: MergeAt::Last,
             }),
+            Entry::CornerLight(CornerLightText {
+                corners: vec![
+                    CornerRefText {
+                        face: key(5),
+                        corner: 2,
+                    },
+                    CornerRefText {
+                        face: key(6),
+                        corner: 0,
+                    },
+                ],
+                to: None,
+                step: Some(25),
+            }),
             Entry::Run(RunText {
                 stage: 41,
                 side: SideText::Left,
@@ -616,7 +663,7 @@ mod tests {
         let again = Document::new(&text).unwrap();
         assert_eq!(again.entries([41, 42], false), doc.entries([41, 42], false));
         assert_eq!(again.entries([42, 43], true), doc.entries([42, 43], true));
-        assert_eq!(again.count(), 11);
+        assert_eq!(again.count(), 12);
         assert!(!again.changed());
         // The builder reads the same text: the file is a joins file.
         assert!(text.contains("[[join.quad.corner]]") && text.contains("direction = \"backward\""));

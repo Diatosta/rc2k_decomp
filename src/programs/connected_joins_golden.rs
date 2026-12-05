@@ -23,8 +23,8 @@ use rc2k_joined::doc_entries::{self, DocEntry};
 use rc2k_joined::inspect::face_corners;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
-    ANY_KIND, AnchorText, CornerRefText, CornerText, FaceKey, FaceRef, MergeAt, MergeText,
-    QuadText, TextureText, key_of,
+    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceKey, FaceRef, MergeAt,
+    MergeText, QuadText, TextureText, key_of,
 };
 use rc2k_joined::joins::{GroundText, LightText, RunText, SideText, TreeWallText};
 use rc2k_joined::program::{self, Finish, JOINS_FILE, ReadError, Request, Source};
@@ -198,6 +198,17 @@ fn after_entries(
                     by: [0.0, 0.25, 0.0],
                 })
                 .collect(),
+        })),
+        // Faces no other entry changes (a changed picture or place changes the name a face is found by).
+        e(Entry::CornerLight(CornerLightText {
+            corners: vec![corner(&pieces[7], 0), corner(&pieces[8], 1)],
+            to: Some(77),
+            step: None,
+        })),
+        e(Entry::CornerLight(CornerLightText {
+            corners: vec![corner(&pieces[7], 3), corner(&stage_faces[0], 3)],
+            to: None,
+            step: Some(-35),
         })),
     ]
 }
@@ -379,7 +390,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 9);
+    assert_eq!(mode.kinds.len(), 10);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the

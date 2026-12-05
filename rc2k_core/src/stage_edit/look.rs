@@ -20,6 +20,22 @@ mod at {
     pub const BACK_FOG: usize = 0x2C;
 }
 
+/// The light bytes of a drawn face's four corners (the shade each is drawn with, 0 dark to 255).
+pub fn lights_of(face: &FaceBytes) -> [u8; 4] {
+    std::array::from_fn(|k| face[at::LIGHTS + k])
+}
+
+/// Puts the light bytes of a drawn face's four corners.
+pub fn put_lights(face: &mut FaceBytes, lights: [u8; 4]) {
+    face[at::LIGHTS..at::LIGHTS + 4].copy_from_slice(&lights);
+}
+
+/// The corners of a drawn face as the light bytes number them: the point each of its four corners
+/// is at (the fourth of a triangle is its third).
+pub fn corner_points(face: &FaceBytes) -> [u32; 4] {
+    std::array::from_fn(|k| dword(face, at::CORNERS + 4 * k))
+}
+
 /// The light bytes of a corner that has none.
 pub const NO_LIGHT: u8 = 0xFF;
 
