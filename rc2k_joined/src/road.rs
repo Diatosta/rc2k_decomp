@@ -378,6 +378,7 @@ const HILL_SLOPE: f64 = 0.15;
 /// The seed parts of the land's lumps, its light, and the wall's wander and ragged top.
 const LUMPS: u64 = 0x1A4D;
 const LIGHT: u64 = 0x2B5E;
+const FOOT_LIGHT: u64 = 0x7A13;
 /// The metres, from where the stage's own faces end, over which the land's light eases from the
 /// stage's shading at the join to the road's own.
 const LIGHT_MEET: f64 = 60.0;
@@ -2454,14 +2455,43 @@ fn land_lights(
         })
         .collect();
     // Twice over, so that the dark and the bright of the stages' light lie in patches a few faces wide.
-    smoothed(&smoothed(&lit))
+    let mut lit = smoothed(&smoothed(&lit));
+    // The corners at the foot of the walls take the stages' baked shade, vertex by vertex as the
+    // stages' do (smoothed they would lose the dark and the bright of it), eased from the stage's
+    // own light beside a join.
+    let at_foot: Vec<bool> = (0..width)
+        .map(|s| {
+            let outer = if stations[s].left > 0.0 {
+                s + 1
+            } else {
+                s.wrapping_sub(1)
+            };
+            stations[s].inward == Band::Verge
+                && stations.get(outer).is_some_and(|o| o.inward == Band::Wall)
+        })
+        .collect();
+    for (r, row) in lit.iter_mut().enumerate() {
+        let along = r as f64 * row_length;
+        for (s, light) in row.iter_mut().enumerate() {
+            if !at_foot[s] || light.is_none() {
+                continue;
+            }
+            let at = unit(&[terrain.seed, FOOT_LIGHT, r as u64, s as u64]);
+            if let Some(shade) =
+                drawn_foot(terrain, stations[s].left > 0.0, at, terrain.later(along))
+            {
+                *light = eased_light(terrain, stations, s, along, Some(shade));
+            }
+        }
+    }
+    lit
 }
 
 /// The light a vertex of `curvature` has in the stages' land at `unit` of the way through its
 /// distribution: the first stage's and the second's mixed by `later` (0 up to 1); none for a road
 /// whose stages' land gave no measure.
 fn drawn_light(terrain: &Terrain, curvature: f64, unit: f64, later: f64) -> Option<u8> {
-    let (a, b) = (
+    mixed_light(
         terrain
             .from
             .land
@@ -2474,7 +2504,27 @@ fn drawn_light(terrain: &Terrain, curvature: f64, unit: f64, later: f64) -> Opti
             .light
             .as_ref()
             .map(|m| m.draw(curvature, unit)),
-    );
+        later,
+    )
+}
+
+/// The light at the foot of the wall on a side at `unit` of the way through the distribution of
+/// the stages' land there (their baked shade): each stage's where it has walls on that side, the
+/// open land's where it has none, the two mixed by `later`; none for a road whose stages' land
+/// gave no measure.
+fn drawn_foot(terrain: &Terrain, left: bool, unit: f64, later: f64) -> Option<u8> {
+    let end = |p: &Profile| {
+        let foot = p.land.foot[usize::from(!left)]
+            .as_ref()
+            .map(|m| m.draw(unit));
+        foot.or_else(|| p.land.light.as_ref().map(|m| m.draw(0.0, unit)))
+    };
+    mixed_light(end(terrain.from), end(terrain.to), later)
+}
+
+/// The lights `a` of the first stage and `b` of the second mixed by `later` (0 up to 1); the one
+/// there is where only one is.
+fn mixed_light(a: Option<u8>, b: Option<u8>, later: f64) -> Option<u8> {
     match (a, b) {
         (Some(a), Some(b)) => Some(
             lerp(f64::from(a), f64::from(b), later)
@@ -3866,6 +3916,48 @@ mod tests {
                 std::array::from_fn(|k| image.corner(f, k).map(|v| f64::from(v) / f64::from(UNIT)))
             })
             .collect()
+    }
+
+    #[test]
+    fn the_land_at_the_foot_of_a_wall_the_stages_have_there_is_shaded_as_theirs_is() {
+        let mut p = walled(31);
+        p.land.light = Some(crate::sides::LandLight::even(250));
+        // The stages shade the foot of their walls on the left, and have none on the right.
+        p.land.foot = [crate::sides::measure_foot(&[30; 80]), None];
+        let (image, from) = built(&p, &p, None);
+        let (mut left, mut right, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
+        for face in image.faces[from..]
+            .iter()
+            .filter(|f| crate::course::is_geometry(f) && f[1] == 23)
+            // The road's middle: beside the joins the stage's own light eases in.
+            .filter(|f| (1000 * UNIT..1800 * UNIT).contains(&image.corner(f, 0)[0]))
+        {
+            // The two corners of a face of the land that are farthest from the road are the foot's.
+            let mut corners: Vec<(f64, f64, u8)> = (0..4)
+                .map(|k| {
+                    let z = f64::from(image.corner(face, k)[2]) / f64::from(UNIT);
+                    (z.abs(), z, face[0x14 + k])
+                })
+                .collect();
+            corners.sort_by(|a, b| b.0.total_cmp(&a.0));
+            // The floor behind the wall is not the land before it, nor the strip beside the road.
+            if corners[3].0 > p.wall_left - 1.0 || corners[0].0 < p.wall_left - 4.0 {
+                continue;
+            }
+            for c in &corners[..2] {
+                if c.1 > 0.0 { &mut left } else { &mut right }.push(c.2);
+            }
+            elsewhere.extend(corners[2..].iter().map(|c| c.2));
+        }
+        assert!(
+            left.len() > 50 && right.len() > 50,
+            "{} {}",
+            left.len(),
+            right.len()
+        );
+        assert!(left.iter().all(|&l| l == 30), "{:?}", &left[..20]);
+        assert!(right.iter().all(|&l| l > 200), "{:?}", &right[..20]);
+        assert!(elsewhere.iter().all(|&l| l > 200), "{:?}", &elsewhere[..20]);
     }
 
     #[test]

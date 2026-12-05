@@ -11,7 +11,7 @@ use super::maths;
 use super::road::{BANDS, LAND_FACE, land_spread};
 use super::roadside::{self, Roadside, Seen};
 use super::sides::{
-    HILL_OFFSETS, Hills, LandFace, LandLook, STRETCH, WallSlice, Wander, measure_land,
+    HILL_OFFSETS, Hills, LandFace, LandLook, STRETCH, WallSlice, Wander, measure_foot, measure_land,
 };
 use super::{BuildError, CUT_FROM};
 use std::collections::{HashMap, HashSet};
@@ -768,6 +768,9 @@ fn measure_between(
     let mut wall_heights = Vec::new();
     let mut wall_lefts = Vec::new();
     let mut wall_faces: Vec<WallFace> = Vec::new();
+    // The places on the plan at the foot of the walls (the two lowest corners of each wall face):
+    // the land's corners there carry the stage's baked shade. By side, the left's first.
+    let mut foot_places: [HashSet<(i32, i32)>; 2] = [HashSet::new(), HashSet::new()];
     let mut land = Land::default();
     // The ground faces' points and corner lights, with how near and how far from the route they
     // lie and whether they are the road's.
@@ -883,6 +886,15 @@ fn measure_between(
                 wall_styles.push(sample);
                 wall_heights.push(highest - lowest);
                 wall_lefts.push(extent);
+                let mut lowest_two: Vec<usize> = (0..4).collect();
+                lowest_two.sort_by(|&a, &b| heights[a].total_cmp(&heights[b]));
+                let side = usize::from(lefts.iter().sum::<f64>() <= 0.0);
+                foot_places[side].extend(
+                    lowest_two
+                        .iter()
+                        .take(2)
+                        .map(|&k| (corners[k][0], corners[k][2])),
+                );
                 let middle = lefts.iter().sum::<f64>() / 4.0;
                 let along_mid = along.iter().sum::<f64>() / 4.0;
                 wall_faces.push(WallFace {
@@ -1093,9 +1105,26 @@ fn measure_between(
                 .filter(|g| !g.3 && g.1 > road_half + EDGE_NEAR && g.2.1)
                 .map(|g| g.0)
                 .collect();
-            measure_land(&faces, |p| {
-                image.points[p].map(|v| f64::from(v) / f64::from(UNIT))
-            })
+            // The light at the land's corners at the foot of each side's walls.
+            let foot: [Vec<u8>; 2] = std::array::from_fn(|side| {
+                faces
+                    .iter()
+                    .flat_map(|(points, lights)| {
+                        (0..4)
+                            .filter(|&k| {
+                                let at = image.points[points[k]];
+                                foot_places[side].contains(&(at[0], at[2]))
+                            })
+                            .map(|k| lights[k])
+                    })
+                    .collect()
+            });
+            LandLook {
+                foot: foot.map(|lights| measure_foot(&lights)),
+                ..measure_land(&faces, |p| {
+                    image.points[p].map(|v| f64::from(v) / f64::from(UNIT))
+                })
+            }
         },
         wander: Wander::measure(&wall_slices(&wall_faces)).unwrap_or(Wander::NONE),
         meeting: meet(image, &all, end),
