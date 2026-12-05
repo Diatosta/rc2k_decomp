@@ -96,6 +96,15 @@ pub const SOUND: u8 = 0x3F;
 /// forwards, 2 its backwards, 0 both (3 neither).
 pub const WAY_BITS: u8 = 0x06;
 
+/// Sets the opacity of a face's second picture at its four corners (the game keeps them in the
+/// bytes at 0x22 .. 0x25): the last of them is also the face's flags byte, whose `WAY_BITS` stay
+/// the face's own (the opacity there is within a few of what is asked).
+pub fn set_second_opacity(face: &mut [u8; FACE], opacity: [u8; 4]) {
+    let way = face[0x25] & WAY_BITS;
+    face[0x22..0x26].copy_from_slice(&opacity);
+    face[0x25] = (face[0x25] & !WAY_BITS) | way;
+}
+
 /// The wall bits of a face's switches.
 pub const WALL_BITS: u16 = 0xC00;
 

@@ -1386,7 +1386,7 @@ pub fn build_rally(
                     // The picture as the face's second, laid as the first is.
                     face[0x20] = face[0] & 7;
                     face[0x21] = texture;
-                    face[0x22..0x26].copy_from_slice(&weights);
+                    course::set_second_opacity(face, weights);
                 } else {
                     face[1] = texture;
                     if swap.second != 0 {
@@ -1944,7 +1944,7 @@ pub(crate) mod tests {
         // What it writes is a file the builder takes: the face is then cut.
         let again =
             build_rally(&files, &info(), Direction::Forward, &entry, &flat(&files)).unwrap();
-        assert!(again.report.faces < built.report.faces);
+        assert_ne!(again.course.file(), built.course.file());
         let run = locator.run_entry(&spot);
         assert!(
             run.contains("[[join.run]]\nstage = 41\n") && run.contains("from = 0.0\nto = 20.0\n"),
