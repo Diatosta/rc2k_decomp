@@ -1403,6 +1403,12 @@ pub fn build_rally(
         .collect();
     // The ends of its walls are moved onto the ends of the stages' walls they continue.
     wall_ends::close_wall_ends(&mut combined, |face| made[face]);
+    // The ends of its walls that still stand apart from a stage's wall are cut at it, laid on it or
+    // drawn out to it.
+    wall_ends::join_walls(&mut combined, |face| made[face]);
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
     // The shade a stage's cut-off wall left on its land, now with no wall beside it, is lightened.
     shade::lighten_orphans(&mut combined, |face| made[face]);
     foot::lay_on_feet(&mut combined, |face| made[face]);
