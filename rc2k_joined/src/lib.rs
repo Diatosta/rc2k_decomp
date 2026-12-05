@@ -835,8 +835,8 @@ fn end_looks<'a>(finish: &'a Profile, start: &'a Profile, road: usize) -> [fade:
         fade::EndLook {
             steps: 0,
             stage: road + 1,
-            first: start.styles(),
-            last: rim(start),
+            first: rim(start),
+            last: start.styles(),
         },
     ]
 }
@@ -1254,18 +1254,32 @@ pub fn build_rally(
                 ..EndReport::default()
             },
         });
-        let end_fade = |end, look: &fade::EndLook, planned: Option<fade::EndPlanned>| {
+        let end_fade = |end,
+                        look: &fade::EndLook,
+                        cycle: &[Vec<Style>; 2],
+                        planned: Option<fade::EndPlanned>| {
             planned.map(|planned| road::EndFade {
                 end,
                 fade: planned.fade,
                 first: look.first.map(<Option<&Style>>::copied),
                 last: look.last.map(<Option<&Style>>::copied),
+                cycle: cycle.clone(),
             })
         };
         let [planned_start, planned_finish] = fading.ends;
         let ends = [
-            end_fade(road::RoadEnd::Start, &looks[0], planned_start),
-            end_fade(road::RoadEnd::Finish, &looks[1], planned_finish),
+            end_fade(
+                road::RoadEnd::Start,
+                &looks[0],
+                &from_profile.rim_cycle,
+                planned_start,
+            ),
+            end_fade(
+                road::RoadEnd::Finish,
+                &looks[1],
+                &to_profile.rim_cycle,
+                planned_finish,
+            ),
         ];
         let fade_sheets = fading.blends.iter().map(|b| b.sheets.len()).sum();
         for blend in fading.blends {

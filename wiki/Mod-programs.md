@@ -444,7 +444,7 @@ strip that has no second picture of its own lies between two of the fade's pictu
 second picture, laid over it with an opacity at each end of the face that follows the road's length (the renderer blends it across
 the face), and the pictures plain outside the fade take part as its two ends, half a step further out (the wheels' surface follows
 the face's own picture, so it changes where the nearest step does); an edge strip with a second picture that is drawn takes the
-step of each face by chance between the two nearest steps, as before.
+step of each face by chance between the two nearest steps, as before. Where a stage lays the land beside its edge strip in a cycle of pictures (the places of one picture, a face each, in turn along the route), the land's first face on that side near a join goes on in that cycle in the order the stage has it, the join's row with the picture before the stage's first and each further row with the one before that, with fewer of its faces in the cycle (the rest the fade's) as the fade goes on. A fade at a road's finish begins in the stage's own pictures at the join, as the one at its start does.
 
 ## The editor's queries and world overlays
 

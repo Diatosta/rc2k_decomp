@@ -189,9 +189,44 @@ pub struct EndFade {
     /// none: their pieces are not faded).
     pub first: [Option<Style>; BANDS],
     pub last: [Option<Style>; BANDS],
+    /// For each side (`[left, right]`) the pictures the stage's land beside the edge strip has in
+    /// turn at the join (`Profile::rim_cycle`), the nearest to it first: where there are some,
+    /// the first station of the verge on that side is laid in them near the join (`cycle_style`).
+    pub cycle: [Vec<Style>; 2],
 }
 
 impl EndFade {
+    /// The metres from the join to a place of the road at `along`.
+    fn metres_from_join(&self, along: f64, total: f64) -> f64 {
+        match self.end {
+            RoadEnd::Start => along,
+            RoadEnd::Finish => total - along,
+        }
+    }
+
+    /// The picture of the stage's land cycle that the row whose middle is `along` metres of a road
+    /// of `total` has on `side` (0 left, 1 right), where the draw (0 up to 1) puts it in the
+    /// cycle: the stage lays its pictures in turn along the route, so the road's rows go on the
+    /// order backwards from the join (the row at the join has the picture before the stage's
+    /// first), and each row is in the cycle with the chance of how near the join it is, the rest
+    /// being the fade's. None where the stage has no cycle on the side, or past the fade.
+    fn cycle_style(
+        &self,
+        side: usize,
+        along: f64,
+        total: f64,
+        row_length: f64,
+        draw: f64,
+    ) -> Option<Style> {
+        let cycle = &self.cycle[side];
+        let share = self.share(along, total)?;
+        if cycle.is_empty() || !(0.0..1.0).contains(&share) || draw >= 1.0 - share {
+            return None;
+        }
+        let row = (self.metres_from_join(along, total) / row_length).floor() as usize;
+        Some(cycle[(cycle.len() - 1 - row % cycle.len()) % cycle.len()])
+    }
+
     /// The metres the fade lasts on a road of `total` metres: the stretch outside the middle's
     /// fade, none where it would be too short.
     fn length(total: f64) -> Option<f64> {
@@ -211,11 +246,7 @@ impl EndFade {
     /// far side of the join, above 1 beyond the fade); none where the road has no room for one.
     fn share(&self, along: f64, total: f64) -> Option<f64> {
         let length = Self::length(total)?;
-        let from_join = match self.end {
-            RoadEnd::Start => along,
-            RoadEnd::Finish => total - along,
-        };
-        Some(from_join / length)
+        Some(self.metres_from_join(along, total) / length)
     }
 
     /// `style`, a ground band's at the road's own, with the pictures and the light of a place in
@@ -391,6 +422,7 @@ const LIGHT_MEET: f64 = 60.0;
 const WANDER: u64 = 0x3C6F;
 const RAGGED: u64 = 0x4D70;
 const ALTERNATE: u64 = 0x5E81;
+const CYCLE_DRAW: u64 = 0x6F92;
 /// The metres from a join over which the stage's own pictures of the ground (`Profile::rim`) fade
 /// into the road's (`EndFade`), at most: a short road has the stretch between its two ends' fades
 /// and the middle's.
@@ -1916,6 +1948,10 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // land's and the edge strips' are mixed from step to step.
             let plain = style;
             let draw = unit(&[seed, FADE_DITHER, r as u64, b as u64]);
+            let row_middle = (r as f64 + 0.5) * row_length;
+            let narrow = |row: usize, k: usize| {
+                (grid_sections[row][k].left - grid_sections[row][k + 1].left).abs() < LAND_LEAST
+            };
             // The step a place in a fade of `steps` steps takes.
             let step_in = |share: f64, steps: usize, before: bool| {
                 if band == Band::Road {
@@ -2017,6 +2053,40 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                         .unwrap_or(style)
                 }
                 None => style,
+            };
+            // The first station of the verge on a side near a join is laid in the pictures the
+            // stage lays its land in, in turn (`EndFade::cycle_style`), its light easing into the
+            // fade's.
+            let cycle_side = (band == Band::Verge && {
+                // A station of the verge before it that has no land (the stations that have met)
+                // is not the first.
+                let land_before = |k: usize| {
+                    band_of(&grid_sections[r], k, centre_band) == Band::Verge
+                        && !(narrow(r, k) && narrow(r + 1, k))
+                };
+                if b > centre_band {
+                    !(centre_band + 1..b).any(land_before)
+                } else {
+                    !(b + 1..centre_band).any(land_before)
+                }
+            })
+            .then_some(usize::from(b < centre_band));
+            let cycle_pick = cycle_side.and_then(|side| {
+                let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
+                spec.ends.iter().flatten().find_map(|end| {
+                    let picture = end.cycle_style(side, row_middle, total, row_length, draw)?;
+                    let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
+                    let light = f64::from(picture.light)
+                        + (f64::from(style.light) - f64::from(picture.light)) * share;
+                    Some(Style {
+                        light: light.round().clamp(0.0, 255.0) as u8,
+                        ..picture
+                    })
+                })
+            });
+            let (mix, style) = match cycle_pick {
+                Some(picture) => (None, picture),
+                None => (mix, style),
             };
             // Where nothing fades, a face may have one of the stage's other pictures: the faces
             // are laid in the style's own, and the swap is made once the roads' entries are
@@ -4037,6 +4107,7 @@ mod tests {
             fade,
             first,
             last,
+            cycle: [Vec::new(), Vec::new()],
         }
     }
 
@@ -4108,6 +4179,44 @@ mod tests {
             assert!(w[1].1 - w[0].1 < 0.22, "{w:?}");
         }
         assert!(shares[0].1 < 0.2 && shares[shares.len() - 1].1 > 0.8);
+    }
+
+    #[test]
+    fn the_land_beside_a_join_goes_on_in_the_order_the_stage_lays_its_pictures() {
+        let (from, to) = (walled(31), walled(32));
+        let mut start = a_verge_fade(RoadEnd::Start, 40, 4, &from);
+        let pictures = |texture: u8| {
+            let mut style = from.verge;
+            style.texture = texture;
+            style.template[1] = texture;
+            style
+        };
+        // The stage's land has three pictures in turn on its left, the nearest to the join first.
+        start.cycle = [vec![pictures(70), pictures(71), pictures(72)], Vec::new()];
+        let ends = [Some(start), None];
+        let (image, first) = built_by_hand(&from, &to, None, ends, [None; 2], Vec::new()).unwrap();
+        let join = 472.0;
+        let mut seen = std::collections::BTreeMap::new();
+        for texture in [70, 71, 72] {
+            for f in faces_of(&image, first, texture) {
+                let along = f.iter().map(|c| c[0]).sum::<f64>() / 4.0;
+                let across = f.iter().map(|c| c[2]).sum::<f64>() / 4.0;
+                assert!(across.abs() > 1.0);
+                let row = ((along - join) / ROW).floor() as i64;
+                assert_eq!(seen.insert((row, across < 0.0), texture), None, "row {row}");
+            }
+        }
+        // All on one side, each row of the join's first rows with the picture before the stage's
+        // first, then the ones before it; and none beyond the fade.
+        let sides: std::collections::BTreeSet<bool> = seen.keys().map(|k| k.1).collect();
+        assert_eq!(sides.len(), 1, "{seen:?}");
+        assert!(seen.len() >= 8, "{seen:?}");
+        for (&(row, _), &texture) in &seen {
+            let expected = 70 + (2 - row.rem_euclid(3)) as u8;
+            assert_eq!(texture, expected, "row {row}");
+            assert!((row as f64) < END_FADE_LENGTH / ROW, "row {row}");
+        }
+        assert!(seen.contains_key(&(0, *sides.iter().next().unwrap())));
     }
 
     #[test]
