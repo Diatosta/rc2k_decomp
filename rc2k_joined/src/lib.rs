@@ -22,6 +22,7 @@ pub mod doc_entries;
 pub mod editor_mode;
 pub mod entries;
 pub mod fade;
+pub mod floating;
 pub mod foot;
 pub mod game;
 pub mod inspect;
@@ -257,6 +258,9 @@ pub struct Report {
     /// The points of the builder's given up for another point of the course a hair from them
     /// (`stitch::weld_near_points`).
     pub welded_points: usize,
+    /// The stages' walls beyond a joined end that stood over no land and were taken away
+    /// (`floating::drop_unsupported`).
+    pub floating_walls: usize,
     /// The edits that did not apply and were left out, as lines for the report (the line of the
     /// edit in the joins text and the reason), and how the others found their faces.
     pub edit_notes: Vec<String>,
@@ -293,6 +297,12 @@ impl Report {
             out.push(format!(
                 "  {} points of the builder's a hair from another point of the course taken for it",
                 self.welded_points
+            ));
+        }
+        if self.floating_walls > 0 {
+            out.push(format!(
+                "  {} faces of the stages' walls beyond the joined ends, over no land, taken away",
+                self.floating_walls
             ));
         }
         for s in &self.stages {
@@ -460,6 +470,31 @@ fn heading_at(image: &CourseImage, chain: &[usize], from: usize, to: usize) -> f
     maths::atan2(f64::from(b[2] - a[2]), f64::from(b[0] - a[0]))
 }
 
+/// How steeply the route climbs at its end (`at_end`) or its start, in metres up per metre of the
+/// way it runs, over its last or first `GRADE_SPAN` checkpoints.
+fn grade_of(image: &CourseImage, chain: &[usize], at_end: bool) -> f64 {
+    let span = GRADE_SPAN.min(chain.len().saturating_sub(1));
+    if span == 0 {
+        return 0.0;
+    }
+    let (a, b) = if at_end {
+        (chain[chain.len() - 1 - span], chain[chain.len() - 1])
+    } else {
+        (chain[0], chain[span])
+    };
+    let (p, q) = (image.marker_place(a), image.marker_place(b));
+    let unit = f64::from(course::UNIT);
+    let run = maths::hypot(f64::from(q[0] - p[0]), f64::from(q[2] - p[2])) / unit;
+    if run < 1.0 {
+        0.0
+    } else {
+        f64::from(q[1] - p[1]) / unit / run
+    }
+}
+
+/// The checkpoints at a route's end over which its grade is measured.
+const GRADE_SPAN: usize = 4;
+
 fn place_of(image: &CourseImage, marker: usize, heading: f64) -> road::Place {
     let p = image.marker_place(marker);
     let unit = f64::from(course::UNIT);
@@ -537,7 +572,7 @@ fn clear_for_roads(
     by_hand: &joins::Plan,
     furniture: &std::collections::HashSet<u8>,
     reaches: &Reaches,
-) -> Result<(), BuildError> {
+) -> Result<std::collections::HashSet<(u32, u32)>, BuildError> {
     let mut gone: Vec<Vec<bool>> = images.iter().map(|i| vec![false; i.faces.len()]).collect();
     // The roads' whole lines, for the bulky objects' wider reach.
     let mut wide: Vec<(usize, Vec<(f64, f64)>)> = Vec::new();
@@ -669,7 +704,17 @@ fn clear_for_roads(
         // And the holes between what its ground and walls leave open near the end are filled.
         cut::fill_voids(&mut images[*stage], end, inward);
     }
-    Ok(())
+    // The walls that stay beyond the ends (their stage's number and face), for `floating`: the
+    // ones the roads' land does not reach are taken once the roads are laid.
+    let mut beyond = std::collections::HashSet::new();
+    for (stage, end, inward, _) in &clips {
+        for n in cut::standing_beyond(&images[*stage], end, inward) {
+            if let Some(origin) = images[*stage].origin.get(n).copied().flatten() {
+                beyond.insert((origin.stage, origin.face));
+            }
+        }
+    }
+    Ok(beyond)
 }
 
 /// Appends `stage` to `into` (faces and points numbered on from `into`'s), returns where its route
@@ -1018,7 +1063,7 @@ pub fn build_rally(
         model: model_reaches,
         known: std::cell::RefCell::default(),
     };
-    clear_for_roads(
+    let standing_beyond = clear_for_roads(
         &mut images,
         &mut chains,
         &bulky,
@@ -1263,6 +1308,10 @@ pub fn build_rally(
             runs,
             fixes: by_hand.roads[i - 1].fixes.clone(),
             reach,
+            grades: [
+                grade_of(&combined, before_chain, true),
+                grade_of(&combined, &next_chain, false),
+            ],
         };
         let road_start = combined.faces.len();
         let made = road::generate(&mut combined, &spec).map_err(|e| {
@@ -1413,6 +1462,9 @@ pub fn build_rally(
     // The ends of its walls that still stand apart from a stage's wall are cut at it, laid on it or
     // drawn out to it.
     wall_ends::join_walls(&mut combined, |face| made[face]);
+    // The stages' walls that stand beyond a joined end over no land, where the road turned away,
+    // are taken away.
+    report.floating_walls = floating::drop_unsupported(&mut combined, &standing_beyond);
     let made: Vec<bool> = (0..combined.faces.len())
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();

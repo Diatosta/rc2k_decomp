@@ -360,8 +360,11 @@ the texture table against the faces, sheet rows inside the sheet, map places on 
 (sections, places) name the route that is driven, the forwards one.
 
 The road's land ends at the road's wall: from the ground's edge to the wall's foot it is one row of faces, one face
-across however wide the shoulder is (its picture is laid once over the whole face, as over the floor behind the wall;
-cut into 8 m faces it was repeated too often and made many needless triangles), and after the roads and the cut ends are made, a
+across (its picture is laid once over the whole face, as over the floor behind the wall; cut into 8 m faces it was repeated
+too often and made many needless triangles) while the shoulder is no wider than twice the stages' faces (16 m). Wider than
+that, one face would stretch the picture into streaks (a shoulder of 30 m), so it is the fewest equal faces none wider than
+16 m (never narrower than the stages' 8 m), the stations not needed meeting at the wall's foot, each as high as the stage's
+land is at that distance. After the roads and the cut ends are made, a
 land corner of the builder's own that lies at the foot of a wall (the road's own, or the stage's wall or fence it
 meets) but up to a metre off its height is laid on the foot's line (`rc2k_joined::foot`; the wall never moves, the stages'
 own land is left as the original has it). Without that a thin strip showed between the land and the wall, and the
@@ -401,6 +404,18 @@ double the stage's wall (both ends within 0.8 m of it, or one end on it and the 
 free end of the road's wall within 3 m of a stage's wall, or within 10 m where the wall's way turns by less than 60 degrees, is laid on the
 nearest point of the stage's wall; and a free end of the road's wall within 14 m of a free end of a stage's wall it goes on from is drawn
 out to it. The stage's walls never move.
+
+A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and its land
+there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not reach the
+stage's walls that stay, and they hung in the air over a hole. After the roads are laid (`rc2k_joined::floating`), the walls the cut
+left in the strip across a joined end (from 12 m before it to the 12 m beyond) that have no land within 2 m of their foot, from 4 m
+under it to 1 m over it, are taken away. The report counts them.
+
+The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be climbing: a
+road that began level from the end of a 10 % climb made a crest the car jumped from at speed. The road now leaves the first stage
+with the grade the route has over its last four checkpoints and arrives at the second with the grade its first four have (at most
+25 %), each easing to the level over 80 m (`road::road_height`), so that the crest is no tighter than a car at about 150 km/h
+stays on the road for.
 
 A stage's land is darkened at its corners beside its tree wall (the wall's shadow). Where the road is joined the stage's walls are cut
 off and the road's stand elsewhere, so a stage's land near the join could keep dark corners with no wall beside them, a band of

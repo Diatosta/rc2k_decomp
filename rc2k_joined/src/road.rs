@@ -207,6 +207,12 @@ const LAND_LEAST: f64 = 0.05;
 /// The most stations between a wall's foot and the backdrop's, which follow the stages' land
 /// behind a fence.
 const FLOOR_STATIONS: usize = 5;
+/// The land beside the ground is one face across up to this many times the stages' face width
+/// (`LAND_FACE`); wider it is split into the fewest equal faces no wider than that.
+const SHOULDER_FACES_WIDE: f64 = 2.0;
+/// The most stations between the ground's edge and a wall's foot (the land between is that many
+/// plus one faces).
+const SHOULDER_STATIONS: usize = 5;
 /// The metres over which the road's ground eases from the stage's own at a join into the road's
 /// own shape.
 const MEET: f64 = 80.0;
@@ -638,18 +644,35 @@ fn arc_line(from: Place, to: Place, radius: f64, step: f64) -> Option<Vec<Centre
     Some(out)
 }
 
+/// The metres over which the road takes the grade its stage ends or begins with down to the level
+/// (`road_height`): a car that crosses the crest at speed stays on the road when the road's bend
+/// is no tighter than gravity allows at about 150 km/h.
+const GRADE_EASE: f64 = 80.0;
+/// The steepest grade (metres up per metre along) the road takes from a stage's end.
+const GRADE_MOST: f64 = 0.25;
+
 /// The road's height at `along` of `total` metres: from the first end's to the second's, eased,
-/// with a gentle swell between.
-fn road_height(from: f64, to: f64, along: f64, total: f64) -> f64 {
+/// with a gentle swell between. The road leaves the first stage with the grade it ends on and
+/// arrives at the second with the grade it begins with (`grades`, metres up per metre along the
+/// way the road runs), each easing out over `GRADE_EASE` metres: a road that leaves a climb level
+/// makes a crest the car jumps from.
+fn road_height(from: f64, to: f64, grades: [f64; 2], along: f64, total: f64) -> f64 {
     let t = (along / total).clamp(0.0, 1.0);
     let ease = t * t * (3.0 - 2.0 * t);
     let swell = 1.2 * maths::sin(along / 150.0) * maths::sin(std::f64::consts::PI * t);
-    from + (to - from) * ease + swell
+    let reach = GRADE_EASE.min(total / 3.0);
+    // Zero at the end it starts from and where it stops, with the grade `grade` at the end.
+    let run_out = |grade: f64, metres: f64| {
+        let left = (1.0 - metres / reach).max(0.0);
+        grade.clamp(-GRADE_MOST, GRADE_MOST) * metres.max(0.0) * left * left
+    };
+    from + (to - from) * ease + swell + run_out(grades[0], along)
+        - run_out(grades[1], total - along)
 }
 
 /// The road's level at `along` metres from its first end, with the joins file's corrections.
 fn level_at(spec: &RoadSpec, along: f64, total: f64) -> f64 {
-    road_height(spec.from.y, spec.to.y, along, total) + spec.fixes.level(total, along)
+    road_height(spec.from.y, spec.to.y, spec.grades, along, total) + spec.fixes.level(total, along)
 }
 
 /// How much of the road's roadside at `t` (the share of the road's length) is the first stage's
@@ -857,6 +880,9 @@ struct Terrain<'a> {
     /// The stations between the wall's foot and the backdrop's where the stage's land goes on
     /// behind its fence (every side has as many).
     floor_stations: usize,
+    /// The stations between the ground's edge and the wall's foot (every side has as many): the land
+    /// there is in faces as wide as the stages' where the wall stands further out than one face.
+    shoulder_stations: usize,
     /// The left and the right side's ripple.
     ripples: [Ripple; 2],
     /// The left and the right side's hills.
@@ -898,10 +924,29 @@ impl<'a> Terrain<'a> {
                 Some(far.distance - near.distance)
             })
             .fold(0.0, f64::max);
+        // The widest the land between the ground and the wall can be: the furthest the walls stand
+        // (their place, the wander of it and the stage's own barrier) from the nearest ground edge.
+        let reach = [from, to]
+            .iter()
+            .flat_map(|p| {
+                let barriers =
+                    [true, false].map(|left| stage_barrier(p, left).map_or(0.0, |b| b.distance));
+                [
+                    p.wall_left.max(p.ground_half + LEAST_LAND + 0.5) + p.wander.distance.up,
+                    barriers[0],
+                    barriers[1],
+                ]
+            })
+            .fold(0.0, f64::max);
+        let narrowest = from.ground_half.min(to.ground_half);
         Self {
             from,
             to,
             total,
+            shoulder_stations: (((reach - narrowest) / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil()
+                as usize)
+                .saturating_sub(1)
+                .min(SHOULDER_STATIONS),
             floor_stations: ((floor / LAND_FACE).ceil() as usize)
                 .saturating_sub(1)
                 .min(FLOOR_STATIONS),
@@ -1133,6 +1178,28 @@ impl<'a> Terrain<'a> {
         // stations meet at the wall, and the face between them has no width.
         let shoulder_to = wall_left - ground;
         let foot = blended(ground + shoulder_to, own(shoulder_to, 1)) - lower;
+        // The land is one face across until it is much wider than the stages' faces (their picture
+        // laid over it once); wider it is the fewest equal faces none wider than twice theirs (a
+        // picture over one wide face would be streaks), the stations that are not needed meeting
+        // at the wall's foot; each is as high as the stage's land is there.
+        let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
+        for k in 1..=self.shoulder_stations {
+            let share = k.min(faces) as f64 / faces as f64;
+            let offset = shoulder_to * share;
+            let up = if share >= 1.0 {
+                foot
+            } else {
+                blended(ground + offset, own(offset, 1 + k)) - lower * share
+            };
+            out.push(Station {
+                left: sign * (ground + offset),
+                up,
+                inward: Band::Verge,
+                row: 0,
+                fence: None,
+                covered: false,
+            });
+        }
         out.push(Station {
             left: sign * wall_left,
             up: foot,
@@ -1486,6 +1553,9 @@ pub struct RoadSpec<'a> {
     /// How far each object slot's model reaches from its place, in metres
     /// (`roadside::model_reach`): every slot the profiles' roadsides name.
     pub reach: std::collections::HashMap<u8, f64>,
+    /// The grades the route has where the road leaves the first stage and where it arrives at the
+    /// second, in metres up per metre along the way the road runs (`road_height`).
+    pub grades: [f64; 2],
 }
 
 /// Appends the road to `image` and joins the route's links: the first stage's last checkpoint
@@ -2664,7 +2734,30 @@ mod tests {
     }
 
     #[test]
-    fn the_land_is_one_face_across_from_the_grounds_edge_to_the_wall() {
+    fn the_road_leaves_and_arrives_with_the_grade_of_its_stages_easing_to_the_level() {
+        let grade = |g: [f64; 2], along: f64| {
+            let h = |a: f64| road_height(100.0, 100.0, g, a, 1000.0);
+            (h(along + 0.5) - h(along - 0.5)) / 1.0
+        };
+        // Leaving a 10 % climb: it begins with the climb's grade and is level beyond the run-out.
+        assert!((grade([0.1, 0.0], 0.6) - 0.1).abs() < 0.01);
+        assert!(grade([0.1, 0.0], GRADE_EASE + 5.0).abs() < 0.01);
+        // Arriving on a descent: it ends with the descent's grade.
+        assert!((grade([0.0, -0.08], 999.4) + 0.08).abs() < 0.01);
+        // The ends' heights are the stages' own, and no bend is tighter than the run-out gives.
+        assert_eq!(road_height(100.0, 120.0, [0.1, -0.1], 0.0, 1000.0), 100.0);
+        assert!((road_height(100.0, 120.0, [0.1, -0.1], 1000.0, 1000.0) - 120.0).abs() < 1e-9);
+        let (a, b, c) = (
+            grade([0.1, 0.0], 5.0),
+            grade([0.1, 0.0], 10.0),
+            grade([0.1, 0.0], 15.0),
+        );
+        assert!(a > b && b > c, "{a} {b} {c}");
+    }
+
+    #[test]
+    fn the_land_between_the_ground_and_the_wall_is_one_face_until_it_is_much_wider_than_the_stages()
+    {
         let mut far = shaped(8.0);
         far.wall_left = 30.0;
         let mut near = shaped(8.0);
@@ -2676,8 +2769,9 @@ mod tests {
             .map(|&x| terrain.cross_section(&widths(), x, 0).len())
             .collect();
         assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
-        // The ground's edge and the wall's foot are the land's only stations, however wide the
-        // shoulder is; where it is narrow the face is narrower.
+        // The land's faces are none wider than twice a stage's, however wide the shoulder is, and the
+        // wall's foot is the last of its stations; where the shoulder is narrow the faces are
+        // narrower, or the stations meet.
         let lefts = |x: f64| -> Vec<f64> {
             terrain
                 .side(&widths(), x, 0, true)
@@ -2687,12 +2781,25 @@ mod tests {
                 .collect()
         };
         let wide = lefts(200.0);
-        assert_eq!(wide.len(), 2, "{wide:?}");
-        assert!(wide[1] - wide[0] > LAND_FACE, "{wide:?}");
-        let narrow = lefts(1900.0);
+        let faces: Vec<f64> = wide.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(
-            narrow[1] - narrow[0] < wide[1] - wide[0],
-            "{narrow:?} {wide:?}"
+            faces.iter().all(|&w| w <= 2.0 * LAND_FACE + 1e-9),
+            "{wide:?}"
+        );
+        assert!(
+            faces.iter().filter(|&&w| w > LAND_LEAST).count() >= 2,
+            "{wide:?}"
+        );
+        assert!(wide.windows(2).all(|w| w[1] >= w[0]), "{wide:?}");
+        let narrow = lefts(1900.0);
+        assert_eq!(narrow.len(), wide.len());
+        assert!(narrow.last() < wide.last(), "{narrow:?} {wide:?}");
+        // A narrow shoulder is one face across.
+        let single: Vec<f64> = narrow.windows(2).map(|w| w[1] - w[0]).collect();
+        assert_eq!(
+            single.iter().filter(|&&w| w > LAND_LEAST).count(),
+            1,
+            "{narrow:?}"
         );
     }
 
@@ -3109,6 +3216,7 @@ mod tests {
             runs: Vec::new(),
             fixes: Fixes::default(),
             reach: [(6, reach)].into(),
+            grades: [0.0; 2],
         };
         let made = generate(&mut image, &spec).unwrap();
         (image, made, far, last, profile)
@@ -3308,6 +3416,7 @@ mod tests {
             runs,
             fixes,
             reach: std::collections::HashMap::new(),
+            grades: [0.0; 2],
         };
         generate(&mut image, &spec)?;
         Ok((image, far + 1))

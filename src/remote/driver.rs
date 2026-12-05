@@ -32,6 +32,7 @@
 //! picture is the same from run to run (the picture check, `scratchpad/shots.sh`).
 
 use crate::gfx::owner::Gfx;
+use crate::memory::plain_floats::FloatRow;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::platform::ffi::sdl_input;
@@ -400,7 +401,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -454,7 +455,19 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         // wear and tyre rules).
         CAR.engine_damage,
         CAR.tyre_wears[0],
-        CAR.tyre_kind.map_or(-1, |kind| kind as i32)
+        CAR.tyre_kind.map_or(-1, |kind| kind as i32),
+        // The car's place (metres) and velocity, and whether the front, rear, driven and all
+        // wheels are off the ground (for the checks of how a road is driven).
+        f64::from(CAR.position.bits_at(0) as i32) / 65536.0,
+        f64::from(CAR.position.bits_at(1) as i32) / 65536.0,
+        f64::from(CAR.position.bits_at(2) as i32) / 65536.0,
+        CAR.velocity[0],
+        CAR.velocity[1],
+        CAR.velocity[2],
+        u32::from(CAR.front_wheels_off),
+        u32::from(CAR.rear_wheels_off),
+        u32::from(CAR.driven_wheels_off),
+        u32::from(CAR.all_wheels_off)
     )
 }
 

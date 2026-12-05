@@ -52,6 +52,18 @@ fn main() {
         let (places, direction) = doc_entries::stages_of(&target).unwrap();
         let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
+        println!(
+            "{target}: {} floating walls taken",
+            built.report.floating_walls
+        );
+        if std::env::var("REPORT").is_ok() {
+            for r in &built.report.roads {
+                println!(
+                    "road {}->{}: {:.0} m\n  from: {}\n  to: {}",
+                    r.from, r.to, r.length, r.from_look, r.to_look
+                );
+            }
+        }
         let all: Vec<usize> = (0..image.faces.len()).collect();
         let gaps = inspect::gaps(&image, (0.0, 0.0), 1.0e9, &all);
         let made = gaps
@@ -179,6 +191,52 @@ fn main() {
                     ring.join(" "),
                     &image.faces[n][0x14..0x18]
                 );
+            }
+        }
+        if let Ok(list) = std::env::var("CHAIN") {
+            // The route's checkpoints near a place (x, z, radius): number, place, the step in height
+            // from the one before and the heading's turn there, in degrees.
+            let v: Vec<f64> = list
+                .split(',')
+                .filter_map(|w| w.trim().parse().ok())
+                .collect();
+            let chain = image.chain().unwrap();
+            let unit = f64::from(rc2k_joined::course::UNIT);
+            let at = |c: usize| {
+                let p = image.marker_place(c);
+                [
+                    f64::from(p[0]) / unit,
+                    f64::from(p[1]) / unit,
+                    f64::from(p[2]) / unit,
+                ]
+            };
+            let mut before: Option<([f64; 3], f64)> = None;
+            for (k, &c) in chain.iter().enumerate() {
+                let p = at(c);
+                let heading = chain
+                    .get(k + 1)
+                    .map(|&d| {
+                        let q = at(d);
+                        (q[0] - p[0]).atan2(q[2] - p[2]).to_degrees()
+                    })
+                    .unwrap_or(0.0);
+                if (p[0] - v[0]).hypot(p[2] - v[1]) <= v[2] {
+                    let (step, turn, run) = before.map_or((0.0, 0.0, 0.0), |(b, h)| {
+                        let mut t = heading - h;
+                        while t > 180.0 {
+                            t -= 360.0;
+                        }
+                        while t < -180.0 {
+                            t += 360.0;
+                        }
+                        (p[1] - b[1], t, (p[0] - b[0]).hypot(p[2] - b[2]))
+                    });
+                    println!(
+                        "check {k} {:.1},{:.2},{:.1} step {step:.2} over {run:.1} m turn {turn:.1}",
+                        p[0], p[1], p[2]
+                    );
+                }
+                before = Some((p, heading));
             }
         }
         if let Ok(list) = std::env::var("POINTS") {

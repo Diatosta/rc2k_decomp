@@ -523,6 +523,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         map_refused,
         edits,
         welded_points,
+        floating_walls,
         edit_notes,
     } = report;
     w.u8(direction.number() as u8);
@@ -633,6 +634,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         fade_sheets,
         edits,
         welded_points,
+        floating_walls,
     ] {
         w.usize(*v);
     }
@@ -853,6 +855,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
     let fade_sheets = r.usize()?;
     let edits = r.usize()?;
     let welded_points = r.usize()?;
+    let floating_walls = r.usize()?;
     let map_refused = r.option(Reader::str)?;
     let edit_notes = r.list(Reader::str)?;
     Ok(Report {
@@ -874,6 +877,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         map_refused,
         edits,
         welded_points,
+        floating_walls,
         edit_notes,
     })
 }
