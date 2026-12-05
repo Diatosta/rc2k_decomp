@@ -44,7 +44,11 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
   the car does not drive on it, wet surface) on the selected faces, each with a tooltip saying what it does (a solid wall is
   an invisible wall at the face's edges; a wet surface gives the wheels the grip of wet ground whatever the texture, the
-  face's looks do not change); then "Textures" (the
+  face's looks do not change). With several faces selected the panel says how many, and what is changed there changes all of
+  them as one step of undo: taking them away or putting them back (all away: put back; else the ones still there are taken
+  away), a switch (one the faces differ in is marked "mixed", and a click sets it on all of them), and a texture clicked in
+  the browser; the places are not typed for them but the centre of the selection moves them together as before. Then
+  "Light" (below), "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New wall), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
@@ -236,7 +240,7 @@ The same words and keys as the join editor's.
 | X, Y, Z (while grabbing) | Lock the grab to that axis; the same key again lets it go |
 | Click or Enter (while grabbing) | Keeps the move: one step of the session, with undo |
 | Escape or right click (while grabbing) | Cancels the move |
-| H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
+| H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again. A hidden face is not picked by a click, a box or Alt+click, nor by the tools that click on faces (new face and wall corners, placing the car): the point of hiding is to pick what is behind it. They are picked again once shown |
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); drawn under the editor's windows, and not while the stage is loading again; also a checkbox in the panel |
 | V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; drawn under the windows too; also a checkbox in the panel |
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
@@ -277,6 +281,16 @@ away is not picked), and show what is picked in green.
   ground faces on the two sides of each edge get the game's wall bits (one face the one bit, the other the
   other), because that is what a wall of the game is (see "Collision follows ..." below); an edge that does not
   have a ground face on each side is left a fence, and the panel says so.
+
+**The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
+with, which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the light of the
+corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider and Set), or darkens or lightens
+it by a step (Darken, Lighten). A corner is a point, and every face that uses the point takes the change at its own corner there
+(the front light; the back light of a face drawn from both sides is not changed), so the shade stays even across the faces that meet;
+the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
+are saved in the edit list as `[[light]]` tables, one for each face (`face`, `from`: the four lights the file has, `to`: the four it
+gets), checked against the file as a look is; a list without any is read as before. In a mod's mode that builds the course the mode has its own
+entry kind (see [Mod programs](Mod-programs#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
@@ -456,6 +470,11 @@ object = 25
 point = 8123
 from = [99877888, 3247276, 90234880]
 to = [99877888, 3378348, 90234880]
+
+[[light]]                # a face's four corner lights, checked by the lights the file has
+face = 40763
+from = [255, 255, 255, 255]
+to = [255, 120, 255, 255]
 
 [[change]]               # a face's look, checked by the look the file has
 face = 40763

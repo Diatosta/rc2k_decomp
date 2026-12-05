@@ -22,6 +22,7 @@ use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::view::Projection;
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// How far the mouse turns the camera, in radians for a pixel.
@@ -964,7 +965,7 @@ fn keep_grab(editor: &mut Editor) {
 /// H hides the picked faces from view (it edits nothing), Alt+H shows them again.
 fn hide_faces(editor: &mut Editor, hide: bool) {
     if hide {
-        let faces: Vec<u32> = editor
+        let faces: BTreeSet<u32> = editor
             .selected
             .iter()
             .copied()

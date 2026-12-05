@@ -203,6 +203,9 @@ pub enum Drawn {
     Line {
         a: [f64; 2],
         b: [f64; 2],
+        /// Where the ends are in the course, in metres: a short line is a part of a mark (a pole),
+        /// and is faded and hidden behind the scene as the mark's marker and label are (`is_mark`).
+        world: [[f64; 3]; 2],
         width: u8,
         rgba: [u8; 4],
     },
@@ -235,6 +238,16 @@ pub enum Drawn {
     },
 }
 
+/// The longest line, in metres, that is taken for a part of a mark (a pole under a marker) and
+/// not for a stretch of an outline: it is faded and hidden behind the scene as a marker is.
+pub const MARK_LINE_METRES: f64 = 5.0;
+
+/// Whether a line with ends at `world` (metres) is short enough to be a part of a mark.
+pub fn is_mark_line(world: &[[f64; 3]; 2]) -> bool {
+    let square: f64 = (0..3).map(|k| (world[0][k] - world[1][k]).powi(2)).sum();
+    square <= MARK_LINE_METRES * MARK_LINE_METRES
+}
+
 /// A label or marker is as it was drawn within this many metres of the eye.
 pub const LABEL_FULL_METRES: f64 = 60.0;
 /// A label or marker is gone beyond this many metres from the eye.
@@ -255,10 +268,13 @@ impl Overlay3 {
         for prim in &self.prims {
             match prim {
                 Prim::Line { a, b, width, rgba } => {
-                    if let Some((a, b)) = view.project_segment_units(units(a), units(b)) {
+                    if let Some((screen_a, screen_b)) =
+                        view.project_segment_units(units(a), units(b))
+                    {
                         drawn.push(Drawn::Line {
-                            a,
-                            b,
+                            a: screen_a,
+                            b: screen_b,
+                            world: [*a, *b],
                             width: *width,
                             rgba: *rgba,
                         });
@@ -432,6 +448,12 @@ mod tests {
             text: "x".repeat(MAX_OVERLAY_LABEL_CHARS),
             rgba: [0; 4],
         }));
+    }
+
+    #[test]
+    fn a_short_line_is_a_part_of_a_mark_and_a_long_one_is_not() {
+        assert!(is_mark_line(&[[0.0, 0.0, 0.0], [0.0, 1.5, 0.0]]));
+        assert!(!is_mark_line(&[[0.0, 0.0, 0.0], [30.0, 0.0, 0.0]]));
     }
 
     #[test]

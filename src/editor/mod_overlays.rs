@@ -12,7 +12,9 @@ use super::state::Editor;
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::Ui;
 use crate::programs::interface::OverlayResult;
-use rc2k_core::programs::editor::overlay3::{Drawn, Overlay3, Stamp, label_fade, still_good};
+use rc2k_core::programs::editor::overlay3::{
+    Drawn, Overlay3, Stamp, is_mark_line, label_fade, still_good,
+};
 use rc2k_core::stage_edit::pick::sight_blocked;
 use rc2k_program::editor::mode::OverlaySpec;
 use rc2k_program::editor::overlay3::{MarkerShape, OverlayIn};
@@ -314,11 +316,30 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &
     let list = ui.get_background_draw_list();
     for item in drawn {
         match item {
-            Drawn::Line { a, b, width, rgba } => {
+            Drawn::Line {
+                a,
+                b,
+                world,
+                width,
+                rgba,
+            } => {
+                // A short line is a part of a mark (its pole): it fades and hides as the mark does.
+                let mut c = colour(*rgba);
+                if is_mark_line(world) {
+                    // Seen from its upper end, which is where the mark's marker and label are.
+                    let top = if world[0][1] >= world[1][1] {
+                        world[0]
+                    } else {
+                        world[1]
+                    };
+                    let fade = fade_at(editor, top);
+                    if fade <= 0.0 || !sight.shows(editor, top) {
+                        continue;
+                    }
+                    c[3] *= fade;
+                }
                 if let (Some(a), Some(b)) = (on_window(screen, *a), on_window(screen, *b)) {
-                    list.add_line(a, b, colour(*rgba))
-                        .thickness(f32::from(*width))
-                        .build();
+                    list.add_line(a, b, c).thickness(f32::from(*width)).build();
                 }
             }
             Drawn::Outline { segments, rgba } => {
