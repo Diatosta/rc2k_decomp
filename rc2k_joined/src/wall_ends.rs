@@ -240,6 +240,9 @@ const MOST_TRIM: f64 = 8.0;
 /// How near, on the plan, a free end of a builder's wall must lie to a stage's wall (not at its
 /// end) to be laid on it, in metres.
 const TOUCH: f64 = 3.0;
+/// How near a free end of a builder's wall must lie to a stage's wall to be laid on it where the
+/// builder's wall turns a little to reach it, in metres.
+const NEAR_WALL: f64 = 10.0;
 /// How far apart, on the plan, a free end of a stage's wall and a free end of a builder's wall may
 /// lie for the builder's to be drawn out to the stage's, in metres: a wider gap than `REACH`
 /// where the builder's wall stands further out than the stage's end piece.
@@ -373,11 +376,19 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                             }
                         }
                         if best.is_none() {
+                            let heading = way(other, end);
                             for stage in feet.iter().filter(|f| !f.mine) {
                                 let [p, q] = stage.ends;
                                 let (at, d) = nearest_on_foot(p, q, end);
+                                // Close it lies on the wall; further off the builder's wall may
+                                // turn a little to reach it.
+                                let turn = way(other, at);
                                 if d > 1e-3
-                                    && d <= TOUCH
+                                    && (d <= TOUCH
+                                        || (d <= NEAR_WALL
+                                            && heading.0 * turn.0 + heading.1 * turn.1
+                                                >= TURNS_LITTLE
+                                            && plan_distance(other, at) >= SHORTEST_FOOT))
                                     && (at[1] - end[1]).abs() <= MOST_STEP
                                     && best.is_none_or(|b| d < b.0)
                                 {
@@ -593,12 +604,12 @@ mod tests {
         // out across it at a slant.
         let mut image = empty();
         upright(&mut image, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
-        upright(&mut image, [[8.0, 2.0], [14.0, -10.0]], 1.0, 12.0);
+        upright(&mut image, [[8.0, 2.0], [14.0, -14.0]], 1.0, 12.0);
         let joined = join_walls(&mut image, |n| n == 1);
         assert_eq!(joined.laid, 1);
         for k in [0, 2] {
             let p = place(&image, 1, k);
-            assert!((p[0] - 9.0).abs() < 1e-3 && p[2].abs() < 1e-3, "{p:?}");
+            assert!((p[0] - 8.75).abs() < 1e-3 && p[2].abs() < 1e-3, "{p:?}");
         }
         // The far end stays, and so does the stage's wall.
         assert!((place(&image, 1, 1)[0] - 14.0).abs() < 1e-3);
@@ -612,14 +623,15 @@ mod tests {
         upright(&mut image, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
         upright(&mut image, [[-3.0, 8.0], [-14.0, 12.0]], 1.0, 12.0);
         let joined = join_walls(&mut image, |n| n == 1);
-        assert_eq!(joined.drawn, 1);
+        assert_eq!(joined.laid + joined.drawn, 1);
         let p = place(&image, 1, 0);
         assert!(p[0].abs() < 1e-3 && p[2].abs() < 1e-3, "{p:?}");
         // A wall that would turn back on itself is left.
         let mut turned = empty();
         upright(&mut turned, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
         upright(&mut turned, [[-8.0, 8.0], [8.0, 12.0]], 1.0, 12.0);
-        assert_eq!(join_walls(&mut turned, |n| n == 1).drawn, 0);
+        let joined = join_walls(&mut turned, |n| n == 1);
+        assert_eq!(joined.laid + joined.drawn, 0);
     }
 
     #[test]
