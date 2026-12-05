@@ -82,7 +82,11 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
             Some(Err(why)) => editor.refuse(why),
             None => {}
         }
-    } else if let Some(screen) = Screen::of(o, ui) {
+    } else if super::run::scene_live()
+        // While the stage loads the screen shows the loading, not the editor's scene: nothing is
+        // drawn over it and the mouse picks nothing.
+        && let Some(screen) = Screen::of(o, ui)
+    {
         #[cfg(feature = "remote")]
         super::probe::serve(o, &screen, editor);
         blender_keys(ui, &screen, editor);

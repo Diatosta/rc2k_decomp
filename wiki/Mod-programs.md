@@ -422,7 +422,7 @@ are from), `Line` (1 to 8 pixels), `Poly` (3 to 16 corners, outline or filled; a
 (cross, square, circle, diamond, 1 to 32 pixels) and `Label` (up to 64 characters). At most 2048 commands and 16 000
 vertices; every number must be finite and within 32 768 m of the origin of the course, or the whole drawing is refused. The
 editor projects the drawing with its own view (a line or polygon that crosses the near plane is cut there, not dropped),
-draws it under its windows, and asks again only when the drawing's validity is over. Blending is alpha only. A handler that fails
+draws it under its windows, and asks again only when the drawing's validity is over. A `Label` is hidden when the course's faces (the ones not taken away or hidden) stand between it and the camera, looked at a few labels a frame and again when the camera has moved a metre, and fades out between 60 and 240 m from the camera; one within 3 m of the camera is always shown. Blending is alpha only. A handler that fails
 3 of its last 20 calls is switched off for the session, with a notice naming the mod.
 
 An editor call has a wall-time limit as well as its instructions (a limit is told in milliseconds when it is passed):

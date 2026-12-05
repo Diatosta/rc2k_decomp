@@ -445,7 +445,7 @@ fn closed_segments(corners: &[Point]) -> impl Iterator<Item = (Point, Point)> + 
 
 /// A face's outline, in the colour.
 fn outline(ui: &Ui, screen: &Screen, editor: &Editor, face: &FaceBytes, colour: [f32; 4]) {
-    let list = ui.get_foreground_draw_list();
+    let list = ui.get_background_draw_list();
     if face[0] < 0x10 {
         let corners = editor.shown_corners(face);
         for (a, b) in closed_segments(&corners) {
@@ -501,7 +501,7 @@ fn handle_view(screen: &Screen, editor: &Editor) -> Option<HandleView> {
 
 /// The handle drawn: each axis a line with its letter, the one dragged or about to be lit up.
 fn draw_handle(ui: &Ui, view: &HandleView, lit: Option<Axis>) {
-    let list = ui.get_foreground_draw_list();
+    let list = ui.get_background_draw_list();
     let size = ui.current_font_size();
     for axis in Axis::ALL {
         let end = view.ends[axis.index()];
@@ -537,7 +537,7 @@ fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
     let Some(nearby) = &editor.nearby else {
         return;
     };
-    let list = ui.get_foreground_draw_list();
+    let list = ui.get_background_draw_list();
     if editor.wireframe {
         for &n in nearby
             .wire
@@ -592,7 +592,7 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
         }
     }
     let picks = |ui: &Ui, places: &[Point], closed: bool| {
-        let list = ui.get_foreground_draw_list();
+        let list = ui.get_background_draw_list();
         let r = ui.current_font_size() * 0.4;
         for pair in places.windows(2) {
             if let Some((a, b)) = screen.segment(pair[0], pair[1]) {
@@ -646,7 +646,7 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
         }
     }
     if editor.mode == Mode::Corner {
-        let list = ui.get_foreground_draw_list();
+        let list = ui.get_background_draw_list();
         let r = ui.current_font_size() * 0.4;
         for p in editor.picked_points() {
             if let Some(at) = editor.shown(p).and_then(|q| screen.on_window(q)) {
@@ -1021,7 +1021,7 @@ pub(super) fn merge_menu(ui: &Ui, editor: &mut Editor) {
 
 /// The mode of picking and the corners picked to merge, drawn over the scene.
 pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
-    let list = ui.get_foreground_draw_list();
+    let list = ui.get_background_draw_list();
     let size = ui.current_font_size();
     let [w, _] = ui.io().display_size();
     list.add_text(

@@ -237,8 +237,8 @@ The same words and keys as the join editor's.
 | Click or Enter (while grabbing) | Keeps the move: one step of the session, with undo |
 | Escape or right click (while grabbing) | Cancels the move |
 | H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
-| Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); also a checkbox in the panel |
-| V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; also a checkbox in the panel |
+| Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); drawn under the editor's windows, and not while the stage is loading again; also a checkbox in the panel |
+| V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; drawn under the windows too; also a checkbox in the panel |
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |

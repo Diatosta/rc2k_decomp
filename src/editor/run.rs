@@ -1646,7 +1646,23 @@ fn template_record(race: &Race, editor: &Editor, texture: u16) -> Result<[u8; 0x
         .map_err(|_| "the course info's record is cut short".to_owned())
 }
 
+/// Whether the editor's frames are running on a stage that is loaded: false while the stage loads
+/// (the first time or again with the edits), when the scene on the screen is not the editor's.
+static SCENE_LIVE: AtomicBool = AtomicBool::new(false);
+
+/// The editor's marks over the scene are due: the stage is loaded and the frames are running.
+pub(super) fn scene_live() -> bool {
+    SCENE_LIVE.load(Ordering::Relaxed)
+}
+
 fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
+    SCENE_LIVE.store(true, Ordering::Relaxed);
+    let done = frame_loop(race, o);
+    SCENE_LIVE.store(false, Ordering::Relaxed);
+    done
+}
+
+fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let system = o.system;
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].reset_marker = 10;

@@ -124,6 +124,60 @@ pub fn pick(image: &CourseImage, ray: &Ray, wanted: impl Fn(u32) -> bool) -> Vec
     hits
 }
 
+/// Whether a drawn face `wanted` says yes to lies between `eye` and `target` (places in metres),
+/// more than `slack` metres short of the target: the target is hidden behind the scene from the
+/// eye. A face the target lies on (within the slack) does not hide it.
+pub fn sight_blocked(
+    image: &CourseImage,
+    eye: [f64; 3],
+    target: [f64; 3],
+    slack: f64,
+    wanted: impl Fn(u32) -> bool,
+) -> bool {
+    let direction = sub(target, eye);
+    let length = dot(direction, direction).sqrt();
+    if length <= slack {
+        return false;
+    }
+    // The ray's own distance is in lengths of its direction.
+    let shortest = 1.0 - slack / length;
+    let ray = Ray {
+        origin: eye,
+        direction,
+    };
+    let (low, high): ([f64; 3], [f64; 3]) = (
+        std::array::from_fn(|k| eye[k].min(target[k])),
+        std::array::from_fn(|k| eye[k].max(target[k])),
+    );
+    image.faces.iter().enumerate().any(|(n, face)| {
+        if !is_drawn(face) || !wanted(n as u32) {
+            return false;
+        }
+        let mut corners = [[0.0; 3]; 4];
+        let mut count = 0;
+        for p in image.corner_numbers_iter(face) {
+            let Some(&at) = image.points.get(p as usize) else {
+                return false;
+            };
+            corners[count] = units(at);
+            count += 1;
+        }
+        // A face wholly to one side of the sight's box cannot be met by it.
+        let apart = (0..3).any(|k| {
+            corners[..count].iter().all(|c| c[k] < low[k])
+                || corners[..count].iter().all(|c| c[k] > high[k])
+        });
+        if apart || count < 3 {
+            return false;
+        }
+        let first = triangle(&ray, corners[0], corners[1], corners[2]);
+        let second = (count == 4)
+            .then(|| triangle(&ray, corners[3], corners[2], corners[1]))
+            .flatten();
+        first.into_iter().chain(second).any(|d| d < shortest)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::image::tests::straight;
@@ -146,6 +200,27 @@ mod tests {
         assert!((hits[0].distance - 30.0).abs() < 1e-9);
         assert!(pick(&image, &down_at(20.0, 9.0), |_| true).is_empty());
         assert!(pick(&image, &down_at(-1.0, 0.0), |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_target_under_the_ground_is_hidden_and_one_on_it_is_not() {
+        let image = straight(6, 0, 0);
+        let eye = [20.0, 80.0, 1.0];
+        // The quads lie at height 50.
+        assert!(sight_blocked(&image, eye, [20.0, 10.0, 1.0], 1.0, |_| true));
+        assert!(!sight_blocked(&image, eye, [20.0, 50.0, 1.0], 1.0, |_| {
+            true
+        }));
+        assert!(!sight_blocked(&image, eye, [20.0, 60.0, 1.0], 1.0, |_| {
+            true
+        }));
+        // Faces not wanted do not hide, and a target off the ground is in the clear.
+        assert!(!sight_blocked(&image, eye, [20.0, 10.0, 1.0], 1.0, |_| {
+            false
+        }));
+        assert!(!sight_blocked(&image, eye, [20.0, 10.0, 30.0], 1.0, |_| {
+            true
+        }));
     }
 
     #[test]

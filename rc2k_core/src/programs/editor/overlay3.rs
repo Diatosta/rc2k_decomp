@@ -224,9 +224,23 @@ pub enum Drawn {
     },
     Label {
         at: [f64; 2],
+        /// Where the label is anchored in the course, in metres: the editor hides a label behind
+        /// the scene and fades it with its distance.
+        world: [f64; 3],
         text: String,
         rgba: [u8; 4],
     },
+}
+
+/// A label is as it was drawn within this many metres of the eye.
+pub const LABEL_FULL_METRES: f64 = 60.0;
+/// A label is gone beyond this many metres from the eye.
+pub const LABEL_GONE_METRES: f64 = 240.0;
+
+/// How much of a label's colour shows at a distance (0 .. 1): all of it near, fading out to
+/// nothing between the two limits.
+pub fn label_fade(metres: f64) -> f64 {
+    ((LABEL_GONE_METRES - metres) / (LABEL_GONE_METRES - LABEL_FULL_METRES)).clamp(0.0, 1.0)
 }
 
 impl Overlay3 {
@@ -295,9 +309,11 @@ impl Overlay3 {
                     }
                 }
                 Prim::Label { at, text, rgba } => {
+                    let world = *at;
                     if let Some(at) = view.project_units(units(at)) {
                         drawn.push(Drawn::Label {
                             at,
+                            world: world,
                             text: text.clone(),
                             rgba: *rgba,
                         });
@@ -437,6 +453,16 @@ mod tests {
             rgba: [0; 4],
         });
         assert!(decode(&over).is_err());
+    }
+
+    #[test]
+    fn a_label_is_whole_near_and_fades_out_with_distance() {
+        assert_eq!(label_fade(0.0), 1.0);
+        assert_eq!(label_fade(LABEL_FULL_METRES), 1.0);
+        assert_eq!(label_fade(LABEL_GONE_METRES), 0.0);
+        assert_eq!(label_fade(LABEL_GONE_METRES * 3.0), 0.0);
+        let half = (LABEL_FULL_METRES + LABEL_GONE_METRES) / 2.0;
+        assert!((label_fade(half) - 0.5).abs() < 1e-9);
     }
 
     #[test]
