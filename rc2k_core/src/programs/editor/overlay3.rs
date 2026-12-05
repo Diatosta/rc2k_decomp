@@ -313,7 +313,7 @@ impl Overlay3 {
                     if let Some(at) = view.project_units(units(at)) {
                         drawn.push(Drawn::Label {
                             at,
-                            world: world,
+                            world,
                             text: text.clone(),
                             rgba: *rgba,
                         });
