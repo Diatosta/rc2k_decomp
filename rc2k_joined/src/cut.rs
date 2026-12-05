@@ -675,41 +675,163 @@ pub fn fill_voids(image: &mut CourseImage, from: &RoutePoint, inward: &RoutePoin
             }
         }
     }
+    // Each run of a row that goes on in the next row's runs, row after row, is one gap: its edges
+    // are followed by the faces that fill it.
+    let mut used: Vec<Vec<bool>> = runs.iter().map(|r| vec![false; r.len()]).collect();
     let mut count = 0;
     for i in 0..rows - 1 {
-        for a in runs[i].clone() {
-            // The run of the next row on the same side that overlaps this one.
-            let Some(b) = runs[i + 1].iter().find(|b| {
-                a[0].signum() == b[0].signum()
-                    && a[0].min(a[2]).max(b[0].min(b[2])) < a[0].max(a[2]).min(b[0].max(b[2]))
-            }) else {
+        for ai in 0..runs[i].len() {
+            if std::mem::replace(&mut used[i][ai], true) {
                 continue;
+            }
+            let at = |row: usize, run: Run| {
+                let ahead = row as f64 - VOID_REACH;
+                ([run[0], ahead, run[1]], [run[2], ahead, run[3]])
             };
-            let (ahead_a, ahead_b) = (i as f64 - VOID_REACH, i as f64 + 1.0 - VOID_REACH);
-            let corner = |across: f64, ahead: f64, y: f64| {
-                let (x, z) = world(across, ahead);
-                [x, y, z]
-            };
-            let corners = [
-                corner(a[0], ahead_a, a[1]),
-                corner(a[2], ahead_a, a[3]),
-                corner(b[0], ahead_b, b[1]),
-                corner(b[2], ahead_b, b[3]),
-            ];
-            let middle = corners[0];
-            let Some(&(template, _)) = grounds.iter().min_by(|x, y| {
-                let far = |g: &(usize, [f64; 3])| {
-                    (g.1[0] - middle[0]).powi(2) + (g.1[2] - middle[2]).powi(2)
+            let mut run = runs[i][ai];
+            let (first_near, first_far) = at(i, run);
+            let (mut near, mut far) = (vec![first_near], vec![first_far]);
+            let mut row = i;
+            while row + 1 < rows {
+                // The run of the next row on the same side that overlaps this one, and does not
+                // lie far from it across.
+                let next = runs[row + 1].iter().enumerate().find(|&(bi, b)| {
+                    !used[row + 1][bi]
+                        && run[0].signum() == b[0].signum()
+                        && run[0].min(run[2]).max(b[0].min(b[2]))
+                            < run[0].max(run[2]).min(b[0].max(b[2]))
+                        && (run[0] - b[0]).abs() <= VOID_EDGE_JUMP
+                        && (run[2] - b[2]).abs() <= VOID_EDGE_JUMP
+                });
+                let Some((bi, &b)) = next else { break };
+                used[row + 1][bi] = true;
+                row += 1;
+                let (n, f) = at(row, b);
+                near.push(n);
+                far.push(f);
+                run = b;
+            }
+            if near.len() < 2 {
+                continue;
+            }
+            let (near, far) = (
+                simplified(&near, VOID_EDGE_TOLERANCE),
+                simplified(&far, VOID_EDGE_TOLERANCE),
+            );
+            for quad in zipped(&near, &far) {
+                let corners = quad.map(|[across, ahead, y]| {
+                    let (x, z) = world(across, ahead);
+                    [x, y, z]
+                });
+                let middle = corners[0];
+                let Some(&(template, _)) = grounds.iter().min_by(|x, y| {
+                    let far = |g: &(usize, [f64; 3])| {
+                        (g.1[0] - middle[0]).powi(2) + (g.1[2] - middle[2]).powi(2)
+                    };
+                    far(x).total_cmp(&far(y))
+                }) else {
+                    continue;
                 };
-                far(x).total_cmp(&far(y))
-            }) else {
-                continue;
-            };
-            lay_ground(image, template, corners);
-            count += 1;
+                lay_ground(image, template, corners);
+                count += 1;
+            }
         }
     }
     count
+}
+
+/// How far across (metres) the edge of a gap may move from one metre of the way along to the next
+/// for the two to be the one gap.
+const VOID_EDGE_JUMP: f64 = 3.0;
+/// How far (metres) a gap's edge, read off the plan's metre cells, may lie from the straight line
+/// that replaces a stretch of it: the cells' edges zigzag by about half a metre round the real
+/// edge, which is straight.
+const VOID_EDGE_TOLERANCE: f64 = 0.75;
+
+/// A place on the edge of a gap: metres across, metres ahead and the height.
+type EdgePlace = [f64; 3];
+
+fn gap_distance(a: EdgePlace, b: EdgePlace) -> f64 {
+    maths::hypot(maths::hypot(a[0] - b[0], a[1] - b[1]), a[2] - b[2])
+}
+
+/// `line` with the places that lie within `tolerance` of the straight run between the kept ones
+/// left out (the ends stay).
+fn simplified(line: &[EdgePlace], tolerance: f64) -> Vec<EdgePlace> {
+    let mut keep = vec![false; line.len()];
+    keep[0] = true;
+    keep[line.len() - 1] = true;
+    let mut spans = vec![(0, line.len() - 1)];
+    while let Some((lo, hi)) = spans.pop() {
+        let (a, b) = (line[lo], line[hi]);
+        let length = gap_distance(a, b).max(1e-9);
+        let far = (lo + 1..hi)
+            .map(|k| {
+                // The distance from the run's line (not its ends: it is a polyline's chord).
+                let p = line[k];
+                let t =
+                    (0..3).map(|c| (p[c] - a[c]) * (b[c] - a[c])).sum::<f64>() / (length * length);
+                let t = t.clamp(0.0, 1.0);
+                let on: EdgePlace = std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t);
+                (gap_distance(p, on), k)
+            })
+            .max_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((_, k)) = far.filter(|&(d, _)| d > tolerance) {
+            keep[k] = true;
+            spans.push((lo, k));
+            spans.push((k, hi));
+        }
+    }
+    line.iter()
+        .zip(keep)
+        .filter_map(|(&p, kept)| kept.then_some(p))
+        .collect()
+}
+
+/// The place at `share` (0 up to 1) of the way along `line`'s length, and the shares of its places.
+fn along_line(line: &[EdgePlace], share: f64, shares: &[f64]) -> EdgePlace {
+    let k = (1..shares.len() - 1)
+        .find(|&k| shares[k] >= share)
+        .unwrap_or(shares.len() - 1);
+    let (s0, s1) = (shares[k - 1], shares[k]);
+    let t = if s1 > s0 {
+        ((share - s0) / (s1 - s0)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    std::array::from_fn(|c| line[k - 1][c] + (line[k][c] - line[k - 1][c]) * t)
+}
+
+/// The shares (0 up to 1) of a line's places along its length.
+fn line_shares(line: &[EdgePlace]) -> Vec<f64> {
+    let mut at = vec![0.0];
+    for w in line.windows(2) {
+        at.push(at[at.len() - 1] + gap_distance(w[0], w[1]));
+    }
+    let total = at[at.len() - 1].max(1e-9);
+    at.iter().map(|d| d / total).collect()
+}
+
+/// The quads between two edges of a gap that follow both: the places of each edge are paired with
+/// the other's by the share of the length along each, so the edges need not run parallel, nor
+/// have their places at the same shares. Each quad is (near, far, near, far) at the share it
+/// begins and the share it ends.
+fn zipped(near: &[EdgePlace], far: &[EdgePlace]) -> Vec<[EdgePlace; 4]> {
+    let (near_at, far_at) = (line_shares(near), line_shares(far));
+    let mut shares: Vec<f64> = near_at.iter().chain(&far_at).copied().collect();
+    shares.sort_by(f64::total_cmp);
+    shares.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    shares
+        .windows(2)
+        .map(|w| {
+            [
+                along_line(near, w[0], &near_at),
+                along_line(far, w[0], &far_at),
+                along_line(near, w[1], &near_at),
+                along_line(far, w[1], &far_at),
+            ]
+        })
+        .collect()
 }
 
 /// A wall's foot must hang at least this far above the ground under it to get a skirt.
@@ -1132,7 +1254,9 @@ mod tests {
         );
         let faces = image.faces.len();
         let laid = fill_voids(&mut image, end, inward);
-        assert!(laid >= 10, "{laid}");
+        // The hole is one gap of the plan, so it is filled by faces that follow its edges, not by a
+        // face for each metre of the way along.
+        assert!((1..=4).contains(&laid), "{laid}");
         // The new ground spans the hole, from the ground's edge to the wall's foot, in heights
         // from the one to the other.
         let mut across = (f64::MAX, f64::MIN);
@@ -1173,5 +1297,41 @@ mod tests {
         assert!(!behind.holds([-7.0, -9.0].into_iter()));
         assert!(!behind.holds([-9.0, 9.0].into_iter()));
         assert!(!Behind::NONE.holds([9.0].into_iter()));
+    }
+
+    #[test]
+    fn an_edge_read_off_the_cells_is_one_straight_stretch() {
+        // The cells' edges zigzag by half a metre round a straight edge: one stretch.
+        let line: Vec<EdgePlace> = (0..20)
+            .map(|k| {
+                [
+                    k as f64 * 0.4 + if k % 2 == 0 { 0.0 } else { 0.5 },
+                    k as f64,
+                    0.0,
+                ]
+            })
+            .collect();
+        let kept = simplified(&line, VOID_EDGE_TOLERANCE);
+        assert_eq!(kept, vec![line[0], line[19]]);
+        // A turn is kept.
+        let turn = [[0.0, 0.0, 0.0], [0.0, 5.0, 0.0], [6.0, 8.0, 0.0]];
+        assert_eq!(simplified(&turn, VOID_EDGE_TOLERANCE), turn.to_vec());
+    }
+
+    #[test]
+    fn two_edges_are_zipped_by_their_lengths_whatever_their_places() {
+        // One edge of three places, the other of two, the second one's twice as long.
+        let near = [[0.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 8.0, 0.0]];
+        let far = [[10.0, 0.0, 1.0], [10.0, 16.0, 1.0]];
+        let quads = zipped(&near, &far);
+        // Two quads: one for each of the near edge's two stretches.
+        assert_eq!(quads.len(), 2);
+        assert_eq!(quads[0][0], near[0]);
+        assert_eq!(quads[0][1], far[0]);
+        // The far edge's place at half its length pairs with the near edge's middle.
+        assert_eq!(quads[0][2], near[1]);
+        assert_eq!(quads[0][3], [10.0, 8.0, 1.0]);
+        assert_eq!(quads[1][2], near[2]);
+        assert_eq!(quads[1][3], far[1]);
     }
 }
