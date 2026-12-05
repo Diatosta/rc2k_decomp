@@ -397,9 +397,14 @@ fn show_list(
         editor
             .touched
             .extend(old.moved.keys().chain(list.moved.keys()).copied());
-        editor
-            .looks_dirty
-            .extend(old.changed.keys().chain(list.changed.keys()).copied());
+        editor.looks_dirty.extend(
+            old.changed
+                .keys()
+                .chain(list.changed.keys())
+                .chain(old.lit.keys())
+                .chain(list.lit.keys())
+                .copied(),
+        );
     } else {
         editor.touched.extend(0..base.points.len() as u32);
         editor.looks_dirty.extend(0..base.faces.len() as u32);

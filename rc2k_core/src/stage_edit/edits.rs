@@ -23,6 +23,11 @@
 //! face = 99
 //! from = { kind = 0, texture = 4, switches = 0, second_kind = 0, second_texture = 0 }
 //! to = { kind = 0, texture = 9, switches = 1024, second_kind = 0, second_texture = 0 }
+//!
+//! [[light]]             # a face's four corner lights, checked by the lights the file has
+//! face = 99
+//! from = [255, 255, 255, 255]
+//! to = [255, 120, 255, 255]
 //! ```
 //!
 //! A list may add: `file_faces` and `file_points` say how many faces and points the stage's file has
@@ -40,7 +45,7 @@ use super::EditError;
 use super::image::{
     CourseImage, DRAWN_BELOW, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, Point, is_drawn,
 };
-use super::look::{AddedFace, Look};
+use super::look::{AddedFace, Look, lights_of, put_lights};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -86,6 +91,16 @@ struct FileText {
     add_face: Vec<AddedFace>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     change: Vec<ChangeText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    light: Vec<LightText>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct LightText {
+    face: u32,
+    from: [u8; 4],
+    to: [u8; 4],
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -150,6 +165,13 @@ pub struct LookChange {
     pub to: Look,
 }
 
+/// A face's corner lights changed: what the file has and what the list makes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LightChange {
+    pub from: [u8; 4],
+    pub to: [u8; 4],
+}
+
 /// How many faces and points a stage's own course file has: what a list that adds is written for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Base {
@@ -173,6 +195,8 @@ pub enum Overlap {
     Point(u32),
     /// Both change the look of a face.
     Look(u32),
+    /// Both change the corner lights of a face.
+    Light(u32),
     /// Both add faces or points (the added ones are numbered after the file's own, so two lists
     /// that add would number them alike).
     Added,
@@ -184,6 +208,7 @@ impl std::fmt::Display for Overlap {
             Overlap::Face(n) => write!(f, "both take away face {n}"),
             Overlap::Point(n) => write!(f, "both move point {n}"),
             Overlap::Look(n) => write!(f, "both change the look of face {n}"),
+            Overlap::Light(n) => write!(f, "both change the corner lights of face {n}"),
             Overlap::Added => f.write_str("both add faces or points"),
         }
     }
@@ -199,6 +224,8 @@ pub struct EditList {
     pub moved: BTreeMap<u32, PointMove>,
     /// The faces whose look changes, by face number (the file's own faces).
     pub changed: BTreeMap<u32, LookChange>,
+    /// The faces whose corner lights change, by face number (the file's own faces).
+    pub lit: BTreeMap<u32, LightChange>,
     /// The file the added things are numbered after: kept with them.
     pub base: Option<Base>,
     /// The points added, numbered from `base.points`.
@@ -214,6 +241,7 @@ impl EditList {
             removed: BTreeMap::new(),
             moved: BTreeMap::new(),
             changed: BTreeMap::new(),
+            lit: BTreeMap::new(),
             base: None,
             added_points: Vec::new(),
             added_faces: Vec::new(),
@@ -221,7 +249,11 @@ impl EditList {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.moved.is_empty() && self.changed.is_empty() && !self.adds()
+        self.removed.is_empty()
+            && self.moved.is_empty()
+            && self.changed.is_empty()
+            && self.lit.is_empty()
+            && !self.adds()
     }
 
     /// Whether the list adds faces or points.
@@ -250,6 +282,12 @@ impl EditList {
                 .find(|f| other.changed.contains_key(f))
                 .map(|&f| Overlap::Look(f))
         })
+        .or_else(|| {
+            self.lit
+                .keys()
+                .find(|f| other.lit.contains_key(f))
+                .map(|&f| Overlap::Light(f))
+        })
         .or_else(|| (self.adds() && other.adds()).then_some(Overlap::Added))
     }
 
@@ -263,6 +301,9 @@ impl EditList {
         }
         for (&face, &change) in &other.changed {
             self.changed.entry(face).or_insert(change);
+        }
+        for (&face, &change) in &other.lit {
+            self.lit.entry(face).or_insert(change);
         }
         if other.adds() && !self.adds() {
             self.base = other.base;
@@ -285,6 +326,7 @@ impl EditList {
         if file.remove.len() > MOST_REMOVALS
             || file.moves.len() > MOST_MOVES
             || file.change.len() > MOST_CHANGES
+            || file.light.len() > MOST_CHANGES
             || file.add_point.len() > MOST_ADDED
             || file.add_face.len() > MOST_ADDED
         {
@@ -320,6 +362,24 @@ impl EditList {
                 return Err(EditError::new(format!(
                     "the edit list changes face {} twice",
                     c.face
+                )));
+            }
+        }
+        for l in file.light {
+            if l.from == l.to {
+                return Err(EditError::new(format!(
+                    "the edit list lights face {} as it is",
+                    l.face
+                )));
+            }
+            let change = LightChange {
+                from: l.from,
+                to: l.to,
+            };
+            if list.lit.insert(l.face, change).is_some() {
+                return Err(EditError::new(format!(
+                    "the edit list lights face {} twice",
+                    l.face
                 )));
             }
         }
@@ -471,6 +531,15 @@ impl EditList {
                     to: c.to,
                 })
                 .collect(),
+            light: self
+                .lit
+                .iter()
+                .map(|(&face, c)| LightText {
+                    face,
+                    from: c.from,
+                    to: c.to,
+                })
+                .collect(),
         };
         let mut text = String::from(
             "# A stage edit list (the stage editor writes it): faces of the stage's own course\n\
@@ -570,6 +639,21 @@ impl EditList {
                 )));
             }
         }
+        for (&face, change) in &self.lit {
+            let Some(found) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} lights face {face}, but the course has only {} faces",
+                    image.faces.len()
+                )));
+            };
+            if !is_drawn(found) || lights_of(found) != change.from {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} lights face {face} from {:?}, but the course's face has {:?}",
+                    change.from,
+                    lights_of(found)
+                )));
+            }
+        }
         let total_points = image.points.len() + self.added_points.len();
         for (n, face) in self.added_faces.iter().enumerate() {
             if face.look.kind >= DRAWN_BELOW {
@@ -597,6 +681,9 @@ impl EditList {
             .extend(self.added_faces.iter().map(AddedFace::to_bytes));
         for (&face, change) in &self.changed {
             change.to.put(&mut image.faces[face as usize]);
+        }
+        for (&face, change) in &self.lit {
+            put_lights(&mut image.faces[face as usize], change.to);
         }
         for (&point, m) in &self.moved {
             image.points[point as usize] = m.to;

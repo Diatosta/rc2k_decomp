@@ -346,6 +346,9 @@ pub struct Editor {
     pub wall_solid: bool,
     /// What new faces look like (the texture is chosen from the stage's).
     pub new_look: Look,
+    /// The light (0..255) the Light section sets, and the step it darkens or lightens by.
+    pub light_value: i32,
+    pub light_step: i32,
     /// The textures the stage's faces use.
     pub textures: Vec<TextureEntry>,
     /// The texture chosen in the list.

@@ -56,6 +56,11 @@ const FIRST_STAGE: u32 = 0x15;
 
 /// The face type byte nothing draws or uses: how a face taken away is hidden in the scene.
 const HIDDEN: u8 = 0x80;
+/// Where a face record's four corner lights begin.
+const LIGHTS_AT: u32 = 0x14;
+/// The light the Light section starts at, and the step of its darken and lighten buttons.
+const DEFAULT_LIGHT: i32 = 128;
+const DEFAULT_LIGHT_STEP: i32 = 16;
 
 /// The scan codes of the keys (the game's key tables).
 pub(super) mod key {
@@ -487,7 +492,12 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         || super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned()),
         str::to_owned,
     );
-    let looks_dirty = list.changed.keys().copied().collect();
+    let looks_dirty = list
+        .changed
+        .keys()
+        .chain(list.lit.keys())
+        .copied()
+        .collect();
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
     let mut editor = Editor {
@@ -551,6 +561,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_height: FIRST_WALL_HEIGHT,
         wall_solid: true,
         new_look: Look::default(),
+        light_value: DEFAULT_LIGHT,
+        light_step: DEFAULT_LIGHT_STEP,
         textures,
         chosen_texture: None,
         add_from: (41, 1),
@@ -914,6 +926,12 @@ fn show_looks(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
         write_face_field::<u16>(course, at, 2, look.switches)?;
         write_face_field::<u8>(course, at, 0x20, look.second_kind)?;
         write_face_field::<u8>(course, at, 0x21, look.second_texture as u8)?;
+        for (k, light) in rc2k_core::stage_edit::look::lights_of(bytes)
+            .into_iter()
+            .enumerate()
+        {
+            write_face_field::<u8>(course, at, LIGHTS_AT + k as u32, light)?;
+        }
         if look.kind < 0x10 {
             write_face_field::<u8>(
                 course,

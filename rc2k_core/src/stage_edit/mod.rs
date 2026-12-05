@@ -15,6 +15,7 @@ pub mod edits;
 pub mod gaps;
 pub mod handle;
 pub mod image;
+pub mod light;
 pub mod list;
 pub mod look;
 pub mod merge;

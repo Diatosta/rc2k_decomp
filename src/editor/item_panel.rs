@@ -1,12 +1,13 @@
 //! The Item panel (N, on the right): what the selection is and where, editable in place; the
 //! picked face's properties; the texture browser; the options of the tool that is up; the stage.
 
-use super::panel::{move_by, next_hit, switch_selected, toggle_removed, units_text};
+use super::panel::{light_corners, move_by, next_hit, switch_selected, toggle_removed, units_text};
 use super::state::{Editor, Mode, Tool};
 use super::{browser, stage_ui, tool_ui};
 use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
+use rc2k_core::stage_edit::light::{LightEdit, light_range};
 use rc2k_core::stage_edit::look::switch;
 
 /// The colour of a notice.
@@ -25,6 +26,9 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     }
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
+    }
+    if ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
+        light(ui, editor);
     }
     // A mod's sections come before the long texture list, where they are seen.
     super::mod_panel::sections(ui, editor);
@@ -50,13 +54,14 @@ fn summary(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text(format!(
-            "Stage {} - {} taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed",
+            "Stage {} - {} taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) and {} light(s) changed",
             editor.stage,
             list.removed.len(),
             list.moved.len(),
             list.added_faces.len(),
             list.added_points.len(),
-            list.changed.len()
+            list.changed.len(),
+            list.lit.len()
         ));
     }
     if let Some(line) = super::mod_ui::summary_line(editor) {
@@ -275,5 +280,45 @@ fn face(ui: &Ui, editor: &mut Editor) {
                 ui.text(what);
             });
         }
+    }
+}
+
+/// The light the corners picked (Tab picks corners; in face mode every corner of the selected faces)
+/// are drawn with: 0 is dark, 255 full. Each is set to a value, or darkened or lightened by a step;
+/// every face that uses a corner's point takes it, and one step undoes it.
+fn light(ui: &Ui, editor: &mut Editor) {
+    let points = editor.moving_points();
+    let range = light_range(&editor.image, &editor.users, &points, |f| {
+        !editor.session.is_removed(f)
+    });
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(match range {
+            None => "Pick corners (Tab) or faces to light them.".to_owned(),
+            Some((low, high)) if low == high => format!("{} point(s), light {low}", points.len()),
+            Some((low, high)) => {
+                format!("{} point(s), light mixed ({low} to {high})", points.len())
+            }
+        });
+    }
+    let _off = ui.begin_disabled_with_cond(range.is_none());
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
+    ui.slider("Light##value", 0, 255, &mut editor.light_value);
+    ui.same_line();
+    if ui.button("Set") {
+        light_corners(
+            editor,
+            LightEdit::Set(editor.light_value.clamp(0, 255) as u8),
+        );
+    }
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.3);
+    ui.slider("Step##step", 1, 128, &mut editor.light_step);
+    let step = editor.light_step.clamp(1, 128) as i16;
+    if ui.button("Darken") {
+        light_corners(editor, LightEdit::Step(-step));
+    }
+    ui.same_line();
+    if ui.button("Lighten") {
+        light_corners(editor, LightEdit::Step(step));
     }
 }

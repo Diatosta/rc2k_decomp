@@ -1505,6 +1505,36 @@ pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
     }
 }
 
+/// The light of the corners picked (the points the move tool would move) set or stepped, in every
+/// face that uses them, as one step.
+pub(super) fn light_corners(editor: &mut Editor, edit: rc2k_core::stage_edit::light::LightEdit) {
+    if editor.program_looks_refused(
+        "the corner lights of this course are an entry kind of the mode (pick the corners, then its Light button)",
+    ) {
+        return;
+    }
+    let points = editor.moving_points();
+    if points.is_empty() {
+        editor.message = "pick corners (Tab) or faces first".to_owned();
+        return;
+    }
+    let lights = rc2k_core::stage_edit::light::corner_lights(
+        &editor.image,
+        &editor.users,
+        &points,
+        |f| !editor.session.is_removed(f),
+        edit,
+    );
+    if lights.is_empty() {
+        editor.message = "nothing to change: the corners have that light".to_owned();
+        return;
+    }
+    match editor.session.set_lights(&mut editor.image, &lights) {
+        Ok(changed) => said(editor, Some(changed), ""),
+        Err(why) => editor.message = format!("not changed: {why}"),
+    }
+}
+
 /// A place in units as the panel writes it.
 pub(super) fn units_text(p: Point) -> String {
     let u = |v: i32| f64::from(v) / f64::from(UNIT);
