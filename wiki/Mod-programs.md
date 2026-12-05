@@ -359,9 +359,10 @@ timed places with their stages (`0x018D`). Each is checked as strictly as the re
 the texture table against the faces, sheet rows inside the sheet, map places on the route). The tables of checkpoints
 (sections, places) name the route that is driven, the forwards one.
 
-The road's land ends at the road's wall: from the ground's edge to the wall's foot it is one row of faces, one face
-across however wide the shoulder is (its picture is laid once over the whole face, as over the floor behind the wall;
-cut into 8 m faces it was repeated too often and made many needless triangles), and after the roads and the cut ends are made, a
+The road's land ends at the road's wall: from the ground's edge to the wall's foot it is faces no wider than the
+stages' (8 m, up to five stations between; where the wall stands further out the faces are of equal width, where it
+stands nearer there are fewer, and the stations not needed meet at the wall's foot; each is as high as the stage's land is
+at that distance). One face across a shoulder of 30 m stretched the picture into streaks across it. After the roads and the cut ends are made, a
 land corner of the builder's own that lies at the foot of a wall (the road's own, or the stage's wall or fence it
 meets) but up to a metre off its height is laid on the foot's line (`rc2k_joined::foot`; the wall never moves, the stages'
 own land is left as the original has it). Without that a thin strip showed between the land and the wall, and the
