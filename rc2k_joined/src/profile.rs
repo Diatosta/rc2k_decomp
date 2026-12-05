@@ -136,10 +136,20 @@ pub struct Alternate {
 /// The other pictures of the land beside the ground and of each row of the wall's stack.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Alternates {
+    /// The pictures the stage's road alternates between (its plain road's variants): those of
+    /// the faces under the checkpoints that at least `ROAD_ALTERNATE_LEAST` of them have, besides
+    /// the road's own. A picture the road has only in places (a patch of snow, a bridge) is not
+    /// one, and the road's faces are not laid in one picture alone: its pictures lie side by side
+    /// and one repeated shows where it begins and ends.
+    pub road: Vec<Alternate>,
     pub verge: Vec<Alternate>,
     /// For each row of the wall's stack (0 the lowest), the pictures besides the row's style.
     pub wall: Vec<Vec<Alternate>>,
 }
+
+/// A picture of the road is one of its variants when this share of the faces under its
+/// checkpoints have it.
+const ROAD_ALTERNATE_LEAST: f64 = 0.25;
 
 /// An alternate picture is kept when this share of the faces of its kind have it, and no more of
 /// them than `ALTERNATES_MOST` are kept for a kind.
@@ -175,6 +185,40 @@ fn alternates_of(list: &[Sample], style: &Style) -> Vec<Alternate> {
     found.sort_by(|a, b| b.share.total_cmp(&a.share).then(a.texture.cmp(&b.texture)));
     found.truncate(ALTERNATES_MOST);
     found
+}
+
+/// The variants of the road's picture: the other pictures of the faces under the checkpoints
+/// (`named`) of the same kind and with a second picture as the road's has, that at least
+/// `ROAD_ALTERNATE_LEAST` of the faces have, the commonest first. Their switches may differ: the
+/// road's faces take the style's.
+fn road_alternates(named: &[&[u8; FACE]], style: &Style) -> Vec<Alternate> {
+    let mut counts: HashMap<u8, (usize, u8)> = HashMap::new();
+    for face in named {
+        if face[0] != style.kind || (face[0x21] == 0) != (style.template[0x21] == 0) {
+            continue;
+        }
+        counts.entry(face[1]).or_insert((0, face[0x21])).0 += 1;
+    }
+    let mut found: Vec<(u8, (usize, u8))> = counts
+        .into_iter()
+        .filter(|&(texture, (n, _))| {
+            texture != style.texture && n as f64 >= ROAD_ALTERNATE_LEAST * named.len() as f64
+        })
+        .collect();
+    found.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));
+    found.truncate(ALTERNATES_MOST);
+    // The shares are of the faces that have the road's picture or a variant of it: the road's
+    // patches (the pictures that are not variants) are not what its faces are laid in.
+    let own = named.iter().filter(|f| f[1] == style.texture).count();
+    let all = own + found.iter().map(|f| f.1.0).sum::<usize>();
+    found
+        .into_iter()
+        .map(|(texture, (n, second))| Alternate {
+            texture,
+            second,
+            share: n as f64 / all.max(1) as f64,
+        })
+        .collect()
 }
 
 /// The corner pattern the road's faces have when the stage gives none: the first edge across the
@@ -355,7 +399,8 @@ impl Profile {
                 .join(",")
         };
         let others = format!(
-            "other pictures: verge [{}], wall rows [{}]",
+            "other pictures: road [{}], verge [{}], wall rows [{}]",
+            alts(&self.alternates.road),
             alts(&self.alternates.verge),
             self.alternates
                 .wall
@@ -1030,6 +1075,7 @@ fn measure_between(
         shoulder,
         ripple,
         alternates: Alternates {
+            road: road_alternates(&named, &road),
             verge: {
                 // A picture the stage lays on its road (a side track, a road's variant) is no
                 // picture of the land: on the road's banks it would lie as strips of road.

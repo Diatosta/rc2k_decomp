@@ -1333,9 +1333,16 @@ pub fn build_rally(
             });
             if let Some((texture, second)) = entry {
                 let face = &mut combined.faces[swap.face];
-                face[1] = texture;
-                if swap.second != 0 {
-                    face[0x21] = second;
+                if let Some(weights) = swap.over {
+                    // The picture as the face's second, laid as the first is.
+                    face[0x20] = face[0] & 7;
+                    face[0x21] = texture;
+                    face[0x22..0x26].copy_from_slice(&weights);
+                } else {
+                    face[1] = texture;
+                    if swap.second != 0 {
+                        face[0x21] = second;
+                    }
                 }
             }
         }
