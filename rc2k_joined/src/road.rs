@@ -2145,12 +2145,15 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 pick_alternate(options, draw).map(|a| (profile, *a, None))
             });
             // A row of the wall that has no height there (the stage it comes out of has no such
-            // row, or no wall) has no face.
-            if wall
-                && (grid_sections[r][b].up - grid_sections[r][b + 1].up).abs() < WALL_LEAST
-                && (grid_sections[r + 1][b].up - grid_sections[r + 1][b + 1].up).abs() < WALL_LEAST
-            {
-                continue;
+            // row, or no wall) has no face, nor has one that has none at one of its ends: two of
+            // its corners lie at one place, the face is a triangle, and the picture of a face
+            // laid over four corners shows on it cut and out of its shape.
+            if wall {
+                let height =
+                    |row: usize| (grid_sections[row][b].up - grid_sections[row][b + 1].up).abs();
+                if height(r) < WALL_LEAST || height(r + 1) < WALL_LEAST {
+                    continue;
+                }
             }
             // Land that is narrower than the road's widest has stations that meet: no face there.
             if !wall
@@ -4179,6 +4182,28 @@ mod tests {
             assert!(w[1].1 - w[0].1 < 0.22, "{w:?}");
         }
         assert!(shares[0].1 < 0.2 && shares[shares.len() - 1].1 > 0.8);
+    }
+
+    #[test]
+    fn a_wall_row_that_ends_in_a_point_has_no_face() {
+        // The first stage's wall has a crown, the second's has none: the crown stands for the first
+        // half of the road, and a face of it that would have no height at one end is a triangle.
+        let (mut from, to) = (walled(31), walled(32));
+        let mut crown = from.terrain;
+        crown.texture = 77;
+        crown.template[1] = 77;
+        from.crown = vec![(crown, 3.0)];
+        let (image, start) = built(&from, &to, None);
+        let crowns = faces_of(&image, start, 77);
+        assert!(crowns.len() > 20, "{}", crowns.len());
+        for face in crowns {
+            for a in 0..4 {
+                for b in a + 1..4 {
+                    let apart = (0..3).any(|k| (face[a][k] - face[b][k]).abs() > 0.01);
+                    assert!(apart, "{face:?}");
+                }
+            }
+        }
     }
 
     #[test]
