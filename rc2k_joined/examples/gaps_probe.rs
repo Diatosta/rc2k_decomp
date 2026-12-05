@@ -50,7 +50,14 @@ fn main() {
             continue;
         }
         let (places, direction) = doc_entries::stages_of(&target).unwrap();
-        let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+        // A target whose stage files the record directory lacks is left out.
+        let built = match program::build(&mut files, &Request { places, direction }, "") {
+            Ok(built) => built,
+            Err(reason) => {
+                println!("{target}: left out ({reason})");
+                continue;
+            }
+        };
         let image = CourseImage::parse(&built.course.file()).unwrap();
         println!(
             "{target}: {} floating walls taken",
@@ -84,6 +91,24 @@ fn main() {
             gaps.len()
         );
         total += gaps.len();
+        // Bow-ties among the builder's faces (drawn half, unless two-sided).
+        let bow_ties = (0..image.faces.len())
+            .filter(|&n| {
+                image.faces[n][0] & 0x08 == 0
+                    && built
+                        .course
+                        .origins
+                        .get(n)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|o| o.stage == 0)
+                    && inspect::describe(&image, &built.course.origins, n).is_some_and(|info| {
+                        <&[[f64; 3]; 4]>::try_from(info.corners.as_slice())
+                            .is_ok_and(rc2k_joined::bow_tie::is_bow_tie)
+                    })
+            })
+            .count();
+        println!("{target}: {bow_ties} bow-ties among the builder's faces");
         // Seams: open edges of level land (a gap on a level face) with level land of the other
         // kind (the builder's against a stage's) lying within `SEAM_REACH` metres of the gap.
         let is_made = |n: usize| {
