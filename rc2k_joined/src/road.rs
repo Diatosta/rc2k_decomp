@@ -207,8 +207,11 @@ const LAND_LEAST: f64 = 0.05;
 /// The most stations between a wall's foot and the backdrop's, which follow the stages' land
 /// behind a fence.
 const FLOOR_STATIONS: usize = 5;
+/// The land beside the ground is one face across up to this many times the stages' face width
+/// (`LAND_FACE`); wider it is split into the fewest equal faces no wider than that.
+const SHOULDER_FACES_WIDE: f64 = 2.0;
 /// The most stations between the ground's edge and a wall's foot (the land between is that many
-/// plus one faces): the stages' land there is in faces `LAND_FACE` wide, one picture over each.
+/// plus one faces).
 const SHOULDER_STATIONS: usize = 5;
 /// The metres over which the road's ground eases from the stage's own at a join into the road's
 /// own shape.
@@ -940,7 +943,8 @@ impl<'a> Terrain<'a> {
             from,
             to,
             total,
-            shoulder_stations: (((reach - narrowest) / LAND_FACE).ceil() as usize)
+            shoulder_stations: (((reach - narrowest) / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil()
+                as usize)
                 .saturating_sub(1)
                 .min(SHOULDER_STATIONS),
             floor_stations: ((floor / LAND_FACE).ceil() as usize)
@@ -1174,10 +1178,11 @@ impl<'a> Terrain<'a> {
         // stations meet at the wall, and the face between them has no width.
         let shoulder_to = wall_left - ground;
         let foot = blended(ground + shoulder_to, own(shoulder_to, 1)) - lower;
-        // Where it is wider than a stage's face the land is laid in faces of at most that width, of
-        // equal width (a picture laid over one wide face would be streaks), the stations that are
-        // not needed meeting at the wall's foot; each is as high as the stage's land is there.
-        let faces = ((shoulder_to / LAND_FACE).ceil() as usize).max(1);
+        // The land is one face across until it is much wider than the stages' faces (their picture
+        // laid over it once); wider it is the fewest equal faces none wider than twice theirs (a
+        // picture over one wide face would be streaks), the stations that are not needed meeting
+        // at the wall's foot; each is as high as the stage's land is there.
+        let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
         for k in 1..=self.shoulder_stations {
             let share = k.min(faces) as f64 / faces as f64;
             let offset = shoulder_to * share;
@@ -2751,7 +2756,8 @@ mod tests {
     }
 
     #[test]
-    fn the_land_between_the_ground_and_the_wall_is_in_faces_no_wider_than_the_stages() {
+    fn the_land_between_the_ground_and_the_wall_is_one_face_until_it_is_much_wider_than_the_stages()
+    {
         let mut far = shaped(8.0);
         far.wall_left = 30.0;
         let mut near = shaped(8.0);
@@ -2763,7 +2769,7 @@ mod tests {
             .map(|&x| terrain.cross_section(&widths(), x, 0).len())
             .collect();
         assert!(counts.iter().all(|&n| n == counts[0]), "{counts:?}");
-        // The land's faces are none wider than a stage's, however wide the shoulder is, and the
+        // The land's faces are none wider than twice a stage's, however wide the shoulder is, and the
         // wall's foot is the last of its stations; where the shoulder is narrow the faces are
         // narrower, or the stations meet.
         let lefts = |x: f64| -> Vec<f64> {
@@ -2776,15 +2782,25 @@ mod tests {
         };
         let wide = lefts(200.0);
         let faces: Vec<f64> = wide.windows(2).map(|w| w[1] - w[0]).collect();
-        assert!(faces.iter().all(|&w| w <= LAND_FACE + 1e-9), "{wide:?}");
         assert!(
-            faces.iter().filter(|&&w| w > LAND_LEAST).count() >= 3,
+            faces.iter().all(|&w| w <= 2.0 * LAND_FACE + 1e-9),
+            "{wide:?}"
+        );
+        assert!(
+            faces.iter().filter(|&&w| w > LAND_LEAST).count() >= 2,
             "{wide:?}"
         );
         assert!(wide.windows(2).all(|w| w[1] >= w[0]), "{wide:?}");
         let narrow = lefts(1900.0);
         assert_eq!(narrow.len(), wide.len());
         assert!(narrow.last() < wide.last(), "{narrow:?} {wide:?}");
+        // A narrow shoulder is one face across.
+        let single: Vec<f64> = narrow.windows(2).map(|w| w[1] - w[0]).collect();
+        assert_eq!(
+            single.iter().filter(|&&w| w > LAND_LEAST).count(),
+            1,
+            "{narrow:?}"
+        );
     }
 
     #[test]
