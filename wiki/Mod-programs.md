@@ -433,7 +433,7 @@ half a metre of its surface; none is laid where the stage's lies under all of it
 out (a vertex of the land draws one, and the faces round it show it as their second picture, opaque at that corner and clear at the
 others) instead of whole faces with hard edges, and a stage's road that alternates between two pictures (those that a quarter of the
 faces under its checkpoints each have) alternates between them on the road too; and the fades of the textures (over the road's middle,
-and from a stage's own pictures at a join) are a blend along the road with no step in it: a face of the road, the land or an edge
+and from a stage's own pictures at a join, which are those of the last 30 m of its route and not of the last 150 m) are a blend along the road with no step in it: a face of the road, the land or an edge
 strip that has no second picture of its own lies between two of the fade's pictures, shows the nearer as its own and the next as its
 second picture, laid over it with an opacity at each end of the face that follows the road's length (the renderer blends it across
 the face), and the pictures plain outside the fade take part as its two ends, half a step further out (the wheels' surface follows
