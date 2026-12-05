@@ -69,8 +69,9 @@ const POINT_SPAN: u32 = 2048;
 const FACE_SPAN: u32 = 64;
 /// The questions kept for the corners of the faces whose centres a drawing asks.
 const MOST_POINT_QUESTIONS: usize = 3;
-/// The most places one command works on: each takes a question of the call's few.
-const MOST_PLACES: usize = 8;
+/// The most places one command works on: each takes a question of the call's few (a merge entry
+/// holds a corner of each).
+const MOST_PLACES: usize = doc_entries::MOST_MERGED;
 /// Course units in a metre.
 const UNITS: f64 = 65536.0;
 
@@ -540,8 +541,14 @@ fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
 }
 
 fn merge_ask() -> Result<Vec<Op>, String> {
-    if selection()?.places.len() < 2 {
+    let picked = selection()?.places.len();
+    if picked < 2 {
         return Err("pick two places first (click one, then Shift+click the other)".into());
+    }
+    if picked > MOST_PLACES {
+        return Err(format!(
+            "{picked} places are picked: a merge takes {MOST_PLACES} at most"
+        ));
     }
     Ok(vec![Op::Popup {
         items: ["At first", "At last", "At middle"]

@@ -15,7 +15,7 @@ const EXTENSIONS: [&str; 3] = [".toml", ".txt", ".json"];
 /// The place in a template the target's key goes.
 const TARGET_MARK: &str = "{target}";
 /// The most faces an entry names.
-const MOST_FACE_REFS: u8 = 8;
+const MOST_FACE_REFS: u8 = 16;
 
 /// Checks a program's answer to `rc2k_init` for its editor modes (the other records are the
 /// registrations' and are read by `interface::registration`). `mod_id` is the registering mod's id:
@@ -488,7 +488,7 @@ mod tests {
                 m.kinds.push(k);
             },
             |m| m.kinds[0].max_entries = 0,
-            |m| m.kinds[0].face_refs = 9,
+            |m| m.kinds[0].face_refs = 17,
             |m| m.kinds[0].fields[0].tag = 0,
             |m| {
                 let f = m.kinds[0].fields[0].clone();

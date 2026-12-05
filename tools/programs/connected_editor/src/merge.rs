@@ -70,6 +70,13 @@ mod tests {
     }
 
     #[test]
+    fn twelve_places_of_one_corner_each_make_one_group_of_twelve() {
+        let places: Vec<Vec<CornerAt>> = (0..12).map(|i| vec![(i + 1, i % 4)]).collect();
+        let groups = merge_places(&places);
+        assert_eq!(groups, vec![places.into_iter().flatten().collect::<Vec<_>>()]);
+    }
+
+    #[test]
     fn a_group_is_made_once_and_keeps_the_places_order() {
         // Both places hold faces 1 and 2: starting from either face of the first place gives its
         // own group; the second place's corners then give the same two again.

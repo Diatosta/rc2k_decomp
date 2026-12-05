@@ -1247,6 +1247,36 @@ mod tests {
     }
 
     #[test]
+    fn any_number_of_corners_meet_at_the_middle_of_all() {
+        let frame = frame(8);
+        for n in [2usize, 5, 7] {
+            let mut image = tagged(8);
+            let keys: Vec<CornerKey> = (1..=n as u32)
+                .map(|f| CornerKey {
+                    face: stage_face(f),
+                    corner: 0,
+                })
+                .collect();
+            let at = |image: &CourseImage, face: u32| {
+                face_corners(image, &image.faces[image.face_from(41, face).unwrap()])[0]
+            };
+            let before: Vec<f64> = (1..=n as u32).map(|f| at(&image, f)[0]).collect();
+            let mid = before.iter().sum::<f64>() / n as f64;
+            let merge = Edit::Merge {
+                corners: keys,
+                place: MergeAt::Middle,
+            };
+            applied(&mut image, &[edit(merge)], &frame);
+            for f in 1..=n as u32 {
+                assert!(
+                    (at(&image, f)[0] - mid).abs() < 1e-6,
+                    "{n} corners, face {f}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn merged_corners_meet_at_the_middle_the_first_or_the_second() {
         let frame = frame(8);
         for place in [MergeAt::Middle, MergeAt::First, MergeAt::Last] {

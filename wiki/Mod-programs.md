@@ -545,7 +545,7 @@ by where its centre is (`centre 1524.5 49.9 1375.2 kind 8`) or, as the old edito
 Each entry names the join it is filed under by the first stage (`join = 41`: the road between stages 41 and 42).
 
 The commands: **Ctrl+J** merges the picked places (click the first corner in corner mode, click or Shift+click the second, or drag a box over the corners, Shift adding to the picks; a place is picked once and the picks are dropped when the merge is made; a popup asks At first, At last or At middle; one
-entry for each group of corners that meet), **Ctrl+H** hides the picked faces, **Ctrl+T** gives the other picked faces the first one's picture, and the panel's numbers
+entry for each group of corners that meet; up to 12 places at once, since an entry holds 12 corners at most (fields `corner1` .. `corner12`; documents written when it held four read as they were); more picks are refused with that reason), **Ctrl+H** hides the picked faces, **Ctrl+T** gives the other picked faces the first one's picture, and the panel's numbers
 and **Move the picked places** move the corners at the picked places. A pole and a word mark the faces the entries name. Every edit is one step of undo, saved with Ctrl+S.
 
 The second phase (`rc2k_joined::program::second`) is the old editor's way of applying edits, `join_edit`, to the course the first phase made: it opens the course again from its

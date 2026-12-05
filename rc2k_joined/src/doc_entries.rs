@@ -46,8 +46,11 @@ pub const F_LIKE: u16 = 7;
 pub const F_FLIP: u16 = 8;
 pub const F_SHAPE: u16 = 9;
 /// The corners of a laid face or a merge, one text each (the first two for a merge, the first three
-/// for a face laid are needed).
-pub const F_CORNERS: [u16; 4] = [10, 25, 26, 27];
+/// for a face laid are needed). The first four are the fields the kinds had from the start, so
+/// documents written then read as they were; a face laid keeps those four.
+pub const F_CORNERS: [u16; MOST_MERGED] = [10, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35];
+/// The corners a face laid has at most.
+const MOST_QUAD_CORNERS: usize = 4;
 pub const F_FROM_FACE: u16 = 11;
 pub const F_PLACE: u16 = 12;
 pub const F_STAGE: u16 = 13;
@@ -66,8 +69,9 @@ pub const F_VALUE: u16 = 24;
 /// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
 const CORNER_CHARS: u16 = 250;
-/// The most corners a merge joins, and a face laid has.
-pub const MOST_MERGED: usize = 4;
+/// The most corners a merge entry joins, and so the most places the join editor merges at once
+/// (each place takes one of the 16 questions a call may ask, with the few others it needs).
+pub const MOST_MERGED: usize = 12;
 /// The longest entry list a kind holds.
 const MOST_ENTRIES: u32 = 2048;
 /// The farthest a corner is moved, a stretch's end is along the road and a barrier stands, in
@@ -101,6 +105,24 @@ fn side_type() -> FieldType {
     FieldType::Enum {
         options: vec!["left".into(), "right".into()],
     }
+}
+
+/// The fields of `count` corners, named corner1 ..; the first `needed` are required.
+fn corner_fields(count: usize, needed: usize) -> Vec<Field> {
+    F_CORNERS
+        .iter()
+        .take(count)
+        .enumerate()
+        .map(|(i, tag)| {
+            field(
+                *tag,
+                &format!("corner{}", i + 1),
+                &format!("Corner {}", i + 1),
+                text(CORNER_CHARS),
+                i < needed,
+            )
+        })
+        .collect()
 }
 
 fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>) -> EntryKind {
@@ -298,35 +320,10 @@ fn build_kinds() -> Vec<EntryKind> {
                     FieldType::Int { min: 0, max: 15 },
                     false,
                 ),
-                field(
-                    F_CORNERS[0],
-                    "corner1",
-                    "Corner 1",
-                    text(CORNER_CHARS),
-                    true,
-                ),
-                field(
-                    F_CORNERS[1],
-                    "corner2",
-                    "Corner 2",
-                    text(CORNER_CHARS),
-                    true,
-                ),
-                field(
-                    F_CORNERS[2],
-                    "corner3",
-                    "Corner 3",
-                    text(CORNER_CHARS),
-                    true,
-                ),
-                field(
-                    F_CORNERS[3],
-                    "corner4",
-                    "Corner 4",
-                    text(CORNER_CHARS),
-                    false,
-                ),
-            ],
+            ]
+            .into_iter()
+            .chain(corner_fields(MOST_QUAD_CORNERS, 3))
+            .collect(),
         ),
         kind(
             KIND_TEXTURE,
@@ -349,45 +346,18 @@ fn build_kinds() -> Vec<EntryKind> {
             "Merge corners",
             after,
             MOST_MERGED as u8,
-            vec![
-                field(
-                    F_PLACE,
-                    "place",
-                    "They meet at",
-                    FieldType::Enum {
-                        options: vec!["middle".into(), "first".into(), "last".into()],
-                    },
-                    true,
-                ),
-                field(
-                    F_CORNERS[0],
-                    "corner1",
-                    "Corner 1",
-                    text(CORNER_CHARS),
-                    true,
-                ),
-                field(
-                    F_CORNERS[1],
-                    "corner2",
-                    "Corner 2",
-                    text(CORNER_CHARS),
-                    true,
-                ),
-                field(
-                    F_CORNERS[2],
-                    "corner3",
-                    "Corner 3",
-                    text(CORNER_CHARS),
-                    false,
-                ),
-                field(
-                    F_CORNERS[3],
-                    "corner4",
-                    "Corner 4",
-                    text(CORNER_CHARS),
-                    false,
-                ),
-            ],
+            vec![field(
+                F_PLACE,
+                "place",
+                "They meet at",
+                FieldType::Enum {
+                    options: vec!["middle".into(), "first".into(), "last".into()],
+                },
+                true,
+            )]
+            .into_iter()
+            .chain(corner_fields(MOST_MERGED, 2))
+            .collect(),
         ),
         kind(KIND_RUN, "Barrier run", before, 0, run),
         kind(KIND_GROUND, "Road's land", before, 0, ground),
@@ -632,10 +602,11 @@ fn merged_of(text: &str) -> Result<CornerRefText, String> {
     Ok(c)
 }
 
-/// The texts of the corner fields the values have, in order.
-fn corner_texts(v: &[(u16, Value)]) -> Vec<&str> {
+/// The texts of the first `most` corner fields the values have, in order.
+fn corner_texts(v: &[(u16, Value)], most: usize) -> Vec<&str> {
     F_CORNERS
         .iter()
+        .take(most)
         .filter_map(|tag| match get(v, *tag) {
             Some(Value::Text(t)) => Some(t.as_str()),
             _ => None,
@@ -674,7 +645,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             if let Some(shape) = q.shape {
                 v.push((F_SHAPE, Value::Int(i32::from(shape))));
             }
-            if q.corner.len() > F_CORNERS.len() {
+            if q.corner.len() > MOST_QUAD_CORNERS {
                 return Err("a face laid has three or four corners".to_owned());
             }
             for (tag, a) in F_CORNERS.iter().zip(&q.corner) {
@@ -846,7 +817,7 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             ],
         }),
         KIND_QUAD => {
-            let corner = corner_texts(v)
+            let corner = corner_texts(v, MOST_QUAD_CORNERS)
                 .into_iter()
                 .map(anchor_of)
                 .collect::<Result<Vec<_>, _>>()?;
@@ -868,7 +839,7 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             from: parse_face(text_of(v, F_FROM_FACE, "the face it takes the picture of")?)?,
         }),
         KIND_MERGE => {
-            let corners = corner_texts(v)
+            let corners = corner_texts(v, MOST_MERGED)
                 .into_iter()
                 .map(merged_of)
                 .collect::<Result<Vec<_>, _>>()?;
@@ -1339,6 +1310,49 @@ mod tests {
         }
         let text = document_text(&entries).unwrap();
         assert_eq!(parse_document(&text).unwrap(), entries);
+    }
+
+    fn merge_of_n(n: usize) -> DocEntry {
+        DocEntry {
+            join: 41,
+            entry: Entry::Merge(MergeText {
+                corners: (0..n)
+                    .map(|i| CornerRefText {
+                        face: stage_face(41 + (i % 2) as u32, 100 + i as u32, 3),
+                        corner: i % 4,
+                    })
+                    .collect(),
+                place: MergeAt::Middle,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_merge_holds_two_to_the_most_corners_and_refuses_more() {
+        for n in [2, 3, 4, 5, 12] {
+            let e = merge_of_n(n);
+            let (id, payload) = encode(&e).unwrap();
+            assert_eq!(decode(id, &payload).unwrap(), e, "{n} corners");
+            let text = document_text(std::slice::from_ref(&e)).unwrap();
+            assert_eq!(parse_document(&text).unwrap(), vec![e], "{n} corners");
+        }
+        const { assert!(MOST_MERGED >= 12) };
+        let too_many = merge_of_n(MOST_MERGED + 1);
+        assert!(encode(&too_many).unwrap_err().contains("at most"));
+    }
+
+    #[test]
+    fn a_merge_of_four_or_fewer_keeps_the_first_formats_fields() {
+        // The tags the kind wrote when it held four corners at most: documents of that time hold
+        // only these, and a merge of four or fewer still writes only these.
+        let first_four = [F_CORNERS[0], 25, 26, 27];
+        assert_eq!(F_CORNERS[..4], first_four);
+        let (_, payload) = encode(&merge_of_n(4)).unwrap();
+        let kind = kind_of(KIND_MERGE).unwrap();
+        let values = rc2k_program::editor::entry::decode_payload(kind, &payload).unwrap();
+        let mut tags: Vec<u16> = values.iter().map(|(t, _)| *t).collect();
+        tags.sort_unstable();
+        assert_eq!(tags, vec![F_JOIN, 10, F_PLACE, 25, 26, 27]);
     }
 
     #[test]
