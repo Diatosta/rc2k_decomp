@@ -1,5 +1,5 @@
 //! The connected rally's editor document against the joins file: for each of the game's twelve
-//! rally targets, a document of entries of all nine kinds gives, through the builder (the first
+//! rally targets, a document of entries of all the kinds gives, through the builder (the first
 //! phase and the second), the bytes the builder gives when the same entries are the joins file's
 //! tables, and the editor's way of the second phase (the numbers kept) is the same course. Needs a
 //! game install, so the tests are ignored:
@@ -23,8 +23,8 @@ use rc2k_joined::doc_entries::{self, DocEntry};
 use rc2k_joined::inspect::face_corners;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
-    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceKey, FaceRef, MergeAt,
-    MergeText, QuadText, TextureText, key_of,
+    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceKey, FaceRef,
+    FacesSwitchesText, FacesTextureText, MergeAt, MergeText, QuadText, TextureText, key_of,
 };
 use rc2k_joined::joins::{GroundText, LightText, RunText, SideText, TreeWallText};
 use rc2k_joined::program::{self, Finish, JOINS_FILE, ReadError, Request, Source};
@@ -121,6 +121,7 @@ fn before_entries(places: &[u32]) -> Vec<DocEntry> {
 fn after_entries(
     image: &CourseImage,
     frame: &rc2k_joined::join_frame::RouteFrame,
+    textures: &[u32],
     resolves: &mut dyn FnMut(&FaceRef) -> bool,
 ) -> Vec<DocEntry> {
     let mut stage_faces = Vec::new();
@@ -210,7 +211,30 @@ fn after_entries(
             to: None,
             step: Some(-35),
         })),
+        // Stage faces, which a changed picture does not rename: a texture of the course's table
+        // (named by its kind) and switch bits on two of them.
+        e(Entry::FacesTexture(FacesTextureText {
+            faces: vec![any_picture(&stage_faces[0]), any_picture(&stage_faces[1])],
+            texture: *textures.get(2).expect("the course's table has textures"),
+        })),
+        e(Entry::FacesSwitches(FacesSwitchesText {
+            faces: vec![any_picture(&stage_faces[1])],
+            set: 0xC00,
+            clear: 0x80,
+        })),
     ]
+}
+
+/// The kinds of the entries of the texture table the first phase made.
+fn table_kinds(first: &[u8]) -> Vec<u32> {
+    let block = Block::parse(first).unwrap();
+    rc2k_program::built::Parts::read(&block)
+        .unwrap()
+        .textures
+        .unwrap_or_default()
+        .iter()
+        .map(|t| t.kind)
+        .collect()
 }
 
 /// A made face named by where its centre is.
@@ -291,7 +315,12 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
                 })
                 .is_some_and(|parts| parts.skipped.is_empty())
         };
-        all.extend(after_entries(&image, &frame, &mut resolves));
+        all.extend(after_entries(
+            &image,
+            &frame,
+            &table_kinds(&first),
+            &mut resolves,
+        ));
         // The document's way: the file is the game's text, the builder reads it.
         let text = doc_entries::document_text(&all).unwrap();
         assert_eq!(doc_entries::parse_document(&text).unwrap(), all);
@@ -390,7 +419,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 10);
+    assert_eq!(mode.kinds.len(), 12);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the
@@ -420,7 +449,7 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
     let first = program::output(&program::build(&mut native, &request, "").unwrap()).unwrap();
     let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
     let mut resolves = |_: &FaceRef| true;
-    let entries = after_entries(&image, &frame, &mut resolves);
+    let entries = after_entries(&image, &frame, &table_kinds(&first), &mut resolves);
     let after_text = doc_entries::joins_text(&entries, backward, |_| true);
     let begun = Instant::now();
     let expected =

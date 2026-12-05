@@ -15,6 +15,7 @@ use rc2k_core::stage_edit::pick::Hit;
 use rc2k_core::stage_edit::selection::COINCIDENT;
 use rc2k_core::stage_edit::session::Session;
 use rc2k_core::stage_edit::weld;
+use rc2k_program::editor::calls::HostEditIn;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
 
@@ -560,6 +561,25 @@ impl Editor {
         );
         self.refuse(why);
         true
+    }
+
+    /// Whether the open mode takes over the editor's own edit `edit` (a bit of `HostEdits`): it is
+    /// asked for, and its program makes entries of it, instead of the editor making it. Only a
+    /// course a mod's program builds is changed by a mode's document alone.
+    pub fn mode_takes(&self, edit: u8) -> bool {
+        self.program.is_some()
+            && self
+                .modes
+                .open
+                .as_ref()
+                .is_some_and(|open| open.spec.host_edits.takes(edit))
+    }
+
+    /// Asks the open mode's program to make entries of an edit it takes over.
+    pub fn ask_mode(&mut self, edit: HostEditIn) {
+        self.modes
+            .requests
+            .push(super::mode::Request::HostEdit(edit));
     }
 
     /// Whether a change of the faces' looks is refused because a mod's program builds the course:

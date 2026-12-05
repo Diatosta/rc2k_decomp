@@ -82,8 +82,14 @@ fn summary(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The selection's coordinates, each typed in place: a corner's own, or the centre of several
-/// (a change moves them all by it).
+/// corners (a change moves them all by it). Several faces have no one position: only their count
+/// is told (the switches and the texture are the sections' to change for all of them).
 fn selection(ui: &Ui, editor: &mut Editor) {
+    if editor.mode == Mode::Faces && editor.selected.len() > 1 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(format!("{} faces selected", editor.selected.len()));
+        return;
+    }
     let points = editor.moving_points();
     let shown: Vec<Point> = points.iter().filter_map(|&p| editor.shown(p)).collect();
     let _wrap = ui.push_text_wrap_pos(0.0);

@@ -811,6 +811,14 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
         }
         return;
     }
+    if editor.program.is_some() {
+        // The table is the program's: a texture it does not hold cannot be added to it.
+        editor.refuse(
+            "not changed: this course's table of textures is made by a mod's program and has none \
+             of that texture (only a texture the course already uses can be put on its faces)",
+        );
+        return;
+    }
     if faces.is_empty() {
         editor.message = "select the faces first: a texture the stage's table lacks is added to \
                           it when it is put on faces"

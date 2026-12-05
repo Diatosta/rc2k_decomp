@@ -6,6 +6,7 @@
 use rc2k_core::stage_edit::document::{Document, Home, Schema};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::timeline::{Owner, Timeline};
+use rc2k_program::editor::calls::HostEditIn;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::ops::PopupItem;
 use rc2k_program::page::{Page, PageValue};
@@ -121,6 +122,9 @@ pub enum Request {
     },
     /// An item of the popup was picked.
     PopupPick(u32),
+    /// One of the editor's own edits of faces, which the open mode takes over: its program turns it
+    /// into entries.
+    HostEdit(HostEditIn),
     /// A widget of the section of this number changed.
     Panel {
         section: usize,

@@ -39,7 +39,7 @@ program builds (the connected rally's join editor). A mode that has a command on
 The editor lays its windows out as Blender does, inside the game's window (800 by 600 as well as wide ones):
 
 - **The Item panel on the right** (N shows and hides it). Its top section, "Item", has the selection's coordinates, typed in
-  place: for one corner its x, y (up) and z, for several corners or faces their centre (a change moves them all by it).
+  place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
   A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
   Under it, "Face" says what the picked face is, takes it away or puts it back, and switches its bits (solid wall,
   the car does not drive on it, wet surface) on the selected faces, each with a tooltip saying what it does (a solid wall is
@@ -47,7 +47,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   face's looks do not change). With several faces selected the panel says how many, and what is changed there changes all of
   them as one step of undo: taking them away or putting them back (all away: put back; else the ones still there are taken
   away), a switch (one the faces differ in is marked "mixed", and a click sets it on all of them), and a texture clicked in
-  the browser; the places are not typed for them but the centre of the selection moves them together as before. Then
+  the browser (the faces' places are not typed). Then
   "Light" (below), "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
@@ -313,7 +313,7 @@ The "Textures" section of the Item panel has three parts.
   again) and makes it the texture new faces get. A texture the stage's table does not have is added to the table first, as the
   [more than 256 textures](#more-than-256-textures) section says; a picture of another mod's stage is copied into this stage of a mod
   as a texture of its own, like the first selected face's (a mod in an archive cannot be copied from). With no faces selected a click only chooses the texture.
-  The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none.
+  The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none. The picked face's two textures ("Face's texture", "over it") show their pictures too, including the fade textures a mod's course builder makes (kinds 16000 and up, which the game's own info has no record for): the thumbnail is the fade's sheet mixed from the pictures it names, cut at the place the course's own info record gives.
 - **Favourites and collections.** The star at the top right of a thumbnail (it shows when the mouse is over it, and stays on a
   favourite) makes it a favourite. A collection is a named list of textures: type a name and press "Make collection", then
   right-click a thumbnail to add it to a collection or take it out (in "Show", a collection is a list of its own, with "Rename" and "Delete"
