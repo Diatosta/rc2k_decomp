@@ -41,6 +41,7 @@
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
     remote.py editorcam X Y Z YAW PITCH  the open editor's camera put at a place (metres), looking along yaw / pitch (degrees; yaw 0 looks along +z)
     remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course, once the editor has drawn a frame
+    remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
     remote.py editorface N / editorsound   a face's textures, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)
     remote.py editorfades                how many faces have a built course's fade texture, and where some are (metres)
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
@@ -565,7 +566,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'debugui', 'editor', 'editorcam', 'editorat', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'debugui', 'editor', 'editorcam', 'editorat', 'editorray', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

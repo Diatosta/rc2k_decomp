@@ -135,8 +135,11 @@ fn after_entries(
             continue;
         }
         let name = name_of(key);
-        // A made face far off a bend is not found again from its name: left out.
-        if matches!(key, FaceKey::Piece { .. }) && !resolves(&name) {
+        // A made face far off a bend is not found again from its name: left out, as is a
+        // triangle (the entries name its corner 3).
+        if matches!(key, FaceKey::Piece { .. })
+            && (face_corners(image, &image.faces[n]).len() < 4 || !resolves(&name))
+        {
             continue;
         }
         match key {
