@@ -541,8 +541,14 @@ fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
 }
 
 fn merge_ask() -> Result<Vec<Op>, String> {
-    if selection()?.places.len() < 2 {
+    let picked = selection()?.places.len();
+    if picked < 2 {
         return Err("pick two places first (click one, then Shift+click the other)".into());
+    }
+    if picked > MOST_PLACES {
+        return Err(format!(
+            "{picked} places are picked: a merge takes {MOST_PLACES} at most"
+        ));
     }
     Ok(vec![Op::Popup {
         items: ["At first", "At last", "At middle"]
