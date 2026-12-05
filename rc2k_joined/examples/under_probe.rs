@@ -234,8 +234,14 @@ fn main() {
                             None => format!("{:.1}/-", c[1]),
                         })
                         .collect();
+                    let at: Vec<[f64; 3]> = tris.iter().flatten().copied().collect();
+                    let (cx, cy, cz) = (
+                        at.iter().map(|c| c[0]).sum::<f64>() / at.len() as f64,
+                        at.iter().map(|c| c[1]).sum::<f64>() / at.len() as f64,
+                        at.iter().map(|c| c[2]).sum::<f64>() / at.len() as f64,
+                    );
                     println!(
-                        "  face {n} {class:?} under {under:.2} m2 up to {deepest:.2} m  {}",
+                        "  face {n} {class:?} under {under:.2} m2 up to {deepest:.2} m at {cx:.1} {cy:.1} {cz:.1} {}",
                         ring.join(" ")
                     );
                 }
