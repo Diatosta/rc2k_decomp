@@ -1461,7 +1461,17 @@ pub fn build_rally(
     wall_ends::close_wall_ends(&mut combined, |face| made[face]);
     // The ends of its walls that still stand apart from a stage's wall are cut at it, laid on it or
     // drawn out to it.
-    wall_ends::join_walls(&mut combined, |face| made[face]);
+    let route: Vec<[f64; 2]> = whole
+        .iter()
+        .map(|&c| {
+            let p = combined.marker_place(c);
+            [
+                f64::from(p[0]) / f64::from(UNIT),
+                f64::from(p[2]) / f64::from(UNIT),
+            ]
+        })
+        .collect();
+    wall_ends::join_walls(&mut combined, |face| made[face], &route);
     // The stages' walls that stand beyond a joined end over no land, where the road turned away,
     // are taken away.
     report.floating_walls = floating::drop_unsupported(&mut combined, &standing_beyond);

@@ -44,6 +44,59 @@ struct Foot {
     mine: bool,
 }
 
+/// The metres a cell of a `FootGrid` is wide.
+const GRID_CELL: f64 = 32.0;
+
+/// Some of the feet (those a filter picked) found by place on the plan, so that the ones near a
+/// place are looked at and not all of them.
+struct FootGrid {
+    cells: HashMap<[i64; 2], Vec<usize>>,
+}
+
+impl FootGrid {
+    fn cell(v: f64) -> i64 {
+        (v / GRID_CELL).floor() as i64
+    }
+
+    /// The grid of the feet `keep` says yes to.
+    fn of(feet: &[Foot], keep: impl Fn(&Foot) -> bool) -> Self {
+        let mut cells: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        for (n, foot) in feet.iter().enumerate().filter(|(_, f)| keep(f)) {
+            let [p, q] = foot.ends;
+            for x in Self::cell(p[0].min(q[0]))..=Self::cell(p[0].max(q[0])) {
+                for z in Self::cell(p[2].min(q[2]))..=Self::cell(p[2].max(q[2])) {
+                    cells.entry([x, z]).or_default().push(n);
+                }
+            }
+        }
+        Self { cells }
+    }
+
+    /// The numbers (least first, each once) of the feet whose cells the box `low`..`high` (x and
+    /// z in metres) touches: every foot that has a point in the box is among them.
+    fn near(&self, low: [f64; 2], high: [f64; 2]) -> Vec<usize> {
+        let mut found = Vec::new();
+        for x in Self::cell(low[0])..=Self::cell(high[0]) {
+            for z in Self::cell(low[1])..=Self::cell(high[1]) {
+                if let Some(list) = self.cells.get(&[x, z]) {
+                    found.extend_from_slice(list);
+                }
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
+    /// The feet within `radius` metres of `at` on the plan, as `near`.
+    fn around(&self, at: Metres, radius: f64) -> Vec<usize> {
+        self.near(
+            [at[0] - radius, at[2] - radius],
+            [at[0] + radius, at[2] + radius],
+        )
+    }
+}
+
 fn plan_key(p: Metres) -> [i64; 2] {
     [
         (p[0] / SAME_END).round() as i64,
@@ -339,7 +392,11 @@ fn plan_ends(corners: &[Metres]) -> Option<[Metres; 2]> {
 /// drawn out to it (the wall turns at most to `TURNS_LITTLE`'s angle). A stage's wall never moves.
 /// `mine` says which faces are the builder's; the faces taken away shift the numbers of the
 /// faces after them, so the caller's `mine` is to be asked again of the image it is left with.
-pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Joined {
+pub fn join_walls(
+    image: &mut CourseImage,
+    mine: impl Fn(usize) -> bool,
+    route: &[[f64; 2]],
+) -> Joined {
     let stage_points = stage_points_of(image, &mine);
     let mut owned: Vec<bool> = (0..image.faces.len()).map(&mine).collect();
     let mut joined = Joined::default();
@@ -353,6 +410,8 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
             }
         }
         let is_free = |end: Metres| count.get(&plan_key(end)) == Some(&1);
+        let stages = FootGrid::of(&feet, |f| !f.mine);
+        let builts = FootGrid::of(&feet, |f| f.mine);
         match pass {
             0 => {
                 let mut moves: Vec<(Metres, Metres)> = Vec::new();
@@ -365,19 +424,25 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                         let on = way(end, other);
                         let long = plan_distance(end, other);
                         let mut best: Option<(f64, Metres)> = None;
-                        for stage in feet.iter().filter(|f| !f.mine) {
+                        let reach = [end[0] + on.0 * MOST_TRIM, end[2] + on.1 * MOST_TRIM];
+                        let along = stages.near(
+                            [end[0].min(reach[0]), end[2].min(reach[1])],
+                            [end[0].max(reach[0]), end[2].max(reach[1])],
+                        );
+                        for stage in along.iter().map(|&n| &feet[n]) {
                             let [p, q] = stage.ends;
                             if let Some((t, at)) = crossing(end, on, MOST_TRIM, p, q)
                                 && t + SHORTEST_FOOT <= long
                                 && (at[1] - end[1]).abs() <= MOST_STEP
                                 && best.is_none_or(|b| t < b.0)
+                                && !crosses_route(route, other, at)
                             {
                                 best = Some((t, at));
                             }
                         }
                         if best.is_none() {
                             let heading = way(other, end);
-                            for stage in feet.iter().filter(|f| !f.mine) {
+                            for stage in stages.around(end, NEAR_WALL).iter().map(|&n| &feet[n]) {
                                 let [p, q] = stage.ends;
                                 let (at, d) = nearest_on_foot(p, q, end);
                                 // Close it lies on the wall; further off the builder's wall may
@@ -391,6 +456,7 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                                             && plan_distance(other, at) >= SHORTEST_FOOT))
                                     && (at[1] - end[1]).abs() <= MOST_STEP
                                     && best.is_none_or(|b| d < b.0)
+                                    && !crosses_route(route, other, at)
                                 {
                                     best = Some((d, at));
                                 }
@@ -426,8 +492,11 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                     };
                     let height = info_height(&info.corners);
                     let near = [a, b].map(|e| {
-                        feet.iter()
-                            .filter(|f| !f.mine)
+                        // A stage's wall farther than `DOUBLES_SHORT` decides nothing.
+                        stages
+                            .around(e, DOUBLES_SHORT)
+                            .iter()
+                            .map(|&n| &feet[n])
                             .map(|stage| nearest_on_foot(stage.ends[0], stage.ends[1], e))
                             .filter(|(at, _)| (at[1] - e[1]).abs() <= height)
                             .map(|(_, d)| d)
@@ -451,7 +520,7 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                 }
             }
             _ => {
-                let mut pairs: Vec<(f64, Metres, Metres)> = Vec::new();
+                let mut pairs: Vec<(f64, Metres, Metres, Metres)> = Vec::new();
                 for stage in feet.iter().filter(|f| !f.mine) {
                     for k in 0..2 {
                         let (end, other) = (stage.ends[k], stage.ends[1 - k]);
@@ -459,8 +528,8 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                             continue;
                         }
                         let back = way(end, other);
-                        let mut best: Option<(f64, Metres)> = None;
-                        for built in feet.iter().filter(|f| f.mine) {
+                        let mut best: Option<(f64, Metres, Metres)> = None;
+                        for built in builts.around(end, FAR_REACH).iter().map(|&n| &feet[n]) {
                             for j in 0..2 {
                                 let (free, far) = (built.ends[j], built.ends[1 - j]);
                                 let d = plan_distance(end, free);
@@ -479,19 +548,19 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
                                 {
                                     continue;
                                 }
-                                if best.is_none_or(|b| d < b.0) {
-                                    best = Some((d, free));
+                                if best.is_none_or(|b| d < b.0) && !crosses_route(route, far, end) {
+                                    best = Some((d, free, far));
                                 }
                             }
                         }
-                        if let Some((d, free)) = best {
-                            pairs.push((d, free, end));
+                        if let Some((d, free, far)) = best {
+                            pairs.push((d, free, end, far));
                         }
                     }
                 }
                 pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let mut taken: HashSet<[i64; 2]> = HashSet::new();
-                for (_, free, end) in pairs {
+                for (_, free, end, _) in pairs {
                     if !taken.insert(plan_key(free)) || !taken.insert(plan_key(end)) {
                         continue;
                     }
@@ -505,6 +574,36 @@ pub fn join_walls(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Join
         }
     }
     joined
+}
+
+/// Whether the foot from `a` to `b` crosses the line of the route (its checkpoints' places on the
+/// plan, x and z in metres): a wall that crosses the road is a wall in the car's way.
+fn crosses_route(route: &[[f64; 2]], a: Metres, b: Metres) -> bool {
+    let d1 = [b[0] - a[0], b[2] - a[2]];
+    let (low, high) = (
+        [a[0].min(b[0]), a[2].min(b[2])],
+        [a[0].max(b[0]), a[2].max(b[2])],
+    );
+    route.windows(2).any(|w| {
+        let (c, d) = (w[0], w[1]);
+        // The segments' boxes first: the route is long and the foot short.
+        if c[0].max(d[0]) < low[0]
+            || c[0].min(d[0]) > high[0]
+            || c[1].max(d[1]) < low[1]
+            || c[1].min(d[1]) > high[1]
+        {
+            return false;
+        }
+        let d2 = [d[0] - c[0], d[1] - c[1]];
+        let det = d1[0] * d2[1] - d1[1] * d2[0];
+        if det.abs() < 1e-9 {
+            return false;
+        }
+        let r = [c[0] - a[0], c[1] - a[2]];
+        let t = (r[0] * d2[1] - r[1] * d2[0]) / det;
+        let u = (r[0] * d1[1] - r[1] * d1[0]) / det;
+        (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
+    })
 }
 
 /// The height of a quad's corners from its lowest to its highest, in metres.
@@ -605,7 +704,7 @@ mod tests {
         let mut image = empty();
         upright(&mut image, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
         upright(&mut image, [[8.0, 2.0], [14.0, -14.0]], 1.0, 12.0);
-        let joined = join_walls(&mut image, |n| n == 1);
+        let joined = join_walls(&mut image, |n| n == 1, &[]);
         assert_eq!(joined.laid, 1);
         for k in [0, 2] {
             let p = place(&image, 1, k);
@@ -622,15 +721,22 @@ mod tests {
         let mut image = empty();
         upright(&mut image, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
         upright(&mut image, [[-3.0, 8.0], [-14.0, 12.0]], 1.0, 12.0);
-        let joined = join_walls(&mut image, |n| n == 1);
+        let joined = join_walls(&mut image, |n| n == 1, &[]);
         assert_eq!(joined.laid + joined.drawn, 1);
         let p = place(&image, 1, 0);
         assert!(p[0].abs() < 1e-3 && p[2].abs() < 1e-3, "{p:?}");
+        // A wall that would cross the road (the route runs between its two ends) is left.
+        let mut across = empty();
+        upright(&mut across, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
+        upright(&mut across, [[-3.0, 8.0], [-14.0, 12.0]], 1.0, 12.0);
+        let route = [[-5.0, -2.0], [-5.0, 14.0]];
+        let joined = join_walls(&mut across, |n| n == 1, &route);
+        assert_eq!(joined.laid + joined.drawn, 0);
         // A wall that would turn back on itself is left.
         let mut turned = empty();
         upright(&mut turned, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
         upright(&mut turned, [[-8.0, 8.0], [8.0, 12.0]], 1.0, 12.0);
-        let joined = join_walls(&mut turned, |n| n == 1);
+        let joined = join_walls(&mut turned, |n| n == 1, &[]);
         assert_eq!(joined.laid + joined.drawn, 0);
     }
 
@@ -640,7 +746,7 @@ mod tests {
         upright(&mut image, [[0.0, 0.0], [20.0, 0.0]], 1.0, 12.0);
         upright(&mut image, [[5.0, 0.3], [12.0, 0.3]], 1.0, 12.0);
         upright(&mut image, [[30.0, 0.0], [38.0, 0.0]], 1.0, 12.0);
-        let joined = join_walls(&mut image, |n| n >= 1);
+        let joined = join_walls(&mut image, |n| n >= 1, &[]);
         assert_eq!(joined.doubles, 1);
         assert_eq!(image.faces.len(), 2);
     }

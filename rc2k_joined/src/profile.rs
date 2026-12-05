@@ -24,7 +24,7 @@ pub const WINDOW: f64 = 1500.0;
 pub const SKIP: f64 = 600.0;
 /// The pictures at the route's very end (its last `RIM_WINDOW` metres) are measured too: the road
 /// begins in them, then turns into what the rest of the stage looks like.
-pub const RIM_WINDOW: f64 = 30.0;
+pub const RIM_WINDOW: f64 = 150.0;
 /// The road's width at the route's very end is measured over its last `JOIN_WINDOW` metres.
 const JOIN_WINDOW: f64 = 30.0;
 /// The metres beside the route the faces measured lie in.

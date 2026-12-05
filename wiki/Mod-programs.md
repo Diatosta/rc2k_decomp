@@ -405,7 +405,7 @@ that starts inside a stage's wall and goes out across it (within 8 m) is cut sho
 double the stage's wall (both ends within 0.8 m of it, or one end on it and the other within 3 m on a face of 5 m or less) are left out; a
 free end of the road's wall within 3 m of a stage's wall, or within 10 m where the wall's way turns by less than 60 degrees, is laid on the
 nearest point of the stage's wall; and a free end of the road's wall within 14 m of a free end of a stage's wall it goes on from is drawn
-out to it. The stage's walls never move.
+out to it; a join that would put the road's wall across the route's line (the road's own or a stage's) is not made. The stage's walls never move.
 
 A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and its land
 there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not reach the
@@ -438,7 +438,7 @@ half a metre of its surface; none is laid where the stage's lies under all of it
 out (a vertex of the land draws one, and the faces round it show it as their second picture, opaque at that corner and clear at the
 others) instead of whole faces with hard edges, and a stage's road that alternates between two pictures (those that a quarter of the
 faces under its checkpoints each have) alternates between them on the road too; and the fades of the textures (over the road's middle,
-and from a stage's own pictures at a join, which are those of the last 30 m of its route and not of the last 150 m) are a blend along the road with no step in it: a face of the road, the land or an edge
+and from a stage's own pictures at a join, which are those of the last 150 m of its route) are a blend along the road with no step in it: a face of the road, the land or an edge
 strip that has no second picture of its own lies between two of the fade's pictures, shows the nearer as its own and the next as its
 second picture, laid over it with an opacity at each end of the face that follows the road's length (the renderer blends it across
 the face), and the pictures plain outside the fade take part as its two ends, half a step further out (the wheels' surface follows
