@@ -424,11 +424,12 @@ off and the road's stand elsewhere, so a stage's land near the join could keep d
 shadow across open land. Corners of the stage's land that are shaded (light below 0x80), that lie within 25 m of one of the road's
 walls and have no wall's foot within 3.5 m, are given the light of the brightest corner of their face (`rc2k_joined::shade`); shade
 beside a wall stays. The same shade is laid on the road's own land: a stage's land carries it at the corners that are the foot of its walls
-and fences (seven in ten of those corners are dark, the rest as open land, the light varying along the wall; the corners a metre or more
-off the foot are as bright as the open land), so the corner of the road's land at the foot of the road's wall takes its light (each side's own: the open land's where the stages have no walls on a side), vertex by
-vertex, from the distribution measured at the feet of the stage's walls (`sides::FootShade`, blended from the two stages' by how far along
-the road the row is, eased from the stage's own light beside a join), and the land between the ground and the wall shades towards the
-wall as the stage's does.
+and fences (seven in ten of those corners are dark, the rest as open land; the corners a metre or more
+off the foot are as bright as the open land, and by four metres or so the shade is gone), so the corner of the road's land at the foot of
+every wall of the road's (each side's own: the open land's where the stages have no walls on a side) takes the dark part of the distribution
+measured at the feet of the stage's walls (`sides::FootShade`, a fixed place in it, so that no foot is left bright by a draw; blended from
+the two stages' by how far along the road the row is, eased from the stage's own light beside a join), and one more station four metres
+before the wall's foot lets the shade end where the stage's does.
 
 Four more rules keep the road's look close to the stages': the floor behind the road's walls takes the land's own light (the middle of
 the stage's land light at no curvature, eased from the stage's measured light beside a join), where it had the one flat light of the
