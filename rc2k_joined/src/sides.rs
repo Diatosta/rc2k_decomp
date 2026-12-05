@@ -24,6 +24,8 @@ const LAND_LEAST: usize = 60;
 /// The fewest vertices the land's light is taken from, and the bins of its curvature.
 const LIGHT_LEAST: usize = 200;
 pub const LIGHT_BINS: usize = 5;
+/// The fewest corners at the foot of the stage's walls the foot's light is taken from.
+const FOOT_LEAST: usize = 40;
 /// The places of a bin's light distribution that are kept (the least, the greatest and nine
 /// between).
 pub const LIGHT_PLACES: usize = 11;
@@ -76,6 +78,15 @@ pub struct LandLight {
 }
 
 impl LandLight {
+    /// A light that is `light` at every curvature and every place of the distribution.
+    #[cfg(test)]
+    pub fn even(light: u8) -> Self {
+        LandLight {
+            edges: [0.0; LIGHT_BINS - 1],
+            places: [[light; LIGHT_PLACES]; LIGHT_BINS],
+        }
+    }
+
     /// The light of a vertex of this curvature at `unit` (0 up to 1) of the way through the
     /// distribution of the stage's vertices of that curvature.
     pub fn draw(&self, curvature: f64, unit: f64) -> u8 {
@@ -90,6 +101,38 @@ impl LandLight {
     }
 }
 
+/// The light of the land's vertices at the foot of the stage's walls and fences, where the stage's
+/// baked shade lies: most of them dark, the rest as open land.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FootShade {
+    /// The light at the places of the distribution, least first.
+    places: [u8; LIGHT_PLACES],
+}
+
+impl FootShade {
+    /// The light of a wall's foot at `unit` (0 up to 1) of the way through the stage's.
+    pub fn draw(&self, unit: f64) -> u8 {
+        let at = unit.clamp(0.0, 1.0) * (LIGHT_PLACES - 1) as f64;
+        let low = (at.floor() as usize).min(LIGHT_PLACES - 2);
+        let (a, b) = (f64::from(self.places[low]), f64::from(self.places[low + 1]));
+        (a + (b - a) * (at - low as f64)).round().clamp(0.0, 255.0) as u8
+    }
+}
+
+/// The distribution of `lights`, the light at each corner of the stage's land that is the foot of a
+/// wall; none where there are too few.
+pub fn measure_foot(lights: &[u8]) -> Option<FootShade> {
+    if lights.len() < FOOT_LEAST {
+        return None;
+    }
+    let mut sorted = lights.to_vec();
+    sorted.sort_unstable();
+    let last = sorted.len() - 1;
+    Some(FootShade {
+        places: std::array::from_fn(|place| sorted[last * place / (LIGHT_PLACES - 1)]),
+    })
+}
+
 /// What the stage's land looks like beside its ground.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LandLook {
@@ -97,6 +140,9 @@ pub struct LandLook {
     /// have (the standard deviation, metres); none where too little land was seen.
     pub roughness: Option<f64>,
     pub light: Option<LandLight>,
+    /// The light at the foot of its walls on each side (the left's first); none where a side has
+    /// too few walls to tell.
+    pub foot: [Option<FootShade>; 2],
 }
 
 /// One land face: its four points (the numbers in the course's point list) and the light at its
@@ -170,6 +216,7 @@ pub fn measure_land(faces: &[LandFace], point: impl Fn(usize) -> [f64; 3]) -> La
     LandLook {
         roughness: Some(roughness),
         light,
+        foot: [None, None],
     }
 }
 
@@ -547,6 +594,18 @@ mod tests {
         let look = measure_land(&faces, place(&heights));
         let found = look.roughness.unwrap();
         assert!((found - 0.5).abs() < 0.08, "{found}");
+    }
+
+    #[test]
+    fn the_foot_of_the_walls_is_measured_from_enough_corners_and_drawn_across_its_range() {
+        assert_eq!(measure_foot(&[10; FOOT_LEAST - 1]), None);
+        // A foot that is dark for seven in ten of its corners and open for the rest.
+        let lights: Vec<u8> = (0..100).map(|k| if k < 70 { 40 } else { 250 }).collect();
+        let foot = measure_foot(&lights).unwrap();
+        assert_eq!(foot.draw(0.0), 40);
+        assert_eq!(foot.draw(0.5), 40);
+        assert_eq!(foot.draw(1.0), 250);
+        assert!(foot.draw(0.2) <= foot.draw(0.8));
     }
 
     #[test]
