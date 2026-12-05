@@ -3,6 +3,7 @@
 //! usage: foot_probe <record dir> <mod programs dir> [target]
 #![allow(
     clippy::disallowed_methods,
+    clippy::type_complexity,
     reason = "a measuring tool for a developer's run, not the game's code"
 )]
 use rc2k_joined::course::CourseImage;

@@ -104,6 +104,127 @@ fn main() {
             );
         }
     }
+    if let Ok(near) = std::env::var("LATERAL") {
+        // LATERAL=x,z,radius: the ground faces within the radius by their distance from the route
+        // (the checkpoints' chain) in 3 m steps, with their textures and who made them.
+        let v: Vec<f64> = near.split(',').map(|v| v.parse().unwrap()).collect();
+        let image = rc2k_joined::course::CourseImage::parse(&built.course.file()).unwrap();
+        let chain = image.chain().unwrap();
+        let route: Vec<[f64; 2]> = chain
+            .iter()
+            .map(|&c| {
+                let p = image.marker_place(c);
+                [f64::from(p[0]) / 65536.0, f64::from(p[2]) / 65536.0]
+            })
+            .collect();
+        let mut seen = std::collections::BTreeMap::new();
+        for (n, face) in image.faces.iter().enumerate() {
+            if !rc2k_joined::course::is_ground(face) {
+                continue;
+            }
+            let mid = (0..4).fold([0.0; 2], |m, k| {
+                let c = image.corner(face, k);
+                [
+                    m[0] + f64::from(c[0]) / 65536.0 / 4.0,
+                    m[1] + f64::from(c[2]) / 65536.0 / 4.0,
+                ]
+            });
+            if (mid[0] - v[0]).hypot(mid[1] - v[1]) > v[2] {
+                continue;
+            }
+            let d = route
+                .iter()
+                .map(|r| (r[0] - mid[0]).hypot(r[1] - mid[1]))
+                .fold(f64::MAX, f64::min);
+            let origin = built
+                .course
+                .origins
+                .get(n)
+                .copied()
+                .flatten()
+                .map_or(-1, |o| i64::from(o.stage));
+            if std::env::var_os("SPANS").is_some() {
+                let ds: Vec<f64> = (0..4)
+                    .map(|k| {
+                        let c = image.corner(face, k);
+                        let c = [f64::from(c[0]) / 65536.0, f64::from(c[2]) / 65536.0];
+                        route
+                            .iter()
+                            .map(|r| (r[0] - c[0]).hypot(r[1] - c[1]))
+                            .fold(f64::MAX, f64::min)
+                    })
+                    .collect();
+                println!(
+                    "face {n} origin {origin} tex {} across {:.1}..{:.1} at {:.0},{:.0}",
+                    rc2k_joined::course::texture_of(face),
+                    ds.iter().fold(f64::MAX, |a, &b| a.min(b)),
+                    ds.iter().fold(f64::MIN, |a, &b| a.max(b)),
+                    mid[0],
+                    mid[1]
+                );
+            }
+            *seen
+                .entry((
+                    (d / 3.0) as i64 * 3,
+                    origin,
+                    rc2k_joined::course::texture_of(face),
+                    rc2k_joined::course::second_texture_of(face),
+                ))
+                .or_insert(0usize) += 1;
+        }
+        for ((d, o, t, t2), n) in seen {
+            println!("{d:>3} m origin {o} tex {t} second {t2}: {n}");
+        }
+    }
+    if let Ok(near) = std::env::var("UPBITS") {
+        // UPBITS=x,z,radius: the upright faces within the radius by which corners are their high
+        // ones (a bit a corner), per texture and maker.
+        let v: Vec<f64> = near.split(',').map(|v| v.parse().unwrap()).collect();
+        let image = rc2k_joined::course::CourseImage::parse(&built.course.file()).unwrap();
+        let mut seen = std::collections::BTreeMap::new();
+        for (n, face) in image.faces.iter().enumerate() {
+            if !rc2k_joined::course::is_geometry(face) || rc2k_joined::course::is_ground(face) {
+                continue;
+            }
+            let c: Vec<[f64; 3]> = (0..4)
+                .map(|k| image.corner(face, k).map(|v| f64::from(v) / 65536.0))
+                .collect();
+            if (c[0][0] - v[0]).hypot(c[0][2] - v[1]) > v[2] {
+                continue;
+            }
+            let mean = c.iter().map(|p| p[1]).sum::<f64>() / 4.0;
+            let bits: String = c
+                .iter()
+                .map(|p| {
+                    if p[1] > mean + 0.01 {
+                        '1'
+                    } else if p[1] < mean - 0.01 {
+                        '0'
+                    } else {
+                        '='
+                    }
+                })
+                .collect();
+            let origin = built
+                .course
+                .origins
+                .get(n)
+                .copied()
+                .flatten()
+                .map_or(-1, |o| i64::from(o.stage));
+            seen.entry((origin == 0, rc2k_joined::course::texture_of(face), bits))
+                .or_insert_with(Vec::new)
+                .push(n);
+        }
+        for ((made, t, bits), list) in seen {
+            println!(
+                "up {} tex {t} high {bits}: {} e.g. {:?}",
+                if made { "builder" } else { "stage  " },
+                list.len(),
+                &list[..list.len().min(3)]
+            );
+        }
+    }
     if std::env::var_os("CROSS").is_some() {
         // Upright faces taller than 4 m whose foot crosses the route's line.
         let image = rc2k_joined::course::CourseImage::parse(&built.course.file()).unwrap();
@@ -174,6 +295,47 @@ fn main() {
         let mut p: Vec<u32> = built.extra_pictures.iter().map(|e| e.picture).collect();
         p.sort_unstable();
         println!("extra pictures {p:?}");
+    }
+    if std::env::var_os("LOOKS").is_some() {
+        for road in &built.report.roads {
+            println!(
+                "road {} to {} steps {} pairs {} sheets {} ends {:?}\n from: {}\n to: {}",
+                road.from,
+                road.to,
+                road.fade_steps,
+                road.fade_pairs,
+                road.fade_sheets,
+                road.ends,
+                road.from_look,
+                road.to_look
+            );
+        }
+    }
+    if let Ok(list) = std::env::var("TEXTURES") {
+        let v: Vec<usize> = list.split(',').map(|v| v.parse().unwrap()).collect();
+        for k in v[0]..=v[1] {
+            println!("texture {k}: {:?}", built.textures.get(k));
+        }
+    }
+    if let Ok(list) = std::env::var("FACES") {
+        // FACES=a,b,c: the corners (metres) of these faces, in the face's own order.
+        let image = rc2k_joined::course::CourseImage::parse(&built.course.file()).unwrap();
+        for n in list.split(',').map(|v| v.parse::<usize>().unwrap()) {
+            let face = &image.faces[n];
+            let corners: Vec<String> = (0..4)
+                .map(|k| {
+                    let c = image.corner(face, k).map(|v| f64::from(v) / 65536.0);
+                    format!("({:.1},{:.1},{:.1})", c[0], c[1], c[2])
+                })
+                .collect();
+            println!(
+                "face {n} tex {} kind {:02x} sw {:04x} {}",
+                rc2k_joined::course::texture_of(face),
+                face[0],
+                rc2k_joined::course::switches(face),
+                corners.join(" ")
+            );
+        }
     }
     println!("bytes {} hash {hash:016x}", bytes.len());
 }
