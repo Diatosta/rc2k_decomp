@@ -323,6 +323,13 @@ const SHOULDER_FACES_WIDE: f64 = 2.0;
 /// The most stations between the ground's edge and a wall's foot (the land between is that many
 /// plus one faces).
 const SHOULDER_STATIONS: usize = 5;
+/// How far, in metres, a wall's shade reaches over the land before it: the stages' land is dark at
+/// the wall's foot and as bright as the open land by about this far from it.
+const FOOT_SHADE_REACH: f64 = 4.0;
+/// Where in the distribution of the light at the stages' walls' feet (least first) the light at
+/// the road's walls' feet is taken: in the dark part, which most of the stages' feet are, so that
+/// the foot of every wall is shaded and none is left bright by a draw.
+const FOOT_DRAW: f64 = 0.35;
 /// The metres over which the road's ground eases from the stage's own at a join into the road's
 /// own shape.
 const MEET: f64 = 80.0;
@@ -378,7 +385,6 @@ const HILL_SLOPE: f64 = 0.15;
 /// The seed parts of the land's lumps, its light, and the wall's wander and ragged top.
 const LUMPS: u64 = 0x1A4D;
 const LIGHT: u64 = 0x2B5E;
-const FOOT_LIGHT: u64 = 0x7A13;
 /// The metres, from where the stage's own faces end, over which the land's light eases from the
 /// stage's shading at the join to the road's own.
 const LIGHT_MEET: f64 = 60.0;
@@ -1294,13 +1300,25 @@ impl<'a> Terrain<'a> {
         // picture over one wide face would be streaks), the stations that are not needed meeting
         // at the wall's foot; each is as high as the stage's land is there.
         let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
-        for k in 1..=self.shoulder_stations {
-            let share = k.min(faces) as f64 / faces as f64;
-            let offset = shoulder_to * share;
-            let up = if share >= 1.0 {
+        // One more station lies between the last of those that are not at the foot and the foot,
+        // so that the wall's shade ends where the stages' does (`FOOT_SHADE_REACH`).
+        let mut offsets: Vec<f64> = (1..=self.shoulder_stations)
+            .map(|k| shoulder_to * (k.min(faces) as f64 / faces as f64))
+            .collect();
+        let before_foot = offsets.partition_point(|&o| o < shoulder_to - LAND_LEAST);
+        let apart = if before_foot > 0 {
+            offsets[before_foot - 1]
+        } else {
+            0.0
+        };
+        let shade_at = shoulder_to - FOOT_SHADE_REACH.min((shoulder_to - apart) / 2.0);
+        offsets.insert(before_foot, shade_at);
+        for (k, &offset) in offsets.iter().enumerate() {
+            let up = if offset >= shoulder_to - LAND_LEAST / 2.0 {
                 foot
             } else {
-                blended(ground + offset, own(offset, 1 + k)) - lower * share
+                blended(ground + offset, own(offset, 2 + k))
+                    - lower * (offset / shoulder_to.max(LAND_LEAST))
             };
             out.push(Station {
                 left: sign * (ground + offset),
@@ -2459,15 +2477,15 @@ fn land_lights(
     // The corners at the foot of the walls take the stages' baked shade, vertex by vertex as the
     // stages' do (smoothed they would lose the dark and the bright of it), eased from the stage's
     // own light beside a join.
+    // (The stations that meet at the foot where the land is narrow are the foot's too.)
     let at_foot: Vec<bool> = (0..width)
         .map(|s| {
-            let outer = if stations[s].left > 0.0 {
-                s + 1
-            } else {
-                s.wrapping_sub(1)
-            };
+            let side = stations[s].left;
+            let wall = stations
+                .iter()
+                .find(|o| o.inward == Band::Wall && o.left * side > 0.0);
             stations[s].inward == Band::Verge
-                && stations.get(outer).is_some_and(|o| o.inward == Band::Wall)
+                && wall.is_some_and(|w| (w.left - side).abs() < LAND_LEAST)
         })
         .collect();
     for (r, row) in lit.iter_mut().enumerate() {
@@ -2476,10 +2494,7 @@ fn land_lights(
             if !at_foot[s] || light.is_none() {
                 continue;
             }
-            let at = unit(&[terrain.seed, FOOT_LIGHT, r as u64, s as u64]);
-            if let Some(shade) =
-                drawn_foot(terrain, stations[s].left > 0.0, at, terrain.later(along))
-            {
+            if let Some(shade) = drawn_foot(terrain, stations[s].left > 0.0, terrain.later(along)) {
                 *light = eased_light(terrain, stations, s, along, Some(shade));
             }
         }
@@ -2508,16 +2523,16 @@ fn drawn_light(terrain: &Terrain, curvature: f64, unit: f64, later: f64) -> Opti
     )
 }
 
-/// The light at the foot of the wall on a side at `unit` of the way through the distribution of
+/// The light at the foot of the wall on a side, `FOOT_DRAW` of the way through the distribution of
 /// the stages' land there (their baked shade): each stage's where it has walls on that side, the
 /// open land's where it has none, the two mixed by `later`; none for a road whose stages' land
 /// gave no measure.
-fn drawn_foot(terrain: &Terrain, left: bool, unit: f64, later: f64) -> Option<u8> {
+fn drawn_foot(terrain: &Terrain, left: bool, later: f64) -> Option<u8> {
     let end = |p: &Profile| {
         let foot = p.land.foot[usize::from(!left)]
             .as_ref()
-            .map(|m| m.draw(unit));
-        foot.or_else(|| p.land.light.as_ref().map(|m| m.draw(0.0, unit)))
+            .map(|m| m.draw(FOOT_DRAW));
+        foot.or_else(|| p.land.light.as_ref().map(|m| m.draw(0.0, FOOT_DRAW)))
     };
     mixed_light(end(terrain.from), end(terrain.to), later)
 }
@@ -3022,11 +3037,11 @@ mod tests {
         let narrow = lefts(1900.0);
         assert_eq!(narrow.len(), wide.len());
         assert!(narrow.last() < wide.last(), "{narrow:?} {wide:?}");
-        // A narrow shoulder is one face across.
+        // A narrow shoulder is one face across, or two where the shade's station splits it.
         let single: Vec<f64> = narrow.windows(2).map(|w| w[1] - w[0]).collect();
         assert_eq!(
             single.iter().filter(|&&w| w > LAND_LEAST).count(),
-            1,
+            2,
             "{narrow:?}"
         );
     }
@@ -3923,7 +3938,9 @@ mod tests {
         let mut p = walled(31);
         p.land.light = Some(crate::sides::LandLight::even(250));
         // The stages shade the foot of their walls on the left, and have none on the right.
-        p.land.foot = [crate::sides::measure_foot(&[30; 80]), None];
+        // (Most of the feet are dark, the rest bright: every foot of the road's gets the dark.)
+        let feet: Vec<u8> = (0..80).map(|k| if k < 56 { 20 + k } else { 250 }).collect();
+        p.land.foot = [crate::sides::measure_foot(&feet), None];
         let (image, from) = built(&p, &p, None);
         let (mut left, mut right, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
         for face in image.faces[from..]
@@ -3940,8 +3957,8 @@ mod tests {
                 })
                 .collect();
             corners.sort_by(|a, b| b.0.total_cmp(&a.0));
-            // The floor behind the wall is not the land before it, nor the strip beside the road.
-            if corners[3].0 > p.wall_left - 1.0 || corners[0].0 < p.wall_left - 4.0 {
+            // The floor behind the wall is not the land before it, nor are the faces that stop short of the wall.
+            if corners[3].0 > p.wall_left - 1.0 || corners[0].0 < p.wall_left - 0.5 {
                 continue;
             }
             for c in &corners[..2] {
@@ -3955,7 +3972,11 @@ mod tests {
             left.len(),
             right.len()
         );
-        assert!(left.iter().all(|&l| l == 30), "{:?}", &left[..20]);
+        assert!(
+            left.iter().all(|&l| l == left[0] && l < 60),
+            "{:?}",
+            &left[..20]
+        );
         assert!(right.iter().all(|&l| l > 200), "{:?}", &right[..20]);
         assert!(elsewhere.iter().all(|&l| l > 200), "{:?}", &elsewhere[..20]);
     }
