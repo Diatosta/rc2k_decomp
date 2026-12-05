@@ -383,8 +383,10 @@ the stage's own land (`rc2k_joined::stitch`): land of it that the stage's land c
 edge (a face wholly under it, by the plan and up to 3 m below it, is left out, and a corner under it is moved along the
 face's edge to where it enters the stage's land), a point of it that still lies under the stage's land (by the plan, up to 3 m
 below it) is raised to 10 cm under its surface, and a strip of faces is laid between each open edge of the stage's such
-land and the builder's open edge that runs along it (up to 8 m off on the plan and 3.5 m in height, in up to three
-passes so that a strip's own edge is met in turn), with the stage's edge's
+land (or of its ground at the edge of what the cut left; an edge a wall stands on is open, a level face covers an edge, an upright one does not)
+and the builder's open edge that runs along it (up to 16 m off on the plan and 3.5 m in height, in up to three
+passes so that a strip's own edge is met in turn; a builder's land that laps over the stage's by up to 2 m, with its edge hanging
+above or under the stage's, gets one too, and a strip stopping within a metre of the end of an edge goes on to it), with the stage's edge's
 own points on one side. The stage's land is never moved. Without that the road's floor ran on below the stage's land
 and its edge was a step with the sky showing through at its ends. Last, a point of the builder's that lies within 2 cm of another
 point of the course (a stage's, which never moves, else the builder's of the lowest number) is given up for it, except where a face
@@ -431,9 +433,12 @@ half a metre of its surface; none is laid where the stage's lies under all of it
 out (a vertex of the land draws one, and the faces round it show it as their second picture, opaque at that corner and clear at the
 others) instead of whole faces with hard edges, and a stage's road that alternates between two pictures (those that a quarter of the
 faces under its checkpoints each have) alternates between them on the road too; and the fades of the textures (over the road's middle,
-and from a stage's own pictures at a join) take the step of each face of the land and the edge strips by chance between the two
-nearest steps (the road's own faces keep the steps, the wheels' surface follows them), and run half a step into the plain pictures
-either side, so the change is a mottle and not a line.
+and from a stage's own pictures at a join, which are those of the last 30 m of its route and not of the last 150 m) are a blend along the road with no step in it: a face of the road, the land or an edge
+strip that has no second picture of its own lies between two of the fade's pictures, shows the nearer as its own and the next as its
+second picture, laid over it with an opacity at each end of the face that follows the road's length (the renderer blends it across
+the face), and the pictures plain outside the fade take part as its two ends, half a step further out (the wheels' surface follows
+the face's own picture, so it changes where the nearest step does); an edge strip with a second picture that is drawn takes the
+step of each face by chance between the two nearest steps, as before.
 
 ## The editor's queries and world overlays
 
