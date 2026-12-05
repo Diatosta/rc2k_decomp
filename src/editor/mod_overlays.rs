@@ -12,10 +12,11 @@ use super::state::Editor;
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::Ui;
 use crate::programs::interface::OverlayResult;
-use rc2k_core::programs::editor::overlay3::{Drawn, Overlay3, Stamp, still_good};
+use rc2k_core::programs::editor::overlay3::{Drawn, Overlay3, Stamp, label_fade, still_good};
+use rc2k_core::stage_edit::pick::sight_blocked;
 use rc2k_program::editor::mode::OverlaySpec;
 use rc2k_program::editor::overlay3::{MarkerShape, OverlayIn};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// What a marker of size `s` pixels is: its half-width is this share of `s`.
@@ -24,6 +25,69 @@ const HALF: f32 = 0.5;
 const OUTLINE_PX: f32 = 1.5;
 /// A label's offset from its place, in pixels.
 const LABEL_OFFSET: [f32; 2] = [5.0, -7.0];
+
+/// The metres the eye may move before a label's being hidden by the scene is looked at again.
+const SIGHT_MOVE: f64 = 1.0;
+/// A label this near the eye is never hidden (the ground it stands on may be under the eye).
+const SIGHT_NEAR: f64 = 3.0;
+/// The metres a label's place is raised for the look and the metres of ground in front of it that
+/// do not hide it: the ground it stands on is not a wall before it.
+const SIGHT_LIFT: f64 = 1.0;
+const SIGHT_SLACK: f64 = 2.0;
+/// The most labels looked at again in a frame; the others keep what they had (hidden when new).
+const SIGHTS_PER_FRAME: usize = 3;
+
+/// What was found of a label's being seen from where the eye was.
+#[derive(Clone, Copy)]
+struct Seen {
+    eye: [f64; 3],
+    course: u32,
+    visible: bool,
+}
+
+/// Which labels the scene hides from the eye: tested against the course's faces, a few a frame, and
+/// again when the eye has moved or the course has changed.
+#[derive(Default)]
+struct Sight {
+    seen: HashMap<[u64; 3], Seen>,
+    looked: usize,
+}
+
+impl Sight {
+    /// Whether the label anchored at `world` (metres) shows from the editor's camera.
+    fn shows(&mut self, editor: &Editor, world: [f64; 3]) -> bool {
+        let eye = editor.camera.place;
+        let near = (0..3).map(|k| (eye[k] - world[k]).powi(2)).sum::<f64>();
+        if near < SIGHT_NEAR * SIGHT_NEAR {
+            return true;
+        }
+        let key = world.map(f64::to_bits);
+        let old = self.seen.get(&key).copied();
+        if let Some(old) = old
+            && old.course == editor.course_revision
+            && (0..3).map(|k| (eye[k] - old.eye[k]).powi(2)).sum::<f64>() <= SIGHT_MOVE * SIGHT_MOVE
+        {
+            return old.visible;
+        }
+        if self.looked >= SIGHTS_PER_FRAME {
+            return old.is_some_and(|o| o.visible);
+        }
+        self.looked += 1;
+        let target = [world[0], world[1] + SIGHT_LIFT, world[2]];
+        let visible = !sight_blocked(&editor.image, eye, target, SIGHT_SLACK, |n| {
+            !editor.session.is_removed(n) && !editor.view_hidden.contains(&n)
+        });
+        self.seen.insert(
+            key,
+            Seen {
+                eye,
+                course: editor.course_revision,
+                visible,
+            },
+        );
+        visible
+    }
+}
 
 /// One overlay of one mode of one mod.
 struct Entry {
@@ -48,6 +112,7 @@ pub struct ModOverlays {
     generation: Option<u64>,
     selection_revision: u32,
     last_selection: (BTreeSet<u32>, Vec<u32>, Option<u32>),
+    sight: Sight,
 }
 
 impl Default for ModOverlays {
@@ -58,6 +123,7 @@ impl Default for ModOverlays {
             generation: None,
             selection_revision: 0,
             last_selection: (BTreeSet::new(), Vec::new(), None),
+            sight: Sight::default(),
         }
     }
 }
@@ -133,6 +199,7 @@ impl ModOverlays {
 /// any more, then drawn under the windows.
 pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let mut state = std::mem::take(&mut editor.mod_overlays);
+    state.sight.looked = 0;
     state.load(o);
     state.watch_selection(editor);
     let open = editor.modes.open.as_ref().map(|o| o.spec.id.clone());
@@ -191,7 +258,7 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
                     OverlayResult::Skipped(why) => {
                         // Late: this frame keeps what was drawn before, and the next asks again.
                         entry.failure = Some(why);
-                        continue_with_old(ui, screen, entry);
+                        continue_with_old(ui, screen, entry, &mut state.sight, editor);
                         continue;
                     }
                     OverlayResult::Off => {
@@ -202,7 +269,8 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
                 entry.drawn = Some((now, drawing));
             }
             if let Some((_, drawing)) = &entry.drawn {
-                paint(ui, screen, &drawing.project(&screen.projection));
+                let drawn = drawing.project(&screen.projection);
+                paint(ui, screen, &drawn, &mut state.sight, editor);
             }
         }
     }
@@ -210,9 +278,15 @@ pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut E
 }
 
 /// Paints what an entry drew before (when its drawing is late).
-fn continue_with_old(ui: &Ui, screen: &Screen, entry: &Entry) {
+fn continue_with_old(ui: &Ui, screen: &Screen, entry: &Entry, sight: &mut Sight, editor: &Editor) {
     if let Some((_, drawing)) = &entry.drawn {
-        paint(ui, screen, &drawing.project(&screen.projection));
+        paint(
+            ui,
+            screen,
+            &drawing.project(&screen.projection),
+            sight,
+            editor,
+        );
     }
 }
 
@@ -226,7 +300,7 @@ fn colour(rgba: [u8; 4]) -> [f32; 4] {
     rgba.map(|c| f32::from(c) / 255.0)
 }
 
-fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn]) {
+fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &Editor) {
     let list = ui.get_background_draw_list();
     for item in drawn {
         match item {
@@ -299,13 +373,26 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn]) {
                     }
                 }
             }
-            Drawn::Label { at, text, rgba } => {
-                if let Some(at) = on_window(screen, *at) {
-                    list.add_text(
-                        [at[0] + LABEL_OFFSET[0], at[1] + LABEL_OFFSET[1]],
-                        colour(*rgba),
-                        text,
-                    );
+            Drawn::Label {
+                at,
+                world,
+                text,
+                rgba,
+            } => {
+                let eye = editor.camera.place;
+                let metres = (0..3)
+                    .map(|k| (eye[k] - world[k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                let fade = label_fade(metres) as f32;
+                // Far labels are gone before the scene is asked, and the ones it hides stay hidden.
+                if fade > 0.0
+                    && let Some(at) = on_window(screen, *at)
+                    && sight.shows(editor, *world)
+                {
+                    let mut c = colour(*rgba);
+                    c[3] *= fade;
+                    list.add_text([at[0] + LABEL_OFFSET[0], at[1] + LABEL_OFFSET[1]], c, text);
                 }
             }
         }
