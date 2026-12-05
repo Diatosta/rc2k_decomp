@@ -394,6 +394,14 @@ along it, is moved onto that end (`rc2k_joined::wall_ends`: the wall's points at
 end, at its foot's height). The road's wall stands on the line the stage's measured at the route's end, not where the stage's last face
 stands, and the two ends lay a metre or three apart, with the sky showing through between them. The stage's wall never moves.
 
+Where that leaves the road's wall apart from the stage's (the stage's end pieces turn in and stand further in than the road's wall, and a
+stage keeps its wall for up to 12 m beyond the route's end, where the road's wall starts), `wall_ends::join_walls` joins them: a road's wall
+that starts inside a stage's wall and goes out across it (within 8 m) is cut short at the crossing; the faces of the road's wall that only
+double the stage's wall (both ends within 0.8 m of it, or one end on it and the other within 3 m on a face of 5 m or less) are left out; a
+free end of the road's wall within 3 m of a stage's wall, or within 10 m where the wall's way turns by less than 60 degrees, is laid on the
+nearest point of the stage's wall; and a free end of the road's wall within 14 m of a free end of a stage's wall it goes on from is drawn
+out to it. The stage's walls never move.
+
 A stage's land is darkened at its corners beside its tree wall (the wall's shadow). Where the road is joined the stage's walls are cut
 off and the road's stand elsewhere, so a stage's land near the join could keep dark corners with no wall beside them, a band of
 shadow across open land. Corners of the stage's land that are shaded (light below 0x80), that lie within 25 m of one of the road's
