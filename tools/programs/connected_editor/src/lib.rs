@@ -69,8 +69,9 @@ const POINT_SPAN: u32 = 2048;
 const FACE_SPAN: u32 = 64;
 /// The questions kept for the corners of the faces whose centres a drawing asks.
 const MOST_POINT_QUESTIONS: usize = 3;
-/// The most places one command works on: each takes a question of the call's few.
-const MOST_PLACES: usize = 8;
+/// The most places one command works on: each takes a question of the call's few (a merge entry
+/// holds a corner of each).
+const MOST_PLACES: usize = doc_entries::MOST_MERGED;
 /// Course units in a metre.
 const UNITS: f64 = 65536.0;
 
