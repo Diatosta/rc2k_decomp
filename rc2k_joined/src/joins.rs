@@ -114,6 +114,10 @@ struct JoinText {
     merge: Vec<Spanned<join_edit::MergeText>>,
     #[serde(default)]
     corner_light: Vec<Spanned<join_edit::CornerLightText>>,
+    #[serde(default)]
+    faces_texture: Vec<Spanned<join_edit::FacesTextureText>>,
+    #[serde(default)]
+    faces_switches: Vec<Spanned<join_edit::FacesSwitchesText>>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -520,6 +524,14 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             c.get_ref().edit().map_err(|w| bad("a corner light", w))?;
             entries.push(Entry::CornerLight(c.get_ref().clone()));
         }
+        for t in &join.faces_texture {
+            t.get_ref().edit().map_err(|w| bad("a faces texture", w))?;
+            entries.push(Entry::FacesTexture(t.get_ref().clone()));
+        }
+        for f in &join.faces_switches {
+            f.get_ref().edit().map_err(|w| bad("a faces switches", w))?;
+            entries.push(Entry::FacesSwitches(f.get_ref().clone()));
+        }
         entries.extend(join.run.iter().map(|r| Entry::Run(r.get_ref().clone())));
         entries.extend(
             join.ground
@@ -839,6 +851,14 @@ pub fn plan(
             let l = line_of(source, c.span().start);
             out.edits.push(edit(l, c.get_ref().edit())?);
         }
+        for t in &join.faces_texture {
+            let l = line_of(source, t.span().start);
+            out.edits.push(edit(l, t.get_ref().edit())?);
+        }
+        for f in &join.faces_switches {
+            let l = line_of(source, f.span().start);
+            out.edits.push(edit(l, f.get_ref().edit())?);
+        }
         for s in &join.start_line {
             let l = line_of(source, s.span().start);
             let s = s.get_ref();
@@ -859,6 +879,18 @@ pub fn plan(
                 over,
             });
         }
+    }
+    // The edits are applied by their kinds, in their order in the file. A face the builder made is
+    // named by its picture as the editor showed it, so where an entry changes pictures (the faces'
+    // textures) the entries that follow it name the new picture: they are applied in the file's
+    // order, as the editor made them. (Files without such entries are applied by kind, as they
+    // always were.)
+    if out
+        .edits
+        .iter()
+        .any(|e| matches!(e.edit, join_edit::Edit::FacesTexture { .. }))
+    {
+        out.edits.sort_by_key(|e| e.line);
     }
     Ok(out)
 }
@@ -919,6 +951,40 @@ mod tests {
         assert!(!runs[0].at_first_end && runs[0].left && runs[0].picture == Picture::Texture(77));
         assert!(runs[1].at_first_end && !runs[1].left);
         assert_eq!((runs[1].from, runs[1].to), (CUT_FROM, CUT_FROM + 20.0));
+    }
+
+    #[test]
+    fn edits_of_several_faces_are_read_and_the_edits_then_follow_the_files_order() {
+        use crate::join_edit::Edit;
+        let text = "[[join]]\nstages = [41, 42]\n\
+             [[join.faces_switches]]\nset = 3072\n\
+             [[join.faces_switches.face]]\nstage = 41\nface = 3\nkind = 3\n\
+             [[join.hide]]\nstage = 41\nface = 4\nkind = 3\n\
+             [[join.faces_texture]]\ntexture = 32193\n\
+             [[join.faces_texture.face]]\nstage = 41\nface = 3\nkind = 3\n\
+             [[join.faces_texture.face]]\nstage = 41\nface = 5\nkind = 3\n\
+             [[join.hide]]\nstage = 41\nface = 6\nkind = 3\n";
+        let plan = plan(text, &images(), &[41, 42], Direction::Forward).unwrap();
+        let lines: Vec<usize> = plan.edits.iter().map(|e| e.line).collect();
+        assert_eq!(lines, [3, 9, 13, 23]);
+        assert!(matches!(
+            plan.edits[0].edit,
+            Edit::FacesSwitches { set: 3072, .. }
+        ));
+        assert!(matches!(plan.edits[1].edit, Edit::Hide(_)));
+        assert!(matches!(
+            &plan.edits[2].edit,
+            Edit::FacesTexture { faces, kind: 32193 } if faces.len() == 2
+        ));
+        // A file with no such entry keeps its edits by kind (hides first).
+        let old = "[[join]]\nstages = [41, 42]\n\
+             [[join.texture]]\nstage = 42\nface = 5\nkind = 3\n\
+             [join.texture.from]\nstage = 42\nface = 6\nkind = 3\n\
+             [[join.hide]]\nstage = 41\nface = 4\nkind = 3\n";
+        let plan = super::plan(old, &images(), &[41, 42], Direction::Forward).unwrap();
+        assert!(matches!(plan.edits[0].edit, Edit::Hide(_)));
+        let bad = "[[join]]\nstages = [41, 42]\n[[join.faces_switches]]\nset = 1\n";
+        assert!(super::plan(bad, &images(), &[41, 42], Direction::Forward).is_err());
     }
 
     #[test]

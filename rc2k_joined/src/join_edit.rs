@@ -1,8 +1,9 @@
 //! The join editor's edits of a built course's faces, as the joins file holds them: a face taken
 //! away (`hide`), a corner of a face moved (`corner`), a face made between corners of others
 //! (`quad`), a face's picture changed (`texture`) and two corners of two faces brought together
-//! (`merge`), and the light of faces' corners set or stepped (`corner_light`). Each is applied to the finished course, after
-//! every rule of the builder, so what the editor shows is what is changed.
+//! (`merge`), the light of faces' corners set or stepped (`corner_light`), and several faces given a
+//! texture of the course's table (`faces_texture`) or switch bits put on or taken off (`faces_switches`).
+//! Each is applied to the finished course, after every rule of the builder, so what the editor shows is what is changed.
 //!
 //! A face is named so that a rebuilt course finds it again: a face of a stage's own file by the
 //! stage and its number in the file (and its picture byte, which must match), a face the builder
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use super::course::{
     CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, second_texture_of,
-    set_dword, set_textures, texture_of,
+    set_dword, set_textures, switches, texture_of,
 };
 use super::inspect::face_corners;
 use super::join_frame::RouteFrame;
@@ -199,6 +200,15 @@ pub enum Edit {
     CornerLight {
         corners: Vec<CornerKey>,
         light: LightBy,
+    },
+    /// The faces given the texture of the course's table that is of this kind (the first such
+    /// entry; a face with a second texture of its own gets it too).
+    FacesTexture { faces: Vec<FaceKey>, kind: u32 },
+    /// The switch bits `set` put on the faces and `clear` taken off them (a bit in both is set).
+    FacesSwitches {
+        faces: Vec<FaceKey>,
+        set: u16,
+        clear: u16,
     },
 }
 
@@ -414,6 +424,64 @@ impl CornerLightText {
         Ok(Edit::CornerLight {
             corners,
             light: self.light()?,
+        })
+    }
+}
+
+/// The most faces a `faces_texture` or `faces_switches` entry names.
+pub const MOST_FACES: usize = 12;
+
+/// A `faces_texture` entry: the faces (a list of `face` tables) and the kind of the texture they
+/// are given (the course's table is searched for it, since the numbers of its entries change when
+/// the course is built again).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FacesTextureText {
+    #[serde(rename = "face")]
+    pub faces: Vec<FaceRef>,
+    pub texture: u32,
+}
+
+/// A `faces_switches` entry: the faces and the switch bits put on (`set`) and taken off (`clear`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FacesSwitchesText {
+    #[serde(rename = "face")]
+    pub faces: Vec<FaceRef>,
+    #[serde(default)]
+    pub set: u16,
+    #[serde(default)]
+    pub clear: u16,
+}
+
+fn face_keys(faces: &[FaceRef], what: &str) -> Result<Vec<FaceKey>, String> {
+    if faces.is_empty() {
+        return Err(format!("{what} names a face at least"));
+    }
+    if faces.len() > MOST_FACES {
+        return Err(format!("{what} names {MOST_FACES} faces at most"));
+    }
+    faces.iter().map(FaceRef::key).collect()
+}
+
+impl FacesTextureText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::FacesTexture {
+            faces: face_keys(&self.faces, "a faces texture")?,
+            kind: self.texture,
+        })
+    }
+}
+
+impl FacesSwitchesText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        if self.set == 0 && self.clear == 0 {
+            return Err("a faces switches entry sets or clears a bit".to_owned());
+        }
+        Ok(Edit::FacesSwitches {
+            faces: face_keys(&self.faces, "a faces switches entry")?,
+            set: self.set,
+            clear: self.clear,
         })
     }
 }
@@ -860,8 +928,13 @@ impl Applied {
 /// made faces' names. An edit that cannot be applied (a name that finds no face, a corner a face does
 /// not have, a marker, a move of more than `MOST_MOVE` metres) is left out and listed, and the rest
 /// are applied: a document written for an older builder still builds.
-pub fn apply(image: &mut CourseImage, edits: &[PlanEdit], frame: &RouteFrame) -> Applied {
-    apply_hiding(image, edits, frame, Hiding::Remove)
+pub fn apply(
+    image: &mut CourseImage,
+    edits: &[PlanEdit],
+    frame: &RouteFrame,
+    textures: &[u32],
+) -> Applied {
+    apply_hiding(image, edits, frame, textures, Hiding::Remove)
 }
 
 /// `apply`, with the way hidden faces are left said.
@@ -869,6 +942,7 @@ pub fn apply_hiding(
     image: &mut CourseImage,
     edits: &[PlanEdit],
     frame: &RouteFrame,
+    textures: &[u32],
     hiding: Hiding,
 ) -> Applied {
     let mut done = Applied::default();
@@ -882,7 +956,7 @@ pub fn apply_hiding(
     let mut hidden: Vec<usize> = Vec::new();
     for (index, e) in edits.iter().enumerate() {
         let mut note = None;
-        match apply_one(image, &mut finder, &mut hidden, e, &mut note) {
+        match apply_one(image, &mut finder, &mut hidden, textures, e, &mut note) {
             Ok(()) => {
                 done.applied += 1;
                 if let Some(how) = note {
@@ -911,12 +985,31 @@ pub fn apply_hiding(
     done
 }
 
+/// The faces `keys` name, all found before any is changed (one that is not there refuses the whole
+/// entry), each once.
+fn find_all(
+    image: &CourseImage,
+    finder: &Finder,
+    keys: &[FaceKey],
+    find: &dyn Fn(&CourseImage, &Finder, &FaceKey) -> Result<usize, String>,
+) -> Result<Vec<usize>, String> {
+    let mut found = Vec::with_capacity(keys.len());
+    for key in keys {
+        let n = find(image, finder, key)?;
+        if !found.contains(&n) {
+            found.push(n);
+        }
+    }
+    Ok(found)
+}
+
 /// One edit applied to `image`. Nothing of the course is changed when it is refused. `note` is set to
 /// how a merge found its corners when it was not by their names.
 fn apply_one(
     image: &mut CourseImage,
     finder: &mut Finder,
     hidden: &mut Vec<usize>,
+    textures: &[u32],
     e: &PlanEdit,
     note: &mut Option<String>,
 ) -> Result<(), String> {
@@ -1040,6 +1133,35 @@ fn apply_one(
             for (n, k) in found {
                 let at = LIGHTS_AT + k;
                 image.faces[n][at] = light.apply(image.faces[n][at]);
+            }
+        }
+        Edit::FacesTexture { faces, kind } => {
+            // The first entry of the table of that kind (the table's empty first entry is none).
+            let slot = textures
+                .iter()
+                .skip(1)
+                .position(|k| k == kind)
+                .map(|at| at + 1)
+                .ok_or_else(|| format!("the course's textures have none of kind {kind}"))?;
+            let slot = u16::try_from(slot).map_err(|_| "texture entry out of range".to_owned())?;
+            let found = find_all(image, finder, faces, &find)?;
+            for n in found {
+                // As the editor's own texture change: both triangles take it when the face has a
+                // second texture of its own.
+                let second = second_texture_of(&image.faces[n]);
+                set_textures(
+                    &mut image.faces[n],
+                    slot,
+                    if second == 0 { second } else { slot },
+                );
+            }
+        }
+        Edit::FacesSwitches { faces, set, clear } => {
+            let found = find_all(image, finder, faces, &find)?;
+            for n in found {
+                let face = &mut image.faces[n];
+                let word = (switches(face) & !clear) | set;
+                face[2..4].copy_from_slice(&word.to_le_bytes());
             }
         }
         Edit::Texture { face, from } => {
@@ -1190,16 +1312,19 @@ mod tests {
         .unwrap()
     }
 
+    /// A course's texture table, as the kinds of its entries (the first is the empty one).
+    const TABLE: [u32; 5] = [0, 100, 200, 32193, 300];
+
     /// `apply`, every edit applied: the number of them.
     fn applied(image: &mut CourseImage, edits: &[PlanEdit], frame: &RouteFrame) -> usize {
-        let done = apply(image, edits, frame);
+        let done = apply(image, edits, frame, &TABLE);
         assert_eq!(done.skipped, []);
         done.applied
     }
 
     /// `apply` of one edit that cannot be applied: why, and the line it was at.
     fn refused(image: &mut CourseImage, edit: PlanEdit, frame: &RouteFrame) -> (String, usize) {
-        let done = apply(image, &[edit], frame);
+        let done = apply(image, &[edit], frame, &TABLE);
         assert_eq!(done.applied, 0);
         let [skipped] = <[SkippedEdit; 1]>::try_from(done.skipped).unwrap();
         (skipped.reason, skipped.line)
@@ -1411,7 +1536,7 @@ mod tests {
             ],
             place: MergeAt::Middle,
         };
-        let done = apply(&mut tagged(8), &[edit(same)], &frame);
+        let done = apply(&mut tagged(8), &[edit(same)], &frame, &TABLE);
         assert_eq!(done.applied, 0);
         assert_eq!(done.skipped.len(), 1);
         assert!(
@@ -1631,6 +1756,112 @@ mod tests {
     }
 
     #[test]
+    fn faces_are_given_the_table_entry_of_a_kind_and_their_second_pictures_follow() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let (a, b, c) = (
+            image.face_from(41, 1).unwrap(),
+            image.face_from(41, 2).unwrap(),
+            image.face_from(41, 3).unwrap(),
+        );
+        set_textures(&mut image.faces[a], 1, 0);
+        set_textures(&mut image.faces[b], 1, 2);
+        set_textures(&mut image.faces[c], 1, 0);
+        let give = |kind, faces: &[u32]| {
+            edit(Edit::FacesTexture {
+                faces: faces.iter().map(|&f| stage_face(f)).collect(),
+                kind,
+            })
+        };
+        applied(&mut image, &[give(32193, &[1, 2, 2])], &frame);
+        // Entry 3 of the table; the face that has a second picture of its own takes it for both.
+        assert_eq!(
+            (
+                texture_of(&image.faces[a]),
+                second_texture_of(&image.faces[a])
+            ),
+            (3, 0)
+        );
+        assert_eq!(
+            (
+                texture_of(&image.faces[b]),
+                second_texture_of(&image.faces[b])
+            ),
+            (3, 3)
+        );
+        assert_eq!(texture_of(&image.faces[c]), 1);
+        // A kind the table has not, and the empty first entry, are refused; so is a face not there,
+        // and then no face is changed.
+        let (why, _) = refused(&mut image, give(555, &[3]), &frame);
+        assert!(why.contains("none of kind 555"), "{why}");
+        let (why, _) = refused(&mut image, give(0, &[3]), &frame);
+        assert!(why.contains("none of kind 0"), "{why}");
+        let (_, _) = refused(&mut image, give(200, &[3, 99]), &frame);
+        assert_eq!(texture_of(&image.faces[c]), 1);
+    }
+
+    #[test]
+    fn faces_switches_are_put_on_and_taken_off_in_every_face() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let (a, b) = (
+            image.face_from(41, 1).unwrap(),
+            image.face_from(41, 2).unwrap(),
+        );
+        image.faces[a][2..4].copy_from_slice(&0x0081u16.to_le_bytes());
+        image.faces[b][2..4].copy_from_slice(&0x1000u16.to_le_bytes());
+        let change = |set, clear| {
+            edit(Edit::FacesSwitches {
+                faces: vec![stage_face(1), stage_face(2)],
+                set,
+                clear,
+            })
+        };
+        applied(&mut image, &[change(0x0C00, 0x0080)], &frame);
+        assert_eq!(switches(&image.faces[a]), 0x0C01);
+        assert_eq!(switches(&image.faces[b]), 0x1C00);
+        applied(&mut image, &[change(0, 0x1000)], &frame);
+        assert_eq!(switches(&image.faces[b]), 0x0C00);
+        let (_, _) = refused(
+            &mut image,
+            edit(Edit::FacesSwitches {
+                faces: vec![stage_face(1), stage_face(99)],
+                set: 0x80,
+                clear: 0,
+            }),
+            &frame,
+        );
+        assert_eq!(switches(&image.faces[a]), 0x0C01);
+    }
+
+    #[test]
+    fn the_entries_of_several_faces_are_read_and_refuse_what_they_cannot_do() {
+        let face = "[[face]]\nstage = 41\nface = 1\nkind = 3\n";
+        let texture: FacesTextureText =
+            toml::from_str(&format!("texture = 32193\n{face}")).unwrap();
+        assert!(matches!(
+            texture.edit(),
+            Ok(Edit::FacesTexture { kind: 32193, .. })
+        ));
+        let switch: FacesSwitchesText = toml::from_str(&format!("set = 3072\n{face}")).unwrap();
+        assert!(matches!(
+            switch.edit(),
+            Ok(Edit::FacesSwitches {
+                set: 0xC00,
+                clear: 0,
+                ..
+            })
+        ));
+        let nothing: FacesSwitchesText = toml::from_str(face).unwrap();
+        assert!(nothing.edit().is_err());
+        let none: FacesTextureText = toml::from_str("texture = 5\nface = []\n").unwrap();
+        assert!(none.edit().is_err());
+        let many = face.repeat(MOST_FACES + 1);
+        let many: FacesSwitchesText = toml::from_str(&format!("set = 1\n{many}")).unwrap();
+        assert!(many.edit().is_err());
+    }
+
+    #[test]
     fn a_corner_light_entry_has_a_value_or_a_step() {
         let text = |body: &str| -> Result<CornerLightText, _> {
             toml::from_str(&format!(
@@ -1741,7 +1972,7 @@ mod tests {
         let mut bad = edit(Edit::Hide(stage_face(99)));
         bad.line = 3;
         let edits = [bad, edit(Edit::Hide(stage_face(2)))];
-        let done = apply(&mut image, &edits, &frame);
+        let done = apply(&mut image, &edits, &frame, &TABLE);
         assert_eq!(done.applied, 1);
         assert_eq!(done.skipped.len(), 1);
         assert_eq!(done.skipped[0].line, 3);
@@ -1786,7 +2017,7 @@ mod tests {
             })
         };
         let mut found = image.clone();
-        let done = apply(&mut found, &[merge(gone)], &frame);
+        let done = apply(&mut found, &[merge(gone)], &frame, &TABLE);
         assert_eq!((done.applied, done.skipped.len()), (1, 0));
         assert_eq!(done.notes.len(), 1);
         assert!(done.notes[0].2.contains("places"), "{:?}", done.notes);

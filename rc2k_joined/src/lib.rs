@@ -1524,7 +1524,8 @@ pub fn build_rally(
             })
             .collect();
         let frame = join_frame::RouteFrame::new(route, spans).map_err(BuildError::new)?;
-        let done = join_edit::apply(&mut combined, &by_hand.edits, &frame);
+        let kinds: Vec<u32> = textures.iter().map(|t| t.number).collect();
+        let done = join_edit::apply(&mut combined, &by_hand.edits, &frame, &kinds);
         report.edits = done.applied;
         report.edit_notes = done.notes_lines();
     }

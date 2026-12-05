@@ -10,8 +10,8 @@
 use crate::Direction;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
-    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, MergeAt, MergeText,
-    QuadText, Side, TextureText,
+    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesSwitchesText,
+    FacesTextureText, MOST_FACES, MergeAt, MergeText, QuadText, Side, TextureText,
 };
 use crate::joins::{GroundText, LightText, PictureText, RunText, SideText, TreeWallText};
 use rc2k_program::editor::entry::{
@@ -35,6 +35,8 @@ pub const KIND_GROUND: u16 = 7;
 pub const KIND_TREE_WALL: u16 = 8;
 pub const KIND_LIGHT: u16 = 9;
 pub const KIND_CORNER_LIGHT: u16 = 10;
+pub const KIND_FACES_TEXTURE: u16 = 11;
+pub const KIND_FACES_SWITCHES: u16 = 12;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -69,6 +71,13 @@ pub const F_VALUE: u16 = 24;
 /// A corner light's value (0 to 255) and step (-255 to 255); an entry has one of the two.
 pub const F_CORNER_TO: u16 = 36;
 pub const F_CORNER_STEP: u16 = 37;
+/// The kind of the texture faces are given, and the switch bits put on and taken off them. The
+/// faces of these two kinds are named in the fields of `F_CORNERS`, one text each.
+pub const F_TEXTURE_KIND: u16 = 38;
+pub const F_SWITCHES_SET: u16 = 39;
+pub const F_SWITCHES_CLEAR: u16 = 40;
+/// The most a texture's kind is (the game's texture numbers are far below it).
+const MOST_TEXTURE_KIND: i32 = 1 << 24;
 
 /// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
@@ -129,6 +138,25 @@ fn corner_fields(count: usize, needed: usize) -> Vec<Field> {
         .collect()
 }
 
+/// The fields of `count` faces, named face1 ..; the first is required (they use the corner fields'
+/// tags: a kind has either).
+fn face_fields(count: usize) -> Vec<Field> {
+    F_CORNERS
+        .iter()
+        .take(count)
+        .enumerate()
+        .map(|(i, tag)| {
+            field(
+                *tag,
+                &format!("face{}", i + 1),
+                &format!("Face {}", i + 1),
+                text(FACE_CHARS),
+                i == 0,
+            )
+        })
+        .collect()
+}
+
 fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>) -> EntryKind {
     fields.insert(
         0,
@@ -179,7 +207,7 @@ fn stretch() -> Vec<Field> {
     ]
 }
 
-/// The ten kinds, in the order of their numbers.
+/// The twelve kinds, in the order of their numbers.
 pub fn kinds() -> Vec<EntryKind> {
     known_kinds().to_vec()
 }
@@ -395,6 +423,50 @@ fn build_kinds() -> Vec<EntryKind> {
             .chain(corner_fields(MOST_MERGED, 1))
             .collect(),
         ),
+        kind(
+            KIND_FACES_TEXTURE,
+            "Texture of faces",
+            after,
+            MOST_FACES as u8,
+            vec![field(
+                F_TEXTURE_KIND,
+                "texture",
+                "Texture (its kind in the course's table)",
+                FieldType::Int {
+                    min: 0,
+                    max: MOST_TEXTURE_KIND,
+                },
+                true,
+            )]
+            .into_iter()
+            .chain(face_fields(MOST_FACES))
+            .collect(),
+        ),
+        kind(
+            KIND_FACES_SWITCHES,
+            "Switches of faces",
+            after,
+            MOST_FACES as u8,
+            vec![
+                field(
+                    F_SWITCHES_SET,
+                    "set",
+                    "Switch bits put on",
+                    FieldType::Int { min: 0, max: 65535 },
+                    false,
+                ),
+                field(
+                    F_SWITCHES_CLEAR,
+                    "clear",
+                    "Switch bits taken off",
+                    FieldType::Int { min: 0, max: 65535 },
+                    false,
+                ),
+            ]
+            .into_iter()
+            .chain(face_fields(MOST_FACES))
+            .collect(),
+        ),
     ]
 }
 
@@ -423,6 +495,8 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::TreeWall(_) => KIND_TREE_WALL,
         Entry::Light(_) => KIND_LIGHT,
         Entry::CornerLight(_) => KIND_CORNER_LIGHT,
+        Entry::FacesTexture(_) => KIND_FACES_TEXTURE,
+        Entry::FacesSwitches(_) => KIND_FACES_SWITCHES,
     }
 }
 
@@ -430,7 +504,14 @@ pub fn kind_id(entry: &Entry) -> u16 {
 pub fn is_after_build(kind: u16) -> bool {
     matches!(
         kind,
-        KIND_HIDE | KIND_CORNER | KIND_QUAD | KIND_TEXTURE | KIND_MERGE | KIND_CORNER_LIGHT
+        KIND_HIDE
+            | KIND_CORNER
+            | KIND_QUAD
+            | KIND_TEXTURE
+            | KIND_MERGE
+            | KIND_CORNER_LIGHT
+            | KIND_FACES_TEXTURE
+            | KIND_FACES_SWITCHES
     )
 }
 
@@ -647,6 +728,25 @@ fn corner_texts(v: &[(u16, Value)], most: usize) -> Vec<&str> {
         .collect()
 }
 
+/// The faces' names of the entry's face fields, in order.
+fn faces_of(v: &[(u16, Value)]) -> Result<Vec<FaceRef>, String> {
+    corner_texts(v, MOST_FACES)
+        .into_iter()
+        .map(parse_face)
+        .collect()
+}
+
+/// The faces' names as the entry's face fields.
+fn push_faces(v: &mut Vec<(u16, Value)>, faces: &[FaceRef]) -> Result<(), String> {
+    if faces.len() > MOST_FACES {
+        return Err(format!("an entry names {MOST_FACES} faces at most"));
+    }
+    for (tag, face) in F_CORNERS.iter().zip(faces) {
+        v.push((*tag, Value::Text(face_text(face)?)));
+    }
+    Ok(())
+}
+
 // ---- entries <-> values ------------------------------------------------------------------------
 
 type Values = Vec<(u16, Value)>;
@@ -720,6 +820,22 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             for (tag, k) in F_CORNERS.iter().zip(&c.corners) {
                 v.push((*tag, Value::Text(corner_text(k)?)));
             }
+        }
+        Entry::FacesTexture(t) => {
+            v.push((
+                F_TEXTURE_KIND,
+                Value::Int(i32::try_from(t.texture).map_err(|_| "the texture's kind")?),
+            ));
+            push_faces(&mut v, &t.faces)?;
+        }
+        Entry::FacesSwitches(f) => {
+            if f.set != 0 {
+                v.push((F_SWITCHES_SET, Value::Int(i32::from(f.set))));
+            }
+            if f.clear != 0 {
+                v.push((F_SWITCHES_CLEAR, Value::Int(i32::from(f.clear))));
+            }
+            push_faces(&mut v, &f.faces)?;
         }
         Entry::Run(r) => {
             v.push((F_STAGE, Value::Int(r.stage as i32)));
@@ -925,6 +1041,30 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             };
             entry.edit()?;
             Entry::CornerLight(entry)
+        }
+        KIND_FACES_TEXTURE => {
+            let entry = FacesTextureText {
+                faces: faces_of(v)?,
+                texture: u32::try_from(int_of(v, F_TEXTURE_KIND, "the texture's kind")?)
+                    .map_err(|_| "the texture's kind")?,
+            };
+            entry.edit()?;
+            Entry::FacesTexture(entry)
+        }
+        KIND_FACES_SWITCHES => {
+            let bits = |tag| match get(v, tag) {
+                Some(Value::Int(n)) => {
+                    u16::try_from(*n).map_err(|_| "the switch bits are 0 to 65535")
+                }
+                _ => Ok(0),
+            };
+            let entry = FacesSwitchesText {
+                faces: faces_of(v)?,
+                set: bits(F_SWITCHES_SET)?,
+                clear: bits(F_SWITCHES_CLEAR)?,
+            };
+            entry.edit()?;
+            Entry::FacesSwitches(entry)
         }
         KIND_RUN => Entry::Run(RunText {
             stage: stage(v)?,
@@ -1348,6 +1488,15 @@ mod tests {
                 to: Some(90),
                 step: None,
             })),
+            e(Entry::FacesTexture(FacesTextureText {
+                faces: vec![a.clone(), b.clone()],
+                texture: 32193,
+            })),
+            e(Entry::FacesSwitches(FacesSwitchesText {
+                faces: vec![b.clone()],
+                set: 0xC00,
+                clear: 0x80,
+            })),
             e(Entry::Run(RunText {
                 stage: 41,
                 side: SideText::Right,
@@ -1448,9 +1597,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_ten_with_unique_numbers_and_tags() {
+    fn the_kinds_are_twelve_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 10);
+        assert_eq!(kinds.len(), 12);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -1460,7 +1609,7 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 10);
+        assert_eq!(ids.len(), 12);
     }
 
     #[test]
