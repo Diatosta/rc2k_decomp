@@ -385,6 +385,15 @@ fn set_driven_time_left(race: &Race, course: &Course, value: u32) {
     }
 }
 
+/// Sets the driven car's stage time (hundredths of a second, the race clock the HUD shows).
+fn set_driven_stage_time(race: &Race, course: &Course, value: u32) {
+    let viewed = crate::race::blocks_store::CarBlocks::index_of(race.shared.view().view_blocks[0]);
+    match viewed {
+        Some(n) if course.in_race() => race.car_blocks_mut().cars[n].stage_time = value,
+        _ => race.shared.car_mut().stage_time = value,
+    }
+}
+
 fn state(o: &Owners<'static>, course: &Course) -> String {
     let race = o.race;
     let screens = &o.menus.screens;
@@ -510,6 +519,11 @@ fn run(o: &Owners<'static>, line: &str) {
         // The arcade's countdown, so a test can reach a level's end whatever the pilot's pace.
         ("time", [n]) => n.parse().ok().map(|n: u32| {
             set_driven_time_left(o.race, course, n);
+            "ok".to_string()
+        }),
+        // The race clock put at a time (in hundredths), so a test can see times past an hour.
+        ("clock", [n]) => n.parse().ok().map(|n: u32| {
+            set_driven_stage_time(o.race, course, n);
             "ok".to_string()
         }),
         ("key", [name, tail @ ..]) => scancode(name).map(|code| {

@@ -76,7 +76,7 @@ pub(super) fn clock_panel(
 }
 
 /// A split-time panel: the time `t` (digits from 0xC, sign 0 / 1), then its rectangles
-/// (`panels::lap_rects`) at `xs`, row `y`.
+/// (`panels::lap_sprites`: MM:SS.hh, or H:MM:SS from an hour on) at `xs`, row `y`.
 pub(super) fn lap_panel(
     frame: &Frame,
     hud: &mut Hud,
@@ -87,7 +87,8 @@ pub(super) fn lap_panel(
 ) -> Result<(), Refused> {
     time_digits(hud, t, panels::LAP_BASE);
     sign(hud, t, 0, 1);
-    for (rect, x) in panels::lap_rects(t).into_iter().zip(xs) {
+    let (sprites, count) = panels::lap_sprites(t, xs);
+    for (rect, x) in sprites.into_iter().take(count) {
         sprite(frame, hud, pen, rect, x, y)?;
     }
     Ok(())
