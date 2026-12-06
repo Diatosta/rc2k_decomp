@@ -17,6 +17,7 @@ use super::EditError;
 use super::image::{CourseImage, FACE, FaceBytes, Point, is_drawn};
 use super::look::{AddedFace, is_object};
 use crate::gfx::big_picture::BigPicture;
+use crate::math::portable;
 use crate::race::extended_course::{Extras, OBJECT_SLOTS, SKIN_KINDS};
 use crate::race::stage_files::StagePrefsFile;
 use crate::race::stage_objects::FIXED_PICTURES;
@@ -109,7 +110,7 @@ pub fn model_file(kind: u32) -> String {
 pub fn picture_places(prefs: &StagePrefsFile) -> Vec<(u16, u32)> {
     SKIN_KINDS
         .iter()
-        .flat_map(|range| range.clone())
+        .flat_map(Clone::clone)
         .filter_map(|kind| Some((kind, prefs.skin(kind).filter(|&p| p != 0)?)))
         .collect()
 }
@@ -312,8 +313,8 @@ pub fn render<'a>(model: &Model, picture: impl Fn(u32) -> Option<&'a BigPicture>
     if model.points.is_empty() {
         return out;
     }
-    let (sin, cos) = TURN.sin_cos();
-    let (tilt_sin, tilt_cos) = TILT.sin_cos();
+    let (sin, cos) = (portable::sinf(TURN), portable::cosf(TURN));
+    let (tilt_sin, tilt_cos) = (portable::sinf(TILT), portable::cosf(TILT));
     // Turned about the vertical, then tilted: x right, y up the picture, depth away.
     let view = |p: [f32; 3]| -> [f32; 3] {
         let (x, z) = (p[0] * cos + p[2] * sin, -p[0] * sin + p[2] * cos);
@@ -472,6 +473,7 @@ pub struct ObjectPlan {
 /// tables) are `prefs`. `skins` are the pictures the model needs (`ObjectChoice::best_source`).
 /// Refused: a ground that is not a drawn face of the course, and a stage whose table has no slot
 /// to give (every one holds a kind that objects stand on the course as).
+#[allow(clippy::too_many_arguments)] // the choice's parts, where and how it stands: one plan
 pub fn plan(
     image: &CourseImage,
     prefs: &StagePrefsFile,
@@ -631,21 +633,21 @@ mod tests {
         let mut file = vec![0u8; 0x2C];
         file[4..8].copy_from_slice(&4u32.to_le_bytes());
         file[8..12].copy_from_slice(&1u32.to_le_bytes());
-        for (x, y) in [(-1, 0), (1, 0), (1, 2), (-1, 2)] {
+        for (x, y) in [(-1i32, 0i32), (1, 0), (1, 2), (-1, 2)] {
             for v in [x * 65536, y * 65536, 0] {
-                file.extend_from_slice(&(v as i32).to_le_bytes());
+                file.extend_from_slice(&v.to_le_bytes());
             }
         }
         file.extend_from_slice(&4u32.to_le_bytes());
         file.extend_from_slice(&(texture | variant << 16).to_le_bytes());
         file.extend_from_slice(&[0; 8]);
-        for (n, (u, v)) in [(0, 255), (255, 255), (255, 0), (0, 0)]
+        for (n, (u, v)) in [(0i32, 255i32), (255, 255), (255, 0), (0, 0)]
             .into_iter()
             .enumerate()
         {
             file.extend_from_slice(&(n as u32).to_le_bytes());
-            file.extend_from_slice(&((u << 16) as i32).to_le_bytes());
-            file.extend_from_slice(&((v << 16) as i32).to_le_bytes());
+            file.extend_from_slice(&(u << 16).to_le_bytes());
+            file.extend_from_slice(&(v << 16).to_le_bytes());
             file.extend_from_slice(&[0; 4]);
         }
         file

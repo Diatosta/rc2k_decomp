@@ -120,12 +120,16 @@ fn before_entries(places: &[u32]) -> Vec<DocEntry> {
 }
 
 /// An object put on the ground of `image` (a course built from the same stages): standing on the
-/// first face that has ground under its middle.
+/// last face that has ground under its middle.
 fn object_entry(image: &CourseImage, join: u32) -> DocEntry {
+    // A face from the end of the course: the document's way stands the object on the course the first
+    // phase built, the joins file's on the course its edits have changed, so the ground must be one
+    // no entry of the first join's edits (the course's start) takes away.
     let among: Vec<usize> = (0..image.faces.len()).collect();
     let at = image
         .faces
         .iter()
+        .rev()
         .filter(|f| rc2k_joined::course::is_ground(f))
         .find_map(|face| {
             let corners = face_corners(image, face);
@@ -140,7 +144,8 @@ fn object_entry(image: &CourseImage, join: u32) -> DocEntry {
         join,
         entry: Entry::Object(ObjectText {
             kind: 88,
-            at,
+            // A document keeps a place in whole millimetres: the joins text gets the same.
+            at: at.map(|v| (v * 1000.0).round() / 1000.0),
             turn: 30.0,
             record: None,
             skins: vec![[18, 311]],
@@ -533,7 +538,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 14);
+    assert_eq!(mode.kinds.len(), 15);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the
