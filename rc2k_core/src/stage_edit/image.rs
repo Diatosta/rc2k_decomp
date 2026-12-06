@@ -688,8 +688,9 @@ pub(crate) mod tests {
 
     #[test]
     fn spare_points_are_put_after_those_of_a_file_whether_plain_or_a_container() {
-        let image = straight(8, 0, 0);
-        let plain = image.pack();
+        // The file's own numbering is the one kept (packing may number the points otherwise).
+        let plain = straight(8, 0, 0).pack();
+        let image = CourseImage::parse(&plain).unwrap();
         let more = with_spare_points(&plain, 7).unwrap();
         let (again, _) = CourseImage::parse_file(&more).unwrap();
         assert_eq!(again.faces, image.faces);
