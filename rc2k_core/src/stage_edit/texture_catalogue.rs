@@ -162,10 +162,14 @@ fn in_scope(entry: &Entry, scope: &Scope) -> bool {
         Scope::All | Scope::Favourites | Scope::Collection(_) => true,
         Scope::Rally(rally) => entry.places.iter().any(|p| rally_of(p.course) == *rally),
         Scope::Stage(course) => entry.places.iter().any(|p| p.course == *course),
-        Scope::Mod(id) => matches!(&entry.id, TextureId::Mod { mod_id, .. } if mod_id == id),
+        Scope::Mod(id) => match &entry.id {
+            TextureId::Mod { mod_id, .. } => mod_id == id,
+            TextureId::Added(added) => added.split('/').next() == Some(id.as_str()),
+            TextureId::Game(_) => false,
+        },
         Scope::Default(list) => match entry.id {
             TextureId::Game(kind) => list.has(kind, &entry.facts),
-            TextureId::Mod { .. } => false,
+            TextureId::Mod { .. } | TextureId::Added(_) => false,
         },
     }
 }
@@ -176,6 +180,7 @@ impl Entry {
         match &self.id {
             TextureId::Game(kind) => format!("picture {:04}, place {}", kind / 16, kind % 16),
             TextureId::Mod { picture, .. } => format!("picture {picture:04}"),
+            TextureId::Added(id) => id.clone(),
         }
     }
 
@@ -202,6 +207,7 @@ impl Entry {
                 }
             }
             TextureId::Mod { mod_id, stage, .. } => format!("mod {mod_id}, stage {stage}"),
+            TextureId::Added(id) => format!("mod {}", id.split('/').next().unwrap_or(id)),
         }
     }
 }

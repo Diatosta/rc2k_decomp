@@ -303,6 +303,19 @@ impl Store {
                 };
                 Ok(thumbnail::thumbnail(sheet, region))
             }
+            TextureId::Added(id) => {
+                let number = crate::mods::assets()
+                    .picture_number(id)
+                    .ok_or("its mod is not in force")?;
+                let sheet = self.sheet(&format!("p{number}"), || picture_paths(number))?;
+                let region = Region {
+                    x: 0,
+                    y: 0,
+                    width: sheet.width,
+                    height: sheet.height,
+                };
+                Ok(thumbnail::thumbnail(sheet, region))
+            }
         }
     }
 

@@ -51,16 +51,24 @@ pub struct Entry {
     /// The pictures the model names outright (loaded with the stage when it has not got them).
     pub places: Vec<u32>,
     pub thumb: Arc<ThumbSource>,
+    /// For a model a mod adds: its id and title (a game object has none).
+    pub from_mod: Option<(String, String)>,
 }
 
 impl Entry {
     /// The line that names the object: its kind and its size.
     pub fn name(&self) -> String {
-        format!("Object {}", self.choice.kind)
+        match &self.from_mod {
+            Some((_, title)) => title.clone(),
+            None => format!("Object {}", self.choice.kind),
+        }
     }
 
     /// Where it stands in the game, in a few words.
     pub fn where_it_is(&self) -> String {
+        if let Some((id, _)) = &self.from_mod {
+            return format!("from mod {}", id.split('/').next().unwrap_or(id));
+        }
         let stages: Vec<String> = self
             .choice
             .sources
@@ -89,6 +97,8 @@ pub struct Catalogue {
     models_waiting: Vec<ObjectChoice>,
     models_total: usize,
     pub entries: Vec<Entry>,
+    /// Whether the models the mods add are listed.
+    mods_listed: bool,
     /// Why an object could not be listed (a model or a stage's course that could not be read).
     pub unreadable: Vec<String>,
 }
@@ -96,7 +106,10 @@ pub struct Catalogue {
 impl Catalogue {
     /// Whether every stage and model has been read.
     pub fn is_ready(&self) -> bool {
-        self.started && self.waiting.is_empty() && self.models_waiting.is_empty()
+        self.started
+            && self.waiting.is_empty()
+            && self.models_waiting.is_empty()
+            && self.mods_listed
     }
 
     /// How far the reading is, for the panel: what it is reading and how many of how many.
@@ -143,10 +156,62 @@ impl Catalogue {
                 }
             } else if let Some(choice) = self.models_waiting.pop() {
                 self.read_model(choice);
+            } else if !self.mods_listed {
+                self.mods_listed = true;
+                self.list_mod_models();
             } else {
                 return;
             }
         }
+    }
+
+    /// The models the mods in force add, listed like the game's: each drawn with the pictures its
+    /// mod gives its texture kinds (its skins), put with a marker record of any game object.
+    fn list_mod_models(&mut self) {
+        let Some(record) = self.entries.first().map(|e| e.choice.record) else {
+            return;
+        };
+        let assets = crate::mods::assets();
+        for asset in &assets.models {
+            let key = model_file(asset.kind);
+            let loaded = GameFiles
+                .load(&key, MAX_FILE_BYTES)
+                .map_err(|e| format!("{key}: {e:?}"))
+                .and_then(|mut file| {
+                    assets.patch_model(asset.kind, &mut file)?;
+                    Model::parse(&file, asset.kind).map_err(|e| e.0)
+                });
+            let model = match loaded {
+                Ok(model) => model,
+                Err(why) => {
+                    let line = format!("the model {}: {why}", asset.id);
+                    crate::program_log::log(&format!("editor: the object list: {line}"));
+                    self.unreadable.push(line);
+                    continue;
+                }
+            };
+            let places = model_pictures(&model);
+            let pictures: Vec<(u32, u32)> = model_words(&model)
+                .iter()
+                .filter_map(|&w| Some((u32::from(w), picture_of(w, &[])?)))
+                .chain(places.iter().map(|&n| (by_picture(n), n)))
+                .collect();
+            let size = model.size();
+            self.entries.push(Entry {
+                choice: ObjectChoice {
+                    kind: asset.kind,
+                    record,
+                    sources: Vec::new(),
+                },
+                size,
+                source: 0,
+                skins: Vec::new(),
+                places,
+                thumb: Arc::new(ThumbSource { model, pictures }),
+                from_mod: Some((asset.id.clone(), asset.title.clone())),
+            });
+        }
+        self.entries.sort_by_key(|e| e.choice.kind);
     }
 
     /// A stage's settings and the records of its objects, when the game has the stage.
@@ -220,6 +285,7 @@ impl Catalogue {
             skins,
             places,
             thumb: Arc::new(ThumbSource { model, pictures }),
+            from_mod: None,
         });
         self.entries.sort_by_key(|e| e.choice.kind);
     }
@@ -326,7 +392,7 @@ impl ObjectTool {
 /// add).
 pub fn stage_prefs(editor: &Editor) -> Option<StagePrefsFile> {
     let mut prefs = StagePrefsFile::from_held(&editor.prefs_bytes).ok()?;
-    prefs.add_objects(&editor.extras_to_save()).ok()?;
+    prefs.add_objects(&editor.extras_with_numbers()).ok()?;
     Some(prefs)
 }
 

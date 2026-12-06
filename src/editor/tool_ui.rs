@@ -267,10 +267,13 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
                             entry.size.1,
                             entry.where_it_is()
                         ));
-                        ui.text_disabled(format!(
-                            "Drawn with the pictures of stage {} (a stage keeps its own where it has one)",
-                            entry.source
-                        ));
+                        ui.text_disabled(match &entry.from_mod {
+                            Some((id, _)) => format!("Added by a mod: {id}"),
+                            None => format!(
+                                "Drawn with the pictures of stage {} (a stage keeps its own where it has one)",
+                                entry.source
+                            ),
+                        });
                         if let Some(n) = here.get(&entry.choice.kind) {
                             ui.text(format!("{n} in this stage (right-click: show one)"));
                         }

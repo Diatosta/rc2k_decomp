@@ -170,6 +170,9 @@ fn build_catalogue() -> Catalogue {
             }
         }
     }
+    for picture in &crate::mods::assets().pictures {
+        catalogue.add_mod(TextureId::Added(picture.id.clone()));
+    }
     catalogue
 }
 
@@ -209,6 +212,12 @@ impl Browser {
                     TextureId::Mod { mod_id, .. } => {
                         if !self.mods.contains(mod_id) {
                             self.mods.push(mod_id.clone());
+                        }
+                    }
+                    TextureId::Added(id) => {
+                        let mod_id = id.split('/').next().unwrap_or(id).to_owned();
+                        if !self.mods.contains(&mod_id) {
+                            self.mods.push(mod_id);
                         }
                     }
                 }
@@ -476,6 +485,7 @@ fn id_name(id: &TextureId) -> String {
             stage,
             picture,
         } => format!("picture {picture:04} of stage {stage} of mod {mod_id}"),
+        TextureId::Added(id) => format!("picture {id}"),
     }
 }
 
@@ -956,6 +966,7 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
     let wanted = match id {
         TextureId::Game(kind) => Some(*kind),
         TextureId::Mod { .. } => own_picture.map(|p| p * 16),
+        TextureId::Added(_) => None,
     };
     let number = wanted.and_then(|kind| table.iter().skip(1).position(|&k| k == kind));
     let faces = looks_to_change(editor);
@@ -1001,7 +1012,52 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
             stage,
             picture,
         } => add_mod_picture(editor, mod_id, stage, *picture, faces[0]),
+        TextureId::Added(added) => add_added_picture(editor, added, faces[0]),
     }
+}
+
+/// The picture a mod adds (`mods::added`) copied into this stage of a mod as a texture, like the first
+/// selected face's texture, then put on the selected faces. A game stage's edits cannot add textures:
+/// there the picture is used as an object's skin instead (the objects of the mod's models carry it).
+fn add_added_picture(editor: &mut Editor, id: &str, face: u32) {
+    if !matches!(editor.target, Target::Stage(_)) {
+        editor.message =
+            "a game stage's edits cannot add a texture: put this picture on a stage of a \
+                          mod (a copy of the stage), or use a model of the mod, which carries it"
+                .to_owned();
+        return;
+    }
+    let assets = crate::mods::assets();
+    let Some(asset) = assets.pictures.iter().find(|p| p.id == id) else {
+        editor.message = format!("the picture {id} is not in a mod in force");
+        return;
+    };
+    if crate::mods::is_archive(asset.mod_id.as_str()) {
+        editor.message =
+            "a mod kept in an archive: its pictures cannot be copied from there".to_owned();
+        return;
+    }
+    let Ok(root) = save::mods_root() else {
+        editor.message = "the mods folder is not known".to_owned();
+        return;
+    };
+    let path = asset
+        .file
+        .split('/')
+        .fold(root.join(asset.mod_id.as_str()), |p, part| p.join(part));
+    let texture = editor
+        .image
+        .faces
+        .get(face as usize)
+        .map(texture_of)
+        .filter(|&t| t != 0);
+    let Some(texture) = texture else {
+        editor.message = "the selected face has no texture to be like".to_owned();
+        return;
+    };
+    editor.chosen_texture = Some(texture);
+    editor.add_picture = Some(path.to_string_lossy().into_owned());
+    editor.put_after_add = true;
 }
 
 /// The picture of a stage of another mod copied into this stage of a mod as a texture, like the first
