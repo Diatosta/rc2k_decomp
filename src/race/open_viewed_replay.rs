@@ -13,7 +13,7 @@
 //! Takes the replay (`race::replay_path`'s number).
 
 use crate::errors::Refused;
-use crate::files::handle;
+use crate::files::handle::{self, FileId};
 use crate::race::owner::Race;
 use crate::race::replay_path::replay_path;
 
@@ -58,7 +58,8 @@ pub fn open_viewed_replay(
         Blocks, CAMERA_DWORDS, CAR_HEADER_LEN, copied_first, index_blocks, last_race_missing,
         opened_marks, read_good, version_good,
     };
-    let failed = || -> Result<Opened, Refused> {
+    let failed = |why: &str| -> Result<Opened, Refused> {
+        crate::program_log::log(&format!("replay damaged: {why}"));
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         Ok(Opened::Damaged)
     };
@@ -86,13 +87,13 @@ pub fn open_viewed_replay(
         let last_race = crate::race::replay_path::last_race(replay);
         if let Err(failure) = crate::files::copy_file::copy_file(&path, &last_race)? {
             crate::files::log_failure("copying the replay", &path, &failure);
-            return failed();
+            return failed("the replay could not be copied to the last race's place");
         }
         path = last_race;
     }
     let Some(file) = handle::open_by_mode(&path, 0)? else {
         return if copied_first(found.number) {
-            failed()
+            failed("the file would not open")
         } else {
             missing()
         };
@@ -114,7 +115,7 @@ pub fn open_viewed_replay(
         true,
     ) || !version_good(shared.replays().header.get_u32(VERSION_AT))
     {
-        return failed();
+        return failed("its header is short, or its magic or version is unknown");
     }
     // The blocks of a replay with the extra tape hold it after their frame.
     race.viewer_buffers_mut().extra_tape =
@@ -144,7 +145,7 @@ pub fn open_viewed_replay(
             .then(|| rc2k_core::race::replay_v2::Extension::parse(&bytes))
             .flatten();
         let Some(extension) = extension else {
-            return failed();
+            return failed("its extension does not read");
         };
         replay.v2().lock().ext = Some(extension);
     }
@@ -166,19 +167,7 @@ pub fn open_viewed_replay(
     // (the file's last eight bytes) says how long it is. `index_len` is what is read into the
     // index, `back` how far from the end it begins.
     let (back, index_len, most) = if own {
-        let blocks = handle::seek(file, -(TRAILER_LEN as i32), 2).and_then(|_| {
-            let mut last = [0u8; TRAILER_LEN];
-            let (_, failed) = handle::read_slice(file, &mut last);
-            (!failed).then(|| trailer_blocks(last)).flatten()
-        });
-        match blocks {
-            Some(blocks) => (
-                own_index_len(blocks) as u32,
-                (own_index_len(blocks) - TRAILER_LEN) as u32,
-                blocks,
-            ),
-            None => (OWN_INDEX_LEN as u32, OWN_INDEX_LEN as u32, BASE_BLOCKS),
-        }
+        own_index_size(file)
     } else {
         (INDEX_LEN, INDEX_LEN, rc2k_core::race::replay::MOST_BLOCKS)
     };
@@ -192,7 +181,7 @@ pub fn open_viewed_replay(
             .read_from(file, index_len as usize)
     });
     let Some(read) = read else {
-        return failed();
+        return failed("its index could not be read");
     };
     if !good(
         read,
@@ -200,11 +189,11 @@ pub fn open_viewed_replay(
         &|| race.shared.replay_file().index.magic,
         false,
     ) {
-        return failed();
+        return failed("its index does not begin with RCIB");
     }
     let held = index_blocks(shared.replay_file().index.block_count, most);
     match held {
-        Blocks::Bad => return failed(),
+        Blocks::Bad => return failed("its block count is none"),
         Blocks::Held(n) => shared.replay_file_mut().index.block_count = n,
         Blocks::Kept => {}
     }
@@ -213,7 +202,7 @@ pub fn open_viewed_replay(
     race.viewer_buffers_mut().ensure_blocks(block_count);
     for block in 0..block_count {
         if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, block) }? {
-            return failed();
+            return failed("a block does not read");
         }
         {
             let mut buffers = race.viewer_buffers_mut();
@@ -232,7 +221,7 @@ pub fn open_viewed_replay(
     race.viewer_buffers_mut().mark_out = mark_out;
     race.viewer_buffers_mut().block_used = 0;
     if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, 0) }? {
-        return failed();
+        return failed("its first block does not read");
     }
     // The file's header is bytes (a byte-level copy of its stage part), kept in `Replays.header`.
     let stage =
@@ -254,6 +243,26 @@ pub fn open_viewed_replay(
     Ok(Opened::Yes)
 }
 
+/// How the own format's index lies at the end of the replay file `file`: how far from the end it
+/// begins, the bytes read into the index (the trailer of a long one is not) and the most blocks
+/// it holds. The usual index is the file's last `OWN_INDEX_LEN` bytes; a file ending with the
+/// trailer has the long one, which the trailer sizes.
+fn own_index_size(file: FileId) -> (u32, u32, u32) {
+    let long = handle::seek(file, -(TRAILER_LEN as i32), 2).and_then(|_| {
+        let mut last = [0u8; TRAILER_LEN];
+        let (_, ok) = handle::read_slice(file, &mut last);
+        ok.then(|| trailer_blocks(last)).flatten()
+    });
+    match long {
+        Some(blocks) => (
+            own_index_len(blocks) as u32,
+            (own_index_len(blocks) - TRAILER_LEN) as u32,
+            blocks,
+        ),
+        None => (OWN_INDEX_LEN as u32, OWN_INDEX_LEN as u32, BASE_BLOCKS),
+    }
+}
+
 /// The cars' header (`CAR_HEADER_LEN` bytes) into the replay work's fields from `header_stage` on:
 /// the header's settings, the sealed part, the patch switches and the unread rest, a dword each
 /// with no gap, up to the camera wishes.
@@ -265,4 +274,79 @@ fn put_header_stage(race: &Race, header: &[u8]) {
             .iter()
             .map(|bytes| u32::from_le_bytes(*bytes)),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_core::race::replay_v2::own_index_bytes;
+
+    /// A file of `junk` bytes and then the own format's index of `blocks` blocks, opened to read.
+    fn with_index(name: &str, blocks: u32) -> (std::path::PathBuf, FileId) {
+        let path = std::env::temp_dir().join(format!("rc2k_{name}_{}", std::process::id()));
+        let mut bytes = vec![7u8; 1000];
+        bytes.extend(own_index_bytes(
+            [
+                rc2k_core::race::replay::INDEX_MAGIC,
+                0,
+                blocks,
+                100 * blocks,
+            ],
+            blocks,
+            &vec![0; 2 * blocks as usize],
+        ));
+        std::fs::write(&path, bytes).unwrap();
+        let file = handle::open_by_mode(path.to_str().unwrap().as_bytes(), 0)
+            .unwrap()
+            .expect("the file opens");
+        (path, file)
+    }
+
+    /// The index of a replay of more blocks than the usual one holds is found by its trailer; the
+    /// usual one by its place.
+    #[test]
+    fn the_index_is_found_by_its_trailer_or_its_place() {
+        let _lock = crate::test_support::test_lock();
+        for (name, blocks, expected) in [
+            (
+                "usual_index",
+                12,
+                (OWN_INDEX_LEN, OWN_INDEX_LEN, BASE_BLOCKS),
+            ),
+            (
+                "full_index",
+                BASE_BLOCKS,
+                (OWN_INDEX_LEN, OWN_INDEX_LEN, BASE_BLOCKS),
+            ),
+            (
+                "long_index",
+                BASE_BLOCKS + 7,
+                (
+                    16 + 8 * (BASE_BLOCKS as usize + 7) + 8,
+                    16 + 8 * (BASE_BLOCKS as usize + 7),
+                    BASE_BLOCKS + 7,
+                ),
+            ),
+        ] {
+            let (path, file) = with_index(name, blocks);
+            let (back, read, most) = own_index_size(file);
+            assert_eq!(
+                (back as usize, read as usize, most),
+                (expected.0, expected.1, expected.2),
+                "{name}"
+            );
+            // The index read from there begins with its magic and counts the blocks.
+            handle::seek(file, back.wrapping_neg() as i32, 2).unwrap();
+            let mut index = crate::race::replay_file_store::ReplayIndex::clone(
+                &crate::race::replay_file_store::ReplayFileBlock::new().index,
+            );
+            let (n, ok) = index.read_from(file, read as usize);
+            assert!(ok && n == read, "{name}");
+            assert_eq!(index.magic, rc2k_core::race::replay::INDEX_MAGIC, "{name}");
+            assert_eq!(index.block_count, blocks, "{name}");
+            assert!(index.room() > blocks as usize, "{name}");
+            handle::close(file);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
 }

@@ -396,7 +396,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - **A replay has no length limit.** The own format held 90 minutes (5400 blocks); the index of a longer
   replay is made as long as the race, with a trailer that says so (a replay of 90 minutes or less is
   written as it always was). The tables the viewer edits with (places, cameras, undo, clipboard) grow
-  with it; a 3 hour replay takes about half a megabyte of them. [Replay files](Replay-files#the-file).
+  with it; a 3 hour replay takes about half a megabyte of them. The viewer's panel shows a time of an hour or more as H:MM:SS (the hundredths left out; the original's replays never reached an hour). [Replay files](Replay-files#the-file), [Fixed bugs](Fixed-bugs#the-replay-viewer-hid-the-hours-of-a-long-replays-times).
 - **Auto-saving replays.** The advanced page's "auto-saving replays" switch (off at first; `auto_save_replays`
   in `rc2k.toml`) saves the replay of each stage the player's car finished, in any mode that records one, as the
   replay menu's save would (the same files and formats: the own format, and the 1999 one beside it where it can hold
