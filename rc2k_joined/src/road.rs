@@ -2120,23 +2120,22 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     })
                 })
             });
-            // Beyond the end's fade the stage nearer (up to the road's middle) lays its land's and edge strip's pictures along
-            // the road in the cycle it has at the join, row after row from the join.
+            // Beyond the end's fade the stage nearer (up to the road's middle) lays its edge strip's
+            // pictures along the road in the cycle it has at the join, row after row from it. (The
+            // land beside has its own band of pictures on the stage, at other places across and on
+            // another slope: only the strip, whose place is the road's edge, is carried on.)
             let cycle_pick = cycle_pick.or_else(|| {
-                let side = cycle_side.or(edge_side)?;
-                let far = if edge_side.is_some() {
-                    &dominant.edge_cycle[side]
-                } else {
-                    &dominant.rim_cycle[side]
-                };
+                let side = edge_side?;
+                let cycle = &dominant.edge_cycle[side];
                 let metres = if t < 0.5 {
                     row_middle
                 } else {
                     total - row_middle
                 };
                 let row = (metres / row_length).floor() as usize;
-                let picture =
-                    far.get((far.len().checked_sub(1)? + far.len() - row % far.len()) % far.len())?;
+                let picture = cycle.get(
+                    (cycle.len().checked_sub(1)? + cycle.len() - row % cycle.len()) % cycle.len(),
+                )?;
                 Some(Style {
                     light: style.light,
                     ..*picture
