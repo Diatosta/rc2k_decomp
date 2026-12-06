@@ -128,37 +128,33 @@ pub fn model_words(model: &Model) -> Vec<u16> {
     words
 }
 
-/// Whether a texture kind has a place in the stage's picture lists (a stage names its picture).
-fn is_listed(kind: u16) -> bool {
-    SKIN_KINDS.iter().any(|r| r.contains(&kind))
-}
-
-/// Whether a plain texture word names its picture by its number: a kind past the stage's lists
-/// that has no fixed picture is drawn with the picture of the same number (a lorry's `TX0144`),
-/// which the stage must load.
-fn is_picture_number(kind: u16) -> bool {
-    !is_listed(kind) && !FIXED_PICTURES.iter().any(|&(k, _)| k == usize::from(kind))
-}
-
 /// The pictures a model's faces name outright (a texture word with the face's flag set is a picture's
-/// number, `TXnnnn`, as it is, and so is a plain word past the stage's lists with no fixed picture;
-/// the other faces take theirs from the stage's lists by texture kind).
+/// number, `TXnnnn`, as it is; the other faces take theirs from the stage's lists by texture kind).
 pub fn model_pictures(model: &Model) -> Vec<u32> {
     let mut pictures: Vec<u32> = model
         .faces
         .iter()
-        .filter_map(|f| {
-            if f.texture >> PLACE_SHIFT != 0 {
-                Some(f.texture & 0xFFFF)
-            } else {
-                let word = f.texture as u16;
-                is_picture_number(word).then_some(u32::from(word))
-            }
-        })
+        .filter(|f| f.texture >> PLACE_SHIFT != 0)
+        .map(|f| f.texture & 0xFFFF)
         .collect();
     pictures.sort_unstable();
     pictures.dedup();
     pictures
+}
+
+/// The pictures a game model's plain texture words name by their numbers: a word that has no fixed
+/// picture and no picture in the lists of the stage that draws the model (`given`: the kinds that
+/// stage's lists give a picture) is drawn with the picture of the same number (a lorry's `TX0144`),
+/// which the stage must load.
+pub fn numbered_pictures(words: &[u16], given: &[(u16, u32)]) -> Vec<u32> {
+    words
+        .iter()
+        .filter(|&&w| {
+            !FIXED_PICTURES.iter().any(|&(k, _)| k == usize::from(w))
+                && !given.iter().any(|&(k, _)| k == w)
+        })
+        .map(|&w| u32::from(w))
+        .collect()
 }
 
 /// The key a thumbnail's picture lookup takes for a face that names picture `number` outright.
@@ -197,14 +193,13 @@ impl ObjectChoice {
 }
 
 /// The picture a texture kind has in a stage whose lists give `pictures`: the fixed picture of the
-/// kinds that have one, else the list's, else (a kind past the lists) the picture of its number.
+/// kinds that have one, else the list's.
 pub fn picture_of(kind: u16, pictures: &[(u16, u32)]) -> Option<u32> {
     FIXED_PICTURES
         .iter()
         .find(|&&(k, _)| k == usize::from(kind))
         .map(|&(_, p)| p)
         .or_else(|| pictures.iter().find(|&&(k, _)| k == kind).map(|&(_, p)| p))
-        .or_else(|| is_picture_number(kind).then_some(u32::from(kind)))
 }
 
 /// One face of a model: the texture kind it names and its corners (a point of the model, and the
@@ -662,19 +657,14 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_past_the_lists_is_drawn_with_the_picture_of_its_number() {
-        // A lorry's kind 144 has no place in the lists and no fixed picture: picture 144.
-        assert_eq!(picture_of(144, &[]), Some(144));
-        // The gaps between the lists are past them too.
-        assert_eq!(picture_of(0x3A, &[]), Some(0x3A));
-        assert_eq!(picture_of(0x75, &[]), Some(0x75));
-        let model = Model::parse(&quad_file(144, 0), 34).unwrap();
-        assert_eq!(model_pictures(&model), [144]);
-        // A listed kind names none; a flagged word names its picture; both are told once.
-        let listed = Model::parse(&quad_file(7, 0), 34).unwrap();
-        assert!(model_pictures(&listed).is_empty());
-        let flagged = Model::parse(&quad_file(129, 1), 2).unwrap();
-        assert_eq!(model_pictures(&flagged), [129]);
+    fn a_kind_no_list_gives_a_picture_is_drawn_with_the_picture_of_its_number() {
+        // A lorry's kind 144 has no picture in the stage's lists and no fixed picture: picture 144.
+        assert_eq!(numbered_pictures(&[144], &[]), [144]);
+        // A kind the stage's lists give a picture, or with a fixed one, names none.
+        assert!(numbered_pictures(&[7], &[(7, 300)]).is_empty());
+        assert!(numbered_pictures(&[FIXED_PICTURES[0].0 as u16], &[]).is_empty());
+        // A kind the lists have a place for but leave empty is drawn so as well (a house's kind 107).
+        assert_eq!(numbered_pictures(&[7, 107], &[(7, 300)]), [107]);
     }
 
     /// A model file of one quad naming texture kind `texture` (with `variant` in the face's high

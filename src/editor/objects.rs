@@ -10,7 +10,7 @@ use rc2k_core::race::stage_files::StagePrefsFile;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::objects::{
     Model, ObjectChoice, StageObjects, by_picture, catalogue, model_file, model_pictures,
-    model_words, picture_of,
+    model_words, numbered_pictures, picture_of,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -271,11 +271,16 @@ impl Catalogue {
             return;
         };
         let source_stage = source.stage;
-        let places = model_pictures(&model);
+        // The pictures the model names outright, and those its plain words name by their numbers.
+        let numbered = numbered_pictures(&words, &source.pictures);
+        let outright = model_pictures(&model);
+        let mut places = outright.clone();
+        places.extend(numbered.iter().copied().filter(|n| !outright.contains(n)));
         let pictures: Vec<(u32, u32)> = words
             .iter()
             .filter_map(|&w| Some((u32::from(w), picture_of(w, &source.pictures)?)))
-            .chain(places.iter().map(|&n| (by_picture(n), n)))
+            .chain(numbered.iter().map(|&n| (n, n)))
+            .chain(outright.iter().map(|&n| (by_picture(n), n)))
             .collect();
         let size = model.size();
         self.entries.push(Entry {

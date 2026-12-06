@@ -356,7 +356,7 @@ and the stage's picture lists give the pictures the models name by a texture kin
 stands as that slot. An object of another kind **takes a free slot** (one that holds no kind, else one nothing on the course stands
 as) and the table is set so; the places of the stage's picture lists the model names by texture kind that the stage leaves empty are given the pictures
 of the stage the object is from, and a place the stage has a picture in keeps it (the object is then drawn in the stage's own look: the
-message says which). A model that names a texture kind past the picture lists (a lorry's kind 144, which has no place in the lists and no fixed picture) is drawn with the picture of the same number (`TX0144`), so the stage loads that picture as an `[[object_picture]]` entry: the object is drawn textured in the editor, in the thumbnail and in the race. **The limit**: the table has 54 slots; when objects stand as all of them the tool refuses with that reason ("take
+message says which). A model that names a texture kind no list gives a picture (a lorry's kind 144 has no place in the lists and no fixed picture; a house's kind 107 has a place the source stage leaves empty) is drawn with the picture of the same number (`TX0144`), so the stage loads that picture as an `[[object_picture]]` entry: the object is drawn textured in the editor, in the thumbnail and in the race. **The limit**: the table has 54 slots; when objects stand as all of them the tool refuses with that reason ("take
 away the objects of one kind first"). The models also have to fit the game's room for objects when the stage loads, as every
 stage's do.
 
