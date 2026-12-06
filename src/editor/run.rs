@@ -109,6 +109,9 @@ pub(super) mod key {
     pub const PAGE_DOWN: usize = 0x6C;
 }
 
+/// The race's steps in a second (the step clock counts hundredths).
+const STEPS_PER_SECOND: f64 = 100.0;
+
 /// How fast the gamepad's right stick turns the camera at full travel, in radians a second.
 const PAD_TURN: f64 = 2.0;
 
@@ -1716,6 +1719,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     race.shared.vars_mut().scene_switch = false;
     crate::drive::race_parts::restart_clock(race, &system.session.picture_clock);
     let mut last = Instant::now();
+    // The race's step clock (what the animated textures follow) runs on in the editor, at the
+    // race's rate.
+    let mut steps = 0.0_f64;
     loop {
         crate::drive::race_parts::restart_clock(race, &system.session.picture_clock);
         if !system.session.flags.window_active.is_set() {
@@ -1726,6 +1732,8 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         crate::drive::race_parts::input_update(o);
         let seconds = last.elapsed().as_secs_f64().min(LONGEST_FRAME);
         last = Instant::now();
+        steps += seconds * STEPS_PER_SECOND;
+        race.car_blocks_mut().cars[0].step_clock = steps as u32;
         {
             let mut guard = state::lock();
             let Some(editor) = guard.as_mut() else {
