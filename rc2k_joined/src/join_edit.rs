@@ -206,7 +206,8 @@ pub enum Edit {
         light: LightBy,
     },
     /// The faces given the texture of the course's table that is of this kind (the first such
-    /// entry; a face with a second texture of its own gets it too).
+    /// entry; a face with a second texture of its own gets it too); kind 0 is none (the face's own
+    /// picture only is taken off).
     FacesTexture {
         faces: Vec<FaceKey>,
         kind: u32,
@@ -1200,13 +1201,18 @@ fn apply_one(
             kind,
             first_only,
         } => {
-            // The first entry of the table of that kind (the table's empty first entry is none).
-            let slot = textures
-                .iter()
-                .skip(1)
-                .position(|k| k == kind)
-                .map(|at| at + 1)
-                .ok_or_else(|| format!("the course's textures have none of kind {kind}"))?;
+            // The first entry of the table of that kind. Kind 0 is none: the faces' own picture is
+            // taken off and only the picture over it is drawn, as the game's water faces are.
+            let slot = if *kind == 0 {
+                0
+            } else {
+                textures
+                    .iter()
+                    .skip(1)
+                    .position(|k| k == kind)
+                    .map(|at| at + 1)
+                    .ok_or_else(|| format!("the course's textures have none of kind {kind}"))?
+            };
             let slot = u16::try_from(slot).map_err(|_| "texture entry out of range".to_owned())?;
             let found = find_all(image, finder, faces, &find)?;
             for n in found {
@@ -1216,7 +1222,7 @@ fn apply_one(
                 set_textures(
                     &mut image.faces[n],
                     slot,
-                    if second == 0 || *first_only {
+                    if second == 0 || *first_only || slot == 0 {
                         second
                     } else {
                         slot
@@ -1913,12 +1919,10 @@ mod tests {
             (3, 3)
         );
         assert_eq!(texture_of(&image.faces[c]), 1);
-        // A kind the table has not, and the empty first entry, are refused; so is a face not there,
-        // and then no face is changed.
+        // A kind the table has not is refused (kind 0 is none: the own picture is taken off); so is
+        // a face not there, and then no face is changed.
         let (why, _) = refused(&mut image, give(555, &[3]), &frame);
         assert!(why.contains("none of kind 555"), "{why}");
-        let (why, _) = refused(&mut image, give(0, &[3]), &frame);
-        assert!(why.contains("none of kind 0"), "{why}");
         let (_, _) = refused(&mut image, give(200, &[3, 99]), &frame);
         assert_eq!(texture_of(&image.faces[c]), 1);
     }
@@ -1992,6 +1996,30 @@ mod tests {
         assert_eq!(image.faces[a][0x25] & 0x06, 0x04);
         let (why, _) = refused(&mut image, over(Some(555)), &frame);
         assert!(why.contains("none of kind 555"), "{why}");
+    }
+
+    #[test]
+    fn faces_texture_kind_zero_takes_the_own_picture_off_and_keeps_the_second() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let a = image.face_from(41, 1).unwrap();
+        set_textures(&mut image.faces[a], 1, 2);
+        applied(
+            &mut image,
+            &[edit(Edit::FacesTexture {
+                faces: vec![stage_face(1)],
+                kind: 0,
+                first_only: false,
+            })],
+            &frame,
+        );
+        assert_eq!(
+            (
+                texture_of(&image.faces[a]),
+                second_texture_of(&image.faces[a])
+            ),
+            (0, 2)
+        );
     }
 
     #[test]

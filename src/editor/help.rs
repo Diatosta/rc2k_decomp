@@ -191,6 +191,14 @@ const TOPICS: [Topic; 13] = [
                 ("Enter", "makes the new face or wall"),
                 ("Ctrl+Z", "undo (new faces and walls are taken away whole)"),
                 ("Ctrl+S", "save"),
+                (
+                    "Ctrl+J",
+                    "merge the picked corners (a menu: at first, last, middle)",
+                ),
+                (
+                    "Ctrl+T",
+                    "the face clicked last gives its picture to the other selected faces",
+                ),
                 ("Esc", "close the editor"),
             ]),
             Block::Heading("Pick (Blender keys)"),
@@ -429,15 +437,17 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
     ];
     let (at, put) = layout.place(&editor.panels.help_at, ui, at, Condition::Appearing);
     let (size, grown) = layout.sized(&editor.panels.help_at, size, Condition::Appearing);
-    ui.window("How to use the editor##edit_help")
+    let drawn = ui
+        .window("How to use the editor##edit_help")
         .opened(&mut open)
-        .flags(super::layout::MOVED_BY_US)
+        .flags(editor.panels.help_at.flags())
         .size(size, grown)
         .position(at, put)
         .build(|| {
             editor.panels.help_at.track(ui);
             topics_ui(ui, editor);
         });
+    editor.panels.help_at.collapsed = drawn.is_none();
     if !open {
         editor.panels.help = false;
     }

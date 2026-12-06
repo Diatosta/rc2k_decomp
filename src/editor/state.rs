@@ -349,6 +349,8 @@ pub struct Editor {
     pub new_look: Look,
     /// The light (0..255) the Light section sets, and the step it darkens or lightens by.
     pub light_value: i32,
+    /// The picked corners and their lights the Light field was last set from.
+    pub light_seen: Option<(Vec<u32>, (u8, u8))>,
     pub light_step: i32,
     /// Which picture of a face a texture of the list is put on, and the opacity (0..255) the picture
     /// over the face's own is set to.
@@ -572,7 +574,9 @@ impl Editor {
             return false;
         };
         let why = format!(
-            "this course is built by a mod's program ({}), which does not take the editor's own edits; use the mode's tools",
+            "this edit cannot be made in a course built by a mod's program ({}): it has no entry kind for it. \
+             Possible here: Del (delete faces), Ctrl+J merge, Ctrl+T picture, the coordinates and arrows, \
+             light, texture, picture over, switches",
             program.mod_id
         );
         self.refuse(why);

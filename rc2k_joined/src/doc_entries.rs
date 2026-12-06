@@ -336,7 +336,7 @@ fn build_kinds() -> Vec<EntryKind> {
     vec![
         kind(
             KIND_HIDE,
-            "Hide a face",
+            "Delete a face",
             after,
             1,
             vec![field(F_FACE, "face", "Face", text(FACE_CHARS), true)],

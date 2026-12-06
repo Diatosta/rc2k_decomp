@@ -68,7 +68,7 @@ impl Entry {
             super::joins::SideText::Right => "right",
         };
         match self {
-            Entry::Hide(f) => format!("hide {}", name(f)),
+            Entry::Hide(f) => format!("delete {}", name(f)),
             Entry::Corner(c) => format!(
                 "move corner {} of {} by {:.2}, {:.2}, {:.2}",
                 c.corner,

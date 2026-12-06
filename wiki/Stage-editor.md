@@ -249,6 +249,7 @@ The same words and keys as the join editor's.
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | 1, 2, 3 | The Move, New face and New wall tools; Enter makes the new face or wall |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
+| Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
 
 **Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
 
@@ -315,6 +316,9 @@ The "Textures" section of the Item panel has three parts.
   [more than 256 textures](#more-than-256-textures) section says; a picture of another mod's stage is copied into this stage of a mod
   as a texture of its own, like the first selected face's (a mod in an archive cannot be copied from). With no faces selected a click only chooses the texture.
   The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none. The picked face's two textures ("Face's texture", "over it") show their pictures too, including the fade textures a mod's course builder makes (kinds 16000 and up, which the game's own info has no record for): the thumbnail is the fade's sheet mixed from the pictures it names, cut at the place the course's own info record gives.
+- **None.** The "None" button above the grid takes the picture the list is put on (the face's own, or the one over it) off the selected faces, as one undo step. A face with no picture of its own shows only its picture over it, as the game's water faces do (the picked face's panel says "none" for such a texture, not that it is missing).
+- **Where a picture comes from.** Under the picked face's texture the panel says where it comes from: in a stage, the stage's table; in a course a mod's program builds, the source stage and its picture number (for a texture of a fade the builder made, "made by the builder" and the pictures it fades).
+- **The browser's own lists.** "Show" offers "Default: Water", "Shadows", "Roads (tarmac)", "Gravel and dust" and "Verges", made from the game's textures (by the surfaces the game's texture info gives them; the shadows are the shadow maps' pictures). They cannot be changed; "Copy to a collection of mine" makes a collection of the player's from the one shown.
 - **Favourites and collections.** The star at the top right of a thumbnail (it shows when the mouse is over it, and stays on a
   favourite) makes it a favourite. A collection is a named list of textures: type a name and press "Make collection", then
   right-click a thumbnail to add it to a collection or take it out (in "Show", a collection is a list of its own, with "Rename" and "Delete"

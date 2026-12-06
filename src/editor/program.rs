@@ -120,6 +120,14 @@ impl ProgramCourse {
         self.first_for = before_build_revision;
     }
 
+    /// Where face `face` came from: its source's label (a stage of the game, a road) and its number
+    /// there.
+    pub fn origin_of(&self, face: u32) -> Option<(&str, u32)> {
+        let origins = self.origins.as_ref()?;
+        let &(source, number) = origins.faces.get(face as usize)?;
+        Some((origins.sources.get(usize::from(source))?, number))
+    }
+
     /// Where face `face` came from, as a line for the panel.
     pub fn origin_line(&self, face: u32) -> Option<String> {
         let origins = self.origins.as_ref()?;

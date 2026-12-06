@@ -12,6 +12,8 @@ use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::math::portable;
 use rc2k_core::mods::stage::PICTURES;
 use rc2k_core::race::faces::{second_texture_of, texture_of};
+use rc2k_core::race::stage_files::{CourseInfo, KIND_RECORD, TEXTURE_INFO_A, TEXTURE_INFO_B};
+use rc2k_core::stage_edit::default_lists::{DefaultList, Facts, surfaces_of};
 use rc2k_core::stage_edit::describe::surface_name;
 use rc2k_core::stage_edit::texture_catalogue::{Catalogue, Entry, Scope, rally_of};
 use rc2k_core::stage_edit::texture_sets::{TextureId, TextureSets};
@@ -97,6 +99,21 @@ fn read_sets() -> (TextureSets, Option<String>) {
     }
 }
 
+/// The game's texture info (the records the textures' surfaces are in), when its files can be read.
+fn course_info() -> Option<Vec<u8>> {
+    let mut info = CourseInfo::new();
+    for (path, part) in [
+        (&b"files\\a\\textinfo"[..], TEXTURE_INFO_A),
+        (&b"files\\b\\textinfo"[..], TEXTURE_INFO_B),
+    ] {
+        let mut file = vec![0u8; part.1];
+        let read = crate::files::read_whole_file::read_whole_file_len(path, &mut file).ok()?;
+        info.lay_file(part, &file[..read]).ok()?;
+    }
+    info.finish_texture_info();
+    Some(info.bytes().to_vec())
+}
+
 /// The game's textures from the stages' settings, and the pictures of the stages of the mods in
 /// force.
 fn build_catalogue() -> Catalogue {
@@ -111,6 +128,21 @@ fn build_catalogue() -> Catalogue {
         }
     }
     let mut catalogue = Catalogue::of_game(&tables);
+    let info = course_info();
+    for entry in &mut catalogue.entries {
+        if let TextureId::Game(kind) = entry.id {
+            entry.facts = Facts {
+                surfaces: info
+                    .as_ref()
+                    .and_then(|info| {
+                        let at = kind as usize * KIND_RECORD;
+                        info.get(at..at + KIND_RECORD)
+                    })
+                    .map(surfaces_of)
+                    .unwrap_or_default(),
+            };
+        }
+    }
     // A texture whose picture the game has no file for (the first sixteen kinds are drawn by the
     // engine itself), or whose place on the sheet no info names, has nothing to show.
     let mut has_picture: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
@@ -296,6 +328,7 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
         ui.text_disabled("Click a drawn face to see its textures.");
         return;
     };
+    let face_number = editor.picked_face().unwrap_or_default();
     let second = second_texture_of(face);
     let textures = [("texture", texture_of(face)), ("over it", second)];
     for (what, texture) in textures {
@@ -319,11 +352,19 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
         }
         ui.same_line();
         ui.group(|| {
+            if texture == 0 {
+                ui.text(format!("Face's {what}: none"));
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_disabled("Only the picture over it is drawn (as the game's water faces).");
+                return;
+            }
             ui.text(format!("Face's {what}: number {texture}"));
             match id {
                 Some(ref id) => {
                     let kind = table[usize::from(texture)];
                     ui.text(format!("{} (kind {kind})", id_name(id)));
+                    let _wrap = ui.push_text_wrap_pos(0.0);
+                    ui.text_disabled(source_words(editor, face_number, kind));
                     let surfaces = editor
                         .textures
                         .iter()
@@ -334,6 +375,83 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
                 None => ui.text_disabled("Not in the stage's table."),
             }
         });
+    }
+}
+
+/// The "None" button: the picture the list is put on (the face's own or the one over it) taken off
+/// the selected faces. A face with no picture of its own shows only the picture over it, as the
+/// game's water faces do.
+fn none_button(ui: &Ui, editor: &mut Editor) {
+    let over = editor.texture_target == super::over_ui::TextureTarget::Over;
+    if ui.button(if over {
+        "None: no picture over it"
+    } else {
+        "None: no picture of its own"
+    }) {
+        if over {
+            super::over_ui::remove(editor);
+        } else {
+            super::panel::retexture_selected(editor, 0);
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(if over {
+            "Takes the picture over the face's own off the selected faces (one undo step)."
+        } else {
+            "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
+        });
+    }
+}
+
+/// Where a texture of the picked face comes from, in words: the stage that holds the picture, or
+/// what the builder made of the pictures it mixed.
+fn source_words(editor: &Editor, face: u32, kind: u32) -> String {
+    let picture = kind / 16;
+    let Some(program) = &editor.program else {
+        return match &editor.target {
+            Target::Stage(s) if PICTURES.contains(&picture) => {
+                format!("Source: the picture of this stage ({}) of the mod", s.name)
+            }
+            _ => format!("Source: the table of stage {}", editor.stage),
+        };
+    };
+    // A fade's picture is made when the race loads, from the pictures of the two textures it mixes.
+    let made = crate::race::program_course::built().and_then(|built| {
+        built
+            .result
+            .parts
+            .sheets
+            .iter()
+            .find(|s| s.picture == picture)
+            .map(|sheet| {
+                let mut pairs: Vec<(u32, u32)> = sheet
+                    .parts
+                    .iter()
+                    .map(|p| (p.first.picture, p.second.picture))
+                    .collect();
+                pairs.dedup();
+                let named: Vec<String> = pairs
+                    .iter()
+                    .take(3)
+                    .map(|(a, b)| format!("{a:04} into {b:04}"))
+                    .collect();
+                format!(
+                    "Source: made by the builder, a fade of pictures ({}{})",
+                    named.join(", "),
+                    if pairs.len() > 3 { ", ..." } else { "" }
+                )
+            })
+    });
+    if let Some(words) = made {
+        return words;
+    }
+    match program.origin_of(face) {
+        Some((label, number)) => {
+            format!("Source: picture {picture:04} of {label} (the face is its face {number})")
+        }
+        None => {
+            format!("Source: picture {picture:04}, a game picture (the face's source is not known)")
+        }
     }
 }
 
@@ -382,6 +500,11 @@ fn controls(ui: &Ui, editor: &Editor, b: &mut Browser) {
             Scope::Collection(at),
         ));
     }
+    offered.extend(
+        DefaultList::ALL
+            .iter()
+            .map(|&l| (format!("Default: {}", l.name()), Scope::Default(l))),
+    );
     offered.extend(
         b.rallies
             .iter()
@@ -442,6 +565,19 @@ fn collection_controls(ui: &Ui, b: &mut Browser) {
         }
         b.change(made);
     }
+    if let Scope::Default(list) = b.scope {
+        ui.text_disabled("The browser's own list: it cannot be changed.");
+        if ui.button("Copy to a collection of mine") {
+            let ids: Vec<TextureId> = b.shown.iter().map(|(id, _)| id.clone()).collect();
+            let did = copy_to_collection(&mut b.sets, list.name(), &ids);
+            if let Ok((at, _)) = &did {
+                b.scope = Scope::Collection(*at);
+                b.rename.clear();
+            }
+            b.change(did.map(|(_, words)| words));
+        }
+        return;
+    }
     let Scope::Collection(at) = b.scope else {
         return;
     };
@@ -491,6 +627,29 @@ fn collection_controls(ui: &Ui, b: &mut Browser) {
     }
 }
 
+/// A collection of the player's made from `ids`, named after `name` (and a number when the name is
+/// taken): its place and what was done, in words.
+fn copy_to_collection(
+    sets: &mut TextureSets,
+    name: &str,
+    ids: &[TextureId],
+) -> Result<(usize, String), rc2k_core::stage_edit::EditError> {
+    let mut named = name.to_owned();
+    let mut n = 1;
+    while sets.collections.iter().any(|c| c.name == named) {
+        n += 1;
+        named = format!("{name} {n}");
+    }
+    let at = sets.make_collection(&named)?;
+    for id in ids {
+        sets.add_to_collection(at, id)?;
+    }
+    Ok((
+        at,
+        format!("collection \"{named}\" made with {} textures", ids.len()),
+    ))
+}
+
 /// What a click on a thumbnail does.
 enum Click {
     Apply(TextureId, Option<Entry>),
@@ -508,6 +667,7 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     let scale = ui.current_font_size() / 13.0;
     let side = b.side * scale;
     let cell = side + GAP * scale;
+    none_button(ui, editor);
     let chosen = editor
         .chosen_texture
         .and_then(|t| id_of_texture(editor, table, t));

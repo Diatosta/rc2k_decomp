@@ -128,10 +128,15 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
 /// The picked faces (all the selected, or the one picked) taken away, or put back when they all are
 /// away already, as one step.
 pub(super) fn toggle_removed(editor: &mut Editor) {
+    let faces = faces_to_act_on(editor);
+    if editor.mode_takes(HostEdits::HIDE) && !faces.is_empty() {
+        // The mode deletes the faces from the built course (an entry; deleting the entry puts them back).
+        editor.ask_mode(HostEditIn::Hide { faces });
+        return;
+    }
     if editor.host_edits_refused() {
         return;
     }
-    let faces = faces_to_act_on(editor);
     if faces.is_empty() {
         editor.message = "no face picked".to_owned();
         return;
@@ -295,7 +300,7 @@ pub(super) fn next_hit(editor: &mut Editor) {
 /// The selected faces' (or the corner's) points nudged one step along `direction` (each part -1, 0
 /// or 1), `coarse` ten steps.
 pub(super) fn nudge(editor: &mut Editor, direction: [i32; 3], coarse: bool) {
-    if editor.host_edits_refused() {
+    if !editor.mode_takes(HostEdits::MOVE_CORNERS) && editor.host_edits_refused() {
         return;
     }
     let points = editor.moving_points();
@@ -313,6 +318,10 @@ pub(super) fn nudge(editor: &mut Editor, direction: [i32; 3], coarse: bool) {
 
 /// The `points` moved by `delta` (the file's numbers), one step of the session.
 pub(super) fn move_by(editor: &mut Editor, points: &[u32], delta: Point) {
+    if editor.mode_takes(HostEdits::MOVE_CORNERS) {
+        editor.ask_mode(HostEditIn::Move { by: delta });
+        return;
+    }
     match editor.session.translate(&mut editor.image, points, delta) {
         Ok(changed) => said(editor, Some(changed), ""),
         Err(why) => editor.message = format!("not moved: {why}"),
@@ -852,6 +861,15 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
 
 /// The merge menu's choice made: the corners picked go to the merged place, one step of the session.
 fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
+    if editor.mode_takes(HostEdits::MOVE_CORNERS) {
+        // The mode merges the picked places by an entry of its document.
+        let place = rc2k_core::stage_edit::weld::Place::ALL
+            .iter()
+            .position(|&p| p == at)
+            .unwrap_or_default();
+        editor.ask_mode(HostEditIn::Merge { place: place as u8 });
+        return;
+    }
     if editor.host_edits_refused() {
         return;
     }
@@ -1512,10 +1530,60 @@ pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
         });
         return;
     }
-    if editor.program_looks_refused(
-        "a texture from the list cannot be put on faces in this course: pick the face whose picture it is first, \
-         then the faces that take it, and press Ctrl+T",
-    ) {
+    if editor.program_looks_refused("a texture from the list cannot be put on faces in this course")
+    {
+        return;
+    }
+    match editor
+        .session
+        .change_looks(&mut editor.image, &faces, |l| l.with_first_texture(texture))
+    {
+        Ok(changed) => said(editor, Some(changed), ""),
+        Err(why) => editor.message = format!("not changed: {why}"),
+    }
+}
+
+/// Ctrl+T: the picked face (the one clicked last) gives its own picture to the other selected faces
+/// (a picture over theirs stays), as one step.
+pub(super) fn copy_picture(editor: &mut Editor) {
+    let Some(source) = editor.picked_face() else {
+        editor.message =
+            "pick the face whose picture it is, then the faces that take it".to_owned();
+        return;
+    };
+    let faces: Vec<u32> = looks_to_change(editor)
+        .into_iter()
+        .filter(|&f| f != source)
+        .collect();
+    let Some(texture) = editor
+        .image
+        .faces
+        .get(source as usize)
+        .filter(|f| is_drawn(f))
+        .map(rc2k_core::race::faces::texture_of)
+    else {
+        editor.refuse("not changed: the picked face is not a drawn face");
+        return;
+    };
+    if faces.is_empty() {
+        editor.message =
+            "select the faces that take the picture too (Shift+click), the one clicked last gives it"
+                .to_owned();
+        return;
+    }
+    if editor.mode_takes(HostEdits::TEXTURE) {
+        let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+            editor.refuse(format!("not changed: the course has no texture {texture}"));
+            return;
+        };
+        editor.ask_mode(HostEditIn::Texture {
+            texture,
+            kind,
+            faces,
+        });
+        return;
+    }
+    if editor.program_looks_refused("a picture cannot be given to faces in this course") {
         return;
     }
     match editor

@@ -140,6 +140,13 @@ pub enum HostEditIn {
     LightTo(u8),
     /// The light of the picked corners stepped up (positive) or down (negative).
     LightStep(i16),
+    /// The faces taken away (hidden from the built course).
+    Hide { faces: Vec<u32> },
+    /// The picked corner places merged: `place` is the menu's choice (0 at the first, 1 at the
+    /// last, 2 at the middle).
+    Merge { place: u8 },
+    /// The picked corner places moved by `by`, in the course's units.
+    Move { by: [i32; 3] },
 }
 
 /// `editor.translate`: an edit of the editor's own is to be turned into ops.
@@ -187,6 +194,16 @@ impl TranslateIn {
             HostEditIn::LightStep(by) => {
                 out.u8(3).i32(i32::from(*by));
             }
+            HostEditIn::Hide { faces } => {
+                out.u8(8);
+                write_ids(out, faces);
+            }
+            HostEditIn::Merge { place } => {
+                out.u8(9).u8(*place);
+            }
+            HostEditIn::Move { by } => {
+                out.u8(10).i32(by[0]).i32(by[1]).i32(by[2]);
+            }
         }
     }
 
@@ -214,6 +231,13 @@ impl TranslateIn {
             7 => HostEditIn::OverFade,
             2 => HostEditIn::LightTo(f.u8()?),
             3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
+            8 => HostEditIn::Hide {
+                faces: read_ids(f)?,
+            },
+            9 => HostEditIn::Merge { place: f.u8()? },
+            10 => HostEditIn::Move {
+                by: [f.i32()?, f.i32()?, f.i32()?],
+            },
             _ => return None,
         };
         Some(TranslateIn { edit })
@@ -551,6 +575,15 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::LightStep(-16),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Hide { faces: vec![6, 7] },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Merge { place: 2 },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Move { by: [10, -20, 30] },
             }),
             EditorCallIn::Overlay(OverlayIn {
                 id: "pins".into(),
