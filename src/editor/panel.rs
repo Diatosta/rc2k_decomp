@@ -130,7 +130,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
 pub(super) fn toggle_removed(editor: &mut Editor) {
     let faces = faces_to_act_on(editor);
     if editor.mode_takes(HostEdits::HIDE) && !faces.is_empty() {
-        // The mode leaves the faces out of the built course (an entry; the Entries list puts them back).
+        // The mode deletes the faces from the built course (an entry; deleting the entry puts them back).
         editor.ask_mode(HostEditIn::Hide { faces });
         return;
     }

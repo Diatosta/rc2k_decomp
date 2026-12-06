@@ -21,7 +21,7 @@ pub fn mode() -> ModeSpec {
         id: MODE.into(),
         label: "Connected rally joins".into(),
         help: "Pick faces and corner places (Tab switches), then use the editor's own keys and panels; each becomes an entry of the rally's joins:\n\
-               Del leaves the picked faces out of the build.\n\
+               Del deletes the picked faces from the built course (no drawing, no collision).\n\
                Ctrl+J merges the picked places (at the first, the last or the middle).\n\
                Ctrl+T gives the other selected faces the picture of the one clicked last.\n\
                The coordinates and the arrow keys move the picked places; the Light section sets, darkens or lightens their light; the texture list, picture over it (and its opacity at the picked corners) and face switches (solid wall, no driving, wet) act on the picked faces too.\n\

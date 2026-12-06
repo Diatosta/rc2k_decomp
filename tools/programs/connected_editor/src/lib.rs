@@ -600,10 +600,10 @@ fn hide(numbers: &[u32]) -> Result<Vec<Op>, String> {
     let n = ops.len();
     Ok(vec![
         Op::Group {
-            label: "hide faces".into(),
+            label: "delete faces".into(),
             ops,
         },
-        status(format!("{n} face(s) hidden in the joins"), false),
+        status(format!("{n} face(s) deleted from the joins"), false),
     ])
 }
 
@@ -940,7 +940,7 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del leaves faces out of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates and arrows move places, the Light section lights them."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates and arrows move places, the Light section lights them."
                     .into(),
             ),
         ],
@@ -955,7 +955,7 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
     const YELLOW: [u8; 4] = [255, 220, 40, 255];
     const BLUE: [u8; 4] = [90, 160, 255, 255];
     match entry {
-        Entry::Hide(f) => vec![("hidden", f.clone(), RED)],
+        Entry::Hide(f) => vec![("deleted", f.clone(), RED)],
         Entry::Corner(c) => vec![("moved", c.face.clone(), YELLOW)],
         Entry::Texture(t) => vec![("picture", t.face.clone(), BLUE)],
         Entry::CornerLight(c) => c
@@ -1249,7 +1249,7 @@ fn opened(open: &OpenIn) -> Vec<Op> {
     match doc_entries::stages_of(&open.target) {
         Ok((_, direction)) => vec![status(
             format!(
-                "{}: Ctrl+J merges places, Del leaves faces out, Ctrl+T gives a picture ({})",
+                "{}: Ctrl+J merges places, Del deletes faces, Ctrl+T gives a picture ({})",
                 title_of(&open.target),
                 if direction == Direction::Backward {
                     "backwards"

@@ -575,7 +575,7 @@ impl Editor {
         };
         let why = format!(
             "this edit cannot be made in a course built by a mod's program ({}): it has no entry kind for it. \
-             Possible here: Del (leave faces out), Ctrl+J merge, Ctrl+T picture, the coordinates and arrows, \
+             Possible here: Del (delete faces), Ctrl+J merge, Ctrl+T picture, the coordinates and arrows, \
              light, texture, picture over, switches",
             program.mod_id
         );
