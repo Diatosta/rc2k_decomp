@@ -51,6 +51,13 @@ impl Building {
         self.running.is_finished()
     }
 
+    /// Waits for the end and gives the program's output block as it is, unchecked (an answer that
+    /// is not a course, such as a plan).
+    pub fn finish_raw(self) -> Result<(Vec<u8>, Stats), ProgramError> {
+        let Finished { output, .. } = self.running.finish()?;
+        Ok((output.bytes, output.stats))
+    }
+
     /// Waits for the end and checks what the program gave.
     pub fn finish(self) -> Result<Built, ProgramError> {
         let Finished { output, .. } = self.running.finish()?;

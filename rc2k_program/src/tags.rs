@@ -36,6 +36,15 @@ pub mod course_builder {
     /// after it), `u16` kind, `u32` the entry's number, then the payload up to the record's end.
     /// The first phase is given the before-build entries, the second the after-build ones.
     pub const IN_ENTRY: u16 = 0x0107;
+    /// Input, optional, once, with `IN_EDIT_BASE`: the second phase is a race's (the course is
+    /// made for the loader, as a build with the entries in it is) and not the editor's (whose faces
+    /// keep the first phase's numbers). Empty.
+    pub const IN_EDIT_PACK: u16 = 0x0108;
+    /// Input, optional, once, in a race's input (no `IN_TARGET`): the game asks which document
+    /// the build reads and what it holds, to build the course in the editor's two phases. The
+    /// program answers with `OUT_PLAN_TARGET` and `OUT_PLAN_ENTRY` records (or, a program that does
+    /// not know it, with the whole course). Empty.
+    pub const IN_RACE_PLAN: u16 = 0x0109;
 
     /// An `IN_SETTING`'s kinds.
     pub const SETTING_BOOL: u8 = 0;
@@ -76,6 +85,11 @@ pub mod course_builder {
     /// Output, optional, once: the entries of the document that did not apply (`built::Skipped`):
     /// the build left them out and went on with the rest.
     pub const OUT_SKIPPED: u16 = 0x018F;
+    /// Output of a plan, once, when the race's course has a document: the target's key (text of
+    /// `a-z 0-9 _ -`); a plan with none has no such record.
+    pub const OUT_PLAN_TARGET: u16 = 0x0190;
+    /// Output of a plan, once per entry of the document, in its order: as `IN_ENTRY`.
+    pub const OUT_PLAN_ENTRY: u16 = 0x0191;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;

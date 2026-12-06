@@ -17,11 +17,13 @@ use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::key::{self, Digest, HOST_REVISION};
 use rc2k_core::programs::output::{
     EditorInput, EntryInput, SettingInput, StageInput, course_builder_input_for,
+    course_builder_plan_input,
 };
 use rc2k_core::programs::prepared::{Prepared, is_extra_kind};
 use rc2k_core::programs::record::ProgramRecord;
 use rc2k_core::programs::sheets::Image;
 use rc2k_program::built::{ExtraPicture, Sheet};
+use rc2k_program::editor::build_in::RacePlan;
 use rc2k_program::kind::Kind;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -308,6 +310,7 @@ pub fn build(
         target: &e.target,
         handler: e.course_handler,
         base: None,
+        pack: false,
         entries: &e.entries,
     });
     let input = course_builder_input_for(HOST_REVISION, &chosen.stages, &settings, editor.as_ref())
@@ -322,28 +325,41 @@ pub fn build(
             progress.mark(100)?;
             (result, output, "read from the kept build".to_owned())
         }
-        None => {
-            let (recording, reads) = Recording::new(Box::new(files));
-            let building = course_build::start(
-                &chosen.mod_id,
-                program.module,
-                api,
-                input,
-                Box::new(recording),
-                Limits::standard(),
-            )
-            .map_err(|e| refuse(e.to_string()))?;
-            let Built {
-                result,
-                stats,
-                output,
-            } = wait_for(o, &chosen.rally, building, &refuse, &mut |share| {
-                progress.mark(share)
-            })?;
-            cache::store(&inputs_key, &reads.reads(), &output);
-            BUILDS.fetch_add(1, Ordering::Relaxed);
-            (result, output, format!("built in {} ms", stats.millis))
-        }
+        None => match split_of(&chosen) {
+            Some(split) => {
+                let Built { result, output, .. } = build_in_phases(
+                    o,
+                    &chosen,
+                    &split,
+                    &refuse,
+                    &mut |share| progress.mark(share),
+                    &mut || {},
+                )?;
+                (result, output, "built in two phases".to_owned())
+            }
+            None => {
+                let (recording, reads) = Recording::new(Box::new(files));
+                let building = course_build::start(
+                    &chosen.mod_id,
+                    program.module,
+                    api,
+                    input,
+                    Box::new(recording),
+                    Limits::standard(),
+                )
+                .map_err(|e| refuse(e.to_string()))?;
+                let Built {
+                    result,
+                    stats,
+                    output,
+                } = wait_for(o, &chosen.rally, building, &refuse, &mut |share| {
+                    progress.mark(share)
+                })?;
+                cache::store(&inputs_key, &reads.reads(), &output);
+                BUILDS.fetch_add(1, Ordering::Relaxed);
+                (result, output, format!("built in {} ms", stats.millis))
+            }
+        },
     };
     // The editor's document may have entries of the second phase: they are applied now, so that the
     // course the race loads is the one the document makes. A second phase that fails leaves the
@@ -465,8 +481,16 @@ pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
     let mut files = BuilderFiles {
         own: ask.program.own,
     };
-    let output = cache::lookup(&ask.inputs_key, &mut files)?;
-    course_build::from_output(&chosen.mod_id, output)
+    let kept = match cache::lookup(&ask.inputs_key, &mut files) {
+        Some(output) => output,
+        // The first phase of a course built in two phases has the same map.
+        None => {
+            let split = split_of(chosen)?;
+            let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
+            cache::lookup(&split.first_key, &mut BuilderFiles { own: program.own })?
+        }
+    };
+    course_build::from_output(&chosen.mod_id, kept)
         .ok()?
         .result
         .parts
@@ -494,7 +518,18 @@ pub fn build_for_page(
     if cache::lookup(&ask.inputs_key, &mut files).is_some() {
         return Ok(());
     }
-    working();
+    let mut working = Some(working);
+    let mut announce = || {
+        if let Some(working) = working.take() {
+            working();
+        }
+    };
+    // A course built in two phases keeps its first phase, which is the map's.
+    if let Some(split) = split_of(chosen) {
+        build_first_phase(o, chosen, &split, &refuse, &mut |_| Ok(()), &mut announce)?;
+        return Ok(());
+    }
+    announce();
     let (recording, reads) = Recording::new(Box::new(files));
     let building = course_build::start(
         &chosen.mod_id,
@@ -515,6 +550,206 @@ pub fn build_for_page(
         built.stats.millis
     ));
     Ok(())
+}
+
+/// The most instructions the program may take to answer a plan: reading a document is a few
+/// million, so a program that does not know the plan and builds the whole course is stopped.
+const PLAN_FUEL: u64 = 2_000_000_000;
+
+/// A race's course built in the editor's two phases: the first phase (the heavy build, kept on the
+/// disk by the entries that shape it and the files it reads) and the second (the entries that
+/// change the finished course, applied to the first phase's course in a moment). The course is the
+/// same as the program's one build of it makes.
+struct Split {
+    target: String,
+    /// The first phase's input and the key it is kept by.
+    first_input: Vec<u8>,
+    first_key: key::InputsKey,
+    /// The entries of the second phase.
+    after: Vec<EntryInput>,
+}
+
+/// The two phases of the build of `chosen`, when the program tells which document its build reads
+/// (it is asked for its plan) and the course is not the editor's. `None`: the course is built in one
+/// go (the program has no document for it, or does not know the plan).
+fn split_of(chosen: &Chosen) -> Option<Split> {
+    if chosen.editor.is_some() {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
+    let module = Digest::of(&program.module);
+    let api = program.api;
+    let settings = settings_of(chosen);
+    let ask = course_builder_plan_input(HOST_REVISION, &chosen.stages, &settings).ok()?;
+    let limits = Limits {
+        fuel: PLAN_FUEL,
+        ..Limits::standard()
+    };
+    let answer = course_build::start(
+        &chosen.mod_id,
+        program.module,
+        api,
+        ask,
+        Box::new(BuilderFiles { own: program.own }),
+        limits,
+    )
+    .and_then(course_build::Building::finish_raw);
+    let bytes = match answer {
+        Ok((bytes, _)) => bytes,
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "race::program_course: {}: no plan, the course is built in one go: {why}",
+                chosen.rally
+            ));
+            return None;
+        }
+    };
+    let plan = match RacePlan::read(&bytes) {
+        Ok(Some(plan)) if !plan.target.is_empty() => plan,
+        Ok(_) => return None,
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "race::program_course: {}: the plan is refused, the course is built in one go: {why}",
+                chosen.rally
+            ));
+            return None;
+        }
+    };
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for e in &plan.entries {
+        let entry = EntryInput {
+            phase: e.phase,
+            kind: e.kind,
+            id: e.id,
+            payload: e.payload.to_vec(),
+        };
+        if e.phase == 0 {
+            before.push(entry);
+        } else {
+            after.push(entry);
+        }
+    }
+    let first_input = course_builder_input_for(
+        HOST_REVISION,
+        &chosen.stages,
+        &settings,
+        Some(&EditorInput {
+            target: plan.target,
+            handler: 0,
+            base: None,
+            pack: false,
+            entries: &before,
+        }),
+    )
+    .ok()?;
+    let first_key = key::inputs_key(Kind::CourseBuilder, api, &module, &first_input);
+    crate::program_log::log(&format!(
+        "race::program_course: {}: plan of {} ({} entries before the build, {} after it) in {} ms",
+        chosen.rally,
+        plan.target,
+        before.len(),
+        after.len(),
+        started.elapsed().as_millis()
+    ));
+    Some(Split {
+        target: plan.target.to_owned(),
+        first_input,
+        first_key,
+        after,
+    })
+}
+
+/// The first phase of `split`: read from the kept build, or built (`working` is run just before the
+/// program starts) and kept. Refused: the program could not be run or what it built is not a course
+/// the game takes, or it was stopped.
+fn build_first_phase(
+    o: crate::owners::Owners<'static>,
+    chosen: &Chosen,
+    split: &Split,
+    refuse: &dyn Fn(String) -> Refused,
+    mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
+    working: &mut dyn FnMut(),
+) -> Result<Built, Refused> {
+    let started = std::time::Instant::now();
+    let program = crate::mods::course_builder(&chosen.mod_id).map_err(refuse)?;
+    let (api, module) = (program.api, program.module);
+    let mut files = BuilderFiles { own: program.own };
+    if let Some(built) = cache::lookup(&split.first_key, &mut files)
+        .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok())
+    {
+        mark(100)?;
+        crate::program_log::log(&format!(
+            "race::program_course: {}: first phase read from the kept build ({} ms)",
+            chosen.rally,
+            started.elapsed().as_millis()
+        ));
+        return Ok(built);
+    }
+    working();
+    let (recording, reads) = Recording::new(Box::new(files));
+    let building = course_build::start(
+        &chosen.mod_id,
+        module,
+        api,
+        split.first_input.clone(),
+        Box::new(recording),
+        Limits::standard(),
+    )
+    .map_err(|e| refuse(e.to_string()))?;
+    let built = wait_for(o, &chosen.rally, building, refuse, mark)?;
+    cache::store(&split.first_key, &reads.reads(), &built.output);
+    BUILDS.fetch_add(1, Ordering::Relaxed);
+    crate::program_log::log(&format!(
+        "race::program_course: {}: first phase built in {} ms",
+        chosen.rally, built.stats.millis
+    ));
+    Ok(built)
+}
+
+/// The course of `split` built: the first phase, then the second phase's entries applied to it.
+fn build_in_phases(
+    o: crate::owners::Owners<'static>,
+    chosen: &Chosen,
+    split: &Split,
+    refuse: &dyn Fn(String) -> Refused,
+    mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
+    working: &mut dyn FnMut(),
+) -> Result<Built, Refused> {
+    let first = build_first_phase(o, chosen, split, refuse, mark, working)?;
+    if split.after.is_empty() {
+        return Ok(first);
+    }
+    let input = course_builder_input_for(
+        HOST_REVISION,
+        &chosen.stages,
+        &settings_of(chosen),
+        Some(&EditorInput {
+            target: &split.target,
+            handler: 0,
+            base: Some(&first.output),
+            pack: true,
+            entries: &split.after,
+        }),
+    )
+    .map_err(|e| refuse(format!("the second phase's input {}", e.0)))?;
+    let program = crate::mods::course_builder(&chosen.mod_id).map_err(refuse)?;
+    let second = course_build::run(
+        &chosen.mod_id,
+        program.module,
+        program.api,
+        input,
+        Box::new(BuilderFiles { own: program.own }),
+        Limits::standard(),
+    )
+    .map_err(|e| refuse(format!("the second phase {e}")))?;
+    crate::program_log::log(&format!(
+        "race::program_course: {}: second phase of {} entries in {} ms",
+        chosen.rally,
+        split.after.len(),
+        second.stats.millis
+    ));
+    Ok(second)
 }
 
 /// The program's job for the editor's second phase on `base` (the first phase's output) with
@@ -538,6 +773,7 @@ fn second_phase_job(
             target: &editor.target,
             handler,
             base: Some(base),
+            pack: false,
             entries,
         }),
     )

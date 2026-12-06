@@ -16,6 +16,7 @@ use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::programs::output::{
     EditorInput, EntryInput, StageInput, course_builder_input, course_builder_input_for,
+    course_builder_plan_input,
 };
 use rc2k_joined::Direction;
 use rc2k_joined::course::CourseImage;
@@ -29,6 +30,7 @@ use rc2k_joined::join_edit::{
 use rc2k_joined::joins::{GroundText, LightText, RunText, SideText, TreeWallText};
 use rc2k_joined::program::{self, Finish, JOINS_FILE, ReadError, Request, Source};
 use rc2k_program::block::Block;
+use rc2k_program::editor::build_in::RacePlan;
 use rc2k_program::tags::course_builder as tag;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -342,6 +344,8 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         let begun = Instant::now();
         let document = program::run(&mut by_document, &input).unwrap();
         let document_time = begun.elapsed();
+        // The race's way in two phases (the plan, the first phase, the second): the same bytes.
+        let by_phases = in_two_phases(&mut by_document, &stages);
         // The joins file's way: every entry a table of the joins file.
         let mut text = String::from_utf8(joins.clone()).unwrap();
         text.push('\n');
@@ -394,7 +398,7 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         let kept_packed = kept_image.pack().file();
         let packed_same = kept_packed == course_of(&document);
         println!(
-            "{target}: document {:.2} s, joins {:.2} s, second phase {:.3} s (numbers kept {:.3} s), {} entries, output {} bytes, document vs joins {}, numbers kept vs packed {}, first phase vs second {}",
+            "{target}: document {:.2} s, joins {:.2} s, second phase {:.3} s (numbers kept {:.3} s), {} entries, output {} bytes, document vs joins {}, numbers kept vs packed {}, first phase vs second {}, in two phases {}",
             document_time.as_secs_f64(),
             file_time.as_secs_f64(),
             second_time.as_secs_f64(),
@@ -408,13 +412,64 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
             } else {
                 "DIFFERENT"
             },
+            if by_phases == document {
+                "SAME"
+            } else {
+                "DIFFERENT"
+            },
         );
-        if !same || !packed_same || again != document {
+        if !same || !packed_same || again != document || by_phases != document {
             failures.push(target);
         }
     }
     crate::files::state::write_directory(0, &before, true, "test").unwrap();
     assert!(failures.is_empty(), "differ: {failures:?}");
+}
+
+/// The course the game builds in two phases from the program's plan (the editor's first phase on
+/// the entries before the build, then the second on the entries after it, for a race).
+fn in_two_phases(source: &mut Mod, stages: &[StageInput]) -> Vec<u8> {
+    let plan = program::run(
+        source,
+        &course_builder_plan_input(program::REVISION, stages, &[]).unwrap(),
+    )
+    .unwrap();
+    let plan = RacePlan::read(&plan)
+        .unwrap()
+        .expect("the target has a document");
+    let entry = |e: &rc2k_program::editor::build_in::EntryIn<'_>| EntryInput {
+        phase: e.phase,
+        kind: e.kind,
+        id: e.id,
+        payload: e.payload.to_vec(),
+    };
+    let before: Vec<EntryInput> = plan
+        .entries
+        .iter()
+        .filter(|e| e.phase == 0)
+        .map(entry)
+        .collect();
+    let after: Vec<EntryInput> = plan
+        .entries
+        .iter()
+        .filter(|e| e.phase == 1)
+        .map(entry)
+        .collect();
+    let make = |base: Option<&[u8]>, entries: &[EntryInput]| {
+        let editor = EditorInput {
+            target: plan.target,
+            handler: 0,
+            base,
+            pack: base.is_some(),
+            entries,
+        };
+        course_builder_input_for(program::REVISION, stages, &[], Some(&editor)).unwrap()
+    };
+    let first = program::run(source, &make(None, &before)).unwrap();
+    if after.is_empty() {
+        return first;
+    }
+    program::run(source, &make(Some(&first), &after)).unwrap()
 }
 
 #[test]
@@ -479,6 +534,7 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
         target: &target,
         handler: rc2k_joined::editor_mode::EDIT,
         base: Some(&first),
+        pack: false,
         entries: &inputs,
     };
     let input = course_builder_input_for(program::REVISION, &stages, &[], Some(&editor)).unwrap();

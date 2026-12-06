@@ -17,7 +17,7 @@ use rc2k_program::built::{
     self, ExtraPicture, InfoRecord, Map, MapPlace, Origins, Parts, Sheet, SheetPart, SheetTexture,
     TextureEntry, TimedPlace,
 };
-use rc2k_program::editor::build_in::EditorBuildIn;
+use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn, RacePlan, plan_asked};
 use rc2k_program::limits::MAX_COURSE_REPORT_BYTES;
 use rc2k_program::tags::course_builder as tag;
 
@@ -461,10 +461,14 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
         None => {
             let request = Request::parse(input)?;
             let backward = request.direction == Direction::Backward;
-            let entries = match doc_entries::target_of(&request.places, request.direction) {
-                Ok(target) => read_document(source, &target)?,
-                Err(_) => Vec::new(),
+            let target = doc_entries::target_of(&request.places, request.direction).ok();
+            let entries = match &target {
+                Some(target) => read_document(source, target)?,
+                None => Vec::new(),
             };
+            if plan_asked(input)? {
+                return plan_of(target.as_deref(), &entries);
+            }
             let before =
                 doc_entries::joins_text(&entries, backward, |k| !doc_entries::is_after_build(k));
             let first = output(&build(source, &request, &before)?)?;
@@ -502,11 +506,50 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
                     if after.text.is_empty() {
                         return Ok(base.to_vec());
                     }
-                    second_numbered(source, base, &request, &after, Finish::Keep)
+                    let finish = if editor.pack {
+                        Finish::Pack
+                    } else {
+                        Finish::Keep
+                    };
+                    second_numbered(source, base, &request, &after, finish)
                 }
             }
         }
     }
+}
+
+/// The answer to a race's plan: the document the build reads, as the editor's entries numbered as
+/// the build numbers them (an input with these entries builds the course the same way, in the
+/// editor's two phases). A build with no document answers with an empty plan.
+fn plan_of(target: Option<&str>, entries: &[DocEntry]) -> Result<Vec<u8>, String> {
+    let Some(target) = target else {
+        return RacePlan {
+            target: "",
+            entries: Vec::new(),
+        }
+        .write()
+        .map_err(|e| format!("the plan: {e}"));
+    };
+    let mut encoded = Vec::with_capacity(entries.len());
+    for entry in entries {
+        encoded.push(doc_entries::encode(entry)?);
+    }
+    let list = encoded
+        .iter()
+        .enumerate()
+        .map(|(n, (kind, payload))| EntryIn {
+            phase: u8::from(doc_entries::is_after_build(*kind)),
+            kind: *kind,
+            id: n as u32,
+            payload,
+        })
+        .collect();
+    RacePlan {
+        target,
+        entries: list,
+    }
+    .write()
+    .map_err(|e| format!("the plan: {e}"))
 }
 
 /// The picture byte each face of a stage's own course file has.
