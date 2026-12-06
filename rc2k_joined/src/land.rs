@@ -41,6 +41,14 @@ impl Land {
         }
     }
 
+    /// Whether a face's corners (0, 1, 2 and 3, 2, 1 are its triangles) lie level enough for either
+    /// of its triangles to be land.
+    pub fn is_level(corners: &[[i32; 3]]) -> bool {
+        let mut probe = Land::default();
+        probe.add_face(corners);
+        !probe.squares.is_empty()
+    }
+
     fn add(&mut self, tri: Triangle) {
         let xs = tri.map(|c| c[0]);
         let zs = tri.map(|c| c[2]);

@@ -35,6 +35,7 @@ pub mod land;
 pub mod layout;
 pub mod locate;
 pub mod map_raster;
+pub mod over_stage;
 pub mod portable;
 pub mod prefs;
 pub mod profile;
@@ -1504,6 +1505,11 @@ pub fn build_rally(
         .collect();
     stitch::lay_under_land(&mut combined, |face| made[face]);
     stitch::lay_on_land(&mut combined, |face| made[face]);
+    // Walls of its own that stand on land a stage keeps are taken away.
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    over_stage::drop_on_stage_land(&mut combined, &made);
     // Points of the builder's a hair from another point of the course are that point: the editor
     // shows the places the points make, and two a few millimetres apart are two.
     let made: Vec<bool> = (0..combined.faces.len())
