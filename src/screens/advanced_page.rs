@@ -355,7 +355,7 @@ fn draw_mods(
     Ok(())
 }
 
-/// The HUD page of the mod at `place`: four rows for each of its pieces (who sees it, its size and
+/// The HUD page of the mod at `place`: the rows each of its pieces offers (who sees it, its size and
 /// how far it is moved across and down), the piece's name on the first.
 fn draw_mod_hud(
     o: crate::owners::Owners<'static>,
@@ -366,7 +366,9 @@ fn draw_mod_hud(
     use rc2k_core::programs::hud::options::Row;
     let own = |n: u32| own_text(o.strings, n);
     let pieces = crate::mods::hud_pieces_at(place);
-    let lines = pieces.len() * Row::ALL.len();
+    let shown_rows: usize = pieces.iter().map(|p| p.def.options.len()).sum();
+    // The row that sets the choices back to their defaults comes last.
+    let lines = shown_rows + 1;
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -379,7 +381,7 @@ fn draw_mod_hud(
     let mut values = Vec::new();
     for piece in &pieces {
         let choice = crate::programs::hud::choice(piece);
-        for row in Row::ALL {
+        for &row in &piece.def.options {
             let label = match row {
                 Row::Players => piece.def.name.clone(),
                 Row::Scale => String::from_utf8_lossy(&own(id::MODS_HUD_SIZE)).into_owned(),
@@ -392,6 +394,7 @@ fn draw_mod_hud(
             ));
         }
     }
+    values.push((own(id::MODS_DEFAULTS), Vec::new()));
     let notes = vec![own(id::MODS_HUD_HELP)];
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
@@ -485,7 +488,12 @@ fn draw_mod_settings(
     let settings = crate::mods::settings_of(place);
     let pieces = crate::mods::hud_pieces_at(place);
     let entries = advanced_items::menu_rows().0.len();
-    let lines = 1 + settings.len() + usize::from(!pieces.is_empty()) + usize::from(entries > 0);
+    let defaults = advanced_items::has_defaults_row(place);
+    let lines = 1
+        + settings.len()
+        + usize::from(!pieces.is_empty())
+        + usize::from(entries > 0)
+        + usize::from(defaults);
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -540,6 +548,9 @@ fn draw_mod_settings(
             own(id::MODS_MENU),
             filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
+    }
+    if defaults {
+        values.push((own(id::MODS_DEFAULTS), Vec::new()));
     }
     let mut notes = Vec::new();
     for line in wrap_note(&row.description, NOTE_CHARS, DESCRIPTION_LINES) {

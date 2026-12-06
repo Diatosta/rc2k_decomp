@@ -262,7 +262,7 @@ pub fn fatal(text: &str) {
 /// the question's appearing: it is shown dimmed with the seconds left, and the keys pass it
 /// over. True only for a Yes. No for a screen that cannot
 /// show the dialog (nothing is asked, so nothing is done).
-pub(super) fn ask_yes(title_id: u32, question_id: u32, hold_secs: u32) -> bool {
+pub(crate) fn ask_yes(title_id: u32, question_id: u32, hold_secs: u32) -> bool {
     let Some(o) = ready() else {
         crate::program_log::log("error_dialog: a question could not be shown: no");
         return false;

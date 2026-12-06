@@ -1574,6 +1574,25 @@ pub fn step_setting(place: usize, index: usize, up: bool) {
     write_saved(&s.saved);
 }
 
+/// Every setting of the mod at `place` back to its default, kept at once in the player's values;
+/// `apply_values` puts it in force.
+pub fn reset_settings(place: usize) {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else {
+        return;
+    };
+    let Some(entry) = s.list.list.get(place) else {
+        return;
+    };
+    log(&format!(
+        "{}: its settings are back to the defaults",
+        entry.id
+    ));
+    let id = entry.id.clone();
+    s.saved.clear_mod(&id);
+    write_saved(&s.saved);
+}
+
 /// A program's request to give the mod `mod_id`'s own setting `name` the value its number names (a
 /// switch's 0 or 1, a slider's number, a choice's place in its list): kept in the player's values
 /// like a step on the settings page. Refused, in words: no such mod or setting, a number that is
@@ -1631,7 +1650,19 @@ pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
             .filter(|id| values.get(*id) != s.values.get(*id))
         {
             if let Some(m) = accepted_of(&s.folders, id) {
-                content.areas |= area_bits_of(m);
+                // Only a setting whose values pick files (a variant's folder) changes what the mod
+                // has files for; the others are values the rules and programs read when used.
+                let (now, before) = (values.get(id), s.values.get(id));
+                let picks_files = m.manifest.settings.iter().any(|d| {
+                    let of = |v: Option<&Resolved>| {
+                        v.and_then(|r| r.iter().find(|(name, _)| *name == d.id))
+                            .map(|(_, value)| value.clone())
+                    };
+                    of(now) != of(before) && m.manifest.variants.iter().any(|v| v.setting == d.id)
+                });
+                if picks_files {
+                    content.areas |= area_bits_of(m);
+                }
                 play |= m.manifest.settings.iter().any(|d| d.changes_play);
             }
         }

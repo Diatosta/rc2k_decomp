@@ -63,6 +63,11 @@ impl Saved {
             .insert(setting.to_owned(), written);
     }
 
+    /// Every value kept for the mod `mod_id` dropped: its settings have their defaults again.
+    pub fn clear_mod(&mut self, mod_id: &str) {
+        self.mods.remove(mod_id);
+    }
+
     /// The settings `defs` of the mod `mod_id` with the values the file gives them; the notes
     /// say which values the file holds that the declaration does not allow.
     pub fn resolve(&self, mod_id: &str, defs: &[Def]) -> (Resolved, Vec<String>) {
@@ -166,6 +171,19 @@ pub fn with_recorded(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clearing_a_mod_drops_its_values_and_only_its_own() {
+        let mut saved = Saved::default();
+        saved.set("a", "x", &Value::Switch(true));
+        saved.set("b", "y", &Value::Number(3));
+        saved.clear_mod("a");
+        let mut only_b = Saved::default();
+        only_b.set("b", "y", &Value::Number(3));
+        assert_eq!(saved, only_b);
+        saved.clear_mod("b");
+        assert!(saved.is_empty());
+    }
+
     use super::*;
     use crate::mods::manifest::Manifest;
 
