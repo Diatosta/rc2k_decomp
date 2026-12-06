@@ -317,14 +317,31 @@ fn light(ui: &Ui, editor: &mut Editor) {
             LightEdit::Set(editor.light_value.clamp(0, 255) as u8),
         );
     }
-    ui.set_next_item_width(ui.content_region_avail()[0] * 0.3);
-    ui.slider("Step##step", 1, 128, &mut editor.light_step);
+    ui.text("Step for Darken / Lighten");
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
+    ui.slider("##step", 1, 128, &mut editor.light_step);
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.tooltip_text(STEP_TIP);
+    }
     let step = editor.light_step.clamp(1, 128) as i16;
     if ui.button("Darken") {
         light_corners(editor, LightEdit::Step(-step));
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.tooltip_text(format!(
+            "Every picked corner's light goes down by the step ({step})."
+        ));
     }
     ui.same_line();
     if ui.button("Lighten") {
         light_corners(editor, LightEdit::Step(step));
     }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.tooltip_text(format!(
+            "Every picked corner's light goes up by the step ({step})."
+        ));
+    }
 }
+
+/// What the step's tooltip says.
+const STEP_TIP: &str = "How much Darken and Lighten change the light of the picked corners (0 is dark, 255 full): each press moves it by this many.";

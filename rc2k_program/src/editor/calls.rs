@@ -122,6 +122,10 @@ pub enum HostEditIn {
         clear: u16,
         faces: Vec<u32>,
     },
+    /// The light of the picked corners set to a value (0 dark, 255 full).
+    LightTo(u8),
+    /// The light of the picked corners stepped up (positive) or down (negative).
+    LightStep(i16),
 }
 
 /// `editor.translate`: an edit of the editor's own is to be turned into ops.
@@ -145,6 +149,12 @@ impl TranslateIn {
                 out.u8(1).u16(*set).u16(*clear);
                 write_ids(out, faces);
             }
+            HostEditIn::LightTo(value) => {
+                out.u8(2).u8(*value);
+            }
+            HostEditIn::LightStep(by) => {
+                out.u8(3).i32(i32::from(*by));
+            }
         }
     }
 
@@ -160,6 +170,8 @@ impl TranslateIn {
                 clear: f.u16()?,
                 faces: read_ids(f)?,
             },
+            2 => HostEditIn::LightTo(f.u8()?),
+            3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
             _ => return None,
         };
         Some(TranslateIn { edit })
@@ -475,6 +487,12 @@ mod tests {
                     clear: 0x80,
                     faces: vec![9],
                 },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::LightTo(200),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::LightStep(-16),
             }),
             EditorCallIn::Overlay(OverlayIn {
                 id: "pins".into(),

@@ -97,6 +97,26 @@ impl Look {
         self
     }
 
+    /// The look with only the first picture changed (a second picture over it stays).
+    pub fn with_first_texture(mut self, texture: u16) -> Self {
+        self.texture = texture;
+        self
+    }
+
+    /// The look with `texture` as the picture over the face's own, laid the way the face's own is.
+    pub fn with_second(mut self, texture: u16) -> Self {
+        self.second_texture = texture;
+        self.second_kind = self.kind & 7;
+        self
+    }
+
+    /// The look without a picture over the face's own.
+    pub fn without_second(mut self) -> Self {
+        self.second_texture = 0;
+        self.second_kind = 0;
+        self
+    }
+
     /// The look with `bits` of the switches set.
     pub fn with_switches(mut self, set: u16, clear: u16) -> Self {
         self.switches = (self.switches & !clear) | set;

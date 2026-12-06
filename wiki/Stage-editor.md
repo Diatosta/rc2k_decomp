@@ -20,7 +20,7 @@ the 32-bit Windows build.
 
 ## How to
 
-The same steps are in the help window (F1), under "How to use the editor".
+The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that is installed) and the text of the one chosen on the right, in short points, with the keys in tables.
 
 ## Placing the car
 
@@ -56,17 +56,16 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line.
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
-- **The help window** (F1, or the shelf's Help button): "How to" and the long list of keys, which were a part of the panel.
+- **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
-The windows keep to the size of the game's window: they start inside it, and one found outside it (the window was made
-smaller since) is put back at its first place. Drag a window by its title to move it, and its edge to size it; the places
+The windows keep to the size of the game's window: they start inside it, and a window dragged past an edge stops at the edge (it never shows outside, and does not jump back when it is let go); when the game's window was made smaller since, a window found outside it is brought inside and one larger than it is cut to it, and a display of another size puts them at their first places. Drag a window by its title to move it, and its edge to size it; the places
 are remembered with the debug window's own (`var/imgui.ini`). Each of the three has a close button, and N, T and F1 bring them back.
 
 1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
-4. **Pick.** Click a face: the Item panel says what it is. Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), the box (dragged any way) is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go; Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.
+4. **Pick.** Click a face: the Item panel says what it is. A click without Shift or Ctrl picks that one item and lets go of the others (a face, or in corner mode a corner), Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), the box (dragged any way) is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go; Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
@@ -253,8 +252,8 @@ The same words and keys as the join editor's.
 
 **Corners at one place.** A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (two corners already at one place are refused). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
 
-**Merging corners.** With corners being picked, click the first corner, then the second; both are marked on screen
-and numbered 1 and 2 (a third click starts again; Shift+click adds more corners, numbered on). Ctrl+J opens a small menu at the mouse: "At first" (the corner picked first), "At last" (the one picked last) and
+**Merging corners.** With corners being picked, click the first corner, then Shift+click the second; both are marked on screen
+and numbered 1 and 2 (a plain click picks that corner alone, Shift+click adds more corners, numbered on). Ctrl+J opens a small menu at the mouse: "At first" (the corner picked first), "At last" (the one picked last) and
 "At middle" (the centre of the corners picked; halfway for two) say where the merged corner goes. Escape or a click outside closes it. The choice is one step of the session
 (one undo): all the points move to the merged place, and every face that uses either of them follows, so the faces meet
 exactly there. (The points stay points of the course, at one place.) When all the corners are on upright faces

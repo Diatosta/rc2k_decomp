@@ -8,6 +8,7 @@ pub mod build_in;
 pub mod calls;
 pub mod entry;
 pub mod event;
+pub mod fade;
 pub mod keys;
 pub mod mode;
 pub mod ops;

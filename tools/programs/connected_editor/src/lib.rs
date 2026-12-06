@@ -21,9 +21,8 @@ use rc2k_joined::editor_mode::{
 };
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
-    CornerLightText, LightBy,
-    ANY_KIND, CornerRefText, CornerText, FaceRef, FacesSwitchesText, FacesTextureText, MOST_FACES as MOST_ENTRY_FACES,
-    MergeAt, MergeText, TextureText,
+    ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesSwitchesText,
+    FacesTextureText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, TextureText,
 };
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
@@ -535,8 +534,8 @@ fn name_of_known(f: &FaceRecord, sources: &[String], points: &Points) -> Result<
     name_of(f, sources, points)
 }
 
-/// One of the editor's own edits of faces made entries of the document: a texture of the course's
-/// table (named by its kind), or switch bits put on and taken off. A dozen faces to an entry; one
+/// One of the editor's own edits made entries of the document: a texture of the course's
+/// table (named by its kind), switch bits put on and taken off, or the corners' light set or stepped. A dozen faces to an entry; one
 /// undo step for all.
 fn translate(call: &TranslateIn) -> Vec<Op> {
     let made = match &call.edit {
@@ -568,6 +567,8 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
                 }
             ),
         ),
+        HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
+        HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
     made.unwrap_or_else(|why| vec![status(why, true)])
 }
@@ -827,10 +828,31 @@ fn move_places() -> Result<Vec<Op>, String> {
 fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
     let mut points = Points::default();
     let sources = info()?.sources;
-    let places = picked_places(&mut points)?;
+    // The corners at the picked places; with no place picked, every corner of the picked faces.
+    let places: Vec<Vec<(FaceRecord, usize)>> = if selection()?.places.is_empty() {
+        let mut groups = Vec::new();
+        for (_, f, _) in picked_faces(&mut points)
+            .map_err(|_| "pick a corner place (Tab for corners) or faces first".to_owned())?
+        {
+            let here: Vec<(FaceRecord, usize)> = f
+                .corners
+                .iter()
+                .enumerate()
+                .filter(|&(k, &c)| c != NO_CORNER && !(k == 3 && f.corners[..3].contains(&c)))
+                .map(|(k, _)| (f.clone(), k))
+                .collect();
+            groups.push(here);
+        }
+        groups
+    } else {
+        picked_places(&mut points)?
+            .into_iter()
+            .map(|(here, _)| here)
+            .collect()
+    };
     let mut ops = Vec::new();
     let mut corners_lit = 0;
-    for (here, _) in &places {
+    for here in &places {
         for chunk in here.chunks(doc_entries::MOST_MERGED) {
             let mut corners = Vec::new();
             let mut names = Vec::new();
@@ -864,7 +886,10 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
             label: "light corners".into(),
             ops,
         },
-        status(format!("the light of {corners_lit} corner(s) {words}"), false),
+        status(
+            format!("the light of {corners_lit} corner(s) {words}"),
+            false,
+        ),
     ])
 }
 
@@ -962,7 +987,7 @@ fn panel() -> Result<Page, String> {
             },
             Widget::Number {
                 token: T_STEP,
-                label: "Step".into(),
+                label: "Step for Darken / Lighten".into(),
                 min: 1,
                 max: 255,
                 step: 1,

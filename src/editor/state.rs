@@ -422,10 +422,16 @@ pub struct Panels {
     pub shelf: bool,
     /// The help window (F1).
     pub help: bool,
+    /// The topic the help window shows (its place in the list: the editor's, then the modes').
+    pub help_topic: usize,
     /// The display's size when the windows were last placed.
     pub placed_for: [f32; 2],
-    /// A window was found outside the display: all are put back at their first places.
+    /// The display changed: all are put back at their first places.
     pub refit: bool,
+    /// The windows' places, kept on the display.
+    pub shelf_at: super::float::Float,
+    pub item_at: super::float::Float,
+    pub help_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -434,8 +440,12 @@ impl Default for Panels {
             item: true,
             shelf: true,
             help: false,
+            help_topic: 0,
             placed_for: [0.0; 2],
             refit: false,
+            shelf_at: Default::default(),
+            item_at: Default::default(),
+            help_at: Default::default(),
         }
     }
 }

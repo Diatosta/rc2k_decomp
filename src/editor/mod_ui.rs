@@ -1045,34 +1045,6 @@ pub(super) fn tool_line(editor: &Editor) -> String {
     )
 }
 
-/// The help window's part for the mods' modes: each mode's help text under its mod's name, and the
-/// keys of its tools and commands.
-pub(super) fn help(ui: &Ui, editor: &Editor) {
-    if editor.modes.available.is_empty() {
-        return;
-    }
-    ui.separator();
-    ui.text("Mod modes");
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    for a in &editor.modes.available {
-        ui.spacing();
-        ui.text(format!("{} - {}", a.mod_name, a.spec.label));
-        if !a.spec.help.is_empty() {
-            ui.text(&a.spec.help);
-        }
-        for tool in &a.spec.tools {
-            let key = tool.key.map_or_else(|| "no key".to_owned(), |k| k.name());
-            ui.text_disabled(format!("Tool {} ({key}): {}", tool.label, tool.hint));
-        }
-        for command in &a.spec.commands {
-            let key = command
-                .key
-                .map_or_else(|| "no key".to_owned(), |k| k.name());
-            ui.text_disabled(format!("Command {} ({key})", command.label));
-        }
-    }
-}
-
 /// The N panel's part for the tool that is up: its name and hint.
 pub(super) fn tool_options(ui: &Ui, editor: &Editor) {
     let Some(open) = &editor.modes.open else {

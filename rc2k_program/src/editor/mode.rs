@@ -200,11 +200,12 @@ impl HostEdits {
     pub const ADD_WALL: u8 = 16;
     /// The switches of faces (solid wall, no driving, wet surface).
     pub const SWITCHES: u8 = 32;
-    pub const ALL: u8 = 63;
-
-    pub const fn is_valid(self) -> bool {
-        self.0 & !Self::ALL == 0
-    }
+    /// The light of corners (the Item panel's Set, Darken and Lighten).
+    pub const LIGHT: u8 = 64;
+    /// The picture over a face's own: its texture and its opacity at the corners.
+    pub const OVER: u8 = 128;
+    /// Every bit is a named edit (a byte's eight).
+    pub const ALL: u8 = 255;
 
     pub const fn takes(self, edit: u8) -> bool {
         self.0 & edit != 0
@@ -318,9 +319,6 @@ impl ModeSpec {
         }
         let handler = f.u32()?;
         let host_edits = HostEdits(f.u8()?);
-        if !host_edits.is_valid() {
-            return None;
-        }
         let mut documents = Vec::new();
         for _ in 0..count(f, 11)? {
             let name = String::from(f.text()?);
@@ -483,9 +481,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn host_edit_bits_are_closed() {
-        assert!(HostEdits(HostEdits::ALL).is_valid());
-        assert!(!HostEdits(64).is_valid());
+    fn host_edit_bits_are_a_set() {
+        assert!(HostEdits(HostEdits::ALL).takes(HostEdits::OVER));
+        assert!(!HostEdits(HostEdits::LIGHT).takes(HostEdits::OVER));
         assert!(HostEdits(HostEdits::SWITCHES).takes(HostEdits::SWITCHES));
         assert!(HostEdits(3).takes(HostEdits::HIDE));
         assert!(!HostEdits(1).takes(HostEdits::HIDE));

@@ -21,6 +21,7 @@ pub mod look;
 pub mod merge;
 pub mod mod_folder;
 pub mod new_stage;
+pub mod over;
 pub mod overview;
 pub mod pad;
 pub mod pick;
@@ -36,6 +37,7 @@ pub mod timeline;
 pub mod view;
 pub mod weld;
 pub mod wheel;
+pub mod window_fit;
 
 /// Why an edit, a list or a file is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]

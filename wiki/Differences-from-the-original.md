@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **The stage editor is easier to use**: its help (F1) is a list of topics with short points and key tables, one topic for each mod mode too; a plain click picks one face or corner and lets go of the others (Shift+click adds); its windows stop at the edge of the screen when dragged past it; the connected rally's join editor takes the Item panel's Set, Darken and Lighten for its light entries, and the step of Darken and Lighten is labelled: [Stage editor](Stage-editor), [Mod programs](Mod-programs#the-connected-rallys-join-editor).
 - **Sample mods come with the builds**: `mods/` beside the program holds a sample track, rally and car, a damage HUD, the connected rally and a 2048 x 2048 test-card texture, ready to switch on at options, mods (their sources are the reference for modders: `mods/README.md`, [Making a mod](Making-a-mod)).
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
