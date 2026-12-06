@@ -12,7 +12,6 @@
 //! while it works (`entries`); the course has one table of at most 1024 textures. The route is one
 //! chain of checkpoints from the first stage's start to the last stage's finish.
 
-pub mod blend;
 pub mod bow_tie;
 pub mod cache;
 pub mod calls;
@@ -23,7 +22,6 @@ pub mod cut;
 pub mod doc_entries;
 pub mod editor_mode;
 pub mod entries;
-pub mod fade;
 pub mod floating;
 pub mod foot;
 pub mod game;
@@ -33,6 +31,7 @@ pub mod join_edit;
 pub mod join_frame;
 pub mod joins;
 pub mod land;
+pub mod laying;
 pub mod layout;
 pub mod locate;
 pub mod map_raster;
@@ -202,27 +201,11 @@ pub struct RoadReport {
     pub to_look: String,
     /// The texture entries the road names (the stages' pictures it copies, and its own).
     pub entries: usize,
-    /// The pairs of textures that fade over the road's middle, and the entries of their steps
-    /// (counted in `entries`).
-    pub fade_pairs: usize,
-    pub fade_entries: usize,
-    /// The sheets (pictures) of the road's fade, and the steps it has (`blend::STEP_CHOICES`).
-    pub fade_sheets: usize,
-    pub fade_steps: usize,
-    /// What the fades of the ground at the road's start and finish (the stage's own pictures
-    /// into the road's) took.
-    pub ends: [EndReport; 2],
-}
-
-/// What the fade of the ground at one end of a road is.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EndReport {
-    /// The steps of the fade; none where there is no fade (`why` says).
-    pub steps: usize,
-    /// The pairs of textures that fade in it (they may be shared with the other fades).
-    pub pairs: usize,
-    /// Why the end has no fade: the join is a clean line then.
-    pub why: Option<String>,
+    /// The faces of the road's texture fades (over its middle and at its two ends) that could not
+    /// show both pictures and change at once from one to the other (`road::FadeMiss`).
+    pub fade_misses: Vec<road::FadeMiss>,
+    /// The ground faces in the road's texture fades, those that could not show both included.
+    pub fade_faces: usize,
 }
 
 /// What building a rally made.
@@ -252,8 +235,6 @@ pub struct Report {
     /// The faces of the roads' land and walls that have one of their stages' other pictures
     /// (`road::Swap`), of those that drew one.
     pub swapped_faces: usize,
-    /// The pictures the roads' texture fades are made of (`blend::Sheet`).
-    pub fade_sheets: usize,
     /// Why the rally has no map of its own, when its stages have maps that cannot be joined.
     pub map_refused: Option<String>,
     /// The joins file's edits of faces applied to the finished course (`join_edit`).
@@ -359,14 +340,6 @@ impl Report {
                 kinds.join(", ")
             ));
         }
-        out.push(format!(
-            "  texture fades: {} sheet pictures (numbers {} ..) beside the {} extra pictures, {} of {} extra kinds in all",
-            self.fade_sheets,
-            blend::SHEET_FIRST,
-            self.merge.pictures_extra,
-            self.merge.pictures_extra + self.fade_sheets,
-            prefs::EXTRA_KINDS
-        ));
         let used: Vec<String> = self
             .merge
             .textures_used
@@ -380,32 +353,15 @@ impl Report {
         ));
         for r in &self.roads {
             out.push(format!(
-                "  road {} to {}: {} texture entries ({} of them the fade's, {} textures fading in {} steps over {:.0} m, {} sheet pictures)",
+                "  road {} to {}: {} texture entries, textures fading over {:.0} m (the ground's also up to {:.0} m from each join), {} of {} faces in the fades could not show both pictures",
                 r.from,
                 r.to,
                 r.entries,
-                r.fade_entries,
-                r.fade_pairs,
-                r.fade_steps,
-                blend::FADE_LENGTH,
-                r.fade_sheets
+                road::FADE_LENGTH,
+                road::END_FADE_LENGTH,
+                r.fade_misses.len(),
+                r.fade_faces
             ));
-            for (name, end) in ["start", "finish"].into_iter().zip(&r.ends) {
-                out.push(match &end.why {
-                    None => format!(
-                        "    ground fade at the {name} of road {} to {}: {} textures in {} steps over {:.0} m at most",
-                        r.from,
-                        r.to,
-                        end.pairs,
-                        end.steps,
-                        road::END_FADE_LENGTH
-                    ),
-                    Some(why) => format!(
-                        "    no ground fade at the {name} of road {} to {} (a clean line at the join): {why}",
-                        r.from, r.to
-                    ),
-                });
-            }
         }
         if let Some(why) = &self.map_refused {
             out.push(format!("  no map of its own: {why}"));
@@ -456,15 +412,8 @@ pub struct Built {
     pub stage_ranges: Vec<(u32, u32)>,
     /// The kinds of the object slots beyond the stage table's: (slot, kind).
     pub extra_slots: Vec<(u32, u32)>,
-    /// The pictures loaded beyond the first stage's lists, kinds `prefs::EXTRA_FIRST_KIND` on: the
-    /// stages' own, then the fades' sheets (`sheets`, in order).
+    /// The pictures loaded beyond the first stage's lists, kinds `prefs::EXTRA_FIRST_KIND` on.
     pub extra_pictures: Vec<prefs::ExtraPicture>,
-    /// The roads' fade pictures, made when the race loads (`blend::render`); their numbers are
-    /// among `extra_pictures`.
-    pub sheets: Vec<blend::Sheet>,
-    /// The course info's records of the sheets' textures: (texture number, record), to be laid in
-    /// the info at the number times `stage_files::KIND_RECORD`.
-    pub info_records: Vec<(u32, [u8; crate::game::KIND_RECORD])>,
     /// The rally's map (`rally_map`), with the checkpoints' places in the course, when every
     /// stage has its map.
     pub map: Option<rally_map::RallyMap>,
@@ -830,159 +779,6 @@ fn timed_places(
     Ok(places)
 }
 
-/// The fades at the ends of road `road` (between stages `road` and `road + 1`) from the stage's own
-/// pictures at the join to its look further in: the start's in the first stage (its `finish`'s
-/// profile), the finish's in the second (its `start`'s, the other way round).
-fn end_looks<'a>(finish: &'a Profile, start: &'a Profile, road: usize) -> [fade::EndLook<'a>; 2] {
-    let rim = |profile: &'a Profile| profile.rim.each_ref().map(Option::as_ref);
-    [
-        fade::EndLook {
-            steps: 0,
-            stage: road,
-            first: rim(finish),
-            last: finish.styles(),
-        },
-        fade::EndLook {
-            steps: 0,
-            stage: road + 1,
-            first: rim(start),
-            last: start.styles(),
-        },
-    ]
-}
-
-/// The fades at a road's two ends.
-type Ends<'a> = [Option<fade::EndLook<'a>>; 2];
-
-/// The fades of road `road` (`fade::plan`) planned in `state` (the banks' planner and the sheet
-/// numbers).
-fn plan_fades(
-    state: &mut (entries::Planner, fade::SheetNumbers),
-    road: usize,
-    (finish, start): (&Profile, &Profile),
-    ends: &Ends,
-    (prefs, texture_info): (&[Vec<u8>], &[u8]),
-    steps: usize,
-) -> Result<fade::Planned, BuildError> {
-    fade::plan(
-        &mut state.0,
-        road,
-        (finish, start),
-        [ends[0].as_ref(), ends[1].as_ref()],
-        (prefs, texture_info),
-        steps,
-        &mut state.1,
-    )
-}
-
-/// How many steps each road's fade has (`blend::STEP_CHOICES`): all the most, or, where the sheets
-/// of all the roads would not fit the `room` there is (picture numbers and extra kinds), the
-/// roads whose steps cost the most sheets take fewer, one choice at a time. Refused: not even the
-/// fewest steps fit. Also the sheets each road's fades are reckoned to take (the ends' too).
-fn fade_steps(
-    entries: &entries::Planner,
-    prefs: &[Vec<u8>],
-    texture_info: &[u8],
-    (finishes, starts): (&[Profile], &[Profile]),
-    room: usize,
-) -> Result<(Vec<usize>, Vec<usize>), BuildError> {
-    // The sheets of every road at the fewest steps (each step has as many), counted on a copy of
-    // the planner and the numbers so that nothing is used.
-    let fewest = blend::STEP_CHOICES[blend::STEP_CHOICES.len() - 1];
-    let mut dry = entries.clone();
-    let mut numbers = fade::SheetNumbers::new(&std::collections::HashSet::new());
-    let mut per_step = Vec::new();
-    for road in 0..finishes.len().saturating_sub(1) {
-        // The sheets the middle's fade and the ends' take together (the ends' fades share the
-        // middle's sheets and add some), where the banks' entries hold the ends' at all.
-        let looks = end_looks(&finishes[road], &starts[road + 1], road);
-        let with_ends = [0, 1].map(|k| {
-            Some(fade::EndLook {
-                steps: fewest,
-                ..looks[k]
-            })
-        });
-        let mut tried = (dry.clone(), numbers.clone());
-        let planned = match plan_fades(
-            &mut tried,
-            road,
-            (&finishes[road], &starts[road + 1]),
-            &with_ends,
-            (prefs, texture_info),
-            fewest,
-        ) {
-            Ok(planned) => {
-                (dry, numbers) = tried;
-                planned
-            }
-            Err(_) => {
-                let mut state = (dry, numbers);
-                let planned = plan_fades(
-                    &mut state,
-                    road,
-                    (&finishes[road], &starts[road + 1]),
-                    &[None, None],
-                    (prefs, texture_info),
-                    fewest,
-                )
-                .map_err(|e| {
-                    BuildError::new(format!("the texture fade of road {}: {e}", road + 1))
-                })?;
-                (dry, numbers) = state;
-                planned
-            }
-        };
-        per_step.push(planned.blends.iter().map(|b| b.sheets.len()).sum::<usize>() / fewest);
-    }
-    let cost =
-        |choice: &[usize]| -> usize { choice.iter().zip(&per_step).map(|(s, p)| s * p).sum() };
-    // The choice of each road, as an index into the choices (0 the most steps).
-    let mut chosen = vec![0usize; per_step.len()];
-    loop {
-        let steps: Vec<usize> = chosen.iter().map(|&c| blend::STEP_CHOICES[c]).collect();
-        if cost(&steps) <= room {
-            let costs = steps.iter().zip(&per_step).map(|(s, p)| s * p).collect();
-            return Ok((steps, costs));
-        }
-        // The road with the most steps, of those the costliest per step, takes the next fewer.
-        let next = (0..chosen.len())
-            .filter(|&r| chosen[r] + 1 < blend::STEP_CHOICES.len() && per_step[r] > 0)
-            .min_by_key(|&r| (chosen[r], std::cmp::Reverse(per_step[r]), r));
-        match next {
-            Some(r) => chosen[r] += 1,
-            None => {
-                return Err(BuildError::new(format!(
-                    "the roads' texture fades need {} sheet pictures at {fewest} steps: room for {room}",
-                    cost(&steps)
-                )));
-            }
-        }
-    }
-}
-
-/// A road's fade planned with `most` steps, or with each fewer of `blend::STEP_CHOICES` in turn
-/// where the planner refuses (the banks' free texture entries are the limit then): `state` (the
-/// banks' planner and the sheet numbers) keeps what the first plan that fits took, nothing of the
-/// refused ones. Refused: the fewest steps' refusal.
-fn fade_within_entries<S: Clone, T>(
-    state: &mut S,
-    most: usize,
-    mut plan: impl FnMut(&mut S, usize) -> Result<T, BuildError>,
-) -> Result<T, BuildError> {
-    let mut refused = None;
-    for &steps in blend::STEP_CHOICES.iter().filter(|&&s| s <= most) {
-        let mut tried = state.clone();
-        match plan(&mut tried, steps) {
-            Ok(planned) => {
-                *state = tried;
-                return Ok(planned);
-            }
-            Err(e) => refused = Some(e),
-        }
-    }
-    Err(refused.unwrap_or_else(|| BuildError::new(format!("no fade of {most} steps or fewer"))))
-}
-
 /// Builds the rally from its stages' files. Refused, with the reason: a file that is not a course,
 /// stages that cannot be laid out, a road that cannot be made.
 ///
@@ -996,7 +792,6 @@ fn fade_within_entries<S: Clone, T>(
 /// hold is refused.
 pub fn build_rally(
     files: &[StageFiles],
-    texture_info: &[u8],
     direction: Direction,
     joins: &str,
     model_reaches: &ModelReaches,
@@ -1044,8 +839,6 @@ pub fn build_rally(
         ..Report::default()
     };
     let mut entries = entries::Planner::new(&prefs, plan.used.clone());
-    let mut sheet_numbers = fade::SheetNumbers::new(&plan.pictures);
-    let (mut sheets, mut info_records) = (Vec::new(), Vec::new());
     for (image, p) in images.iter_mut().zip(&placements) {
         image.transform(p.turns, p.cells_x, p.cells_z, p.up);
         if p.turns % 4 != 0 {
@@ -1098,10 +891,6 @@ pub fn build_rally(
         .zip(&chains)
         .map(|(i, c)| profile::measure(i, c, End::Finish, &furniture))
         .collect();
-    let room = sheet_numbers
-        .left()
-        .min(prefs::EXTRA_KINDS.saturating_sub(plan.extra_pictures.len()));
-    let (steps, costs) = fade_steps(&entries, &prefs, texture_info, (&finishes, &starts), room)?;
     // The one course: the first stage, then each road and stage.
     let mut combined = images[0].clone();
     // Whose faces each part of the course is, for the one table of textures: a stage's faces name
@@ -1144,159 +933,22 @@ pub fn build_rally(
         let (mut from_profile, mut to_profile) = (finishes[i - 1].clone(), starts[i].clone());
         from_profile.map_textures(|t| entries.entry(i - 1, i - 1, t))?;
         to_profile.map_textures(|t| entries.entry(i - 1, i, t))?;
-        // The textures fade over the road's middle: the stages' own textures of its two ends.
-        // The steps chosen for the sheets' room, or fewer where the banks' texture entries left by
-        // the road's own pictures (its ends' and the joins') do not hold that many.
-        // The middle's fade as the steps chosen and the banks' entries allow.
-        let looks = end_looks(&finishes[i - 1], &starts[i], i - 1);
-        let plan_with = |state: &mut (entries::Planner, fade::SheetNumbers), steps, ends: &Ends| {
-            plan_fades(
-                state,
-                i - 1,
-                (&finishes[i - 1], &starts[i]),
-                ends,
-                (&prefs, texture_info),
-                steps,
-            )
+        // The textures fade over the road's middle, the first stage's own into the second's, and
+        // the ground's at each end of the road fades from the stage's own pictures at the join
+        // into the road's: the pictures are the profiles' (the road's entries both banks hold), the
+        // fade's a second picture laid over a face's own with opacity along the road
+        // (`road::generate`).
+        let end_fade = |end, from: &Profile| road::EndFade {
+            end,
+            first: from.rim.clone(),
+            last: from.styles().map(<Option<&Style>>::copied),
+            cycle: from.rim_cycle.clone(),
+            edge_cycle: from.edge_cycle.clone(),
         };
-        let mut state = (entries, sheet_numbers);
-        let middle = fade_within_entries(&mut state.clone(), steps[i - 1], |state, steps| {
-            plan_with(state, steps, &[None, None])
-        });
-        let middle = middle.map_err(|e| {
-            BuildError::new(format!(
-                "the texture fade of the road from stage {} to {}: {e}",
-                numbers[i - 1],
-                numbers[i]
-            ))
-        })?;
-        // The ground's fades at the road's ends (the stage's own pictures there into the road's)
-        // share the middle's sheets, with the same steps: the ends that the banks' entries or the
-        // sheet pictures left do not hold have none (the pictures change at the join), and the
-        // report says why.
-        let steps_here = middle.fade.steps.len();
-        // The candidates, the best first: both ends, then one, each at the middle's steps or
-        // fewer (the ends with as many steps as the middle's share its sheets).
-        let levels: Vec<usize> = blend::STEP_CHOICES
-            .iter()
-            .copied()
-            .filter(|&s| s <= steps_here)
-            .collect();
-        let mut candidates: Vec<[Option<usize>; 2]> = Vec::new();
-        for start in std::iter::once(None).chain(levels.iter().map(|&l| Some(l))) {
-            for finish in std::iter::once(None).chain(levels.iter().map(|&l| Some(l))) {
-                if start.is_some() || finish.is_some() {
-                    candidates.push([start, finish]);
-                }
-            }
-        }
-        let rank = |c: &[Option<usize>; 2]| {
-            let ends = c.iter().flatten().count();
-            let least = c.iter().flatten().copied().min().unwrap_or(0);
-            let total: usize = c.iter().flatten().sum();
-            std::cmp::Reverse((ends, least, total))
-        };
-        candidates.sort_by_key(rank);
-        // The sheets the fades of this road may take: what the room has left after those made and
-        // those the roads after it are reckoned to need.
-        let spare_sheets = room.saturating_sub(sheets.len() + costs[i..].iter().sum::<usize>());
-        let mut why: [Option<BuildError>; 2] = [None, None];
-        let mut chosen = None;
-        for candidate in candidates {
-            let ends =
-                [0, 1].map(|k| candidate[k].map(|steps| fade::EndLook { steps, ..looks[k] }));
-            let mut tried = state.clone();
-            let outcome = plan_with(&mut tried, steps_here, &ends).and_then(|planned| {
-                let all: usize = planned.blends.iter().map(|b| b.sheets.len()).sum();
-                if all > spare_sheets {
-                    Err(BuildError::new(format!(
-                        "{all} sheet pictures wanted for the road's fades, {spare_sheets} left"
-                    )))
-                } else {
-                    Ok(planned)
-                }
-            });
-            match outcome {
-                Ok(planned) => {
-                    state = tried;
-                    chosen = Some(planned);
-                    break;
-                }
-                Err(e) => {
-                    // What an end's fade ran short of, as far as it has been tried alone.
-                    for k in 0..2 {
-                        if candidate[k].is_some()
-                            && (candidate[1 - k].is_none() || why[k].is_none())
-                        {
-                            why[k] = Some(e.clone());
-                        }
-                    }
-                }
-            }
-        }
-        let fading = match chosen {
-            Some(planned) => planned,
-            None => {
-                // The same plan as the dry one: it fits.
-                plan_with(&mut state, steps_here, &[None, None]).map_err(|e| {
-                    BuildError::new(format!(
-                        "the texture fade of the road from stage {} to {}: {e}",
-                        numbers[i - 1],
-                        numbers[i]
-                    ))
-                })?
-            }
-        };
-        (entries, sheet_numbers) = state;
-        let end_reports: [EndReport; 2] = std::array::from_fn(|k| match &fading.ends[k] {
-            Some(end) => EndReport {
-                steps: end.fade.steps.len(),
-                pairs: end.pairs,
-                why: None,
-            },
-            None => EndReport {
-                why: Some(why[k].as_ref().map_or_else(
-                    || "no fade wanted".to_string(),
-                    |e| {
-                        format!("the banks' entries or the sheet pictures left do not hold it: {e}")
-                    },
-                )),
-                ..EndReport::default()
-            },
-        });
-        let end_fade = |end,
-                        look: &fade::EndLook,
-                        cycles: [&[Vec<Style>; 2]; 2],
-                        planned: Option<fade::EndPlanned>| {
-            planned.map(|planned| road::EndFade {
-                end,
-                fade: planned.fade,
-                first: look.first.map(<Option<&Style>>::copied),
-                last: look.last.map(<Option<&Style>>::copied),
-                cycle: cycles[0].clone(),
-                edge_cycle: cycles[1].clone(),
-            })
-        };
-        let [planned_start, planned_finish] = fading.ends;
         let ends = [
-            end_fade(
-                road::RoadEnd::Start,
-                &looks[0],
-                [&from_profile.rim_cycle, &from_profile.edge_cycle],
-                planned_start,
-            ),
-            end_fade(
-                road::RoadEnd::Finish,
-                &looks[1],
-                [&to_profile.rim_cycle, &to_profile.edge_cycle],
-                planned_finish,
-            ),
+            Some(end_fade(road::RoadEnd::Start, &from_profile)),
+            Some(end_fade(road::RoadEnd::Finish, &to_profile)),
         ];
-        let fade_sheets = fading.blends.iter().map(|b| b.sheets.len()).sum();
-        for blend in fading.blends {
-            sheets.extend(blend.sheets);
-            info_records.extend(blend.records);
-        }
         let mut runs = by_hand.roads[i - 1].runs.clone();
         for run in &mut runs {
             if let joins::Picture::Texture(t) = run.picture {
@@ -1327,7 +979,7 @@ pub fn build_rally(
             marker: model,
             from_marker: before_end,
             to_marker: next_chain[0],
-            fade: Some(fading.fade),
+            fade: true,
             ends,
             ease: by_hand.roads[i - 1].ease,
             runs,
@@ -1361,11 +1013,8 @@ pub fn build_rally(
             from_look: finishes[i - 1].describe(),
             to_look: starts[i].describe(),
             entries: entries.entries(i - 1),
-            fade_pairs: fading.pairs,
-            fade_entries: fading.entries,
-            fade_sheets,
-            fade_steps: steps[i - 1],
-            ends: end_reports,
+            fade_misses: made.fade_misses.clone(),
+            fade_faces: made.fade_faces,
         });
         let place = |face: usize| {
             let p = combined.marker_place(face);
@@ -1600,20 +1249,7 @@ pub fn build_rally(
         .collect();
     let mut base = plan.base;
     entries::write_table(&mut base, &textures)?;
-    report.fade_sheets = sheets.len();
-    let mut extra_pictures = plan.extra_pictures;
-    extra_pictures.extend(sheets.iter().map(|sheet| prefs::ExtraPicture {
-        picture: sheet.picture,
-        list: prefs::PictureList::Faces,
-    }));
-    if extra_pictures.len() > prefs::EXTRA_KINDS {
-        return Err(BuildError::new(format!(
-            "{} pictures beyond the first stage's lists ({} of them the roads' texture fades): room for {}",
-            extra_pictures.len(),
-            sheets.len(),
-            prefs::EXTRA_KINDS
-        )));
-    }
+    let extra_pictures = plan.extra_pictures;
     Ok(Built {
         course: packed,
         prefs: base,
@@ -1626,8 +1262,6 @@ pub fn build_rally(
             .collect(),
         extra_slots: plan.extra_slots,
         extra_pictures,
-        sheets,
-        info_records,
         map,
         report,
     })
@@ -1726,36 +1360,6 @@ pub(crate) mod tests {
     use super::course::is_marker;
     use super::*;
 
-    /// A fade the planner refuses at its steps is planned with fewer, and keeps only what the
-    /// plan that fits took; refused at every choice, the fewest steps' refusal is given.
-    #[test]
-    fn a_fade_takes_fewer_steps_where_the_entries_do_not_hold_them() {
-        let most = blend::STEP_CHOICES[0];
-        let fits = blend::STEP_CHOICES[1];
-        let mut taken: Vec<usize> = vec![];
-        let planned = fade_within_entries(&mut taken, most, |taken, steps| {
-            taken.push(steps);
-            if steps > fits {
-                Err(BuildError::new("no free texture entry for a road"))
-            } else {
-                Ok(steps)
-            }
-        });
-        assert_eq!(planned.map_err(|e| e.to_string()), Ok(fits));
-        assert_eq!(taken, vec![fits]);
-        let mut none: Vec<usize> = vec![];
-        let refused = fade_within_entries(&mut none, most, |_, steps| {
-            Err::<(), _>(BuildError::new(format!("refused at {steps}")))
-        });
-        let fewest = blend::STEP_CHOICES[blend::STEP_CHOICES.len() - 1];
-        assert!(
-            refused
-                .unwrap_err()
-                .to_string()
-                .contains(&format!("refused at {fewest}"))
-        );
-        assert!(none.is_empty());
-    }
     use crate::game::PREFS_SIZE;
 
     /// A stage that is a straight route along x, with preferences naming texture 3 and object
@@ -1809,7 +1413,7 @@ pub(crate) mod tests {
             fenced_stage(42, 7, -1100),
             fenced_stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
         // The stages' own fence faces (they name entry 3 in their stage's table).
         let fences = image
@@ -1867,8 +1471,8 @@ pub(crate) mod tests {
             two_way_stage(42, 7, -1100),
             two_way_stage(43, 6, -1300),
         ];
-        let forward = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
-        let built = build_rally(&files, &info(), Direction::Backward, "", &flat(&files)).unwrap();
+        let forward = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, Direction::Backward, "", &flat(&files)).unwrap();
         let numbers: Vec<u32> = built.report.stages.iter().map(|s| s.number).collect();
         assert_eq!(numbers, [41, 42, 43]);
         assert_eq!(built.report.direction, Direction::Backward);
@@ -1937,7 +1541,7 @@ pub(crate) mod tests {
             called(42, 7, -1100),
             called(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
         assert_eq!(built.report.finish_calls_dropped, 2);
         let image = CourseImage::parse(&built.course.file()).unwrap();
         let calls_left: Vec<usize> = image
@@ -1950,16 +1554,13 @@ pub(crate) mod tests {
         assert_eq!(image.faces[calls_left[0]][0x26], 2);
     }
 
-    /// Three stages' files and the course info a rally of them is built from.
-    pub(crate) fn sample_rally() -> (Vec<StageFiles>, Vec<u8>) {
-        (
-            vec![
-                fenced_stage(41, 6, -1200),
-                fenced_stage(42, 7, -1100),
-                fenced_stage(43, 6, -1300),
-            ],
-            info(),
-        )
+    /// Three stages' files a rally is built from.
+    pub(crate) fn sample_rally() -> Vec<StageFiles> {
+        vec![
+            fenced_stage(41, 6, -1200),
+            fenced_stage(42, 7, -1100),
+            fenced_stage(43, 6, -1300),
+        ]
     }
 
     /// Every object kind the files name reaching 2 m.
@@ -1970,14 +1571,6 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// A course info with a record for each of the stages' textures.
-    fn info() -> Vec<u8> {
-        let records: Vec<(u32, [u8; crate::game::KIND_RECORD])> = (41..=43)
-            .map(|n| (0x1230 + n, blend::tests::rect(0, 0, 0x7FFF, 0x7FFF)))
-            .collect();
-        blend::tests::info(&records)
-    }
-
     #[test]
     fn a_place_is_found_in_the_stages_own_files() {
         let files = [
@@ -1985,7 +1578,7 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
         let locator = locate::Locator::new(&built).unwrap();
         // The end of stage 41: the faces there are its own, and the join is the one to stage 42.
         let end = locator.route_place(built.report.stages[0].last_checkpoint);
@@ -2008,8 +1601,7 @@ pub(crate) mod tests {
             entry.starts_with("[[join]]\nstages = [41, 42]\n[[join.cut]]\nstage = 41\nface = ")
         );
         // What it writes is a file the builder takes: the face is then cut.
-        let again =
-            build_rally(&files, &info(), Direction::Forward, &entry, &flat(&files)).unwrap();
+        let again = build_rally(&files, Direction::Forward, &entry, &flat(&files)).unwrap();
         assert_ne!(again.course.file(), built.course.file());
         let run = locator.run_entry(&spot);
         assert!(
@@ -2026,7 +1618,7 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
         let report = &built.report;
         assert_eq!(report.stages.len(), 3);
         assert_eq!(report.roads.len(), 2);
@@ -2080,16 +1672,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_roads_textures_are_the_stages_in_the_one_table_or_the_fades_own() {
+    fn the_roads_textures_are_the_stages_in_the_one_table() {
         let files = [
             stage(41, 6, -1200),
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
-        // Every entry a face names is in the table, once, and is a stage's own texture or a
-        // picture of the fade's sheets.
+        // Every entry a face names is in the table, once, and is a stage's own texture.
         let mut named = std::collections::BTreeSet::new();
         for face in image.faces.iter().filter(|f| course::is_geometry(f)) {
             for t in [course::texture_of(face), course::second_texture_of(face)] {
@@ -2098,11 +1689,11 @@ pub(crate) mod tests {
                 }
             }
         }
-        assert!(named.len() > 3);
+        assert_eq!(named.len(), 3);
         for &t in &named {
             let number = built.textures[t].number;
             assert!(
-                (0x1230 + 41..=0x1230 + 43).contains(&number) || number >> 4 >= blend::SHEET_FIRST,
+                (0x1230 + 41..=0x1230 + 43).contains(&number),
                 "entry {t}: {number:#x}"
             );
         }
@@ -2113,47 +1704,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_roads_textures_fade_through_sheets_the_info_has_records_for() {
+    fn the_roads_textures_fade_as_the_second_picture_of_the_faces_and_make_no_pictures() {
         let files = [
             stage(41, 6, -1200),
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, &info(), Direction::Forward, "", &flat(&files)).unwrap();
-        // The stages' textures differ, so each road fades them: eight sheets a road, each a picture
-        // of the extra kinds, in the numbers past the texture info files'.
-        assert_eq!(built.sheets.len(), 2 * blend::STEPS);
-        for sheet in &built.sheets {
-            assert!((blend::SHEET_FIRST..blend::SHEETS_END).contains(&sheet.picture));
-            assert!(
-                built
-                    .extra_pictures
-                    .iter()
-                    .any(|e| e.picture == sheet.picture)
-            );
-        }
-        assert_eq!(built.report.fade_sheets, built.sheets.len());
-        for (number, record) in &built.info_records {
-            assert!(built.sheets.iter().any(|s| s.picture == number >> 4));
-            assert!(blend::Frame::of(record).is_ok());
-        }
-        // The road's faces name the fade's entries over its middle and the stages' own entries
-        // (copies of them) before and after; the stages' own faces name entry 3.
+        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        // No picture is made for the fades: the stages' own are all there is.
+        assert_eq!(
+            built.extra_pictures.len(),
+            built.report.merge.pictures_extra
+        );
         let image = CourseImage::parse(&built.course.file()).unwrap();
-        let faded = |t: u16| built.textures[usize::from(t)].number >> 4 >= blend::SHEET_FIRST;
-        let faces = image.faces.iter().filter(|f| course::is_geometry(f));
-        let faded_faces = faces.filter(|f| faded(course::texture_of(f))).count();
-        assert!(faded_faces > 0);
-        let stage_faces = image
+        let number = |t: u16| built.textures[usize::from(t)].number;
+        // The stages' textures differ, so faces over each road's middle have the one stage's
+        // picture with the other's over it, in an opacity between none and all.
+        let blended = image
             .faces
             .iter()
+            .filter(|f| course::is_geometry(f) && course::second_texture_of(f) != 0)
             .filter(|f| {
-                course::is_geometry(f)
-                    && (0x1230 + 41..=0x1230 + 43)
-                        .contains(&built.textures[usize::from(course::texture_of(f))].number)
+                let (a, b) = (
+                    number(course::texture_of(f)),
+                    number(course::second_texture_of(f)),
+                );
+                a != b && f[0x22..0x26].iter().any(|&o| o != 0 && o != 255)
             })
             .count();
-        assert!(stage_faces > 0);
+        assert!(blended > 20, "{blended}");
+        // The faces of this rally can all hold two pictures.
+        for road in &built.report.roads {
+            assert!(road.fade_misses.is_empty(), "{:?}", road.fade_misses);
+        }
     }
 
     #[test]
@@ -2216,7 +1799,6 @@ pub(crate) mod tests {
         assert!(
             build_rally(
                 &[stage(41, 6, -1200)],
-                &info(),
                 Direction::Forward,
                 "",
                 &ModelReaches::new()
@@ -2237,25 +1819,10 @@ pub(crate) mod tests {
 #[cfg(test)]
 mod real {
     use super::*;
-    use crate::game::{INFO_SIZE, PREFS_SIZE, TEXTURE_INFO_A, TEXTURE_INFO_B};
+    use crate::game::PREFS_SIZE;
 
     fn read(path: String) -> Vec<u8> {
         std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-    }
-
-    /// The course info as the game lays it from the texture info files.
-    fn course_info(game: &str) -> Vec<u8> {
-        let mut info = vec![0u8; INFO_SIZE];
-        for (part, name) in [(TEXTURE_INFO_A, "a"), (TEXTURE_INFO_B, "b")] {
-            let file = read(format!("{game}/files/{name}/TEXTINFO"));
-            let n = file.len().min(part.1);
-            info[part.0..part.0 + n].copy_from_slice(&file[..n]);
-        }
-        // The finish the game gives the info (the quirks of its data files): three line feeds,
-        // then a block copied up.
-        info[0x5_BD21..0x5_BD24].fill(0x0A);
-        info.copy_within(0x17_E800..0x17_E800 + 0x800, 0x17_F000);
-        info
     }
 
     /// How far each kind's model reaches, read from the game's object files.
@@ -2314,14 +1881,7 @@ mod real {
             })
             .collect();
         let started = std::time::Instant::now();
-        let built = build_rally(
-            &files,
-            &course_info(game),
-            direction,
-            joins,
-            &reaches(game, &files),
-        )
-        .unwrap();
+        let built = build_rally(&files, direction, joins, &reaches(game, &files)).unwrap();
         eprintln!("built in {:?}", started.elapsed());
         (built, files)
     }

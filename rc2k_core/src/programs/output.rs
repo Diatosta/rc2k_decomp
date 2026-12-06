@@ -1011,24 +1011,11 @@ mod tests {
         );
     }
 
-    /// The game's numbers kept here agree with the builder's own (`rc2k_joined`, a dev-dependency).
+    /// The number of extra pictures kept here agrees with the builder's own (`rc2k_joined`, a
+    /// dev-dependency).
     #[test]
-    fn the_sheet_rules_agree_with_the_builder() {
-        use rc2k_joined::blend::{CANVAS, Frame, ROWS, SHEET_FIRST, SHEETS_END};
-        assert_eq!(SHEET_PICTURES, SHEET_FIRST..SHEETS_END);
-        assert_eq!(KINDS_PER_PICTURE as usize, ROWS);
-        assert_eq!(SHEET_SIDE, CANVAS);
+    fn the_extra_pictures_limit_agrees_with_the_builder() {
         assert_eq!(MOST_EXTRA_PICTURES, rc2k_joined::prefs::EXTRA_KINDS);
-        for d in [-70_000, -0x8000, -1, 0, 1, 127, 128, 300, 0x8000, 0xFFFF] {
-            let frame = Frame {
-                u0: 0,
-                v0: 0,
-                du: d,
-                dv: 1,
-                swap: false,
-            };
-            assert_eq!(sheet_extent(d), frame.size().0, "{d}");
-        }
     }
 
     /// A result's extra parts that fit the good result (a route of 6 checkpoints, places at 0, 2

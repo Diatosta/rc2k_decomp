@@ -14,8 +14,7 @@ use crate::join_frame::{RouteFrame, StageSpan};
 use crate::{BuildError, Built, Direction, ModelReaches, Role, StageFiles, joins};
 use rc2k_program::block::{Block, BlockWriter, Fields};
 use rc2k_program::built::{
-    self, ExtraPicture, InfoRecord, Map, MapPlace, Origins, Parts, Sheet, SheetPart, SheetTexture,
-    TextureEntry, TimedPlace,
+    self, ExtraPicture, Map, MapPlace, Origins, Parts, TextureEntry, TimedPlace,
 };
 use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn, RacePlan, plan_asked};
 use rc2k_program::limits::MAX_COURSE_REPORT_BYTES;
@@ -178,11 +177,6 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
             stage_files(source, place)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let info = game::course_info(
-        &must(source, "files/a/textinfo")?,
-        &must(source, "files/m/markinfo")?,
-        &must(source, "files/b/textinfo")?,
-    );
     let mut joins = String::from_utf8(must(source, JOINS_FILE)?)
         .map_err(|_| format!("the file {JOINS_FILE} is not UTF-8 text"))?;
     if !entries.is_empty() {
@@ -194,7 +188,7 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
     source.progress(total - 2, total)?;
     let model_reaches = reaches(source, &files)?;
     source.progress(total - 1, total)?;
-    crate::build_rally(&files, &info, request.direction, &joins, &model_reaches)
+    crate::build_rally(&files, request.direction, &joins, &model_reaches)
         .map_err(|BuildError(why)| why)
 }
 
@@ -212,17 +206,6 @@ fn places_of(timed: &[crate::TimedPlace]) -> Vec<u8> {
         out.extend_from_slice(&(place.checkpoint as u32).to_le_bytes());
     }
     out
-}
-
-fn texture_of(t: &crate::blend::Texture) -> SheetTexture {
-    SheetTexture {
-        picture: t.picture,
-        u0: t.frame.u0,
-        v0: t.frame.v0,
-        du: t.frame.du,
-        dv: t.frame.dv,
-        swap: t.frame.swap,
-    }
 }
 
 /// A count or a place of the course as the record's number.
@@ -275,28 +258,6 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
             frames: t.frames,
         })
         .collect();
-    let sheets = built
-        .sheets
-        .iter()
-        .map(|sheet| {
-            Ok(Sheet {
-                picture: sheet.picture,
-                weight: sheet.weight,
-                parts: sheet
-                    .parts
-                    .iter()
-                    .map(|p| {
-                        Ok(SheetPart {
-                            first: texture_of(&p.first),
-                            second: texture_of(&p.second),
-                            turn: p.turn,
-                            at: [word(p.at.0)?, word(p.at.1)?],
-                        })
-                    })
-                    .collect::<Result<_, String>>()?,
-            })
-        })
-        .collect::<Result<_, String>>()?;
     let map = built
         .map
         .as_ref()
@@ -354,13 +315,10 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
                 },
             })
             .collect(),
-        sheets,
+        // The builder fades textures with second pictures, not with sheets of its own.
+        sheets: Vec::new(),
         origins: Some(origins_of(&built.course.origins)?),
-        info_records: built
-            .info_records
-            .iter()
-            .map(|&(texture, record)| InfoRecord { texture, record })
-            .collect(),
+        info_records: Vec::new(),
         map,
         timed,
         skipped: Vec::new(),

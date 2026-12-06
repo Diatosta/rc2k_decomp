@@ -299,15 +299,48 @@ fn main() {
     if std::env::var_os("LOOKS").is_some() {
         for road in &built.report.roads {
             println!(
-                "road {} to {} steps {} pairs {} sheets {} ends {:?}\n from: {}\n to: {}",
+                "road {} to {} fade misses {}\n from: {}\n to: {}",
                 road.from,
                 road.to,
-                road.fade_steps,
-                road.fade_pairs,
-                road.fade_sheets,
-                road.ends,
+                road.fade_misses.len(),
                 road.from_look,
                 road.to_look
+            );
+        }
+    }
+    if std::env::var_os("MISSES").is_some() {
+        // The faces of the texture fades that could not show both pictures: one line a face, and
+        // the count of each road by reason and part.
+        for road in &built.report.roads {
+            let mut counts = std::collections::BTreeMap::new();
+            for miss in &road.fade_misses {
+                let part = if miss.middle { "middle" } else { "end" };
+                *counts.entry((part, miss.why.words())).or_insert(0usize) += 1;
+                println!(
+                    "miss road {} to {} face {} band {} {part} at ({:.1},{:.1},{:.1}): {}",
+                    road.from,
+                    road.to,
+                    miss.face,
+                    miss.band,
+                    miss.at[0],
+                    miss.at[1],
+                    miss.at[2],
+                    miss.why.words()
+                );
+            }
+            for ((part, why), n) in counts {
+                println!(
+                    "count road {} to {} {part}: {n} ({why})",
+                    road.from, road.to
+                );
+            }
+            println!(
+                "road {} to {}: {} faces in all, {} in the fades, {} misses",
+                road.from,
+                road.to,
+                road.faces,
+                road.fade_faces,
+                road.fade_misses.len()
             );
         }
     }

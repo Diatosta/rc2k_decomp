@@ -12,19 +12,17 @@
 //! hold those without reading them all, so the file lists the reaches the build used, and the
 //! reader checks that each is still what the model's file gives (`Entry::reaches`).
 
-use super::blend::{Frame, Part, Sheet, Texture};
 use super::camera;
 use super::course::{Origin, Packed};
 use super::entries::TextureEntry;
 use super::layout::Placement;
 use super::prefs::{ExtraPicture, MergeReport, PictureList};
 use super::rally_map::RallyMap;
+use super::road::{FadeMiss, FadeWhy};
 use super::stage_map::TileMap;
 use super::{
-    Built, Direction, EndReport, Report, RoadReport, Role, Section, StageFiles, StageReport,
-    TimedPlace,
+    Built, Direction, Report, RoadReport, Role, Section, StageFiles, StageReport, TimedPlace,
 };
-use crate::game::KIND_RECORD;
 
 /// A hash of the crate's source files, made when it is built: any change to the crate (the
 /// builder and everything it calls included) is another hash, so a kept build made by other code
@@ -32,7 +30,7 @@ use crate::game::KIND_RECORD;
 pub const SOURCE_HASH: &str = env!("RC2K_JOINED_SOURCE_HASH");
 
 /// The file's format number: bumped when this module's layout changes.
-const FORMAT: u32 = 5;
+const FORMAT: u32 = 6;
 
 /// The file's first bytes.
 const MAGIC: &[u8; 8] = b"RC2KCONN";
@@ -74,7 +72,6 @@ impl std::fmt::Display for CacheError {
 /// What the build read, apart from the object models' files.
 pub struct Inputs<'a> {
     pub files: &'a [StageFiles],
-    pub texture_info: &'a [u8],
     pub direction: Direction,
     /// The joins text in force.
     pub joins: &'a str,
@@ -93,7 +90,6 @@ pub fn key(inputs: &Inputs) -> Key {
     hash.part(inputs.program.as_bytes());
     hash.part(&[inputs.direction.number() as u8]);
     hash.part(inputs.joins.as_bytes());
-    hash.part(inputs.texture_info);
     hash.part(&(inputs.files.len() as u64).to_le_bytes());
     for file in inputs.files {
         hash.part(&file.number.to_le_bytes());
@@ -389,8 +385,6 @@ fn write_built(w: &mut Writer, built: &Built) {
         stage_ranges,
         extra_slots,
         extra_pictures,
-        sheets,
-        info_records,
         map,
         report,
     } = built;
@@ -447,21 +441,6 @@ fn write_built(w: &mut Writer, built: &Built) {
             PictureList::Sky => 2,
         });
     });
-    w.list(sheets, |w, sheet| {
-        w.u32(sheet.picture);
-        w.u32(sheet.weight);
-        w.list(&sheet.parts, |w, part| {
-            write_texture(w, &part.first);
-            write_texture(w, &part.second);
-            w.0.extend_from_slice(&part.turn);
-            w.usize(part.at.0);
-            w.usize(part.at.1);
-        });
-    });
-    w.list(info_records, |w, (number, record)| {
-        w.u32(*number);
-        w.0.extend_from_slice(record);
-    });
     w.option(map, |w, map| {
         let RallyMap {
             table,
@@ -488,22 +467,6 @@ fn write_built(w: &mut Writer, built: &Built) {
     write_report(w, report);
 }
 
-fn write_texture(w: &mut Writer, t: &Texture) {
-    let Texture { picture, frame } = t;
-    let Frame {
-        u0,
-        v0,
-        du,
-        dv,
-        swap,
-    } = frame;
-    w.u32(*picture);
-    for v in [u0, v0, du, dv] {
-        w.i32(*v);
-    }
-    w.bool(*swap);
-}
-
 fn write_report(w: &mut Writer, report: &Report) {
     let Report {
         direction,
@@ -520,7 +483,6 @@ fn write_report(w: &mut Writer, report: &Report) {
         finish_calls_dropped,
         marks_cleared,
         swapped_faces,
-        fade_sheets,
         map_refused,
         edits,
         welded_points,
@@ -561,11 +523,8 @@ fn write_report(w: &mut Writer, report: &Report) {
             from_look,
             to_look,
             entries,
-            fade_pairs,
-            fade_entries,
-            fade_sheets,
-            fade_steps,
-            ends,
+            fade_misses,
+            fade_faces,
         } = r;
         w.u32(*from);
         w.u32(*to);
@@ -575,15 +534,30 @@ fn write_report(w: &mut Writer, report: &Report) {
         w.usize(*objects);
         w.str(from_look);
         w.str(to_look);
-        for v in [entries, fade_pairs, fade_entries, fade_sheets, fade_steps] {
-            w.usize(*v);
-        }
-        for end in ends {
-            let EndReport { steps, pairs, why } = end;
-            w.usize(*steps);
-            w.usize(*pairs);
-            w.option(why, |w, why| w.str(why));
-        }
+        w.usize(*entries);
+        w.usize(*fade_faces);
+        w.list(fade_misses, |w, miss| {
+            let FadeMiss {
+                face,
+                band,
+                middle,
+                at,
+                why,
+            } = miss;
+            w.usize(*face);
+            w.usize(*band);
+            w.bool(*middle);
+            for v in at {
+                w.f64(*v);
+            }
+            w.u8(match why {
+                FadeWhy::SecondInFirst => 0,
+                FadeWhy::SecondInLast => 1,
+                FadeWhy::SecondInBoth => 2,
+                FadeWhy::NoTexture => 3,
+                FadeWhy::Corners => 4,
+            });
+        });
     });
     let MergeReport {
         pictures_held,
@@ -633,7 +607,6 @@ fn write_report(w: &mut Writer, report: &Report) {
         finish_calls_dropped,
         marks_cleared,
         swapped_faces,
-        fade_sheets,
         edits,
         welded_points,
         floating_walls,
@@ -705,21 +678,6 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
         };
         Ok(ExtraPicture { picture, list })
     })?;
-    let sheets = r.list(|r| {
-        Ok(Sheet {
-            picture: r.u32()?,
-            weight: r.u32()?,
-            parts: r.list(|r| {
-                Ok(Part {
-                    first: read_texture(r)?,
-                    second: read_texture(r)?,
-                    turn: r.array()?,
-                    at: (r.usize()?, r.usize()?),
-                })
-            })?,
-        })
-    })?;
-    let info_records = r.list(|r| Ok((r.u32()?, r.array::<KIND_RECORD>()?)))?;
     let map = r.option(|r| {
         let table = TileMap {
             width: r.usize()?,
@@ -749,23 +707,8 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
         stage_ranges,
         extra_slots,
         extra_pictures,
-        sheets,
-        info_records,
         map,
         report,
-    })
-}
-
-fn read_texture(r: &mut Reader) -> Result<Texture, CacheError> {
-    Ok(Texture {
-        picture: r.u32()?,
-        frame: Frame {
-            u0: r.i32()?,
-            v0: r.i32()?,
-            du: r.i32()?,
-            dv: r.i32()?,
-            swap: r.bool()?,
-        },
     })
 }
 
@@ -798,18 +741,23 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         let from_look = r.str()?;
         let to_look = r.str()?;
         let entries = r.usize()?;
-        let fade_pairs = r.usize()?;
-        let fade_entries = r.usize()?;
-        let fade_sheets = r.usize()?;
-        let fade_steps = r.usize()?;
-        let end = |r: &mut Reader| {
-            Ok::<_, CacheError>(EndReport {
-                steps: r.usize()?,
-                pairs: r.usize()?,
-                why: r.option(Reader::str)?,
+        let fade_faces = r.usize()?;
+        let fade_misses = r.list(|r| {
+            Ok(FadeMiss {
+                face: r.usize()?,
+                band: r.usize()?,
+                middle: r.bool()?,
+                at: [r.f64()?, r.f64()?, r.f64()?],
+                why: match r.u8()? {
+                    0 => FadeWhy::SecondInFirst,
+                    1 => FadeWhy::SecondInLast,
+                    2 => FadeWhy::SecondInBoth,
+                    3 => FadeWhy::NoTexture,
+                    4 => FadeWhy::Corners,
+                    other => return Err(CacheError::new(format!("a fade miss of {other}"))),
+                },
             })
-        };
-        let ends = [end(r)?, end(r)?];
+        })?;
         Ok(RoadReport {
             from,
             to,
@@ -820,11 +768,8 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
             from_look,
             to_look,
             entries,
-            fade_pairs,
-            fade_entries,
-            fade_sheets,
-            fade_steps,
-            ends,
+            fade_misses,
+            fade_faces,
         })
     })?;
     let merge = MergeReport {
@@ -861,7 +806,6 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
     let finish_calls_dropped = r.usize()?;
     let marks_cleared = r.usize()?;
     let swapped_faces = r.usize()?;
-    let fade_sheets = r.usize()?;
     let edits = r.usize()?;
     let welded_points = r.usize()?;
     let floating_walls = r.usize()?;
@@ -895,7 +839,6 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         finish_calls_dropped,
         marks_cleared,
         swapped_faces,
-        fade_sheets,
         map_refused,
         edits,
         welded_points,
@@ -909,14 +852,13 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
 mod tests {
     use super::*;
 
-    fn sample() -> (Vec<StageFiles>, Vec<u8>) {
+    fn sample() -> Vec<StageFiles> {
         super::super::tests::sample_rally()
     }
 
-    fn built_of(files: &[StageFiles], info: &[u8]) -> Built {
+    fn built_of(files: &[StageFiles]) -> Built {
         super::super::build_rally(
             files,
-            info,
             Direction::Forward,
             "",
             &super::super::tests::flat(files),
@@ -924,10 +866,9 @@ mod tests {
         .unwrap()
     }
 
-    fn inputs<'a>(files: &'a [StageFiles], info: &'a [u8], joins: &'a str) -> Inputs<'a> {
+    fn inputs<'a>(files: &'a [StageFiles], joins: &'a str) -> Inputs<'a> {
         Inputs {
             files,
-            texture_info: info,
             direction: Direction::Forward,
             joins,
             program: "1.0",
@@ -937,9 +878,9 @@ mod tests {
 
     #[test]
     fn a_built_rally_is_read_back_as_it_was() {
-        let (files, info) = sample();
-        let built = built_of(&files, &info);
-        let key = key(&inputs(&files, &info, ""));
+        let files = sample();
+        let built = built_of(&files);
+        let key = key(&inputs(&files, ""));
         let reaches = [(6, 2.0), (7, 3.5)];
         let file = encode(&key, &built, &reaches);
         let entry = decode(&file, &key).unwrap();
@@ -950,8 +891,8 @@ mod tests {
 
     #[test]
     fn a_map_and_a_refusal_survive_the_file() {
-        let (files, info) = sample();
-        let mut built = built_of(&files, &info);
+        let files = sample();
+        let mut built = built_of(&files);
         built.map = Some(RallyMap {
             table: TileMap {
                 width: 2,
@@ -963,7 +904,13 @@ mod tests {
             lines: vec!["a line".to_owned()],
         });
         built.report.map_refused = Some("why".to_owned());
-        built.report.roads[0].ends[1].why = Some("a clean line".to_owned());
+        built.report.roads[0].fade_misses.push(FadeMiss {
+            face: 7,
+            band: 1,
+            middle: true,
+            at: [1.0, 2.0, 3.0],
+            why: FadeWhy::Corners,
+        });
         let key = [9; KEY_BYTES];
         let entry = decode(&encode(&key, &built, &[]), &key).unwrap();
         assert_eq!(format!("{:?}", entry.built), format!("{built:?}"));
@@ -971,26 +918,23 @@ mod tests {
 
     #[test]
     fn a_changed_input_changes_the_key() {
-        let (files, info) = sample();
-        let base = key(&inputs(&files, &info, ""));
-        assert_eq!(base, key(&inputs(&files, &info, "")));
-        assert_ne!(base, key(&inputs(&files, &info, "# a join")));
-        let mut other_info = info.clone();
-        other_info[0] ^= 1;
-        assert_ne!(base, key(&inputs(&files, &other_info, "")));
+        let files = sample();
+        let base = key(&inputs(&files, ""));
+        assert_eq!(base, key(&inputs(&files, "")));
+        assert_ne!(base, key(&inputs(&files, "# a join")));
         let mut other = Inputs {
             direction: Direction::Backward,
-            ..inputs(&files, &info, "")
+            ..inputs(&files, "")
         };
         assert_ne!(base, key(&other));
         other = Inputs {
             program: "1.1",
-            ..inputs(&files, &info, "")
+            ..inputs(&files, "")
         };
         assert_ne!(base, key(&other));
         other = Inputs {
             source: "another source hash",
-            ..inputs(&files, &info, "")
+            ..inputs(&files, "")
         };
         assert_ne!(base, key(&other));
         for field in 0..4 {
@@ -1001,20 +945,20 @@ mod tests {
                 2 => changed[1].map.push(1),
                 _ => changed[1].number += 1,
             }
-            assert_ne!(base, key(&inputs(&changed, &info, "")), "field {field}");
+            assert_ne!(base, key(&inputs(&changed, "")), "field {field}");
         }
         // Bytes moved from one part to the next do not make the same key.
         let mut moved = files.clone();
         let byte = moved[0].course.pop().unwrap();
         moved[0].prefs.insert(0, byte);
-        assert_ne!(base, key(&inputs(&moved, &info, "")));
+        assert_ne!(base, key(&inputs(&moved, "")));
     }
 
     #[test]
     fn a_file_that_cannot_be_used_says_why() {
-        let (files, info) = sample();
-        let built = built_of(&files, &info);
-        let key = key(&inputs(&files, &info, ""));
+        let files = sample();
+        let built = built_of(&files);
+        let key = key(&inputs(&files, ""));
         let file = encode(&key, &built, &[]);
         let why = |bytes: &[u8], key: &Key| decode(bytes, key).err().unwrap().0;
 
