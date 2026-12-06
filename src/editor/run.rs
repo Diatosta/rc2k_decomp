@@ -96,6 +96,7 @@ pub(super) mod key {
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
     pub const FOUR: usize = 0x05;
+    pub const FIVE: usize = 0x06;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -528,10 +529,42 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     let spare = crate::race::program_course::spare_points().min(image.points.len());
     let own = image.points.len() - spare;
     image.points.truncate(own);
+    // A stage of a mod saved with lines opens as it was: the course without what its lines made,
+    // and the list that adds it (and takes away what they cut) over it.
+    let mut kept_lines = None;
+    let mut lines_note = None;
+    if let (Target::Stage(of), Some(mod_id)) = (target, mod_id) {
+        let found = super::save::read_lines(mod_id, &of.name);
+        match found {
+            Ok(Some(side)) => match rc2k_core::stage_edit::line_sidecar::open(&side, &raw) {
+                Ok((kept, _, list)) => {
+                    image = kept;
+                    kept_lines = Some(list);
+                }
+                Err(why) => {
+                    lines_note = Some(format!("the stage's lines were not opened: {}", why.0));
+                }
+            },
+            Ok(None) => {}
+            Err(why) => lines_note = Some(format!("the stage's lines were not opened: {why}")),
+        }
+    }
     let base = Base::of(&image);
     let mut built = Built::of_file(&image);
     built.spare = own as u32..(own + spare) as u32;
+    if kept_lines.is_some() {
+        // The scene is the saved course, numbered as it is, not as the course the editor holds.
+        built.faces = vec![None; image.faces.len()];
+    }
     let list = match target {
+        Target::Stage(_) if kept_lines.is_some() => {
+            let list = kept_lines.take().unwrap_or_else(|| EditList::new(stage));
+            list.apply_keeping_removed(&mut image).map_err(|e| {
+                crate::program_log::log(&format!("editor: the stage's lines: {e}"));
+                crate::errors::Recover("The stage's lines do not fit its course (see rc2k.log).")
+            })?;
+            list
+        }
         Target::Stage(_) | Target::Program => EditList::new(stage),
         Target::Edits => {
             let list_path = load::list_path(&race.course.level_paths().cdat_src_text());
@@ -576,6 +609,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         target: target.clone(),
         form: NewStageForm::default(),
         rebase: None,
+        rebase_lines: None,
         keep_message: false,
         base_table,
         extras,
@@ -633,6 +667,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_run: Vec::new(),
         wall_height: FIRST_WALL_HEIGHT,
         objects: super::objects::ObjectTool::default(),
+        lines: super::lines::LineTool::default(),
         prefs_bytes: prefs_bytes(race),
         wall_solid: true,
         new_look: Look::default(),
@@ -725,6 +760,20 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             list.added_points.len(),
             list.changed.len()
         );
+    }
+    if matches!(editor.target, Target::Stage(_)) && !editor.session.list().lines.is_empty() {
+        // The scene is made again from the course the editor holds, at once.
+        editor.last_edit = Instant::now()
+            .checked_sub(std::time::Duration::from_secs(10))
+            .unwrap_or_else(Instant::now);
+        editor.message = format!(
+            "the stage's {} line(s) were opened: they can be edited and applied again",
+            editor.session.list().lines.len()
+        );
+    } else if let Some(note) = lines_note {
+        crate::program_log::log(&format!("editor: {note}"));
+        editor.message = note;
+        editor.keep_message = true;
     }
     super::reference_images::load(&mut editor);
     Ok(editor)
@@ -1226,7 +1275,7 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
                 .map_err(|e| e.0)?
                 .to_file(&editor.extras_to_save()?)
                 .map_err(|e| e.0)?;
-            super::panel::put_stage(editor, &form.name, &form.display, course, true)
+            super::panel::put_stage(editor, &form.name, &form.display, course, true, None)
         }
     }
 }
@@ -1236,17 +1285,41 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
 /// the file, and the stage is loaded again from it. False (and a message) when the file does not
 /// fit the game's room for a course.
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
-    let image = match CourseImage::parse_file(&file) {
-        Ok((image, _)) if file.len() <= course_room(editor) => image,
-        _ => {
+    let lines = editor.rebase_lines.take();
+    let opened = match &lines {
+        Some(side) => {
+            // The stage's lines are kept beside it: the course without what they made, with the
+            // list that makes it again, which is the state the editor was in.
+            rc2k_core::stage_edit::line_sidecar::open(side, &file)
+                .and_then(|(mut image, _, list)| {
+                    let base = Base::of(&image);
+                    list.apply_keeping_removed(&mut image)?;
+                    Ok((image, base, list))
+                })
+                .map_err(|e| e.0)
+        }
+        None => match CourseImage::parse_file(&file) {
+            Ok((image, _)) => {
+                let base = Base::of(&image);
+                Ok((image, base, EditList::new(editor.stage)))
+            }
+            Err(e) => Err(e.0),
+        },
+    };
+    let (image, base, list) = match opened {
+        Ok(opened) if file.len() <= course_room(editor) => opened,
+        Ok(_) => {
             editor.message = "the saved course cannot be loaded again".to_owned();
             return false;
         }
+        Err(why) => {
+            editor.message = format!("the saved course cannot be loaded again: {why}");
+            return false;
+        }
     };
-    let base = Base::of(&image);
     editor.users = image.point_users();
     editor.pending = Some(Built::of_file(&image));
-    editor.session = Session::new(EditList::new(editor.stage), base);
+    editor.session = Session::new(list, base);
     editor.image = image;
     editor.hits.clear();
     editor.picked = 0;
@@ -1259,6 +1332,12 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;
+    editor.lines = super::lines::LineTool::default();
+    if lines.is_some() {
+        // The scene is made from the course the editor holds, whose faces the lines' are among.
+        prepare_reload(editor);
+        return RELOAD.load(Ordering::Relaxed);
+    }
     load::give_engine_file(Some(file));
     RELOAD.store(true, Ordering::Relaxed);
     true
@@ -1500,6 +1579,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         } else if editor.objects.turning.is_some() {
             editor.objects.cancel_turning();
             editor.message = "turn given back".to_owned();
+        } else if editor.tool == Tool::Line
+            && !editor.placing
+            && editor.grab.is_none()
+            && !editor.confirm_close
+        {
+            super::lines::escape(editor);
         } else if editor.placing {
             super::place_car::toggle(editor);
         } else if editor.drag.is_some() {
@@ -1620,7 +1705,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.step_speed(-1);
         }
         if pressed(key::DELETE) {
-            super::panel::toggle_removed(editor);
+            if editor.tool == Tool::Line {
+                super::lines::delete_selected(editor);
+            } else {
+                super::panel::toggle_removed(editor);
+            }
         }
         if pressed(key::TAB) {
             super::panel::switch_mode(editor);
@@ -1631,6 +1720,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 (key::TWO, Tool::Face),
                 (key::THREE, Tool::Wall),
                 (key::FOUR, Tool::Object),
+                (key::FIVE, Tool::Line),
             ] {
                 if pressed(code) {
                     editor.tool = tool;
@@ -1639,6 +1729,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             // Enter makes the new face or wall (Enter keeps a grab: that is below).
             if pressed(key::ENTER) && editor.tool == Tool::Mod {
                 editor.modes.requests.push(super::mode::Request::Confirm);
+            } else if pressed(key::ENTER) && editor.tool == Tool::Line {
+                if let Some(id) = editor.lines.current {
+                    super::lines::apply(editor, id);
+                }
             } else if pressed(key::ENTER) && editor.tool != Tool::Move {
                 super::panel::make_new(editor);
             }

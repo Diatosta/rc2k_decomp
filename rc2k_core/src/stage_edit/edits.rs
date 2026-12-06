@@ -115,6 +115,8 @@ struct FileText {
     light: Vec<LightText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     opacity: Vec<LightText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    line: Vec<super::lines::LineText>,
 }
 
 /// An entry names the game's own object kind by number, or an added model by its id (`model`).
@@ -362,6 +364,9 @@ pub struct EditList {
     pub object_skins: BTreeMap<u16, u32>,
     /// The pictures the stage loads besides its own, for the objects added.
     pub object_pictures: std::collections::BTreeSet<u32>,
+    /// The lines of the stage (fences and rows of objects built along points), with the faces each
+    /// made, numbered as the added faces are.
+    pub lines: Vec<super::lines::Line>,
 }
 
 impl EditList {
@@ -379,6 +384,7 @@ impl EditList {
             object_slots: BTreeMap::new(),
             object_skins: BTreeMap::new(),
             object_pictures: std::collections::BTreeSet::new(),
+            lines: Vec::new(),
         }
     }
 
@@ -391,6 +397,7 @@ impl EditList {
             && self.changed.is_empty()
             && self.lit.is_empty()
             && self.opacity.is_empty()
+            && self.lines.is_empty()
             && !self.adds()
     }
 
@@ -444,7 +451,10 @@ impl EditList {
                 .find(|(kind, picture)| other.object_skins.get(kind).is_some_and(|p| p != *picture))
                 .map(|(&kind, _)| Overlap::Skin(kind))
         })
-        .or_else(|| (self.adds() && other.adds()).then_some(Overlap::Added))
+        .or_else(|| {
+            ((self.adds() || !self.lines.is_empty()) && (other.adds() || !other.lines.is_empty()))
+                .then_some(Overlap::Added)
+        })
     }
 
     /// `other`'s edits added to this list's (they must not overlap: the first of an overlap stays).
@@ -472,10 +482,11 @@ impl EditList {
         }
         self.object_pictures
             .extend(other.object_pictures.iter().copied());
-        if other.adds() && !self.adds() {
+        if (other.adds() || !other.lines.is_empty()) && !self.adds() && self.lines.is_empty() {
             self.base = other.base;
             self.added_points.clone_from(&other.added_points);
             self.added_faces.clone_from(&other.added_faces);
+            self.lines.clone_from(&other.lines);
         }
     }
 
@@ -553,6 +564,18 @@ impl EditList {
         }
         if let Some(why) = list.extras().problem() {
             return Err(EditError::new(format!("the edit list's objects: {why}")));
+        }
+        if file.line.len() > super::lines::MOST_LINES {
+            return Err(EditError::new("the edit list has too many lines"));
+        }
+        let first = list.base.map_or(0, |b| b.faces);
+        let added = first..first + list.added_faces.len() as u32;
+        for text in file.line {
+            let id = text.id;
+            if list.lines.iter().any(|l| l.id == id) {
+                return Err(EditError::new(format!("the edit list has line {id} twice")));
+            }
+            list.lines.push(text.into_line(added.clone())?);
         }
         for c in file.change {
             if c.from == c.to {
@@ -814,6 +837,7 @@ impl EditList {
                     to: c.to,
                 })
                 .collect(),
+            line: self.lines.iter().map(super::lines::LineText::of).collect(),
         };
         let mut text = String::from(
             "# A stage edit list (the stage editor writes it): faces of the stage's own course\n\

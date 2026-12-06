@@ -1,0 +1,940 @@
+//! The Lines tool: lines of points laid on the ground that a fence or a row of objects (poles) is
+//! built along. A click on the ground adds a point to the line being edited (or starts a line), a
+//! click on the line's curve puts a point into it, a drag moves points, Delete takes them away, a
+//! box chooses them. Nothing is built while editing: Apply builds the line's faces, which replace
+//! the ones it made before (one step to undo). The rules are `rc2k_core::stage_edit::lines`; this
+//! is the tool's state, its mouse work, its drawing and its part of the panel.
+
+use super::panel::{Screen, along, game_place, outline, said, units_text};
+use super::state::{Editor, Tool};
+use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use rc2k_core::race::extended_course::Extras;
+use rc2k_core::stage_edit::build::TWO_SIDED;
+use rc2k_core::stage_edit::image::{MARKER, Point, UNIT, dword, is_drawn};
+use rc2k_core::stage_edit::lines::{
+    Fence, Ground, Line, LinePoint, Made, Poles, Spec, build_fence, build_poles, nearest_segment,
+};
+use rc2k_core::stage_edit::objects;
+use rc2k_core::stage_edit::pick::pick;
+use rc2k_core::stage_edit::selection::{Combine, Rect};
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
+
+/// How near the mouse must be to a point, or a curve, to take it, in pixels at the standard font
+/// size.
+const REACH: f32 = 11.0;
+/// The fewest pixels a press on a point must move to be a drag.
+const LEAST_DRAG: f32 = 4.0;
+/// The colours: the line being edited, the others, a chosen point, the faces kept after hand edits.
+const CURRENT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+const OTHER: [f32; 4] = [0.75, 0.75, 0.75, 0.6];
+const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
+const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// How far apart the curve is drawn, in metres.
+const DRAWN_STEP: f64 = 1.0;
+/// The most samples of one line drawn.
+const MOST_DRAWN: usize = 6000;
+
+/// A press on a point that may become a drag of the chosen points.
+#[derive(Clone, Debug)]
+pub struct PointDrag {
+    /// The points moved with their places (millimetres) when the press began.
+    pub points: Vec<(usize, [i32; 2])>,
+    /// Where the ground was under the mouse when it began (millimetres).
+    pub start: [i32; 2],
+    /// The window's pixels where it began.
+    pub from: [f32; 2],
+    /// How far the mouse has taken them (millimetres).
+    pub offset: [i32; 2],
+    /// The mouse has moved far enough to be a drag.
+    pub moving: bool,
+}
+
+/// The tool's state.
+#[derive(Default)]
+pub struct LineTool {
+    /// The line being edited.
+    pub current: Option<u32>,
+    /// Its points that are chosen (by place in the line).
+    pub selected: BTreeSet<usize>,
+    pub drag: Option<PointDrag>,
+    /// Whether the next click that starts a line starts a line of poles (else a fence).
+    pub poles: bool,
+    /// The ground, as the course was when it was found.
+    ground: Option<(u32, Arc<Ground>)>,
+    /// The height typed for a point, in metres.
+    pub height: f64,
+}
+
+/// The ground of the course as the editor holds it: the faces drawn that are not taken away or
+/// made by a line (a line stands on the ground it was not part of). Found again after an edit.
+pub(super) fn ground_of(editor: &mut Editor) -> Arc<Ground> {
+    if let Some((revision, ground)) = &editor.lines.ground
+        && *revision == editor.course_revision
+    {
+        return ground.clone();
+    }
+    let ground = Arc::new(Ground::new(&editor.image, |f| {
+        !editor.session.is_removed(f)
+    }));
+    editor.lines.ground = Some((editor.course_revision, ground.clone()));
+    ground
+}
+
+/// The ground as line `line` finds it to build on: what the line cut is as it was before, and
+/// what the line made stands aside.
+fn ground_for(editor: &Editor, line: &Line) -> Ground {
+    let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
+    let owned: HashSet<u32> = line.owned.iter().map(|o| o.face).collect();
+    Ground::new(&editor.image, |f| {
+        !owned.contains(&f) && (!editor.session.is_removed(f) || replaced.contains(&f))
+    })
+}
+
+/// The line being edited.
+fn current(editor: &Editor) -> Option<&Line> {
+    editor.session.line(editor.lines.current?)
+}
+
+/// Makes the lines `after` (one step).
+fn set_lines(editor: &mut Editor, after: Vec<Line>) {
+    let did = editor.session.set_lines(&mut editor.image, after);
+    said(editor, did, "");
+}
+
+/// Changes the line being edited with `change` (one step); its points are given to `change`
+/// with the chosen ones' numbers.
+fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTreeSet<usize>)) {
+    let Some(id) = editor.lines.current else {
+        return;
+    };
+    let mut lines = editor.session.lines().to_vec();
+    let Some(line) = lines.iter_mut().find(|l| l.id == id) else {
+        return;
+    };
+    let mut selected = std::mem::take(&mut editor.lines.selected);
+    change(line, &mut selected);
+    editor.lines.selected = selected;
+    set_lines(editor, lines);
+}
+
+fn fixed_point(mm: i32) -> i32 {
+    (i64::from(mm) * i64::from(UNIT) / 1000) as i32
+}
+
+/// The ground place under a place of the game's screen, in whole millimetres.
+fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<[i32; 2]> {
+    let ray = screen.projection.ray(game_place(screen, at))?;
+    let hits = pick(&editor.image, &ray, |f| {
+        !editor.session.is_removed(f)
+            && !editor.view_hidden.contains(&f)
+            && editor
+                .image
+                .faces
+                .get(f as usize)
+                .is_some_and(|b| is_drawn(b) && b[0] & TWO_SIDED == 0)
+    });
+    let hit = hits.first()?;
+    let place = along(&ray, hit.distance);
+    let mm = |v: i32| (i64::from(v) * 1000 / i64::from(UNIT)) as i32;
+    Some([mm(place[0]), mm(place[2])])
+}
+
+/// The window's pixels of a point of a line (on the ground, or at its fixed height).
+fn on_window(screen: &Screen, ground: &Ground, p: &LinePoint) -> Option<[f32; 2]> {
+    screen.on_window(world(ground, p, 0.0))
+}
+
+fn world(ground: &Ground, p: &LinePoint, lift: f64) -> Point {
+    let [x, z] = p.metres();
+    let y = p
+        .height
+        .map(|h| f64::from(h) / 1000.0)
+        .or_else(|| ground.at(x, z).map(|g| g.0))
+        .unwrap_or(0.0);
+    let unit = f64::from(UNIT);
+    [
+        (x * unit).round() as i32,
+        ((y + lift) * unit).round() as i32,
+        (z * unit).round() as i32,
+    ]
+}
+
+/// The points of a line as they are shown: the chosen ones moved by the drag in progress.
+fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
+    let mut points = line.points.clone();
+    if let Some(drag) = &editor.lines.drag
+        && drag.moving
+        && Some(line.id) == editor.lines.current
+    {
+        for &(k, [x, z]) in &drag.points {
+            if let Some(p) = points.get_mut(k) {
+                p.x = x.saturating_add(drag.offset[0]);
+                p.z = z.saturating_add(drag.offset[1]);
+            }
+        }
+    }
+    points
+}
+
+/// The ground and the drawing, once a frame while the tool is up.
+pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+    if editor.tool != Tool::Line {
+        return;
+    }
+    let ground = ground_of(editor);
+    // The faces kept after hand edits are flagged in red (each outline takes the draw list itself).
+    for o in editor
+        .session
+        .lines()
+        .iter()
+        .flat_map(|l| l.owned.iter().filter(|o| o.kept))
+    {
+        if let Some(bytes) = editor.image.faces.get(o.face as usize) {
+            outline(ui, screen, editor, bytes, FLAGGED);
+        }
+    }
+    let list = ui.get_background_draw_list();
+    let scale = ui.current_font_size() / 13.0;
+    for line in editor.session.lines() {
+        let mine = Some(line.id) == editor.lines.current;
+        let colour = if mine { CURRENT } else { OTHER };
+        let shown = Line {
+            points: shown_points(editor, line),
+            ..line.clone()
+        };
+        let path = shown.path(DRAWN_STEP.max(shown.path_length() / MOST_DRAWN as f64));
+        let mut last: Option<Point> = None;
+        for p in &path {
+            let y = ground.at(p[0], p[1]).map_or(last.map_or(0, |l| l[1]), |g| {
+                (g.0 * f64::from(UNIT)).round() as i32
+            });
+            let here = [
+                (p[0] * f64::from(UNIT)).round() as i32,
+                y.saturating_add(fixed_point(150)),
+                (p[1] * f64::from(UNIT)).round() as i32,
+            ];
+            if let Some(before) = last
+                && let Some((a, b)) = screen.segment(before, here)
+            {
+                list.add_line(a, b, colour).thickness(2.0 * scale).build();
+            }
+            last = Some(here);
+        }
+        let r = ui.current_font_size() * 0.35;
+        for (k, p) in shown.points.iter().enumerate() {
+            let Some(at) = screen.on_window(world(&ground, p, 0.15)) else {
+                continue;
+            };
+            let chosen = mine && editor.lines.selected.contains(&k);
+            let tone = if chosen { CHOSEN } else { colour };
+            list.add_rect([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], tone)
+                .filled(chosen)
+                .thickness(2.0)
+                .build();
+            if mine {
+                list.add_text(
+                    [at[0] + r * 1.4, at[1] - r * 2.0],
+                    tone,
+                    (k + 1).to_string(),
+                );
+            }
+        }
+        if !line.is_built() {
+            if let Some(at) = shown
+                .points
+                .first()
+                .and_then(|p| on_window(screen, &ground, p))
+            {
+                list.add_text(
+                    [at[0] + r * 1.4, at[1] + r],
+                    WARNING,
+                    format!("{} (not applied)", line.label()),
+                );
+            }
+        } else if let Some(at) = shown
+            .points
+            .first()
+            .and_then(|p| on_window(screen, &ground, p))
+        {
+            list.add_text([at[0] + r * 1.4, at[1] + r], colour, line.label());
+        }
+    }
+}
+
+/// The window's pixels the mouse must be within to take a point or a curve.
+fn reach(ui_size: f32) -> f32 {
+    REACH * ui_size / 13.0
+}
+
+/// A press of the left button with the tool up: on one of the chosen line's points it begins a
+/// drag of the chosen points (a press that does not move chooses the point). `true` when it took
+/// the press (else the press begins a box).
+pub(super) fn press(
+    editor: &mut Editor,
+    screen: &Screen,
+    at: [f32; 2],
+    font: f32,
+    shift: bool,
+) -> bool {
+    let ground = ground_of(editor);
+    let Some(line) = current(editor).cloned() else {
+        return false;
+    };
+    let near = line
+        .points
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| {
+            let w = on_window(screen, &ground, p)?;
+            let d = ((w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)).sqrt();
+            (d <= reach(font)).then_some((k, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| k);
+    let Some(k) = near else {
+        return false;
+    };
+    if shift {
+        if !editor.lines.selected.remove(&k) {
+            editor.lines.selected.insert(k);
+        }
+    } else if !editor.lines.selected.contains(&k) {
+        editor.lines.selected = BTreeSet::from([k]);
+    }
+    let start = ground_click(editor, screen, at).unwrap_or([line.points[k].x, line.points[k].z]);
+    editor.lines.drag = Some(PointDrag {
+        points: editor
+            .lines
+            .selected
+            .iter()
+            .filter_map(|&j| Some((j, [line.points.get(j)?.x, line.points.get(j)?.z])))
+            .collect(),
+        start,
+        from: at,
+        offset: [0, 0],
+        moving: false,
+    });
+    true
+}
+
+/// The mouse moved with a press on a point: the chosen points follow it.
+pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    let Some(mut drag) = editor.lines.drag.take() else {
+        return;
+    };
+    let far = (at[0] - drag.from[0])
+        .abs()
+        .max((at[1] - drag.from[1]).abs());
+    if far >= LEAST_DRAG {
+        drag.moving = true;
+    }
+    if drag.moving
+        && let Some(now) = ground_click(editor, screen, at)
+    {
+        drag.offset = [now[0] - drag.start[0], now[1] - drag.start[1]];
+    }
+    editor.lines.drag = Some(drag);
+}
+
+/// The button was let go: the points are where the mouse took them (one step), or the press was a
+/// click that chose a point.
+pub(super) fn release(editor: &mut Editor) {
+    let Some(drag) = editor.lines.drag.take() else {
+        return;
+    };
+    if !drag.moving || drag.offset == [0, 0] {
+        return;
+    }
+    let count = drag.points.len();
+    edit(editor, |line, _| {
+        for &(k, [x, z]) in &drag.points {
+            if let Some(p) = line.points.get_mut(k) {
+                p.x = x.saturating_add(drag.offset[0]);
+                p.z = z.saturating_add(drag.offset[1]);
+            }
+        }
+    });
+    editor.message = format!("{count} point(s) moved (Apply builds the line again)");
+}
+
+/// The drag is given up.
+pub(super) fn cancel(editor: &mut Editor) {
+    if editor.lines.drag.take().is_some() {
+        editor.message = "move cancelled".to_owned();
+    }
+}
+
+/// A click on the ground with the tool up: a point is put into the line's curve where it was
+/// clicked on it, or added at the line's end; with no line being edited it starts one.
+pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f32) {
+    let Some(place) = ground_click(editor, screen, at) else {
+        editor.refuse("not put: no face there, click the ground");
+        return;
+    };
+    let metres = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    let point = LinePoint::new(place[0], place[1]);
+    if let Some(line) = current(editor) {
+        // Near the curve: the point goes into it, there.
+        let wide = screen
+            .projection
+            .units_for_pixels(
+                world(&ground_of_ref(editor), &point, 0.0),
+                f64::from(reach(font)),
+            )
+            .unwrap_or(1.0);
+        let inside = nearest_segment(&line.points, metres)
+            .filter(|&(_, d)| d <= wide)
+            .map(|(k, _)| k + 1);
+        let count = line.points.len();
+        edit(editor, |line, selected| {
+            let k = inside.unwrap_or(count);
+            line.points.insert(k, point);
+            *selected = BTreeSet::from([k]);
+        });
+        editor.message = match inside {
+            Some(k) => format!("point {} put into the line", k + 1),
+            None => format!("point {} added at the line's end", count + 1),
+        };
+        return;
+    }
+    let id = editor
+        .session
+        .lines()
+        .iter()
+        .map(|l| l.id)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let spec = if editor.lines.poles {
+        Spec::Poles(Poles {
+            kind: editor.objects.kind.unwrap_or(0),
+            ..Poles::default()
+        })
+    } else {
+        Spec::Fence(Fence {
+            texture: editor.new_look.texture,
+            ..Fence::default()
+        })
+    };
+    let mut line = Line::new(id, spec);
+    line.points.push(point);
+    let mut lines = editor.session.lines().to_vec();
+    lines.push(line);
+    editor.lines.current = Some(id);
+    editor.lines.selected = BTreeSet::from([0]);
+    set_lines(editor, lines);
+    "a new line started: click the ground for its next points".clone_into(&mut editor.message);
+}
+
+/// The ground of the cache, for a read (the frame makes it).
+fn ground_of_ref(editor: &Editor) -> Arc<Ground> {
+    editor
+        .lines
+        .ground
+        .as_ref()
+        .map(|g| g.1.clone())
+        .unwrap_or_else(|| Arc::new(Ground::new(&editor.image, |_| false)))
+}
+
+/// A box from `from` to `to` (the window's pixels) over the line's points chooses them.
+pub(super) fn box_select(
+    editor: &mut Editor,
+    screen: &Screen,
+    from: [f32; 2],
+    to: [f32; 2],
+    combine: Combine,
+) {
+    let ground = ground_of(editor);
+    let Some(line) = current(editor).cloned() else {
+        editor.message = "no line to choose points of: click the ground to start one".to_owned();
+        return;
+    };
+    let rect = Rect::between(game_place(screen, from), game_place(screen, to));
+    let took: Vec<u32> = line
+        .points
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| {
+            let at = screen.projection.project(world(&ground, p, 0.0))?;
+            rect.contains(at).then_some(k as u32)
+        })
+        .collect();
+    let chosen: BTreeSet<u32> = editor.lines.selected.iter().map(|&k| k as u32).collect();
+    editor.lines.selected = combine
+        .apply(&chosen, &took)
+        .into_iter()
+        .map(|k| k as usize)
+        .collect();
+    editor.message = format!("box: {} point(s) chosen", editor.lines.selected.len());
+}
+
+/// Delete: the chosen points are taken away; a line left with none goes.
+pub(super) fn delete_selected(editor: &mut Editor) {
+    if editor.lines.selected.is_empty() {
+        editor.message = "choose points first (click one, or drag a box over some)".to_owned();
+        return;
+    }
+    let count = editor.lines.selected.len();
+    let id = editor.lines.current;
+    edit(editor, |line, selected| {
+        let keep: Vec<LinePoint> = line
+            .points
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !selected.contains(k))
+            .map(|(_, p)| *p)
+            .collect();
+        line.points = keep;
+        selected.clear();
+    });
+    if let Some(line) = id.and_then(|id| editor.session.line(id))
+        && line.points.is_empty()
+        && line.owned.is_empty()
+    {
+        remove_current(editor);
+    }
+    editor.message = format!("{count} point(s) taken away (Apply builds the line again)");
+}
+
+/// The line being edited is taken away, with what it made.
+fn remove_current(editor: &mut Editor) {
+    let Some(id) = editor.lines.current.take() else {
+        return;
+    };
+    editor.lines.selected.clear();
+    let did = editor.session.remove_line(&mut editor.image, id);
+    let kept = did.as_ref().map_or(0, |d| d.kept.len());
+    said(editor, did.map(|d| d.changed), "");
+    if kept > 0 {
+        editor.message = format!(
+            "the line is gone with what it made, except {kept} face(s) you edited, which stay"
+        );
+    }
+}
+
+/// Escape: what is going on is given up, else the points chosen are let go, else the tool is.
+pub(super) fn escape(editor: &mut Editor) {
+    if editor.lines.drag.is_some() {
+        cancel(editor);
+    } else if !editor.lines.selected.is_empty() {
+        editor.lines.selected.clear();
+        editor.message = "points let go (Escape again leaves the tool)".to_owned();
+    } else if editor.lines.current.is_some() {
+        editor.lines.current = None;
+        editor.message = "no line chosen (Escape again leaves the tool)".to_owned();
+    } else {
+        editor.tool = Tool::Move;
+    }
+}
+
+/// What a line made of poles needs from the game's objects: the record of its marker and the
+/// tables (a slot, pictures) the stage needs to draw the kind.
+fn pole_record(
+    editor: &Editor,
+    poles: &Poles,
+) -> Result<(rc2k_core::stage_edit::image::FaceBytes, Extras, Vec<String>), String> {
+    let entry = editor
+        .objects
+        .catalogue
+        .entry(poles.kind)
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "object {} is not known (the game's objects are read when the tool's panel is up: {})",
+                poles.kind,
+                editor
+                    .objects
+                    .catalogue
+                    .progress()
+                    .unwrap_or_else(|| "none has that kind".to_owned())
+            )
+        })?;
+    let prefs = super::objects::stage_prefs(editor)
+        .ok_or_else(|| "the stage's settings are not known".to_owned())?;
+    let face = editor
+        .image
+        .faces
+        .iter()
+        .position(is_drawn)
+        .ok_or_else(|| "the course has no drawn face".to_owned())?;
+    let plan = objects::plan(
+        &editor.image,
+        &prefs,
+        &entry.choice,
+        &entry.skins,
+        &entry.places,
+        [0; 3],
+        0,
+        face as u32,
+    )
+    .map_err(|e| e.0)?;
+    let record = plan
+        .face
+        .marker
+        .ok_or_else(|| "the object has no record".to_owned())?;
+    Ok((record, plan.tables, plan.notes))
+}
+
+/// Apply: line `id` is built again from its points and settings (one step).
+pub(super) fn apply(editor: &mut Editor, id: u32) {
+    if editor.host_edits_refused() {
+        return;
+    }
+    let Some(line) = editor.session.line(id).cloned() else {
+        return;
+    };
+    let ground = ground_for(editor, &line);
+    let built: Result<(Made, Extras, Vec<String>), String> = match line.spec {
+        Spec::Fence(f) => {
+            let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
+            let base = editor.session.base().faces;
+            let cuttable = |face: u32| {
+                face < base
+                    && editor.image.faces.get(face as usize).is_some_and(is_drawn)
+                    && (!editor.session.is_removed(face) || replaced.contains(&face))
+            };
+            let named: HashSet<u32> = editor
+                .image
+                .faces
+                .iter()
+                .filter(|b| b[0] == MARKER)
+                .map(|b| dword(b, 0x3C))
+                .collect();
+            build_fence(&line, &f, &ground, &editor.image, &cuttable, &named)
+                .map(|m| (m, Extras::default(), Vec::new()))
+                .map_err(|e| e.0)
+        }
+        Spec::Poles(p) => pole_record(editor, &p).and_then(|(record, tables, notes)| {
+            build_poles(&line, &p, &ground, &editor.image, &record)
+                .map(|m| (m, tables, notes))
+                .map_err(|e| e.0)
+        }),
+    };
+    let (made, tables, mut notes) = match built {
+        Ok(b) => b,
+        Err(why) => {
+            editor.refuse(format!("not applied: {why}"));
+            return;
+        }
+    };
+    notes.extend(made.notes.iter().cloned());
+    match editor
+        .session
+        .apply_line(&mut editor.image, id, &made, &tables)
+    {
+        Ok(applied) => {
+            said(editor, Some(applied.changed), "");
+            editor.refusal = None;
+            let kept = if applied.kept.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; {} face(s) you edited by hand were kept and are flagged in red",
+                    applied.kept.len()
+                )
+            };
+            let notes = if notes.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", notes.join("; "))
+            };
+            editor.message = format!(
+                "{} built: {} made, {} replaced{kept}{notes} (Ctrl+Z takes it back)",
+                line.label(),
+                applied.made,
+                applied.replaced
+            );
+        }
+        Err(why) => editor.refuse(format!("not applied: {}", why.0)),
+    }
+}
+
+/// The tool's part of the Item panel.
+pub(super) fn options(ui: &Ui, editor: &mut Editor) {
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "Click the ground: a point of the line being edited (the first click starts a line). Click the \
+             curve: a point goes into it. Drag a point to move it, Shift+click chooses several, a drag \
+             over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
+             built until Apply (Enter): it replaces what the line made before.",
+        );
+    }
+    ui.checkbox("New lines are poles", &mut editor.lines.poles);
+    let ids: Vec<(u32, String, bool)> = editor
+        .session
+        .lines()
+        .iter()
+        .map(|l| (l.id, l.label(), l.is_built()))
+        .collect();
+    if ids.is_empty() {
+        ui.text_disabled("No lines yet.");
+    }
+    for (id, label, built) in ids {
+        let text = format!(
+            "{label}{}##line{id}",
+            if built { "" } else { " (not applied)" }
+        );
+        if ui
+            .selectable_config(text)
+            .selected(editor.lines.current == Some(id))
+            .build()
+        {
+            editor.lines.current = Some(id);
+            editor.lines.selected.clear();
+        }
+    }
+    let Some(line) = current(editor).cloned() else {
+        return;
+    };
+    ui.separator();
+    let _id = ui.push_id("line");
+    ui.text(format!("{}: {} point(s)", line.label(), line.points.len()));
+    match line.spec {
+        Spec::Fence(f) => fence_options(ui, editor, &line, f),
+        Spec::Poles(p) => pole_options(ui, editor, &line, p),
+    }
+    points_options(ui, editor, &line);
+    let hand = editor.session.edited_by_hand(&editor.image, &line);
+    ui.text(format!(
+        "Faces made: {} ({} edited by hand, flagged red)",
+        line.owned.len(),
+        hand.len()
+    ));
+    if let Some(why) = line.problem() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(WARNING, why);
+    } else if !line.is_built() {
+        ui.text_colored(
+            WARNING,
+            "Not applied: the faces are of older points or settings.",
+        );
+    }
+    if ui.button("Apply (Enter)") {
+        apply(editor, line.id);
+    }
+    ui.same_line();
+    if ui.button("Take the line away") {
+        remove_current(editor);
+    }
+}
+
+/// A number of metres typed in place, taken when the field is left; `Some` when it was.
+fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
+    let mut typed = f64::from(millimetres) / 1000.0;
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    if let Ok(field) = ui.input_double_config(label).try_display_format("%.3f") {
+        field.build(&mut typed);
+    }
+    ui.is_item_deactivated_after_edit()
+        .then(|| (typed * 1000.0).round().clamp(-1.0e9, 1.0e9) as i32)
+}
+
+fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
+    let table = editor.texture_table();
+    let side = ui.current_font_size() * 3.0;
+    match super::browser::id_of_texture(editor, &table, fence.texture)
+        .as_ref()
+        .map(super::thumbs::look)
+    {
+        Some(super::thumbs::Look::Ready {
+            page,
+            top_left,
+            bottom_right,
+        }) => ui
+            .image_config(page, [side, side])
+            .uv0(top_left)
+            .uv1(bottom_right)
+            .build(),
+        _ => ui.dummy([side, side]),
+    }
+    ui.same_line();
+    ui.group(|| {
+        ui.text(if fence.texture == 0 {
+            "Picture: none chosen".to_owned()
+        } else {
+            format!("Picture: texture {}", fence.texture)
+        });
+        let chosen = editor
+            .chosen_texture
+            .filter(|&t| t != 0)
+            .or((editor.new_look.texture != 0).then_some(editor.new_look.texture));
+        let _off = ui.begin_disabled_with_cond(chosen.is_none());
+        if ui.button("Use the chosen texture")
+            && let Some(t) = chosen
+        {
+            edit(editor, |l, _| {
+                l.spec = Spec::Fence(Fence {
+                    texture: t,
+                    ..fence
+                });
+            });
+        }
+    });
+    let mut number = i32::from(fence.texture);
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    ui.input_int("Texture number##fencet", &mut number);
+    if ui.is_item_deactivated_after_edit() {
+        let table = editor.texture_table();
+        match u16::try_from(number)
+            .ok()
+            .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&k| k != 0))
+        {
+            Some(t) => edit(editor, |l, _| {
+                l.spec = Spec::Fence(Fence {
+                    texture: t,
+                    ..fence
+                });
+            }),
+            None => editor.refuse(format!(
+                "not changed: the stage's list has no texture {number}"
+            )),
+        }
+    }
+    if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence {
+                height: mm,
+                ..fence
+            });
+        });
+    }
+    if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence {
+                spacing: mm,
+                ..fence
+            });
+        });
+    }
+    let mut solid = fence.solid;
+    if ui.checkbox("Solid: the car meets a wall", &mut solid) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence { solid, ..fence });
+        });
+    }
+    let _ = line;
+}
+
+fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
+    editor.objects.catalogue.step();
+    if let Some(progress) = editor.objects.catalogue.progress() {
+        ui.text(progress);
+    }
+    ui.text(match editor.objects.catalogue.entry(poles.kind) {
+        Some(entry) => format!("Object: {}", entry.name()),
+        None if poles.kind == 0 => "Object: none chosen".to_owned(),
+        None => format!("Object: {}", poles.kind),
+    });
+    if let Some(kind) = editor.objects.kind.filter(|&k| k != poles.kind)
+        && ui.button(format!("Use object {kind} (chosen below)"))
+    {
+        edit(editor, |l, _| {
+            l.spec = Spec::Poles(Poles { kind, ..poles });
+        });
+    }
+    if let Some(mm) = metres_field(ui, "Spacing (m)##polesp", poles.spacing) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Poles(Poles {
+                spacing: mm,
+                ..poles
+            });
+        });
+    }
+    if let Some(mm) = metres_field(ui, "Offset to the left (m)##poleso", poles.offset) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Poles(Poles {
+                offset: mm,
+                ..poles
+            });
+        });
+    }
+    let mut turn = poles.turn;
+    ui.set_next_item_width(ui.current_font_size() * 8.0);
+    if ui.slider("Turn (degrees)##polest", -180, 180, &mut turn) {
+        edit(editor, |l, _| l.spec = Spec::Poles(Poles { turn, ..poles }));
+    }
+    let mut across = poles.across;
+    if ui.checkbox("Faces across the line", &mut across) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Poles(Poles { across, ..poles });
+        });
+    }
+    ui.separator();
+    super::tool_ui::object_grid(ui, editor);
+    let _ = line;
+}
+
+fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
+    let chosen: Vec<usize> = editor.lines.selected.iter().copied().collect();
+    if chosen.is_empty() {
+        ui.text_disabled("No point chosen.");
+        return;
+    }
+    let first = line.points.get(chosen[0]).copied();
+    ui.text(format!(
+        "{} point(s) chosen{}",
+        chosen.len(),
+        first
+            .filter(|_| chosen.len() == 1)
+            .map(|p| format!(": {}", units_text([fixed_point(p.x), 0, fixed_point(p.z)])))
+            .unwrap_or_default()
+    ));
+    if ui.button("Corners") {
+        edit(editor, |l, s| {
+            for &k in s.iter() {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.smooth = false;
+                }
+            }
+        });
+    }
+    ui.same_line();
+    if ui.button("Curves") {
+        edit(editor, |l, s| {
+            for &k in s.iter() {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.smooth = true;
+                }
+            }
+        });
+    }
+    ui.same_line();
+    if ui.button("Follow the ground") {
+        edit(editor, |l, s| {
+            for &k in s.iter() {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.height = None;
+                }
+            }
+        });
+    }
+    let mut typed = if let Some(h) = first.and_then(|p| p.height) {
+        f64::from(h) / 1000.0
+    } else {
+        editor.lines.height
+    };
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    if let Ok(field) = ui
+        .input_double_config("Fixed height (m)##pointh")
+        .try_display_format("%.3f")
+    {
+        field.build(&mut typed);
+    }
+    editor.lines.height = typed;
+    if ui.is_item_deactivated_after_edit() {
+        let mm = (typed * 1000.0).round().clamp(-1.0e9, 1.0e9) as i32;
+        edit(editor, |l, s| {
+            for &k in s.iter() {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.height = Some(mm);
+                }
+            }
+        });
+    }
+    if ui.is_mouse_clicked(MouseButton::Right) && ui.is_item_hovered() {
+        editor.lines.height = 0.0;
+    }
+}

@@ -1,0 +1,1300 @@
+//! Lines in the stage editor: a line of points laid on the ground that a fence or a row of objects
+//! (poles) is built along. The editor keeps the lines with the stage's edits; what a line makes is
+//! ordinary added faces and object markers that the line owns, so that building the line again
+//! replaces only those.
+//!
+//! A line's points are whole millimetres in x and z; its height follows the ground under it unless a
+//! point fixes it. Between the points the line is a centripetal Catmull-Rom curve (a sharp point is
+//! a corner), worked out with the four basic operations and the square root only, which every
+//! machine does the same, so that a line builds the same faces everywhere.
+//!
+//! The ownership of faces is by number, with a check number of each face as the line made it: a face
+//! whose check number differs now has been edited by hand, and building the line again keeps it
+//! (and says so) instead of replacing it.
+
+use super::EditError;
+use super::build::TWO_SIDED;
+use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
+use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
+use crate::math::portable;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Millimetres in a metre (a unit of the course is a metre).
+const MM: f64 = 1000.0;
+/// The most points a line has.
+pub const MOST_POINTS: usize = 4096;
+/// The most lines a stage has.
+pub const MOST_LINES: usize = 256;
+/// The least and the most spacing of posts or poles, in millimetres.
+pub const LEAST_SPACING: i32 = 500;
+pub const MOST_SPACING: i32 = 200_000;
+/// The most height of a fence, in millimetres.
+pub const MOST_HEIGHT: i32 = 20_000;
+/// The most a pole may stand off the line, in millimetres.
+pub const MOST_OFFSET: i32 = 100_000;
+/// The most samples (posts, poles) a line may make.
+pub const MOST_SAMPLES: usize = 60_000;
+/// How far apart the curve is first sampled, in metres.
+const CURVE_STEP: f64 = 0.25;
+/// How far apart the line is sampled for cutting the ground, in metres.
+const CUT_STEP: f64 = 2.0;
+/// The cell of the ground index, in metres.
+const CELL: f64 = 16.0;
+/// The share of a face's normal that has to point up for it to be ground.
+const GROUND_SHARE: f64 = 0.3;
+
+/// A point of a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinePoint {
+    /// The place on the ground, in whole millimetres.
+    pub x: i32,
+    pub z: i32,
+    /// The height in millimetres when the point fixes it; the ground's height otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i32>,
+    /// Whether the line curves through the point (else it is a corner).
+    #[serde(default)]
+    pub smooth: bool,
+}
+
+impl LinePoint {
+    pub fn new(x: i32, z: i32) -> Self {
+        Self {
+            x,
+            z,
+            height: None,
+            smooth: true,
+        }
+    }
+
+    pub fn metres(&self) -> [f64; 2] {
+        [f64::from(self.x) / MM, f64::from(self.z) / MM]
+    }
+}
+
+/// What a fence line makes: upright two-sided faces a post spacing long, and (with `solid`) a cut of
+/// the ground faces it crosses along the line, so that the car meets a wall there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fence {
+    /// The picture: a texture of the stage's table.
+    pub texture: u16,
+    /// The height, in millimetres.
+    pub height: i32,
+    /// The length of a piece between posts, in millimetres.
+    pub spacing: i32,
+    pub solid: bool,
+}
+
+impl Default for Fence {
+    fn default() -> Self {
+        Self {
+            texture: 0,
+            height: 1500,
+            spacing: 4000,
+            solid: true,
+        }
+    }
+}
+
+/// What a pole line makes: an object every `spacing`, beside the line by `offset`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Poles {
+    /// The object kind (which model).
+    #[serde(rename = "object")]
+    pub kind: u32,
+    pub spacing: i32,
+    /// How far to the left of the way the line goes (negative: to the right), in millimetres.
+    pub offset: i32,
+    /// The turn added to the way the line goes, in degrees.
+    pub turn: i32,
+    /// The object faces across the line (a quarter turn more) rather than along it.
+    pub across: bool,
+}
+
+impl Default for Poles {
+    fn default() -> Self {
+        Self {
+            kind: 0,
+            spacing: 30_000,
+            offset: 0,
+            turn: 0,
+            across: false,
+        }
+    }
+}
+
+/// What a line is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Spec {
+    Fence(Fence),
+    Poles(Poles),
+}
+
+impl Spec {
+    pub fn spacing(&self) -> i32 {
+        match self {
+            Spec::Fence(f) => f.spacing,
+            Spec::Poles(p) => p.spacing,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Spec::Fence(_) => "Fence",
+            Spec::Poles(_) => "Poles",
+        }
+    }
+}
+
+/// A face (or object) a line made, with the check number it had as made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Owned {
+    pub face: u32,
+    pub hash: u32,
+    /// The face was edited by hand when the line was last built: it was kept, and is flagged.
+    pub kept: bool,
+}
+
+/// A line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub id: u32,
+    pub points: Vec<LinePoint>,
+    pub spec: Spec,
+    /// What it made, by face number, in order.
+    pub owned: Vec<Owned>,
+    /// What the points and settings were when it last made them (`fingerprint`).
+    pub made_for: Option<u32>,
+    /// The faces of the course it took away (cut into pieces), by number, ascending.
+    pub replaced: Vec<u32>,
+}
+
+/// The check number of a stream of numbers (FNV-1a).
+struct Fnv(u32);
+
+impl Fnv {
+    fn new() -> Self {
+        Fnv(0x811C_9DC5)
+    }
+
+    fn byte(&mut self, b: u8) {
+        self.0 = (self.0 ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    }
+
+    fn int(&mut self, v: i64) {
+        for b in v.to_le_bytes() {
+            self.byte(b);
+        }
+    }
+}
+
+impl Line {
+    pub fn new(id: u32, spec: Spec) -> Self {
+        Self {
+            id,
+            points: Vec::new(),
+            spec,
+            owned: Vec::new(),
+            made_for: None,
+            replaced: Vec::new(),
+        }
+    }
+
+    /// What the line is called.
+    pub fn label(&self) -> String {
+        format!("{} line {}", self.spec.name(), self.id)
+    }
+
+    /// A number for the points and settings, to tell whether what the line made is of them.
+    pub fn fingerprint(&self) -> u32 {
+        let mut h = Fnv::new();
+        for p in &self.points {
+            h.int(i64::from(p.x));
+            h.int(i64::from(p.z));
+            h.int(p.height.map_or(i64::MIN, i64::from));
+            h.int(i64::from(p.smooth));
+        }
+        match self.spec {
+            Spec::Fence(f) => {
+                h.int(1);
+                h.int(i64::from(f.texture));
+                h.int(i64::from(f.height));
+                h.int(i64::from(f.spacing));
+                h.int(i64::from(f.solid));
+            }
+            Spec::Poles(p) => {
+                h.int(2);
+                h.int(i64::from(p.kind));
+                h.int(i64::from(p.spacing));
+                h.int(i64::from(p.offset));
+                h.int(i64::from(p.turn));
+                h.int(i64::from(p.across));
+            }
+        }
+        h.0
+    }
+
+    /// Whether what the line made is of its present points and settings.
+    pub fn is_built(&self) -> bool {
+        self.made_for == Some(self.fingerprint())
+    }
+
+    /// Why the line cannot be built, if it cannot.
+    pub fn problem(&self) -> Option<String> {
+        if self.points.len() < 2 {
+            return Some(format!(
+                "{} has {} point(s), it needs two",
+                self.label(),
+                self.points.len()
+            ));
+        }
+        if self.points.len() > MOST_POINTS {
+            return Some(format!(
+                "{} has more than {MOST_POINTS} points",
+                self.label()
+            ));
+        }
+        let spacing = self.spec.spacing();
+        if !(LEAST_SPACING..=MOST_SPACING).contains(&spacing) {
+            return Some(format!(
+                "{}: the spacing is {spacing} mm, it must be {LEAST_SPACING} to {MOST_SPACING}",
+                self.label()
+            ));
+        }
+        match self.spec {
+            Spec::Fence(f) => {
+                if f.texture == 0 {
+                    return Some(format!(
+                        "{}: choose the fence's picture first",
+                        self.label()
+                    ));
+                }
+                if !(1..=MOST_HEIGHT).contains(&f.height) {
+                    return Some(format!(
+                        "{}: the height is {} mm, it must be 1 to {MOST_HEIGHT}",
+                        self.label(),
+                        f.height
+                    ));
+                }
+            }
+            Spec::Poles(p) => {
+                if p.kind == 0 {
+                    return Some(format!("{}: choose the object first", self.label()));
+                }
+                if p.offset.abs() > MOST_OFFSET {
+                    return Some(format!(
+                        "{}: the offset is over {MOST_OFFSET} mm",
+                        self.label()
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    /// The line with the faces `deleted` (sorted, numbers before the deletion) gone: the faces it
+    /// owned among them are not its any more, the others are numbered anew.
+    pub fn after_deleting(&self, deleted: &[u32]) -> Line {
+        let mut line = self.clone();
+        line.owned = self
+            .owned
+            .iter()
+            .filter(|o| deleted.binary_search(&o.face).is_err())
+            .map(|o| Owned {
+                face: o.face - deleted.partition_point(|&d| d < o.face) as u32,
+                ..*o
+            })
+            .collect();
+        line
+    }
+
+    /// The length of the smoothed line, in metres.
+    pub fn path_length(&self) -> f64 {
+        curve(&self.points)
+            .windows(2)
+            .map(|p| distance(p[0], p[1]))
+            .sum()
+    }
+
+    /// The smoothed path of the line, a sample every `step` metres (and the last point).
+    pub fn path(&self, step: f64) -> Vec<[f64; 2]> {
+        let poly = curve(&self.points);
+        // A corner point is a place of the path itself (a post, a bend of the wall), not cut off.
+        let n = self.points.len();
+        let corners: Vec<[f64; 2]> = self
+            .points
+            .iter()
+            .enumerate()
+            .filter(|(k, p)| !p.smooth && *k > 0 && *k + 1 < n)
+            .map(|(_, p)| p.metres())
+            .collect();
+        let keep: Vec<bool> = poly.iter().map(|v| corners.contains(v)).collect();
+        resample_keeping(&poly, step, &keep)
+    }
+}
+
+/// The check number of a face's record, its corners taken by the place of their points (so that
+/// numbering the points anew does not change it), and for an object its ground face left out.
+pub fn face_hash(face: &FaceBytes, point_at: &dyn Fn(u32) -> Option<Point>) -> u32 {
+    let mut h = Fnv::new();
+    let marker = !is_drawn(face);
+    let corners = if marker { 1 } else { 4 };
+    for (at, byte) in face.iter().enumerate() {
+        let in_corner = (4..4 + 4 * corners).contains(&at);
+        let in_ground = marker && (0x3C..0x40).contains(&at);
+        if in_corner || in_ground {
+            continue;
+        }
+        h.byte(*byte);
+    }
+    for k in 0..corners {
+        let n = dword(face, 4 + 4 * k);
+        match point_at(n) {
+            Some(p) => p.iter().for_each(|&v| h.int(i64::from(v))),
+            None => h.int(i64::from(n) + (1 << 40)),
+        }
+    }
+    h.0
+}
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
+}
+
+fn mix(a: [f64; 2], b: [f64; 2], wa: f64, wb: f64) -> [f64; 2] {
+    [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb]
+}
+
+/// A point of the centripetal Catmull-Rom curve between `p1` and `p2` (Barry and Goldman's
+/// pyramid), `s` in 0..=1 along it.
+fn catmull(p: [[f64; 2]; 4], s: f64) -> [f64; 2] {
+    let knot = |a: [f64; 2], b: [f64; 2]| distance(a, b).sqrt();
+    let t1 = knot(p[0], p[1]);
+    let t2 = t1 + knot(p[1], p[2]);
+    let t3 = t2 + knot(p[2], p[3]);
+    let t0 = 0.0;
+    let t = t1 + (t2 - t1) * s;
+    let a1 = mix(p[0], p[1], (t1 - t) / (t1 - t0), (t - t0) / (t1 - t0));
+    let a2 = mix(p[1], p[2], (t2 - t) / (t2 - t1), (t - t1) / (t2 - t1));
+    let a3 = mix(p[2], p[3], (t3 - t) / (t3 - t2), (t - t2) / (t3 - t2));
+    let b1 = mix(a1, a2, (t2 - t) / (t2 - t0), (t - t0) / (t2 - t0));
+    let b2 = mix(a2, a3, (t3 - t) / (t3 - t1), (t - t1) / (t3 - t1));
+    mix(b1, b2, (t2 - t) / (t2 - t1), (t - t1) / (t2 - t1))
+}
+
+/// The points of a line as a fine polyline: straight between corners, curved through smooth points.
+/// Points on top of each other count once.
+pub fn curve(points: &[LinePoint]) -> Vec<[f64; 2]> {
+    curve_tagged(points).0
+}
+
+/// The curve and, for each of its vertices, the control segment it lies on (the number of the
+/// segment's first point).
+pub fn curve_tagged(points: &[LinePoint]) -> (Vec<[f64; 2]>, Vec<usize>) {
+    // Each place with whether it is smooth and the point's number.
+    let mut places: Vec<([f64; 2], bool, usize)> = Vec::new();
+    for (n, p) in points.iter().enumerate() {
+        if places.last().is_some_and(|l| l.0 == p.metres()) {
+            continue;
+        }
+        places.push((p.metres(), p.smooth, n));
+    }
+    if places.len() < 2 {
+        let tags = vec![0; places.len()];
+        return (places.into_iter().map(|p| p.0).collect(), tags);
+    }
+    let mut out = vec![places[0].0];
+    let mut tags = vec![places[0].2];
+    for i in 0..places.len() - 1 {
+        let (p1, s1, n1) = places[i];
+        let (p2, s2, _) = places[i + 1];
+        let p0 = if i > 0 && s1 {
+            places[i - 1].0
+        } else {
+            mix(p1, p2, 2.0, -1.0)
+        };
+        let p3 = if i + 2 < places.len() && s2 {
+            places[i + 2].0
+        } else {
+            mix(p2, p1, 2.0, -1.0)
+        };
+        let chord = distance(p1, p2);
+        let steps = ((chord / CURVE_STEP).ceil() as usize).max(1);
+        for k in 1..steps {
+            out.push(catmull([p0, p1, p2, p3], k as f64 / steps as f64));
+            tags.push(n1);
+        }
+        out.push(p2);
+        tags.push(n1);
+    }
+    (out, tags)
+}
+
+/// The control segment of the line nearest to a place (metres), and how far from the curve it is:
+/// where a point inserted at the place goes (after the segment's first point).
+pub fn nearest_segment(points: &[LinePoint], at: [f64; 2]) -> Option<(usize, f64)> {
+    let (poly, tags) = curve_tagged(points);
+    let mut best: Option<(usize, f64)> = None;
+    for (k, pair) in poly.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let length2 = d[0] * d[0] + d[1] * d[1];
+        let t = if length2 == 0.0 {
+            0.0
+        } else {
+            (((at[0] - a[0]) * d[0] + (at[1] - a[1]) * d[1]) / length2).clamp(0.0, 1.0)
+        };
+        let near = distance(at, [a[0] + d[0] * t, a[1] + d[1] * t]);
+        if best.is_none_or(|b| near < b.1) {
+            best = Some((tags[k], near));
+        }
+    }
+    best
+}
+
+/// The polyline sampled every `step` metres of its length, from its first point, with its last point
+/// as the end (a short last piece is merged into the one before).
+pub fn resample(poly: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    resample_keeping(poly, step, &vec![false; poly.len()])
+}
+
+/// As `resample`, with the vertices `keep` is true of (not the first or the last) among the
+/// samples, the spacing begun again from each.
+pub fn resample_keeping(poly: &[[f64; 2]], step: f64, keep: &[bool]) -> Vec<[f64; 2]> {
+    let Some(&first) = poly.first() else {
+        return Vec::new();
+    };
+    let mut out = vec![first];
+    let mut kept = vec![false];
+    let mut since = 0.0;
+    for (j, pair) in poly.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        let length = distance(a, b);
+        let mut at = 0.0;
+        while length - at >= step - since && length > 0.0 {
+            at += step - since;
+            since = 0.0;
+            let t = at / length;
+            out.push(mix(a, b, 1.0 - t, t));
+            kept.push(false);
+        }
+        since += length - at;
+        if keep.get(j + 1) == Some(&true) && j + 2 < poly.len() {
+            // A sample just before the corner gives way to it.
+            if since < step * 0.25 && out.len() > 1 && !kept[kept.len() - 1] {
+                out.pop();
+                kept.pop();
+            }
+            if out.last() != Some(&b) {
+                out.push(b);
+                kept.push(true);
+            }
+            since = 0.0;
+        }
+    }
+    let last = poly[poly.len() - 1];
+    if out.last() != Some(&last) {
+        if since < step * 0.3 && out.len() > 1 && !kept[kept.len() - 1] {
+            out.pop();
+        }
+        out.push(last);
+    }
+    out
+}
+
+/// The direction of travel at each sample (unit vectors).
+fn tangents(path: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    (0..path.len())
+        .map(|i| {
+            let (a, b) = (path[i.saturating_sub(1)], path[(i + 1).min(path.len() - 1)]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let n = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            if n == 0.0 {
+                [1.0, 0.0]
+            } else {
+                [d[0] / n, d[1] / n]
+            }
+        })
+        .collect()
+}
+
+struct Tri {
+    face: u32,
+    a: [f64; 3],
+    b: [f64; 3],
+    c: [f64; 3],
+}
+
+/// The ground of a stage: its faces that face up, found by place.
+pub struct Ground {
+    tris: Vec<Tri>,
+    grid: HashMap<(i32, i32), Vec<u32>>,
+}
+
+fn cell_of(v: f64) -> i32 {
+    (v / CELL).floor() as i32
+}
+
+impl Ground {
+    /// The ground of `image`, of the drawn faces `wanted` is true of.
+    pub fn new(image: &CourseImage, wanted: impl Fn(u32) -> bool) -> Self {
+        let mut ground = Ground {
+            tris: Vec::new(),
+            grid: HashMap::new(),
+        };
+        let unit = f64::from(UNIT);
+        for (n, face) in image.faces.iter().enumerate() {
+            if !is_drawn(face) || !wanted(n as u32) {
+                continue;
+            }
+            let c: Vec<[f64; 3]> = image
+                .corners(face)
+                .into_iter()
+                .map(|p| p.map(|v| f64::from(v) / unit))
+                .collect();
+            let mut triangles = Vec::new();
+            if c.len() >= 3 {
+                triangles.push([c[0], c[1], c[2]]);
+            }
+            if c.len() == 4 {
+                triangles.push([c[3], c[2], c[1]]);
+            }
+            for [a, b, cc] in triangles {
+                let (u, w) = (
+                    [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+                    [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]],
+                );
+                let normal = [
+                    u[1] * w[2] - u[2] * w[1],
+                    u[2] * w[0] - u[0] * w[2],
+                    u[0] * w[1] - u[1] * w[0],
+                ];
+                let length =
+                    (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+                if length == 0.0 || normal[1].abs() / length < GROUND_SHARE {
+                    continue;
+                }
+                let at = ground.tris.len() as u32;
+                let xs = [a[0], b[0], cc[0]];
+                let zs = [a[2], b[2], cc[2]];
+                let (x0, x1) = (
+                    cell_of(xs.iter().copied().fold(f64::MAX, f64::min)),
+                    cell_of(xs.iter().copied().fold(f64::MIN, f64::max)),
+                );
+                let (z0, z1) = (
+                    cell_of(zs.iter().copied().fold(f64::MAX, f64::min)),
+                    cell_of(zs.iter().copied().fold(f64::MIN, f64::max)),
+                );
+                // A triangle over a huge area (a sky face) is left out of the index.
+                if (x1 - x0 + 1) * (z1 - z0 + 1) > 4096 {
+                    continue;
+                }
+                ground.tris.push(Tri {
+                    face: n as u32,
+                    a,
+                    b,
+                    c: cc,
+                });
+                for x in x0..=x1 {
+                    for z in z0..=z1 {
+                        ground.grid.entry((x, z)).or_default().push(at);
+                    }
+                }
+            }
+        }
+        ground
+    }
+
+    /// The faces of the ground in the cell of the place (metres) and the eight round it.
+    pub fn near(&self, x: f64, z: f64) -> Vec<u32> {
+        let (cx, cz) = (cell_of(x), cell_of(z));
+        let mut faces = Vec::new();
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for &t in self.grid.get(&(cx + dx, cz + dz)).into_iter().flatten() {
+                    faces.push(self.tris[t as usize].face);
+                }
+            }
+        }
+        faces
+    }
+
+    /// The highest ground at the place (metres): its height and the face.
+    pub fn at(&self, x: f64, z: f64) -> Option<(f64, u32)> {
+        let mut best: Option<(f64, u32)> = None;
+        for &t in self.grid.get(&(cell_of(x), cell_of(z)))? {
+            let t = &self.tris[t as usize];
+            let d = (t.b[2] - t.c[2]) * (t.a[0] - t.c[0]) + (t.c[0] - t.b[0]) * (t.a[2] - t.c[2]);
+            if d == 0.0 {
+                continue;
+            }
+            let l1 = ((t.b[2] - t.c[2]) * (x - t.c[0]) + (t.c[0] - t.b[0]) * (z - t.c[2])) / d;
+            let l2 = ((t.c[2] - t.a[2]) * (x - t.c[0]) + (t.a[0] - t.c[0]) * (z - t.c[2])) / d;
+            let l3 = 1.0 - l1 - l2;
+            const EDGE: f64 = -1e-9;
+            if l1 < EDGE || l2 < EDGE || l3 < EDGE {
+                continue;
+            }
+            let y = l1 * t.a[1] + l2 * t.b[1] + l3 * t.c[1];
+            if best.is_none_or(|(by, bf)| y > by || (y == by && t.face < bf)) {
+                best = Some((y, t.face));
+            }
+        }
+        best
+    }
+}
+
+/// What building a line makes: new points, then the faces over them (numbered from the course's
+/// point count) and what is to be told.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Made {
+    pub points: Vec<Point>,
+    pub faces: Vec<AddedFace>,
+    pub notes: Vec<String>,
+    /// The faces of the course that were cut: they are taken away, their pieces are in `faces`.
+    pub replaces: Vec<u32>,
+}
+
+fn fixed(metres: f64) -> i32 {
+    (metres * f64::from(UNIT)).round() as i32
+}
+
+fn point_height(line: &Line, ground: &Ground, p: &LinePoint) -> Result<f64, EditError> {
+    match p.height {
+        Some(h) => Ok(f64::from(h) / MM),
+        None => ground
+            .at(f64::from(p.x) / MM, f64::from(p.z) / MM)
+            .map(|g| g.0)
+            .ok_or_else(|| {
+                EditError::new(format!(
+                    "{}: no ground under its point at {:.2}, {:.2}",
+                    line.label(),
+                    f64::from(p.x) / MM,
+                    f64::from(p.z) / MM
+                ))
+            }),
+    }
+}
+
+/// The height a line has at sample `i` of `path`: the ground's, unless the points around it fix a
+/// height (between two fixed points it is the mix of them by the way along).
+fn sample_heights(
+    line: &Line,
+    ground: &Ground,
+    path: &[[f64; 2]],
+) -> Result<Vec<(f64, u32)>, EditError> {
+    // Where the line's own points are along the path, for the fixed heights between them.
+    let fixed_points: Vec<(f64, f64)> = {
+        let mut along = vec![0.0];
+        for pair in path.windows(2) {
+            along.push(along[along.len() - 1] + distance(pair[0], pair[1]));
+        }
+        line.points
+            .iter()
+            .filter_map(|p| {
+                let h = p.height?;
+                let at = path
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| {
+                        distance(*a.1, p.metres()).total_cmp(&distance(*b.1, p.metres()))
+                    })
+                    .map(|(i, _)| along[i])?;
+                Some((at, f64::from(h) / MM))
+            })
+            .collect()
+    };
+    let mut along = 0.0;
+    let mut out = Vec::with_capacity(path.len());
+    for (i, p) in path.iter().enumerate() {
+        if i > 0 {
+            along += distance(path[i - 1], *p);
+        }
+        let under = ground.at(p[0], p[1]);
+        let height = match fixed_points.as_slice() {
+            [] => under.map(|g| g.0),
+            list => {
+                let before = list.iter().rev().find(|f| f.0 <= along);
+                let after = list.iter().find(|f| f.0 >= along);
+                match (before, after) {
+                    (Some(b), Some(a)) if a.0 > b.0 => {
+                        let t = (along - b.0) / (a.0 - b.0);
+                        Some(b.1 * (1.0 - t) + a.1 * t)
+                    }
+                    (Some(f), _) | (_, Some(f)) => Some(f.1),
+                    _ => under.map(|g| g.0),
+                }
+            }
+        };
+        let height = height.ok_or_else(|| {
+            EditError::new(format!(
+                "{}: no ground under the line at {:.2}, {:.2}",
+                line.label(),
+                p[0],
+                p[1]
+            ))
+        })?;
+        out.push((height, under.map_or(0, |g| g.1)));
+    }
+    Ok(out)
+}
+
+/// The faces of a fence line: for each piece between two posts an upright two-sided face (the
+/// picture) from the ground up by the height, and with `solid` the ground faces the line crosses
+/// cut along it (`lines_cut`), so that the car meets a wall there. `cuttable` says which faces of
+/// the course may be cut, `named` holds the faces the markers name as their ground.
+pub fn build_fence(
+    line: &Line,
+    fence: &Fence,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if let Some(why) = line.problem() {
+        return Err(EditError::new(why));
+    }
+    let path = line.path(f64::from(fence.spacing) / MM);
+    if path.len() < 2 || path.len() > MOST_SAMPLES {
+        return Err(EditError::new(format!(
+            "{} makes {} posts, it may make 2 to {MOST_SAMPLES}",
+            line.label(),
+            path.len()
+        )));
+    }
+    for p in &line.points {
+        point_height(line, ground, p)?;
+    }
+    let heights = sample_heights(line, ground, &path)?;
+    let first = image.points.len() as u32;
+    let mut made = Made::default();
+    let add = |made: &mut Made, p: Point| -> u32 {
+        made.points.push(p);
+        first + made.points.len() as u32 - 1
+    };
+    let top_of = f64::from(fence.height) / MM;
+    let tops: Vec<u32> = path
+        .iter()
+        .zip(&heights)
+        .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0 + top_of), fixed(p[1])]))
+        .collect();
+    let feet: Vec<u32> = path
+        .iter()
+        .zip(&heights)
+        .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0), fixed(p[1])]))
+        .collect();
+    let look = Look {
+        kind: TWO_SIDED,
+        texture: fence.texture,
+        switches: NOT_DRIVEN_ON,
+        ..Look::default()
+    };
+    for k in 0..path.len() - 1 {
+        made.faces.push(AddedFace {
+            lights: [NO_LIGHT; 4],
+            back_lights: [NO_LIGHT; 4],
+            fog: [0; 4],
+            back_fog: [0; 4],
+            ..AddedFace::new(look, [tops[k], tops[k + 1], feet[k], feet[k + 1]], None)
+        });
+    }
+    if fence.solid {
+        let cut_path = line.path(CUT_STEP);
+        let mut candidates: Vec<u32> = cut_path
+            .iter()
+            .flat_map(|p| ground.near(p[0], p[1]))
+            .filter(|&f| cuttable(f))
+            .collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        let cut =
+            super::lines_cut::cut_ground(&cut_path, &candidates, image, named, first, &mut made);
+        if cut.faces == 0 {
+            made.notes.push(format!(
+                "{} crosses no ground face it may cut, so it is not solid",
+                line.label()
+            ));
+        } else if cut.named > 0 {
+            made.notes.push(format!(
+                "{} face(s) cut for the wall are named by {} marker(s) as the ground they stand on; those name face 0 now",
+                cut.faces, cut.named
+            ));
+        }
+    }
+    Ok(made)
+}
+
+/// The objects of a pole line: a marker at each sample, off the line by the offset, standing on the
+/// ground there, turned along the line (or across it) and by the turn. `record` is a marker record
+/// of the object with its slot set.
+pub fn build_poles(
+    line: &Line,
+    poles: &Poles,
+    ground: &Ground,
+    image: &CourseImage,
+    record: &FaceBytes,
+) -> Result<Made, EditError> {
+    if let Some(why) = line.problem() {
+        return Err(EditError::new(why));
+    }
+    let path = line.path(f64::from(poles.spacing) / MM);
+    if path.is_empty() || path.len() > MOST_SAMPLES {
+        return Err(EditError::new(format!(
+            "{} makes {} objects, it may make 1 to {MOST_SAMPLES}",
+            line.label(),
+            path.len()
+        )));
+    }
+    let way = tangents(&path);
+    let first = image.points.len() as u32;
+    let mut made = Made::default();
+    let offset = f64::from(poles.offset) / MM;
+    let mut missed = 0;
+    for (p, t) in path.iter().zip(&way) {
+        let q = [p[0] - t[1] * offset, p[1] + t[0] * offset];
+        let Some((y, face)) = ground.at(q[0], q[1]) else {
+            missed += 1;
+            continue;
+        };
+        let heading = portable::atan2(t[1], t[0]).to_degrees()
+            + f64::from(poles.turn)
+            + if poles.across { 90.0 } else { 0.0 };
+        let yaw = ((heading / 360.0 * 256.0).round() as i64).rem_euclid(256) as u8;
+        made.points.push([fixed(q[0]), fixed(y), fixed(q[1])]);
+        made.faces.push(AddedFace::object(
+            record,
+            first + made.points.len() as u32 - 1,
+            yaw,
+            face,
+        ));
+    }
+    if made.faces.is_empty() {
+        return Err(EditError::new(format!(
+            "{}: no ground under any of its objects",
+            line.label()
+        )));
+    }
+    if missed > 0 {
+        made.notes.push(format!(
+            "{missed} place(s) of the {} have no ground and got no object",
+            line.label()
+        ));
+    }
+    Ok(made)
+}
+
+/// The face records' size, for the check numbers of faces of an image.
+pub const RECORD: usize = FACE;
+
+// ------------------------------------------------------------------------------------------
+// The file's text of a line.
+
+/// A line as the edit list's file has it.
+#[derive(Serialize, Deserialize, Debug)]
+pub struct LineText {
+    pub id: u32,
+    #[serde(flatten)]
+    pub spec: Spec,
+    pub points: Vec<LinePoint>,
+    /// The faces made, as runs of numbers: (first, count).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owned: Vec<(u32, u32)>,
+    /// The check number of each face made, in order, eight hexadecimal digits each.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hashes: String,
+    /// The faces made that were edited by hand and kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_for: Option<u32>,
+    /// The faces of the course it cut and took away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<u32>,
+}
+
+impl LineText {
+    pub fn of(line: &Line) -> Self {
+        let mut owned: Vec<(u32, u32)> = Vec::new();
+        for o in &line.owned {
+            match owned.last_mut() {
+                Some(run) if run.0 + run.1 == o.face => run.1 += 1,
+                _ => owned.push((o.face, 1)),
+            }
+        }
+        Self {
+            id: line.id,
+            spec: line.spec,
+            points: line.points.clone(),
+            owned,
+            hashes: line
+                .owned
+                .iter()
+                .map(|o| format!("{:08x}", o.hash))
+                .collect(),
+            kept: line
+                .owned
+                .iter()
+                .filter(|o| o.kept)
+                .map(|o| o.face)
+                .collect(),
+            made_for: line.made_for,
+            replaced: line.replaced.clone(),
+        }
+    }
+
+    /// The line this is. Refused: faces and check numbers that do not match, a face past the
+    /// `faces` the list has.
+    pub fn into_line(self, added: std::ops::Range<u32>) -> Result<Line, EditError> {
+        if let Some(face) = self.replaced.iter().find(|&&f| f >= added.start) {
+            return Err(EditError::new(format!(
+                "the edit list's line {} cut face {face}, which is not a face of the stage's file",
+                self.id
+            )));
+        }
+        let count: u64 = self.owned.iter().map(|r| u64::from(r.1)).sum();
+        if self.hashes.len() as u64 != count * 8 || !self.hashes.is_ascii() {
+            return Err(EditError::new(format!(
+                "the edit list's line {} names {count} face(s) and has {} check number digit(s)",
+                self.id,
+                self.hashes.len()
+            )));
+        }
+        let mut owned = Vec::with_capacity(count as usize);
+        let mut digits = self.hashes.as_bytes().chunks(8);
+        for &(first, n) in &self.owned {
+            for face in first..first.saturating_add(n) {
+                if !added.contains(&face) {
+                    return Err(EditError::new(format!(
+                        "the edit list's line {} owns face {face}, which the list does not add",
+                        self.id
+                    )));
+                }
+                let digits = digits.next().unwrap_or_default();
+                let hash = std::str::from_utf8(digits)
+                    .ok()
+                    .and_then(|s| u32::from_str_radix(s, 16).ok())
+                    .ok_or_else(|| {
+                        EditError::new(format!(
+                            "the edit list's line {} has a bad check number",
+                            self.id
+                        ))
+                    })?;
+                owned.push(Owned {
+                    face,
+                    hash,
+                    kept: self.kept.contains(&face),
+                });
+            }
+        }
+        if self.points.len() > MOST_POINTS {
+            return Err(EditError::new(format!(
+                "the edit list's line {} has more than {MOST_POINTS} points",
+                self.id
+            )));
+        }
+        Ok(Line {
+            id: self.id,
+            points: self.points,
+            spec: self.spec,
+            owned,
+            made_for: self.made_for,
+            replaced: self.replaced,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::tests::straight;
+    use super::super::look::{WALL_A, WALL_B};
+    use super::*;
+
+    fn line(points: &[(i32, i32)]) -> Line {
+        let mut line = Line::new(
+            1,
+            Spec::Fence(Fence {
+                texture: 3,
+                ..Fence::default()
+            }),
+        );
+        line.points = points.iter().map(|&(x, z)| LinePoint::new(x, z)).collect();
+        line
+    }
+
+    #[test]
+    fn the_curve_goes_through_its_points_and_a_corner_stays_a_corner() {
+        let mut l = line(&[(0, 0), (10_000, 0), (10_000, 10_000)]);
+        let smooth = curve(&l.points);
+        assert!(smooth.contains(&[10.0, 0.0]));
+        assert_eq!(smooth.first(), Some(&[0.0, 0.0]));
+        assert_eq!(smooth.last(), Some(&[10.0, 10.0]));
+        // Smooth at the middle point: the curve rounds the corner, so it leaves the straight way.
+        assert!(smooth.iter().any(|p| p[0] < 9.9 && p[1].abs() > 0.05));
+        l.points[1].smooth = false;
+        let sharp = curve(&l.points);
+        assert!(
+            sharp
+                .iter()
+                .all(|p| p[1].abs() < 1.0e-9 || (p[0] - 10.0).abs() < 1.0e-9)
+        );
+        // Same input, same numbers.
+        assert_eq!(curve(&l.points), sharp);
+    }
+
+    #[test]
+    fn a_place_near_the_line_finds_the_segment_it_is_on() {
+        let mut l = line(&[(0, 0), (10_000, 0), (10_000, 10_000), (0, 10_000)]);
+        l.points.iter_mut().for_each(|p| p.smooth = false);
+        let (segment, far) = nearest_segment(&l.points, [10.0, 6.0]).unwrap();
+        assert_eq!(segment, 1);
+        assert!(far < 1.0);
+        assert_eq!(nearest_segment(&l.points, [5.0, 0.1]).unwrap().0, 0);
+        assert_eq!(nearest_segment(&l.points, [5.0, 9.9]).unwrap().0, 2);
+    }
+
+    #[test]
+    fn a_path_is_sampled_evenly_and_ends_on_the_last_point() {
+        let l = line(&[(0, 0), (10_000, 0)]);
+        let path = l.path(4.0);
+        assert_eq!(path, vec![[0.0, 0.0], [4.0, 0.0], [8.0, 0.0], [10.0, 0.0]]);
+        let short = line(&[(0, 0), (8_500, 0)]).path(4.0);
+        assert_eq!(short.last(), Some(&[8.5, 0.0]));
+        assert_eq!(short.len(), 3);
+    }
+
+    #[test]
+    fn the_ground_is_the_highest_face_that_faces_up() {
+        let image = straight(2, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let low = image.points.iter().map(|p| p[0]).min().unwrap();
+        let x = f64::from(low) / f64::from(UNIT) + 1.0;
+        assert!(ground.at(x, 0.5).is_some() || ground.at(x, 1.5).is_some());
+        assert!(ground.at(1.0e6, 0.0).is_none());
+    }
+
+    fn all(_: u32) -> bool {
+        true
+    }
+
+    #[test]
+    fn a_fence_makes_a_face_a_piece_and_cuts_the_ground_it_crosses() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        // The ground's quads are 8 units each from x 0, z -4 .. 4: the line runs across two of them.
+        let mut l = line(&[(10_000, -2_000), (10_000, 2_000)]);
+        let Spec::Fence(f) = l.spec else {
+            unreachable!()
+        };
+        let none = std::collections::HashSet::new();
+        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        // The line lies inside one quad and cuts it, and no other.
+        assert_eq!(made.replaces.len(), 1);
+        // Along the quads: x 5 .. 30 m crosses four of them.
+        l.points = vec![LinePoint::new(5_000, 100), LinePoint::new(30_000, 100)];
+        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        assert!(
+            !made.replaces.is_empty(),
+            "the faces the line crosses are replaced"
+        );
+        let bits: Vec<u16> = made
+            .faces
+            .iter()
+            .map(|f| f.look.switches & (WALL_A | WALL_B))
+            .collect();
+        assert!(bits.contains(&WALL_A) && bits.contains(&WALL_B));
+        // The pieces cover what they replace.
+        let area = |face: &AddedFace, points: &dyn Fn(u32) -> Point| -> f64 {
+            let c: Vec<Point> = face.points[..3].iter().map(|&p| points(p)).collect();
+            let u = |k: usize| f64::from(c[k][0]) / f64::from(UNIT);
+            let w = |k: usize| f64::from(c[k][2]) / f64::from(UNIT);
+            ((u(1) - u(0)) * (w(2) - w(0)) - (u(2) - u(0)) * (w(1) - w(0))).abs() / 2.0
+        };
+        let points = |n: u32| -> Point {
+            image
+                .points
+                .get(n as usize)
+                .copied()
+                .unwrap_or_else(|| made.points[n as usize - image.points.len()])
+        };
+        let pieces: f64 = made
+            .faces
+            .iter()
+            .filter(|f| f.look.kind & 8 == 0)
+            .map(|f| area(f, &points))
+            .sum();
+        let cut: f64 = made
+            .replaces
+            .iter()
+            .map(|&n| {
+                let bytes = &image.faces[n as usize];
+                let face = AddedFace::of(bytes);
+                let c = image.corners(bytes);
+                let tri = |a: usize, b: usize, cc: usize| -> f64 {
+                    let u = |k: usize| f64::from(c[k][0]) / f64::from(UNIT);
+                    let w = |k: usize| f64::from(c[k][2]) / f64::from(UNIT);
+                    ((u(b) - u(a)) * (w(cc) - w(a)) - (u(cc) - u(a)) * (w(b) - w(a))).abs() / 2.0
+                };
+                let _ = face;
+                tri(0, 1, 2) + tri(3, 2, 1)
+            })
+            .sum();
+        assert!((pieces - cut).abs() < 1.0e-3, "{pieces} against {cut}");
+        // Off the ground it is refused with the place.
+        let off = line(&[(900_000_000, 0), (900_008_000, 0)]);
+        assert!(
+            build_fence(&off, &f, &ground, &image, &all, &none)
+                .unwrap_err()
+                .0
+                .contains("no ground")
+        );
+        // Not solid: no cut.
+        let plain = Fence { solid: false, ..f };
+        l.spec = Spec::Fence(plain);
+        let made = build_fence(&l, &plain, &ground, &image, &all, &none).unwrap();
+        assert!(made.replaces.is_empty());
+    }
+
+    /// The switches of the face of the ground made by `made` over `image` that has the place
+    /// (metres): the pieces, else a face of the course that was not cut.
+    fn switches_at(image: &CourseImage, made: &Made, x: f64, z: f64) -> Option<u16> {
+        let unit = f64::from(UNIT);
+        let at = |n: u32| -> [f64; 2] {
+            let p = image
+                .points
+                .get(n as usize)
+                .copied()
+                .unwrap_or_else(|| made.points[n as usize - image.points.len()]);
+            [f64::from(p[0]) / unit, f64::from(p[2]) / unit]
+        };
+        let inside = |c: [[f64; 2]; 3]| -> bool {
+            let side =
+                |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
+            let s = [side(c[0], c[1]), side(c[1], c[2]), side(c[2], c[0])];
+            s.iter().all(|&v| v >= -1.0e-6) || s.iter().all(|&v| v <= 1.0e-6)
+        };
+        for face in &made.faces {
+            if face.look.kind & 8 == 0
+                && inside([at(face.points[0]), at(face.points[1]), at(face.points[2])])
+            {
+                return Some(face.look.switches);
+            }
+        }
+        for (n, bytes) in image.faces.iter().enumerate() {
+            if is_drawn(bytes) && !made.replaces.contains(&(n as u32)) {
+                let c: Vec<[f64; 2]> = image
+                    .corners(bytes)
+                    .iter()
+                    .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                    .collect();
+                if (c.len() >= 3 && inside([c[0], c[1], c[2]]))
+                    || (c.len() == 4 && inside([c[3], c[2], c[1]]))
+                {
+                    return Some(Look::of(bytes).switches);
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_sharp_corner_has_a_wall_on_both_its_segments_up_to_the_corner() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let mut l = line(&[(5_000, -2_000), (30_000, -2_000), (30_000, 3_000)]);
+        l.points[1].smooth = false;
+        let Spec::Fence(f) = l.spec else {
+            unreachable!()
+        };
+        let none = std::collections::HashSet::new();
+        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        // The corner is a place of the wall.
+        assert!(l.path(2.0).contains(&[30.0, -2.0]));
+        let both = WALL_A | WALL_B;
+        let meets = |a: [f64; 2], b: [f64; 2]| -> bool {
+            let (sa, sb) = (
+                switches_at(&image, &made, a[0], a[1]).unwrap(),
+                switches_at(&image, &made, b[0], b[1]).unwrap(),
+            );
+            (sa | sb) & both == both
+        };
+        // Steps across the first segment, from 0.01 m short of the corner to its start, and across
+        // the second, from the corner on: each meets the wall; steps beside it do not.
+        for k in 0..=50 {
+            let t = f64::from(k) / 50.0;
+            let x = 5.0 + (30.0 - 5.0) * t;
+            let x = if k == 50 {
+                29.99
+            } else if k == 0 {
+                5.02
+            } else {
+                x
+            };
+            assert!(meets([x, -2.3], [x, -1.7]), "first segment at {x}");
+            let z = -2.0 + 5.0 * t;
+            let z = if k == 0 { -1.99 } else { z };
+            assert!(meets([29.7, z], [30.3, z]), "second segment at {z}");
+        }
+        // Along the wall, or past its end, nothing is met.
+        assert!(!meets([10.0, -2.3], [12.0, -2.3]));
+        assert!(!meets([10.0, -1.7], [12.0, -1.7]));
+        assert!(!meets([2.0, -2.3], [2.0, -1.7]));
+        assert!(!meets([30.3, 3.5], [29.7, 3.5]));
+    }
+
+    #[test]
+    fn a_line_with_no_picture_or_one_point_is_refused() {
+        let mut l = line(&[(0, 0)]);
+        assert!(l.problem().unwrap().contains("needs two"));
+        l.points.push(LinePoint::new(5000, 0));
+        assert_eq!(l.problem(), None);
+        l.spec = Spec::Fence(Fence::default());
+        assert!(l.problem().unwrap().contains("picture"));
+    }
+
+    #[test]
+    fn faces_deleted_before_the_owned_ones_number_them_anew() {
+        let mut l = line(&[(0, 0), (1000, 0)]);
+        l.owned = (10..14)
+            .map(|face| Owned {
+                face,
+                hash: face,
+                kept: false,
+            })
+            .collect();
+        let after = l.after_deleting(&[3, 11, 20]);
+        let faces: Vec<u32> = after.owned.iter().map(|o| o.face).collect();
+        assert_eq!(faces, vec![9, 10, 11]);
+        assert_eq!(after.owned[1].hash, 12);
+    }
+
+    #[test]
+    fn the_text_round_trips_with_its_runs_and_check_numbers() {
+        let mut l = line(&[(0, 0), (1000, 0)]);
+        l.owned = [5, 6, 9]
+            .map(|face| Owned {
+                face,
+                hash: 0xDEAD_0000 + face,
+                kept: face == 6,
+            })
+            .to_vec();
+        l.made_for = Some(l.fingerprint());
+        let text = toml::to_string(&LineText::of(&l)).unwrap();
+        let back: LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..20).unwrap(), l);
+        let bad: LineText = toml::from_str(&text).unwrap();
+        assert!(bad.into_line(0..8).is_err());
+    }
+
+    #[test]
+    fn a_face_check_number_follows_the_place_of_its_points_not_their_numbers() {
+        let mut face = [0u8; FACE];
+        face[4..8].copy_from_slice(&1u32.to_le_bytes());
+        let one = |n: u32| (n == 1).then_some([5, 6, 7]);
+        let two = |n: u32| (n == 1).then_some([5, 6, 8]);
+        let a = face_hash(&face, &one);
+        assert_eq!(a, face_hash(&face, &one));
+        assert_ne!(a, face_hash(&face, &two));
+    }
+}

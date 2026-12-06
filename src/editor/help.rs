@@ -290,6 +290,27 @@ const TOPICS: [Topic; 15] = [
                 ("Escape or right click", "gives the turn back"),
                 ("Shift + wheel", "turns the object 15 degrees a notch"),
             ]),
+            Block::Heading("Lines (key 5)"),
+            Block::Text(
+                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence cuts the ground faces it crosses so that the car meets a wall.",
+            ),
+            Block::Keys(&[
+                (
+                    "Click the ground",
+                    "adds a point to the line being edited (the first click starts a line)",
+                ),
+                ("Click the curve", "puts a point into the line there"),
+                (
+                    "Drag a point",
+                    "moves it (Shift+click chooses several, a drag over empty ground is a box)",
+                ),
+                ("Del", "takes the chosen points away"),
+                ("Enter", "applies the line (builds its faces)"),
+                (
+                    "Escape",
+                    "lets go: the drag, the points, the line, then the tool",
+                ),
+            ]),
         ],
     },
     Topic {
