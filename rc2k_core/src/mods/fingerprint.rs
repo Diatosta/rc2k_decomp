@@ -37,12 +37,15 @@ pub enum Area {
     Programs,
     /// A mod's interface programs (menus, pages, HUD): presentation only, never hashed.
     Interface,
+    /// The pictures of a mod's added models and pictures (`pictures/`): drawn only, but a replay is
+    /// played with exactly the same ones, so they are hashed.
+    AddedPictures,
 }
 
 impl Area {
     /// Every area, in the order that numbers them (`bit`): never reordered, replays and saved games
     /// keep the numbers.
-    pub const ALL: [Area; 14] = [
+    pub const ALL: [Area; 15] = [
         Area::Courses,
         Area::CarModels,
         Area::SceneryModels,
@@ -57,6 +60,7 @@ impl Area {
         Area::Tables,
         Area::Programs,
         Area::Interface,
+        Area::AddedPictures,
     ];
 
     /// The area's bit in a set of areas kept in a file.
@@ -76,11 +80,17 @@ impl Area {
             Area::Maps
         } else if under("files/locale/") {
             Area::Language
+        } else if under(super::added::PICTURES_FOLDER) {
+            Area::AddedPictures
         } else if matches!(ext, "lwo" | "ro4") {
             Area::Unread
         } else if under("files/b/") && ext == "ro3" {
             Area::CarModels
-        } else if (under("files/a/") || under("files/s/extr/")) && ext == "ro3" {
+        } else if (under("files/a/")
+            || under("files/s/extr/")
+            || under(super::added::MODELS_FOLDER))
+            && ext == "ro3"
+        {
             Area::SceneryModels
         } else {
             match ext {
@@ -98,7 +108,12 @@ impl Area {
     pub fn changes_play(self) -> bool {
         matches!(
             self,
-            Area::Courses | Area::CarModels | Area::SceneryModels | Area::Tables | Area::Programs
+            Area::Courses
+                | Area::CarModels
+                | Area::SceneryModels
+                | Area::Tables
+                | Area::Programs
+                | Area::AddedPictures
         )
     }
 
@@ -119,6 +134,7 @@ impl Area {
             Area::Tables => "data files",
             Area::Programs => "programs",
             Area::Interface => "interface programs",
+            Area::AddedPictures => "added pictures",
         }
     }
 }

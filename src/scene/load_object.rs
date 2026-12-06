@@ -75,6 +75,26 @@ fn find_object_kind(race: &crate::race::owner::Race, kind: u32) -> u32 {
         .unwrap_or(KNOWN_KINDS)
 }
 
+/// The object file read, with the places an added model's faces name its pictures by turned into the
+/// pictures' numbers (nothing for a game's model).
+fn patch_added_model(race: &crate::race::owner::Race, kind: u32) -> Result<(), Refused> {
+    let assets = crate::mods::assets();
+    if assets.model(kind).is_none() {
+        return Ok(());
+    }
+    let room = crate::scene::objects::file(race);
+    let mut bytes = room.read_at(0, FILE_ROOM, "an object's file")?;
+    assets.patch_model(kind, &mut bytes).map_err(|why| {
+        crate::files::damaged_data::damaged_data(
+            "An added model of a mod is damaged (see rc2k.log).",
+            "an added model",
+            &why,
+        )
+    })?;
+    room.write_at(0, &bytes, "an object's file")?;
+    Ok(())
+}
+
 /// A shape worked out from the file, ready to be stored as `slot`.
 struct Planned {
     slot: u32,
@@ -115,6 +135,8 @@ pub fn load_object(
     scene
         .path_text(name as usize + 7)
         .write_text_at(0, b"3", "an object's file name")?;
+    // An added model names its pictures by place in its own list: their numbers go in.
+    patch_added_model(race, kind)?;
     if slot <= 0x40 {
         list_object_textures(race, scene)?;
     }

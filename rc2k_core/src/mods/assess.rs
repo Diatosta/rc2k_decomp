@@ -4,6 +4,7 @@
 //!
 //! The folder is read by the program (`rc2k_decomp::mods`); this takes what it found.
 
+use super::added::{self, Added};
 use super::fingerprint::{Area, Fingerprint, combined, fingerprint};
 use super::looks;
 use super::manifest::Manifest;
@@ -43,6 +44,8 @@ pub struct Accepted {
     pub new_cars: Vec<NewCar>,
     /// The programs the mod brings (`[[programs]]`), in the manifest's order.
     pub programs: Vec<Program>,
+    /// The models and pictures the mod adds (`assets.toml`).
+    pub added: Added,
 }
 
 /// A program of a mod, found in its files.
@@ -266,6 +269,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let rallies = rallies_of(&manifest.id, &behaviour, &stages, &manifest.settings)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
     let programs = programs_of(&manifest, &behaviour)?;
+    let added = added_of(&manifest.id, &behaviour, &own)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
@@ -292,7 +296,54 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         cars,
         new_cars,
         programs,
+        added,
     })
+}
+
+/// The models and pictures the mod's `assets.toml` lists, when it has one; a file of `models/` or
+/// `pictures/` the list does not name is refused (such a folder is for what the list names).
+fn added_of(
+    id: &super::id::ModId,
+    behaviour: &[(String, Vec<u8>)],
+    own: &[(&String, &String)],
+) -> Result<Added, String> {
+    let keys: Vec<&str> = own.iter().map(|(_, k)| k.as_str()).collect();
+    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| k == added::FILE) else {
+        if let Some(key) = keys
+            .iter()
+            .find(|k| k.starts_with(added::MODELS_FOLDER) || k.starts_with(added::PICTURES_FOLDER))
+        {
+            return Err(format!(
+                "{key} is in a folder for added models and pictures, and the mod has no {}",
+                added::FILE
+            ));
+        }
+        return Ok(Added::default());
+    };
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text", added::FILE))?;
+    let list = Added::parse(id, text, &keys)?;
+    let named: Vec<&str> = list
+        .models
+        .iter()
+        .map(|m| m.file.as_str())
+        .chain(
+            list.pictures
+                .iter()
+                .flat_map(|p| [Some(p.file.as_str()), p.big.as_deref()])
+                .flatten(),
+        )
+        .collect();
+    match keys.iter().find(|k| {
+        (k.starts_with(added::MODELS_FOLDER) || k.starts_with(added::PICTURES_FOLDER))
+            && !named.contains(k)
+    }) {
+        Some(key) => Err(format!(
+            "{}: the file {key} is in a folder for added models and pictures, and the list names no model or picture with it",
+            added::FILE
+        )),
+        None => Ok(list),
+    }
 }
 
 /// Why the file at `path`, in the folder of the variant `variant`, cannot stand for the file

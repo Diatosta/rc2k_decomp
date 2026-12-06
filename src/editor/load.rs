@@ -106,7 +106,7 @@ pub fn read_list(path: &[u8]) -> Result<Option<EditList>, Refused> {
     }
     let text = std::str::from_utf8(&bytes[..count as usize])
         .map_err(|_| refuse(&String::from_utf8_lossy(path), "it is not UTF-8 text"))?;
-    EditList::parse(text)
+    EditList::parse_with(text, &crate::mods::assets())
         .map(Some)
         .map_err(|e| refuse(&String::from_utf8_lossy(path), &e.0))
 }
@@ -185,7 +185,7 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
     list.check_textures(&texture_table(stage)?)
         .map_err(|e| refuse(&what, &e.0))?;
     let edited = list
-        .apply_to_file(&file[..length])
+        .apply_to_file_with(&file[..length], &crate::mods::assets())
         .map_err(|e| refuse(&what, &e.0))?;
     if edited.len() > file.len() {
         return Err(refuse(

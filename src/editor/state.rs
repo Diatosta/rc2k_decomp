@@ -683,7 +683,15 @@ impl Editor {
     /// What an extended course carries: the extra textures, with the pictures their kinds name. A
     /// course a program built lists none: the program names the pictures its textures need
     /// (in sheets and extra pictures), and the stage's lists have no room for the textures' own.
-    pub fn extras_to_save(&self) -> rc2k_core::race::extended_course::Extras {
+    pub fn extras_to_save(&self) -> Result<rc2k_core::race::extended_course::Extras, String> {
+        let mut extras = self.extras_with_numbers();
+        extras.named(&crate::mods::assets())?;
+        Ok(extras)
+    }
+
+    /// `extras_to_save` with the added models and pictures as the game's numbers for them now (what
+    /// the scene is made from; never written to a file).
+    pub fn extras_with_numbers(&self) -> rc2k_core::race::extended_course::Extras {
         let mut extras = self.extras.clone();
         if self.program.is_none() {
             // The textures' pictures, and those the file had for objects.

@@ -4,6 +4,7 @@
 //! wins".
 
 use super::edits::EditList;
+use crate::mods::added::Assets;
 use std::collections::BTreeMap;
 
 /// The beginning and the end of a mod's file key (lower case, `/`) that is a stage's edit list.
@@ -37,11 +38,16 @@ pub struct Merged {
 
 /// The lists of `mods`, in their order, put together stage by stage.
 pub fn merge(mods: &[ModLists<'_>]) -> Merged {
+    merge_with(mods, &Assets::default())
+}
+
+/// `merge`, the lists' ids of added models and pictures turned into the numbers `assets` gives them.
+pub fn merge_with(mods: &[ModLists<'_>], assets: &Assets) -> Merged {
     let mut merged = Merged::default();
     // Which mod each stage's lists so far came from, by stage.
     let mut from: BTreeMap<u32, Vec<(usize, EditList)>> = BTreeMap::new();
     for (place, one) in mods.iter().enumerate() {
-        match read(one) {
+        match read(one, assets) {
             Err(why) => merged.refused.push((place, why)),
             Ok(lists) => {
                 let clash = lists.iter().find_map(|list| {
@@ -75,7 +81,7 @@ pub fn merge(mods: &[ModLists<'_>]) -> Merged {
 }
 
 /// A mod's lists, read and checked against the stage their file names.
-fn read(one: &ModLists<'_>) -> Result<Vec<EditList>, String> {
+fn read(one: &ModLists<'_>, assets: &Assets) -> Result<Vec<EditList>, String> {
     let mut lists = Vec::new();
     for (key, text) in &one.files {
         let Some(stage) = stage_of_key(key) else {
@@ -84,7 +90,8 @@ fn read(one: &ModLists<'_>) -> Result<Vec<EditList>, String> {
         let text = text
             .as_ref()
             .map_err(|why| format!("the file {key} cannot be read: {why}"))?;
-        let list = EditList::parse(text).map_err(|e| format!("the file {key}: {e}"))?;
+        let list =
+            EditList::parse_with(text, assets).map_err(|e| format!("the file {key}: {e}"))?;
         if list.stage != stage {
             return Err(format!(
                 "the file {key} is an edit list of stage {}, not of stage {stage}",

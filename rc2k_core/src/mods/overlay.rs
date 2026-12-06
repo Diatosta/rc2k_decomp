@@ -90,6 +90,9 @@ pub struct Held<'a> {
     /// and the folder it is in (a key, `variants/night`); the file is `<folder>/<key>`. They
     /// are looked at before the mod's own files of the same keys.
     pub variants: Vec<(String, &'a str)>,
+    /// The game's files the mod's added models and pictures stand for: the key the game asks
+    /// for and the key of the mod's file that is read instead (`mods::added::Assets::aliases_of`).
+    pub aliases: Vec<(String, String)>,
     /// The folder of the mods folder the mod's own folder is in, `/` between its parts: none
     /// for a mod of the player's own (`mods\<id>`), `.received/<host>` for one a host sent for
     /// a network game.
@@ -104,6 +107,7 @@ impl<'a> Held<'a> {
             archive,
             keys,
             variants: Vec::new(),
+            aliases: Vec::new(),
             under: "",
         }
     }
@@ -118,6 +122,8 @@ pub struct Overlay {
     folders: Vec<String>,
     /// The mod (a place in `mods`) and folder (a place in `folders`) of each key.
     files: HashMap<String, (usize, usize)>,
+    /// The key of the mod's own file read for a key the game asks for (an added model or picture).
+    aliases: HashMap<String, String>,
 }
 
 impl Overlay {
@@ -153,6 +159,10 @@ impl Overlay {
             }
             for key in held.keys {
                 overlay.files.entry(key.clone()).or_insert((n, 0));
+            }
+            for (asked, target) in &held.aliases {
+                overlay.files.entry(asked.clone()).or_insert((n, 0));
+                overlay.aliases.insert(asked.clone(), target.clone());
             }
         }
         overlay
@@ -211,7 +221,10 @@ impl Overlay {
             out.extend(folder.replace('/', "\\").bytes());
             out.push(b'\\');
         }
-        out.extend_from_slice(path);
+        match self.aliases.get(&key(path)?) {
+            Some(target) => out.extend(target.replace('/', "\\").bytes()),
+            None => out.extend_from_slice(path),
+        }
         Some(out)
     }
 }
@@ -355,6 +368,29 @@ mod tests {
     }
 
     #[test]
+    fn an_alias_reads_the_mods_own_file_for_a_game_key() {
+        let m = id("m");
+        let keys = vec!["models/post.ro3".to_owned()];
+        let overlay = Overlay::with_variants([Held {
+            id: &m,
+            archive: false,
+            keys: keys.as_slice(),
+            variants: Vec::new(),
+            aliases: vec![(
+                "files/s/extr/obj0800.ro3".to_owned(),
+                "models/post.ro3".to_owned(),
+            )],
+            under: "",
+        }]);
+        assert_eq!(
+            overlay.moved(b"Files\\S\\Extr\\OBJ0800.RO3").unwrap(),
+            b"mods\\m\\models\\post.ro3"
+        );
+        assert_eq!(overlay.holder(b"files\\s\\extr\\obj0800.ro3"), Some(&m));
+        assert_eq!(overlay.moved(b"files\\s\\extr\\obj0801.ro3"), None);
+    }
+
+    #[test]
     fn a_variants_file_stands_in_for_the_mods_own_and_moves_into_its_folder() {
         let keys = vec!["files/x.pcx".to_owned(), "files/y.pcx".to_owned()];
         let (m, other) = (id("m"), id("other"));
@@ -366,6 +402,7 @@ mod tests {
                     archive: false,
                     keys: keys.as_slice(),
                     variants: vec![("files/x.pcx".to_owned(), "v/night")],
+                    aliases: Vec::new(),
                     under: "",
                 },
                 Held::plain(&other, false, theirs.as_slice()),

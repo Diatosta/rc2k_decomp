@@ -143,6 +143,19 @@ fn take_course_apart(
     Ok(())
 }
 
+/// What a course file carries for the stage's tables, the ids of the added models and pictures it
+/// names turned into the numbers the mods in force give them now. A course that names one no mod in
+/// force holds is not loaded (the id is in the log).
+fn resolved_extras(
+    mut extras: rc2k_core::race::extended_course::Extras,
+) -> Result<rc2k_core::race::extended_course::Extras, Refused> {
+    extras.resolved(&crate::mods::assets()).map_err(|why| {
+        crate::program_log::log(&format!("race::load_level: the course: {why}"));
+        NOT_READ
+    })?;
+    Ok(extras)
+}
+
 /// Reads the course file (cdat 0) into a buffer of `FIRST_PART` bytes (a failed read is a trouble
 /// the game goes back to the menu from), with the stage's edit list applied, and looks into it for
 /// what an extended course adds (`Course::extras`: the pictures it needs are listed in the stage's
@@ -160,7 +173,7 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
             crate::program_log::log(&format!("race::load_level: the built course: {}", e.0));
             NOT_READ
         })?;
-        *course.extras_mut() = parts.extras;
+        *course.extras_mut() = resolved_extras(parts.extras)?;
         *course.pending_file() = Some(PendingCourse {
             length: file.len(),
             data: file,
@@ -191,7 +204,7 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
         ));
         NOT_READ
     })?;
-    *course.extras_mut() = parts.extras;
+    *course.extras_mut() = resolved_extras(parts.extras)?;
     *course.pending_file() = Some(PendingCourse {
         data,
         length,

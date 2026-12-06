@@ -1124,9 +1124,16 @@ fn prepare_reload(editor: &mut Editor) {
     };
     // The textures past the first 256 go with the course, used or not: the scene shown has their
     // records.
+    let extras = match editor.extras_to_save() {
+        Ok(extras) => extras,
+        Err(why) => {
+            editor.message = format!("the scene cannot be made: {why}");
+            return;
+        }
+    };
     let packed = match editor.image.pack_keeping_file_spared(
         |n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))),
-        &editor.extras_to_save(),
+        &extras,
         true,
         spare,
     ) {
@@ -1176,7 +1183,7 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
             let span = usize::try_from(form.span).map_err(|_| "the road's length is negative")?;
             let course = new_stage::flat(FlatSpec { road, ground, span })
                 .map_err(|e| e.0)?
-                .to_file(&editor.extras_to_save())
+                .to_file(&editor.extras_to_save()?)
                 .map_err(|e| e.0)?;
             super::panel::put_stage(editor, &form.name, &form.display, course, true)
         }

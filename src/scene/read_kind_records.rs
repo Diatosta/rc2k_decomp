@@ -41,6 +41,12 @@ pub fn read_kind_records(
         )?;
         records.overlay(range, &file[..read]);
     }
+    // The models mods add take the record of the game's object kind they behave like (what a car hits).
+    for model in &crate::mods::assets().models {
+        if let Some(like) = model.behaves_like {
+            records.copy_record(like as usize, model.kind as usize)?;
+        }
+    }
     Ok(records)
 }
 

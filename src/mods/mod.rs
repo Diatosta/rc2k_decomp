@@ -21,6 +21,7 @@ pub mod store;
 
 use crate::errors::Refused;
 use crate::owners::Owners;
+use rc2k_core::mods::added::Assets;
 use rc2k_core::mods::assess::{Accepted, holds_text};
 use rc2k_core::mods::depends::{self, Info};
 use rc2k_core::mods::fingerprint::Fingerprint;
@@ -36,7 +37,7 @@ use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
 use rc2k_core::stage_edit::edits::EditList;
-use rc2k_core::stage_edit::merge::{ModLists, merge};
+use rc2k_core::stage_edit::merge::{ModLists, merge_with};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -125,6 +126,8 @@ struct State {
     menus: Vec<String>,
     /// The stages' edit lists of the mods in force, put together.
     edits: BTreeMap<u32, EditList>,
+    /// The models and pictures the mods in force add, with the numbers the game gives them now.
+    assets: Arc<Assets>,
     /// What a network game's set of mods set aside, while one is in force (`online`).
     session: Option<online::Aside>,
 }
@@ -147,6 +150,7 @@ struct Chosen {
     ids: Vec<String>,
     left_out: Vec<(String, String)>,
     edits: BTreeMap<u32, EditList>,
+    assets: Arc<Assets>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -252,6 +256,21 @@ fn choose<'a>(
         }
         let order = depends::order(&infos_of(&kept));
         kept = order.into_iter().map(|n| kept[n]).collect();
+        // The models and pictures the mods add, numbered by their ids.
+        let added: Vec<(&ModId, &rc2k_core::mods::added::Added)> = kept
+            .iter()
+            .map(|f| {
+                let m = accepted(f);
+                (&m.manifest.id, &m.added)
+            })
+            .collect();
+        let assets = match Assets::build(&added) {
+            Ok(assets) => assets,
+            Err((id, why)) => {
+                left_out.push((id.to_string(), why));
+                continue;
+            }
+        };
         // The first mod whose rallies do not fit.
         let (mut rallies, mut cars) = (0, 0);
         let no_room = kept.iter().find_map(|f| {
@@ -283,7 +302,7 @@ fn choose<'a>(
             })
             .collect();
         let (places, lists): (Vec<usize>, Vec<ModLists<'_>>) = lists.into_iter().unzip();
-        let merged = merge(&lists);
+        let merged = merge_with(&lists, &assets);
         let clash = merged
             .refused
             .first()
@@ -322,6 +341,7 @@ fn choose<'a>(
                     archive: m.archive,
                     keys: m.keys.as_slice(),
                     variants: variant_files_in(m, values),
+                    aliases: assets.aliases_of(&m.manifest.id),
                     under: &f.under,
                 }
             })
@@ -333,6 +353,7 @@ fn choose<'a>(
             ids,
             left_out,
             edits: merged.stages,
+            assets: Arc::new(assets),
         };
     }
 }
@@ -483,6 +504,7 @@ pub fn start() {
         aside: None,
         playing: false,
         edits: chosen.edits,
+        assets: chosen.assets,
         session: None,
     });
     crate::programs::session::reload(specs);
@@ -1118,6 +1140,15 @@ pub fn stage(id: &ContentId) -> Option<ModStage> {
 
 /// The edit list that stands for `stage`: the lists of the mods in force put together, in the
 /// mods' order. `None` where no mod has one.
+/// The models and pictures the mods in force add, with the numbers the game gives them while these
+/// mods are in force (none while the registry is not set up).
+pub fn assets() -> Arc<Assets> {
+    state()
+        .as_ref()
+        .map(|s| s.assets.clone())
+        .unwrap_or_default()
+}
+
 pub fn edit_list(stage: u32) -> Option<EditList> {
     state().as_ref()?.edits.get(&stage).cloned()
 }
@@ -1927,6 +1958,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         s.in_force = chosen.ids;
         s.left_out = chosen.left_out;
         s.edits = chosen.edits;
+        s.assets = chosen.assets;
         // A stage of a mod that is not in force any more cannot be the one selected; one that is
         // is selected again, with the pictures its mod's settings give it now.
         if let Some(selected) = stage_redirect::current() {
@@ -1989,6 +2021,7 @@ pub(crate) fn set_state_for_test(
         aside: None,
         playing: false,
         edits: chosen.edits,
+        assets: chosen.assets,
         session: None,
     });
     ResetOnDrop

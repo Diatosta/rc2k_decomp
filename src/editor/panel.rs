@@ -253,13 +253,10 @@ fn save_edits(editor: &mut Editor) -> Result<String, String> {
 /// when the textures fit a byte and in the extended one when they do not.
 pub(super) fn course_file(editor: &Editor) -> Result<Vec<u8>, String> {
     let removed = &editor.session.list().removed;
+    let extras = editor.extras_to_save()?;
     editor
         .image
-        .pack_keeping_file(
-            |n, _| !removed.contains_key(&(n as u32)),
-            &editor.extras_to_save(),
-            false,
-        )
+        .pack_keeping_file(|n, _| !removed.contains_key(&(n as u32)), &extras, false)
         .map(|packed| packed.file)
         .map_err(|e| e.0)
 }
