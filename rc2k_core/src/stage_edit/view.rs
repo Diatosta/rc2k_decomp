@@ -17,6 +17,9 @@ pub struct Projection {
     matrix: [f64; 16],
     scale: f64,
     centre: [f64; 2],
+    /// An orthographic view's divisor, in place of the depth (whole 16.16 numbers): the picture is
+    /// then the eye's x and y over it, whatever the depth is.
+    divisor: Option<f64>,
 }
 
 impl Projection {
@@ -25,7 +28,25 @@ impl Projection {
             matrix: matrix.map(f64::from),
             scale: f64::from(scale),
             centre: centre.map(f64::from),
+            divisor: None,
         }
+    }
+
+    /// The same view drawn orthographically: the scene divided the eye's x and y by `divisor`
+    /// (0 or less: not orthographic; the frame's own figure).
+    pub fn with_divisor(mut self, divisor: f32) -> Self {
+        self.divisor = (divisor > 0.0).then_some(f64::from(divisor));
+        self
+    }
+
+    /// Whether the view is orthographic.
+    pub fn is_orthographic(&self) -> bool {
+        self.divisor.is_some()
+    }
+
+    /// What a length across the view is multiplied by to be pixels at an eye depth `z`.
+    fn pixels_per_unit(&self, z: f64) -> f64 {
+        self.scale / self.divisor.unwrap_or(z)
     }
 
     /// The point turned into the eye's place: x right, y up, z ahead.
@@ -43,7 +64,7 @@ impl Projection {
     pub fn project_units(&self, p: [f64; 3]) -> Option<[f64; 2]> {
         let [x, y, z] = self.eye(p);
         (z >= NEAREST).then(|| {
-            let s = self.scale / z;
+            let s = self.pixels_per_unit(z);
             [self.centre[0] + x * s, self.centre[1] - y * s]
         })
     }
@@ -102,7 +123,7 @@ impl Projection {
 
     /// An eye-space place (ahead of the plane) on the screen.
     fn flatten(&self, e: [f64; 3]) -> [f64; 2] {
-        let s = self.scale / e[2];
+        let s = self.pixels_per_unit(e[2]);
         [self.centre[0] + e[0] * s, self.centre[1] - e[1] * s]
     }
 
@@ -120,7 +141,7 @@ impl Projection {
     pub fn project_deep(&self, p: [i32; 3]) -> Option<[f64; 3]> {
         let [x, y, z] = self.eye(p.map(f64::from));
         (z >= NEAREST).then(|| {
-            let s = self.scale / z;
+            let s = self.pixels_per_unit(z);
             [self.centre[0] + x * s, self.centre[1] - y * s, z]
         })
     }
@@ -129,7 +150,7 @@ impl Projection {
     /// `pixels` long on the screen; `None` where the point is not ahead.
     pub fn units_for_pixels(&self, p: [i32; 3], pixels: f64) -> Option<f64> {
         let [_, _, z] = self.eye(p.map(f64::from));
-        (z >= NEAREST).then(|| pixels * z / self.scale / f64::from(UNIT))
+        (z >= NEAREST).then(|| pixels / self.pixels_per_unit(z) / f64::from(UNIT))
     }
 
     /// The line of sight through a place on the screen, in the course's units; `None` for a view
@@ -144,13 +165,25 @@ impl Projection {
                 inverse[r][0] * v[0] + inverse[r][1] * v[1] + inverse[r][2] * v[2]
             })
         };
-        let origin = apply([-m[12], -m[13], -m[14]]);
-        let toward = [
-            (at[0] - self.centre[0]) / self.scale,
-            -(at[1] - self.centre[1]) / self.scale,
-            1.0,
-        ];
-        let direction = apply(toward);
+        let (origin, direction) = match self.divisor {
+            // The eye's plane under the place, and the way the eye looks.
+            Some(divisor) => {
+                let across = [
+                    (at[0] - self.centre[0]) * divisor / self.scale - m[12],
+                    -(at[1] - self.centre[1]) * divisor / self.scale - m[13],
+                    -m[14],
+                ];
+                (apply(across), apply([0.0, 0.0, 1.0]))
+            }
+            None => {
+                let toward = [
+                    (at[0] - self.centre[0]) / self.scale,
+                    -(at[1] - self.centre[1]) / self.scale,
+                    1.0,
+                ];
+                (apply([-m[12], -m[13], -m[14]]), apply(toward))
+            }
+        };
         let units = f64::from(UNIT);
         Some(Ray {
             origin: origin.map(|v| v / units),
@@ -324,5 +357,71 @@ mod tests {
             assert!(miss < 0.2, "turn {turn}: missed by {miss} units");
             assert!(along > 0.0);
         }
+    }
+
+    #[test]
+    fn an_orthographic_view_does_not_shrink_what_is_far() {
+        let ortho = looking(0.3).with_divisor(65536.0 * 100.0);
+        assert!(ortho.is_orthographic());
+        let near = [100 * 65536, 50 * 65536, 10 * 65536];
+        // The same place across the view at two depths along the way the camera looks: the same pixel.
+        let ahead = |at: [i32; 3], depth: f64| -> [i32; 3] {
+            let (sin, cos) = crate::math::portable::sin_cos(0.3);
+            // The eye's z axis in the course: (-sin, 0, cos)... the matrix's third row is (sin, 0, cos).
+            [
+                (f64::from(at[0]) + depth * sin * 65536.0) as i32,
+                at[1],
+                (f64::from(at[2]) + depth * cos * 65536.0) as i32,
+            ]
+        };
+        let a = ortho.project(ahead(near, 0.0)).unwrap();
+        let b = ortho.project(ahead(near, 300.0)).unwrap();
+        assert!(
+            (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01,
+            "{a:?} {b:?}"
+        );
+        // The perspective view puts them apart.
+        let persp = looking(0.3);
+        let (c, d) = (
+            persp.project(ahead(near, 0.0)).unwrap(),
+            persp.project(ahead(near, 300.0)).unwrap(),
+        );
+        assert!((c[0] - d[0]).abs() > 1.0 || (c[1] - d[1]).abs() > 1.0);
+    }
+
+    #[test]
+    fn an_orthographic_ray_is_parallel_and_goes_through_what_is_drawn_there() {
+        let ortho = looking(0.3).with_divisor(65536.0 * 50.0);
+        let place = [120 * 65536, 40 * 65536, 30 * 65536];
+        let at = ortho.project(place).unwrap();
+        let ray = ortho.ray(at).unwrap();
+        let other = ortho.ray([at[0] + 40.0, at[1] - 7.0]).unwrap();
+        for k in 0..3 {
+            assert!((ray.direction[k] - other.direction[k]).abs() < 1e-9);
+        }
+        // The place (metres) is on the ray.
+        let metres = place.map(|v| f64::from(v) / 65536.0);
+        let to = [0, 1, 2].map(|k| metres[k] - ray.origin[k]);
+        let along = to[0] * ray.direction[0] + to[1] * ray.direction[1] + to[2] * ray.direction[2];
+        let length = ray.direction.iter().map(|v| v * v).sum::<f64>();
+        for k in 0..3 {
+            assert!(
+                (to[k] - ray.direction[k] * along / length).abs() < 0.01,
+                "{to:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pixels_in_metres_are_the_same_at_every_depth_when_orthographic() {
+        let ortho = looking(0.0).with_divisor(65536.0 * 100.0);
+        let p = [100 * 65536, 50 * 65536, 100 * 65536];
+        let q = [100 * 65536, 50 * 65536, 400 * 65536];
+        assert_eq!(
+            ortho.units_for_pixels(p, 40.0),
+            ortho.units_for_pixels(q, 40.0)
+        );
+        // 400 pixels of scale over 100 metres of divisor: 4 pixels a metre.
+        assert!((ortho.units_for_pixels(p, 40.0).unwrap() - 10.0).abs() < 1e-9);
     }
 }

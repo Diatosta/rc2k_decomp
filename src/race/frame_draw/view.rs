@@ -563,9 +563,12 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
         },
         over: None,
     });
-    draw_one_sky(ctx, skies.under, None)?;
-    if let Some((sky, amount)) = skies.over {
-        draw_one_sky(ctx, sky, Some(amount))?;
+    // An orthographic view (the stage editors') has no sky round it: it is seen from no place.
+    if ctx.view.polygon.window.borrow().ortho_divisor <= 0.0 {
+        draw_one_sky(ctx, skies.under, None)?;
+        if let Some((sky, amount)) = skies.over {
+            draw_one_sky(ctx, sky, Some(amount))?;
+        }
     }
     if sectioned.is_some() {
         // The sun's glare is turned by the matrix of the sky of the preferences in force (the

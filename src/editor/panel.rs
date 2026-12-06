@@ -1067,6 +1067,11 @@ pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
     let size = ui.current_font_size();
     let [w, _] = ui.io().display_size();
     list.add_text(
+        [size * 0.8, size * 0.5],
+        STATUS,
+        editor.views.name(&editor.camera),
+    );
+    list.add_text(
         [w - size * 28.0, size * 0.5],
         STATUS,
         match (editor.placing, editor.mode) {
@@ -1179,7 +1184,15 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     }
     // The wheel moves the camera along the view, a step a notch (a notch comes over several frames).
     let notches = rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
-    if notches != 0 && editor.map.is_none() {
+    if notches != 0 && editor.map.is_none() && editor.views.is_ortho() {
+        // An orthographic view zooms: about the cursor.
+        let (_, _, centre) = screen.projection.parts();
+        let about = [
+            f64::from(at[0] / screen.scale[0] - centre[0]),
+            f64::from(at[1] / screen.scale[1] - centre[1]),
+        ];
+        editor.views.zoom(&editor.camera, notches, about);
+    } else if notches != 0 && editor.map.is_none() {
         let by = rc2k_core::stage_edit::wheel::dolly(
             super::run::forward(&editor.camera),
             SPEEDS[editor.speed],
@@ -1188,6 +1201,16 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         for k in 0..3 {
             editor.camera.place[k] += by[k];
         }
+    }
+    if ui.is_mouse_down(MouseButton::Middle) && editor.views.is_ortho() {
+        let [dx, dy] = ui.io().mouse_delta();
+        editor.views.drag(
+            &editor.camera,
+            [
+                f64::from(dx / screen.scale[0]),
+                f64::from(dy / screen.scale[1]),
+            ],
+        );
     }
     if ui.is_mouse_down(MouseButton::Right) {
         let [dx, dy] = ui.io().mouse_delta();

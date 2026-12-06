@@ -98,6 +98,11 @@ pub(super) mod key {
     pub const ENTER: usize = 0x1C;
     pub const ALT: usize = 0x38;
     pub const KEYPAD_PLUS: usize = 0x4E;
+    pub const PAD_1: usize = 0x4F;
+    pub const PAD_3: usize = 0x51;
+    pub const PAD_5: usize = 0x4C;
+    pub const PAD_7: usize = 0x47;
+    pub const PAD_9: usize = 0x49;
     pub const KEYPAD_MINUS: usize = 0x4A;
     pub const RIGHT_SHIFT: usize = 0x36;
     pub const RIGHT_CONTROL: usize = 0x61;
@@ -129,8 +134,8 @@ const LOOK_AT_DISTANCE: f64 = 14.0;
 /// the camera.
 const LONGEST_FRAME: f64 = 0.1;
 
-/// The pitch the camera may not pass, in radians.
-const MOST_PITCH: f64 = 1.5;
+/// The pitch the camera may not pass, in radians: the top and bottom views look straight along it.
+const MOST_PITCH: f64 = rc2k_core::stage_edit::ortho::STRAIGHT_PITCH;
 
 /// The engine's pitch turns the other way from the editor's (a positive engine pitch looks down).
 const PITCH_SIGN: f64 = -1.0;
@@ -586,6 +591,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         map_cache: None,
         refusal: None,
         wheel_sum: 0.0,
+        views: super::views::Views::new(),
         grab: None,
         merge_picks: Vec::new(),
         merge_ask: false,
@@ -1144,6 +1150,11 @@ fn look_at_face(editor: &mut Editor, face: u32) {
     let middle: [f64; 3] = std::array::from_fn(|k| {
         places.iter().map(|p| f64::from(p[k])).sum::<f64>() / n / f64::from(UNIT)
     });
+    if let Some(ortho) = editor.views.ortho.as_mut() {
+        // An orthographic view keeps its direction and scale and looks at the face.
+        ortho.target = middle;
+        return;
+    }
     let ahead = forward(&editor.camera);
     for k in 0..3 {
         editor.camera.place[k] = middle[k] - ahead[k] * LOOK_AT_DISTANCE;
@@ -1183,11 +1194,20 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let ahead = forward(&editor.camera);
     let (sy, cy) = portable::sin_cos(editor.camera.yaw);
     let right = [cy, 0.0, -sy];
-    for k in 0..3 {
-        editor.camera.place[k] += speed
-            * (f64::from(fly[0]) * right[k]
-                + f64::from(fly[2]) * ahead[k]
-                + if k == 1 { f64::from(fly[1]) } else { 0.0 });
+    if editor.views.is_ortho() {
+        // The stick pans the picture (its forward is up the picture), the other axis slides the
+        // slice of the stage that is drawn.
+        let by = [f64::from(fly[0]), f64::from(fly[2]), f64::from(fly[1])];
+        editor
+            .views
+            .fly(&editor.camera, by, seconds, false, SPEEDS[editor.speed]);
+    } else {
+        for k in 0..3 {
+            editor.camera.place[k] += speed
+                * (f64::from(fly[0]) * right[k]
+                    + f64::from(fly[2]) * ahead[k]
+                    + if k == 1 { f64::from(fly[1]) } else { 0.0 });
+        }
     }
     editor.camera.yaw += f64::from(look[0]) * PAD_TURN * seconds;
     editor.camera.pitch += f64::from(look[1]) * PAD_TURN * seconds;
@@ -1249,6 +1269,34 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     }
     if close {
         editor.request_close();
+    }
+}
+
+/// The view keys of the numpad: 1 front, 3 right, 7 top (Ctrl: the opposite side), 5 perspective or
+/// orthographic, 9 the opposite side of the view.
+fn take_view_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool, control: bool) {
+    use rc2k_core::stage_edit::ortho::Side;
+    for (code, side) in [
+        (key::PAD_1, Side::Front),
+        (key::PAD_3, Side::Right),
+        (key::PAD_7, Side::Top),
+    ] {
+        if pressed(code) {
+            let side = if control { side.opposite() } else { side };
+            editor.views.go_to(&mut editor.camera, side);
+        }
+    }
+    if pressed(key::PAD_5) {
+        editor.views.toggle(&mut editor.camera);
+    }
+    if pressed(key::PAD_9) {
+        editor.views.flip(&mut editor.camera);
+    }
+    if [key::PAD_1, key::PAD_3, key::PAD_5, key::PAD_7, key::PAD_9]
+        .into_iter()
+        .any(pressed)
+    {
+        editor.message = format!("{} view", editor.views.name(&editor.camera));
     }
 }
 
@@ -1314,6 +1362,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         super::overview::keys(editor, seconds, &down, &pressed, size);
         return;
     }
+    take_view_keys(editor, &pressed, control);
     if !control {
         let speed = SPEEDS[editor.speed] * if down(key::SHIFT) { SHIFT_FACTOR } else { 1.0 };
         let ahead = forward(&editor.camera);
@@ -1334,8 +1383,27 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         add(down(key::A), right, -1.0);
         add(down(key::E), [0.0, 1.0, 0.0], 1.0);
         add(down(key::Q), [0.0, 1.0, 0.0], -1.0);
-        for k in 0..3 {
-            editor.camera.place[k] += step[k] * speed * seconds;
+        if editor.views.is_ortho() {
+            // The keys pan the picture (W up, S down, A left, D right) and slide the slice of the
+            // stage that is drawn along the view (E into the picture, Q out of it).
+            let axis =
+                |plus: usize, minus: usize| f64::from(i8::from(down(plus)) - i8::from(down(minus)));
+            let by = [
+                axis(key::D, key::A),
+                axis(key::W, key::S),
+                axis(key::E, key::Q),
+            ];
+            editor.views.fly(
+                &editor.camera,
+                by,
+                seconds,
+                down(key::SHIFT),
+                SPEEDS[editor.speed],
+            );
+        } else {
+            for k in 0..3 {
+                editor.camera.place[k] += step[k] * speed * seconds;
+            }
         }
         if pressed(key::C) {
             editor.behind_car = true;
@@ -1703,6 +1771,7 @@ pub(super) fn scene_live() -> bool {
 fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     SCENE_LIVE.store(true, Ordering::Relaxed);
     let done = frame_loop(race, o);
+    super::views::finish(&o);
     SCENE_LIVE.store(false, Ordering::Relaxed);
     done
 }
@@ -1798,6 +1867,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 }
             }
             if editor.behind_car {
+                editor.views.leave();
                 editor.camera = behind_car(race);
                 editor.behind_car = false;
             }
@@ -1814,6 +1884,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 show_looks(race, editor)?;
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
+            editor.views.prepare(&o, &mut editor.camera);
             show_camera(race, &editor.camera);
             super::place_car::follow_camera(race, o.scene, editor)?;
         }

@@ -122,7 +122,8 @@ pub(super) fn follow_camera(
     scene: &crate::scene::owner::Scene,
     editor: &mut Editor,
 ) -> Result<(), Refused> {
-    let at = [editor.camera.place[0], editor.camera.place[2]];
+    let focus = editor.views.focus(&editor.camera);
+    let at = [focus[0], focus[2]];
     if editor.route_at.is_some_and(|last| {
         let (dx, dz) = (last[0] - at[0], last[1] - at[1]);
         dx * dx + dz * dz < ROUTE_STEP * ROUTE_STEP

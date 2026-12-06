@@ -55,6 +55,8 @@ mod state;
 mod thumbs;
 #[cfg(debug_ui)]
 mod tool_ui;
+#[cfg(debug_ui)]
+mod views;
 
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;

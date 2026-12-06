@@ -138,6 +138,7 @@ fn pixels(screen: &Screen, place: [i32; 3]) -> String {
 fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut Editor) -> String {
     match request {
         Request::Camera { place, yaw, pitch } => {
+            editor.views.leave();
             editor.camera.place = *place;
             editor.camera.yaw = yaw.to_radians();
             editor.camera.pitch = pitch.to_radians();
@@ -274,7 +275,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .map(|p| format!("{}:{}", p.face, p.point))
                 .collect();
             format!(
-                "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; tool {tool}; mode {mode}; \
+                "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; view {}; tool {tool}; mode {mode}; \
                  corners {:?}; merge_picks [{}]; faces {:?}; message: {}",
                 editor.placing,
                 c.place[0],
@@ -282,6 +283,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 c.place[2],
                 c.yaw.to_degrees(),
                 c.pitch.to_degrees(),
+                editor.views.describe(&c),
                 editor.corners,
                 picks.join(" "),
                 editor.selected,

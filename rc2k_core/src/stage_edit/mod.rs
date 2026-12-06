@@ -23,6 +23,7 @@ pub mod look;
 pub mod merge;
 pub mod mod_folder;
 pub mod new_stage;
+pub mod ortho;
 pub mod over;
 pub mod overview;
 pub mod pad;

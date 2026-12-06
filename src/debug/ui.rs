@@ -73,7 +73,7 @@ const COLUMN_WIDTH: f32 = 460.0;
 static PROBES: AtomicBool = AtomicBool::new(false);
 
 /// The view matrix, the scale, the centre.
-type NotedView = ([f32; 16], f32, [f32; 2]);
+type NotedView = ([f32; 16], f32, [f32; 2], f32);
 
 /// The first view as its scene was drawn: the view matrix, the scale, the centre. Later
 /// drawing (the mirror) changes them, so they are noted here (`note_view`).
@@ -81,12 +81,10 @@ static VIEW: std::sync::Mutex<Option<NotedView>> = std::sync::Mutex::new(None);
 
 /// The view of the first view as it was drawn, for the stage editor's picking and outlines.
 pub(crate) fn projection() -> Option<rc2k_core::stage_edit::view::Projection> {
-    let (matrix, scale, centre) = (*VIEW
+    let (matrix, scale, centre, divisor) = (*VIEW
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner))?;
-    Some(rc2k_core::stage_edit::view::Projection::new(
-        matrix, scale, centre,
-    ))
+    Some(rc2k_core::stage_edit::view::Projection::new(matrix, scale, centre).with_divisor(divisor))
 }
 
 pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
@@ -115,6 +113,13 @@ pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
                 .borrow()
                 .view_centre[1],
         ],
+        scene
+            .scratch
+            .main_view(0)
+            .polygon
+            .window
+            .borrow()
+            .ortho_divisor,
     );
     *VIEW
         .lock()
@@ -130,7 +135,7 @@ pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
 fn draw_probes(race: &Race, system: &crate::system::owner::System, ui: &Ui) {
     let physics = &race.physics;
     let wk = physics.probes().borrow();
-    let Some((m, scale, centre)) = *VIEW
+    let Some((m, scale, centre, _)) = *VIEW
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
     else {

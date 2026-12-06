@@ -394,6 +394,8 @@ pub struct Editor {
     pub view_hidden: BTreeSet<u32>,
     /// The mouse wheel's values not yet taken for a step of the flying speed.
     pub wheel_sum: f32,
+    /// Whether the camera is orthographic, and what the last frame drew.
+    pub views: super::views::Views,
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
     /// beside the buttons until something else is done.
     pub refusal: Option<String>,
@@ -494,7 +496,8 @@ impl Editor {
             self.nearby = None;
             return;
         }
-        let centre = (self.camera.place[0], self.camera.place[2]);
+        let focus = self.views.focus(&self.camera);
+        let centre = (focus[0], focus[2]);
         let stale = self.nearby_stale
             || self.nearby.as_ref().is_none_or(|n| {
                 let (dx, dz) = (n.centre.0 - centre.0, n.centre.1 - centre.1);
@@ -552,6 +555,7 @@ impl Editor {
     /// The fly camera put at `place` (units), the whole-stage view left for it: the heading is
     /// kept and the camera looks a little down.
     pub fn jump_to(&mut self, place: [f64; 3]) {
+        self.views.leave();
         self.camera.place = place;
         self.camera.pitch = JUMP_PITCH;
         self.map = None;
