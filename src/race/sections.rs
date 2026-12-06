@@ -229,7 +229,14 @@ pub fn after_tick(race: &Race) -> Result<(), Refused> {
         }
         let (checkpoint, time) = {
             let block = race.shared.race_car(car)?;
-            (block.checkpoint, block.stage_time)
+            // A car that crossed the finish line has reached the course's end: the race stops it
+            // at the line's own checkpoint, a few before the course's last.
+            let at = if block.finish_flag != 0 {
+                table.finish()
+            } else {
+                block.checkpoint
+            };
+            (at, block.stage_time)
         };
         let (crossed, done) = {
             let mut kept = state();
