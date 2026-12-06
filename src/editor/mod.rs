@@ -52,6 +52,8 @@ mod run;
 #[cfg(debug_ui)]
 mod save;
 #[cfg(debug_ui)]
+mod sections_ui;
+#[cfg(debug_ui)]
 mod stage_ui;
 #[cfg(debug_ui)]
 mod state;

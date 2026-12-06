@@ -56,6 +56,11 @@ one drive with no service between the stages, so besides the sections the race p
   their blend, weighted by how near the pixel is to each one's own route, so no picture's square
   edge cuts across another's contour lines and labels.
 
+## Making the sections in the editor
+
+The [stage editor](Stage-editor#sections-look-and-weather-along-a-stage) writes this file and the looks for a stage of a mod, and reads them back
+when the stage is opened again; a file written by hand opens in it as well.
+
 ## `stages/<name>/sections.toml`
 
 ```toml

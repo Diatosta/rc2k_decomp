@@ -123,6 +123,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::mod_ui::process(o, &screen, editor);
         super::reference_images::draw(ui, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
+        super::sections_ui::overlay(ui, &screen, editor);
         overlay(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
@@ -149,6 +150,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
         item(ui, editor, &frame, refit);
     }
     status_bar(ui, editor, &frame);
+    if editor.sections.open {
+        sections(ui, editor, &frame, refit);
+    }
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }
@@ -330,6 +334,20 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     }
                 }
             }
+            if !matches!(editor.target, Target::Program) {
+                ui.separator();
+                ui.text("Extras");
+                if ui.button_with_size(
+                    if editor.sections.open {
+                        "Close the sections"
+                    } else {
+                        "Sections (look along the stage)"
+                    },
+                    [wide, 0.0],
+                ) {
+                    editor.sections.open = !editor.sections.open;
+                }
+            }
             ui.separator();
             ui.text("Mod");
             ui.set_next_item_width(wide);
@@ -385,6 +403,44 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         });
     editor.panels.item_at.collapsed = drawn.is_none();
     editor.panels.item = open;
+}
+
+/// The Sections window (an extra of the shelf): the stage's looks along its route.
+fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    super::sections_ui::begin_frame(ui, editor);
+    let width = frame.item_width() * 1.3;
+    let first = [(frame.width - width) / 2.0, frame.top];
+    let (at, put) = frame.place(&editor.panels.sections_at, ui, first, when);
+    let (size, grown) = frame.sized(
+        &editor.panels.sections_at,
+        [width, frame.panel_height() * 0.9],
+        when,
+    );
+    let mut open = true;
+    let drawn = ui
+        .window("Sections##edit_sections")
+        .opened(&mut open)
+        .flags(editor.panels.sections_at.flags())
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            editor.panels.sections_at.track(ui);
+            super::sections_ui::body(ui, editor);
+        });
+    editor.panels.sections_at.collapsed = drawn.is_none();
+    if drawn.is_none() {
+        editor.sections.focused = false;
+    }
+    editor.sections.open = open;
+    if !open {
+        editor.sections.cancel_picking();
+    }
 }
 
 /// The views along an axis, as buttons (the keypad's 1, 3, 7, 5 and 9 do the same): for a keyboard

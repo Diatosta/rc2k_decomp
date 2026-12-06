@@ -674,7 +674,7 @@ fn run(o: &Owners<'static>, line: &str) {
         // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
         (
             "editorcam" | "editorat" | "editorray" | "editorpoint" | "editorface" | "editorfades"
-            | "editorcar" | "editorsound" | "editorinfo",
+            | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];

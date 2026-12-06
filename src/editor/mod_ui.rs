@@ -124,7 +124,10 @@ pub fn counts(editor: &Editor) -> Counts {
 impl Editor {
     /// Whether anything the editor would save is unsaved: the stage's edits, the document's or the reference pictures'.
     pub fn unsaved(&self) -> bool {
-        self.session.changed() || self.modes.document_dirty() || self.refs.dirty
+        self.session.changed()
+            || self.modes.document_dirty()
+            || self.refs.dirty
+            || self.sections.unsaved()
     }
 
     /// Whether undo has a step to take back.

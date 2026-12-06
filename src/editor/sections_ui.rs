@@ -1,0 +1,893 @@
+//! The sections of a stage in the editor (the shelf's "Sections" window): the stage cut at
+//! checkpoints into stretches with a look of their own (light, fog, sun, lamps, weather) that
+//! changes gradually between two checkpoints. The rules are `rc2k_core::stage_edit::sections`;
+//! this is the window, the route overlay (each section's colour along the route, the blends
+//! thicker), the preview (the race follows the sections the editor holds, so the scene shows the
+//! look at the camera's place) and the reading and writing of the stage's files.
+
+use super::panel::Screen;
+use super::state::{Editor, Target};
+use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui};
+use rc2k_core::race::sections::{Blend, MOST_SECTIONS};
+use rc2k_core::stage_edit::image::Point;
+use rc2k_core::stage_edit::sections::{
+    COLOURS, FIGURES, SectionsDoc, cars_lights, lamps, set_cars_lights, set_lamps, set_snow, snow,
+};
+
+/// The colours the sections are drawn in along the route, in turn.
+const PALETTE: [[f32; 4]; 6] = [
+    [0.35, 0.8, 1.0, 1.0],
+    [1.0, 0.65, 0.2, 1.0],
+    [0.6, 1.0, 0.4, 1.0],
+    [1.0, 0.4, 0.7, 1.0],
+    [0.8, 0.6, 1.0, 1.0],
+    [1.0, 0.95, 0.4, 1.0],
+];
+/// The widths of a section's line along the route and of a blend's, in pixels.
+const LINE: f32 = 3.0;
+const BLEND_LINE: f32 = 8.0;
+/// The mark of the checkpoint the camera is at, and the dots of the checkpoints while one is picked.
+const HERE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const DOT: [f32; 4] = [1.0, 1.0, 1.0, 0.55];
+/// How near the mouse must be to a dot to pick it, in pixels.
+const PICK_RADIUS: f32 = 14.0;
+/// The most checkpoints the route is drawn through (a course has no more).
+const MOST_PLACES: usize = 0x6000;
+/// The checkpoints a new section's blend covers when one is put in.
+const FIRST_BLEND: u32 = 20;
+/// The name of the section whose look is the stage's own, in the list of looks to take.
+const OWN_LOOK: &str = "The stage's own look";
+
+/// A change of the selected section's look, made once the frame has drawn every widget.
+type Change = Box<dyn FnOnce(&mut [u8])>;
+
+/// A look the player may take for a section: a label and a stage's preferences.
+struct Source {
+    label: String,
+    prefs: Vec<u8>,
+}
+
+/// The sections window's state.
+pub struct State {
+    pub doc: SectionsDoc,
+    /// The stage's own preferences: a section with no look of its own has these.
+    own: Vec<u8>,
+    /// The checkpoint the course finishes at.
+    finish: u32,
+    /// Where each checkpoint is, when the course was last read for it.
+    places: Vec<Point>,
+    places_for: Option<u32>,
+    /// The checkpoint nearest to the camera, which the preview follows.
+    pub here: Option<u32>,
+    /// The window is open.
+    pub open: bool,
+    /// The race is to follow the sections (the preview); the stage's own look when off.
+    preview: bool,
+    /// The race's table is to be made again from the sections (something changed).
+    stale: bool,
+    /// The table the race has was made for the preview being on and the sections not plain.
+    pushed: Option<bool>,
+    /// A click on the route picks a checkpoint for the new section.
+    picking: bool,
+    /// The window has the focus: undo and redo are the sections'.
+    pub(super) focused: bool,
+    selected: usize,
+    new_start: i32,
+    new_name: String,
+    /// The look a new section takes, and the one the selected section is given, by index into the
+    /// list of looks (0: the stage's own).
+    new_source: usize,
+    section_source: usize,
+    blend_over: i32,
+    sources: Vec<Source>,
+    /// What the stage had when it was opened could not be read (the reason).
+    pub unread: Option<String>,
+}
+
+impl State {
+    /// The state of an editor whose stage has the stage's own preferences `own` and the sections
+    /// `read` made (none: the stage has no sections' file). A file that could not be read leaves
+    /// the stage plain, with the reason shown.
+    pub fn new(own: Vec<u8>, read: Option<Result<SectionsDoc, String>>) -> Self {
+        let mut unread = None;
+        let doc = match read {
+            None => SectionsDoc::new(),
+            Some(Ok(doc)) => doc,
+            Some(Err(why)) => {
+                crate::program_log::log(&format!("editor: the stage's sections: {why}"));
+                unread = Some(why);
+                SectionsDoc::new()
+            }
+        };
+        Self {
+            open: !doc.is_plain(),
+            doc,
+            own,
+            finish: 0,
+            places: Vec::new(),
+            places_for: None,
+            here: None,
+            preview: true,
+            stale: true,
+            pushed: None,
+            picking: false,
+            focused: false,
+            selected: 0,
+            new_start: 0,
+            new_name: String::new(),
+            new_source: 0,
+            section_source: 0,
+            blend_over: FIRST_BLEND as i32,
+            sources: Vec::new(),
+            unread,
+        }
+    }
+
+    /// Whether the sections differ from the file's.
+    pub fn unsaved(&self) -> bool {
+        self.doc.is_changed()
+    }
+
+    /// A click on the route no longer picks a checkpoint.
+    pub fn cancel_picking(&mut self) {
+        self.picking = false;
+    }
+
+    /// The sections' own undo, while the window has the focus. True: it was the sections' step.
+    pub fn undo(&mut self, redo: bool) -> bool {
+        if !self.focused {
+            return false;
+        }
+        let did = if redo {
+            self.doc.redo()
+        } else {
+            self.doc.undo()
+        };
+        if did {
+            self.stale = true;
+            self.selected = self.selected.min(self.doc.items().len() - 1);
+        }
+        did
+    }
+}
+
+/// Undo or redo of the sections, when their window has the focus.
+pub(super) fn undo_sections(editor: &mut Editor, redo: bool) -> bool {
+    let did = editor.sections.undo(redo);
+    if did {
+        editor.message = if redo {
+            "sections: step done again".to_owned()
+        } else {
+            "sections: step taken back".to_owned()
+        };
+    }
+    did
+}
+
+/// The looks of the stages that can be taken: the stage's own, the game's stages that have
+/// settings and the stages of the mods.
+fn looks_to_take(own: &[u8]) -> Vec<Source> {
+    let mut sources = vec![Source {
+        label: OWN_LOOK.to_owned(),
+        prefs: own.to_vec(),
+    }];
+    for stage in rc2k_core::mods::rally::COURSES {
+        if let Ok(prefs) = super::load::stage_prefs_file(stage) {
+            sources.push(Source {
+                label: format!("The game's stage {stage}"),
+                prefs: prefs.bytes().to_vec(),
+            });
+        }
+    }
+    for stage in crate::mods::stages() {
+        let Ok(base) = super::load::stage_prefs_file(stage.def.base_course) else {
+            continue;
+        };
+        let mut prefs = base;
+        if stage.has_prefs
+            && let Ok(file) = crate::mods::stage_redirect::Selected::of(&stage)
+                .read_file(rc2k_core::mods::stage::PREFS)
+        {
+            prefs.overlay(&file);
+        }
+        sources.push(Source {
+            label: format!("{} ({})", stage.def.name, stage.content_id),
+            prefs: prefs.bytes().to_vec(),
+        });
+    }
+    sources
+}
+
+/// The checkpoints' places from the race: where each checkpoint is on the course.
+fn read_places(
+    editor: &mut Editor,
+    race: &crate::race::owner::Race,
+) -> Result<(), crate::errors::Refused> {
+    if editor.sections.places_for == Some(editor.course_revision) {
+        return Ok(());
+    }
+    editor.sections.places = crate::race::sections::checkpoint_places(race, MOST_PLACES)?;
+    editor.sections.places_for = Some(editor.course_revision);
+    Ok(())
+}
+
+/// Each frame the race is on: the checkpoints' places, the course's end and the table the race
+/// follows kept as the sections and the preview say.
+pub(super) fn sync(
+    race: &crate::race::owner::Race,
+    scene: &crate::scene::owner::Scene,
+    editor: &mut Editor,
+) -> Result<(), crate::errors::Refused> {
+    if matches!(editor.target, Target::Program) {
+        return Ok(());
+    }
+    read_places(editor, race)?;
+    editor.sections.finish = race.shared.vars().last_checkpoint;
+    if let Some(own) = crate::race::sections::own_prefs_other_than(&editor.sections.own) {
+        // The stage was loaded again: its own look is what the race set up.
+        editor.sections.own = own;
+        editor.sections.stale = true;
+    }
+    let s = &mut editor.sections;
+    let want = s.preview && !s.doc.is_plain();
+    if s.stale || s.pushed != Some(want) {
+        s.stale = false;
+        s.pushed = Some(want);
+        let table = want.then(|| s.doc.to_race(&s.own));
+        crate::race::sections::edit(race, scene, table)?;
+        // The camera's place is looked at again for the look in force.
+        editor.route_at = None;
+    }
+    Ok(())
+}
+
+/// The editor is closing: the race follows the course's own sections again.
+pub(super) fn finish() {
+    crate::race::sections::stop_editing();
+}
+
+/// What saving the stage writes of its sections.
+pub(super) enum Plan {
+    /// The stage has none and had none.
+    Nothing,
+    /// The stage has none now: its sections' file and looks are taken away.
+    Remove,
+    Write(rc2k_core::stage_edit::sections::Saved),
+}
+
+/// What saving would write of the sections, checked (before the stage's course is written).
+pub(super) fn plan(editor: &Editor) -> Result<Plan, String> {
+    let s = &editor.sections;
+    if s.doc.is_plain() {
+        return Ok(if s.doc.files_held().is_empty() && !s.doc.is_changed() {
+            Plan::Nothing
+        } else {
+            Plan::Remove
+        });
+    }
+    s.doc.to_files(s.finish, &s.own).map(Plan::Write)
+}
+
+/// The sections written into the stage `name` of the mod, as `plan` says. The line to add to the
+/// saved message.
+pub(super) fn commit(
+    editor: &mut Editor,
+    name: &str,
+    plan: Plan,
+) -> Result<Option<String>, String> {
+    let held = editor.sections.doc.files_held().to_vec();
+    let done = match &plan {
+        Plan::Nothing => return Ok(None),
+        Plan::Remove => super::save::save_sections(&editor.mod_id, name, None, &held)?,
+        Plan::Write(files) => super::save::save_sections(&editor.mod_id, name, Some(files), &held)?,
+    };
+    match plan {
+        Plan::Write(files) => editor.sections.doc.mark_saved(&files),
+        _ => editor.sections.doc = SectionsDoc::new(),
+    }
+    editor.sections.stale = true;
+    Ok(Some(done))
+}
+
+/// A stage of the game (edited as an edit list) cannot keep sections: the reason, when there are
+/// some to keep.
+pub(super) fn not_kept(editor: &Editor) -> Option<&'static str> {
+    (!editor.sections.doc.is_plain() && matches!(editor.target, Target::Edits)).then_some(
+        "the sections are not saved: they belong to a stage of the mod (make one with \"New stage of a mod from this one\"; the sections go into it)",
+    )
+}
+
+/// The click that picks a checkpoint from the route, while the window asks for one. True: it was
+/// taken.
+pub(super) fn pick_click(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
+    if !editor.sections.picking {
+        return false;
+    }
+    if ui.is_mouse_clicked(MouseButton::Right) {
+        editor.sections.picking = false;
+        editor.message = "sections: picking given up".to_owned();
+        return true;
+    }
+    if !ui.is_mouse_clicked(MouseButton::Left) {
+        return false;
+    }
+    let mouse = ui.mouse_pos();
+    let nearest = nearest_dot(screen, &editor.sections.places, mouse);
+    match nearest {
+        Some(checkpoint) => {
+            editor.sections.new_start = checkpoint as i32;
+            editor.sections.picking = false;
+            editor.message =
+                format!("sections: checkpoint {checkpoint} picked for the new section");
+        }
+        None => editor.message = "sections: no checkpoint of the route near the click".to_owned(),
+    }
+    true
+}
+
+/// The checkpoint whose dot is the nearest to `mouse` within the picking radius.
+fn nearest_dot(screen: &Screen, places: &[Point], mouse: [f32; 2]) -> Option<usize> {
+    places
+        .iter()
+        .enumerate()
+        .filter_map(|(c, &p)| {
+            let at = screen.on_window(p)?;
+            let d = ((at[0] - mouse[0]).powi(2) + (at[1] - mouse[1]).powi(2)).sqrt();
+            (d <= PICK_RADIUS).then_some((c, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(c, _)| c)
+}
+
+/// The colour of section `n`.
+fn colour_of(n: usize) -> [f32; 4] {
+    PALETTE[n % PALETTE.len()]
+}
+
+fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+/// The route in the scene, each section in its colour and a blend thick and passing from one
+/// colour to the next; the new section's checkpoint, the camera's and (while one is picked) the
+/// dots of every checkpoint.
+pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
+    let s = &editor.sections;
+    if !s.open || s.places.len() < 2 {
+        return;
+    }
+    let list = ui.get_background_draw_list();
+    let items = s.doc.items();
+    let section_of = |c: u32| items.iter().rposition(|i| i.start <= c).unwrap_or(0);
+    for c in 0..s.places.len() - 1 {
+        let Some((a, b)) = screen.segment(s.places[c], s.places[c + 1]) else {
+            continue;
+        };
+        let c = c as u32;
+        let n = section_of(c);
+        let blending = items.iter().enumerate().find_map(|(k, i)| {
+            let blend = i.blend?;
+            (blend.from <= c && c < blend.to).then_some((k, blend))
+        });
+        let (colour, width) = match blending {
+            Some((k, Blend { from, to })) => {
+                let t = (c - from) as f32 / (to - from).max(1) as f32;
+                (mix(colour_of(k - 1), colour_of(k), t), BLEND_LINE)
+            }
+            None => (colour_of(n), LINE),
+        };
+        list.add_line(a, b, colour).thickness(width).build();
+    }
+    for (n, item) in items.iter().enumerate() {
+        let Some(at) = s
+            .places
+            .get(item.start as usize)
+            .and_then(|&p| screen.on_window(p))
+        else {
+            continue;
+        };
+        let colour = colour_of(n);
+        let r = ui.current_font_size() * 0.5;
+        list.add_circle(at, r, colour)
+            .filled(n == s.selected)
+            .thickness(2.0)
+            .build();
+        list.add_text(
+            [at[0] + r + 3.0, at[1] - r],
+            colour,
+            format!(
+                "{}. {} (checkpoint {})",
+                n + 1,
+                item.shown_name(n),
+                item.start
+            ),
+        );
+    }
+    if let Some(at) = s
+        .here
+        .and_then(|c| s.places.get(c as usize))
+        .and_then(|&p| screen.on_window(p))
+    {
+        let r = ui.current_font_size() * 0.35;
+        list.add_circle(at, r, HERE).thickness(2.0).build();
+    }
+    if s.picking {
+        let mouse = ui.mouse_pos();
+        let near = nearest_dot(screen, &s.places, mouse);
+        for (c, &p) in s.places.iter().enumerate() {
+            if let Some(at) = screen.on_window(p) {
+                let hot = near == Some(c);
+                list.add_circle(
+                    at,
+                    if hot { 7.0 } else { 3.0 },
+                    if hot { HERE } else { DOT },
+                )
+                .filled(true)
+                .build();
+                if hot {
+                    list.add_text([at[0] + 10.0, at[1] - 8.0], HERE, format!("checkpoint {c}"));
+                }
+            }
+        }
+    }
+}
+
+/// How a figure is told in the window.
+fn figure_slider(
+    ui: &Ui,
+    prefs: &[u8],
+    figure: &rc2k_core::stage_edit::sections::Figure,
+) -> Option<i32> {
+    let mut value = figure.get(prefs);
+    ui.slider(figure.name, figure.low, figure.high, &mut value)
+        .then_some(value)
+}
+
+/// Before the window is drawn: a slider let go ends the gesture that was one step of undo.
+pub(super) fn begin_frame(ui: &Ui, editor: &mut Editor) {
+    if editor.sections.sources.is_empty() {
+        editor.sections.sources = looks_to_take(&editor.sections.own);
+    }
+    if !ui.is_any_item_active() {
+        editor.sections.doc.end_gesture();
+    }
+}
+
+/// A figure typed or dragged is one step of undo, however many keys or frames it takes.
+fn gesture(ui: &Ui, editor: &mut Editor) {
+    if ui.is_any_item_active() {
+        editor.sections.doc.begin_gesture();
+    }
+}
+
+/// What a step of the sections said: a refusal, or the line to show.
+fn said(editor: &mut Editor, result: Result<String, String>) {
+    match result {
+        Ok(line) => {
+            editor.sections.stale = true;
+            if !line.is_empty() {
+                editor.message = line;
+            }
+        }
+        Err(why) => editor.refuse(format!("sections: {why}")),
+    }
+}
+
+/// The window's contents.
+pub(super) fn body(ui: &Ui, editor: &mut Editor) {
+    editor.sections.focused = ui.is_window_focused();
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_wrapped(match editor.target {
+        Target::Stage(_) => {
+            "The stage's sections are saved with the stage (Ctrl+S): sections.toml and the look files in its folder."
+        }
+        _ => "A stage of the game keeps no sections: they go into a stage of the mod made from it (\"New stage of a mod from this one\" in the Item panel); the sections come along.",
+    });
+    if let Some(why) = editor.sections.unread.clone() {
+        ui.text_colored(
+            [1.0, 0.45, 0.4, 1.0],
+            format!("The stage's sections could not be read: {why}"),
+        );
+    }
+    ui.checkbox("Show the look at the camera", &mut editor.sections.preview);
+    ui.same_line();
+    {
+        let _off = ui.begin_disabled_with_cond(!editor.sections.doc.can_undo());
+        if ui.button("Undo") {
+            editor.sections.focused = true;
+            undo_sections(editor, false);
+        }
+    }
+    ui.same_line();
+    {
+        let _off = ui.begin_disabled_with_cond(!editor.sections.doc.can_redo());
+        if ui.button("Redo") {
+            editor.sections.focused = true;
+            undo_sections(editor, true);
+        }
+    }
+    ui.separator_with_text("Sections");
+    list(ui, editor);
+    add_form(ui, editor);
+    selected_section(ui, editor);
+}
+
+fn list(ui: &Ui, editor: &mut Editor) {
+    let items: Vec<(String, u32, Option<Blend>)> = editor
+        .sections
+        .doc
+        .items()
+        .iter()
+        .enumerate()
+        .map(|(n, s)| (s.shown_name(n), s.start, s.blend))
+        .collect();
+    for (n, (name, start, blend)) in items.iter().enumerate() {
+        let look = if editor.sections.doc.items()[n].look.is_some() {
+            "own look"
+        } else {
+            "the stage's look"
+        };
+        let line = match blend {
+            Some(b) => format!(
+                "{}. {name}: from checkpoint {start}, {look}, changing over {}..{}",
+                n + 1,
+                b.from,
+                b.to
+            ),
+            None => format!("{}. {name}: from checkpoint {start}, {look}", n + 1),
+        };
+        if ui
+            .selectable_config(format!("{line}##section{n}"))
+            .selected(editor.sections.selected == n)
+            .build()
+        {
+            editor.sections.selected = n;
+            // Where the section starts is where the camera is wanted: "here" follows the click.
+            editor.sections.section_source = 0;
+        }
+    }
+    let here = editor
+        .sections
+        .here
+        .map_or_else(|| "none yet".to_owned(), |c| c.to_string());
+    ui.text_disabled(format!(
+        "The route has {} checkpoints; the camera is at checkpoint {here}.",
+        editor.sections.finish + 1
+    ));
+}
+
+fn add_form(ui: &Ui, editor: &mut Editor) {
+    if !ui.collapsing_header("Add a section", TreeNodeFlags::DEFAULT_OPEN) {
+        return;
+    }
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    ui.input_int("Starts at checkpoint", &mut editor.sections.new_start);
+    ui.same_line();
+    if ui.button("Here")
+        && let Some(c) = editor.sections.here
+    {
+        editor.sections.new_start = c as i32;
+    }
+    ui.same_line();
+    if ui.button(if editor.sections.picking {
+        "Click the route..."
+    } else {
+        "Pick on the route"
+    }) {
+        editor.sections.picking = !editor.sections.picking;
+    }
+    ui.input_text("Name", &mut editor.sections.new_name).build();
+    let labels: Vec<&str> = editor
+        .sections
+        .sources
+        .iter()
+        .map(|s| s.label.as_str())
+        .collect();
+    let mut chosen = editor
+        .sections
+        .new_source
+        .min(labels.len().saturating_sub(1));
+    if ui.combo_simple_string("Look of", &mut chosen, &labels) {
+        editor.sections.new_source = chosen;
+    }
+    if ui.button("Add the section") {
+        let s = &mut editor.sections;
+        let look = s
+            .sources
+            .get(s.new_source)
+            .filter(|_| s.new_source != 0)
+            .map(|src| src.prefs.clone());
+        let start =
+            u32::try_from(s.new_start).map_err(|_| "a checkpoint is not negative".to_owned());
+        let result = start.and_then(|start| {
+            let n = s.doc.add(s.finish, start, &s.new_name, look, FIRST_BLEND)?;
+            s.selected = n;
+            s.new_name.clear();
+            Ok(format!("section {} added at checkpoint {start}", n + 1))
+        });
+        said(editor, result);
+    }
+    if editor.sections.doc.items().len() >= MOST_SECTIONS {
+        ui.text_disabled("A course has at most 64 sections.");
+    }
+}
+
+fn selected_section(ui: &Ui, editor: &mut Editor) {
+    let n = editor
+        .sections
+        .selected
+        .min(editor.sections.doc.items().len() - 1);
+    editor.sections.selected = n;
+    ui.separator_with_text(format!("Section {}", n + 1));
+    let finish = editor.sections.finish;
+    let item = editor.sections.doc.items()[n].clone();
+    let mut name = item.name.clone();
+    ui.input_text("Name##selected", &mut name).build();
+    if name != item.name {
+        gesture(ui, editor);
+        let result = editor
+            .sections
+            .doc
+            .rename(finish, n, &name)
+            .map(|()| String::new());
+        said(editor, result);
+    }
+    if n > 0 {
+        let mut start = item.start as i32;
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        ui.input_int("Starts at checkpoint##selected", &mut start);
+        if start != item.start as i32 {
+            gesture(ui, editor);
+            let result = u32::try_from(start)
+                .map_err(|_| "a checkpoint is not negative".to_owned())
+                .and_then(|start| editor.sections.doc.set_start(finish, n, start))
+                .map(|()| String::new());
+            said(editor, result);
+        }
+        blend_controls(ui, editor, n, &item.blend);
+        sky_and_look_remove(ui, editor, n);
+    } else {
+        ui.text_disabled(
+            "The first section begins at checkpoint 0 and has nothing to change from.",
+        );
+        sky_and_look_remove(ui, editor, n);
+    }
+}
+
+fn blend_controls(ui: &Ui, editor: &mut Editor, n: usize, blend: &Option<Blend>) {
+    let finish = editor.sections.finish;
+    let start = editor.sections.doc.items()[n].start;
+    let most = editor.sections.doc.most_blend(n);
+    let mut gradual = blend.is_some();
+    if ui.checkbox("The look changes gradually", &mut gradual) {
+        let result = if gradual {
+            let over = u32::try_from(editor.sections.blend_over)
+                .unwrap_or(0)
+                .min(most);
+            editor.sections.doc.set_blend(
+                finish,
+                n,
+                Some(Blend {
+                    from: start - over,
+                    to: start,
+                }),
+            )
+        } else {
+            editor.sections.doc.set_blend(finish, n, None)
+        }
+        .map(|()| String::new());
+        said(editor, result);
+    }
+    if let Some(Blend { from, to }) = *blend {
+        let shown = to.saturating_sub(from) as i32;
+        let mut over = shown;
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        ui.input_int(
+            "Checkpoints it takes (ends where the section starts)",
+            &mut over,
+        );
+        if over != shown && over >= 0 {
+            gesture(ui, editor);
+            editor.sections.blend_over = over;
+            let over = (over as u32).min(most);
+            let result = editor
+                .sections
+                .doc
+                .set_blend(
+                    finish,
+                    n,
+                    Some(Blend {
+                        from: start - over,
+                        to: start,
+                    }),
+                )
+                .map(|()| String::new());
+            said(editor, result);
+        }
+        ui.text_disabled(format!(
+            "It begins at checkpoint {from} and is the section's own at {to} (at most {most} checkpoints here)."
+        ));
+    }
+}
+
+fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
+    let finish = editor.sections.finish;
+    let item = editor.sections.doc.items()[n].clone();
+    let mut slot = item.sky_slot as i32;
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    ui.input_int("Sky (object slot)", &mut slot);
+    if slot != item.sky_slot as i32 {
+        gesture(ui, editor);
+        let result = u32::try_from(slot)
+            .map_err(|_| "a slot is not negative".to_owned())
+            .and_then(|slot| editor.sections.doc.set_sky(finish, n, slot))
+            .map(|()| String::new());
+        said(editor, result);
+    }
+    if let Some(prefs) = super::objects::stage_prefs(editor)
+        && let Some(kind) = u8::try_from(item.sky_slot)
+            .ok()
+            .and_then(|s| prefs.slot_kind(s))
+    {
+        ui.text_disabled(format!("Slot {} holds object kind {kind}.", item.sky_slot));
+    }
+    ui.separator_with_text("Look");
+    let labels: Vec<&str> = editor
+        .sections
+        .sources
+        .iter()
+        .map(|s| s.label.as_str())
+        .collect();
+    let mut chosen = editor
+        .sections
+        .section_source
+        .min(labels.len().saturating_sub(1));
+    if ui.combo_simple_string("Look to take", &mut chosen, &labels) {
+        editor.sections.section_source = chosen;
+    }
+    ui.same_line();
+    if ui.button("Take") {
+        let s = &mut editor.sections;
+        let look = s
+            .sources
+            .get(s.section_source)
+            .map(|src| src.prefs.clone())
+            .filter(|prefs| *prefs != s.own);
+        let result = s
+            .doc
+            .set_look(finish, n, look)
+            .map(|()| "the look is taken".to_owned());
+        said(editor, result);
+    }
+    // The look as the section has it, adjusted by what the sliders say.
+    let prefs = item
+        .look
+        .clone()
+        .unwrap_or_else(|| editor.sections.own.clone());
+    let own = editor.sections.own.clone();
+    let mut change: Option<Change> = None;
+    for (group, colours) in COLOURS.iter().enumerate() {
+        let label = ["Dark colour", "Lit colour", "Fog colour"][group];
+        let mut rgb: [f32; 3] = std::array::from_fn(|k| colours[k].get(&prefs) as f32 / 255.0);
+        if ui.color_edit3(label, &mut rgb) {
+            change = Some(Box::new(move |p: &mut [u8]| {
+                for k in 0..3 {
+                    colours[k].put(p, (rgb[k] * 255.0).round() as i32);
+                }
+            }));
+        }
+    }
+    for figure in &FIGURES {
+        if let Some(value) = figure_slider(ui, &prefs, figure) {
+            let figure = *figure;
+            change = Some(Box::new(move |p: &mut [u8]| figure.put(p, value)));
+        }
+    }
+    let mut snowing = snow(&prefs);
+    if ui.checkbox(
+        "Snow (rain when off; the weather sliders set how much)",
+        &mut snowing,
+    ) {
+        change = Some(Box::new(move |p: &mut [u8]| set_snow(p, snowing)));
+    }
+    let mut lights = cars_lights(&prefs);
+    if ui.checkbox("The cars' lights are on", &mut lights) {
+        change = Some(Box::new(move |p: &mut [u8]| set_cars_lights(p, lights)));
+    }
+    let mut lamps_on = lamps(&prefs);
+    if ui.checkbox("The lamps along the road are lit", &mut lamps_on) {
+        change = Some(Box::new(move |p: &mut [u8]| set_lamps(p, lamps_on)));
+    }
+    if let Some(change) = change {
+        gesture(ui, editor);
+        let result = editor
+            .sections
+            .doc
+            .adjust(finish, n, &own, change)
+            .map(|()| String::new());
+        said(editor, result);
+    }
+    if n > 0 {
+        ui.separator();
+        if ui.button("Delete this section") {
+            let result = editor
+                .sections
+                .doc
+                .remove(finish, n)
+                .map(|()| format!("section {} deleted", n + 1));
+            editor.sections.selected = n - 1;
+            said(editor, result);
+        }
+    }
+}
+
+/// How far behind a checkpoint and how high the camera is put by `camera_behind`, in metres.
+#[cfg(feature = "remote")]
+const BEHIND: f64 = 14.0;
+#[cfg(feature = "remote")]
+const ABOVE: f64 = 4.0;
+
+/// The camera put behind checkpoint `n`, looking along the route (the test driver's question):
+/// where the checkpoint is, or why the camera was not moved.
+#[cfg(feature = "remote")]
+pub(super) fn camera_behind(editor: &mut Editor, n: u32) -> String {
+    let unit = f64::from(rc2k_core::stage_edit::image::UNIT);
+    let places = &editor.sections.places;
+    let metres = |c: usize| places.get(c).map(|p| p.map(|v| f64::from(v) / unit));
+    let (Some(at), Some(next)) = (
+        metres(n as usize),
+        metres(n as usize + 1).or_else(|| metres((n as usize).wrapping_sub(1))),
+    ) else {
+        return format!("no checkpoint {n} (the route has {})", places.len());
+    };
+    let forward = n as usize + 1 < places.len();
+    let (mut dx, mut dz) = (next[0] - at[0], next[2] - at[2]);
+    if !forward {
+        (dx, dz) = (-dx, -dz);
+    }
+    let length = (dx * dx + dz * dz).sqrt().max(f64::EPSILON);
+    let yaw = rc2k_core::math::portable::atan2(dx, dz).to_degrees();
+    editor.views.leave();
+    editor.camera.place = [
+        at[0] - dx / length * BEHIND,
+        at[1] + ABOVE,
+        at[2] - dz / length * BEHIND,
+    ];
+    editor.camera.yaw = yaw.to_radians();
+    editor.camera.pitch = (-10.0f64).to_radians();
+    editor.map = None;
+    format!("checkpoint {n} at {:.2} {:.2} {:.2}", at[0], at[1], at[2])
+}
+
+/// The sections held and where the camera is on the route, in words.
+#[cfg(feature = "remote")]
+pub(super) fn describe(editor: &Editor) -> String {
+    let s = &editor.sections;
+    let items: Vec<String> = s
+        .doc
+        .items()
+        .iter()
+        .enumerate()
+        .map(|(n, i)| {
+            format!(
+                "{} start {} blend {} look {} sky {}",
+                i.shown_name(n),
+                i.start,
+                i.blend
+                    .map_or_else(|| "none".to_owned(), |b| format!("{}..{}", b.from, b.to)),
+                if i.look.is_some() { "own" } else { "stage's" },
+                i.sky_slot
+            )
+        })
+        .collect();
+    format!(
+        "{} sections [{}]; camera at checkpoint {}; {} checkpoints; finish {}; preview {}; unsaved {}",
+        items.len(),
+        items.join("; "),
+        s.here.map_or_else(|| "?".to_owned(), |c| c.to_string()),
+        s.places.len(),
+        s.finish,
+        s.preview,
+        s.unsaved()
+    )
+}

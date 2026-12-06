@@ -464,6 +464,8 @@ pub struct Editor {
     pub modes: super::mode::ModState,
     /// The course is one a mod's program built (`Target::Program`): how it is rebuilt after an edit.
     pub program: Option<super::program::ProgramCourse>,
+    /// The stage's sections (the Sections window, the preview and what is saved).
+    pub sections: super::sections_ui::State,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be
@@ -486,6 +488,7 @@ pub struct Panels {
     pub shelf_at: super::float::Float,
     pub item_at: super::float::Float,
     pub help_at: super::float::Float,
+    pub sections_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -500,6 +503,7 @@ impl Default for Panels {
             shelf_at: Default::default(),
             item_at: Default::default(),
             help_at: Default::default(),
+            sections_at: Default::default(),
         }
     }
 }

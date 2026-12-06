@@ -317,7 +317,7 @@ by a script from nothing of the game's) is how the tests prove that the files ar
 A stage's folder may hold a `sections.toml` and the look files (`<name>.look`) it names: the stage is then a course
 of sections, each with its own sky, light, fog and weather (changing from one place to another) and its own time, shown in
 the progress bar. The file and the looks are part of the stage's fingerprint, as its course is. The format is on
-[Course sections](Course-sections).
+[Course sections](Course-sections); the [stage editor](Stage-editor#sections-look-and-weather-along-a-stage) makes them.
 
 ### A stage's own pictures
 
