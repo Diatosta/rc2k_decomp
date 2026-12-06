@@ -66,6 +66,8 @@ pub struct EditorInput<'a> {
     pub handler: u32,
     /// The first phase's output block: asks for the second phase.
     pub base: Option<&'a [u8]>,
+    /// The second phase is a race's: the course is made for the loader (`base` is given).
+    pub pack: bool,
     pub entries: &'a [EntryInput],
 }
 
@@ -99,6 +101,26 @@ pub fn course_builder_input_for(
     settings: &[SettingInput],
     editor: Option<&EditorInput<'_>>,
 ) -> Result<Vec<u8>, Refusal> {
+    input_block(revision, stages, settings, editor, false)
+}
+
+/// A race's input block that asks the program for the plan of its build instead of the course (the
+/// document it reads and what it holds).
+pub fn course_builder_plan_input(
+    revision: u32,
+    stages: &[StageInput],
+    settings: &[SettingInput],
+) -> Result<Vec<u8>, Refusal> {
+    input_block(revision, stages, settings, None, true)
+}
+
+fn input_block(
+    revision: u32,
+    stages: &[StageInput],
+    settings: &[SettingInput],
+    editor: Option<&EditorInput<'_>>,
+    plan: bool,
+) -> Result<Vec<u8>, Refusal> {
     let mut block = BlockWriter::new();
     block.record_u32(tag::IN_REVISION, revision);
     for stage in stages {
@@ -124,6 +146,9 @@ pub fn course_builder_input_for(
         data.push(setting.kind);
         data.extend_from_slice(&setting.value.to_le_bytes());
         block.record(tag::IN_SETTING, &data).map_err(too_long)?;
+    }
+    if plan {
+        block.record(tag::IN_RACE_PLAN, &[]).map_err(too_long)?;
     }
     let most = match editor {
         Some(editor) => {
@@ -160,6 +185,9 @@ fn write_editor_records(block: &mut BlockWriter, editor: &EditorInput<'_>) -> Re
     block.record_u32(tag::IN_HANDLER, editor.handler);
     if let Some(base) = editor.base {
         block.record(tag::IN_EDIT_BASE, base).map_err(too_long)?;
+        if editor.pack {
+            block.record(tag::IN_EDIT_PACK, &[]).map_err(too_long)?;
+        }
     }
     for entry in editor.entries {
         let mut data = vec![entry.phase];
@@ -834,6 +862,7 @@ mod tests {
             target: "plain-1",
             handler: 4,
             base: Some(&base),
+            pack: true,
             entries: &entries,
         };
         // A second phase carries the first phase's whole output: more than a race's input may be.
@@ -842,6 +871,7 @@ mod tests {
         let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
         assert_eq!((read.target, read.handler), ("plain-1", 4));
         assert_eq!(read.base.map(<[u8]>::len), Some(base.len()));
+        assert!(read.pack);
         assert_eq!(
             read.entries,
             [EntryIn {

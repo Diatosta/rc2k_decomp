@@ -27,6 +27,9 @@ pub struct EditorBuildIn<'a> {
     pub handler: u32,
     /// The first phase's output block, when the second phase is asked for.
     pub base: Option<&'a [u8]>,
+    /// Whether the second phase is a race's: the course is made for the loader, as a build with
+    /// the entries in it is, and not with the first phase's numbers kept.
+    pub pack: bool,
     pub entries: Vec<EntryIn<'a>>,
 }
 
@@ -66,12 +69,80 @@ impl<'a> EditorBuildIn<'a> {
                 payload,
             });
         }
+        let pack = block
+            .optional(tag::IN_EDIT_PACK)
+            .map_err(|e| alloc::format!("the input's pack flag: {e}"))?
+            .is_some();
         Ok(Some(Self {
             target,
             handler,
             base,
+            pack,
             entries,
         }))
+    }
+}
+
+/// Whether the game asks, of a race's input, for the plan of its build (`tag::IN_RACE_PLAN`).
+pub fn plan_asked(input: &[u8]) -> Result<bool, String> {
+    let block = Block::parse(input).map_err(|e| alloc::format!("the input: {e}"))?;
+    Ok(block
+        .optional(tag::IN_RACE_PLAN)
+        .map_err(|e| alloc::format!("the input's plan flag: {e}"))?
+        .is_some())
+}
+
+/// What a program answers to the plan of a race's build: the document it reads, as the editor's
+/// entries, so that the game builds the course in the editor's two phases.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RacePlan<'a> {
+    pub target: &'a str,
+    pub entries: Vec<EntryIn<'a>>,
+}
+
+impl<'a> RacePlan<'a> {
+    /// The answer as a block.
+    pub fn write(&self) -> Result<Vec<u8>, crate::block::BlockError> {
+        let mut block = crate::block::BlockWriter::new();
+        block.record(tag::OUT_PLAN_TARGET, self.target.as_bytes())?;
+        for entry in &self.entries {
+            let mut data = alloc::vec![entry.phase];
+            data.extend_from_slice(&entry.kind.to_le_bytes());
+            data.extend_from_slice(&entry.id.to_le_bytes());
+            data.extend_from_slice(entry.payload);
+            block.record(tag::OUT_PLAN_ENTRY, &data)?;
+        }
+        Ok(block.finish())
+    }
+
+    /// The plan an answer holds: `None` when it has no target (a program that does not know the
+    /// plan answers with its whole course, and a build with no document with an empty plan).
+    /// Refused: records that are not what the format says.
+    pub fn read(output: &'a [u8]) -> Result<Option<Self>, String> {
+        let block = Block::parse(output).map_err(|e| alloc::format!("the plan: {e}"))?;
+        let Some(target) = block
+            .optional(tag::OUT_PLAN_TARGET)
+            .map_err(|e| alloc::format!("the plan's target: {e}"))?
+        else {
+            return Ok(None);
+        };
+        let target = core::str::from_utf8(target)
+            .map_err(|_| String::from("the plan's target is not text"))?;
+        let mut entries = Vec::new();
+        for data in block.all(tag::OUT_PLAN_ENTRY) {
+            let mut f = Fields::new(data);
+            let (Some(phase), Some(kind), Some(id)) = (f.u8(), f.u16(), f.u32()) else {
+                return Err(String::from("an entry of the plan is cut short"));
+            };
+            let payload = f.bytes(f.left()).unwrap_or_default();
+            entries.push(EntryIn {
+                phase,
+                kind,
+                id,
+                payload,
+            });
+        }
+        Ok(Some(Self { target, entries }))
     }
 }
 
@@ -95,6 +166,7 @@ mod tests {
         let read = EditorBuildIn::parse(&bytes).unwrap().unwrap();
         assert_eq!((read.target, read.handler), ("plain", 7));
         assert_eq!(read.base, Some(&[1u8, 2, 3][..]));
+        assert!(!read.pack);
         assert_eq!(
             read.entries,
             [EntryIn {
@@ -104,6 +176,30 @@ mod tests {
                 payload: &[0xAA, 0xBB]
             }]
         );
+    }
+
+    #[test]
+    fn a_plan_is_asked_for_and_answered_with_the_documents_entries() {
+        let mut block = BlockWriter::new();
+        block.record_u32(tag::IN_REVISION, 1);
+        assert_eq!(plan_asked(&block.clone().finish()), Ok(false));
+        block.record(tag::IN_RACE_PLAN, &[]).unwrap();
+        assert_eq!(plan_asked(&block.finish()), Ok(true));
+        let plan = RacePlan {
+            target: "wales_fwd",
+            entries: alloc::vec![EntryIn {
+                phase: 0,
+                kind: 8,
+                id: 3,
+                payload: &[1, 2],
+            }],
+        };
+        let bytes = plan.write().unwrap();
+        assert_eq!(RacePlan::read(&bytes), Ok(Some(plan)));
+        // A whole course (a program that does not know the plan) is no plan.
+        let mut course = BlockWriter::new();
+        course.record(tag::OUT_COURSE, &[1]).unwrap();
+        assert_eq!(RacePlan::read(&course.finish()), Ok(None));
     }
 
     #[test]

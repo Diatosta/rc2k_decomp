@@ -90,10 +90,22 @@ fn read_file(path: &Path) -> Option<Vec<u8>> {
 /// The output block kept for a build of `inputs`, when every file the program read is what it was.
 /// `None` is a miss (the reason is logged, unless there is no kept build at all).
 pub fn lookup(inputs: &InputsKey, files: &mut dyn Files) -> Option<Vec<u8>> {
+    lookup_in(&folder(), inputs, files).map(|(output, _)| output)
+}
+
+/// `lookup`, with the files the kept build read (what a build made from this one has read too).
+pub fn lookup_with_reads(
+    inputs: &InputsKey,
+    files: &mut dyn Files,
+) -> Option<(Vec<u8>, Vec<ReadFile>)> {
     lookup_in(&folder(), inputs, files)
 }
 
-fn lookup_in(dir: &Path, inputs: &InputsKey, files: &mut dyn Files) -> Option<Vec<u8>> {
+fn lookup_in(
+    dir: &Path,
+    inputs: &InputsKey,
+    files: &mut dyn Files,
+) -> Option<(Vec<u8>, Vec<ReadFile>)> {
     let deps_path = dir.join(cache::deps_name(inputs));
     let miss = |what: &Path, why: &dyn std::fmt::Display| {
         crate::program_log::log(&format!(
@@ -130,7 +142,7 @@ fn lookup_in(dir: &Path, inputs: &InputsKey, files: &mut dyn Files) -> Option<Ve
         return None;
     };
     match cache::decode_build(&bytes, &key) {
-        Ok(output) => Some(output),
+        Ok(output) => Some((output, deps.reads)),
         Err(e) => {
             miss(&build_path, &e);
             None
@@ -238,7 +250,9 @@ mod tests {
         assert_eq!(reads.len(), 2);
         store_in(&dir, &inputs(), &reads, b"the output");
         assert_eq!(
-            lookup_in(&dir, &inputs(), &mut files(b"v1")).as_deref(),
+            lookup_in(&dir, &inputs(), &mut files(b"v1"))
+                .as_ref()
+                .map(|(output, _)| output.as_slice()),
             Some(&b"the output"[..])
         );
         // A file that changed, or a missing file that appeared, is a miss.
