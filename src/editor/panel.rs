@@ -122,6 +122,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.looks_dirty.extend(faces.iter().copied());
             editor.message = format!("{} face(s) look different", faces.len());
         }
+        Some(Changed::Lines) => editor.message = "the lines changed (Apply builds them)".to_owned(),
         None => editor.message = nothing.to_owned(),
     }
 }
@@ -483,7 +484,13 @@ fn closed_segments(corners: &[Point]) -> impl Iterator<Item = (Point, Point)> + 
 }
 
 /// A face's outline, in the colour.
-fn outline(ui: &Ui, screen: &Screen, editor: &Editor, face: &FaceBytes, colour: [f32; 4]) {
+pub(super) fn outline(
+    ui: &Ui,
+    screen: &Screen,
+    editor: &Editor,
+    face: &FaceBytes,
+    colour: [f32; 4],
+) {
     let list = ui.get_background_draw_list();
     if face[0] < 0x10 {
         let corners = editor.shown_corners(face);
@@ -812,7 +819,7 @@ fn end_drag(editor: &mut Editor) {
 }
 
 /// The game's screen place of a place in the window's pixels.
-fn game_place(screen: &Screen, at: [f32; 2]) -> [f64; 2] {
+pub(super) fn game_place(screen: &Screen, at: [f32; 2]) -> [f64; 2] {
     [
         f64::from(at[0] / screen.scale[0]),
         f64::from(at[1] / screen.scale[1]),
@@ -1135,6 +1142,16 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if editor.lines.drag.is_some() {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::lines::cancel(editor);
+        } else if ui.is_mouse_down(MouseButton::Left) {
+            super::lines::follow(editor, screen, at);
+        } else {
+            super::lines::release(editor);
+        }
+        return;
+    }
     if editor.drag.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {
             cancel_drag(editor);
@@ -1173,6 +1190,8 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                         at: begun.from,
                         modifiers: held,
                     });
+                } else if editor.tool == Tool::Line {
+                    super::lines::click(editor, screen, begun.from, ui.current_font_size());
                 } else if editor.tool != Tool::Move {
                     add_corner(editor, &screen.projection, game_place(screen, begun.from));
                 } else if editor.mode == Mode::Corner {
@@ -1192,6 +1211,8 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     click(editor, screen, begun.from, begun.combine == Combine::Add);
                     editor.last_click = begun.from;
                 }
+            } else if !editor.placing && editor.tool == Tool::Line {
+                super::lines::box_select(editor, screen, begun.from, at, begun.combine);
             } else if !editor.placing {
                 super::boxsel::finish(editor, screen, begun.from, at, begun.combine);
             }
@@ -1247,6 +1268,17 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     }
     if ui.is_mouse_clicked(MouseButton::Left) {
         let reach = GRAB * ui.current_font_size() / 13.0;
+        if editor.tool == Tool::Line
+            && super::lines::press(
+                editor,
+                screen,
+                at,
+                ui.current_font_size(),
+                ui.io().key_shift(),
+            )
+        {
+            return;
+        }
         if editor.tool != Tool::Move {
             // A click adds a corner or a point; a drag is a box that chooses faces (the faces chosen
             // lend their lights and their look to what is made).
@@ -1538,6 +1570,9 @@ pub(super) fn make_new(editor: &mut Editor) {
         }
         Tool::Object => {
             editor.refuse("click the ground to put the object there");
+        }
+        Tool::Line => {
+            editor.refuse("nothing made: Apply builds the line being edited");
         }
         Tool::Face => {
             let count = editor.new_corners.len();

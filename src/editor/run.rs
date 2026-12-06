@@ -96,6 +96,7 @@ pub(super) mod key {
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
     pub const FOUR: usize = 0x05;
+    pub const FIVE: usize = 0x06;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -593,6 +594,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_run: Vec::new(),
         wall_height: FIRST_WALL_HEIGHT,
         objects: super::objects::ObjectTool::default(),
+        lines: super::lines::LineTool::default(),
         prefs_bytes: prefs_bytes(race),
         wall_solid: true,
         new_look: Look::default(),
@@ -1452,6 +1454,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         } else if editor.objects.turning.is_some() {
             editor.objects.cancel_turning();
             editor.message = "turn given back".to_owned();
+        } else if editor.tool == Tool::Line
+            && !editor.placing
+            && editor.grab.is_none()
+            && !editor.confirm_close
+        {
+            super::lines::escape(editor);
         } else if editor.placing {
             super::place_car::toggle(editor);
         } else if editor.drag.is_some() {
@@ -1572,7 +1580,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.step_speed(-1);
         }
         if pressed(key::DELETE) {
-            super::panel::toggle_removed(editor);
+            if editor.tool == Tool::Line {
+                super::lines::delete_selected(editor);
+            } else {
+                super::panel::toggle_removed(editor);
+            }
         }
         if pressed(key::TAB) {
             super::panel::switch_mode(editor);
@@ -1583,6 +1595,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 (key::TWO, Tool::Face),
                 (key::THREE, Tool::Wall),
                 (key::FOUR, Tool::Object),
+                (key::FIVE, Tool::Line),
             ] {
                 if pressed(code) {
                     editor.tool = tool;
@@ -1591,6 +1604,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             // Enter makes the new face or wall (Enter keeps a grab: that is below).
             if pressed(key::ENTER) && editor.tool == Tool::Mod {
                 editor.modes.requests.push(super::mode::Request::Confirm);
+            } else if pressed(key::ENTER) && editor.tool == Tool::Line {
+                if let Some(id) = editor.lines.current {
+                    super::lines::apply(editor, id);
+                }
             } else if pressed(key::ENTER) && editor.tool != Tool::Move {
                 super::panel::make_new(editor);
             }

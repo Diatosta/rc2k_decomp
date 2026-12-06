@@ -124,6 +124,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::reference_images::draw(ui, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
         overlay(ui, &screen, editor);
+        super::lines::frame(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
     }
@@ -183,6 +184,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 (Tool::Face, "New face", "2"),
                 (Tool::Wall, "New wall", "3"),
                 (Tool::Object, "New object", "4"),
+                (Tool::Line, "Lines", "5"),
             ] {
                 if ui
                     .selectable_config(format!("{name}  ({key})"))
@@ -453,6 +455,9 @@ fn tool_keys(editor: &Editor) -> String {
         }
         Tool::Wall => {
             "Click the ground along the wall, point after point | Enter makes the wall | drag a box chooses faces | Ctrl+Z undo | F1 help"
+        }
+        Tool::Line => {
+            "Click the ground: a point of the line | click the curve: a point into it | drag a point | box chooses points | Delete | Enter applies | Esc lets go | Ctrl+Z undo | F1 help"
         }
         Tool::Object => {
             "Click the ground to put the object there | R then the mouse turns it (type degrees, Enter keeps, Esc gives back) | Shift+wheel turns 15 degrees | Ctrl+Z undo | F1 help"

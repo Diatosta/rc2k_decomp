@@ -30,6 +30,8 @@ pub enum Tool {
     Wall,
     /// Click the ground to stand a new object of any of the game's kinds on it.
     Object,
+    /// Click the ground to lay a line of points that a fence or a row of objects is built along.
+    Line,
     /// The tool of a mod's mode that is open: its clicks go to the mod's program.
     Mod,
 }
@@ -379,6 +381,8 @@ pub struct Editor {
     pub wall_height: f32,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
+    /// The Lines tool: the line being edited and its chosen points.
+    pub lines: super::lines::LineTool,
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
     /// the session's own edits are laid on them.
     pub prefs_bytes: Vec<u8>,

@@ -200,6 +200,12 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     } else if ui.button("Turn with the mouse (R)") {
         editor.objects.begin_turning();
     }
+    object_grid(ui, editor);
+}
+
+/// The grid of the game's objects (a picture each): the one clicked is the chosen object.
+pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
+    let here = super::objects::kinds_here(editor);
     ui.checkbox("Only this stage's objects", &mut editor.objects.only_here);
     ui.separator();
     let cell = ui.current_font_size() * OBJECT_CELL;
@@ -329,6 +335,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         Tool::Face => face_tool(ui, editor),
         Tool::Wall => wall_tool(ui, editor),
         Tool::Object => object_tool(ui, editor),
+        Tool::Line => super::lines::options(ui, editor),
         Tool::Mod => super::mod_ui::tool_options(ui, editor),
     }
 }

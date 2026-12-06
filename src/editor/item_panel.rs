@@ -21,6 +21,11 @@ const MOST_LISTED: usize = 12;
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     summary(ui, editor);
     ui.separator();
+    // The Lines tool's own section comes first: it is what is worked with, and the long sections
+    // below would push it out of the window.
+    if editor.tool == Tool::Line {
+        tool_section(ui, editor);
+    }
     if ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN) {
         selection(ui, editor);
     }
@@ -35,18 +40,26 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
         browser::section(ui, editor);
     }
+    if editor.tool != Tool::Line {
+        tool_section(ui, editor);
+    }
+    ui.separator();
+    stage_ui::stage_ui(ui, editor);
+}
+
+/// The section of the tool that is up.
+fn tool_section(ui: &Ui, editor: &mut Editor) {
     let tool = match editor.tool {
         Tool::Move => "Tool: Move".to_owned(),
         Tool::Face => "Tool: New face".to_owned(),
         Tool::Wall => "Tool: New wall".to_owned(),
         Tool::Object => "Tool: New object".to_owned(),
+        Tool::Line => "Tool: Lines".to_owned(),
         Tool::Mod => super::mod_ui::tool_name(editor),
     };
     if ui.collapsing_header(format!("{tool}###tool"), TreeNodeFlags::DEFAULT_OPEN) {
         tool_ui::options(ui, editor);
     }
-    ui.separator();
-    stage_ui::stage_ui(ui, editor);
 }
 
 /// The stage and what has been edited in it, and the notice that the scene lags the edits.
