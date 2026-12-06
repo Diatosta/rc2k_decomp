@@ -372,6 +372,8 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     let mut resume = false;
     let result = loop {
         RELOAD.store(false, Ordering::Relaxed);
+        // The stage loaded again with the edits does not show the loading screen over the scene.
+        crate::race::loading_bar_frame::QUIET.store(resume, Ordering::Relaxed);
         let done = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| {
             open(race, o, &opening, resume)
         });
@@ -383,6 +385,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         ));
         resume = true;
     };
+    crate::race::loading_bar_frame::QUIET.store(false, Ordering::Relaxed);
     load::hold_raw(false);
     crate::race::frame_draw::FREE_VIEW.store(false, Ordering::Relaxed);
     crate::mods::stage_redirect::clear();
