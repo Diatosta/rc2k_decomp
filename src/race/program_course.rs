@@ -14,7 +14,7 @@ use crate::programs::course_build::{self, Built};
 use crate::programs::runtime::Limits;
 use rc2k_core::input::scan_codes;
 use rc2k_core::programs::host::{FileError, Files};
-use rc2k_core::programs::key::{self, Digest, HOST_REVISION};
+use rc2k_core::programs::key::{self, Digest, HOST_REVISION, ReadFile};
 use rc2k_core::programs::output::{
     EditorInput, EntryInput, SettingInput, StageInput, course_builder_input_for,
     course_builder_plan_input,
@@ -327,7 +327,7 @@ pub fn build(
         }
         None => match split_of(&chosen) {
             Some(split) => {
-                let Built { result, output, .. } = build_in_phases(
+                let (Built { result, output, .. }, reads) = build_in_phases(
                     o,
                     &chosen,
                     &split,
@@ -335,6 +335,9 @@ pub fn build(
                     &mut |share| progress.mark(share),
                     &mut || {},
                 )?;
+                // The whole course is kept by the whole input, with every file the three calls
+                // read: the next start with nothing changed takes it at once.
+                cache::store(&inputs_key, &reads, &output);
                 (result, output, "built in two phases".to_owned())
             }
             None => {
@@ -567,6 +570,8 @@ struct Split {
     first_key: key::InputsKey,
     /// The entries of the second phase.
     after: Vec<EntryInput>,
+    /// The files the plan read (the document among them).
+    reads: Vec<ReadFile>,
 }
 
 /// The two phases of the build of `chosen`, when the program tells which document its build reads
@@ -586,12 +591,13 @@ fn split_of(chosen: &Chosen) -> Option<Split> {
         fuel: PLAN_FUEL,
         ..Limits::standard()
     };
+    let (recording, plan_reads) = Recording::new(Box::new(BuilderFiles { own: program.own }));
     let answer = course_build::start(
         &chosen.mod_id,
         program.module,
         api,
         ask,
-        Box::new(BuilderFiles { own: program.own }),
+        Box::new(recording),
         limits,
     )
     .and_then(course_build::Building::finish_raw);
@@ -657,6 +663,7 @@ fn split_of(chosen: &Chosen) -> Option<Split> {
         first_input,
         first_key,
         after,
+        reads: plan_reads.reads(),
     })
 }
 
@@ -670,13 +677,17 @@ fn build_first_phase(
     refuse: &dyn Fn(String) -> Refused,
     mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
     working: &mut dyn FnMut(),
-) -> Result<Built, Refused> {
+) -> Result<(Built, Vec<ReadFile>), Refused> {
     let started = std::time::Instant::now();
     let program = crate::mods::course_builder(&chosen.mod_id).map_err(refuse)?;
     let (api, module) = (program.api, program.module);
     let mut files = BuilderFiles { own: program.own };
-    if let Some(built) = cache::lookup(&split.first_key, &mut files)
-        .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok())
+    if let Some((built, reads)) =
+        cache::lookup_with_reads(&split.first_key, &mut files).and_then(|(output, reads)| {
+            course_build::from_output(&chosen.mod_id, output)
+                .ok()
+                .map(|built| (built, reads))
+        })
     {
         mark(100)?;
         crate::program_log::log(&format!(
@@ -684,7 +695,7 @@ fn build_first_phase(
             chosen.rally,
             started.elapsed().as_millis()
         ));
-        return Ok(built);
+        return Ok((built, reads));
     }
     working();
     let (recording, reads) = Recording::new(Box::new(files));
@@ -698,16 +709,18 @@ fn build_first_phase(
     )
     .map_err(|e| refuse(e.to_string()))?;
     let built = wait_for(o, &chosen.rally, building, refuse, mark)?;
-    cache::store(&split.first_key, &reads.reads(), &built.output);
+    let reads = reads.reads();
+    cache::store(&split.first_key, &reads, &built.output);
     BUILDS.fetch_add(1, Ordering::Relaxed);
     crate::program_log::log(&format!(
         "race::program_course: {}: first phase built in {} ms",
         chosen.rally, built.stats.millis
     ));
-    Ok(built)
+    Ok((built, reads))
 }
 
-/// The course of `split` built: the first phase, then the second phase's entries applied to it.
+/// The course of `split` built: the first phase, then the second phase's entries applied to it,
+/// with every file the plan and the two phases read.
 fn build_in_phases(
     o: crate::owners::Owners<'static>,
     chosen: &Chosen,
@@ -715,10 +728,11 @@ fn build_in_phases(
     refuse: &dyn Fn(String) -> Refused,
     mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
     working: &mut dyn FnMut(),
-) -> Result<Built, Refused> {
-    let first = build_first_phase(o, chosen, split, refuse, mark, working)?;
+) -> Result<(Built, Vec<ReadFile>), Refused> {
+    let (first, mut reads) = build_first_phase(o, chosen, split, refuse, mark, working)?;
+    reads.extend(split.reads.iter().cloned());
     if split.after.is_empty() {
-        return Ok(first);
+        return Ok((first, reads));
     }
     let input = course_builder_input_for(
         HOST_REVISION,
@@ -734,22 +748,28 @@ fn build_in_phases(
     )
     .map_err(|e| refuse(format!("the second phase's input {}", e.0)))?;
     let program = crate::mods::course_builder(&chosen.mod_id).map_err(refuse)?;
-    let second = course_build::run(
+    let (recording, second_reads) = Recording::new(Box::new(BuilderFiles { own: program.own }));
+    let second = course_build::start(
         &chosen.mod_id,
         program.module,
         program.api,
         input,
-        Box::new(BuilderFiles { own: program.own }),
+        Box::new(recording),
         Limits::standard(),
     )
+    .and_then(course_build::Building::finish)
     .map_err(|e| refuse(format!("the second phase {e}")))?;
+    reads.extend(second_reads.reads());
+    // One entry per path (the first phase and the plan may read the same file).
+    reads.sort_by(|a, b| a.path.cmp(&b.path));
+    reads.dedup_by(|a, b| a.path == b.path);
     crate::program_log::log(&format!(
         "race::program_course: {}: second phase of {} entries in {} ms",
         chosen.rally,
         split.after.len(),
         second.stats.millis
     ));
-    Ok(second)
+    Ok((second, reads))
 }
 
 /// The program's job for the editor's second phase on `base` (the first phase's output) with
