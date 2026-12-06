@@ -30,6 +30,13 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 struct State {
     /// The sections a course program offered for the next race.
     offered: Option<Vec<Section>>,
+    /// What the stage editor makes the table of: nothing (`None`: the editor leaves the table to
+    /// the course), no table (`Some(None)`) or this one.
+    editing: Option<Option<Vec<Section>>>,
+    /// The stage's own preferences as the race set them up, before any look was written (what the
+    /// stage editor needs).
+    #[cfg(debug_ui)]
+    own: Option<Vec<u8>>,
     /// The table of the race.
     table: Option<Arc<Sections>>,
     ledger: Ledger,
@@ -41,6 +48,9 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     offered: None,
+    editing: None,
+    #[cfg(debug_ui)]
+    own: None,
     table: None,
     ledger: Ledger::new(),
     applied: None,
@@ -93,10 +103,18 @@ pub fn clear() {
 pub fn set_up(race: &Race) -> Result<(), Refused> {
     clear();
     let finish = race.shared.vars().last_checkpoint;
-    let offered = state().offered.clone();
-    let made = match offered {
-        Some(sections) => Some(Sections::new(sections, finish)),
-        None => crate::mods::stage_redirect::current()
+    let (offered, editing) = {
+        #[cfg(debug_ui)]
+        {
+            state().own = Some(race.course.stage_prefs.borrow().to_le_bytes());
+        }
+        let kept = state();
+        (kept.offered.clone(), kept.editing.clone())
+    };
+    let made = match (editing, offered) {
+        (Some(editing), _) => editing.map(|sections| Sections::new(sections, finish)),
+        (None, Some(sections)) => Some(Sections::new(sections, finish)),
+        (None, None) => crate::mods::stage_redirect::current()
             .filter(crate::mods::stage_redirect::Selected::has_sections)
             .map(|stage| from_stage(race, &stage, finish)),
     };
@@ -175,13 +193,76 @@ pub fn apply_look(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(),
         }
         kept.applied = Some(mix);
     }
-    let course = &race.course;
-    let mut bytes = course.stage_prefs.borrow().to_le_bytes();
+    let mut bytes = race.course.stage_prefs.borrow().to_le_bytes();
     table.write_look(&mut bytes, checkpoint);
+    put_prefs(race, scene, &bytes)
+}
+
+#[cfg(debug_ui)]
+/// The stage's own preferences as the race set them up (before any section's look was written):
+/// what the stage editor lays the sections' looks over. `None` before a race was set up.
+pub fn own_prefs() -> Option<Vec<u8>> {
+    state().own.clone()
+}
+
+#[cfg(debug_ui)]
+/// The stage's own preferences when they are not `held` (the stage was loaded again since).
+pub fn own_prefs_other_than(held: &[u8]) -> Option<Vec<u8>> {
+    state()
+        .own
+        .as_ref()
+        .filter(|own| own.as_slice() != held)
+        .cloned()
+}
+
+#[cfg(debug_ui)]
+/// The stage editor takes the table over: `Some(sections)` is the table the race follows from now
+/// on (and when the stage is loaded again), `None` no table at all, the stage's own look. Refused:
+/// the sections are not a table for the course (the reason is in the log).
+pub fn edit(
+    race: &Race,
+    scene: &crate::scene::owner::Scene,
+    sections: Option<Vec<Section>>,
+) -> Result<(), Refused> {
+    let finish = race.shared.vars().last_checkpoint;
+    let table = sections
+        .clone()
+        .map(|sections| Sections::new(sections, finish))
+        .transpose()
+        .map_err(|why| {
+            crate::program_log::log(&format!("race::sections: {why}"));
+            NOT_USABLE
+        })?;
+    let (has_table, own) = {
+        let mut kept = state();
+        kept.editing = Some(sections);
+        kept.applied = None;
+        kept.lights_default = None;
+        kept.table = table.map(Arc::new);
+        let has_table = kept.table.is_some();
+        ACTIVE.store(has_table, Ordering::Release);
+        (has_table, kept.own.clone())
+    };
+    match (has_table, own) {
+        (true, _) => apply_look(race, scene),
+        // No table: the look the race had before any section's was written.
+        (false, Some(own)) => put_prefs(race, scene, &own),
+        (false, None) => Ok(()),
+    }
+}
+
+#[cfg(debug_ui)]
+/// The stage editor is done: the table is the course's own again at the next load.
+pub fn stop_editing() {
+    state().editing = None;
+}
+
+/// `bytes` as the race's preferences, with the light tables made from them.
+fn put_prefs(race: &Race, scene: &crate::scene::owner::Scene, bytes: &[u8]) -> Result<(), Refused> {
     // A preferences file's own rule (`race::stage_prefs`): no rain or snow when it is switched off.
-    let mut prefs = rc2k_core::race::stage_files::StagePrefsFile::from_held(&bytes)?;
+    let mut prefs = rc2k_core::race::stage_files::StagePrefsFile::from_held(bytes)?;
     prefs.clear_precipitation_range(race.shared.work().no_precipitation != 0);
-    course
+    race.course
         .stage_prefs
         .borrow_mut()
         .set_from_le_bytes(prefs.bytes())?;
@@ -205,6 +286,37 @@ fn set_lights(race: &Race, scene: &crate::scene::owner::Scene) {
     for car in &mut race.car_blocks_mut().cars[..8] {
         car.lights_on = now;
     }
+}
+
+#[cfg(debug_ui)]
+/// Where each checkpoint is on the course (the first point of its face, in the course file's
+/// numbers), up to `most` of them: for the stage editor's drawing of the route. Refused: the course
+/// is not held, or a checkpoint's face or point is outside it.
+pub fn checkpoint_places(
+    race: &Race,
+    most: usize,
+) -> Result<Vec<[i32; 3]>, crate::errors::BadInput> {
+    let count = (race.shared.vars().checkpoint_count as usize).min(most);
+    let checkpoints = race.shared.checkpoints();
+    crate::race::course_places::with_faces_and_points(
+        &race.course.stage.course,
+        |faces, points| {
+            let outside =
+                crate::errors::BadInput("a checkpoint's face or point is outside the course");
+            let mut places = Vec::with_capacity(count);
+            for c in 0..count {
+                let face = crate::race::checkpoints_store::face(checkpoints, c);
+                let point = faces((face << 6).wrapping_add(4) as usize).ok_or(outside)?;
+                let at = point.wrapping_mul(12) as usize;
+                let (Some(x), Some(y), Some(z)) = (points(at), points(at + 4), points(at + 8))
+                else {
+                    return Err(outside);
+                };
+                places.push([x as i32, y as i32, z as i32]);
+            }
+            Ok(places)
+        },
+    )?
 }
 
 /// The skies to draw for the car whose view it is (`None`: the stage's own, drawn as ever).

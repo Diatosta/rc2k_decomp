@@ -527,6 +527,35 @@ both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a 
 24576 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
 is refused whole at start, naming the file, when its stage is not.
 
+## Sections: look and weather along a stage
+
+The Tools window's **Sections** button (under "Extras") opens the Sections window. A stage of a mod can be cut into
+[sections](Course-sections): stretches between two checkpoints, each with a look of its own (light, fog, sun,
+the cars' lights, rain or snow and the sky) that changes gradually between two checkpoints or all at once.
+
+- **The list** shows each section with where it starts, whether it has a look of its own and where its look changes.
+  The first section always begins at checkpoint 0.
+- **Add a section**: the checkpoint it starts at is typed, or "Here" (the checkpoint nearest the camera, the one the
+  preview follows), or "Pick on the route" and a click on a dot of the route (a right click gives up). A name, and
+  "Look of": the stage's own look, any stage of the game's, or a stage of a mod's. Where there is room the look comes in over the 20
+  checkpoints before the section.
+- **The selected section**: its name, its start, "The look changes gradually" with the number of checkpoints it takes
+  (it is the section's own where the section starts; at most the room after the section before), its sky (the stage's object slot), a
+  look to take (another stage's, whole) and the look's figures: the dark, lit and fog colours, the light's level and
+  strength, the sky's and sun's turn, the sun's height, how much rain or snow (least and most) and whether it is snow,
+  and whether the cars' lights are on. Delete takes the section away (the blend of the one after it with it, when it no longer fits).
+- **On the route**: while the window is open each section is drawn along the route in its colour, a gradual change
+  thick and passing from one colour to the next, the sections' starts with a name, the camera's checkpoint in white.
+- **The preview**: "Show the look at the camera" makes the scene wear the look in force at the checkpoint nearest the
+  camera (the same look the race puts on at a car's place), and the sky of the section; off, the stage's own look.
+- **Undo and Redo** buttons of the window (Ctrl+Z and Ctrl+Y while the window is the one in use) take back steps; dragging a slider is one step.
+- **Saving** (Ctrl+S) writes `sections.toml` and the look files (`<name>.look`, a copy of the stage's own settings
+  with the look's fields) into the stage's folder, which the race reads as it reads a hand-written file; a stage with no
+  sections (one section with the stage's own look) has neither file. A stage of the game is edited as an
+  edit list, which keeps no sections: the Sections window works there too, and the sections go into the stage "New stage of
+  a mod from this one" makes (a plain save of the edits says they are not in the file). A refused section (one that starts at
+  or before the section before, a blend that begins before the section before's, a section at or past the finish) says why.
+
 ## The edit list
 
 `srclvls/levelNN/cdat00c.edit.toml` in the mod (`NN` the stage's two digits), beside where the

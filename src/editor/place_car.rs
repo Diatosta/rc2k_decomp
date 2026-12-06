@@ -146,6 +146,7 @@ pub(super) fn follow_camera(
     )?;
     race.car_blocks_mut().cars[usize::try_from(CAR).unwrap_or(0)].checkpoint = nearest;
     editor.route_at = Some(at);
+    editor.sections.here = Some(nearest);
     // The look of the section the checkpoint is in (its draw distance, fog and sky) is the one the
     // course is drawn with, as a race puts it on before each tick.
     crate::race::sections::apply_look(race, scene)?;

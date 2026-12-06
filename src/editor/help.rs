@@ -23,7 +23,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 14] = [
+const TOPICS: [Topic; 15] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -309,6 +309,28 @@ const TOPICS: [Topic; 14] = [
             ("Start", "saves"),
             ("Back and Start together", "close"),
         ])],
+    },
+    Topic {
+        name: "Sections",
+        blocks: &[
+            Block::Text(
+                "A stage can be cut into sections at checkpoints, each with its own look: light, fog colour, sun, the cars' lights, rain or snow and the sky. The look changes gradually between two checkpoints, or all at once where the section starts. The Sections button of the Tools window opens the window.",
+            ),
+            Block::Heading("Add a section"),
+            Block::Bullets(&[
+                "Choose the checkpoint it starts at: type it, press Here (the checkpoint nearest the camera) or Pick on the route and click a dot of the route.",
+                "Choose whose look it takes (the stage's own, a stage of the game or of a mod) and press Add the section. The look comes in over the 20 checkpoints before it where there is room.",
+                "Then choose the section in the list and change its name, its start, how many checkpoints the look takes to come in, its sky slot and the look's colours, light, sun, weather and the cars' lights.",
+            ]),
+            Block::Heading("On the route"),
+            Block::Text(
+                "While the window is open the route is drawn in the scene: each section in a colour, a blend thick and passing from the colour before to its own. Show the look at the camera makes the scene wear the look in force where the camera is (the same the race uses); switch it off to see the stage's own.",
+            ),
+            Block::Heading("Saving"),
+            Block::Text(
+                "The sections are saved with the stage of the mod (Ctrl+S): sections.toml and the .look files in the stage's folder. A stage of the game keeps none: make a stage of the mod from it (the Item panel's New stage of a mod from this one) and the sections go into it. Undo and Redo of the window (or Ctrl+Z / Ctrl+Y while it is the window in use) take its steps back.",
+            ),
+        ],
     },
 ];
 

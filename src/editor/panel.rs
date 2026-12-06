@@ -166,6 +166,9 @@ pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
 
 /// Undo: the step made last, of the stage's edits or of an open mode's document.
 pub(super) fn undo(editor: &mut Editor) {
+    if super::sections_ui::undo_sections(editor, false) {
+        return;
+    }
     if super::mod_ui::undo_document(editor) {
         return;
     }
@@ -175,6 +178,9 @@ pub(super) fn undo(editor: &mut Editor) {
 }
 
 pub(super) fn redo(editor: &mut Editor) {
+    if super::sections_ui::undo_sections(editor, true) {
+        return;
+    }
     if super::mod_ui::redo_document(editor) {
         return;
     }
@@ -246,7 +252,11 @@ fn save_edits(editor: &mut Editor) -> Result<String, String> {
         })?;
     let done = save::save(&list, &editor.mod_id)?;
     editor.session.saved();
-    Ok(done)
+    // A stage of the game keeps no sections: the player is told they are not in the file.
+    Ok(match super::sections_ui::not_kept(editor) {
+        Some(note) => format!("{done}; {note}"),
+        None => done,
+    })
 }
 
 /// The course file the editor's image makes: the faces taken away left out, in the plain format
@@ -288,6 +298,8 @@ pub(super) fn put_stage(
     file: Vec<u8>,
     new: bool,
 ) -> Result<String, String> {
+    // The sections are checked before anything is written.
+    let sections = super::sections_ui::plan(editor)?;
     let done = save::save_stage(&editor.mod_id, name, display, editor.stage, &file, new)?;
     editor.target = Target::Stage(StageTarget {
         name: name.to_owned(),
@@ -295,7 +307,10 @@ pub(super) fn put_stage(
     });
     editor.rebase = Some(file);
     editor.keep_message = true;
-    Ok(done)
+    match super::sections_ui::commit(editor, name, sections)? {
+        Some(line) => Ok(format!("{done}; {line}")),
+        None => Ok(done),
+    }
 }
 
 /// The next face the last click met, farther along its line of sight.
@@ -1199,6 +1214,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     if ui.io().want_capture_mouse() {
+        return;
+    }
+    if super::sections_ui::pick_click(ui, screen, editor) {
         return;
     }
     // The wheel moves the camera along the view, a step a notch (a notch comes over several frames).

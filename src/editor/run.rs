@@ -403,6 +403,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::race::frame_draw::FREE_VIEW.store(false, Ordering::Relaxed);
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
+    super::sections_ui::finish();
     let quit_after = state::lock().as_ref().is_some_and(|e| e.quit_after);
     state::close();
     if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
@@ -471,6 +472,26 @@ fn prefs_bytes(race: &Race) -> Vec<u8> {
     race.course.stage_prefs.borrow().to_le_bytes()
 }
 
+/// The sections window's state: the stage's own look as the race set it up and, for a stage of a
+/// mod that has a `sections.toml`, the sections it holds.
+fn sections_of(race: &Race, target: &Target) -> super::sections_ui::State {
+    let own = crate::race::sections::own_prefs().unwrap_or_else(|| prefs_bytes(race));
+    let read = crate::mods::stage_redirect::current()
+        .filter(|stage| matches!(target, Target::Stage(_)) && stage.has_sections())
+        .map(|stage| {
+            let id = stage.def.id.clone();
+            let text = stage
+                .read_file(rc2k_core::mods::sections::FILE)
+                .and_then(|bytes| {
+                    String::from_utf8(bytes).map_err(|_| "sections.toml is not text".to_owned())
+                })?;
+            rc2k_core::stage_edit::sections::SectionsDoc::read(&id, &text, &own, |file| {
+                stage.read_file(file)
+            })
+        });
+    super::sections_ui::State::new(own, read)
+}
+
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
 /// image (a whole stage of a mod has none: its course file has everything).
 fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
@@ -531,6 +552,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         .collect();
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
+    let sections = sections_of(race, target);
     let mut editor = Editor {
         stage,
         target: target.clone(),
@@ -633,6 +655,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         mod_overlays: super::mod_overlays::ModOverlays::default(),
         modes: super::mode::ModState::default(),
         program: None,
+        sections,
     };
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
@@ -2039,6 +2062,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             editor.views.prepare(&o, &mut editor.camera);
             show_camera(race, &editor.camera);
+            super::sections_ui::sync(race, o.scene, editor)?;
             super::place_car::follow_camera(race, o.scene, editor)?;
         }
         silence_controls(o);

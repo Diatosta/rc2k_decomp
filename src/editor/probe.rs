@@ -43,6 +43,11 @@ pub enum Request {
     Sound,
     /// The editor's state in a line or two.
     Info,
+    /// The camera put behind a checkpoint of the route, looking along the route, for the sections'
+    /// preview; the answer is where the checkpoint is (metres).
+    Checkpoint(u32),
+    /// The sections the editor holds and the checkpoint the camera is at.
+    Sections,
 }
 
 static ASKED: Mutex<Option<(String, Request)>> = Mutex::new(None);
@@ -114,8 +119,14 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
         Some("sound") => Ok(Request::Sound),
         Some("car") => Ok(Request::Car),
         Some("info") => Ok(Request::Info),
+        Some("checkpoint") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Checkpoint)
+            .ok_or_else(|| "a checkpoint's number expected".to_owned()),
+        Some("sections") => Ok(Request::Sections),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | checkpoint N | sections | info"
                 .to_owned(),
         ),
     }
@@ -202,6 +213,8 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 corners.join("; ")
             )
         }
+        Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),
+        Request::Sections => super::sections_ui::describe(editor),
         Request::Fades => {
             let table = editor.texture_table();
             let is_fade = |t: u16| table.get(usize::from(t)).is_some_and(|&k| k >= FADE_KINDS);

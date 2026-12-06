@@ -213,3 +213,62 @@ pub fn save_stage_picture(
     WROTE.store(true, Ordering::Relaxed);
     Ok(())
 }
+
+/// The stage `stage_name`'s sections written into its folder in the mod `mod_id`: `sections.toml`
+/// and the look files `saved` names, and the look files nothing names any more taken away. With
+/// `saved` none, the sections' file and the look files in `held` (what the folder had) are taken
+/// away. The line to tell the player. Refused, with the reason: a stage not saved in the mod yet, a
+/// file that cannot be written.
+pub fn save_sections(
+    mod_id: &str,
+    stage_name: &str,
+    saved: Option<&rc2k_core::stage_edit::sections::Saved>,
+    held: &[String],
+) -> Result<String, String> {
+    use rc2k_core::mods::sections::{FILE, is_look_file};
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let stage_folder = folder.join("stages").join(stage_name);
+    if !stage_folder.is_dir() {
+        return Err(format!(
+            "the stage {stage_name} is not saved in mods/{mod_id} yet: save it first"
+        ));
+    }
+    let take_away = |file: &str| -> Result<(), String> {
+        let path = stage_folder.join(file);
+        if (is_look_file(file) || file == FILE) && path.is_file() {
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(())
+    };
+    let write = |file: &str, bytes: &[u8]| -> Result<(), String> {
+        let path = stage_folder.join(file);
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let line = match saved {
+        Some(saved) => {
+            for (file, bytes) in &saved.looks {
+                write(file, bytes)?;
+            }
+            write(FILE, saved.text.as_bytes())?;
+            for file in &saved.gone {
+                take_away(file)?;
+            }
+            format!(
+                "{} section(s) saved in mods/{mod_id}/stages/{stage_name} with {} look file(s)",
+                saved.text.matches("[[section]]").count(),
+                saved.looks.len()
+            )
+        }
+        None => {
+            take_away(FILE)?;
+            for file in held {
+                take_away(file)?;
+            }
+            format!(
+                "the stage {stage_name} has no sections now: their files in mods/{mod_id} are gone"
+            )
+        }
+    };
+    WROTE.store(true, Ordering::Relaxed);
+    Ok(line)
+}

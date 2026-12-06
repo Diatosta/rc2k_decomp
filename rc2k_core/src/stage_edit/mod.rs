@@ -34,6 +34,7 @@ pub mod place;
 pub mod rebuild;
 pub mod reference_picture;
 pub mod references;
+pub mod sections;
 pub mod selection;
 pub mod session;
 pub mod texture_catalogue;

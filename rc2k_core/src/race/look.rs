@@ -14,7 +14,8 @@ pub fn dword(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-fn set_dword(bytes: &mut [u8], at: usize, value: u32) {
+/// Writes the dword at `at` of a preferences file.
+pub fn set_dword(bytes: &mut [u8], at: usize, value: u32) {
     bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
 }
 
