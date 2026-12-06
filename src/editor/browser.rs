@@ -319,6 +319,11 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
         }
         ui.same_line();
         ui.group(|| {
+            if texture == 0 {
+                ui.text(format!("Face's {what}: none"));
+                ui.text_disabled("Only the picture over it is drawn (as the game's water faces).");
+                return;
+            }
             ui.text(format!("Face's {what}: number {texture}"));
             match id {
                 Some(ref id) => {
@@ -333,6 +338,31 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
                 }
                 None => ui.text_disabled("Not in the stage's table."),
             }
+        });
+    }
+}
+
+/// The "None" button: the picture the list is put on (the face's own or the one over it) taken off
+/// the selected faces. A face with no picture of its own shows only the picture over it, as the
+/// game's water faces do.
+fn none_button(ui: &Ui, editor: &mut Editor) {
+    let over = editor.texture_target == super::over_ui::TextureTarget::Over;
+    if ui.button(if over {
+        "None: no picture over it"
+    } else {
+        "None: no picture of its own"
+    }) {
+        if over {
+            super::over_ui::remove(editor);
+        } else {
+            super::panel::retexture_selected(editor, 0);
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(if over {
+            "Takes the picture over the face's own off the selected faces (one undo step)."
+        } else {
+            "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
         });
     }
 }
@@ -508,6 +538,7 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     let scale = ui.current_font_size() / 13.0;
     let side = b.side * scale;
     let cell = side + GAP * scale;
+    none_button(ui, editor);
     let chosen = editor
         .chosen_texture
         .and_then(|t| id_of_texture(editor, table, t));

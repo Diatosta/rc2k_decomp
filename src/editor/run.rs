@@ -564,6 +564,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_solid: true,
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
+        light_seen: None,
         light_step: DEFAULT_LIGHT_STEP,
         goto_view: String::new(),
         texture_target: Default::default(),

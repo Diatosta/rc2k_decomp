@@ -40,7 +40,7 @@ pub(super) fn sections(ui: &Ui, editor: &mut Editor) {
         if !section_shown(spec.when, have) {
             continue;
         }
-        let header = format!("{}##panel{n}", section_header(&open.mod_name, &spec.title));
+        let header = format!("{}###panel{n}", section_header(&open.mod_name, &spec.title));
         if !ui.collapsing_header(header, TreeNodeFlags::DEFAULT_OPEN) {
             continue;
         }
@@ -163,7 +163,7 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
         return;
     };
     let header = format!(
-        "{}##entries",
+        "{}###entries",
         section_header(
             &open.mod_name,
             &format!("Entries ({})", open.document.len())

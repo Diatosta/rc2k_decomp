@@ -19,9 +19,6 @@ const ITEM_WIDTH: f32 = 340.0;
 const SHELF_WIDTH: f32 = 190.0;
 const ITEM_SHARE: f32 = 0.42;
 const SHELF_SHARE: f32 = 0.26;
-/// The flags of the windows the player moves by their title bars: the editor moves them (`Float`),
-/// so that they stop at the display's edge, and they do not fold up.
-pub(super) const MOVED_BY_US: WindowFlags = WindowFlags::NO_MOVE.union(WindowFlags::NO_COLLAPSE);
 /// The look of the window's background.
 const BACKGROUND: f32 = 0.82;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
@@ -170,9 +167,10 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         [frame.shelf_width(), frame.panel_height()],
         when,
     );
-    ui.window("Tools##edit_shelf")
+    let drawn = ui
+        .window("Tools##edit_shelf")
         .opened(&mut open)
-        .flags(MOVED_BY_US)
+        .flags(editor.panels.shelf_at.flags())
         .size(size, grown)
         .position(at, put)
         .bg_alpha(BACKGROUND)
@@ -339,6 +337,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 editor.panels.help = !editor.panels.help;
             }
         });
+    editor.panels.shelf_at.collapsed = drawn.is_none();
     editor.panels.shelf = open;
 }
 
@@ -354,9 +353,10 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let first = [frame.width - width - frame.gap, frame.top];
     let (at, put) = frame.place(&editor.panels.item_at, ui, first, when);
     let (size, grown) = frame.sized(&editor.panels.item_at, [width, frame.panel_height()], when);
-    ui.window("Item##edit_item")
+    let drawn = ui
+        .window("Item##edit_item")
         .opened(&mut open)
-        .flags(MOVED_BY_US)
+        .flags(editor.panels.item_at.flags())
         .size(size, grown)
         .position(at, put)
         .bg_alpha(BACKGROUND)
@@ -364,6 +364,7 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             editor.panels.item_at.track(ui);
             item_panel::draw(ui, editor);
         });
+    editor.panels.item_at.collapsed = drawn.is_none();
     editor.panels.item = open;
 }
 

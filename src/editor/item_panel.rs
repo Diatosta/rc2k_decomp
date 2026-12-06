@@ -41,7 +41,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
         Tool::Wall => "Tool: New wall".to_owned(),
         Tool::Mod => super::mod_ui::tool_name(editor),
     };
-    if ui.collapsing_header(format!("{tool}##tool"), TreeNodeFlags::DEFAULT_OPEN) {
+    if ui.collapsing_header(format!("{tool}###tool"), TreeNodeFlags::DEFAULT_OPEN) {
         tool_ui::options(ui, editor);
     }
     ui.separator();
@@ -303,9 +303,30 @@ fn light(ui: &Ui, editor: &mut Editor) {
             None => "Pick corners (Tab) or faces to light them.".to_owned(),
             Some((low, high)) if low == high => format!("{} point(s), light {low}", points.len()),
             Some((low, high)) => {
-                format!("{} point(s), light mixed ({low} to {high})", points.len())
+                format!("{} point(s), light mixed {low}..{high}", points.len())
             }
         });
+    }
+    // The field shows the light the picked corners have now (the first corner's, when they differ),
+    // whenever the pick or their light changes; typing in it changes neither.
+    let shown = range.map(|range| {
+        let first = points
+            .iter()
+            .find_map(|&p| {
+                light_range(&editor.image, &editor.users, &[p], |f| {
+                    !editor.session.is_removed(f)
+                })
+            })
+            .map_or(range.0, |(low, _)| low);
+        (points.clone(), range, first)
+    });
+    if let Some((places, range, first)) = shown {
+        if editor.light_seen.as_ref() != Some(&(places.clone(), range)) {
+            editor.light_value = i32::from(first);
+            editor.light_seen = Some((places, range));
+        }
+    } else {
+        editor.light_seen = None;
     }
     let _off = ui.begin_disabled_with_cond(range.is_none());
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);

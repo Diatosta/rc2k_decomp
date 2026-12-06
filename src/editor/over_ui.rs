@@ -122,7 +122,7 @@ pub(super) fn put_texture(editor: &mut Editor, texture: u16) {
 }
 
 /// The picture over the selected faces' own taken away.
-fn remove(editor: &mut Editor) {
+pub(super) fn remove(editor: &mut Editor) {
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
