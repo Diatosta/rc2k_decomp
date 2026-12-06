@@ -17,10 +17,6 @@ use crate::system::owner::System;
 /// `race::seal_stage_time` turns the first car's time by it). It is what makes a stage time in the
 /// saved results depend on the replay it came from, so a time cannot be edited alone. Kept apart
 /// from the sound dwords around it.
-// The index (`crate::test_support::own::race().shared.replay_file().index.dwords()`) is 0x3850 bytes.
-const _: () = assert!(
-    crate::race::replay_file_store::INDEX_DWORDS * 4 == rc2k_core::race::replay_v2::OWN_INDEX_LEN
-);
 pub const MOST_BLOCKS: u32 = rc2k_core::race::replay_v2::MOST_BLOCKS;
 pub const BLOCK_LEN: u32 = 0x2810;
 pub const HEADER_LEN: u32 = 0x430;
@@ -250,9 +246,8 @@ pub(super) fn write_chunk_of(file: FileId, block: &[u8]) -> Result<(u32, bool), 
     )
 }
 
-/// The replay index's dword `k` (offset and size a block). A block count past
-/// the index's 1800 (a broken file) reads on past it: the index ends the file block's record, so
-/// there is nothing to read and it is refused.
+/// The replay index's dword `k` (offset and size a block). A block past the index's room (a broken
+/// file) has nothing to read and is refused.
 pub fn block_place(race: &Race, k: usize) -> Result<u32, BadInput> {
     race.shared
         .replay_file()
@@ -260,7 +255,7 @@ pub fn block_place(race: &Race, k: usize) -> Result<u32, BadInput> {
         .block_places
         .get(k)
         .copied()
-        .ok_or(BadInput("the replay index: a block past the 1800"))
+        .ok_or(BadInput("the replay index: a block past its room"))
 }
 
 /// Writes the block (`block`, 0x2810 bytes) as a chunk; its offset and size (negative when packed)
@@ -272,6 +267,9 @@ pub fn write_replay_block(race: &Race, system: &System, replay: &Replay) -> Resu
     if n >= MOST_BLOCKS {
         return Err(BadInput("the replay's index is full already").into());
     }
+    // The tables have room for the block and the next one's marks.
+    shared.replay_file_mut().index.ensure_blocks(n + 1);
+    race.viewer_buffers_mut().ensure_blocks(n + 1);
     shared.replay_file_mut().index.block_places[2 * n as usize] =
         replay.replay_view().file_offset.get();
     let Some(file) = shared.replay_file_id() else {
@@ -282,12 +280,12 @@ pub fn write_replay_block(race: &Race, system: &System, replay: &Replay) -> Resu
         shared.replay_file_mut().index.block_places[2 * n as usize + 1] = written;
         // Logic in `rc2k_core::race::replay::block_written`.
         let (size, full) = rc2k_core::race::replay::block_written(written, n, MOST_BLOCKS);
-        replay
-            .replay_view()
-            .file_offset
-            .set(replay.replay_view().file_offset.get().wrapping_add(size));
+        let next = replay.replay_view().file_offset.get().wrapping_add(size);
+        replay.replay_view().file_offset.set(next);
         shared.replay_file_mut().index.block_count = n + 1;
-        full
+        // The blocks' places are 31 bits (the viewer seeks to them signed): a file that has
+        // reached them, or could with its index, is full.
+        full || !rc2k_core::race::replay_v2::room_after(next, n + 1)
     };
     if failed {
         // The block is done with (written, or lost with the file): closing must not pad it out
@@ -454,6 +452,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     let extension_bytes = extension.to_bytes();
     header.set_u32(EXT_LEN_AT, extension_bytes.len() as u32);
     shared.replay_file_mut().index.clear();
+    race.viewer_buffers_mut().ensure_blocks(0);
     shared.replay_file_mut().index.magic = INDEX_MAGIC;
     race.viewer_buffers_mut().block_used = 0;
     replay.replay_view().frames_in_block.set(0);

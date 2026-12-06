@@ -216,7 +216,7 @@ The last `0x3850` bytes of the file.
 | --- | --- | --- | --- |
 | `0x00` | 4 | text | `RCIB` |
 | `0x04` | 4 | u32 | The first car's stage time, scrambled with the sealed part's checksum (see "The scrambled stage time"). |
-| `0x08` | 4 | u32 | Number of blocks, 1 .. 1800. |
+| `0x08` | 4 | u32 | Number of blocks, 1 .. 1800 (5400 in the own format, more with the long index below). |
 | `0x0C` | 4 | u32 | Number of steps recorded. In a recording it is 100 × the number of blocks: the last block is filled up to 100 steps when the file is closed. |
 | `0x10` | `0x3840` | 1800 × (u32, i32) | For each block: its offset from the start of the file, and its size. |
 
@@ -401,7 +401,7 @@ The code is `rc2k_core/src/race/replay_v2.rs` (the format, with its tests) and `
 | Header | `0` | The original's `0x430` header with its own magic `RC2R` at `0x000` and version `0x00020000` at `0x008`. Everything else is as described above (name, settings, sealed part, physics switches). The dword at `0x1B0` (zero in the original) is the length of the extension. |
 | Extension | `0x430` | `EXT_LEN` bytes of sections (below). |
 | Blocks | after the extension | One second each, packed as the original's are. Each block is the original's block with the extra tape (`0x2E50` bytes), then the **tail** (`0xCAA4` bytes): `0xF8F4` in all. |
-| Index | the file's last `0xA8D0` (43216) bytes | The original's index with room for 5400 blocks (90 minutes): `RCIB`, the sealed time, the block count, the steps, then 5400 (offset, size) pairs, the unused ones zero. |
+| Index | the file's last `0xA8D0` (43216) bytes, or longer for a replay of more than 5400 blocks (see "A replay of any length") | The original's index with room for 5400 blocks (90 minutes): `RCIB`, the sealed time, the block count, the steps, then 5400 (offset, size) pairs, the unused ones zero. |
 
 Because the blocks and the index are the original's in kind (the index only longer), the viewer's cutting, pasting, camera editing and
 saving work on a replay of either format.
@@ -413,7 +413,7 @@ sections. The sections of this version:
 | Tag | Bytes | Meaning |
 | --- | --- | --- |
 | `CARS` | `4 + 0x30` a car | A u32 count (up to 8), then for each car: u32 car model, u32 flags, `0x20` bytes of the driver's name (zero padded), then `0x10` reserved zero bytes. The flags: 1 a human player's car, 2 a computer car, 4 driven on the machine that recorded (its inputs and its driver's state are in the file), 8 not driven there: its motion is recorded at each step, 16 the car of the machine that recorded. |
-| `BLKS` | 24 | u32s: the block's size when unpacked, the cars whose state the original's part of a block holds (4), the steps in a block (100), a mask of the cars recorded by their motion, the room the motion has in a block (`42000`), the blocks the index holds (5400). A reader checks them and refuses a file made for another layout. |
+| `BLKS` | 24 | u32s: the block's size when unpacked, the cars whose state the original's part of a block holds (4), the steps in a block (100), a mask of the cars recorded by their motion, the room the motion has in a block (`42000`), the blocks the usual index holds (5400; a longer replay's index is as the next paragraphs say). A reader checks them and refuses a file made for another layout. |
 | `NEXT` | text | A note for readers: what the sound and the split-screen layout use (see "Sound and the split screen"). |
 | `MODS` | `4 + 0x38` a mod | Only in a race made with [mods](Mods): a u32 count (up to 64), then for each mod in force, in their order: `0x20` bytes of the mod's id (zero padded), u32 major, minor and patch of its version, u64 fingerprint of its behaviour files, u32 set of the areas it has files in (bit 0 course files, 1 car models, 2 scenery models, 3 menu models, 4 unused files, 5 pictures, 6 sounds, 7 tunes, 8 films, 9 maps, 10 language files, 11 data files). After the records, only when a mod has settings that change play: UTF-8 text, a line `<mod id> <setting id>=<value>\n` for each (the value as `true`, a number or a choice's id; at most 16 KiB), which are the values the race was made with. A damaged section makes the file unreadable. A race made with no mod has no such section and its bytes are as ever. |
 | `RALY` | the text | Only in a race in a rally a [mod](Mods) adds: its content id as text, `modid:rally` (a damaged one makes the file unreadable). |
@@ -461,6 +461,8 @@ players only), 4 and up the third player and on (4 the third, 5 the fourth, ... 
 driven on the recording machine, seven are recorded by their motion: about 1.5 to 2 MB a minute at the most (the
 room of `42000` bytes a second bounds it at 2.5 MB a minute). A race of eight cars on one machine records
 their states once a second, about 0.5 MB a minute. The index holds 5400 blocks (90 minutes), three times the original's, so a long stage is not cut short; a race that fills it is closed there. The original's twin of a replay longer than 1800 blocks is written cut at its first 1800 blocks (30 minutes), as the original's recording would have ended; the own-format file keeps it whole.
+
+**A replay of any length.** A replay of 5400 blocks or fewer has the usual index above, byte for byte as before. A longer one (the connected rally's race takes about 96 minutes, a 3 hour race 10800 blocks) has an index of exactly its blocks: `RCIB`, the sealed time, the block count, the steps, the (offset, size) pairs of every block, and then the **trailer**, eight bytes: the block count again (a u32) and the text `RCLN`. A reader looks at the file's last four bytes: `RCLN` says the index begins `16 + 8 x blocks + 8` bytes before the end; anything else is the usual index. The extension is the same (`BLKS` still says 5400, the usual index's room), so a program that does not know the long index reads the end of such a file as a usual index, finds no `RCIB` there and calls the file damaged; it plays nothing wrong. The file's offsets and its size stay below 2 GiB (the places are signed 32 bits): a recording that would pass it is closed there, which is about 25 hours of one car. The viewer's tables (the places, the cameras of each block, the undo and the clipboard) are as long as the replay needs, 8 bytes a block each: a 3 hour replay holds about half a megabyte of them (the index's and the five tables') in memory beside the block being played; the blocks themselves stay in the file and are read one at a time. A block takes about KBPERBLOCK KB in the file, so 3 hours take about GBTHREE GB on disk.
 
 **Reading.** The viewer reads both formats: the version at `0x008` tells which (`0x50400` and `0x50401` the
 original's, `0x00020000` this one). The replays list marks a slot "old" (after its name) when it has only the original's

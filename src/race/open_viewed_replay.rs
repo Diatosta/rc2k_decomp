@@ -17,7 +17,10 @@ use crate::files::handle;
 use crate::race::owner::Race;
 use crate::race::replay_path::replay_path;
 
-use rc2k_core::race::replay_v2::{CARS_AT, MAGIC_AT, VERSION_AT};
+use rc2k_core::race::replay_v2::{
+    BASE_BLOCKS, CARS_AT, MAGIC_AT, OWN_INDEX_LEN, TRAILER_LEN, VERSION_AT, own_index_len,
+    trailer_blocks,
+};
 use rc2k_core::race::viewer_flow::{HEADER_LEN, INDEX_LEN};
 
 /// How opening a replay went.
@@ -158,16 +161,28 @@ pub fn open_viewed_replay(
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         return Ok(Opened::Refused(why));
     }
-    // The index is the file's last bytes: 0x3850 bytes in the old format, larger in the own one.
-    let (index_len, most) = if own {
-        (
-            rc2k_core::race::replay_v2::OWN_INDEX_LEN as u32,
-            rc2k_core::race::replay_v2::MOST_BLOCKS,
-        )
+    // The index is the file's last bytes: 0x3850 bytes in the old format; in the own one the usual
+    // index (`BASE_BLOCKS` blocks), or the long one a replay of more blocks has, whose trailer
+    // (the file's last eight bytes) says how long it is. `index_len` is what is read into the
+    // index, `back` how far from the end it begins.
+    let (back, index_len, most) = if own {
+        let blocks = handle::seek(file, -(TRAILER_LEN as i32), 2).and_then(|_| {
+            let mut last = [0u8; TRAILER_LEN];
+            let (_, failed) = handle::read_slice(file, &mut last);
+            (!failed).then(|| trailer_blocks(last)).flatten()
+        });
+        match blocks {
+            Some(blocks) => (
+                own_index_len(blocks) as u32,
+                (own_index_len(blocks) - TRAILER_LEN) as u32,
+                blocks,
+            ),
+            None => (OWN_INDEX_LEN as u32, OWN_INDEX_LEN as u32, BASE_BLOCKS),
+        }
     } else {
-        (INDEX_LEN, rc2k_core::race::replay::MOST_BLOCKS)
+        (INDEX_LEN, INDEX_LEN, rc2k_core::race::replay::MOST_BLOCKS)
     };
-    let at = handle::seek(file, index_len.wrapping_neg() as i32, 2);
+    let at = handle::seek(file, back.wrapping_neg() as i32, 2);
     shared.replay_file_mut().index.clear();
     // The index is read only where the seek to it worked.
     let read = at.map(|_| {
@@ -195,6 +210,7 @@ pub fn open_viewed_replay(
     }
     // The block count is positive here (`index_blocks` refused the others).
     let block_count = shared.replay_file().index.block_count;
+    race.viewer_buffers_mut().ensure_blocks(block_count);
     for block in 0..block_count {
         if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, block) }? {
             return failed();

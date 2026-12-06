@@ -11,8 +11,6 @@ use crate::race::owner::Race;
 
 /// The slot number of `var\tmprpl` as it is.
 pub const LAST_RACE: u32 = 0xDE;
-/// The length of a camera table: `MOST_BLOCKS` blocks of 8 bytes.
-pub const TABLE_LEN: usize = 8 * rc2k_core::race::viewer::MOST_BLOCKS as usize;
 /// A byte of the blocks' cameras (8 bytes a block), met by its offset from the first block's
 /// cameras. The offset is not checked against the table: a camera step from camera 0 reads the
 /// byte before it, the last byte of the replay block read (`block`, which ends where the cameras
@@ -35,8 +33,7 @@ impl CameraByte {
         let buffers = race.viewer_buffers();
         match self.0 {
             u32::MAX => Ok(buffers.block[BLOCK_LAST].to_le_bytes()[3]),
-            n if (n as usize) < TABLE_LEN => Ok(buffers.camera_byte(n as usize)),
-            _ => Err(BadInput(what)),
+            n => buffers.camera_byte(n as usize).ok_or(BadInput(what)),
         }
     }
 
@@ -49,10 +46,7 @@ impl CameraByte {
                 buffers.block[BLOCK_LAST] = u32::from_le_bytes(bytes);
                 Ok(())
             }
-            n if (n as usize) < TABLE_LEN => {
-                buffers.set_camera_byte(n as usize, value);
-                Ok(())
-            }
+            n if buffers.set_camera_byte(n as usize, value) => Ok(()),
             _ => Err(BadInput(what)),
         }
     }

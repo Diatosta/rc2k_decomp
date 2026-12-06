@@ -20,9 +20,13 @@ pub fn undo_edit(race: &Race, system: &System) -> Result<(), Refused> {
         let mut buffers = race.viewer_buffers_mut();
         file.index.block_count = count;
         // The tables are copied dword by dword.
-        file.index.block_places = buffers.undo_places;
-        buffers.block_cameras = buffers.undo_cameras;
+        file.index.block_places.clone_from(&buffers.undo_places);
+        let cameras = buffers.undo_cameras.clone();
+        buffers.block_cameras = cameras;
         buffers.undo_blocks = 0;
+        // The tables kept may have been smaller than they have since grown to.
+        file.index.ensure_blocks(count);
+        buffers.ensure_blocks(count);
     }
     crate::race::reset_marks::reset_marks(race, system)
 }

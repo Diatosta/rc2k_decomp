@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **Replays of any length**: the own replay format's index has room for 90 minutes (5400 one-second blocks); a longer race (the connected rally's, about 96 minutes) now records in full and plays to its end, with an index sized from the race, and its viewer shows the real total time. A replay of 90 minutes or less is written exactly as before: [Replays](#replays), [Replay files](Replay-files#the-file).
 - **The stage editor can lay a second picture over a face's own, with an opacity at each corner**: the texture list's switch "Face's picture" / "Picture over it", the opacity slider, a fade along the picked corners and "Remove picture over it" (the connected rally's join editor keeps them as entries, so a hand fade looks like the builder's own); a click on "Face's picture" sets only the face's own picture, where it used to set both of a face that had two: [Stage editor](Stage-editor#the-texture-browser), [Mod programs](Mod-programs#the-connected-rallys-join-editor).
 - **The stage editor is easier to use**: its help (F1) is a list of topics with short points and key tables, one topic for each mod mode too; a plain click picks one face or corner and lets go of the others (Shift+click adds); its windows stop at the edge of the screen when dragged past it; the connected rally's join editor takes the Item panel's Set, Darken and Lighten for its light entries, and the step of Darken and Lighten is labelled; the Tools panel shows the camera's place and direction live, with Copy view and Go to view buttons: [Stage editor](Stage-editor), [Mod programs](Mod-programs#the-connected-rallys-join-editor).
 - **Sample mods come with the builds**: `mods/` beside the program holds a sample track, rally and car, a damage HUD, the connected rally and a 2048 x 2048 test-card texture, ready to switch on at options, mods (their sources are the reference for modders: `mods/README.md`, [Making a mod](Making-a-mod)).
@@ -375,7 +376,8 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   gradually from one place to another, and its own part of the progress bar and its own time at its end ([Course sections](Course-sections));
   the game's own stages are one section and unchanged.
 - A **course may be longer** than the game's own stages: up to 24576 checkpoints (the game's
-  longest has about 5100), 2048 replay camera faces to a set (1024) and 524287 faces (the game's
+  longest has about 5100), as many replay camera faces to a set as the course has (the game's
+  room was 1024 in use, 2048 at most), 524287 faces (the game's
   room was about 262000), and the panel's distance goes on past 65.5 km along the line instead of
   starting again. The game's own stages, replays and saves are unchanged.
 - A **race time of an hour or more** (the connected rally's runs last over an hour) shows on the HUD's time panel as
@@ -391,6 +393,10 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Replays
 
+- **A replay has no length limit.** The own format held 90 minutes (5400 blocks); the index of a longer
+  replay is made as long as the race, with a trailer that says so (a replay of 90 minutes or less is
+  written as it always was). The tables the viewer edits with (places, cameras, undo, clipboard) grow
+  with it; a 3 hour replay takes about half a megabyte of them. [Replay files](Replay-files#the-file).
 - **Auto-saving replays.** The advanced page's "auto-saving replays" switch (off at first; `auto_save_replays`
   in `rc2k.toml`) saves the replay of each stage the player's car finished, in any mode that records one, as the
   replay menu's save would (the same files and formats: the own format, and the 1999 one beside it where it can hold

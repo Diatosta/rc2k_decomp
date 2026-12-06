@@ -3,7 +3,7 @@
 
 use crate::errors::BadInput;
 use rc2k_core::drive::replay_frames::{EXTENDED_FRAME_BYTES, EXTRA_TAPE_DWORDS, block_bytes};
-use rc2k_core::race::replay_v2::{BLOCK_BYTES as V2_BLOCK_BYTES, MOST_BLOCKS, TAIL_DWORDS};
+use rc2k_core::race::replay_v2::{BLOCK_BYTES as V2_BLOCK_BYTES, TAIL_DWORDS};
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct ViewerBuffers {
@@ -15,15 +15,16 @@ pub struct ViewerBuffers {
     /// The block read, 0x2810 bytes (the frame at its head: `drive::read_replay_frame`,
     /// `drive::flush_replay`, `drive::replay_frame_marks`, `race::replay`).
     pub block: [u32; 0xA04],
-    /// 8 bytes a block, 0x708 blocks (`drive::replay_frame_marks`, `race::edit_camera`,
-    /// `race::viewer`).
-    pub block_cameras: [u32; 2 * MOST_BLOCKS as usize],
+    /// 8 bytes a block, room for as many blocks as the replay index has, at least `BASE_BLOCKS`
+    /// once a replay is open (`ensure_blocks`; `drive::replay_frame_marks`, `race::edit_camera`,
+    /// `race::viewer`). The undo's and the clipboard's tables have the same room.
+    pub block_cameras: Vec<u32>,
     /// Blocks to undo, 0 = nothing (`race::viewer`).
     pub undo_blocks: u32,
     /// The block places of the undo, 0x3840 bytes (`race::keep_undo`, `race::undo_edit`).
-    pub undo_places: [u32; 2 * MOST_BLOCKS as usize],
+    pub undo_places: Vec<u32>,
     /// The undo's cameras, 0x3840 bytes.
-    pub undo_cameras: [u32; 2 * MOST_BLOCKS as usize],
+    pub undo_cameras: Vec<u32>,
     /// The first block marked.
     pub mark_in: u32,
     /// The last block marked.
@@ -33,9 +34,9 @@ pub struct ViewerBuffers {
     /// Blocks on the clipboard.
     pub clip_blocks: u32,
     /// The clipboard's block places, 0x3840 bytes.
-    pub clip_places: [u32; 2 * MOST_BLOCKS as usize],
+    pub clip_places: Vec<u32>,
     /// The clipboard's cameras, 0x3840 bytes.
-    pub clip_cameras: [u32; 2 * MOST_BLOCKS as usize],
+    pub clip_cameras: Vec<u32>,
     /// What follows the block's plain frame in a replay with the extra tape: the inputs of cars
     /// 2 and 3 (`EXTRA_TAPE_BYTES`). Past the old format's record, so it is not a place the
     /// camera marks' reads past their table reach.
@@ -69,16 +70,16 @@ impl ViewerBuffers {
             colours: [0; 256],
             block_used: 0,
             block: [0; 0xA04],
-            block_cameras: [0; 2 * MOST_BLOCKS as usize],
+            block_cameras: Vec::new(),
             undo_blocks: 0,
-            undo_places: [0; 2 * MOST_BLOCKS as usize],
-            undo_cameras: [0; 2 * MOST_BLOCKS as usize],
+            undo_places: Vec::new(),
+            undo_cameras: Vec::new(),
             mark_in: 0,
             mark_out: 0,
             camera_edit: 0,
             clip_blocks: 0,
-            clip_places: [0; 2 * MOST_BLOCKS as usize],
-            clip_cameras: [0; 2 * MOST_BLOCKS as usize],
+            clip_places: Vec::new(),
+            clip_cameras: Vec::new(),
             block_extra: [0; EXTRA_TAPE_DWORDS],
             extra_tape: false,
             block_tail: [0; TAIL_DWORDS],
@@ -87,16 +88,38 @@ impl ViewerBuffers {
         }
     }
 
-    /// Byte `n` of the blocks' cameras: 8 bytes a block.
-    pub fn camera_byte(&self, n: usize) -> u8 {
-        self.block_cameras[n / 4].to_le_bytes()[n % 4]
+    /// Byte `n` of the blocks' cameras (8 bytes a block); none past the table.
+    pub fn camera_byte(&self, n: usize) -> Option<u8> {
+        Some(self.block_cameras.get(n / 4)?.to_le_bytes()[n % 4])
     }
 
-    /// Byte `n` of the blocks' cameras set to `value`.
-    pub fn set_camera_byte(&mut self, n: usize, value: u8) {
-        let mut bytes = self.block_cameras[n / 4].to_le_bytes();
+    /// Byte `n` of the blocks' cameras set to `value`; whether it is in the table.
+    pub fn set_camera_byte(&mut self, n: usize, value: u8) -> bool {
+        let Some(word) = self.block_cameras.get_mut(n / 4) else {
+            return false;
+        };
+        let mut bytes = word.to_le_bytes();
         bytes[n % 4] = value;
-        self.block_cameras[n / 4] = u32::from_le_bytes(bytes);
+        *word = u32::from_le_bytes(bytes);
+        true
+    }
+
+    /// Room in the five tables (the cameras, the undo's and the clipboard's) for `blocks` blocks
+    /// (`rc2k_core::race::replay_v2::table_room`, as the replay index's): what is there is kept,
+    /// the rest zero.
+    pub fn ensure_blocks(&mut self, blocks: u32) {
+        let room = 2 * rc2k_core::race::replay_v2::table_room(blocks);
+        for table in [
+            &mut self.block_cameras,
+            &mut self.undo_places,
+            &mut self.undo_cameras,
+            &mut self.clip_places,
+            &mut self.clip_cameras,
+        ] {
+            if table.len() < room {
+                table.resize(room, 0);
+            }
+        }
     }
 
     /// The bytes the block holds: with the extra tape, the plain frame and the tape.

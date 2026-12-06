@@ -419,15 +419,26 @@ fn replay_name(path: &[u8]) -> Result<Vec<u8>, String> {
     file.read_exact(&mut head)
         .map_err(|_| not_one.to_string())?;
     let name = kept::replay_name(&head).ok_or(not_one)?;
-    // The own format's index is longer than the 1999 format's.
-    let index_len = if head[..4] == rc2k_core::race::replay_v2::MAGIC.to_le_bytes() {
+    let own = head[..4] == rc2k_core::race::replay_v2::MAGIC.to_le_bytes();
+    let cut_short = "a replay cut short (no index at its end)";
+    let mut magic = [0u8; 4];
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    // The own format's index is longer than the 1999 format's, and longer still for a replay
+    // of more blocks than the usual one has room for (its trailer says).
+    let mut index_len = if own {
         rc2k_core::race::replay_v2::OWN_INDEX_LEN as u32
     } else {
         INDEX_LEN
     };
-    let cut_short = "a replay cut short (no index at its end)";
-    let mut magic = [0u8; 4];
-    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    if own && length >= u64::from(HEADER_LEN) + rc2k_core::race::replay_v2::TRAILER_LEN as u64 {
+        let mut last = [0u8; rc2k_core::race::replay_v2::TRAILER_LEN];
+        file.seek(SeekFrom::End(-(last.len() as i64)))
+            .and_then(|_| file.read_exact(&mut last))
+            .map_err(|e| e.to_string())?;
+        if let Some(blocks) = rc2k_core::race::replay_v2::trailer_blocks(last) {
+            index_len = rc2k_core::race::replay_v2::own_index_len(blocks) as u32;
+        }
+    }
     if length < u64::from(HEADER_LEN) + u64::from(index_len) {
         return Err(cut_short.into());
     }

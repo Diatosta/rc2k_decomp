@@ -19,7 +19,10 @@
 //!   and the **states**: for the cars not driven on the machine that recorded (a network game's
 //!   other players and bots, which that machine saw glided to the host's places) their
 //!   motion at each of the second's steps, as that machine showed it;
-//! - the index at the file's end, as the first format's (`RCIB`, up to 1800 blocks).
+//! - the index at the file's end, as the first format's (`RCIB`), with room for `BASE_BLOCKS` blocks
+//!   (90 minutes); a replay of more blocks has an index of exactly its blocks followed by the
+//!   trailer (`LONG_TAG`: its block count, then the tag), so a replay is as long as the disk and
+//!   the 31-bit places of the blocks allow, and a file of up to `BASE_BLOCKS` blocks is as it always was.
 //!
 //! The blocks are packed by runs and indexed as the first format's are, so the viewer's cutting,
 //! pasting and camera editing work on them unchanged.
@@ -66,11 +69,107 @@ pub const HEAD_CARS: usize = 4;
 pub const TAIL_CARS: usize = MAX_CARS - HEAD_CARS;
 /// Steps in a block.
 pub const STEPS: usize = 100;
-/// The blocks the own format's index holds: 90 minutes (the first format's holds 1800, 30 minutes).
-pub const MOST_BLOCKS: u32 = 5400;
-/// The own format's index at a file's end: the first format's four head dwords and a (place, size)
-/// pair for each of `MOST_BLOCKS` blocks.
-pub const OWN_INDEX_LEN: usize = 16 + 8 * MOST_BLOCKS as usize;
+/// The blocks the own format's usual index has room for: 90 minutes (the first format's holds 1800,
+/// 30 minutes). A replay of more has the long index.
+pub const BASE_BLOCKS: u32 = 5400;
+/// The most blocks a replay holds (about 290 hours): far past what the file's 31-bit places allow;
+/// a count past it in a file is damage.
+pub const MOST_BLOCKS: u32 = 1 << 20;
+/// The own format's usual index at a file's end: the first format's four head dwords and a (place,
+/// size) pair for each of `BASE_BLOCKS` blocks.
+pub const OWN_INDEX_LEN: usize = 16 + 8 * BASE_BLOCKS as usize;
+/// The tag a replay of more than `BASE_BLOCKS` blocks ends with ("RCLN"), after the dword with its
+/// block count.
+pub const LONG_TAG: u32 = u32::from_le_bytes(*b"RCLN");
+/// The trailer's bytes: the block count and `LONG_TAG`.
+pub const TRAILER_LEN: usize = 8;
+/// The index's bytes before its (place, size) pairs: "RCIB", the seal, the block count and the frame
+/// count.
+pub const INDEX_HEAD_LEN: usize = 16;
+
+/// The blocks a replay's tables grow by.
+const GROW_STEP: usize = 1024;
+
+/// The blocks the tables of a replay of `blocks` blocks have room for in memory (the index's, the
+/// cameras', the undo's and the clipboard's): one past the blocks (a frame at the end reads its
+/// marks there), at least `BASE_BLOCKS`, in steps so that a recording does not copy a table at every
+/// block.
+pub fn table_room(blocks: u32) -> usize {
+    (blocks as usize + 1)
+        .max(BASE_BLOCKS as usize)
+        .next_multiple_of(GROW_STEP)
+}
+
+/// The most bytes a replay file has: the blocks' places are signed 32-bit (the viewer seeks to
+/// them so), and so is the distance back from the end to the index.
+pub const MOST_FILE_BYTES: u32 = i32::MAX as u32;
+
+/// Whether a file whose blocks end at `offset`, `blocks` of them, still has room for one block
+/// more: the most it takes (an unpacked one) and the index after it.
+pub fn room_after(offset: u32, blocks: u32) -> bool {
+    let most_next = BLOCK_BYTES as u64;
+    u64::from(offset) + most_next + own_index_len(blocks + 1) as u64 <= u64::from(MOST_FILE_BYTES)
+}
+
+/// The bytes of the own format's index of a replay of `blocks` blocks, trailer included.
+pub fn own_index_len(blocks: u32) -> usize {
+    if blocks <= BASE_BLOCKS {
+        OWN_INDEX_LEN
+    } else {
+        INDEX_HEAD_LEN + 8 * blocks as usize + TRAILER_LEN
+    }
+}
+
+/// Where the own format's index begins in the file `data` and how many blocks its pairs have room
+/// for: the usual index's place, or the long one's when the file ends with the trailer. None when
+/// the file is too short for it, or the trailer says a count that is not a long replay's.
+pub fn own_index_place(data: &[u8]) -> Option<(usize, usize)> {
+    let end = data.len().checked_sub(4)?;
+    if dword_at(data, end)? == LONG_TAG {
+        let blocks = dword_at(data, end.checked_sub(4)?)?;
+        if blocks <= BASE_BLOCKS || blocks > MOST_BLOCKS {
+            return None;
+        }
+        let blocks = blocks as usize;
+        Some((
+            data.len()
+                .checked_sub(INDEX_HEAD_LEN + 8 * blocks + TRAILER_LEN)?,
+            blocks,
+        ))
+    } else {
+        Some((data.len().checked_sub(OWN_INDEX_LEN)?, BASE_BLOCKS as usize))
+    }
+}
+
+/// The blocks a replay's last eight bytes say its index is of, when they are the trailer: its index
+/// then is `own_index_len(blocks)` bytes (the trailer the last of them).
+pub fn trailer_blocks(last: [u8; TRAILER_LEN]) -> Option<u32> {
+    let blocks = u32::from_le_bytes(last[..4].try_into().ok()?);
+    let tag = u32::from_le_bytes(last[4..].try_into().ok()?);
+    (tag == LONG_TAG && blocks > BASE_BLOCKS && blocks <= MOST_BLOCKS).then_some(blocks)
+}
+
+/// The own format's index of a replay of `blocks` blocks as the file holds it: the head, the pairs
+/// of `places` (at least two dwords a block; those past the blocks are as given, zeros for a
+/// replay of the usual index's room) and, for a long replay, the trailer.
+pub fn own_index_bytes(head: [u32; 4], blocks: u32, places: &[u32]) -> Vec<u8> {
+    let pairs = 2 * blocks.max(BASE_BLOCKS) as usize;
+    let mut out = Vec::with_capacity(own_index_len(blocks));
+    out.extend(head.iter().flat_map(|w| w.to_le_bytes()));
+    out.extend(
+        places
+            .iter()
+            .copied()
+            .chain(std::iter::repeat(0))
+            .take(pairs)
+            .flat_map(u32::to_le_bytes),
+    );
+    if blocks > BASE_BLOCKS {
+        out.extend(blocks.to_le_bytes());
+        out.extend(LONG_TAG.to_le_bytes());
+    }
+    out
+}
 
 /// The words of a car's state in a block (the first 0x684 bytes of its record).
 pub use crate::drive::replay_frames::CAR_DWORDS;
@@ -603,7 +702,7 @@ impl Extension {
             STEPS as u32,
             u32::from(self.state_mask()),
             STATES_CAP as u32,
-            MOST_BLOCKS,
+            BASE_BLOCKS,
         ] {
             blks.extend(v.to_le_bytes());
         }
@@ -699,7 +798,7 @@ impl Extension {
                         u32::from_le_bytes(body[4 * k..4 * k + 4].try_into().expect("4"))
                     };
                     layout_ok = body.len() >= 24
-                        && w(5) == MOST_BLOCKS
+                        && w(5) == BASE_BLOCKS
                         && w(0) as usize == BLOCK_BYTES
                         && w(1) as usize == HEAD_CARS
                         && w(2) as usize == STEPS
@@ -964,11 +1063,13 @@ impl ReplayFile {
         } else {
             None
         };
-        let (index_len, most) = match format {
-            FileFormat::Own => (OWN_INDEX_LEN, MOST_BLOCKS as usize),
-            FileFormat::Original { .. } => (INDEX_LEN, crate::race::replay::MOST_BLOCKS as usize),
+        let (index, most) = match format {
+            FileFormat::Own => own_index_place(data)?,
+            FileFormat::Original { .. } => (
+                data.len().checked_sub(INDEX_LEN)?,
+                crate::race::replay::MOST_BLOCKS as usize,
+            ),
         };
-        let index = data.len().checked_sub(index_len)?;
         if bytes_at(data, index, 4)? != b"RCIB" {
             return None;
         }
@@ -1035,19 +1136,16 @@ impl ReplayFile {
                 }
             }
         }
-        let index_len = if self.format == FileFormat::Own {
-            OWN_INDEX_LEN
+        let blocks = self.blocks.len() as u32;
+        let head = [crate::race::replay::INDEX_MAGIC, 0, blocks, 100 * blocks];
+        if self.format == FileFormat::Own {
+            out.extend(own_index_bytes(head, blocks, &places));
         } else {
-            INDEX_LEN
-        };
-        let mut index = Vec::with_capacity(index_len);
-        index.extend(crate::race::replay::INDEX_MAGIC.to_le_bytes());
-        index.extend(0u32.to_le_bytes());
-        index.extend((self.blocks.len() as u32).to_le_bytes());
-        index.extend((100 * self.blocks.len() as u32).to_le_bytes());
-        index.extend(places.iter().flat_map(|p| p.to_le_bytes()));
-        index.resize(index_len, 0);
-        out.extend(index);
+            let mut index: Vec<u8> = head.iter().flat_map(|w| w.to_le_bytes()).collect();
+            index.extend(places.iter().flat_map(|p| p.to_le_bytes()));
+            index.resize(INDEX_LEN, 0);
+            out.extend(index);
+        }
         out
     }
 }
@@ -1551,11 +1649,114 @@ mod tests {
         bytes[index + 8..index + 12].copy_from_slice(&3000u32.to_le_bytes());
         let back = ReplayFile::parse(&bytes).expect("3000 blocks read");
         assert_eq!(back.blocks.len(), 3000);
-        // More than the index holds is refused.
-        bytes[index + 8..index + 12].copy_from_slice(&(MOST_BLOCKS + 1).to_le_bytes());
+        // More than the usual index holds is refused.
+        bytes[index + 8..index + 12].copy_from_slice(&(BASE_BLOCKS + 1).to_le_bytes());
         assert_eq!(ReplayFile::parse(&bytes), None);
         assert_eq!(OWN_INDEX_LEN, 43_216);
-        const { assert!(MOST_BLOCKS > crate::race::replay::MOST_BLOCKS * 2) };
+        const { assert!(BASE_BLOCKS > crate::race::replay::MOST_BLOCKS * 2) };
+    }
+
+    /// A replay of more blocks than the usual index holds has the long index: its pairs and the
+    /// trailer, read back whole; a file of up to `BASE_BLOCKS` blocks keeps the usual index.
+    #[test]
+    fn a_replay_past_the_usual_index_has_the_long_one() {
+        let one = ReplayFile {
+            format: FileFormat::Own,
+            header: header(MAGIC, VERSION),
+            extension: Some(Extension {
+                mods: vec![],
+                stage: None,
+                rally: None,
+                program: None,
+                rivals: None,
+                league: None,
+                cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            }),
+            blocks: vec![vec![0u8; BLOCK_BYTES]],
+        };
+        let usual = one.to_bytes();
+        assert_eq!(
+            own_index_place(&usual),
+            Some((usual.len() - OWN_INDEX_LEN, 5400))
+        );
+        let (place, size) = {
+            let index = usual.len() - OWN_INDEX_LEN;
+            (
+                u32::from_le_bytes(usual[index + 16..index + 20].try_into().unwrap()),
+                u32::from_le_bytes(usual[index + 20..index + 24].try_into().unwrap()),
+            )
+        };
+        for blocks in [BASE_BLOCKS, BASE_BLOCKS + 1] {
+            let mut bytes = usual[..usual.len() - OWN_INDEX_LEN].to_vec();
+            let places: Vec<u32> = (0..blocks).flat_map(|_| [place, size]).collect();
+            let index = own_index_bytes(
+                [crate::race::replay::INDEX_MAGIC, 0, blocks, 100 * blocks],
+                blocks,
+                &places,
+            );
+            assert_eq!(index.len(), own_index_len(blocks));
+            bytes.extend(&index);
+            let at = bytes.len() - index.len();
+            assert_eq!(
+                own_index_place(&bytes),
+                Some((at, blocks.max(BASE_BLOCKS) as usize))
+            );
+            let back = ReplayFile::parse(&bytes).expect("the blocks read");
+            assert_eq!(back.blocks.len(), blocks as usize);
+            // The first block, written again as the file's writer does, is the same bytes.
+            assert_eq!(back.blocks[0], one.blocks[0]);
+            // A count in the trailer that is not the pairs' is damage, as a missing trailer.
+            if blocks > BASE_BLOCKS {
+                let mut cut = bytes.clone();
+                cut.truncate(cut.len() - 1);
+                assert_eq!(ReplayFile::parse(&cut), None);
+                let n = bytes.len();
+                bytes[n - 8..n - 4].copy_from_slice(&(BASE_BLOCKS).to_le_bytes());
+                assert_eq!(ReplayFile::parse(&bytes), None);
+            }
+        }
+        assert_eq!(table_room(0), 6144);
+        assert_eq!(table_room(6143), 6144);
+        assert_eq!(table_room(6144), 7168);
+        assert_eq!(own_index_len(BASE_BLOCKS), OWN_INDEX_LEN);
+        assert_eq!(own_index_len(BASE_BLOCKS + 1), 16 + 8 * 5401 + 8);
+        assert_eq!(trailer_blocks([0, 0, 0, 0, b'R', b'C', b'L', b'N']), None);
+        assert_eq!(
+            trailer_blocks([0x19, 0x15, 0, 0, b'R', b'C', b'L', b'N']),
+            Some(5401)
+        );
+    }
+
+    /// A replay made by `to_bytes` of more blocks than the usual index holds reads back.
+    #[test]
+    fn a_long_replay_written_reads_back() {
+        let mut file = ReplayFile {
+            format: FileFormat::Own,
+            header: header(MAGIC, VERSION),
+            extension: Some(Extension {
+                mods: vec![],
+                stage: None,
+                rally: None,
+                program: None,
+                rivals: None,
+                league: None,
+                cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            }),
+            blocks: vec![],
+        };
+        let total = BASE_BLOCKS as usize + 3;
+        for k in 0..total {
+            let mut b = vec![0u8; BLOCK_BYTES];
+            b[..4].copy_from_slice(&(k as u32).to_le_bytes());
+            file.blocks.push(b);
+        }
+        let bytes = file.to_bytes();
+        let back = ReplayFile::parse(&bytes).expect("a long replay reads");
+        assert_eq!(back.blocks.len(), total);
+        assert_eq!(
+            back.blocks[total - 1][..4],
+            (total as u32 - 1).to_le_bytes()
+        );
     }
 
     #[test]

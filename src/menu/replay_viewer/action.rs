@@ -258,6 +258,9 @@ fn paste(race: &Race, system: &System) -> Result<(), Refused> {
     let mut file = shared.replay_file_mut();
     let mut buffers = race.viewer_buffers_mut();
     let v = &mut *buffers;
+    // The tables have room for the blocks the paste makes.
+    file.index.ensure_blocks(blocks + clip);
+    v.ensure_blocks(blocks + clip);
     let (at, clip_dwords) = (2 * block as usize, 2 * clip as usize);
     let tables = [
         (&mut file.index.block_places, &v.clip_places),
