@@ -644,13 +644,14 @@ fn group(keys: &[u32]) -> (Vec<usize>, Vec<Run>) {
     (order, runs)
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+/// A stage's course built by hand, for the tests (here and the road builders').
+#[cfg(any(test, feature = "test-support"))]
+pub mod tests {
     use super::*;
 
     /// A course of a straight route of `n` checkpoints 8 units apart along x from (x0, z0), with a
     /// ground quad under each, and one object marker.
-    pub(crate) fn straight(n: usize, x0: i32, z0: i32) -> CourseImage {
+    pub fn straight(n: usize, x0: i32, z0: i32) -> CourseImage {
         let mut image = CourseImage {
             header: [0; HEADER],
             points: Vec::new(),

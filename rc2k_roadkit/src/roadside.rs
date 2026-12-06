@@ -315,10 +315,10 @@ fn finalize(mut z: u64) -> u64 {
 }
 
 /// A fixed pseudo-random sequence (splitmix64): the same on every machine.
-pub(super) struct Rng(u64);
+pub struct Rng(u64);
 
 impl Rng {
-    pub(super) fn new(seed: u64) -> Self {
+    pub fn new(seed: u64) -> Self {
         Self(seed)
     }
 
@@ -328,7 +328,7 @@ impl Rng {
     }
 
     /// A number from 0 up to (not including) 1.
-    pub(super) fn unit(&mut self) -> f64 {
+    pub fn unit(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
     }
 

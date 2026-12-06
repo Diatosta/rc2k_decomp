@@ -10,10 +10,12 @@ use super::course::{
     set_second_opacity,
 };
 use super::joins::{Fixes, Picture, Run};
-use super::land::Land;
+use super::land::{LAND_FACE, Land, RIPPLE_GROWS, smooth};
 use super::laying::Laying;
 use super::maths;
-use super::profile::{Alternate, Barrier, FENCE_HEIGHT, Profile, Style, WALL_ROWS, pattern_place};
+use super::profile::{
+    Alternate, BANDS, Barrier, FENCE_HEIGHT, Profile, Style, WALL_ROWS, pattern_place,
+};
 use super::roadside::{Rng, least_offset, mix};
 use super::sides::{HILL_SCALE, Spread, Wander, Waves, normal, unit};
 
@@ -308,9 +310,6 @@ const TANGENTS: [f64; 22] = [
 const LEAST_WALL: f64 = 3.0;
 /// The least land between the ground's edge and a wall, in metres.
 const LEAST_LAND: f64 = 1.0;
-/// How wide the faces of the land beside the ground are: the stages' are 8 m wide (measured), one
-/// picture over each.
-pub const LAND_FACE: f64 = 8.0;
 /// A band of the ground narrower than this, on both of a face's rows, has no face, in metres.
 const LAND_LEAST: f64 = 0.05;
 /// The most stations between a wall's foot and the backdrop's, which follow the stages' land
@@ -350,14 +349,10 @@ const FUNNEL_MOST: f64 = 40.0;
 const JOIN_LEVEL: f64 = 0.15;
 /// The land between the ground's edge and a barrier the stage has at a join, in metres, at least.
 const EDGE_GAP: f64 = 0.5;
-/// The metres beside the ground's edge over which the land's ripple grows from none to all.
-const RIPPLE_GROWS: f64 = 8.0;
 /// The waves of the land's ripple: their lengths in metres (a least and a spread) and their
 /// weights.
 const RIPPLE_WAVES: [(f64, f64, f64); 3] =
     [(70.0, 60.0, 1.0), (40.0, 30.0, 0.8), (22.0, 18.0, 0.5)];
-/// The standard deviation of the land's ripple for a ripple of one (the sum of its waves).
-const RIPPLE_SPREAD: f64 = 0.69;
 /// The seed part of the land's hills.
 const HILLS: u64 = 0x6F92;
 /// Fields of a checkpoint marker the road's checkpoints do not carry over from a neighbour's: the
@@ -823,10 +818,6 @@ enum Band {
     Floor,
 }
 
-/// The bands whose textures fade (`Band`): road, verge (the land from the edge strip to the wall)
-/// and the edge strip of each side. The wall's pieces are mixed, not faded.
-pub const BANDS: usize = 4;
-
 /// One station of the cross-section: metres to the left of the centre line, the height above the
 /// road, and the band between it and the next station towards the centre.
 #[derive(Clone, Copy, Debug)]
@@ -881,19 +872,6 @@ impl Ripple {
             .sum::<f64>()
             / 1.4
     }
-}
-
-/// The standard deviation of the height the land has `offset` metres beyond the ground's edge from
-/// the ripple (`ripple`) and the lumps (`roughness`) alone: the hills are what a stage's land has
-/// beyond it.
-pub fn land_spread(ripple: f64, roughness: f64, offset: f64) -> f64 {
-    maths::hypot(ripple * RIPPLE_SPREAD, roughness) * smooth(offset / RIPPLE_GROWS)
-}
-
-/// Smooth from 0 at 0 to 1 at 1.
-fn smooth(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn lerp(a: f64, b: f64, t: f64) -> f64 {

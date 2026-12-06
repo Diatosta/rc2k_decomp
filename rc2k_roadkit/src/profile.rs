@@ -5,15 +5,15 @@
 //! finish areas, a given distance from the end the road joins. The generated road is built from
 //! these so that it looks like the stage it joins.
 
+use super::BuildError;
 use super::course::{CourseImage, FACE, UNIT, dword, is_geometry, is_ground, is_object, switches};
-use super::land::Land;
+use super::cut::CUT_FROM;
+use super::land::{LAND_FACE, Land, land_spread};
 use super::maths;
-use super::road::{BANDS, LAND_FACE, land_spread};
 use super::roadside::{self, Roadside, Seen};
 use super::sides::{
     HILL_OFFSETS, Hills, LandFace, LandLook, STRETCH, WallSlice, Wander, measure_foot, measure_land,
 };
-use super::{BuildError, CUT_FROM};
 use std::collections::{HashMap, HashSet};
 
 /// How many metres of the route are measured, from `SKIP` metres in from the end.
@@ -753,7 +753,7 @@ const MOST_REACH: f64 = 60.0;
 /// the line than the ground's half width, the model's reach and `roadside::ROAD_MARGIN`.
 pub fn objects_in_road(
     image: &CourseImage,
-    road: &[super::RoadPoint],
+    road: &[crate::RoadPoint],
     reach_of: &mut dyn FnMut(u8) -> Result<f64, BuildError>,
 ) -> Result<Vec<usize>, BuildError> {
     let mut found = Vec::new();
@@ -1279,6 +1279,10 @@ struct WallFace {
     top: f64,
     texture: u8,
 }
+
+/// The bands whose textures fade (`Band`): road, verge (the land from the edge strip to the wall)
+/// and the edge strip of each side. The wall's pieces are mixed, not faded.
+pub const BANDS: usize = 4;
 
 /// The metres of route a wall's stack of faces is taken over (a face is this long).
 const WALL_STRETCH: f64 = super::sides::STRETCH;
@@ -1898,7 +1902,7 @@ fn barrier(pieces: &[Piece]) -> Option<Barrier> {
 }
 
 /// How level a quad lies (the vertical share of its normal, 0 for a wall, 1 for flat ground).
-pub(super) fn steepness(corners: &[[i32; 3]]) -> f64 {
+pub fn steepness(corners: &[[i32; 3]]) -> f64 {
     let p: Vec<(f64, f64, f64)> = corners
         .iter()
         .map(|c| {
@@ -2084,7 +2088,7 @@ mod tests {
 
     /// A straight route along x with a road, a verge, a hedge wall and terrain each side, and
     /// trees.
-    pub(crate) fn lined(n: usize) -> CourseImage {
+    pub fn lined(n: usize) -> CourseImage {
         let mut image = CourseImage {
             header: [0; 0x100],
             points: Vec::new(),

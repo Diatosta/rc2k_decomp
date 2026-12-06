@@ -6,7 +6,13 @@ use super::course::{self, CourseImage};
 use super::land::Land;
 use super::maths;
 use super::profile::{RoutePoint, steepness};
-use super::{CUT_FROM, CUT_TO, CUT_WIDTH};
+
+/// The metres of a stage's ground beyond its route's end (or behind its start) that the road's
+/// ground replaces: from this far beyond the end, to `CUT_TO` (more where the ground runs on: see
+/// `reach`), and this far to each side.
+pub const CUT_FROM: f64 = 12.0;
+pub const CUT_TO: f64 = 400.0;
+pub const CUT_WIDTH: f64 = 150.0;
 
 /// A run of ground beyond `CUT_TO` goes on while the next face is within this many metres of the
 /// last: ground with a gap this wide is left.
