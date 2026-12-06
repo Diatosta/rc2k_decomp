@@ -13,6 +13,8 @@ use std::sync::Mutex;
 /// The texture kinds a program's fade sheets give, and the most faces `fades` lists.
 const FADE_KINDS: u32 = 16000;
 const MOST_FADES_LISTED: usize = 12;
+/// The most objects `objects` lists.
+const MOST_OBJECTS_LISTED: usize = 12;
 
 /// What is asked.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +50,11 @@ pub enum Request {
     Checkpoint(u32),
     /// The sections the editor holds and the checkpoint the camera is at.
     Sections,
+    /// The New object tool up, with the object of this kind chosen (as a click on its picture).
+    Object(u32),
+    /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
+    /// on the window; the nearest to the camera first, of one kind when it is given.
+    Objects(Option<u32>),
 }
 
 static ASKED: Mutex<Option<(String, Request)>> = Mutex::new(None);
@@ -125,8 +132,20 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(Request::Checkpoint)
             .ok_or_else(|| "a checkpoint's number expected".to_owned()),
         Some("sections") => Ok(Request::Sections),
+        Some("object") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Object)
+            .ok_or_else(|| "an object kind expected".to_owned()),
+        Some("objects") => match words.get(1) {
+            None => Ok(Request::Objects(None)),
+            Some(w) => w
+                .parse()
+                .map(|k| Request::Objects(Some(k)))
+                .map_err(|_| "an object kind expected".to_owned()),
+        },
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | checkpoint N | sections | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND] | info"
                 .to_owned(),
         ),
     }
@@ -212,6 +231,55 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 rc2k_core::stage_edit::image::switches(bytes),
                 corners.join("; ")
             )
+        }
+        Request::Object(kind) => {
+            if editor.objects.catalogue.entry(*kind).is_none() {
+                return format!("object {kind} is not in the list (yet)");
+            }
+            editor.tool = Tool::Object;
+            editor.objects.kind = Some(*kind);
+            format!("object {kind} chosen")
+        }
+        Request::Objects(only) => {
+            let prefs = super::objects::stage_prefs(editor);
+            let eye = editor.camera.place;
+            let mut found: Vec<(f64, String)> = editor
+                .image
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(n, f)| {
+                    rc2k_core::stage_edit::look::is_object(f)
+                        && !editor.session.is_removed(*n as u32)
+                })
+                .filter_map(|(n, f)| {
+                    let kind = prefs.as_ref().and_then(|p| p.slot_kind(f[1])).unwrap_or(0);
+                    if only.is_some_and(|k| k != kind) {
+                        return None;
+                    }
+                    let at = editor.shown_place(f)?;
+                    let m = at.map(|v| f64::from(v) / f64::from(UNIT));
+                    let far = (0..3).map(|k| (m[k] - eye[k]).powi(2)).sum::<f64>();
+                    Some((
+                        far,
+                        format!(
+                            "face {n} kind {kind} turn {:.1} at {:.2} {:.2} {:.2} window {}",
+                            f64::from(rc2k_core::stage_edit::look::object_yaw(f)) / 256.0 * 360.0,
+                            m[0],
+                            m[1],
+                            m[2],
+                            pixels(screen, at)
+                        ),
+                    ))
+                })
+                .collect();
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let lines: Vec<String> = found
+                .into_iter()
+                .take(MOST_OBJECTS_LISTED)
+                .map(|(_, l)| l)
+                .collect();
+            lines.join(" | ")
         }
         Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),
         Request::Sections => super::sections_ui::describe(editor),

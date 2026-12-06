@@ -198,7 +198,7 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
             ),
         );
     } else if ui.button("Turn with the mouse (R)") {
-        editor.objects.begin_turning();
+        super::panel::begin_turn(editor);
     }
     ui.checkbox("Only this stage's objects", &mut editor.objects.only_here);
     ui.separator();

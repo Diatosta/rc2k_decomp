@@ -12,6 +12,8 @@ mod document_file;
 #[cfg(debug_ui)]
 mod float;
 #[cfg(debug_ui)]
+mod ghost;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod item_panel;

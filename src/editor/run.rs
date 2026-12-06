@@ -1472,8 +1472,7 @@ fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
         editor.objects.backspace();
     }
     if pressed(key::ENTER) {
-        editor.objects.keep_turning();
-        editor.message = format!("turn kept: {:.0} degrees", editor.objects.degrees);
+        super::panel::keep_turn(editor);
     }
 }
 
@@ -1604,11 +1603,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::place_car::toggle(editor);
         }
         if pressed(key::R) && !was_turning {
-            if editor.tool == Tool::Object {
-                // The New object tool's R turns the object by the mouse, as Blender's rotate does;
-                // the panel's button makes the scene again.
-                editor.objects.begin_turning();
-                editor.message = "turning the object: move the mouse or type degrees, Enter keeps it, Esc gives it back".to_owned();
+            if editor.tool == Tool::Object || !super::panel::selected_objects(editor).is_empty() {
+                // R turns the New object tool's object, or the objects selected, by the mouse, as
+                // Blender's rotate does; the panel's button makes the scene again.
+                super::panel::begin_turn(editor);
             } else {
                 editor.reload = editor.stale;
             }

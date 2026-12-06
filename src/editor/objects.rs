@@ -296,6 +296,8 @@ impl Catalogue {
 pub struct Turning {
     pub before: f32,
     pub typed: String,
+    /// Whether it is the selected objects of the course that are turned (and not the tool's).
+    pub of_selection: bool,
 }
 
 /// What the New object tool holds.
@@ -309,12 +311,24 @@ pub struct ObjectTool {
     pub catalogue: Catalogue,
     /// Only the objects the stage being edited has.
     pub only_here: bool,
+    /// The turn the slider of the selected objects is dragged to, kept until it is let go.
+    pub slide: Option<i32>,
+}
+
+/// A turn in degrees as an object's record has it (a full turn is 256).
+pub fn record_yaw(degrees: f32) -> u8 {
+    (degrees / FULL * RECORD_TURN).round() as i32 as u8
+}
+
+/// The degrees (0 up to 360) of an object's record's turn.
+pub fn degrees_of(yaw: u8) -> f32 {
+    f32::from(yaw) / RECORD_TURN * FULL
 }
 
 impl ObjectTool {
     /// The turn as an object's record has it (a full turn is 256).
     pub fn yaw(&self) -> u8 {
-        (self.degrees / FULL * RECORD_TURN).round() as i32 as u8
+        record_yaw(self.degrees)
     }
 
     /// The turn made `by` degrees more, kept within a full turn.
@@ -322,11 +336,12 @@ impl ObjectTool {
         self.degrees = (self.degrees + by).rem_euclid(FULL);
     }
 
-    /// R: the turn by the mouse begins.
-    pub fn begin_turning(&mut self) {
+    /// R: the turn by the mouse begins (of the selected objects of the course, or the tool's).
+    pub fn begin_turning(&mut self, of_selection: bool) {
         self.turning = Some(Turning {
             before: self.degrees,
             typed: String::new(),
+            of_selection,
         });
     }
 
@@ -439,7 +454,7 @@ mod tests {
         };
         tool.mouse_turns(100.0);
         assert!((tool.degrees - 10.0).abs() < 1e-3, "not turning yet");
-        tool.begin_turning();
+        tool.begin_turning(false);
         tool.mouse_turns(100.0);
         assert!((tool.degrees - 60.0).abs() < 1e-3);
         for c in "45x".chars() {
@@ -463,7 +478,7 @@ mod tests {
         tool.cancel_turning();
         assert!((tool.degrees - 10.0).abs() < 1e-3);
         assert!(tool.turning.is_none());
-        tool.begin_turning();
+        tool.begin_turning(false);
         tool.type_char('-');
         tool.type_char('9');
         tool.type_char('0');

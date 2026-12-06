@@ -274,8 +274,8 @@ The same words and keys as the join editor's.
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | 1, 2, 3, 4 | The Move, New face, New wall and New object tools; Enter makes the new face or wall |
-| R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back |
-| Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch |
+| R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
+| Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 | Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
 
@@ -346,12 +346,17 @@ as Blender's rotate does (half a degree a pixel; type degrees and the typed numb
 or the right button gives back what it was), or **Shift and the wheel**, 15 degrees a notch. (The bracket keys the tool had are gone:
 they are not on every keyboard.) One undo takes the object away, and it is shown in the scene when the course is made again.
 
+**The preview.** While the tool is up and an object is chosen, the object is drawn as a blue ghost on the ground under the mouse, turned as set (the slider, R, Shift and the wheel turn the ghost), so that a click puts it where and as it is seen. The ghost is the model's shape, not its pictures.
+
+**Objects already there.** The objects the stage has and those just put are edited like any other part of the course: with the Move tool a click picks an object (a marker is met before the ground it stands on; Alt+click, or "Next face under cursor", the next one under the cursor), and then
+**G** (the mouse), the arrow keys and the handle move it, **Delete** takes it away, and the Item panel shows "*n* object(s) selected" with a **turn** slider (the turn is made when the slider is let go), -15 and +15 buttons and "Turn with the mouse (R)"; **R** and **Shift and the wheel** turn the selected objects as they turn the tool's. Each is one step of undo. A stage's own object that is turned is taken away and put again, turned, at the end of the course (the edit list holds the usual `remove` and `add_face` entries).
+
 How the stage draws it. A stage's table of objects has 54 slots (2 to 55); each holds the kind of the objects that stand as that slot,
 and the stage's picture lists give the pictures the models name by a texture kind. An object of a kind the stage's table already holds
 stands as that slot. An object of another kind **takes a free slot** (one that holds no kind, else one nothing on the course stands
 as) and the table is set so; the places of the stage's picture lists the model names by texture kind that the stage leaves empty are given the pictures
 of the stage the object is from, and a place the stage has a picture in keeps it (the object is then drawn in the stage's own look: the
-message says which). **The limit**: the table has 54 slots; when objects stand as all of them the tool refuses with that reason ("take
+message says which). A model that names a texture kind past the picture lists (a lorry's kind 144, which has no place in the lists and no fixed picture) is drawn with the picture of the same number (`TX0144`), so the stage loads that picture as an `[[object_picture]]` entry: the object is drawn textured in the editor, in the thumbnail and in the race. **The limit**: the table has 54 slots; when objects stand as all of them the tool refuses with that reason ("take
 away the objects of one kind first"). The models also have to fit the game's room for objects when the stage loads, as every
 stage's do.
 

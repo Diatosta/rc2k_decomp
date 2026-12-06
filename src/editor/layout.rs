@@ -125,6 +125,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::mod_overlays::draw(o, ui, &screen, editor);
         super::sections_ui::overlay(ui, &screen, editor);
         overlay(ui, &screen, editor);
+        super::ghost::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
     }

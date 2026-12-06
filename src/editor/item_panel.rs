@@ -1,7 +1,11 @@
 //! The Item panel (N, on the right): what the selection is and where, editable in place; the
 //! picked face's properties; the texture browser; the options of the tool that is up; the stage.
 
-use super::panel::{light_corners, move_by, next_hit, switch_selected, toggle_removed, units_text};
+use super::objects::DEGREES_PER_NOTCH;
+use super::panel::{
+    Turn, begin_turn, light_corners, move_by, next_hit, selected_objects, switch_selected,
+    toggle_removed, turn_selected, units_text,
+};
 use super::state::{Editor, Mode, Tool};
 use super::{browser, stage_ui, tool_ui};
 use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
@@ -23,6 +27,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     ui.separator();
     if ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN) {
         selection(ui, editor);
+        turn_section(ui, editor);
     }
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
@@ -79,6 +84,60 @@ fn summary(ui: &Ui, editor: &mut Editor) {
         if ui.button("Load it again now (R)") {
             editor.reload = true;
         }
+    }
+}
+
+/// The turn of the objects selected on the course: a slider (the turn is made when it is let go),
+/// a notch each way, and R for the turn by the mouse. Nothing when no object is selected or the New
+/// object tool is up (its own turn is the tool's).
+fn turn_section(ui: &Ui, editor: &mut Editor) {
+    if editor.tool == Tool::Object {
+        return;
+    }
+    let objects = selected_objects(editor);
+    let Some(&first) = objects.first() else {
+        return;
+    };
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text(format!("{} object(s) selected", objects.len()));
+    if let Some(turning) = editor.objects.turning.as_ref().filter(|t| t.of_selection) {
+        ui.text_colored(
+            NOTICE,
+            format!(
+                "Turning: {:.0} degrees{} (Enter or a click keeps it, Esc gives it back)",
+                editor.objects.degrees,
+                if turning.typed.is_empty() {
+                    String::new()
+                } else {
+                    format!(", typed \"{}\"", turning.typed)
+                }
+            ),
+        );
+        return;
+    }
+    let now = super::objects::degrees_of(rc2k_core::stage_edit::look::object_yaw(
+        &editor.image.faces[first as usize],
+    ))
+    .round() as i32;
+    let mut degrees = editor.objects.slide.unwrap_or(now);
+    ui.set_next_item_width(ui.current_font_size() * 8.0);
+    if ui.slider("Turn (degrees)##selected", 0, 359, &mut degrees) {
+        editor.objects.slide = Some(degrees);
+    }
+    if ui.is_item_deactivated_after_edit() {
+        let to = editor.objects.slide.take().unwrap_or(degrees);
+        turn_selected(editor, Turn::To(to as f32));
+    }
+    ui.same_line();
+    if ui.small_button("-15##selected") {
+        turn_selected(editor, Turn::By(-DEGREES_PER_NOTCH));
+    }
+    ui.same_line();
+    if ui.small_button("+15##selected") {
+        turn_selected(editor, Turn::By(DEGREES_PER_NOTCH));
+    }
+    if ui.button("Turn with the mouse (R)##selected") {
+        begin_turn(editor);
     }
 }
 
