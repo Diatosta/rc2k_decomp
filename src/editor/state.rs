@@ -337,6 +337,8 @@ pub struct Editor {
     pub reload: bool,
     /// When the last edit was made (the scene is made again once the player stops).
     pub last_edit: std::time::Instant,
+    /// Where the camera was (x, z) when the car's checkpoint was last made the nearest to it.
+    pub route_at: Option<[f64; 2]>,
     /// The faces whose look the scene is to be made to show.
     pub looks_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.
@@ -376,6 +378,8 @@ pub struct Editor {
     pub look_at: Option<u32>,
     /// The whole-stage view, while it is open.
     pub map: Option<super::overview::Map>,
+    /// What the whole-stage view draws, kept while the course does not change.
+    pub map_cache: Option<super::overview::Cache>,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
     /// The corners picked in `Corner` mode, one for each place and in the order picked (a click, a
@@ -551,6 +555,7 @@ impl Editor {
         self.camera.place = place;
         self.camera.pitch = JUMP_PITCH;
         self.map = None;
+        self.map_cache = None;
         self.message = format!(
             "the camera is at {:.1}, {:.1}, {:.1} (M for the whole stage again)",
             place[0], place[1], place[2]

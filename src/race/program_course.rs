@@ -306,15 +306,13 @@ pub fn build(
             .map_err(|why| refuse(format!("the race {why}")))?;
     }
     let settings = settings_of(&chosen);
-    let editor = chosen.editor.as_ref().map(|e| EditorInput {
-        target: &e.target,
-        handler: e.course_handler,
-        base: None,
-        pack: false,
-        entries: &e.entries,
-    });
-    let input = course_builder_input_for(HOST_REVISION, &chosen.stages, &settings, editor.as_ref())
-        .map_err(|e| refuse(format!("the input {}", e.0)))?;
+    // The editor's course is the first phase alone: asked as the race's first phase is, so that
+    // the one kept build serves both.
+    let input = match &chosen.editor {
+        Some(e) => first_phase_input(&e.target, &e.entries),
+        None => course_builder_input_for(HOST_REVISION, &chosen.stages, &settings, None),
+    }
+    .map_err(|e| refuse(format!("the input {}", e.0)))?;
     let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
     let api = program.api;
     let mut files = BuilderFiles { own: program.own };
@@ -559,6 +557,37 @@ pub fn build_for_page(
 /// million, so a program that does not know the plan and builds the whole course is stopped.
 const PLAN_FUEL: u64 = 2_000_000_000;
 
+/// The input of a course's first phase, whoever asks for it (a race of the rally, or the editor
+/// opened on the rally's target): the target and the entries that shape the build, with nothing
+/// that does not (the stages the target names, the rally's numbers and the entries' ids are not
+/// read by the first phase), so that both ask for the same kept build.
+fn first_phase_input(
+    target: &str,
+    before: &[EntryInput],
+) -> Result<Vec<u8>, rc2k_core::programs::Refusal> {
+    let entries: Vec<EntryInput> = before
+        .iter()
+        .map(|e| EntryInput {
+            phase: e.phase,
+            kind: e.kind,
+            id: 0,
+            payload: e.payload.clone(),
+        })
+        .collect();
+    course_builder_input_for(
+        HOST_REVISION,
+        &[],
+        &[],
+        Some(&EditorInput {
+            target,
+            handler: 0,
+            base: None,
+            pack: false,
+            entries: &entries,
+        }),
+    )
+}
+
 /// A race's course built in the editor's two phases: the first phase (the heavy build, kept on the
 /// disk by the entries that shape it and the files it reads) and the second (the entries that
 /// change the finished course, applied to the first phase's course in a moment). The course is the
@@ -636,19 +665,7 @@ fn split_of(chosen: &Chosen) -> Option<Split> {
             after.push(entry);
         }
     }
-    let first_input = course_builder_input_for(
-        HOST_REVISION,
-        &chosen.stages,
-        &settings,
-        Some(&EditorInput {
-            target: plan.target,
-            handler: 0,
-            base: None,
-            pack: false,
-            entries: &before,
-        }),
-    )
-    .ok()?;
+    let first_input = first_phase_input(plan.target, &before).ok()?;
     let first_key = key::inputs_key(Kind::CourseBuilder, api, &module, &first_input);
     crate::program_log::log(&format!(
         "race::program_course: {}: plan of {} ({} entries before the build, {} after it) in {} ms",
