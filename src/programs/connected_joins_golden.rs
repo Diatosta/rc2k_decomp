@@ -533,7 +533,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 14);
+    assert_eq!(mode.kinds.len(), 15);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the

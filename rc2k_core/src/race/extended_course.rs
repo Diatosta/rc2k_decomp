@@ -743,7 +743,8 @@ mod tests {
         assert_eq!(extras.reach(BYTE_TEXTURES + 3), 4);
         let mut named = kinds(&[0x50, 0x60]);
         named.pictures = vec![5, 6, 7];
-        assert_eq!(named.first(1).pictures, [5]);
+        // Picture 7 is named by no texture (an object needs it), so it stays with any prefix.
+        assert_eq!(named.first(1).pictures, [5, 7]);
         assert_eq!(named.pictures_of_kinds(), [5, 6]);
     }
 
