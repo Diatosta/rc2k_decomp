@@ -175,9 +175,11 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
     }
     // A stage of a mod is a course of its own: the lists are for the game's stage of that number.
     if crate::mods::stage_redirect::current().is_some() {
+        crate::race::sections::note_game_stage(None);
         return Ok(length);
     }
     let stage = stage_of(course_path)?;
+    crate::race::sections::note_game_stage(Some(stage));
     let Some(list) = crate::mods::edit_list(stage) else {
         return Ok(length);
     };

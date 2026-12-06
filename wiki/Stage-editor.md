@@ -552,8 +552,10 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
 - **Saving** (Ctrl+S) writes `sections.toml` and the look files (`<name>.look`, a copy of the stage's own settings
   with the look's fields) into the stage's folder, which the race reads as it reads a hand-written file; a stage with no
   sections (one section with the stage's own look) has neither file. A stage of the game is edited as an
-  edit list, which keeps no sections: the Sections window works there too, and the sections go into the stage "New stage of
-  a mod from this one" makes (a plain save of the edits says they are not in the file). A refused section (one that starts at
+  edit list: its sections are saved beside the list in the mod's folder (`srclvls/level<NN>/sections.toml` and the looks),
+  and the race plays them on that stage while the mod is on (off, the stage's own look); they are opened again with the
+  edits. A stage has one set of sections: when another mod in force already gives the stage some, the save is refused
+  and says which mod to save into, and a mod that gives a stage sections an earlier mod gave is left out, as one whose edit list overlaps. A refused section (one that starts at
   or before the section before, a blend that begins before the section before's, a section at or past the finish) says why.
 
 ## The edit list

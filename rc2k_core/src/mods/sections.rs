@@ -1,4 +1,5 @@
-//! The sections of a mod's stage: `stages/<id>/sections.toml`.
+//! The sections of a mod's stage: `stages/<id>/sections.toml`; a mod that edits a stage of the game
+//! keeps the sections it gives that stage as `srclvls/level<NN>/sections.toml`, its looks beside it.
 //!
 //! ```text
 //! [[section]]
@@ -30,6 +31,26 @@ pub const FILE: &str = "sections.toml";
 pub const LOOK_ENDING: &str = ".look";
 /// The most characters of a look's file name before its ending.
 const MOST_LOOK_NAME: usize = 24;
+
+/// The folder of a game stage's files, as a mod's key has it (`srclvls/level41/`): the sections a
+/// mod gives a stage of the game are kept beside its edit list.
+const EDIT_BEFORE: &str = "srclvls/level";
+
+/// The key of the file `file` (`sections.toml` or a look) of the sections a mod gives the game's
+/// stage `stage` (`srclvls/level41/sections.toml`).
+pub fn edit_key(stage: u32, file: &str) -> String {
+    format!("{EDIT_BEFORE}{stage:02}/{file}")
+}
+
+/// The game's stage whose sections `key` is the file of (`srclvls/level41/sections.toml`: 41).
+pub fn edit_stage_of_key(key: &str) -> Option<u32> {
+    let digits = key
+        .strip_prefix(EDIT_BEFORE)?
+        .strip_suffix(&format!("/{FILE}"))?;
+    (digits.len() == 2 && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| digits.parse().ok())
+        .flatten()
+}
 
 /// A section, as the file says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +164,20 @@ impl SectionsDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_stages_sections_are_found_by_their_key() {
+        assert_eq!(edit_key(7, "night.look"), "srclvls/level07/night.look");
+        assert_eq!(edit_stage_of_key("srclvls/level41/sections.toml"), Some(41));
+        for no in [
+            "srclvls/level41/night.look",
+            "srclvls/level4/sections.toml",
+            "stages/flat/sections.toml",
+            "srclvls/levelxx/sections.toml",
+        ] {
+            assert_eq!(edit_stage_of_key(no), None, "{no}");
+        }
+    }
 
     const TEXT: &str = r#"
 [[section]]

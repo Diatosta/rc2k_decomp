@@ -256,30 +256,56 @@ pub(super) enum Plan {
 }
 
 /// What saving would write of the sections, checked (before the stage's course is written).
+/// Refused: the sections are not a table, or (a stage of the game) another mod in force already
+/// gives the stage sections, which a second mod's would clash with.
 pub(super) fn plan(editor: &Editor) -> Result<Plan, String> {
     let s = &editor.sections;
-    if s.doc.is_plain() {
-        return Ok(if s.doc.files_held().is_empty() && !s.doc.is_changed() {
+    let plan = if s.doc.is_plain() {
+        if s.doc.files_held().is_empty() && !s.doc.is_changed() {
             Plan::Nothing
         } else {
             Plan::Remove
-        });
+        }
+    } else {
+        Plan::Write(s.doc.to_files(s.finish, &s.own)?)
+    };
+    if matches!(editor.target, Target::Edits)
+        && !matches!(plan, Plan::Nothing)
+        && let Some(holder) = crate::mods::edit_sections_holder(editor.stage)
+            .filter(|holder| *holder != editor.mod_id)
+    {
+        return Err(format!(
+            "the mod {holder} gives stage {} its sections: a stage has one set of sections, so save into {holder}",
+            editor.stage
+        ));
     }
-    s.doc.to_files(s.finish, &s.own).map(Plan::Write)
+    Ok(plan)
 }
 
-/// The sections written into the stage `name` of the mod, as `plan` says. The line to add to the
-/// saved message.
+/// The place the stage's sections are kept in the mod the editor saves into.
+pub(super) fn place<'a>(
+    editor: &'a Editor,
+    name: Option<&'a str>,
+) -> super::save::SectionsPlace<'a> {
+    match name {
+        Some(name) => super::save::SectionsPlace::Stage(name),
+        None => super::save::SectionsPlace::Game(editor.stage),
+    }
+}
+
+/// The sections written into the stage `name` of the mod (`None`: the game's stage the edits are
+/// of), as `plan` says. The line to add to the saved message.
 pub(super) fn commit(
     editor: &mut Editor,
-    name: &str,
+    name: Option<&str>,
     plan: Plan,
 ) -> Result<Option<String>, String> {
     let held = editor.sections.doc.files_held().to_vec();
+    let at = place(editor, name);
     let done = match &plan {
         Plan::Nothing => return Ok(None),
-        Plan::Remove => super::save::save_sections(&editor.mod_id, name, None, &held)?,
-        Plan::Write(files) => super::save::save_sections(&editor.mod_id, name, Some(files), &held)?,
+        Plan::Remove => super::save::save_sections(&editor.mod_id, at, None, &held)?,
+        Plan::Write(files) => super::save::save_sections(&editor.mod_id, at, Some(files), &held)?,
     };
     match plan {
         Plan::Write(files) => editor.sections.doc.mark_saved(&files),
@@ -287,14 +313,6 @@ pub(super) fn commit(
     }
     editor.sections.stale = true;
     Ok(Some(done))
-}
-
-/// A stage of the game (edited as an edit list) cannot keep sections: the reason, when there are
-/// some to keep.
-pub(super) fn not_kept(editor: &Editor) -> Option<&'static str> {
-    (!editor.sections.doc.is_plain() && matches!(editor.target, Target::Edits)).then_some(
-        "the sections are not saved: they belong to a stage of the mod (make one with \"New stage of a mod from this one\"; the sections go into it)",
-    )
 }
 
 /// The click that picks a checkpoint from the route, while the window asks for one. True: it was
@@ -481,7 +499,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         Target::Stage(_) => {
             "The stage's sections are saved with the stage (Ctrl+S): sections.toml and the look files in its folder."
         }
-        _ => "A stage of the game keeps no sections: they go into a stage of the mod made from it (\"New stage of a mod from this one\" in the Item panel); the sections come along.",
+        _ => "The stage's sections are saved with its edits (Ctrl+S) in the mod's srclvls folder: sections.toml and the look files. The race has them while the mod is on.",
     });
     if let Some(why) = editor.sections.unread.clone() {
         ui.text_colored(

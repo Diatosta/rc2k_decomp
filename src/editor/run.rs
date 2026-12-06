@@ -473,23 +473,37 @@ fn prefs_bytes(race: &Race) -> Vec<u8> {
 }
 
 /// The sections window's state: the stage's own look as the race set it up and, for a stage of a
-/// mod that has a `sections.toml`, the sections it holds.
-fn sections_of(race: &Race, target: &Target) -> super::sections_ui::State {
+/// mod that has a `sections.toml` (or a stage of the game a mod in force gives sections), the
+/// sections it holds.
+fn sections_of(race: &Race, stage: u32, target: &Target) -> super::sections_ui::State {
     let own = crate::race::sections::own_prefs().unwrap_or_else(|| prefs_bytes(race));
-    let read = crate::mods::stage_redirect::current()
-        .filter(|stage| matches!(target, Target::Stage(_)) && stage.has_sections())
-        .map(|stage| {
-            let id = stage.def.id.clone();
-            let text = stage
-                .read_file(rc2k_core::mods::sections::FILE)
-                .and_then(|bytes| {
-                    String::from_utf8(bytes).map_err(|_| "sections.toml is not text".to_owned())
-                })?;
-            rc2k_core::stage_edit::sections::SectionsDoc::read(&id, &text, &own, |file| {
-                stage.read_file(file)
+    let read = match target {
+        Target::Stage(_) => crate::mods::stage_redirect::current()
+            .filter(crate::mods::stage_redirect::Selected::has_sections)
+            .map(|stage| {
+                let id = stage.def.id.clone();
+                read_sections(&id, &own, |file| stage.read_file(file))
+            }),
+        Target::Edits => crate::mods::edit_sections_holder(stage).map(|_| {
+            read_sections(&format!("stage {stage}"), &own, |file| {
+                crate::race::sections::read_edit_file(stage, file)
             })
-        });
+        }),
+        Target::Program => None,
+    };
     super::sections_ui::State::new(own, read)
+}
+
+/// The sections `id`'s file gives (`read` gives it and its looks), laid over the stage's own `own`.
+fn read_sections(
+    id: &str,
+    own: &[u8],
+    mut read: impl FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<rc2k_core::stage_edit::sections::SectionsDoc, String> {
+    let text = read(rc2k_core::mods::sections::FILE).and_then(|bytes| {
+        String::from_utf8(bytes).map_err(|_| "sections.toml is not text".to_owned())
+    })?;
+    rc2k_core::stage_edit::sections::SectionsDoc::read(id, &text, own, read)
 }
 
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
@@ -541,7 +555,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         .collect();
     let textures = stage_textures(race, &image, &table);
     let mod_id = mod_id.map_or_else(
-        || super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned()),
+        || {
+            super::save::holder(stage)
+                .or_else(|| crate::mods::edit_sections_holder(stage))
+                .unwrap_or_else(|| "stage_edits".to_owned())
+        },
         str::to_owned,
     );
     let looks_dirty = list
@@ -552,7 +570,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         .collect();
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
-    let sections = sections_of(race, target);
+    let sections = sections_of(race, stage, target);
     let mut editor = Editor {
         stage,
         target: target.clone(),

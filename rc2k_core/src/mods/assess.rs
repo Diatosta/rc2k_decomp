@@ -261,6 +261,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     }
     let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
     let stages = stages_of(&manifest.id, &behaviour, &own_keyed)?;
+    edit_sections_problem(&behaviour)?;
     let fingerprint = with_variants(&mut manifest, &stages, &in_variants, base_fingerprint, read)?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
     let rallies = rallies_of(&manifest.id, &behaviour, &stages, &manifest.settings)?;
@@ -403,17 +404,48 @@ fn stages_of(
 /// The first reason the stage's sections (`stages/<id>/sections.toml`) are not right: the file
 /// itself, or a look it names that the stage's folder does not hold in the settings' size.
 fn sections_problem(id: &str, behaviour: &[(String, Vec<u8>)]) -> Result<(), String> {
-    let key = stage::key(id, super::sections::FILE);
-    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| *k == key) else {
+    sections_file_problem(
+        id,
+        &stage::key(id, super::sections::FILE),
+        |file| stage::key(id, file),
+        behaviour,
+    )
+}
+
+/// The same for the sections a mod gives a stage of the game (`srclvls/level<NN>/sections.toml`,
+/// its looks beside it), for each stage that has them.
+fn edit_sections_problem(behaviour: &[(String, Vec<u8>)]) -> Result<(), String> {
+    for (key, _) in behaviour {
+        if let Some(stage) = super::sections::edit_stage_of_key(key) {
+            sections_file_problem(
+                &format!("stage {stage}"),
+                key,
+                |file| super::sections::edit_key(stage, file),
+                behaviour,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The sections' file `key` (of the stage `label`) checked, with its looks (`look_key` gives the
+/// key of a look's file).
+fn sections_file_problem(
+    label: &str,
+    key: &str,
+    look_key: impl Fn(&str) -> String,
+    behaviour: &[(String, Vec<u8>)],
+) -> Result<(), String> {
+    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| k == key) else {
         return Ok(());
     };
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
-    let def = super::sections::SectionsDef::parse(id, text)?;
+    let def = super::sections::SectionsDef::parse(label, text)?;
     for file in def.look_files() {
-        let look_key = stage::key(id, file);
+        let look_key = look_key(file);
         let found = behaviour.iter().find(|(k, _)| *k == look_key);
         match found {
-            None => return Err(format!("{key}: the stage's folder has no {file}")),
+            None => return Err(format!("{key}: the folder has no {file}")),
             Some((_, look)) if look.len() != crate::race::stage_files::PREFS_SIZE => {
                 return Err(format!(
                     "{look_key}: {} bytes; a look is a stage's settings file of {}",
@@ -1077,6 +1109,35 @@ mod tests {
             e.contains("stages/flat/sections.toml") && e.contains("checkpoint 0"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn the_sections_of_a_stage_of_the_game_are_checked_and_hashed_like_a_stages() {
+        const TWO: &[u8] =
+            b"[[section]]\nstart = 0\n[[section]]\nstart = 5\nlook = \"dusk.look\"\n";
+        let look = vec![0u8; crate::race::stage_files::PREFS_SIZE];
+        let plain = with_stage(&[]).unwrap();
+        let m = with_stage(&[
+            ("srclvls/level41/sections.toml", TWO.to_vec()),
+            ("srclvls/level41/dusk.look", look.clone()),
+        ])
+        .unwrap();
+        assert_ne!(m.fingerprint, plain.fingerprint);
+        let e = with_stage(&[("srclvls/level41/sections.toml", TWO.to_vec())]).unwrap_err();
+        assert!(e.contains("no dusk.look"), "{e}");
+        let e = with_stage(&[
+            ("srclvls/level41/sections.toml", TWO.to_vec()),
+            ("srclvls/level41/dusk.look", vec![0; 10]),
+        ])
+        .unwrap_err();
+        assert!(e.contains("10 bytes"), "{e}");
+        // A look of another stage is not this stage's.
+        let e = with_stage(&[
+            ("srclvls/level41/sections.toml", TWO.to_vec()),
+            ("srclvls/level42/dusk.look", look),
+        ])
+        .unwrap_err();
+        assert!(e.contains("no dusk.look"), "{e}");
     }
 
     #[test]
