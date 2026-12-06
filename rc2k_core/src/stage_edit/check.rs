@@ -236,7 +236,7 @@ mod tests {
                     ..ExtraTexture::default()
                 })
                 .collect(),
-            pictures: Vec::new(),
+            ..Extras::default()
         }
     }
 

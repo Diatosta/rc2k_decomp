@@ -195,7 +195,8 @@ impl CourseImage {
         carry_table: bool,
     ) -> Result<Vec<u8>, EditError> {
         let needed = used.saturating_sub(BYTE_TEXTURES);
-        if needed == 0 && (!carry_table || extras.textures.is_empty()) {
+        let objects = !extras.object_slots.is_empty() || !extras.skins.is_empty();
+        if needed == 0 && !objects && (!carry_table || extras.textures.is_empty()) {
             return Ok(plain);
         }
         if extras.textures.len() < needed {

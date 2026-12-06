@@ -103,6 +103,8 @@ impl Course {
                 extras: RefCell::new(Extras {
                     textures: Vec::new(),
                     pictures: Vec::new(),
+                    object_slots: Vec::new(),
+                    skins: Vec::new(),
                 }),
                 pending_file: RefCell::new(None),
             }),

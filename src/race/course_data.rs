@@ -379,7 +379,7 @@ mod tests {
                     ..Default::default()
                 })
                 .collect(),
-            pictures: Vec::new(),
+            ..Default::default()
         };
         let extended = image.to_file(&extras).unwrap();
         assert!(rc2k_core::race::extended_course::is_extended(&extended));

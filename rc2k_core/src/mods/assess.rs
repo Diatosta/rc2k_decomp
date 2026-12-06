@@ -1101,6 +1101,7 @@ mod tests {
                 ..ExtraTexture::default()
             }],
             pictures: vec![902],
+            ..Extras::default()
         };
         let course = join(&plain, &extras).unwrap();
         let e = with_stage(&[("stages/flat/cdat00c", course.clone())]).unwrap_err();

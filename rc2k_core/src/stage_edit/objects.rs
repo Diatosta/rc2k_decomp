@@ -1,0 +1,788 @@
+//! The objects of the game for the stage editors' New object tool: which kinds of object the game's
+//! stages stand on their courses (each with a copy of a marker record to put another by, and the
+//! pictures the stage it is from draws it with), a model's shape read from its file, a small
+//! picture of a model, and the plan of putting one on a stage: which slot of the stage's table of
+//! objects it takes, and the table's slots and picture places that must be set for the stage to
+//! draw it.
+//!
+//! A stage's table (`localdat`) names the kind each of its object slots holds, and its markers name
+//! a slot. A model's faces name pictures by a texture kind, and the stage's picture lists give each
+//! kind its picture, so what an object looks like is the model and the stage's pictures together.
+//! Putting an object of another stage's kind in a stage takes a slot for the kind and fills the
+//! places of the picture lists the model names that the stage leaves empty, with the pictures of
+//! the stage the object is from; a place the stage has a picture in keeps it (the object is
+//! drawn in that stage's look).
+
+use super::EditError;
+use super::image::{CourseImage, FACE, FaceBytes, Point, is_drawn};
+use super::look::{AddedFace, is_object};
+use crate::gfx::big_picture::BigPicture;
+use crate::race::extended_course::{Extras, OBJECT_SLOTS, SKIN_KINDS};
+use crate::race::stage_files::StagePrefsFile;
+use crate::race::stage_objects::FIXED_PICTURES;
+use std::collections::BTreeMap;
+
+/// The most points, faces and bytes a model file has.
+const MOST_PARTS: usize = 0x1000;
+const MOST_MODEL_BYTES: usize = 0x4_0000;
+/// The most corners a face of a model has.
+const MOST_CORNERS: usize = 64;
+/// The kinds of the cars (the files of another folder): they are modelled lying along another axis
+/// and turned when the game loads them.
+const TURNED_KINDS: std::ops::Range<u32> = 0x190..0x258;
+/// A model's points are in 16.16 fixed point: this many to a metre.
+const UNIT: f32 = 65536.0;
+/// A face's variants that are drawn in a picture of the model (0 the ordinary look, 1 another that
+/// scenery uses alone).
+const DRAWN_VARIANTS: [u8; 2] = [0, 1];
+
+/// What the tool needs of one stage of the game to offer its objects.
+pub struct StageObjects {
+    pub stage: u32,
+    /// The stage's settings (its table of objects and its picture lists).
+    pub prefs: StagePrefsFile,
+    /// The records of the objects standing on its course.
+    pub markers: Vec<FaceBytes>,
+}
+
+/// A stage an object is in, with what it draws the object with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub stage: u32,
+    /// The pictures of the stage's picture lists (texture kind, picture), the empty places left out.
+    pub pictures: Vec<(u16, u32)>,
+}
+
+/// A kind of object the game's stages have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectChoice {
+    /// The object kind: which model file.
+    pub kind: u32,
+    /// A record of one such object in a stage (its place, turn and ground are replaced).
+    pub record: FaceBytes,
+    /// The stages that have it, in the order the game numbers them.
+    pub sources: Vec<Source>,
+}
+
+/// The objects the stages have, one choice a kind (the lowest kinds first). A kind is the one a
+/// stage's table gives an object marker's slot; a marker whose slot has no kind is not one.
+pub fn catalogue(stages: &[StageObjects]) -> Vec<ObjectChoice> {
+    let mut found: BTreeMap<u32, ObjectChoice> = BTreeMap::new();
+    for stage in stages {
+        let mut pictures: Option<Vec<(u16, u32)>> = None;
+        for record in stage.markers.iter().filter(|r| is_object(r)) {
+            let Some(kind) = stage.prefs.slot_kind(record[1]).filter(|&k| k != 0) else {
+                continue;
+            };
+            let choice = found.entry(kind).or_insert_with(|| ObjectChoice {
+                kind,
+                record: *record,
+                sources: Vec::new(),
+            });
+            if choice.sources.last().is_none_or(|s| s.stage != stage.stage) {
+                let list = pictures.get_or_insert_with(|| picture_places(&stage.prefs));
+                choice.sources.push(Source {
+                    stage: stage.stage,
+                    pictures: list.clone(),
+                });
+            }
+        }
+    }
+    found.into_values().collect()
+}
+
+/// The folders of the models' files, by the object kinds' ranges: a kind below the first end is in
+/// the first folder, and so on (the last folder takes the rest).
+const MODEL_FOLDER_ENDS: [u32; 3] = [0x190, 0x258, 0x320];
+const MODEL_FOLDERS: [&str; 4] = ["files/a/", "files/b/", "files/g/frnt/", "files/s/extr/"];
+
+/// The game file (as the overlay names it) of the model of object kind `kind`.
+pub fn model_file(kind: u32) -> String {
+    let folder = MODEL_FOLDER_ENDS
+        .iter()
+        .position(|&end| kind < end)
+        .unwrap_or(MODEL_FOLDER_ENDS.len());
+    format!("{}obj{kind:04}.ro3", MODEL_FOLDERS[folder])
+}
+
+/// The pictures a stage's lists give the kinds that have a place in them.
+pub fn picture_places(prefs: &StagePrefsFile) -> Vec<(u16, u32)> {
+    SKIN_KINDS
+        .iter()
+        .flat_map(|range| range.clone())
+        .filter_map(|kind| Some((kind, prefs.skin(kind).filter(|&p| p != 0)?)))
+        .collect()
+}
+
+/// The texture kinds a model's faces name.
+pub fn model_words(model: &Model) -> Vec<u16> {
+    let mut words: Vec<u16> = model
+        .faces
+        .iter()
+        .filter(|f| f.texture >> PLACE_SHIFT == 0)
+        .map(|f| f.texture as u16)
+        .collect();
+    words.sort_unstable();
+    words.dedup();
+    words
+}
+
+/// The pictures a model's faces name outright (a texture word with the face's flag set is a picture's
+/// number, `TXnnnn`, as it is; the other faces take theirs from the stage's lists by texture kind).
+pub fn model_pictures(model: &Model) -> Vec<u32> {
+    let mut pictures: Vec<u32> = model
+        .faces
+        .iter()
+        .filter(|f| f.texture >> PLACE_SHIFT != 0)
+        .map(|f| f.texture & 0xFFFF)
+        .collect();
+    pictures.sort_unstable();
+    pictures.dedup();
+    pictures
+}
+
+/// The key a thumbnail's picture lookup takes for a face that names picture `number` outright.
+pub fn by_picture(number: u32) -> u32 {
+    1 << PLACE_SHIFT | number
+}
+
+/// Where a texture word's flag is: set, the low half is a picture's number.
+const PLACE_SHIFT: u32 = 16;
+
+impl ObjectChoice {
+    /// The stage whose pictures draw the object best for a model naming `words`: the one whose
+    /// lists give the most of them a picture (the first of equals), with the (kind, picture) pairs
+    /// among `words` it gives. The kinds with a fixed picture (the same in every stage) are not
+    /// among them.
+    pub fn best_source(&self, words: &[u16]) -> Option<(&Source, Vec<(u16, u32)>)> {
+        let given = |source: &Source| -> Vec<(u16, u32)> {
+            source
+                .pictures
+                .iter()
+                .copied()
+                .filter(|(kind, _)| words.contains(kind))
+                .collect()
+        };
+        self.sources
+            .iter()
+            .map(|source| (source, given(source)))
+            .reduce(|best, next| {
+                if next.1.len() > best.1.len() {
+                    next
+                } else {
+                    best
+                }
+            })
+    }
+}
+
+/// The picture a texture kind has in a stage whose lists give `pictures`: the fixed picture of the
+/// kinds that have one, else the list's.
+pub fn picture_of(kind: u16, pictures: &[(u16, u32)]) -> Option<u32> {
+    FIXED_PICTURES
+        .iter()
+        .find(|&&(k, _)| k == usize::from(kind))
+        .map(|&(_, p)| p)
+        .or_else(|| pictures.iter().find(|&&(k, _)| k == kind).map(|&(_, p)| p))
+}
+
+/// One face of a model: the texture kind it names and its corners (a point of the model, and the
+/// place in the picture in pixels).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelFace {
+    /// The texture word: the low half is a texture kind, or, with the bit above it set (`PLACE_SHIFT`),
+    /// a picture's number.
+    pub texture: u32,
+    pub corners: Vec<(usize, [f32; 2])>,
+}
+
+/// A model read from its file: the points in metres (y up), and the faces drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub points: Vec<[f32; 3]>,
+    pub faces: Vec<ModelFace>,
+}
+
+impl Model {
+    /// The model in an object file (`kind` tells whether it is one of the turned kinds). Refused: a
+    /// file that is not a model (too large, counts past what a model has, faces running past its
+    /// end, a corner at a point that is not there).
+    pub fn parse(file: &[u8], kind: u32) -> Result<Self, EditError> {
+        let bad = |why: &str| EditError::new(format!("an object file {why}"));
+        let word = |at: usize| -> Option<u32> {
+            Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?))
+        };
+        if file.len() > MOST_MODEL_BYTES {
+            return Err(bad("larger than the game's room for one"));
+        }
+        let (count, faces) = (
+            word(4).ok_or_else(|| bad("cut short"))? as usize,
+            word(8).ok_or_else(|| bad("cut short"))? as usize,
+        );
+        if count > MOST_PARTS || faces > MOST_PARTS {
+            return Err(bad("with more points or faces than the game's room"));
+        }
+        let turned = TURNED_KINDS.contains(&kind);
+        let mut points = Vec::with_capacity(count);
+        for n in 0..count {
+            let at = 0x2C + 12 * n;
+            let get = |k: usize| word(at + 4 * k).map(|w| w as i32 as f32 / UNIT);
+            let (x, y, z) = (
+                get(0).ok_or_else(|| bad("cut short in its points"))?,
+                get(1).ok_or_else(|| bad("cut short in its points"))?,
+                get(2).ok_or_else(|| bad("cut short in its points"))?,
+            );
+            // The cars' kinds are modelled lying along another axis.
+            points.push(if turned { [z, y, -x] } else { [x, y, z] });
+        }
+        let mut at = 0x2C + 12 * count;
+        let mut out = Vec::new();
+        for _ in 0..faces {
+            let corners = word(at).ok_or_else(|| bad("cut short in its faces"))? as usize;
+            let texture = word(at + 4).ok_or_else(|| bad("cut short in its faces"))?;
+            if corners > MOST_CORNERS {
+                return Err(bad("with a face of too many corners"));
+            }
+            let variant = (texture >> 16) as u8;
+            let mut face = ModelFace {
+                texture: texture & 0x1_FFFF,
+                corners: Vec::with_capacity(corners),
+            };
+            for k in 0..corners {
+                let base = at + 0x10 + 0x10 * k;
+                let point = word(base).ok_or_else(|| bad("cut short in its faces"))? as usize;
+                let (u, v) = (
+                    word(base + 4).ok_or_else(|| bad("cut short in its faces"))? as i32,
+                    word(base + 8).ok_or_else(|| bad("cut short in its faces"))? as i32,
+                );
+                if point >= count {
+                    return Err(bad("with a corner at a point that is not there"));
+                }
+                face.corners
+                    .push((point, [u as f32 / UNIT, v as f32 / UNIT]));
+            }
+            at += 0x10 + 0x10 * corners;
+            if corners >= 3 && DRAWN_VARIANTS.contains(&variant) {
+                out.push(face);
+            }
+        }
+        Ok(Self { points, faces: out })
+    }
+
+    /// The least and the most of each coordinate.
+    pub fn bounds(&self) -> ([f32; 3], [f32; 3]) {
+        let mut low = [f32::MAX; 3];
+        let mut high = [f32::MIN; 3];
+        for p in &self.points {
+            for k in 0..3 {
+                low[k] = low[k].min(p[k]);
+                high[k] = high[k].max(p[k]);
+            }
+        }
+        (low, high)
+    }
+
+    /// How much space the model fills, in metres: across (the longer way along the ground) and
+    /// high.
+    pub fn size(&self) -> (f32, f32) {
+        let (low, high) = self.bounds();
+        ((high[0] - low[0]).max(high[2] - low[2]), high[1] - low[1])
+    }
+}
+
+/// The side of a model's picture.
+pub const PICTURE_SIDE: usize = 64;
+/// The way the model is turned for its picture (from the front, a little to one side) and the
+/// tilt of the view down on it.
+const TURN: f32 = 0.6;
+const TILT: f32 = 0.35;
+/// The share of the picture a model's longest way fills.
+const FILL: f32 = 0.9;
+/// The colour of a face that has no picture (0xAARRGGBB).
+const PLAIN: u32 = 0xFFB4_B4B4;
+/// How dark a face turned from the light is (of full).
+const LEAST_LIGHT: f32 = 0.55;
+
+/// A small picture of `model` as red, green, blue and alpha bytes, `PICTURE_SIDE` square, seen from
+/// a little above and to one side; `picture(kind)` gives the picture a face's texture kind is
+/// drawn with (a face with none is left out). Transparent where nothing is drawn.
+pub fn render<'a>(model: &Model, picture: impl Fn(u32) -> Option<&'a BigPicture>) -> Vec<u8> {
+    let side = PICTURE_SIDE;
+    let mut out = vec![0u8; side * side * 4];
+    if model.points.is_empty() {
+        return out;
+    }
+    let (sin, cos) = TURN.sin_cos();
+    let (tilt_sin, tilt_cos) = TILT.sin_cos();
+    // Turned about the vertical, then tilted: x right, y up the picture, depth away.
+    let view = |p: [f32; 3]| -> [f32; 3] {
+        let (x, z) = (p[0] * cos + p[2] * sin, -p[0] * sin + p[2] * cos);
+        [
+            x,
+            p[1] * tilt_cos - z * tilt_sin,
+            p[1] * tilt_sin + z * tilt_cos,
+        ]
+    };
+    let seen: Vec<[f32; 3]> = model.points.iter().map(|&p| view(p)).collect();
+    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for p in &seen {
+        for k in 0..2 {
+            low[k] = low[k].min(p[k]);
+            high[k] = high[k].max(p[k]);
+        }
+    }
+    let span = (high[0] - low[0]).max(high[1] - low[1]).max(1e-3);
+    let scale = side as f32 * FILL / span;
+    let middle = [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0];
+    let to_pixel = |p: [f32; 3]| -> [f32; 3] {
+        [
+            side as f32 / 2.0 + (p[0] - middle[0]) * scale,
+            side as f32 / 2.0 - (p[1] - middle[1]) * scale,
+            p[2],
+        ]
+    };
+    let mut depth = vec![f32::MAX; side * side];
+    for face in &model.faces {
+        // A face whose texture kind has no picture is drawn plain grey: the shape still shows.
+        let picture = picture(face.texture).filter(|p| p.width != 0 && p.height != 0);
+        let corners: Vec<([f32; 3], [f32; 2])> = face
+            .corners
+            .iter()
+            .map(|&(point, uv)| (to_pixel(seen[point]), uv))
+            .collect();
+        // The light on the face: how much its normal (turned) faces the viewer's right and up.
+        let shade = face_shade(
+            &face
+                .corners
+                .iter()
+                .map(|&(p, _)| seen[p])
+                .collect::<Vec<_>>(),
+        );
+        for k in 1..corners.len() - 1 {
+            fill(
+                [corners[0], corners[k], corners[k + 1]],
+                picture,
+                shade,
+                &mut depth,
+                &mut out,
+            );
+        }
+    }
+    out
+}
+
+/// How lit a face of the view's points is: a light from above and the left of the view.
+fn face_shade(points: &[[f32; 3]]) -> f32 {
+    let [a, b, c] = [points[0], points[1], points[2]];
+    let (u, v) = (
+        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+    );
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+    let light = [-0.4f32, 0.7, -0.6];
+    let dot = (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]) / length;
+    // A face is lit from either side.
+    LEAST_LIGHT + (1.0 - LEAST_LIGHT) * dot.abs().min(1.0)
+}
+
+/// One triangle (pixel place and depth, and the place in the picture in pixels of each corner)
+/// drawn into the picture where it is nearer than what is there.
+fn fill(
+    triangle: [([f32; 3], [f32; 2]); 3],
+    picture: Option<&BigPicture>,
+    shade: f32,
+    depth: &mut [f32],
+    out: &mut [u8],
+) {
+    let side = PICTURE_SIDE as i32;
+    let [(a, ua), (b, ub), (c, uc)] = triangle;
+    let area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if area.abs() < 1e-6 {
+        return;
+    }
+    let low = [
+        a[0].min(b[0]).min(c[0]).floor().max(0.0) as i32,
+        a[1].min(b[1]).min(c[1]).floor().max(0.0) as i32,
+    ];
+    let high = [
+        (a[0].max(b[0]).max(c[0]).ceil() as i32).min(side - 1),
+        (a[1].max(b[1]).max(c[1]).ceil() as i32).min(side - 1),
+    ];
+    // A picture that is not a game picture's size (a replacement) is scaled to by its size.
+    let scale = picture.map_or([1.0, 1.0], |p| {
+        [p.width as f32 / 256.0, p.height as f32 / 256.0]
+    });
+    for y in low[1]..=high[1] {
+        for x in low[0]..=high[0] {
+            let p = [x as f32 + 0.5, y as f32 + 0.5];
+            let w0 = ((b[0] - p[0]) * (c[1] - p[1]) - (c[0] - p[0]) * (b[1] - p[1])) / area;
+            let w1 = ((c[0] - p[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (c[1] - p[1])) / area;
+            let w2 = 1.0 - w0 - w1;
+            if w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4 {
+                continue;
+            }
+            let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+            let at = (y * side + x) as usize;
+            if z >= depth[at] {
+                continue;
+            }
+            let u = (w0 * ua[0] + w1 * ub[0] + w2 * uc[0]) * scale[0];
+            let v = (w0 * ua[1] + w1 * ub[1] + w2 * uc[1]) * scale[1];
+            let texel = match picture {
+                Some(picture) => {
+                    let (tx, ty) = (
+                        (u as i32).clamp(0, picture.width as i32 - 1) as usize,
+                        (v as i32).clamp(0, picture.height as i32 - 1) as usize,
+                    );
+                    picture.pixels[ty * picture.width as usize + tx]
+                }
+                None => PLAIN,
+            };
+            if texel >> 24 == 0 {
+                continue;
+            }
+            depth[at] = z;
+            let lit = |shift: u32| (((texel >> shift) & 0xFF) as f32 * shade) as u8;
+            out[at * 4..at * 4 + 4].copy_from_slice(&[lit(16), lit(8), lit(0), 255]);
+        }
+    }
+}
+
+/// What putting an object on a stage makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectPlan {
+    /// The slot of the stage's table the object takes.
+    pub slot: u8,
+    /// The new point and the object's record.
+    pub point: Point,
+    pub face: AddedFace,
+    /// The slot and the picture places that are set for it (empty when the stage draws the kind).
+    pub tables: Extras,
+    /// What the player is told about it (the pictures the stage keeps, a slot taken).
+    pub notes: Vec<String>,
+}
+
+/// The plan of putting an object of `choice` at `at`, on the drawn face `ground`, turned `yaw` (a
+/// turn is 256) on the stage `image` is of, whose settings (as they will be, with its edits'
+/// tables) are `prefs`. `skins` are the pictures the model needs (`ObjectChoice::best_source`).
+/// Refused: a ground that is not a drawn face of the course, and a stage whose table has no slot
+/// to give (every one holds a kind that objects stand on the course as).
+pub fn plan(
+    image: &CourseImage,
+    prefs: &StagePrefsFile,
+    choice: &ObjectChoice,
+    skins: &[(u16, u32)],
+    pictures: &[u32],
+    at: Point,
+    yaw: u8,
+    ground: u32,
+) -> Result<ObjectPlan, EditError> {
+    if !image.faces.get(ground as usize).is_some_and(is_drawn) {
+        return Err(EditError::new(format!(
+            "face {ground} is not a drawn face of the course to stand on"
+        )));
+    }
+    let mut tables = Extras::default();
+    let mut notes = Vec::new();
+    let held = OBJECT_SLOTS
+        .clone()
+        .find(|&s| prefs.slot_kind(s) == Some(choice.kind));
+    let slot = match held {
+        Some(slot) => slot,
+        None => {
+            let slot = free_slot(image, prefs).ok_or_else(|| {
+                EditError::new(format!(
+                    "the stage's table of objects has {} slots and objects stand on the course as all of them: take away the objects of one kind first",
+                    OBJECT_SLOTS.end() - OBJECT_SLOTS.start() + 1
+                ))
+            })?;
+            tables.object_slots.push((slot, choice.kind));
+            notes.push(format!(
+                "object kind {} takes slot {slot} of the stage's table",
+                choice.kind
+            ));
+            slot
+        }
+    };
+    for &(kind, picture) in skins {
+        match prefs.skin(kind) {
+            Some(0) => tables.skins.push((kind, picture)),
+            Some(have) if have != picture => notes.push(format!(
+                "texture kind {kind} stays picture {have} (the stage's own), not picture {picture}"
+            )),
+            _ => {}
+        }
+    }
+    // The pictures the model names outright are loaded with the stage's.
+    let loaded = prefs.pictures();
+    for &picture in pictures {
+        if !loaded.contains(&picture) && !tables.pictures.contains(&picture) {
+            tables.pictures.push(picture);
+        }
+    }
+    let mut record = choice.record;
+    debug_assert_eq!(record.len(), FACE);
+    record[1] = slot;
+    let point = image.points.len() as u32;
+    Ok(ObjectPlan {
+        slot,
+        point: at,
+        face: AddedFace::object(&record, point, yaw, ground),
+        tables,
+        notes,
+    })
+}
+
+/// A slot of the table no object on the course stands as: the first that holds no kind, else the
+/// first of the others.
+fn free_slot(image: &CourseImage, prefs: &StagePrefsFile) -> Option<u8> {
+    let used = |slot: u8| image.faces.iter().any(|f| is_object(f) && f[1] == slot);
+    let free = || OBJECT_SLOTS.clone().filter(|&s| !used(s));
+    free()
+        .find(|&s| prefs.slot_kind(s) == Some(0))
+        .or_else(|| free().next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::tests::straight;
+    use super::*;
+
+    fn prefs_with(slots: &[(u8, u32)], skins: &[(u16, u32)]) -> StagePrefsFile {
+        let mut prefs =
+            StagePrefsFile::from_held(&vec![0; crate::race::stage_files::PREFS_SIZE]).unwrap();
+        for &(slot, kind) in slots {
+            prefs.set_slot_kind(slot, kind).unwrap();
+        }
+        for &(kind, picture) in skins {
+            prefs.put_skin(kind, picture).unwrap();
+        }
+        prefs
+    }
+
+    fn marker(slot: u8) -> FaceBytes {
+        let mut record = [0u8; FACE];
+        record[0] = 0xFF;
+        record[1] = slot;
+        record[8] = 77;
+        record
+    }
+
+    fn objects(stage: u32, slots: &[(u8, u32)], skins: &[(u16, u32)]) -> StageObjects {
+        StageObjects {
+            stage,
+            prefs: prefs_with(slots, skins),
+            markers: slots.iter().map(|&(s, _)| marker(s)).collect(),
+        }
+    }
+
+    #[test]
+    fn the_catalogue_has_each_kind_once_with_the_stages_that_have_it() {
+        let stages = [
+            objects(1, &[(3, 50), (4, 60)], &[(5, 300)]),
+            objects(2, &[(9, 50)], &[(5, 310)]),
+            // A marker whose slot holds no kind is no object.
+            StageObjects {
+                stage: 3,
+                prefs: prefs_with(&[], &[]),
+                markers: vec![marker(6)],
+            },
+        ];
+        let all = catalogue(&stages);
+        assert_eq!(all.iter().map(|c| c.kind).collect::<Vec<_>>(), [50, 60]);
+        assert_eq!(
+            all[0].sources.iter().map(|s| s.stage).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(all[0].sources[1].pictures, [(5, 310)]);
+        assert_eq!(all[0].record[1], 3);
+        // The stage whose lists give the model's kinds the most pictures draws it.
+        let (best, given) = all[0].best_source(&[5, 6]).unwrap();
+        assert_eq!((best.stage, given), (1, vec![(5, 300)]));
+        let (best, _) = all[1].best_source(&[]).unwrap();
+        assert_eq!(best.stage, 1);
+    }
+
+    #[test]
+    fn a_model_is_in_the_folder_its_kind_belongs_to() {
+        assert_eq!(model_file(1), "files/a/obj0001.ro3");
+        assert_eq!(model_file(0x18F), "files/a/obj0399.ro3");
+        assert_eq!(model_file(0x190), "files/b/obj0400.ro3");
+        assert_eq!(model_file(700), "files/g/frnt/obj0700.ro3");
+        assert_eq!(model_file(800), "files/s/extr/obj0800.ro3");
+    }
+
+    #[test]
+    fn a_fixed_picture_is_the_same_in_every_stage() {
+        let (kind, picture) = FIXED_PICTURES[0];
+        assert_eq!(picture_of(kind as u16, &[(kind as u16, 5)]), Some(picture));
+        assert_eq!(picture_of(7, &[(7, 5)]), Some(5));
+        assert_eq!(picture_of(8, &[(7, 5)]), None);
+    }
+
+    /// A model file of one quad naming texture kind `texture` (with `variant` in the face's high
+    /// word), the points at the corners of a unit square standing upright.
+    fn quad_file(texture: u32, variant: u32) -> Vec<u8> {
+        let mut file = vec![0u8; 0x2C];
+        file[4..8].copy_from_slice(&4u32.to_le_bytes());
+        file[8..12].copy_from_slice(&1u32.to_le_bytes());
+        for (x, y) in [(-1, 0), (1, 0), (1, 2), (-1, 2)] {
+            for v in [x * 65536, y * 65536, 0] {
+                file.extend_from_slice(&(v as i32).to_le_bytes());
+            }
+        }
+        file.extend_from_slice(&4u32.to_le_bytes());
+        file.extend_from_slice(&(texture | variant << 16).to_le_bytes());
+        file.extend_from_slice(&[0; 8]);
+        for (n, (u, v)) in [(0, 255), (255, 255), (255, 0), (0, 0)]
+            .into_iter()
+            .enumerate()
+        {
+            file.extend_from_slice(&(n as u32).to_le_bytes());
+            file.extend_from_slice(&((u << 16) as i32).to_le_bytes());
+            file.extend_from_slice(&((v << 16) as i32).to_le_bytes());
+            file.extend_from_slice(&[0; 4]);
+        }
+        file
+    }
+
+    #[test]
+    fn a_model_is_read_from_its_file() {
+        let model = Model::parse(&quad_file(0x7D, 1), 5).unwrap();
+        assert_eq!(model.points.len(), 4);
+        assert_eq!(model.faces.len(), 1);
+        // The face's flag (the variant 1) makes the word a picture's number.
+        assert_eq!(model.faces[0].texture, 0x1_007D);
+        assert!(model_words(&model).is_empty());
+        assert_eq!(model_pictures(&model), [0x7D]);
+        assert_eq!(model.faces[0].corners[1], (1, [255.0, 255.0]));
+        assert_eq!(model.size(), (2.0, 2.0));
+        // A face of another variant is not drawn; a car's model is turned.
+        assert!(
+            Model::parse(&quad_file(0x7D, 5), 5)
+                .unwrap()
+                .faces
+                .is_empty()
+        );
+        let turned = Model::parse(&quad_file(0x7D, 0), 0x190).unwrap();
+        assert_eq!(turned.points[1], [0.0, 0.0, -1.0]);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_model_is_refused() {
+        let good = quad_file(1, 0);
+        for len in [0, 10, 0x2C, good.len() - 8] {
+            assert!(Model::parse(&good[..len], 5).is_err(), "{len}");
+        }
+        let mut far = good.clone();
+        // A corner at a point that is not there.
+        let at = 0x2C + 48 + 0x10;
+        far[at..at + 4].copy_from_slice(&9u32.to_le_bytes());
+        assert!(Model::parse(&far, 5).is_err());
+        let mut many = good;
+        many[4..8].copy_from_slice(&0x2000u32.to_le_bytes());
+        assert!(Model::parse(&many, 5).is_err());
+    }
+
+    #[test]
+    fn a_model_is_drawn_with_its_picture_and_left_blank_without() {
+        let model = Model::parse(&quad_file(0x7D, 0), 5).unwrap();
+        let red = BigPicture {
+            width: 256,
+            height: 256,
+            pixels: vec![0xFFFF_0000; 256 * 256],
+        };
+        let drawn = render(&model, |_| Some(&red));
+        let covered = drawn.chunks(4).filter(|p| p[3] == 255).count();
+        assert!(covered > 200, "{covered}");
+        assert!(drawn.chunks(4).filter(|p| p[3] == 255).all(|p| p[0] > p[1]));
+        // With no picture the faces are plain grey.
+        let plain = render(&model, |_| None);
+        assert!(plain.chunks(4).any(|p| p[3] == 255 && p[0] == p[1]));
+        // Transparent texels are not drawn.
+        let clear = BigPicture {
+            pixels: vec![0; 256 * 256],
+            ..red
+        };
+        assert!(render(&model, |_| Some(&clear)).iter().all(|&b| b == 0));
+    }
+
+    fn choice(kind: u32) -> ObjectChoice {
+        ObjectChoice {
+            kind,
+            record: marker(3),
+            sources: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_kind_the_stage_holds_is_put_by_its_slot_and_a_new_kind_takes_a_free_slot() {
+        let image = straight(2, 0, 0);
+        let at = [3 * super::super::image::UNIT, 0, 0];
+        let prefs = prefs_with(&[(5, 40), (6, 41)], &[(9, 300)]);
+        // The slot the table has.
+        let held = plan(&image, &prefs, &choice(41), &[], &[], at, 20, 1).unwrap();
+        assert_eq!(held.slot, 6);
+        assert!(held.tables.is_empty());
+        assert_eq!(held.face.to_bytes()[1], 6);
+        // Another kind takes the first slot with no kind that nothing stands as.
+        let new = plan(
+            &image,
+            &prefs,
+            &choice(99),
+            &[(9, 500), (10, 501)],
+            &[77],
+            at,
+            20,
+            1,
+        )
+        .unwrap();
+        assert_eq!(new.tables.object_slots, [(2, 99)]);
+        assert_eq!(new.face.to_bytes()[1], 2);
+        // The place the stage has a picture in keeps it; the empty one takes the object's.
+        assert_eq!(new.tables.skins, [(10, 501)]);
+        assert_eq!(new.tables.pictures, [77]);
+        assert!(new.notes.iter().any(|n| n.contains("stays picture 300")));
+    }
+
+    #[test]
+    fn a_stage_with_no_free_slot_refuses_with_the_reason() {
+        let mut image = straight(2, 0, 0);
+        let slots: Vec<(u8, u32)> = OBJECT_SLOTS.map(|s| (s, 100 + u32::from(s))).collect();
+        for &(slot, _) in &slots {
+            image.faces.push(marker(slot));
+        }
+        let prefs = prefs_with(&slots, &[]);
+        let why = plan(&image, &prefs, &choice(7), &[], &[], [0; 3], 0, 1)
+            .unwrap_err()
+            .0;
+        assert!(why.contains("54 slots"), "{why}");
+        // A kind it holds is still put.
+        assert!(plan(&image, &prefs, &choice(105), &[], &[], [0; 3], 0, 1).is_ok());
+    }
+
+    #[test]
+    fn a_ground_that_is_not_drawn_is_refused() {
+        let image = straight(2, 0, 0);
+        let marker_face = image.faces.len() as u32 - 1;
+        let prefs = prefs_with(&[(5, 40)], &[]);
+        assert!(
+            plan(
+                &image,
+                &prefs,
+                &choice(40),
+                &[],
+                &[],
+                [0; 3],
+                0,
+                marker_face
+            )
+            .is_err()
+        );
+    }
+}

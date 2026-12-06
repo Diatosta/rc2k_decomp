@@ -2,11 +2,13 @@
 //! and mark info files), and the texture infos made from them.
 
 use crate::Invalid;
-use crate::race::extended_course::ExtraTexture;
+use crate::race::extended_course::{ExtraTexture, Extras, SKIN_KINDS};
 use crate::race::stage::{self, Swap, TextureInfo};
 
 /// The preferences' size: what the stage's `localdat` fills.
 pub const PREFS_SIZE: usize = 0x206C;
+/// The object slots' kinds, as dwords (a slot's number from 0).
+pub const SLOT_KINDS_AT: usize = 0x500;
 /// The 256 texture kinds, as dwords.
 pub const TEXTURE_KINDS_AT: usize = 0x100;
 /// How many texture kinds there are.
@@ -20,6 +22,8 @@ pub const CAR_LIGHT_TABLE_AT: usize = 0x18B0;
 pub const PICTURE_LISTS_A_AT: usize = 0x18C8;
 /// The 0x40 swapped picture kinds, as dwords.
 pub const PICTURE_LISTS_B_AT: usize = 0x19C8;
+/// The slots of the table of objects (slot 0 is none).
+const OBJECT_TABLE_SLOTS: std::ops::RangeInclusive<usize> = 1..=0x37;
 /// The picture lists' places the stage loads: the first of list A, of list B (the swapped one) and
 /// of list C, and how many of each (the others are not read).
 pub const LOADED_PICTURES: [(usize, usize); 3] = [
@@ -116,6 +120,74 @@ impl StagePrefsFile {
                 .find(|&at| matches!(self.dword(at), 0 | u32::MAX))
                 .ok_or(Invalid("the stage's picture lists have no free place"))?;
             self.set_dword(free, picture);
+        }
+        Ok(())
+    }
+
+    /// The kind of object slot `slot` (0 for none), or `None` for a slot the table has no place for.
+    pub fn slot_kind(&self, slot: u8) -> Option<u32> {
+        OBJECT_TABLE_SLOTS
+            .contains(&usize::from(slot))
+            .then(|| self.dword(SLOT_KINDS_AT + 4 * usize::from(slot)))
+    }
+
+    /// Slot `slot` made to hold object kind `kind`. Refused: a slot the table has no place for.
+    pub fn set_slot_kind(&mut self, slot: u8, kind: u32) -> Result<(), Invalid> {
+        if !OBJECT_TABLE_SLOTS.contains(&usize::from(slot)) {
+            return Err(Invalid("an object slot the stage's table has no place for"));
+        }
+        self.set_dword(SLOT_KINDS_AT + 4 * usize::from(slot), kind);
+        Ok(())
+    }
+
+    /// Where the picture of texture kind `kind` is in the picture lists, if the stage's lists give
+    /// that kind a place (`extended_course::SKIN_KINDS`).
+    fn skin_at(kind: u16) -> Option<usize> {
+        let (list, range) = SKIN_KINDS
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.contains(&kind))?;
+        let first = [
+            PICTURE_LISTS_A_AT,
+            PICTURE_LISTS_B_AT,
+            PICTURE_LISTS_B_AT + 0x100,
+        ][list];
+        Some(first + 4 * usize::from(kind - range.start))
+    }
+
+    /// The picture the lists give texture kind `kind` (0 for none), or `None` for a kind they give
+    /// no place.
+    pub fn skin(&self, kind: u16) -> Option<u32> {
+        let at = Self::skin_at(kind)?;
+        Some(match self.dword(at) {
+            u32::MAX => 0,
+            picture => picture,
+        })
+    }
+
+    /// `picture` put in the place the lists give texture kind `kind`, if the place is free (0 or
+    /// -1): a place that holds a picture keeps it, and `false` says so. Refused: a kind the lists give
+    /// no place.
+    pub fn put_skin(&mut self, kind: u16, picture: u32) -> Result<bool, Invalid> {
+        let at =
+            Self::skin_at(kind).ok_or(Invalid("a texture kind the picture lists give no place"))?;
+        if !matches!(self.dword(at), 0 | u32::MAX) {
+            return Ok(false);
+        }
+        self.set_dword(at, picture);
+        Ok(true)
+    }
+
+    /// The object slots and skins of an extended course put in the preferences: each slot made to
+    /// hold its kind, each skin put in its place of the picture lists when the place is free (a
+    /// stage that has a picture there draws the object with its own). Refused: a slot or a kind of
+    /// texture the lists have no place for.
+    pub fn add_objects(&mut self, extras: &Extras) -> Result<(), Invalid> {
+        for &(slot, kind) in &extras.object_slots {
+            self.set_slot_kind(slot, kind)?;
+        }
+        for &(kind, picture) in &extras.skins {
+            self.put_skin(kind, picture)?;
         }
         Ok(())
     }
@@ -303,6 +375,29 @@ mod tests {
         }
         assert!(full.add_pictures(&[0x500]).is_err());
         assert!(full.add_pictures(&[1]).is_ok());
+    }
+
+    #[test]
+    fn objects_of_an_extended_course_fill_slots_and_free_picture_places() {
+        let mut p = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
+        p.set_slot_kind(9, 77).unwrap();
+        p.set_dword(PICTURE_LISTS_B_AT + 4 * 5, 600);
+        let extras = Extras {
+            object_slots: vec![(3, 123), (9, 124)],
+            skins: vec![(0x12, 311), (0x45, 322), (0x80 + 7, 333)],
+            ..Extras::default()
+        };
+        p.add_objects(&extras).unwrap();
+        assert_eq!((p.slot_kind(3), p.slot_kind(9)), (Some(123), Some(124)));
+        // A free place takes its picture; the place that holds one keeps it.
+        assert_eq!(p.skin(0x12), Some(311));
+        assert_eq!(p.skin(0x45), Some(600));
+        assert_eq!(p.skin(0x80 + 7), Some(333));
+        // A place the lists do not have, and a slot the table does not have, are refused.
+        assert_eq!(p.skin(0x35), None);
+        assert!(p.put_skin(0x35, 1).is_err());
+        assert!(p.set_slot_kind(0x38, 1).is_err());
+        assert_eq!(p.slot_kind(0), None);
     }
 
     #[test]

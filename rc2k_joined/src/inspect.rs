@@ -240,8 +240,18 @@ pub fn ground_below(
     p: Metres,
     skip: Option<usize>,
 ) -> Option<f64> {
+    ground_under(image, among, p, skip).map(|(y, _)| y)
+}
+
+/// `ground_below` with the face that gives the height.
+pub fn ground_under(
+    image: &CourseImage,
+    among: &[usize],
+    p: Metres,
+    skip: Option<usize>,
+) -> Option<(f64, usize)> {
     const ABOVE: f64 = 0.05;
-    let mut best: Option<f64> = None;
+    let mut best: Option<(f64, usize)> = None;
     for &n in among {
         if Some(n) == skip {
             continue;
@@ -259,9 +269,9 @@ pub fn ground_below(
         for t in triangles(&corners) {
             if let Some(y) = height_at(&t, p[0], p[2])
                 && y <= p[1] + ABOVE
-                && best.is_none_or(|b| y > b)
+                && best.is_none_or(|b| y > b.0)
             {
-                best = Some(y);
+                best = Some((y, n));
             }
         }
     }

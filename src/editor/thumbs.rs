@@ -5,6 +5,7 @@
 //! any picture and a scroll makes only the rows it reaches. The pages outlive the editor: reopening
 //! it finds its thumbnails made.
 
+use super::objects::ThumbSource;
 use crate::platform::ffi::imgui::ui::{
     Context, ManagedTextureId, OwnedTextureData, TextureFormat, TextureRegion, TextureSubresource,
 };
@@ -14,6 +15,7 @@ use rc2k_core::stage_edit::texture_sets::TextureId;
 use rc2k_core::stage_edit::thumbnail::{self, PAGE_SIDE, Region, SIDE};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The longest a frame's thumbnail-making takes before it leaves the rest for the next frames, and
@@ -25,7 +27,7 @@ const MOST_PER_FRAME: usize = 24;
 /// The room for one picture file read.
 const FILE_ROOM: usize = 8 << 20;
 /// How many pictures (sheets of textures) are kept to make the next thumbnails from.
-const SHEETS_KEPT: usize = 6;
+const SHEETS_KEPT: usize = 12;
 /// A game picture's side, for asking an info record whether it names a part.
 const SHEET: u32 = 256;
 /// The size of an info record, and the texture numbers the first info file covers.
@@ -57,6 +59,9 @@ enum Slot {
 #[derive(Default)]
 struct Store {
     slots: HashMap<TextureId, Slot>,
+    /// The thumbnails of the objects (by kind), and the ones asked for since the last feed.
+    objects: HashMap<u32, Slot>,
+    wanted_objects: Vec<(u32, Arc<ThumbSource>)>,
     /// The cells given out, and the pages (a page for every `PER_PAGE` cells).
     cells: usize,
     pages: Vec<ManagedTextureId>,
@@ -82,6 +87,8 @@ thread_local! {
 pub fn forget_pages() {
     STORE.with_borrow_mut(|store| {
         store.slots.clear();
+        store.objects.clear();
+        store.wanted_objects.clear();
         store.cells = 0;
         store.pages.clear();
         store.wanted.clear();
@@ -101,6 +108,28 @@ pub fn look(id: &TextureId) -> Look {
             store.forget_fades_of_other_courses();
         }
         store.look(id)
+    })
+}
+
+/// The thumbnail of the object of kind `kind`, asking for it to be made when it has not been.
+pub fn look_object(kind: u32, source: &Arc<ThumbSource>) -> Look {
+    STORE.with_borrow_mut(|store| match store.objects.get(&kind) {
+        Some(Slot::Cell(index)) => {
+            let (page, x, y) = thumbnail::cell(*index);
+            let side = PAGE_SIDE as f32;
+            Look::Ready {
+                page: store.pages[page],
+                top_left: [x as f32 / side, y as f32 / side],
+                bottom_right: [(x + SIDE) as f32 / side, (y + SIDE) as f32 / side],
+            }
+        }
+        Some(Slot::Failed) => Look::Failed,
+        None => {
+            if !store.wanted_objects.iter().any(|(k, _)| *k == kind) {
+                store.wanted_objects.push((kind, Arc::clone(source)));
+            }
+            Look::Pending
+        }
     })
 }
 
@@ -156,6 +185,7 @@ pub fn feed(context: &mut Context) {
         let Some(id) = STORE
             .with_borrow_mut(|store| (!store.wanted.is_empty()).then(|| store.wanted.remove(0)))
         else {
+            feed_objects(context, started, made);
             return;
         };
         made += 1;
@@ -179,6 +209,29 @@ pub fn feed(context: &mut Context) {
         };
         STORE.with_borrow_mut(|store| {
             store.slots.insert(id, slot);
+        });
+    }
+}
+
+/// The thumbnails of the objects asked for, as far as the frame's budget goes.
+fn feed_objects(context: &mut Context, started: Instant, mut made: usize) {
+    while made < MOST_PER_FRAME && started.elapsed() < BUDGET {
+        let Some((kind, source)) = STORE.with_borrow_mut(|store| {
+            (!store.wanted_objects.is_empty()).then(|| store.wanted_objects.remove(0))
+        }) else {
+            return;
+        };
+        made += 1;
+        let pixels = STORE.with_borrow_mut(|store| store.make_object(&source));
+        let slot = match pixels {
+            Ok(pixels) => put(context, &pixels).map_or(Slot::Failed, Slot::Cell),
+            Err(why) => {
+                crate::program_log::log(&format!("editor: no thumbnail for object {kind}: {why}"));
+                Slot::Failed
+            }
+        };
+        STORE.with_borrow_mut(|store| {
+            store.objects.insert(kind, slot);
         });
     }
 }
@@ -251,6 +304,33 @@ impl Store {
                 Ok(thumbnail::thumbnail(sheet, region))
             }
         }
+    }
+
+    /// The picture of an object's model: the pictures its faces name, drawn as the game draws it.
+    fn make_object(&mut self, source: &ThumbSource) -> Result<Vec<u8>, String> {
+        let mut pictures: HashMap<u32, BigPicture> = HashMap::new();
+        let mut why = None;
+        for &(word, number) in &source.pictures {
+            // A picture that cannot be read leaves its faces out of the picture of the model.
+            match self.sheet(&format!("p{number}"), || picture_paths(number)) {
+                Ok(sheet) => {
+                    pictures.insert(word, sheet.clone());
+                }
+                Err(e) => {
+                    why.get_or_insert(format!("picture {number} of texture kind {word}: {e}"));
+                }
+            }
+        }
+        // Only a model whose every picture failed is a failure: one with none to name is drawn plain.
+        if pictures.is_empty()
+            && let Some(why) = why
+        {
+            return Err(why);
+        }
+        Ok(rc2k_core::stage_edit::objects::render(
+            &source.model,
+            |word| pictures.get(&word),
+        ))
     }
 
     /// The thumbnail of a texture of a built course's fade sheet: the sheet is mixed from the
@@ -360,6 +440,23 @@ impl Store {
         }
         None
     }
+}
+
+/// The files a picture of the game may be in, as the game finds them by the picture's number (a
+/// replacement PNG first).
+fn picture_paths(number: u32) -> Vec<Vec<u8>> {
+    use rc2k_core::scene::textures::{PictureFolder, picture_folder};
+    let folder = match picture_folder(number) {
+        PictureFolder::A => "files\\a\\",
+        PictureFolder::M => "files\\m\\",
+        PictureFolder::B => "files\\b\\",
+        PictureFolder::Front => "files\\g\\frnt\\",
+        PictureFolder::Extra => "files\\s\\extr\\",
+    };
+    ["png", "pcx"]
+        .iter()
+        .map(|ending| format!("{folder}tx{number:04}.{ending}").into_bytes())
+        .collect()
 }
 
 /// A picture as the sheets' mixing takes it: a square no larger than a sheet's side (a larger

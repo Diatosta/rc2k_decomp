@@ -4,7 +4,7 @@
 use super::browser::surface_words;
 use super::panel::{make_new, nudge, switch_mode, units_text};
 use super::state::{Editor, Mode, Tool};
-use crate::platform::ffi::imgui::ui::Ui;
+use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::look::Look;
@@ -127,59 +127,198 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The New object tool's part of the window: the kinds of object the stage has (a new object is a
-/// copy of one the stage has, so the stage's pictures are the ones it draws with), the way the object
-/// is turned.
+/// The colours of the object grid: the chosen object's frame, the hovered one's, a picture not made yet.
+const CHOSEN: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
+const HOVERED: [f32; 4] = [0.9, 0.9, 1.0, 0.9];
+const BACK: [f32; 4] = [0.1, 0.1, 0.12, 1.0];
+/// The grid's cell side in pixels at the standard font size, and the room it is given in rows.
+const OBJECT_CELL: f32 = 5.2;
+const OBJECT_ROWS: f32 = 4.5;
+
+/// The New object tool's part of the window: the objects of the game's stages (a picture and the kind
+/// of each), the one chosen, the way it is turned.
 fn object_tool(ui: &Ui, editor: &mut Editor) {
+    use super::objects::{DEGREES_PER_NOTCH, kinds_here};
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "1. Choose a slot below (Show one flies the camera to an object of it; with the Move tool, pick an object \
-             and use its slot). 2. Set the turn ([ and ] turn by a sixteenth). 3. Click the ground: the object stands \
+            "1. Choose an object below (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
+             it, Esc gives it back, type degrees), or Shift and the wheel. 3. Click the ground: the object stands \
              on the face under the click. Ctrl+Z takes it back.",
         );
     }
-    let slots = rc2k_core::stage_edit::build::object_slots(&editor.image);
-    let picked_slot = editor
-        .picked_face()
-        .and_then(|f| editor.image.faces.get(f as usize))
-        .filter(|f| rc2k_core::stage_edit::look::is_object(f))
-        .map(|f| f[1]);
+    editor.objects.catalogue.step();
+    if let Some(progress) = editor.objects.catalogue.progress() {
+        ui.text(progress);
+    }
+    let here = kinds_here(editor);
+    match editor
+        .objects
+        .kind
+        .and_then(|k| editor.objects.catalogue.entry(k))
     {
-        let _off = ui.begin_disabled_with_cond(picked_slot.is_none());
-        if ui.button("Use the picked object's slot")
-            && let Some(slot) = picked_slot
-        {
-            editor.object_slot = Some(slot);
+        Some(entry) => {
+            ui.text(format!(
+                "Putting down: {} ({:.1} m across, {:.1} m high)",
+                entry.name(),
+                entry.size.0,
+                entry.size.1
+            ));
+            ui.text_disabled(format!(
+                "{}; {}",
+                entry.where_it_is(),
+                match here.get(&entry.choice.kind) {
+                    Some(n) => format!("{n} in this stage"),
+                    None => "none in this stage yet".to_owned(),
+                }
+            ));
         }
+        None => ui.text_disabled("No object chosen yet"),
     }
-    match editor.object_slot {
-        Some(slot) => ui.text(format!("Putting down: slot {slot}")),
-        None => ui.text_disabled("No slot chosen yet"),
-    }
-    let mut degrees = i32::from(editor.object_yaw) * 360 / 256;
+    let mut degrees = editor.objects.degrees.round() as i32;
     ui.set_next_item_width(ui.current_font_size() * 8.0);
     if ui.slider("Turn (degrees)", 0, 359, &mut degrees) {
-        editor.object_yaw = (degrees.clamp(0, 359) * 256 / 360) as u8;
+        editor.objects.degrees = degrees.clamp(0, 359) as f32;
     }
+    ui.same_line();
+    if ui.small_button("+15") {
+        editor.objects.turn_by(DEGREES_PER_NOTCH);
+    }
+    if let Some(turning) = &editor.objects.turning {
+        ui.text_colored(
+            [1.0, 0.8, 0.2, 1.0],
+            format!(
+                "Turning: {:.0} degrees{} (Enter or a click keeps it, Esc gives it back)",
+                editor.objects.degrees,
+                if turning.typed.is_empty() {
+                    String::new()
+                } else {
+                    format!(", typed \"{}\"", turning.typed)
+                }
+            ),
+        );
+    } else if ui.button("Turn with the mouse (R)") {
+        editor.objects.begin_turning();
+    }
+    ui.checkbox("Only this stage's objects", &mut editor.objects.only_here);
     ui.separator();
-    ui.text(format!("{} slot(s) with objects in the stage", slots.len()));
-    for entry in &slots {
-        let chosen = editor.object_slot == Some(entry.slot);
-        if ui
-            .selectable_config(format!(
-                "slot {} ({} in the stage)##object{}",
-                entry.slot, entry.count, entry.slot
-            ))
-            .selected(chosen)
-            .build()
-        {
-            editor.object_slot = Some(entry.slot);
-        }
-        ui.same_line();
-        if ui.small_button(format!("Show one##show{}", entry.slot)) {
-            editor.look_at = Some(entry.first);
-        }
+    let cell = ui.current_font_size() * OBJECT_CELL;
+    let mut chosen = None;
+    let mut fly_to = None;
+    ui.child_window("object grid")
+        .size([0.0, cell * OBJECT_ROWS])
+        .border(true)
+        .build(ui, || {
+            let origin = ui.cursor_screen_pos();
+            let columns = ((ui.content_region_avail_width() / cell) as usize).max(1);
+            let side = cell - 4.0;
+            let shown = editor.objects.catalogue.entries.iter().filter(|e| {
+                !editor.objects.only_here || here.contains_key(&e.choice.kind)
+            });
+            let mut count = 0;
+            for (at, entry) in shown.enumerate() {
+                count = at + 1;
+                let pos = [
+                    origin[0] + (at % columns) as f32 * cell,
+                    origin[1] + (at / columns) as f32 * cell,
+                ];
+                let _id = ui.push_id(at);
+                ui.set_cursor_screen_pos(pos);
+                match super::thumbs::look_object(entry.choice.kind, &entry.thumb) {
+                    super::thumbs::Look::Ready {
+                        page,
+                        top_left,
+                        bottom_right,
+                    } => {
+                        ui.image_config(page, [side, side])
+                            .uv0(top_left)
+                            .uv1(bottom_right)
+                            .build();
+                    }
+                    _ => {
+                        ui.dummy([side, side]);
+                        let (a, b) = (ui.item_rect_min(), ui.item_rect_max());
+                        ui.get_window_draw_list()
+                            .add_rect(a, b, BACK)
+                            .filled(true)
+                            .build();
+                    }
+                }
+                ui.set_cursor_screen_pos(pos);
+                let pressed = ui.invisible_button("##object", [side, side]);
+                let hovered = ui.is_item_hovered();
+                let marked = editor.objects.kind == Some(entry.choice.kind);
+                if marked || hovered {
+                    ui.get_window_draw_list()
+                        .add_rect(
+                            pos,
+                            [pos[0] + side, pos[1] + side],
+                            if marked { CHOSEN } else { HOVERED },
+                        )
+                        .thickness(2.0)
+                        .build();
+                }
+                if hovered {
+                    ui.tooltip(|| {
+                        ui.text(entry.name());
+                        ui.text_disabled(format!(
+                            "{:.1} m across, {:.1} m high; {}",
+                            entry.size.0,
+                            entry.size.1,
+                            entry.where_it_is()
+                        ));
+                        ui.text_disabled(format!(
+                            "Drawn with the pictures of stage {} (a stage keeps its own where it has one)",
+                            entry.source
+                        ));
+                        if let Some(n) = here.get(&entry.choice.kind) {
+                            ui.text(format!("{n} in this stage (right-click: show one)"));
+                        }
+                    });
+                }
+                if pressed {
+                    chosen = Some(entry.choice.kind);
+                }
+                if hovered && ui.is_mouse_clicked(MouseButton::Right) {
+                    fly_to = Some(entry.choice.kind);
+                }
+            }
+            if count == 0 && editor.objects.catalogue.is_ready() {
+                ui.text_disabled("No object matches.");
+            }
+            let rows = count.div_ceil(columns);
+            ui.set_cursor_screen_pos([origin[0], origin[1] + rows as f32 * cell - 1.0]);
+            ui.dummy([1.0, 1.0]);
+        });
+    if let Some(kind) = chosen {
+        editor.objects.kind = Some(kind);
+    }
+    if let Some(kind) = fly_to {
+        look_at_kind(editor, kind);
+    }
+    if !editor.objects.catalogue.unreadable.is_empty() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            format!(
+                "{} object(s) of the game could not be read (see rc2k.log)",
+                editor.objects.catalogue.unreadable.len()
+            ),
+        );
+    }
+}
+
+/// Flies the camera to an object of kind `kind` the stage has, if it has one.
+fn look_at_kind(editor: &mut Editor, kind: u32) {
+    let Some(prefs) = super::objects::stage_prefs(editor) else {
+        return;
+    };
+    let found = editor.image.faces.iter().position(|f| {
+        rc2k_core::stage_edit::look::is_object(f) && prefs.slot_kind(f[1]) == Some(kind)
+    });
+    match found {
+        Some(face) => editor.look_at = Some(face as u32),
+        None => editor.message = format!("this stage has no object {kind} to show"),
     }
 }
 

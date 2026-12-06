@@ -1,0 +1,410 @@
+//! The New object tool's state: the objects of the game's stages (read a few at a frame the first
+//! time the tool is up), the one chosen, and the way it is turned (by the slider, by R and the mouse,
+//! by typed degrees or by Shift and the wheel).
+
+use super::state::Editor;
+use crate::programs::game_files::GameFiles;
+use rc2k_core::programs::host::Files;
+use rc2k_core::programs::limits::MAX_FILE_BYTES;
+use rc2k_core::race::stage_files::StagePrefsFile;
+use rc2k_core::stage_edit::image::CourseImage;
+use rc2k_core::stage_edit::objects::{
+    Model, ObjectChoice, StageObjects, by_picture, catalogue, model_file, model_pictures,
+    model_words, picture_of,
+};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The stages the game's numbers run to (a rally's stages are tens and units: 41 .. 46).
+const LAST_STAGE: u32 = 79;
+/// The longest a frame reads the game's files for the catalogue.
+const BUDGET: Duration = Duration::from_millis(12);
+/// How many degrees a turn of the mouse by a pixel makes, and the turn of a notch of Shift and the
+/// wheel.
+pub const DEGREES_PER_PIXEL: f32 = 0.5;
+pub const DEGREES_PER_NOTCH: f32 = 15.0;
+/// A full turn of an object's record.
+const RECORD_TURN: f32 = 256.0;
+const FULL: f32 = 360.0;
+/// The most characters of degrees typed.
+const MOST_TYPED: usize = 8;
+
+/// What a thumbnail of an object is made from.
+#[derive(Debug)]
+pub struct ThumbSource {
+    pub model: Model,
+    /// The picture of each face texture the model names that has one: the key is the texture kind,
+    /// or `by_picture(n)` for a face that names picture `n` outright.
+    pub pictures: Vec<(u32, u32)>,
+}
+
+/// An object of the game, ready to be listed and put.
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub choice: ObjectChoice,
+    /// How far across and how high the model is, in metres.
+    pub size: (f32, f32),
+    /// The stage whose pictures draw it, and the picture places it needs filled in a stage that
+    /// has none there (texture kind, picture).
+    pub source: u32,
+    pub skins: Vec<(u16, u32)>,
+    /// The pictures the model names outright (loaded with the stage when it has not got them).
+    pub places: Vec<u32>,
+    pub thumb: Arc<ThumbSource>,
+}
+
+impl Entry {
+    /// The line that names the object: its kind and its size.
+    pub fn name(&self) -> String {
+        format!("Object {}", self.choice.kind)
+    }
+
+    /// Where it stands in the game, in a few words.
+    pub fn where_it_is(&self) -> String {
+        let stages: Vec<String> = self
+            .choice
+            .sources
+            .iter()
+            .take(4)
+            .map(|s| s.stage.to_string())
+            .collect();
+        let more = self.choice.sources.len().saturating_sub(stages.len());
+        if more == 0 {
+            format!("in stage {}", stages.join(", "))
+        } else {
+            format!("in stages {} and {more} more", stages.join(", "))
+        }
+    }
+}
+
+/// The objects of the game, read stage by stage and model by model.
+#[derive(Default)]
+pub struct Catalogue {
+    started: bool,
+    /// Stage numbers still to read (the next last).
+    waiting: Vec<u32>,
+    total: usize,
+    stages: Vec<StageObjects>,
+    /// The kinds whose model is still to be read (the next last), once the stages are.
+    models_waiting: Vec<ObjectChoice>,
+    models_total: usize,
+    pub entries: Vec<Entry>,
+    /// Why an object could not be listed (a model or a stage's course that could not be read).
+    pub unreadable: Vec<String>,
+}
+
+impl Catalogue {
+    /// Whether every stage and model has been read.
+    pub fn is_ready(&self) -> bool {
+        self.started && self.waiting.is_empty() && self.models_waiting.is_empty()
+    }
+
+    /// How far the reading is, for the panel: what it is reading and how many of how many.
+    pub fn progress(&self) -> Option<String> {
+        if !self.started || self.is_ready() {
+            return None;
+        }
+        Some(if self.waiting.is_empty() {
+            format!(
+                "Reading the objects' models: {} of {}",
+                self.models_total - self.models_waiting.len(),
+                self.models_total
+            )
+        } else {
+            format!(
+                "Reading the game's stages: {} of {}",
+                self.total - self.waiting.len(),
+                self.total
+            )
+        })
+    }
+
+    /// The entry of object kind `kind`.
+    pub fn entry(&self, kind: u32) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.choice.kind == kind)
+    }
+
+    /// Reads what a frame has time for: the first call starts the reading.
+    pub fn step(&mut self) {
+        if !self.started {
+            self.started = true;
+            self.waiting = (1..=LAST_STAGE).rev().collect();
+            self.total = self.waiting.len();
+        }
+        let begun = Instant::now();
+        while begun.elapsed() < BUDGET {
+            if let Some(stage) = self.waiting.pop() {
+                self.read_stage(stage);
+                if self.waiting.is_empty() {
+                    self.models_waiting = catalogue(&self.stages);
+                    self.models_waiting.reverse();
+                    self.models_total = self.models_waiting.len();
+                    self.stages.clear();
+                }
+            } else if let Some(choice) = self.models_waiting.pop() {
+                self.read_model(choice);
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// A stage's settings and the records of its objects, when the game has the stage.
+    fn read_stage(&mut self, stage: u32) {
+        let Ok(bytes) = GameFiles.load(&format!("srclvls/level{stage:02}/cdat00c"), MAX_FILE_BYTES)
+        else {
+            return;
+        };
+        let Ok(prefs) = super::load::stage_prefs_file(stage) else {
+            return;
+        };
+        match CourseImage::parse_file(&bytes) {
+            Ok((image, _)) => self.stages.push(StageObjects {
+                stage,
+                prefs,
+                markers: image
+                    .faces
+                    .iter()
+                    .filter(|f| rc2k_core::stage_edit::look::is_object(f))
+                    .copied()
+                    .collect(),
+            }),
+            Err(why) => self
+                .unreadable
+                .push(format!("stage {stage}'s course: {}", why.0)),
+        }
+    }
+
+    /// An object's model, its size and the pictures that draw it.
+    fn read_model(&mut self, choice: ObjectChoice) {
+        let known = self.unreadable.len();
+        self.read_model_inner(choice);
+        for why in &self.unreadable[known..] {
+            crate::program_log::log(&format!("editor: the object list: {why}"));
+        }
+    }
+
+    fn read_model_inner(&mut self, choice: ObjectChoice) {
+        let key = model_file(choice.kind);
+        let file = match GameFiles.load(&key, MAX_FILE_BYTES) {
+            Ok(file) => file,
+            Err(_) => {
+                self.unreadable.push(format!(
+                    "object {}'s model ({key}) is not there",
+                    choice.kind
+                ));
+                return;
+            }
+        };
+        let model = match Model::parse(&file, choice.kind) {
+            Ok(model) => model,
+            Err(why) => {
+                self.unreadable
+                    .push(format!("object {}: {}", choice.kind, why.0));
+                return;
+            }
+        };
+        let words = model_words(&model);
+        let Some((source, skins)) = choice.best_source(&words) else {
+            return;
+        };
+        let source_stage = source.stage;
+        let places = model_pictures(&model);
+        let pictures: Vec<(u32, u32)> = words
+            .iter()
+            .filter_map(|&w| Some((u32::from(w), picture_of(w, &source.pictures)?)))
+            .chain(places.iter().map(|&n| (by_picture(n), n)))
+            .collect();
+        let size = model.size();
+        self.entries.push(Entry {
+            choice,
+            size,
+            source: source_stage,
+            skins,
+            places,
+            thumb: Arc::new(ThumbSource { model, pictures }),
+        });
+        self.entries.sort_by_key(|e| e.choice.kind);
+    }
+}
+
+/// An object being turned (R and the mouse): where it was, and the degrees typed so far.
+#[derive(Clone, Debug)]
+pub struct Turning {
+    pub before: f32,
+    pub typed: String,
+}
+
+/// What the New object tool holds.
+#[derive(Default)]
+pub struct ObjectTool {
+    /// The kind of the object the tool puts down.
+    pub kind: Option<u32>,
+    /// The way it is turned, in degrees from 0 to 360 (not above).
+    pub degrees: f32,
+    pub turning: Option<Turning>,
+    pub catalogue: Catalogue,
+    /// Only the objects the stage being edited has.
+    pub only_here: bool,
+}
+
+impl ObjectTool {
+    /// The turn as an object's record has it (a full turn is 256).
+    pub fn yaw(&self) -> u8 {
+        (self.degrees / FULL * RECORD_TURN).round() as i32 as u8
+    }
+
+    /// The turn made `by` degrees more, kept within a full turn.
+    pub fn turn_by(&mut self, by: f32) {
+        self.degrees = (self.degrees + by).rem_euclid(FULL);
+    }
+
+    /// R: the turn by the mouse begins.
+    pub fn begin_turning(&mut self) {
+        self.turning = Some(Turning {
+            before: self.degrees,
+            typed: String::new(),
+        });
+    }
+
+    /// The turn kept as it is (Enter or a click).
+    pub fn keep_turning(&mut self) {
+        self.turning = None;
+    }
+
+    /// The turn given up (Escape): the turn it had.
+    pub fn cancel_turning(&mut self) {
+        if let Some(turning) = self.turning.take() {
+            self.degrees = turning.before;
+        }
+    }
+
+    /// The mouse moved `dx` pixels to the right while turning (a typed number takes the turn over).
+    pub fn mouse_turns(&mut self, dx: f32) {
+        if let Some(turning) = &self.turning
+            && turning.typed.is_empty()
+        {
+            self.turn_by(dx * DEGREES_PER_PIXEL);
+        }
+    }
+
+    /// A character typed while turning: a digit, a minus at the start, a point. Others are not taken.
+    pub fn type_char(&mut self, c: char) {
+        let Some(turning) = &mut self.turning else {
+            return;
+        };
+        let fits = match c {
+            '0'..='9' => true,
+            '-' => turning.typed.is_empty(),
+            '.' => !turning.typed.contains('.'),
+            _ => false,
+        };
+        if fits && turning.typed.len() < MOST_TYPED {
+            turning.typed.push(c);
+            self.set_from_typed();
+        }
+    }
+
+    /// The last character typed taken back.
+    pub fn backspace(&mut self) {
+        if let Some(turning) = &mut self.turning {
+            turning.typed.pop();
+            if turning.typed.is_empty() {
+                self.degrees = turning.before;
+            } else {
+                self.set_from_typed();
+            }
+        }
+    }
+
+    fn set_from_typed(&mut self) {
+        let typed = self.turning.as_ref().map(|t| t.typed.as_str());
+        if let Some(degrees) = typed.and_then(|t| t.parse::<f32>().ok()) {
+            self.degrees = degrees.rem_euclid(FULL);
+        }
+    }
+}
+
+/// The stage's settings as the editor has them (as the scene was made, with the tables its edits
+/// add).
+pub fn stage_prefs(editor: &Editor) -> Option<StagePrefsFile> {
+    let mut prefs = StagePrefsFile::from_held(&editor.prefs_bytes).ok()?;
+    prefs.add_objects(&editor.extras_to_save()).ok()?;
+    Some(prefs)
+}
+
+/// The kind of the objects a slot of the stage holds, for the markers of the course the editor has.
+pub fn kinds_here(editor: &Editor) -> std::collections::BTreeMap<u32, usize> {
+    let mut counts = std::collections::BTreeMap::new();
+    let Some(prefs) = stage_prefs(editor) else {
+        return counts;
+    };
+    for face in editor
+        .image
+        .faces
+        .iter()
+        .filter(|f| rc2k_core::stage_edit::look::is_object(f))
+    {
+        if let Some(kind) = prefs.slot_kind(face[1]).filter(|&k| k != 0) {
+            *counts.entry(kind).or_default() += 1;
+        }
+    }
+    counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_stays_within_a_full_turn_and_is_the_records_byte() {
+        let mut tool = ObjectTool::default();
+        tool.turn_by(-90.0);
+        assert!((tool.degrees - 270.0).abs() < 1e-3);
+        assert_eq!(tool.yaw(), 192);
+        tool.turn_by(15.0 * 24.0);
+        assert!((tool.degrees - 270.0).abs() < 1e-3);
+        tool.degrees = 359.9;
+        assert_eq!(tool.yaw(), 0);
+    }
+
+    #[test]
+    fn the_mouse_turns_until_degrees_are_typed_and_escape_gives_it_back() {
+        let mut tool = ObjectTool {
+            degrees: 10.0,
+            ..ObjectTool::default()
+        };
+        tool.mouse_turns(100.0);
+        assert!((tool.degrees - 10.0).abs() < 1e-3, "not turning yet");
+        tool.begin_turning();
+        tool.mouse_turns(100.0);
+        assert!((tool.degrees - 60.0).abs() < 1e-3);
+        for c in "45x".chars() {
+            tool.type_char(c);
+        }
+        assert!((tool.degrees - 45.0).abs() < 1e-3);
+        // The mouse does nothing once a number is typed.
+        tool.mouse_turns(50.0);
+        assert!((tool.degrees - 45.0).abs() < 1e-3);
+        tool.backspace();
+        assert!((tool.degrees - 4.0).abs() < 1e-3);
+        tool.type_char('-');
+        tool.type_char('5');
+        assert!((tool.degrees - 45.0).abs() < 1e-3);
+        tool.backspace();
+        tool.backspace();
+        tool.backspace();
+        assert!((tool.degrees - 10.0).abs() < 1e-3);
+        tool.type_char('9');
+        tool.type_char('0');
+        tool.cancel_turning();
+        assert!((tool.degrees - 10.0).abs() < 1e-3);
+        assert!(tool.turning.is_none());
+        tool.begin_turning();
+        tool.type_char('-');
+        tool.type_char('9');
+        tool.type_char('0');
+        tool.keep_turning();
+        assert!((tool.degrees - 270.0).abs() < 1e-3);
+    }
+}

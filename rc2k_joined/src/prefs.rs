@@ -207,6 +207,8 @@ struct Kinds {
     /// that is.
     left_out: Vec<(u32, usize)>,
     markers_left_out: usize,
+    /// The slots no kind took, in the order a kind takes them.
+    free: Vec<usize>,
 }
 
 /// The slots after the stage table's own: the markers may name them (`course::is_object`).
@@ -295,6 +297,7 @@ fn choose_kinds(images: &[CourseImage], tables: &[Table]) -> Kinds {
     for (&kind, &slot) in wanted.iter().zip(&free) {
         slot_for.insert(kind, slot);
     }
+    let free = free.iter().copied().skip(wanted.len()).collect();
     let sky_slots = tables
         .iter()
         .map(|table| match slot_for.get(&table.slot_kind(SKY_SLOT)) {
@@ -307,6 +310,7 @@ fn choose_kinds(images: &[CourseImage], tables: &[Table]) -> Kinds {
         sky_slots,
         left_out,
         markers_left_out,
+        free,
     }
 }
 
@@ -326,9 +330,79 @@ pub struct Plan {
     /// Every picture the race loads: the first stage's lists' and the extra ones.
     pub pictures: HashSet<u32>,
     pub report: MergeReport,
+    /// The slot each kind of the stages has.
+    slot_of: HashMap<u32, usize>,
+    /// The slots no kind has yet (an object put on the course takes one).
+    free_slots: Vec<usize>,
 }
 
 impl Plan {
+    /// The slot that holds object kind `kind`: the one it has, or a free one it is put in. `None`
+    /// when every slot of the table and beyond it is a kind's.
+    pub fn slot_for_kind(&mut self, kind: u32) -> Option<u8> {
+        if let Some(&slot) = self.slot_of.get(&kind) {
+            return u8::try_from(slot).ok();
+        }
+        if self.free_slots.is_empty() {
+            return None;
+        }
+        let slot = self.free_slots.remove(0);
+        if slot < TABLE_SLOTS {
+            let at = SLOT_KINDS_AT + 4 * slot;
+            self.base[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+        } else {
+            self.extra_slots.push((slot as u32, kind));
+            self.extra_slots.sort_unstable();
+        }
+        self.slot_of.insert(kind, slot);
+        u8::try_from(slot).ok()
+    }
+
+    /// Picture `picture` loaded with the course, as an object's picture, unless it is loaded already;
+    /// whether it is loaded now (`false`: the course has no room for more extra pictures).
+    pub fn add_picture(&mut self, picture: u32) -> bool {
+        if self.pictures.contains(&picture) {
+            return true;
+        }
+        if self.extra_pictures.len() >= EXTRA_KINDS {
+            return false;
+        }
+        self.extra_pictures.push(ExtraPicture {
+            picture,
+            list: PictureList::Objects,
+        });
+        self.pictures.insert(picture);
+        true
+    }
+
+    /// Picture `picture` put in the first stage's picture lists at the place of texture kind `kind`,
+    /// when the place is empty; whether it was put (a place with a picture keeps it). A kind the
+    /// lists give no place is not put.
+    pub fn put_skin(&mut self, kind: u32, picture: u32) -> bool {
+        let entry = if kind < FIRST_LIST as u32 {
+            kind as usize
+        } else if (0x40..0x40 + SECOND_LIST as u32).contains(&kind) {
+            FIRST_LIST + (kind - 0x40) as usize
+        } else if (0x80..0x87).contains(&kind) {
+            FIRST_LIST + SECOND_LIST + (kind - 0x80) as usize
+        } else {
+            return false;
+        };
+        let at = entry_at(entry);
+        let have = u32::from_le_bytes([
+            self.base[at],
+            self.base[at + 1],
+            self.base[at + 2],
+            self.base[at + 3],
+        ]);
+        if have != 0 && have != u32::MAX {
+            return false;
+        }
+        self.base[at..at + 4].copy_from_slice(&picture.to_le_bytes());
+        self.pictures.insert(picture);
+        true
+    }
+
     /// Every slot with the object kind it holds, kind 0 (empty) left out.
     fn slot_kinds(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         let base = (0..TABLE_SLOTS).map(|slot| {
@@ -487,6 +561,8 @@ pub fn plan(
         used,
         pictures,
         report,
+        slot_of: kinds.slot_for,
+        free_slots: kinds.free,
     })
 }
 

@@ -107,7 +107,7 @@ impl Prepared {
             .collect();
         let extras = Extras {
             textures,
-            pictures: Vec::new(),
+            ..Extras::default()
         };
         // A course that is a container already has its textures (the result's check refuses one
         // that has a table in the result as well).

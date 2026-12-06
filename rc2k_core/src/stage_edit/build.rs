@@ -5,7 +5,7 @@
 use super::EditError;
 use super::describe::flatness;
 use super::image::{CourseImage, FaceBytes, Point, PointUsers, UNIT, is_drawn};
-use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON, WALL_A, WALL_B, is_object};
+use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON, WALL_A, WALL_B};
 use std::collections::BTreeMap;
 
 /// A face's kind bit that makes it two-sided (drawn from both sides, as the game's own fences are).
@@ -269,66 +269,6 @@ pub fn wall(
     Ok(plan)
 }
 
-/// The objects the stage has, to put another of: each slot a record stands for, with how many
-/// there are and the first face number of one (in the slot's order).
-pub fn object_slots(image: &CourseImage) -> Vec<ObjectSlot> {
-    let mut slots: BTreeMap<u8, ObjectSlot> = BTreeMap::new();
-    for (n, face) in image.faces.iter().enumerate() {
-        if !is_object(face) {
-            continue;
-        }
-        slots
-            .entry(face[1])
-            .and_modify(|s| s.count += 1)
-            .or_insert(ObjectSlot {
-                slot: face[1],
-                count: 1,
-                first: n as u32,
-            });
-    }
-    slots.into_values().collect()
-}
-
-/// An object slot the stage has objects of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ObjectSlot {
-    pub slot: u8,
-    /// How many objects of the slot the stage has.
-    pub count: usize,
-    /// The first of them (a face number).
-    pub first: u32,
-}
-
-/// A new object of `slot` standing at `at` (a place on the drawn face `ground`), turned `yaw` (a
-/// full turn is 256): a new point and the record of an object of the slot the stage has, copied
-/// (the slot's pictures are the stage's). Refused: a slot the stage has no object of (its record
-/// cannot be known), a ground that is not a drawn face of the course.
-pub fn object(
-    image: &CourseImage,
-    slot: u8,
-    at: Point,
-    yaw: u8,
-    ground: u32,
-) -> Result<Plan, EditError> {
-    let like = object_slots(image)
-        .into_iter()
-        .find(|s| s.slot == slot)
-        .and_then(|s| image.faces.get(s.first as usize))
-        .ok_or_else(|| EditError::new(format!("the stage has no object of slot {slot} to copy")))?;
-    if !image.faces.get(ground as usize).is_some_and(is_drawn) {
-        return Err(EditError::new(format!(
-            "face {ground} is not a drawn face of the course to stand on"
-        )));
-    }
-    let point = image.points.len() as u32;
-    Ok(Plan {
-        points: vec![at],
-        faces: vec![AddedFace::object(like, point, yaw, ground)],
-        looks: Vec::new(),
-        notes: Vec::new(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::image::tests::straight;
@@ -340,32 +280,6 @@ mod tests {
             texture: 3,
             ..Look::default()
         }
-    }
-
-    #[test]
-    fn an_object_of_a_slot_the_stage_has_is_copied_to_the_place_clicked() {
-        let image = straight(2, 0, 0);
-        assert_eq!(
-            object_slots(&image),
-            [ObjectSlot {
-                slot: 5,
-                count: 1,
-                first: image.faces.len() as u32 - 1,
-            }]
-        );
-        let at = [3 * UNIT, 50 * UNIT, UNIT];
-        let plan = object(&image, 5, at, 200, 1).unwrap();
-        assert_eq!(plan.points, [at]);
-        let record = plan.faces[0].to_bytes();
-        assert_eq!((record[0], record[1], record[8]), (0xFF, 5, 200));
-        assert_eq!(
-            super::super::image::dword(&record, 4),
-            image.points.len() as u32
-        );
-        assert_eq!(super::super::image::dword(&record, 0x3C), 1);
-        // A slot with none to copy, and a ground that is a marker, are refused.
-        assert!(object(&image, 6, at, 0, 1).is_err());
-        assert!(object(&image, 5, at, 0, image.faces.len() as u32 - 1).is_err());
     }
 
     #[test]

@@ -455,7 +455,7 @@ fn tool_keys(editor: &Editor) -> String {
             "Click the ground along the wall, point after point | Enter makes the wall | drag a box chooses faces | Ctrl+Z undo | F1 help"
         }
         Tool::Object => {
-            "Click the ground to put the object there | [ and ] turn it | Ctrl+Z undo | F1 help"
+            "Click the ground to put the object there | R then the mouse turns it (type degrees, Enter keeps, Esc gives back) | Shift+wheel turns 15 degrees | Ctrl+Z undo | F1 help"
         }
     }
     .to_owned()

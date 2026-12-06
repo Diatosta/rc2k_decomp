@@ -54,7 +54,10 @@ use toml::Spanned;
 
 use super::join_doc::{Entry, JoinEntries};
 use super::join_edit::{self, PlanEdit};
-use super::{BuildError, CUT_FROM, Direction, course::CourseImage};
+use super::{
+    BuildError, CUT_FROM, Direction,
+    course::{self, CourseImage},
+};
 
 /// A joins file with no entries: the builder's own rules alone.
 pub const NO_JOINS: &str = "version = 1\n";
@@ -122,6 +125,8 @@ struct JoinText {
     faces_over: Vec<Spanned<join_edit::FacesOverText>>,
     #[serde(default)]
     corner_opacity: Vec<Spanned<join_edit::CornerLightText>>,
+    #[serde(default)]
+    object: Vec<Spanned<ObjectText>>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +237,105 @@ pub struct LightText {
     pub from: f64,
     pub to: f64,
     pub value: u8,
+}
+
+/// The most pictures an `object` entry puts in the picture lists.
+pub const MOST_SKINS: usize = 32;
+/// How far from the origin an `object` stands, in metres (a point is 16.16 fixed point).
+pub const MOST_OBJECT_PLACE: f64 = 30_000.0;
+/// The highest object kind a model file's name can hold, and the highest picture a texture place can.
+const MOST_OBJECT_KIND: u32 = 9999;
+const LAST_PICTURE: u32 = 0xF9F;
+/// The texture kinds whose pictures a stage's lists give (the first, second and third list).
+pub const SKIN_KINDS: [std::ops::Range<u32>; 3] = [0..0x34, 0x40..0x70, 0x80..0x87];
+
+/// An `object` entry: an object of any kind of the game put on the finished course.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectText {
+    /// The object kind (which model).
+    pub kind: u32,
+    /// Where it stands in the finished course, in metres (x, y up, z): on the ground under it.
+    pub at: [f64; 3],
+    /// The way it is turned, in degrees.
+    #[serde(default)]
+    pub turn: f64,
+    /// The record of an object of this kind standing in a stage, 64 bytes in hexadecimal: the
+    /// builder sets its slot, place, turn and ground. Left out: the record of one of the kind in
+    /// the course, or a plain one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
+    /// Pictures the object is drawn with, as (texture kind, picture): put in the places of the
+    /// first stage's picture lists that it leaves empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skins: Vec<[u32; 2]>,
+    /// Pictures the model names outright (`TXnnnn`), loaded with the course when it does not
+    /// load them already.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<u32>,
+}
+
+impl ObjectText {
+    /// Whether the entry is one the builder can place. Refused with the reason.
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=MOST_OBJECT_KIND).contains(&self.kind) {
+            return Err(format!("object kind {} is none the game has", self.kind));
+        }
+        if self
+            .at
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > MOST_OBJECT_PLACE)
+            || !self.turn.is_finite()
+        {
+            return Err(
+                "an object stands at a place or turns by an angle that is no number".into(),
+            );
+        }
+        if self.record.is_some() && self.record_bytes().is_none() {
+            return Err("an object's record is 128 hexadecimal digits".into());
+        }
+        if self.skins.len() > MOST_SKINS {
+            return Err(format!("an object has at most {MOST_SKINS} pictures"));
+        }
+        if self.pictures.len() > MOST_SKINS
+            || self
+                .pictures
+                .iter()
+                .any(|p| !(1..=LAST_PICTURE).contains(p))
+        {
+            return Err(format!(
+                "an object has at most {MOST_SKINS} pictures, numbered 1 to {LAST_PICTURE}"
+            ));
+        }
+        for &[kind, picture] in &self.skins {
+            if !SKIN_KINDS.iter().any(|r| r.contains(&kind))
+                || !(1..=LAST_PICTURE).contains(&picture)
+            {
+                return Err(format!(
+                    "an object's picture {picture} for texture kind {kind} is none the game has a place for"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The record's bytes, if there is a record and it is well made.
+    pub fn record_bytes(&self) -> Option<[u8; course::FACE]> {
+        let text = self.record.as_deref()?;
+        if text.len() != 2 * course::FACE || !text.is_ascii() {
+            return None;
+        }
+        let mut bytes = [0u8; course::FACE];
+        for (k, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16).ok()?;
+        }
+        Some(bytes)
+    }
+
+    /// The turn as a record's byte (a full turn is 256).
+    pub fn yaw(&self) -> u8 {
+        (self.turn.rem_euclid(360.0) / 360.0 * 256.0).round() as i64 as u8
+    }
 }
 
 #[derive(Deserialize, Debug)]
@@ -472,6 +576,8 @@ pub struct Plan {
     pub roads: Vec<JoinPlan>,
     /// The edits of the finished course's faces (`join_edit`), in the file's order.
     pub edits: Vec<PlanEdit>,
+    /// The objects put on the finished course, in the file's order.
+    pub objects: Vec<ObjectText>,
 }
 
 /// The entries of a block of the joins file that the join editor wrote (`join_doc`): per join, the
@@ -558,6 +664,10 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
                 .map(|r| Entry::TreeWall(r.get_ref().clone())),
         );
         entries.extend(join.light.iter().map(|r| Entry::Light(r.get_ref().clone())));
+        for o in &join.object {
+            o.get_ref().check().map_err(|w| bad("an object", w))?;
+            entries.push(Entry::Object(o.get_ref().clone()));
+        }
         out.push(JoinEntries {
             stages: join.stages,
             backward: join.direction == DirectionText::Backward,
@@ -840,6 +950,13 @@ pub fn plan(
             })
             .map_err(|why| BuildError::new(format!("{here}: an entry at line {line}: {why}")))
         };
+        for o in &join.object {
+            let l = line_of(source, o.span().start);
+            o.get_ref()
+                .check()
+                .map_err(|why| BuildError::new(format!("{here}: an object at line {l}: {why}")))?;
+            out.objects.push(o.get_ref().clone());
+        }
         for h in &join.hide {
             let l = line_of(source, h.span().start);
             out.edits
@@ -952,6 +1069,35 @@ mod tests {
     fn the_shipped_file_reads() {
         // Read as a whole, whichever rally it is asked about.
         plan(NO_JOINS, &images(), &[51, 52], Direction::Forward).unwrap();
+    }
+
+    #[test]
+    fn an_object_entry_is_read_checked_and_kept_in_the_files_order() {
+        let text = "version = 1\n[[join]]\nstages = [41, 42]\n\
+            [[join.object]]\nkind = 88\nat = [10.0, 50.0, 1.0]\nturn = 90.0\nskins = [[18, 311]]\n\
+            [[join.object]]\nkind = 5\nat = [20.0, 50.0, 1.0]\n";
+        let made = plan(text, &images(), &[41, 42], Direction::Forward).unwrap();
+        assert_eq!(made.objects.len(), 2);
+        assert_eq!((made.objects[0].kind, made.objects[0].yaw()), (88, 64));
+        assert_eq!(made.objects[1].turn, 0.0);
+        // The editor's reading of the same table.
+        let entries = read_entries(&text["version = 1\n".len()..]).unwrap();
+        assert_eq!(entries[0].entries.len(), 2);
+        for bad in [
+            "kind = 0\nat = [0.0, 0.0, 0.0]\n",
+            "kind = 10000\nat = [0.0, 0.0, 0.0]\n",
+            "kind = 5\nat = [0.0, 0.0, 99999.0]\n",
+            "kind = 5\nat = [0.0, 0.0, 0.0]\nrecord = \"zz\"\n",
+            "kind = 5\nat = [0.0, 0.0, 0.0]\nskins = [[0x34, 1]]\n",
+            "kind = 5\nat = [0.0, 0.0, 0.0]\nskins = [[18, 0]]\n",
+            "kind = 5\nat = [0.0, 0.0, 0.0]\nplace = 3\n",
+        ] {
+            let text = format!("version = 1\n[[join]]\nstages = [41, 42]\n[[join.object]]\n{bad}");
+            assert!(
+                plan(&text, &images(), &[41, 42], Direction::Forward).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

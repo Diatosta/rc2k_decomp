@@ -431,7 +431,7 @@ pub(crate) mod tests {
         image.faces[0][HIGH_TEXTURES_AT] = 1;
         let extras = Extras {
             textures: vec![ExtraTexture::default(); 1],
-            pictures: vec![],
+            ..Extras::default()
         };
         let file = image.to_file(&extras).unwrap();
         // The extra texture's kind is 0: the stage has no entry for it.
@@ -446,6 +446,7 @@ pub(crate) mod tests {
                 1
             ],
             pictures: vec![3],
+            ..Extras::default()
         };
         let file = image.to_file(&extras).unwrap();
         assert!(validate_course(&file, &CourseContext::GAME).is_ok());

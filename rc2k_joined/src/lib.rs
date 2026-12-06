@@ -40,6 +40,7 @@ pub mod portable;
 pub mod prefs;
 pub mod profile;
 pub mod program;
+pub mod put_objects;
 pub mod rally_map;
 pub mod reference;
 pub mod resample;
@@ -829,7 +830,7 @@ pub fn build_rally(
     }
     let prefs: Vec<Vec<u8>> = files.iter().map(|f| f.prefs.clone()).collect();
     let numbers: Vec<u32> = files.iter().map(|f| f.number).collect();
-    let plan = prefs::plan(&mut images, &prefs, &numbers)?;
+    let mut plan = prefs::plan(&mut images, &prefs, &numbers)?;
     let chains = images
         .iter()
         .zip(&numbers)
@@ -1247,6 +1248,13 @@ pub fn build_rally(
             .map(|n| origin.get(n).copied().flatten().is_none())
             .collect();
         bow_tie::unfold(&mut combined, |face| made[face]);
+    }
+    // The objects the joins file puts on the finished course: their slots, pictures and ground are
+    // the course's as it stands.
+    if !by_hand.objects.is_empty() {
+        let put = put_objects::put(&mut combined, &mut plan, &by_hand.objects);
+        report.edits += put.placed;
+        report.edit_notes.extend(put.notes);
     }
     let packed = combined.pack();
     report.checkpoints = chain.len();
