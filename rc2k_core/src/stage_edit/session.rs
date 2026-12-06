@@ -9,7 +9,7 @@ use super::edits::{
     Base, EditList, LightChange, LookChange, OpacityChange, PointMove, can_remove, removal_key,
 };
 use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
-use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
+use super::look::{AddedFace, Look, is_object, lights_of, object_yaw, put_lights, turned_object};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 use crate::race::extended_course::Extras;
 
@@ -531,6 +531,48 @@ impl Session {
         if !changes.is_empty() {
             steps.push(Step::Looks(changes));
         }
+        Ok(self.push(image, Step::Group(steps)))
+    }
+
+    /// Turns objects, each to the yaw given (a turn is 256), together, as one step: a stage's own
+    /// object is taken away and an object of the same record turned put in its place at the end
+    /// of the course (the list has no turn of its own: it holds the usual entries), an added one
+    /// is replaced the same way. What is not an object, is taken away or stands so already is
+    /// left out. The turned objects are the last faces of the image after it. Refused, with
+    /// nothing changed, where none turns.
+    pub fn turn_objects(
+        &mut self,
+        image: &mut CourseImage,
+        turns: &[(u32, u8)],
+    ) -> Result<Changed, EditError> {
+        // Highest first: deleting an added face renumbers the faces after it only.
+        let mut wanted: Vec<(u32, u8)> = turns.to_vec();
+        wanted.sort_unstable_by_key(|t| std::cmp::Reverse(t.0));
+        wanted.dedup_by_key(|t| t.0);
+        let mut steps = Vec::new();
+        let mut turned = Vec::new();
+        for (face, yaw) in wanted {
+            let Some(&bytes) = image.faces.get(face as usize) else {
+                continue;
+            };
+            if !is_object(&bytes) || self.is_removed(face) || object_yaw(&bytes) == yaw {
+                continue;
+            }
+            steps.push(if self.is_added_face(face) {
+                Step::DeleteAdded { face, bytes }
+            } else {
+                Step::Remove(face)
+            });
+            turned.push(turned_object(&bytes, yaw));
+        }
+        if turned.is_empty() {
+            return Err(EditError::new("no object to turn (or they face that way)"));
+        }
+        turned.reverse();
+        steps.push(Step::Append {
+            points: Vec::new(),
+            faces: turned,
+        });
         Ok(self.push(image, Step::Group(steps)))
     }
 
@@ -1117,6 +1159,53 @@ mod tests {
         assert!(s.remove(&mut image, 9999).is_none());
         assert!(s.restore(&mut image, 0).is_none());
         assert!(s.list().is_empty());
+    }
+
+    #[test]
+    fn objects_turn_as_one_step_a_stage_own_one_by_a_copy_and_an_added_one_in_place_of_itself() {
+        let (mut image, mut s) = session();
+        let tree = image
+            .faces
+            .iter()
+            .position(|f| f[0] == 0xFF && f[1] == 5)
+            .unwrap() as u32;
+        let (faces, yaw) = (image.faces.len(), object_yaw(&image.faces[tree as usize]));
+        // Not an object, or standing so already: nothing to turn.
+        assert!(s.turn_objects(&mut image, &[(0, 7), (9999, 7)]).is_err());
+        assert!(s.turn_objects(&mut image, &[(tree, yaw)]).is_err());
+        let turn = yaw.wrapping_add(64);
+        assert_eq!(
+            s.turn_objects(&mut image, &[(tree, turn), (tree, turn)]),
+            Ok(Changed::Structure)
+        );
+        assert_eq!(s.steps(), 1);
+        assert!(s.is_removed(tree));
+        // The copy is the last face: the same record, turned.
+        let copy = image.faces[faces];
+        assert_eq!(object_yaw(&copy), turn);
+        assert_eq!(turned_object(&copy, yaw), image.faces[tree as usize]);
+        assert_eq!(s.list().added_faces.len(), 1);
+        // The copy turns again: the added face is replaced, the stage's own stays taken away.
+        let again = turn.wrapping_add(64);
+        s.turn_objects(&mut image, &[(faces as u32, again)])
+            .unwrap();
+        assert_eq!(image.faces.len(), faces + 1);
+        assert_eq!(object_yaw(&image.faces[faces]), again);
+        assert_eq!(s.list().added_faces.len(), 1);
+        assert_eq!(s.steps(), 2);
+        // The edits are the usual entries and read back.
+        let text = s.list().to_text();
+        let back = EditList::parse(&text).unwrap();
+        assert_eq!(&back, s.list());
+        // One undo each.
+        s.undo(&mut image).unwrap();
+        assert_eq!(object_yaw(&image.faces[faces]), turn);
+        s.undo(&mut image).unwrap();
+        assert_eq!(image.faces.len(), faces);
+        assert!(!s.is_removed(tree));
+        assert!(s.list().is_empty());
+        s.redo(&mut image).unwrap();
+        assert_eq!(object_yaw(&image.faces[faces]), turn);
     }
 
     #[test]

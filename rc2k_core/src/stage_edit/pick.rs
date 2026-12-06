@@ -80,7 +80,13 @@ fn sphere(ray: &Ray, centre: [f64; 3], radius: f64) -> Option<f64> {
         return None;
     }
     let off = sub(to, ray.direction.map(|d| d * along));
-    (dot(off, off) <= radius * radius).then_some(along)
+    let miss = dot(off, off);
+    if miss > radius * radius {
+        return None;
+    }
+    // Met at its near side, so that a marker standing on the ground is reached before the ground.
+    let depth = (radius * radius - miss).sqrt() / length_squared.sqrt();
+    Some((along - depth).max(f64::MIN_POSITIVE))
 }
 
 /// How far along the ray a face is met.

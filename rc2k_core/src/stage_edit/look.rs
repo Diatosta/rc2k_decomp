@@ -180,6 +180,18 @@ mod marker_hex {
 const OBJECT_YAW: usize = 8;
 const OBJECT_GROUND: usize = 0x3C;
 
+/// The yaw an object's record has (a turn is 256).
+pub fn object_yaw(record: &FaceBytes) -> u8 {
+    record[OBJECT_YAW]
+}
+
+/// The record of an object turned to `yaw`.
+pub fn turned_object(record: &FaceBytes, yaw: u8) -> FaceBytes {
+    let mut turned = *record;
+    turned[OBJECT_YAW] = yaw;
+    turned
+}
+
 /// Whether a record is an object standing on the course.
 pub fn is_object(face: &FaceBytes) -> bool {
     face[0] == MARKER && (FIRST_OBJECT..=LAST_OBJECT).contains(&face[1])

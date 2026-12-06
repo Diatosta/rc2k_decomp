@@ -128,14 +128,33 @@ pub fn model_words(model: &Model) -> Vec<u16> {
     words
 }
 
+/// Whether a texture kind has a place in the stage's picture lists (a stage names its picture).
+fn is_listed(kind: u16) -> bool {
+    SKIN_KINDS.iter().any(|r| r.contains(&kind))
+}
+
+/// Whether a plain texture word names its picture by its number: a kind past the stage's lists
+/// that has no fixed picture is drawn with the picture of the same number (a lorry's `TX0144`),
+/// which the stage must load.
+fn is_picture_number(kind: u16) -> bool {
+    !is_listed(kind) && !FIXED_PICTURES.iter().any(|&(k, _)| k == usize::from(kind))
+}
+
 /// The pictures a model's faces name outright (a texture word with the face's flag set is a picture's
-/// number, `TXnnnn`, as it is; the other faces take theirs from the stage's lists by texture kind).
+/// number, `TXnnnn`, as it is, and so is a plain word past the stage's lists with no fixed picture;
+/// the other faces take theirs from the stage's lists by texture kind).
 pub fn model_pictures(model: &Model) -> Vec<u32> {
     let mut pictures: Vec<u32> = model
         .faces
         .iter()
-        .filter(|f| f.texture >> PLACE_SHIFT != 0)
-        .map(|f| f.texture & 0xFFFF)
+        .filter_map(|f| {
+            if f.texture >> PLACE_SHIFT != 0 {
+                Some(f.texture & 0xFFFF)
+            } else {
+                let word = f.texture as u16;
+                is_picture_number(word).then_some(u32::from(word))
+            }
+        })
         .collect();
     pictures.sort_unstable();
     pictures.dedup();
@@ -178,13 +197,14 @@ impl ObjectChoice {
 }
 
 /// The picture a texture kind has in a stage whose lists give `pictures`: the fixed picture of the
-/// kinds that have one, else the list's.
+/// kinds that have one, else the list's, else (a kind past the lists) the picture of its number.
 pub fn picture_of(kind: u16, pictures: &[(u16, u32)]) -> Option<u32> {
     FIXED_PICTURES
         .iter()
         .find(|&&(k, _)| k == usize::from(kind))
         .map(|&(_, p)| p)
         .or_else(|| pictures.iter().find(|&&(k, _)| k == kind).map(|&(_, p)| p))
+        .or_else(|| is_picture_number(kind).then_some(u32::from(kind)))
 }
 
 /// One face of a model: the texture kind it names and its corners (a point of the model, and the
@@ -268,6 +288,20 @@ impl Model {
             }
         }
         Ok(Self { points, faces: out })
+    }
+
+    /// The model's points as they stand on a course: turned `yaw` (a turn is 256) about the
+    /// vertical and set at `at` (the course's fixed point, `UNIT` to a metre).
+    pub fn placed(&self, at: [i32; 3], yaw: u8) -> Vec<[i32; 3]> {
+        let angle = f32::from(yaw) / 256.0 * std::f32::consts::TAU;
+        let (sin, cos) = (portable::sinf(angle), portable::cosf(angle));
+        self.points
+            .iter()
+            .map(|&[x, y, z]| {
+                let turned = [x * cos - z * sin, y, x * sin + z * cos];
+                std::array::from_fn(|k| at[k].saturating_add((turned[k] * UNIT).round() as i32))
+            })
+            .collect()
     }
 
     /// The least and the most of each coordinate.
@@ -627,6 +661,22 @@ mod tests {
         assert_eq!(picture_of(8, &[(7, 5)]), None);
     }
 
+    #[test]
+    fn a_kind_past_the_lists_is_drawn_with_the_picture_of_its_number() {
+        // A lorry's kind 144 has no place in the lists and no fixed picture: picture 144.
+        assert_eq!(picture_of(144, &[]), Some(144));
+        // The gaps between the lists are past them too.
+        assert_eq!(picture_of(0x3A, &[]), Some(0x3A));
+        assert_eq!(picture_of(0x75, &[]), Some(0x75));
+        let model = Model::parse(&quad_file(144, 0), 34).unwrap();
+        assert_eq!(model_pictures(&model), [144]);
+        // A listed kind names none; a flagged word names its picture; both are told once.
+        let listed = Model::parse(&quad_file(7, 0), 34).unwrap();
+        assert!(model_pictures(&listed).is_empty());
+        let flagged = Model::parse(&quad_file(129, 1), 2).unwrap();
+        assert_eq!(model_pictures(&flagged), [129]);
+    }
+
     /// A model file of one quad naming texture kind `texture` (with `variant` in the face's high
     /// word), the points at the corners of a unit square standing upright.
     fn quad_file(texture: u32, variant: u32) -> Vec<u8> {
@@ -651,6 +701,24 @@ mod tests {
             file.extend_from_slice(&[0; 4]);
         }
         file
+    }
+
+    #[test]
+    fn a_model_is_placed_turned_about_the_vertical_at_a_place() {
+        let model = Model::parse(&quad_file(0x7D, 0), 5).unwrap();
+        let at = [10 * 65536, 3 * 65536, -4 * 65536];
+        // Not turned: the points where the file has them, moved to the place.
+        let plain = model.placed(at, 0);
+        assert_eq!(plain[0], [9 * 65536, 3 * 65536, -4 * 65536]);
+        assert_eq!(plain[2], [11 * 65536, 5 * 65536, -4 * 65536]);
+        // A quarter turn (64) takes the model's x to the course's z, and its z to -x: height stays.
+        let quarter = model.placed(at, 64);
+        assert_eq!(quarter[0][1], 3 * 65536);
+        assert_eq!(quarter[2][1], 5 * 65536);
+        assert_eq!(quarter[0][0], 10 * 65536);
+        assert_eq!(quarter[0][2], -4 * 65536 - 65536);
+        // A full turn is no turn.
+        assert_eq!(model.placed(at, 0), plain);
     }
 
     #[test]
