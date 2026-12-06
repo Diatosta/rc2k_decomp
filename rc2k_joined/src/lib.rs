@@ -16,6 +16,7 @@ pub mod blend;
 pub mod bow_tie;
 pub mod cache;
 pub mod calls;
+pub mod camera;
 pub mod closure;
 pub mod course;
 pub mod cut;
@@ -260,6 +261,8 @@ pub struct Report {
     /// The points of the builder's given up for another point of the course a hair from them
     /// (`stitch::weld_near_points`).
     pub welded_points: usize,
+    /// The replay cameras laid along the roads and taken from the stages (`camera::lay`).
+    pub cameras: camera::Report,
     /// The stages' walls beyond a joined end that stood over no land and were taken away
     /// (`floating::drop_unsupported`).
     pub floating_walls: usize,
@@ -416,6 +419,11 @@ impl Report {
         out.push(format!(
             "  {} faces of the roads' land and walls have another of their stages' pictures",
             self.swapped_faces
+        ));
+        let cameras = self.cameras.totals();
+        out.push(format!(
+            "  replay cameras: {} laid along the roads, {} of the stages' taken away, {} checkpoints left without one that sees them, {} of no use given up for the game's list",
+            cameras.added, cameras.removed, cameras.unseen, self.cameras.trimmed
         ));
         out.push(format!("  timed places: {}", self.timed.len()));
         out
@@ -1523,6 +1531,19 @@ pub fn build_rally(
     report.welded_points = stitch::weld_near_points(&mut combined, |face| made[face]);
     // No face of the builder's is half undrawn (a quad whose two triangles face opposite ways).
     bow_tie::unfold(&mut combined, |face| made[face]);
+    // The replay cameras: both sets along each road, a stage's whose view a road changed taken
+    // away. The checkpoints' face numbers are no good after it.
+    {
+        let made: Vec<bool> = (0..combined.faces.len())
+            .map(|n| combined.origin.get(n).copied().flatten().is_none())
+            .collect();
+        let roads: Vec<std::ops::Range<usize>> = ranges
+            .windows(2)
+            .map(|pair| pair[0].1.end..pair[1].1.start)
+            .collect();
+        let route = combined.chain()?;
+        report.cameras = camera::lay(&mut combined, &route, &roads, &made)?;
+    }
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
     // The joins file's edits of the finished course's faces come last of all, applied to the course

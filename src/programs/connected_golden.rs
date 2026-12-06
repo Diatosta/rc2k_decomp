@@ -120,6 +120,14 @@ fn the_program_gives_the_bytes_the_native_build_gives() {
                         built.result.parts.sheets.len(),
                         built.result.parts.timed.len(),
                     );
+                    if let Some(line) = built
+                        .result
+                        .report
+                        .lines()
+                        .find(|line| line.contains("replay cameras"))
+                    {
+                        println!("{name}:{line}");
+                    }
                     if !same {
                         failures.push(name);
                     }
