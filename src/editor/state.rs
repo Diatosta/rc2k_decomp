@@ -337,6 +337,8 @@ pub struct Editor {
     pub reload: bool,
     /// When the last edit was made (the scene is made again once the player stops).
     pub last_edit: std::time::Instant,
+    /// Where the camera was (x, z) when the car's checkpoint was last made the nearest to it.
+    pub route_at: Option<[f64; 2]>,
     /// The faces whose look the scene is to be made to show.
     pub looks_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.

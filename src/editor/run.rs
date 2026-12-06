@@ -368,6 +368,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     let stage = opening.stage;
     crate::program_log::log(&format!("editor: stage {stage} opened"));
     load::hold_raw(true);
+    crate::race::frame_draw::FREE_VIEW.store(true, Ordering::Relaxed);
     let mut resume = false;
     let result = loop {
         RELOAD.store(false, Ordering::Relaxed);
@@ -383,6 +384,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         resume = true;
     };
     load::hold_raw(false);
+    crate::race::frame_draw::FREE_VIEW.store(false, Ordering::Relaxed);
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
     let quit_after = state::lock().as_ref().is_some_and(|e| e.quit_after);
@@ -557,6 +559,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         check_structure: true,
         reload: false,
         last_edit: Instant::now(),
+        route_at: None,
         looks_dirty,
         new_corners: Vec::new(),
         wall_run: Vec::new(),
@@ -660,6 +663,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.built = editor.pending.take().ok_or(crate::errors::BadInput(
             "the editor loaded the stage again without its course",
         ))?;
+        editor.route_at = None;
         editor.hidden.clear();
         editor.written.clear();
         editor.touched.clear();
@@ -1803,6 +1807,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             show_camera(race, &editor.camera);
+            super::place_car::follow_camera(race, o.scene, editor)?;
         }
         silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;

@@ -108,3 +108,45 @@ pub(super) fn put(race: &Race, at: Point) -> Result<Placed, Refused> {
     crate::drive::store_car::store_car(shared)?;
     Ok(Placed::Done)
 }
+
+/// How far the camera goes (metres, on the ground plane) before the route's nearest checkpoint is
+/// looked for again.
+const ROUTE_STEP: f64 = 3.0;
+
+/// The first car's checkpoint made the one nearest the free camera: the game draws the course as
+/// the car's checkpoint says (how far, and with which section's look), so a camera far from the
+/// car's would see the course cut short or looked at wrongly. The car stands where it is; only
+/// its checkpoint follows.
+pub(super) fn follow_camera(
+    race: &Race,
+    scene: &crate::scene::owner::Scene,
+    editor: &mut Editor,
+) -> Result<(), Refused> {
+    let at = [editor.camera.place[0], editor.camera.place[2]];
+    if editor
+        .route_at
+        .is_some_and(|last| (last[0] - at[0]).hypot(last[1] - at[1]) < ROUTE_STEP)
+    {
+        return Ok(());
+    }
+    let shared = &race.shared;
+    if shared.vars().checkpoint_count == 0 {
+        return Ok(());
+    }
+    let inputs = crate::physics::step_inputs::StepInputs::of(race).reset();
+    let nearest = crate::race::start_place::nearest_checkpoint_at(
+        inputs.physics,
+        inputs.course,
+        shared,
+        (
+            (at[0] * f64::from(UNIT)).round() as i32 as u32,
+            (at[1] * f64::from(UNIT)).round() as i32 as u32,
+        ),
+    )?;
+    race.car_blocks_mut().cars[usize::try_from(CAR).unwrap_or(0)].checkpoint = nearest;
+    editor.route_at = Some(at);
+    // The look of the section the checkpoint is in (its draw distance, fog and sky) is the one the
+    // course is drawn with, as a race puts it on before each tick.
+    crate::race::sections::apply_look(race, scene)?;
+    Ok(())
+}

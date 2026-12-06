@@ -30,6 +30,11 @@ fn add_sort_entry(lists: &SortLists, kind: u32, face: u32) -> Result<(), Refused
     Ok(())
 }
 
+/// Whether the view is an editor's free camera, not a car's: the course is drawn as far as the
+/// car's checkpoint allows in either direction (not only the way the car faces), and no face is
+/// hidden for what the car stands on (a car on a face of a tunnel hides what such a face hides).
+pub static FREE_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Colours for the current checkpoint's (`CAR.checkpoint`) face (`checkpoint_faces`, records of
 /// 0x40 at `course_faces`): its colour byte's low and high nibbles (0 read as 0x10) and
 /// `CHECKPOINTS.angles[2][checkpoint]` - `CAR.car_heading`; returns the far cells' limit: the low
@@ -46,6 +51,11 @@ pub fn checkpoint_colours(
         let byte: u8 = face_field(course, face, 0x10)?;
         let along = crate::race::checkpoints_store::angle_run_on(checkpoints, n as usize);
         let c = rc2k_core::race::frame::checkpoint_colours(byte, along, car.car_heading);
+        // A camera that is not a car's (the editors') sees as far as the checkpoint allows in
+        // either direction.
+        if FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(c.near.max(c.far));
+        }
         Ok(c.level)
     }
 }
@@ -377,6 +387,10 @@ pub fn face_hide_mask(
         &mut view.car.borrow_mut(),
         &part.points,
     )?;
+    if FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+        view.face.borrow_mut().face_hide_mask = 0;
+        return Ok(());
+    }
     let ground: u32 = view.car.borrow().probe_point_face[4];
     if ground == u32::MAX {
         return Ok(());
