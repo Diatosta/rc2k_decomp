@@ -1,6 +1,7 @@
 //! Renders a target's whole built rally map to a PPM file, with the checkpoints' places marked
 //! (a measuring tool).
 //! usage: map_probe <install dir> <mod programs dir> <target> <out.ppm> [x0 y0 w h]
+//! With PLACES set it lists the checkpoints' places (pixels of the table) too.
 #![allow(
     clippy::disallowed_methods,
     reason = "a measuring tool for a developer's run, not the game's code"
@@ -71,6 +72,11 @@ fn main() {
     let map = built.map.expect("no map");
     for l in &map.lines {
         println!("{l}");
+    }
+    if std::env::var_os("PLACES").is_some() {
+        for (n, [x, y]) in &map.places {
+            println!("checkpoint {n} at {} {}", x / 4, y / 4);
+        }
     }
     let table = &map.table;
     let (tw, th) = (table.width * TILE, table.height * TILE);
