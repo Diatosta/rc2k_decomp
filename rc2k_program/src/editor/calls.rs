@@ -122,6 +122,20 @@ pub enum HostEditIn {
         clear: u16,
         faces: Vec<u32>,
     },
+    /// A texture of the course's table (and its kind, as for `Texture`) put on the picture over the
+    /// faces' own.
+    OverTexture {
+        texture: u16,
+        kind: u32,
+        faces: Vec<u32>,
+    },
+    /// The picture over the faces' own taken away (with its opacity).
+    OverRemove { faces: Vec<u32> },
+    /// The opacity of the picture over a face's own set to a value at the picked corners.
+    OverOpacity(u8),
+    /// The opacity of the picture over a face's own faded along the picked corners
+    /// (`fade::along`: clear at the first picked, full at the last).
+    OverFade,
     /// The light of the picked corners set to a value (0 dark, 255 full).
     LightTo(u8),
     /// The light of the picked corners stepped up (positive) or down (negative).
@@ -149,6 +163,24 @@ impl TranslateIn {
                 out.u8(1).u16(*set).u16(*clear);
                 write_ids(out, faces);
             }
+            HostEditIn::OverTexture {
+                texture,
+                kind,
+                faces,
+            } => {
+                out.u8(4).u16(*texture).u32(*kind);
+                write_ids(out, faces);
+            }
+            HostEditIn::OverRemove { faces } => {
+                out.u8(5);
+                write_ids(out, faces);
+            }
+            HostEditIn::OverOpacity(value) => {
+                out.u8(6).u8(*value);
+            }
+            HostEditIn::OverFade => {
+                out.u8(7);
+            }
             HostEditIn::LightTo(value) => {
                 out.u8(2).u8(*value);
             }
@@ -170,6 +202,16 @@ impl TranslateIn {
                 clear: f.u16()?,
                 faces: read_ids(f)?,
             },
+            4 => HostEditIn::OverTexture {
+                texture: f.u16()?,
+                kind: f.u32()?,
+                faces: read_ids(f)?,
+            },
+            5 => HostEditIn::OverRemove {
+                faces: read_ids(f)?,
+            },
+            6 => HostEditIn::OverOpacity(f.u8()?),
+            7 => HostEditIn::OverFade,
             2 => HostEditIn::LightTo(f.u8()?),
             3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
             _ => return None,
@@ -487,6 +529,22 @@ mod tests {
                     clear: 0x80,
                     faces: vec![9],
                 },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::OverTexture {
+                    texture: 7,
+                    kind: 40,
+                    faces: vec![1, 2],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::OverRemove { faces: vec![3] },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::OverOpacity(90),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::OverFade,
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::LightTo(200),

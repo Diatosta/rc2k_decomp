@@ -1490,6 +1490,10 @@ pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
 
 /// The texture put on the selected faces.
 pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
+    if editor.texture_target == super::over_ui::TextureTarget::Over {
+        super::over_ui::put_texture(editor, texture);
+        return;
+    }
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
@@ -1516,7 +1520,7 @@ pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
     }
     match editor
         .session
-        .change_looks(&mut editor.image, &faces, |l| l.with_texture(texture))
+        .change_looks(&mut editor.image, &faces, |l| l.with_first_texture(texture))
     {
         Ok(changed) => said(editor, Some(changed), ""),
         Err(why) => editor.message = format!("not changed: {why}"),

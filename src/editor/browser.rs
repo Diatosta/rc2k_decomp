@@ -278,6 +278,8 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     let table = editor.texture_table();
     picked_face(ui, editor, &table);
     ui.separator();
+    super::over_ui::section(ui, editor);
+    ui.separator();
     controls(ui, editor, &mut browser);
     grid(ui, editor, &mut browser, &table);
     editor.browser = browser;

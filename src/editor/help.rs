@@ -117,12 +117,20 @@ const TOPICS: [Topic; 13] = [
     },
     Topic {
         name: "Textures",
-        blocks: &[Block::Bullets(&[
-            "The Textures section of the Item panel shows the picked face's pictures and a grid of every texture of the game and the enabled mods.",
-            "Filter the grid, size it, hover a texture for where it comes from.",
-            "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
-            "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
-        ])],
+        blocks: &[
+            Block::Bullets(&[
+                "The Textures section of the Item panel shows the picked face's pictures and a grid of every texture of the game and the enabled mods.",
+                "Filter the grid, size it, hover a texture for where it comes from.",
+                "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
+                "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
+            ]),
+            Block::Heading("The picture over a face's own"),
+            Block::Bullets(&[
+                "\"A texture of the list is put on\" chooses which picture a click sets: \"Face's picture\" (the face's own) or \"Picture over it\" (the second picture, laid over the first).",
+                "With \"Picture over it\" the section offers the picture's opacity at the picked corners: a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
+                "Tab picks corners; with faces selected, every corner of them is meant.",
+            ]),
+        ],
     },
     Topic {
         name: "Save",

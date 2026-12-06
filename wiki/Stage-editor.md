@@ -322,6 +322,22 @@ The "Textures" section of the Item panel has three parts.
 
 Under the grid, "Use for new faces" and "Show a face with it" act on the texture chosen last.
 
+**The picture over a face's own.** A drawn face may carry a second picture, laid over the first the way the first is laid and
+showing by an opacity at each of the face's four corners (0 clear to 255 full; the connected rally's fades between two roads' pictures
+are made so). The section's switch "A texture of the list is put on" chooses which picture a click sets: **Face's picture**
+sets only the face's own (a picture over it stays; a click used to put the texture on both pictures of a face that had two),
+**Picture over it** sets only the second picture of the selected faces (it shows whole at once on a face that showed none:
+full opacity at its corners), as one step. With that choice the section offers the opacity: a slider and **Set**, which gives every
+picked corner (Tab picks corners; with faces selected, every corner of them) that opacity in the faces that use it;
+**Fade along the picked corners**, which makes the opacity go from 0 at the first corner picked to full (255) at the last,
+each picked corner taking how far along the way from the first to the last it stands (a corner beyond an end takes that
+end's), so a fade over a stretch of road is made by picking a corner at its start first and one at its end last, or boxing
+the corners; and **Remove picture over it**, which takes the second picture and its opacities off the selected faces. The
+opacity of the fourth corner shares its byte with the face's direction flags, so it can be a few below what is asked (249 at
+most). Each is one undo step. They are saved as `[[change]]` entries (`second_texture`, and `second_kind`, the face's own turn) and `[[opacity]]` entries of the
+[edit list](#the-edit-list); in a course a mod's program builds they are made by the program's mode (the connected rally's join
+editor keeps them as entries of its document: [Mod programs](Mod-programs#the-connected-rallys-join-editor)).
+
 ## Textures and surfaces
 
 A face's **surface is the one its texture has** (the game keeps the surface kind with the texture, one per
@@ -474,6 +490,11 @@ to = [99877888, 3378348, 90234880]
 face = 40763
 from = [255, 255, 255, 255]
 to = [255, 120, 255, 255]
+
+[[opacity]]              # a face's second picture's opacity at its four corners (0 clear .. 255 full), checked by the file's
+face = 40763
+from = [0, 0, 0, 0]
+to = [0, 100, 255, 249]
 
 [[change]]               # a face's look, checked by the look the file has
 face = 40763

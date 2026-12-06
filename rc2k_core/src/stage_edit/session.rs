@@ -734,10 +734,23 @@ impl Session {
                 Changed::Structure
             }
             Step::Group(steps) => {
+                // Steps that only change looks and the like change those faces only; one that
+                // adds or takes faces makes the numbers change.
+                let mut looked: Vec<u32> = Vec::new();
+                let mut structure = false;
                 for step in steps {
-                    self.take(image, step);
+                    match self.take(image, step) {
+                        Changed::Looks(faces) => looked.extend(faces),
+                        _ => structure = true,
+                    }
                 }
-                Changed::Structure
+                if structure {
+                    Changed::Structure
+                } else {
+                    looked.sort_unstable();
+                    looked.dedup();
+                    Changed::Looks(looked)
+                }
             }
             Step::Lights(faces) => {
                 for l in faces {

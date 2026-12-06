@@ -350,6 +350,10 @@ pub struct Editor {
     /// The light (0..255) the Light section sets, and the step it darkens or lightens by.
     pub light_value: i32,
     pub light_step: i32,
+    /// Which picture of a face a texture of the list is put on, and the opacity (0..255) the picture
+    /// over the face's own is set to.
+    pub texture_target: super::over_ui::TextureTarget,
+    pub over_opacity: i32,
     /// The textures the stage's faces use.
     pub textures: Vec<TextureEntry>,
     /// The texture chosen in the list.

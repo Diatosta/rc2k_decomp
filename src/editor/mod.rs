@@ -31,6 +31,8 @@ mod mod_ui;
 #[cfg(debug_ui)]
 mod mode;
 #[cfg(debug_ui)]
+mod over_ui;
+#[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
 mod panel;
