@@ -13,7 +13,9 @@
 //! of the route (`side`), the metres out to that side (`out`), the height (`up`) and its picture
 //! byte (`kind`), found within `FIND_WITHIN` metres.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use serde::{Deserialize, Serialize};
 
@@ -232,6 +234,37 @@ pub enum Edit {
         corners: Vec<CornerKey>,
         opacity: LightBy,
     },
+}
+
+impl Edit {
+    /// The names of the faces the edit is about.
+    pub fn faces(&self) -> Vec<&FaceKey> {
+        match self {
+            Edit::Hide(face) | Edit::Corner { face, .. } => vec![face],
+            Edit::Quad { like, corners, .. } => std::iter::once(like)
+                .chain(corners.iter().map(|a| &a.face))
+                .collect(),
+            Edit::Texture { face, from } => vec![face, from],
+            Edit::Merge { corners, .. }
+            | Edit::CornerLight { corners, .. }
+            | Edit::CornerOpacity { corners, .. } => corners.iter().map(|c| &c.face).collect(),
+            Edit::FacesTexture { faces, .. }
+            | Edit::FacesSwitches { faces, .. }
+            | Edit::FacesOver { faces, .. } => faces.iter().collect(),
+        }
+    }
+
+    /// The stages whose faces the edit names by their own picture (not as any picture): the
+    /// pictures those stages' files have are what the names are checked against.
+    pub fn stages_by_picture(&self) -> Vec<u32> {
+        self.faces()
+            .into_iter()
+            .filter_map(|key| match *key {
+                FaceKey::Stage { stage, kind, .. } if kind != ANY_KIND => Some(stage),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// What a `corner_light` entry does to the light of its corners (0 dark .. 255 full).
@@ -667,14 +700,23 @@ fn metres(units: i32) -> f64 {
 
 /// The face's centre, in metres.
 fn centre_of(image: &CourseImage, face: &FaceBytes) -> Option<[f64; 3]> {
-    let c = face_corners(image, face);
-    if c.is_empty() {
-        return None;
+    // The face's corners as `face_corners` has them, with no list made: the centre of every face a
+    // course has is looked for, and there are more than a hundred thousand.
+    let mut sum = [0.0; 3];
+    let mut named = [0usize; 4];
+    let mut count = 0;
+    for k in 0..4 {
+        let n = dword(face, 4 + 4 * k) as usize;
+        if n < image.points.len() && !(k == 3 && named[..count].contains(&n)) {
+            named[count] = n;
+            count += 1;
+            let p = image.points[n];
+            for (total, v) in sum.iter_mut().zip(p) {
+                *total += metres(v);
+            }
+        }
     }
-    let n = c.len() as f64;
-    Some(std::array::from_fn(|k| {
-        c.iter().map(|p| p[k]).sum::<f64>() / n
-    }))
+    (count > 0).then(|| sum.map(|s| s / count as f64))
 }
 
 /// The key of a face in a built course: by its place in the stage's file for a stage's face, else
@@ -723,51 +765,110 @@ fn round2(v: f64) -> f64 {
 const GRID: f64 = 8.0;
 
 /// The made faces' centres by the cell of the plan they are in.
-type MadeCells = HashMap<(i32, i32), Vec<(usize, [f64; 3])>>;
+type MadeCells = HashMap<(i32, i32), Vec<(usize, [f64; 3])>, BuildHasherDefault<Cheap>>;
+
+/// Faces by where they came from.
+type ByOrigin = HashMap<(u32, u32), usize, BuildHasherDefault<Cheap>>;
+
+/// A hash of a few small numbers, quick and the same on every run (a course has more than a hundred
+/// thousand faces, and the program runs where each step is dear).
+#[derive(Default)]
+struct Cheap(u64);
+
+impl Cheap {
+    const FACTOR: u64 = 0x517c_c1b7_2722_0a95;
+
+    fn put(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::FACTOR);
+    }
+}
+
+impl Hasher for Cheap {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.put(u64::from(b));
+        }
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.put(u64::from(v));
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.put(u64::from(v as u32));
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 /// What finds faces by their names in a course that changes as the edits are applied: a made face
-/// is found by where its centre is now.
+/// is found by where its centre is now. What it finds them in is made when a name first needs it
+/// (an entry that names a stage's face has no use for the made faces' cells, and a course has more
+/// than a hundred thousand faces to look through).
 struct Finder<'a> {
     frame: &'a RouteFrame,
-    by_origin: HashMap<(u32, u32), usize>,
-    made: MadeCells,
+    by_origin: OnceCell<ByOrigin>,
+    made: OnceCell<MadeCells>,
 }
 
 impl<'a> Finder<'a> {
-    fn new(image: &CourseImage, frame: &'a RouteFrame) -> Self {
-        let mut by_origin = HashMap::new();
-        let mut made = MadeCells::new();
-        for (n, face) in image.faces.iter().enumerate() {
-            match image
-                .origin
-                .get(n)
-                .copied()
-                .flatten()
-                .filter(|o| o.stage != MADE_STAGE)
-            {
-                Some(origin) => {
-                    by_origin.insert((origin.stage, origin.face), n);
-                }
-                None if is_geometry(face) => {
-                    if let Some(c) = centre_of(image, face) {
-                        made.entry(cell(c[0], c[2])).or_default().push((n, c));
-                    }
-                }
-                None => {}
-            }
-        }
+    fn new(frame: &'a RouteFrame) -> Self {
         Self {
             frame,
-            by_origin,
-            made,
+            by_origin: OnceCell::new(),
+            made: OnceCell::new(),
         }
+    }
+
+    /// The faces of the stages' own files, by their stage and number there.
+    fn by_origin(&self, image: &CourseImage) -> &ByOrigin {
+        self.by_origin.get_or_init(|| {
+            let mut by_origin = ByOrigin::with_capacity_and_hasher(
+                image.faces.len(),
+                BuildHasherDefault::default(),
+            );
+            for (n, origin) in image.origin.iter().enumerate() {
+                if let Some(origin) = origin.filter(|o| o.stage != MADE_STAGE) {
+                    by_origin.insert((origin.stage, origin.face), n);
+                }
+            }
+            by_origin
+        })
+    }
+
+    /// The faces the builder made, by the cell of their centres.
+    fn made(&self, image: &CourseImage) -> &MadeCells {
+        self.made.get_or_init(|| {
+            let mut made = MadeCells::default();
+            for (n, face) in image.faces.iter().enumerate() {
+                let own = image
+                    .origin
+                    .get(n)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|o| o.stage != MADE_STAGE);
+                if !own
+                    && is_geometry(face)
+                    && let Some(c) = centre_of(image, face)
+                {
+                    made.entry(cell(c[0], c[2])).or_default().push((n, c));
+                }
+            }
+            made
+        })
     }
 
     /// Face `n` of `image` has moved a corner, its centre having been at `was`: a face the builder
     /// made is found by its new centre from now on.
     fn moved(&mut self, image: &CourseImage, n: usize, was: Option<[f64; 3]>) {
+        // Cells not made yet are made from the course as it is by then.
+        let Some(made) = self.made.get_mut() else {
+            return;
+        };
         let Some(was) = was else { return };
-        let Some(here) = self.made.get_mut(&cell(was[0], was[2])) else {
+        let Some(here) = made.get_mut(&cell(was[0], was[2])) else {
             return;
         };
         let before = here.len();
@@ -779,8 +880,11 @@ impl<'a> Finder<'a> {
 
     /// Face `n` of `image`, a made one, is found from now on.
     fn add(&mut self, image: &CourseImage, n: usize) {
+        let Some(made) = self.made.get_mut() else {
+            return;
+        };
         if let Some(c) = centre_of(image, &image.faces[n]) {
-            self.made.entry(cell(c[0], c[2])).or_default().push((n, c));
+            made.entry(cell(c[0], c[2])).or_default().push((n, c));
         }
     }
 
@@ -788,7 +892,7 @@ impl<'a> Finder<'a> {
     fn find(&self, image: &CourseImage, key: &FaceKey, join: usize) -> Result<usize, String> {
         match *key {
             FaceKey::Stage { stage, face, kind } => {
-                let n = *self.by_origin.get(&(stage, face)).ok_or_else(|| {
+                let n = *self.by_origin(image).get(&(stage, face)).ok_or_else(|| {
                     format!("stage {stage} has no face {face} in the built course")
                 })?;
                 let found = image.origin[n].map_or(0, |o| u16::from(o.kind));
@@ -839,7 +943,7 @@ impl<'a> Finder<'a> {
         let mut best: Option<(f64, usize)> = None;
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
-                for &(n, c) in self.made.get(&(x, z)).into_iter().flatten() {
+                for &(n, c) in self.made(image).get(&(x, z)).into_iter().flatten() {
                     if texture_of(&image.faces[n]) != kind {
                         continue;
                     }
@@ -872,7 +976,7 @@ impl Finder<'_> {
         // The nearest (to a millimetre), then the corner the entry named, then the lowest face and
         // corner number: the choice does not depend on the order the table holds the faces in.
         let mut best: Option<(i64, bool, usize, usize)> = None;
-        for &(n, _) in self.made.values().flatten() {
+        for &(n, _) in self.made(image).values().flatten() {
             if taken.contains(&n) || texture_of(&image.faces[n]) != kind {
                 continue;
             }
@@ -1013,7 +1117,7 @@ pub fn apply_hiding(
     // The edits are applied in their order, each found and measured in the course the edits before
     // it left: a face the editor names is named as the editor shows it, and the editor shows the
     // course with every entry before the new one applied.
-    let mut finder = Finder::new(image, frame);
+    let mut finder = Finder::new(frame);
     let mut hidden: Vec<usize> = Vec::new();
     for (index, e) in edits.iter().enumerate() {
         let mut note = None;
@@ -1417,6 +1521,53 @@ mod tests {
     use super::super::course::tests::straight;
     use super::super::join_frame::StageSpan;
     use super::*;
+
+    #[test]
+    fn the_stages_an_edit_names_faces_of_by_their_pictures_are_listed() {
+        let any = |stage| FaceKey::Stage {
+            stage,
+            face: 5,
+            kind: ANY_KIND,
+        };
+        let by_picture = |stage| FaceKey::Stage {
+            stage,
+            face: 6,
+            kind: 3,
+        };
+        let piece = FaceKey::Centre {
+            at: [0.0; 3],
+            kind: 3,
+        };
+        assert!(Edit::Hide(any(41)).stages_by_picture().is_empty());
+        assert!(Edit::Hide(piece).stages_by_picture().is_empty());
+        assert_eq!(Edit::Hide(by_picture(42)).stages_by_picture(), [42]);
+        // Every face the edit names is looked at: the corners of a merge, the faces of a texture.
+        let merge = Edit::Merge {
+            corners: vec![
+                CornerKey {
+                    face: any(41),
+                    corner: 0,
+                },
+                CornerKey {
+                    face: by_picture(43),
+                    corner: 1,
+                },
+            ],
+            place: MergeAt::Middle,
+        };
+        assert_eq!(merge.stages_by_picture(), [43]);
+        let texture = Edit::Texture {
+            face: any(41),
+            from: by_picture(44),
+        };
+        assert_eq!(texture.stages_by_picture(), [44]);
+        let faces = Edit::FacesSwitches {
+            faces: vec![by_picture(45), any(41), by_picture(46)],
+            set: 1,
+            clear: 0,
+        };
+        assert_eq!(faces.stages_by_picture(), [45, 46]);
+    }
 
     /// A frame for `straight` courses: checkpoints along x at 8 m, the join between two
     /// stages over the first 3 and last 3.

@@ -26,6 +26,7 @@ use rc2k_program::api::{
 use rc2k_program::block::{Block, Fields};
 use rc2k_program::kind::Kind;
 use rc2k_program::tags::general::OUT_HANDLER;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use wasmi::{
     Caller, CompilationMode, Config, EnforcedLimits, Engine, Error, ExternType, FuncType, Linker,
@@ -36,39 +37,78 @@ use wasmi::{
 /// A WebAssembly page.
 const PAGE: u64 = 1 << 16;
 
-/// The interpreter, set up once: its engine holds the compiled modules' shared parts.
+/// The interpreter: its engine holds the compiled modules' shared parts, and is the process's one,
+/// so a module compiled for one call is the one the next call of the same program runs.
 pub struct Interpreter {
     engine: Engine,
 }
 
+/// The modules the process compiled last, with the bytes they were made from (a module is compiled
+/// whole when it is made, and an editor asks the same program for a course after every edit).
+static COMPILED: Mutex<Vec<(Arc<[u8]>, Module)>> = Mutex::new(Vec::new());
+/// How many modules are kept compiled.
+const KEPT_MODULES: usize = 4;
+
+/// The process's engine.
+fn shared_engine() -> Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| Engine::new(&engine_config())).clone()
+}
+
+/// The module `bytes` makes, compiled once for as long as the process keeps it.
+fn compiled(engine: &Engine, bytes: &[u8]) -> Result<Module, ProgramError> {
+    let mut kept = COMPILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(at) = kept.iter().position(|(have, _)| **have == *bytes) {
+        // The newest last: the oldest is the one let go.
+        let found = kept.remove(at);
+        let module = found.1.clone();
+        kept.push(found);
+        return Ok(module);
+    }
+    let module =
+        Module::new(engine, bytes).map_err(|e| ProgramError::InvalidModule(e.to_string()))?;
+    if kept.len() >= KEPT_MODULES {
+        kept.remove(0);
+    }
+    kept.push((Arc::from(bytes), module.clone()));
+    Ok(module)
+}
+
+/// How the engine reads and runs a module.
+fn engine_config() -> Config {
+    let mut config = Config::default();
+    config
+        .consume_fuel(true)
+        // Translated whole when the module is made, not charged to the call that first runs a
+        // function: a lazily translated function that needs more fuel than the slice has left
+        // ends the call with an error that cannot be resumed, and which calls that is depends
+        // on where the slices fall.
+        .compilation_mode(CompilationMode::Eager)
+        .allow_start_fn(false)
+        .ignore_custom_sections(true)
+        .wasm_mutable_global(true)
+        .wasm_sign_extension(true)
+        .wasm_saturating_float_to_int(true)
+        .wasm_multi_value(true)
+        .wasm_bulk_memory(true)
+        .wasm_reference_types(true)
+        .wasm_multi_memory(false)
+        .wasm_tail_call(false)
+        .wasm_extended_const(false)
+        .wasm_custom_page_sizes(false)
+        .wasm_wide_arithmetic(false)
+        .enforced_limits(EnforcedLimits::strict())
+        .set_max_recursion_depth(MAX_CALL_DEPTH);
+    config.set_max_stack_height(MAX_VALUE_STACK_BYTES);
+    config
+}
+
 impl Interpreter {
     pub fn new() -> Self {
-        let mut config = Config::default();
-        config
-            .consume_fuel(true)
-            // Translated whole when the module is made, not charged to the call that first runs a
-            // function: a lazily translated function that needs more fuel than the slice has left
-            // ends the call with an error that cannot be resumed, and which calls that is depends
-            // on where the slices fall.
-            .compilation_mode(CompilationMode::Eager)
-            .allow_start_fn(false)
-            .ignore_custom_sections(true)
-            .wasm_mutable_global(true)
-            .wasm_sign_extension(true)
-            .wasm_saturating_float_to_int(true)
-            .wasm_multi_value(true)
-            .wasm_bulk_memory(true)
-            .wasm_reference_types(true)
-            .wasm_multi_memory(false)
-            .wasm_tail_call(false)
-            .wasm_extended_const(false)
-            .wasm_custom_page_sizes(false)
-            .wasm_wide_arithmetic(false)
-            .enforced_limits(EnforcedLimits::strict())
-            .set_max_recursion_depth(MAX_CALL_DEPTH);
-        config.set_max_stack_height(MAX_VALUE_STACK_BYTES);
         Self {
-            engine: Engine::new(&config),
+            engine: shared_engine(),
         }
     }
 }
@@ -104,8 +144,7 @@ impl ProgramRuntime for Interpreter {
             module: api,
             manifest: api,
         })?;
-        let module = Module::new(&self.engine, module)
-            .map_err(|e| ProgramError::InvalidModule(e.to_string()))?;
+        let module = compiled(&self.engine, module)?;
         check_imports(&module, wanted)?;
         check_memory(&module, limits)?;
         let mut store = Store::new(

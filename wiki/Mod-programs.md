@@ -565,8 +565,13 @@ The second phase (`rc2k_joined::program::second`) is the old editor's way of app
 own numbers (the origins part names each face's stage and number, the sections the route's stages), applies the entries and, in a race, packs the course for the loader
 (hidden faces taken away, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked, new faces and points after the last). A race builds both phases
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries as tables of the joins file (the golden test
-`connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.45 s with a few entries (0.1 to 0.2 s natively on the largest rally); a corner or
-merge entry gives a face a point of its own, which the editor shows by making the scene again (not in place).
+`connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.15 to 0.2 s whatever the entry (it was 0.5 to 0.6 s: the faces' own pictures were read for
+every stage, the faces were looked through for the made ones before any was named, and the module was compiled again for every call; now the pictures
+are read only for the stages an entry names a face of by its picture, the faces a name needs are looked through when it first needs them, and the
+interpreter keeps the last modules it compiled). A corner or merge entry gives a face a point of its own: the editor's scene is loaded with room for
+2048 such points after the course's own and the second phase's result is shown in place, the faces pointed at the new points included, so a move,
+a merge, a picture over a face or a change of light shows within about 0.2 s of the edit, with no new load. A new scene is made only when an entry lays
+a face (the scene has no room for a face), when the points added are more than the room, or when a face has moved to another cell of the course. A document that already has entries when the editor is opened is applied to the course the game loads, whose faces are numbered afresh, so the first edit made after opening makes the scene again once (the scene made then has the room).
 An entry that cannot apply (it names a face the builder no longer makes, a corner a face does not have, a move past 200 m) does not
 fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPED`, see above) and the editor shows it red in the Entries
 list with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply; the player can

@@ -56,6 +56,9 @@ const FIRST_STAGE: u32 = 0x15;
 
 /// The face type byte nothing draws or uses: how a face taken away is hidden in the scene.
 const HIDDEN: u8 = 0x80;
+/// Where a drawn face's four corner points are in its bytes.
+const CORNERS_AT: usize = 4;
+
 /// Where a face record's four corner lights begin.
 const LIGHTS_AT: u32 = 0x14;
 /// Where a face keeps the opacity of its second picture at its four corners.
@@ -470,8 +473,14 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         crate::program_log::log(&format!("editor: the course file: {e}"));
         crate::errors::Recover("The course of the stage cannot be edited (see rc2k.log).")
     })?;
+    // A course a mod's program built is loaded with room for the points its second phase adds:
+    // they are not the course's own.
+    let spare = crate::race::program_course::spare_points().min(image.points.len());
+    let own = image.points.len() - spare;
+    image.points.truncate(own);
     let base = Base::of(&image);
-    let built = Built::of_file(&image);
+    let mut built = Built::of_file(&image);
+    built.spare = own as u32..(own + spare) as u32;
     let list = match target {
         Target::Stage(_) | Target::Program => EditList::new(stage),
         Target::Edits => {
@@ -564,6 +573,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         last_edit: Instant::now(),
         route_at: None,
         looks_dirty,
+        corners_dirty: Default::default(),
         new_corners: Vec::new(),
         wall_run: Vec::new(),
         wall_height: FIRST_WALL_HEIGHT,
@@ -587,6 +597,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         refusal: None,
         wheel_sum: 0.0,
         grab: None,
+        settling: None,
         merge_picks: Vec::new(),
         merge_ask: false,
         merge_open: false,
@@ -673,6 +684,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.written.clear();
         editor.touched.clear();
         editor.looks_dirty.clear();
+        editor.corners_dirty.clear();
         editor.reload = false;
         editor.stale = false;
         editor.check_structure = true;
@@ -968,6 +980,36 @@ fn show_looks(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
     Ok(())
 }
 
+/// The scene's faces made to use the points the editor's faces do (a corner moved apart from the
+/// faces that shared it has a point of its own), for the faces whose corners a step changed.
+fn show_corners(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
+    let course = race.course.reads();
+    let dirty = std::mem::take(&mut editor.corners_dirty);
+    for face in dirty {
+        let (Some(at), Some(bytes)) = (
+            editor.scene_face(face),
+            editor.image.faces.get(face as usize),
+        ) else {
+            continue;
+        };
+        for k in 0..4 {
+            let point = rc2k_core::stage_edit::image::dword(bytes, CORNERS_AT + 4 * k);
+            // A number the course has no point for is a triangle's repeated corner: kept as it is.
+            if let Some(scene) = editor.scene_point(point)
+                && (point as usize) < editor.image.points.len()
+            {
+                crate::race::course_places::write_face_field::<u32>(
+                    course,
+                    at,
+                    (CORNERS_AT + 4 * k) as u32,
+                    scene,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The scene's points made to show the points as they are now: the ones a step moved and the ones a
 /// drag in progress is moving (and the ones it moved in the last frame, if it has ended).
 fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
@@ -978,6 +1020,9 @@ fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
     }
     if let Some(grab) = &editor.grab {
         dragging.extend(grab.points.iter().map(|(p, _)| *p));
+    }
+    if let Some(settling) = &editor.settling {
+        dragging.extend(settling.points.iter().map(|(p, _)| *p));
     }
     now.extend(dragging.iter().copied());
     let course = race.course.reads();
@@ -1002,19 +1047,35 @@ fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
 
 /// Whether the scene needs a new load to show the editor's structure: faces added or deleted, objects
 /// taken away or put back, a face that now stands in another cell than the scene has it in.
-fn needs_reload(editor: &Editor) -> bool {
+pub(super) fn needs_reload(editor: &Editor) -> bool {
+    reload_reason(editor).is_some()
+}
+
+/// Why the scene needs a new load (`None`: it shows the editor's structure as it is).
+pub(super) fn reload_reason(editor: &Editor) -> Option<String> {
     let signature = Signature::of(
         &editor.image,
         editor.session.base(),
         editor.session.list().removed.keys().copied(),
     );
-    if signature != editor.built.signature {
-        return true;
+    if !editor.built.shows(&signature) {
+        return Some(format!(
+            "faces or points added past the room the scene has ({} points against {} and {} spare)",
+            signature.points,
+            editor.built.points.len(),
+            editor.built.spare.len()
+        ));
     }
-    editor.image.faces.iter().enumerate().any(|(n, face)| {
-        editor.scene_face(n as u32).is_some()
-            && editor.built.cells.get(n) != Some(&face_cell(&editor.image, face))
-    })
+    editor
+        .image
+        .faces
+        .iter()
+        .enumerate()
+        .find(|&(n, face)| {
+            editor.scene_face(n as u32).is_some()
+                && editor.built.cells.get(n) != Some(&face_cell(&editor.image, face))
+        })
+        .map(|(n, _)| format!("face {n} stands in another cell"))
 }
 
 /// The course file the next load reads, and how it numbers the editor's faces and points: made from the
@@ -1033,12 +1094,19 @@ fn prepare_reload(editor: &mut Editor) {
         })
         .collect();
     editor.reload = false;
+    // A course a mod's program built is given room for the points its second phase adds.
+    let spare = if editor.program.is_some() {
+        rc2k_core::stage_edit::image::SPARE_POINTS
+    } else {
+        0
+    };
     // The textures past the first 256 go with the course, used or not: the scene shown has their
     // records.
-    let packed = match editor.image.pack_keeping_file(
+    let packed = match editor.image.pack_keeping_file_spared(
         |n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))),
         &editor.extras_to_save(),
         true,
+        spare,
     ) {
         Ok(packed) => packed,
         Err(why) => {
@@ -1809,6 +1877,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             if editor.points_stale {
                 show_points(race, editor)?;
+            }
+            if !editor.corners_dirty.is_empty() {
+                show_corners(race, editor)?;
             }
             if !editor.looks_dirty.is_empty() {
                 show_looks(race, editor)?;

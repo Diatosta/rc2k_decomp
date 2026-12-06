@@ -8,13 +8,51 @@
 
 use super::EditError;
 use super::edits::{Base, EditList, LookChange, PointMove, removal_key};
-use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, is_drawn};
+use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, dword, is_drawn, set_dword};
 use super::look::{AddedFace, Look};
+
+/// What the second phase did to the first phase's course, as an edit list and the faces it pointed
+/// at other points.
+#[derive(Clone, Debug)]
+pub struct Rebuilt {
+    /// The looks changed, the points moved and added, the faces hidden and added.
+    pub list: EditList,
+    /// The faces of the first phase whose corners are other points now (a corner moved apart from
+    /// the faces that shared it is a new point of its own), each with the numbers of its four
+    /// corner points as the second phase has them.
+    pub repointed: Vec<(u32, [u32; 4])>,
+}
+
+impl Rebuilt {
+    /// The faces' corners as the second phase points them, put in `image`.
+    pub fn put_corners(&self, image: &mut CourseImage) {
+        for &(n, corners) in &self.repointed {
+            if let Some(face) = image.faces.get_mut(n as usize) {
+                for (k, &p) in corners.iter().enumerate() {
+                    set_dword(face, CORNERS_AT + 4 * k, p);
+                }
+            }
+        }
+    }
+}
 
 /// The edit list that turns `base`, the first phase's course, into `edited`, the second phase's.
 /// Refused, in words: the second phase took faces or points away, or changed a face of the first
-/// phase in more than its look (or its being hidden), or added a face the list cannot hold.
+/// phase in more than its look (or its being hidden), or added a face the list cannot hold, or
+/// pointed a face at other points.
 pub fn edits_between(base: &CourseImage, edited: &CourseImage) -> Result<EditList, EditError> {
+    let Rebuilt { list, repointed } = rebuild_between(base, edited)?;
+    if let Some(&(n, _)) = repointed.first() {
+        return Err(EditError::new(format!(
+            "the second phase changed face {n} in more than its look or its being hidden"
+        )));
+    }
+    Ok(list)
+}
+
+/// `edits_between`, a face of the first phase pointed at other points allowed: those faces are
+/// listed besides the edit list.
+pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebuilt, EditError> {
     if edited.faces.len() < base.faces.len() || edited.points.len() < base.points.len() {
         return Err(EditError::new(format!(
             "the second phase left {} faces and {} points of the first phase's {} and {}",
@@ -37,11 +75,32 @@ pub fn edits_between(base: &CourseImage, edited: &CourseImage) -> Result<EditLis
         }
     }
     list.added_points = edited.points[base.points.len()..].to_vec();
+    let mut repointed = Vec::new();
     for (n, (from, to)) in base.faces.iter().zip(&edited.faces).enumerate() {
         if from == to {
             continue;
         }
         let n = n as u32;
+        // The face as it is but for its corners: what is left over is a look or a hiding.
+        let mut from = *from;
+        if is_drawn(&from) && is_drawn(to) {
+            let corners: [u32; 4] = std::array::from_fn(|k| dword(to, CORNERS_AT + 4 * k));
+            if corners.iter().any(|&p| p as usize >= edited.points.len()) {
+                return Err(EditError::new(format!(
+                    "the second phase pointed face {n} at a point that is not there"
+                )));
+            }
+            if corners != std::array::from_fn(|k| dword(&from, CORNERS_AT + 4 * k)) {
+                for (k, &p) in corners.iter().enumerate() {
+                    set_dword(&mut from, CORNERS_AT + 4 * k, p);
+                }
+                repointed.push((n, corners));
+            }
+        }
+        let from = &from;
+        if from == to {
+            continue;
+        }
         if is_hidden_copy(from, to) {
             list.removed.insert(n, removal_key(from));
         } else if let Some(change) = look_change(from, to) {
@@ -72,8 +131,11 @@ pub fn edits_between(base: &CourseImage, edited: &CourseImage) -> Result<EditLis
     if list.adds() {
         list.base = Some(Base::of(base));
     }
-    Ok(list)
+    Ok(Rebuilt { list, repointed })
 }
+
+/// Where a drawn face's four corner points are in its bytes.
+const CORNERS_AT: usize = 4;
 
 /// Whether `to` is `from` taken away: the same face with a type byte nothing draws and no marker
 /// uses (the editor's own scene hides faces so).
@@ -153,6 +215,51 @@ mod tests {
         list.apply_keeping_removed(&mut applied).unwrap();
         assert_eq!(applied.faces, edited.faces);
         assert_eq!(applied.points, edited.points);
+    }
+
+    #[test]
+    fn a_face_pointed_at_a_point_of_its_own_is_listed_apart_from_the_edits() {
+        let base = course();
+        let mut edited = base.clone();
+        // A corner moved apart from the faces that shared it: a new point, the face's corner now it.
+        let at = edited.points.len() as u32;
+        let mut moved = edited.points[1];
+        moved[1] += UNIT;
+        edited.points.push(moved);
+        set_dword(&mut edited.faces[1], 8, at);
+        // The same face is also given another picture.
+        edited.faces[1][1] = 9;
+        let rebuilt = rebuild_between(&base, &edited).unwrap();
+        assert_eq!(rebuilt.repointed.len(), 1);
+        assert_eq!(rebuilt.repointed[0].0, 1);
+        assert_eq!(rebuilt.repointed[0].1[1], at);
+        assert_eq!(rebuilt.list.added_points, [moved]);
+        assert_eq!(
+            rebuilt.list.changed.keys().copied().collect::<Vec<_>>(),
+            [1]
+        );
+        // The list and the corners put in the first phase's course are the second phase's.
+        let mut applied = base.clone();
+        rebuilt.list.apply_keeping_removed(&mut applied).unwrap();
+        rebuilt.put_corners(&mut applied);
+        assert_eq!(applied.faces, edited.faces);
+        assert_eq!(applied.points, edited.points);
+        // The strict form still refuses a second phase that does not keep the faces' corners.
+        assert!(
+            edits_between(&base, &edited)
+                .unwrap_err()
+                .0
+                .contains("more than its look")
+        );
+    }
+
+    #[test]
+    fn a_face_pointed_at_a_point_that_is_not_there_is_refused() {
+        let base = course();
+        let mut edited = base.clone();
+        set_dword(&mut edited.faces[1], 8, 9999);
+        let why = rebuild_between(&base, &edited).unwrap_err().0;
+        assert!(why.contains("not there"), "{why}");
     }
 
     #[test]

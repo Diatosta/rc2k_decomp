@@ -56,7 +56,7 @@ pub fn dword(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
-fn set_dword(bytes: &mut [u8], at: usize, value: u32) {
+pub(super) fn set_dword(bytes: &mut [u8], at: usize, value: u32) {
     bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
 }
 
@@ -266,13 +266,43 @@ impl CourseImage {
 
     /// Which faces use each point.
     pub fn point_users(&self) -> PointUsers {
-        let mut by_point: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (n, face) in self.faces.iter().enumerate() {
-            for p in self.face_points(face) {
-                by_point.entry(p).or_default().push(n as u32);
+        // Counted, then placed: no list is made for each point (a course has hundreds of
+        // thousands of them).
+        let mut starts = vec![0u32; self.points.len() + 1];
+        for face in &self.faces {
+            let (named, count) = self.points_of(face);
+            for &p in &named[..count] {
+                starts[p as usize + 1] += 1;
             }
         }
-        PointUsers { by_point }
+        for n in 1..starts.len() {
+            starts[n] += starts[n - 1];
+        }
+        let mut next = starts.clone();
+        let mut faces = vec![0u32; starts.last().copied().unwrap_or(0) as usize];
+        for (n, face) in self.faces.iter().enumerate() {
+            let (named, count) = self.points_of(face);
+            for &p in &named[..count] {
+                faces[next[p as usize] as usize] = n as u32;
+                next[p as usize] += 1;
+            }
+        }
+        PointUsers { starts, faces }
+    }
+
+    /// `face_points`, with no list made: the points (the first `count` of the array), each once.
+    fn points_of(&self, face: &FaceBytes) -> ([u32; 4], usize) {
+        let limit = if is_drawn(face) { 4 } else { 1 };
+        let mut named = [0u32; 4];
+        let mut count = 0;
+        for k in 0..limit {
+            let p = dword(face, 4 + 4 * k);
+            if (p as usize) < self.points.len() && !named[..count].contains(&p) {
+                named[count] = p;
+                count += 1;
+            }
+        }
+        (named, count)
     }
 
     /// Keeps the faces `keep` is true of, in order, and numbers the rest anew: the chain links and
@@ -300,9 +330,19 @@ impl CourseImage {
     /// The course file of the faces `keep` is true of, with where each face and point of the lists
     /// went in it.
     pub fn pack_keeping(&self, keep: impl Fn(usize, &FaceBytes) -> bool) -> Packed {
+        self.pack_keeping_spared(keep, 0)
+    }
+
+    /// `pack_keeping`, with `spare_points` points left over after the others: room for the points
+    /// that are added while the scene shows the course.
+    pub fn pack_keeping_spared(
+        &self,
+        keep: impl Fn(usize, &FaceBytes) -> bool,
+        spare_points: usize,
+    ) -> Packed {
         let mut kept = self.clone();
         let by_keep = kept.retain_faces(keep);
-        let packed = kept.pack_mapped();
+        let packed = kept.pack_mapped_spared(spare_points);
         let faces = by_keep
             .iter()
             .map(|n| n.map(|n| packed.faces[n as usize]))
@@ -311,6 +351,7 @@ impl CourseImage {
             file: packed.file,
             faces,
             points: packed.points,
+            spare_points: packed.spare_points,
         }
     }
 
@@ -323,7 +364,18 @@ impl CourseImage {
         extras: &Extras,
         carry_table: bool,
     ) -> Result<Packed, EditError> {
-        let mut packed = self.pack_keeping(&keep);
+        self.pack_keeping_file_spared(keep, extras, carry_table, 0)
+    }
+
+    /// `pack_keeping_file`, with `spare_points` points left over after the others.
+    pub fn pack_keeping_file_spared(
+        &self,
+        keep: impl Fn(usize, &FaceBytes) -> bool,
+        extras: &Extras,
+        carry_table: bool,
+        spare_points: usize,
+    ) -> Result<Packed, EditError> {
+        let mut packed = self.pack_keeping_spared(&keep, spare_points);
         let mut kept = self.clone();
         kept.retain_faces(keep);
         let file = std::mem::take(&mut packed.file);
@@ -333,6 +385,12 @@ impl CourseImage {
 
     /// The course file as `pack` makes it, with where each face and point went.
     pub fn pack_mapped(&self) -> Packed<u32> {
+        self.pack_mapped_spared(0)
+    }
+
+    /// `pack_mapped`, with `spare_points` points (all at the origin, no face using them) after the
+    /// others.
+    pub fn pack_mapped_spared(&self, spare_points: usize) -> Packed<u32> {
         let face_keys: Vec<u32> = self.faces.iter().map(|f| face_cell(self, f)).collect();
         let point_keys: Vec<u32> = self.points.iter().map(|p| cell_key(p[0], p[2])).collect();
         let (face_order, face_runs) = group(&face_keys);
@@ -388,9 +446,12 @@ impl CourseImage {
         let mut header = self.header;
         set_dword(&mut header, 4, (records.len() / RECORD) as u32);
         set_dword(&mut header, 8, faces.len() as u32);
-        set_dword(&mut header, 12, self.points.len() as u32);
+        set_dword(&mut header, 12, (self.points.len() + spare_points) as u32);
         let mut file = Vec::with_capacity(
-            HEADER + records.len() + faces.len() * FACE + self.points.len() * POINT,
+            HEADER
+                + records.len()
+                + faces.len() * FACE
+                + (self.points.len() + spare_points) * POINT,
         );
         file.extend_from_slice(&header);
         file.extend_from_slice(&records);
@@ -398,11 +459,49 @@ impl CourseImage {
         for &old in &point_order {
             file.extend(self.points[old].iter().flat_map(|v| v.to_le_bytes()));
         }
+        file.resize(file.len() + spare_points * POINT, 0);
+        let first_spare = self.points.len() as u32;
         Packed {
             file,
             faces: face_map.iter().map(|n| n.unwrap_or(NONE)).collect(),
             points: point_map,
+            spare_points: first_spare..first_spare + spare_points as u32,
         }
+    }
+}
+
+/// The points a scene of a course a mod's program built has room for besides the course's own: the
+/// points the program's second phase adds (each corner moved apart from the faces that shared it is
+/// one).
+pub const SPARE_POINTS: usize = 2048;
+
+/// The course file `file` (a plain one or a container) with `spare` points after its own, at the
+/// origin and used by no face: room for the points that are added while a scene shows the course.
+pub fn with_spare_points(file: &[u8], spare: usize) -> Result<Vec<u8>, EditError> {
+    let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
+    let mut plain = parts.course.to_vec();
+    if plain.len() < HEADER {
+        return Err(EditError::new("a course file shorter than its header"));
+    }
+    let (records, faces, points) = (
+        dword(&plain, 4) as usize,
+        dword(&plain, 8) as usize,
+        dword(&plain, 12) as usize,
+    );
+    let end = records
+        .checked_mul(RECORD)
+        .and_then(|n| n.checked_add(faces.checked_mul(FACE)?))
+        .and_then(|n| n.checked_add(points.checked_mul(POINT)?))
+        .and_then(|n| n.checked_add(HEADER))
+        .filter(|&end| end <= plain.len())
+        .ok_or_else(|| EditError::new("a course file shorter than its counts"))?;
+    plain.splice(end..end, std::iter::repeat_n(0, spare * POINT));
+    set_dword(&mut plain, 12, (points + spare) as u32);
+    // A plain course stays one: only a container has its textures' extras to carry.
+    if parts.extended {
+        extended_course::join(&plain, &parts.extras).map_err(|e| EditError::new(e.0))
+    } else {
+        Ok(plain)
     }
 }
 
@@ -413,6 +512,8 @@ pub struct Packed<F = Option<u32>> {
     pub file: Vec<u8>,
     pub faces: Vec<F>,
     pub points: Vec<u32>,
+    /// The scene's numbers of the points left over after the others (empty: none).
+    pub spare_points: std::ops::Range<u32>,
 }
 
 /// The cell key of a face (the cell of its first corner).
@@ -424,13 +525,21 @@ pub fn face_cell(image: &CourseImage, face: &FaceBytes) -> u32 {
 /// The faces that use each point (the course's points are shared: a point moved moves them all).
 #[derive(Clone, Debug, Default)]
 pub struct PointUsers {
-    by_point: HashMap<u32, Vec<u32>>,
+    /// Where each point's users begin in `faces`, and the end of the last's (one more than the
+    /// points).
+    starts: Vec<u32>,
+    /// The users of point 0, then those of point 1, and so on, each in face order.
+    faces: Vec<u32>,
 }
 
 impl PointUsers {
     /// The faces that use `point`, in face order.
     pub fn of(&self, point: u32) -> &[u32] {
-        self.by_point.get(&point).map_or(&[], Vec::as_slice)
+        let at = point as usize;
+        match (self.starts.get(at), self.starts.get(at + 1)) {
+            (Some(&from), Some(&to)) => &self.faces[from as usize..to as usize],
+            _ => &[],
+        }
     }
 }
 
@@ -547,6 +656,69 @@ pub(crate) mod tests {
         let corner = dword(&quad, 4);
         assert_eq!(users.of(corner), &[1]);
         assert!(users.of(u32::MAX).is_empty());
+    }
+
+    #[test]
+    fn a_course_packed_with_spare_points_has_them_after_the_others_and_none_uses_them() {
+        let image = straight(40, -200, 100);
+        let plain = image.pack_mapped();
+        let spared = image.pack_mapped_spared(5);
+        assert!(plain.spare_points.is_empty());
+        assert_eq!(
+            spared.spare_points,
+            image.points.len() as u32..image.points.len() as u32 + 5
+        );
+        // The numbers the faces and points went to are the same, and the file has five points more.
+        assert_eq!(spared.faces, plain.faces);
+        assert_eq!(spared.points, plain.points);
+        assert_eq!(spared.file.len(), plain.file.len() + 5 * POINT);
+        let again = CourseImage::parse(&spared.file).unwrap();
+        assert_eq!(again.points.len(), image.points.len() + 5);
+        assert_eq!(
+            &again.points[..image.points.len()],
+            &CourseImage::parse(&plain.file).unwrap().points[..]
+        );
+        assert!(
+            again.points[image.points.len()..]
+                .iter()
+                .all(|p| *p == [0; 3])
+        );
+        assert_eq!(again.faces, CourseImage::parse(&plain.file).unwrap().faces);
+    }
+
+    #[test]
+    fn spare_points_are_put_after_those_of_a_file_whether_plain_or_a_container() {
+        let image = straight(8, 0, 0);
+        let plain = image.pack();
+        let more = with_spare_points(&plain, 7).unwrap();
+        let (again, _) = CourseImage::parse_file(&more).unwrap();
+        assert_eq!(again.faces, image.faces);
+        assert_eq!(&again.points[..image.points.len()], &image.points[..]);
+        assert_eq!(again.points.len(), image.points.len() + 7);
+        // The same in a container.
+        let extras = Extras::default();
+        let packed = extended_course::join(&plain, &extras).unwrap();
+        let more = with_spare_points(&packed, 7).unwrap();
+        assert!(extended_course::is_extended(&more));
+        let (again, got) = CourseImage::parse_file(&more).unwrap();
+        assert_eq!(again.points.len(), image.points.len() + 7);
+        assert_eq!(got, extras);
+        assert!(with_spare_points(&plain[..plain.len() - 1], 1).is_err());
+    }
+
+    #[test]
+    fn a_course_packed_for_the_game_keeps_its_spare_points_through_the_kept_faces() {
+        let image = straight(10, 0, 0);
+        let kept = image.pack_keeping_spared(|n, _| n != 0, 3);
+        assert_eq!(kept.faces[0], None);
+        assert_eq!(
+            kept.spare_points,
+            image.points.len() as u32..image.points.len() as u32 + 3
+        );
+        assert_eq!(
+            CourseImage::parse(&kept.file).unwrap().points.len(),
+            image.points.len() + 3
+        );
     }
 
     #[test]

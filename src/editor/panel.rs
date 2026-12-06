@@ -319,6 +319,7 @@ pub(super) fn nudge(editor: &mut Editor, direction: [i32; 3], coarse: bool) {
 /// The `points` moved by `delta` (the file's numbers), one step of the session.
 pub(super) fn move_by(editor: &mut Editor, points: &[u32], delta: Point) {
     if editor.mode_takes(HostEdits::MOVE_CORNERS) {
+        editor.settle_move(points, delta);
         editor.ask_mode(HostEditIn::Move { by: delta });
         return;
     }
