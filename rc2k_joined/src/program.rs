@@ -692,13 +692,26 @@ fn report_after(
         first.truncate(at + AFTER.len());
         first.push_str(&format!("{faces} faces, {points} points, {cells} cells"));
     }
-    if (edits > 0 || !notes.is_empty()) && lines.len() >= 2 {
-        let mut added = vec![format!(
-            "  {edits} edits of faces from the joins file applied to the finished course"
-        )];
+    if edits > 0 || !notes.is_empty() {
+        // The line the first phase wrote for the objects it put takes the second phase's edits in
+        // its count, as one build's report counts them all; the notes follow the line, before the
+        // first phase's own.
+        const EDITS: &str = " edits of faces from the joins file applied to the finished course";
+        let counted = lines.iter().position(|l| l.ends_with(EDITS));
+        let before = counted
+            .and_then(|at| lines[at].trim().strip_suffix(EDITS)?.parse::<usize>().ok())
+            .unwrap_or(0);
+        let mut added = vec![format!("  {}{EDITS}", edits + before)];
         added.extend(notes.iter().map(|n| format!("    {n}")));
+        let at = match counted {
+            Some(at) => {
+                lines.remove(at);
+                at
+            }
+            None => 2.min(lines.len()),
+        };
         for (n, line) in added.into_iter().enumerate() {
-            lines.insert((2 + n).min(lines.len()), line);
+            lines.insert(at + n, line);
         }
     }
     let mut out = lines.join("\n");
@@ -859,6 +872,25 @@ pub fn second_numbered(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_second_phases_edits_are_counted_with_the_first_phases_in_one_line() {
+        let first = "rally: 10 checkpoints, 5 faces, 6 points, 7 cells\n  1 finish calls\n  \
+                     1 edits of faces from the joins file applied to the finished course\n    \
+                     object 1: not put\n  2 more\n";
+        let text = report_after(first, 8, 9, 10, 4, &["an edit: left out".to_owned()]);
+        assert_eq!(
+            text,
+            "rally: 10 checkpoints, 8 faces, 9 points, 10 cells\n  1 finish calls\n  \
+             5 edits of faces from the joins file applied to the finished course\n    \
+             an edit: left out\n    object 1: not put\n  2 more\n"
+        );
+        let plain = report_after("a\nb\nc\n", 1, 2, 3, 4, &[]);
+        assert_eq!(
+            plain,
+            "a\nb\n  4 edits of faces from the joins file applied to the finished course\nc\n"
+        );
+    }
 
     fn input(stages: &[(u32, u8)], revision: u32) -> Vec<u8> {
         let mut block = BlockWriter::new();
