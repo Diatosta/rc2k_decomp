@@ -250,13 +250,14 @@ fn save_edits(editor: &mut Editor) -> Result<String, String> {
                 e.0
             )
         })?;
+    // The sections are checked before anything is written.
+    let sections = super::sections_ui::plan(editor)?;
     let done = save::save(&list, &editor.mod_id)?;
     editor.session.saved();
-    // A stage of the game keeps no sections: the player is told they are not in the file.
-    Ok(match super::sections_ui::not_kept(editor) {
-        Some(note) => format!("{done}; {note}"),
-        None => done,
-    })
+    match super::sections_ui::commit(editor, None, sections)? {
+        Some(line) => Ok(format!("{done}; {line}")),
+        None => Ok(done),
+    }
 }
 
 /// The course file the editor's image makes: the faces taken away left out, in the plain format
@@ -307,7 +308,7 @@ pub(super) fn put_stage(
     });
     editor.rebase = Some(file);
     editor.keep_message = true;
-    match super::sections_ui::commit(editor, name, sections)? {
+    match super::sections_ui::commit(editor, Some(name), sections)? {
         Some(line) => Ok(format!("{done}; {line}")),
         None => Ok(done),
     }

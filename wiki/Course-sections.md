@@ -61,6 +61,17 @@ one drive with no service between the stages, so besides the sections the race p
 The [stage editor](Stage-editor#sections-look-and-weather-along-a-stage) writes this file and the looks for a stage of a mod, and reads them back
 when the stage is opened again; a file written by hand opens in it as well.
 
+## Sections for a stage of the game
+
+A mod that edits one of the game's own stages (an [edit list](Stage-editor#the-edit-list)) can give that stage sections as
+well: the same `sections.toml` and look files, kept in the mod's folder beside the edit list as
+`srclvls/level<NN>/sections.toml` and `srclvls/level<NN>/<name>.look` (`<NN>` the stage's number, two digits). The race
+plays them on that stage while the mod is switched on, as for a stage of the mod; with the mod off the stage has its
+own look. The files are checked when the mod is read (as above) and are part of its fingerprint, so a replay made
+with them plays back only with them. A stage has one set of sections: of two mods in force that give the same stage
+some, the later one is left out, with the reason on the mods page. A stage of a mod (and a course a program builds)
+never takes them, whatever stage it stands on.
+
 ## `stages/<name>/sections.toml`
 
 ```toml

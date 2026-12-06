@@ -210,7 +210,7 @@ fn accepted(folder: &Folder) -> &Accepted {
 /// The mods of `wanted` (ids, in order) that can be in force together, as an overlay. A mod is
 /// left out, whole and with the reason, when it passed its checks but: its rallies do not fit in
 /// the room the game has for them after the mods before it, its stage edit lists overlap those of
-/// an earlier mod, a rally of it names a stage of a mod that is not in force, or a mod it needs
+/// an earlier mod (or its sections of a stage of the game those of an earlier mod), a rally of it names a stage of a mod that is not in force, or a mod it needs
 /// (`depends`) is not in force or is too old; the mods are loaded each after the mods it needs. A
 /// mod left out takes its own stages and lists away from the others, so the checks go on, one mod out at a
 /// time, until nothing changes.
@@ -309,7 +309,25 @@ fn choose<'a>(
                 })
             })
         });
-        if let Some(out) = no_room.or(clash).or(missing) {
+        // The first mod that gives a stage of the game sections an earlier mod gave already.
+        let sections_clash = kept.iter().enumerate().find_map(|(n, f)| {
+            let stages = edit_sections_stages(accepted(f));
+            let (stage, earlier) = stages.iter().find_map(|stage| {
+                kept[..n]
+                    .iter()
+                    .find(|e| edit_sections_stages(accepted(e)).contains(stage))
+                    .map(|e| (*stage, e))
+            })?;
+            Some((
+                f.id.clone(),
+                format!(
+                    "its sections of stage {stage} and the mod {}'s: a stage has one set of \
+                     sections, so the later mod is refused",
+                    earlier.id
+                ),
+            ))
+        });
+        if let Some(out) = no_room.or(clash).or(sections_clash).or(missing) {
             left_out.push(out);
             continue;
         }
@@ -335,6 +353,27 @@ fn choose<'a>(
             edits: merged.stages,
         };
     }
+}
+
+/// The stages of the game the mod gives sections (`srclvls/level<NN>/sections.toml`).
+fn edit_sections_stages(accepted: &Accepted) -> Vec<u32> {
+    accepted
+        .keys
+        .iter()
+        .filter_map(|key| rc2k_core::mods::sections::edit_stage_of_key(key))
+        .collect()
+}
+
+/// The mod in force that gives the game's stage `stage` sections: its id (the mods in force have
+/// at most one, `choose` leaves a second out).
+pub fn edit_sections_holder(stage: u32) -> Option<String> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    s.in_force.iter().find_map(|id| {
+        edit_sections_stages(accepted_of(&s.folders, id)?)
+            .contains(&stage)
+            .then(|| id.clone())
+    })
 }
 
 /// The files of the mod's variants that its settings' values switch in: the key each stands for
@@ -2211,6 +2250,32 @@ pub(crate) mod tests {
         assert_eq!(
             alone.edits[&41].removed.keys().copied().collect::<Vec<_>>(),
             [2, 3]
+        );
+    }
+
+    #[test]
+    fn a_later_mod_that_gives_a_stage_sections_an_earlier_one_gave_is_left_out() {
+        // The sections' files are checked as files when a mod is read; here only their keys matter.
+        let giving = |id: &str, stage: u32| {
+            let mut m = accepted(id, &["files/a/tx0001.pcx"]).unwrap();
+            m.keys = vec![rc2k_core::mods::sections::edit_key(stage, "sections.toml")];
+            Ok(m)
+        };
+        let mut found = folders();
+        found[0].result = giving("a", 41);
+        found[1].result = giving("b", 41);
+        let chosen = choose(&found, ["a", "b"], &Values::new());
+        assert_eq!(chosen.ids, ["a"]);
+        let (id, why) = &chosen.left_out[0];
+        assert_eq!(id, "b");
+        assert!(why.contains("stage 41") && why.contains("mod a"), "{why}");
+        // Sections of different stages go together.
+        found[1].result = giving("b", 42);
+        let chosen = choose(&found, ["a", "b"], &Values::new());
+        assert_eq!(chosen.ids, ["a", "b"]);
+        assert_eq!(
+            edit_sections_stages(found[1].result.as_ref().unwrap()),
+            [42]
         );
     }
 

@@ -214,24 +214,59 @@ pub fn save_stage_picture(
     Ok(())
 }
 
-/// The stage `stage_name`'s sections written into its folder in the mod `mod_id`: `sections.toml`
-/// and the look files `saved` names, and the look files nothing names any more taken away. With
-/// `saved` none, the sections' file and the look files in `held` (what the folder had) are taken
-/// away. The line to tell the player. Refused, with the reason: a stage not saved in the mod yet, a
-/// file that cannot be written.
+/// Where a stage's sections are kept in a mod.
+#[derive(Clone, Copy)]
+pub enum SectionsPlace<'a> {
+    /// A stage of the mod: its folder `stages/<name>`.
+    Stage(&'a str),
+    /// A stage of the game the mod edits: `srclvls/level<NN>`, beside the edit list.
+    Game(u32),
+}
+
+impl SectionsPlace<'_> {
+    /// The folder, from the mod's.
+    fn folder(self, mod_folder: &std::path::Path) -> PathBuf {
+        match self {
+            SectionsPlace::Stage(name) => mod_folder.join("stages").join(name),
+            SectionsPlace::Game(stage) => {
+                mod_folder.join("srclvls").join(format!("level{stage:02}"))
+            }
+        }
+    }
+
+    /// How the player's line names the place.
+    fn shown(self, mod_id: &str) -> String {
+        match self {
+            SectionsPlace::Stage(name) => format!("mods/{mod_id}/stages/{name}"),
+            SectionsPlace::Game(stage) => format!("mods/{mod_id}/srclvls/level{stage:02}"),
+        }
+    }
+}
+
+/// The stage's sections written into its folder in the mod `mod_id`: `sections.toml` and the look
+/// files `saved` names, and the look files nothing names any more taken away. With `saved` none,
+/// the sections' file and the look files in `held` (what the folder had) are taken away. The line
+/// to tell the player. Refused, with the reason: a stage of the mod not saved in it yet, a file
+/// that cannot be written.
 pub fn save_sections(
     mod_id: &str,
-    stage_name: &str,
+    place: SectionsPlace<'_>,
     saved: Option<&rc2k_core::stage_edit::sections::Saved>,
     held: &[String],
 ) -> Result<String, String> {
     use rc2k_core::mods::sections::{FILE, is_look_file};
     let Opened { folder, .. } = open_mod(mod_id)?;
-    let stage_folder = folder.join("stages").join(stage_name);
-    if !stage_folder.is_dir() {
-        return Err(format!(
-            "the stage {stage_name} is not saved in mods/{mod_id} yet: save it first"
-        ));
+    let stage_folder = place.folder(&folder);
+    let shown = place.shown(mod_id);
+    match (place, saved.is_some()) {
+        (SectionsPlace::Stage(name), _) if !stage_folder.is_dir() => {
+            return Err(format!(
+                "the stage {name} is not saved in mods/{mod_id} yet: save it first"
+            ));
+        }
+        (SectionsPlace::Game(_), true) => std::fs::create_dir_all(&stage_folder)
+            .map_err(|e| format!("{}: {e}", stage_folder.display()))?,
+        _ => {}
     }
     let take_away = |file: &str| -> Result<(), String> {
         let path = stage_folder.join(file);
@@ -254,7 +289,7 @@ pub fn save_sections(
                 take_away(file)?;
             }
             format!(
-                "{} section(s) saved in mods/{mod_id}/stages/{stage_name} with {} look file(s)",
+                "{} section(s) saved in {shown} with {} look file(s)",
                 saved.text.matches("[[section]]").count(),
                 saved.looks.len()
             )
@@ -264,9 +299,7 @@ pub fn save_sections(
             for file in held {
                 take_away(file)?;
             }
-            format!(
-                "the stage {stage_name} has no sections now: their files in mods/{mod_id} are gone"
-            )
+            format!("no sections now: their files in {shown} are gone")
         }
     };
     WROTE.store(true, Ordering::Relaxed);

@@ -4,7 +4,9 @@
 //! for the progress bar's parts.
 //!
 //! The table comes from the mod stage being driven (`stages/<id>/sections.toml` and the looks it
-//! names) or from a course program's result (`offer`); a race on any other course has none, and
+//! names), from the sections a mod in force gives a stage of the game
+//! (`srclvls/level<NN>/sections.toml`, kept beside its edit list) or from a course program's result
+//! (`offer`); a race on any other course has none, and
 //! nothing here runs for it. The table is read where the course's checkpoints are set up
 //! (`set_up`), emptied at the next race's set-up and kept after a race for its results.
 //!
@@ -17,7 +19,7 @@ use rc2k_core::mods::sections::SectionsDef;
 use rc2k_core::race::look::Skies;
 pub use rc2k_core::race::sections::OWN_SKY_SLOT;
 use rc2k_core::race::sections::{Crossing, Ledger, Look, Mix, Section, Sections};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What the player is told when the sections cannot be used (the reason is in the log).
@@ -26,6 +28,27 @@ const NOT_USABLE: Recover =
 
 /// Whether the race in progress is on a course with sections: read by the drawing and the HUD.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// What `GAME_STAGE` holds when the course loaded is not a stage of the game's own.
+const NO_STAGE: u32 = u32::MAX;
+
+/// The stage of the game the course last loaded is (its number), or `NO_STAGE` when the course is a
+/// stage of a mod.
+static GAME_STAGE: AtomicU32 = AtomicU32::new(NO_STAGE);
+
+/// The course loaded is the game's stage `stage` (as edited by the mods' lists), or, `None`, a
+/// stage of a mod: where the sections a mod gives a stage of the game are looked for.
+pub fn note_game_stage(stage: Option<u32>) {
+    GAME_STAGE.store(stage.unwrap_or(NO_STAGE), Ordering::Release);
+}
+
+/// The file `file` of the sections a mod in force gives the game's stage `stage`.
+pub fn read_edit_file(stage: u32, file: &str) -> Result<Vec<u8>, String> {
+    let path =
+        crate::files::resolve_path::resolve(format!("srclvls\\level{stage:02}\\{file}").as_bytes())
+            .map_err(|e| format!("{file}: {}", e.0))?;
+    crate::files::read_game_file(&path).map_err(|e| format!("{file}: {e}"))
+}
 
 struct State {
     /// The sections a course program offered for the next race.
@@ -114,9 +137,22 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
     let made = match (editing, offered) {
         (Some(editing), _) => editing.map(|sections| Sections::new(sections, finish)),
         (None, Some(sections)) => Some(Sections::new(sections, finish)),
-        (None, None) => crate::mods::stage_redirect::current()
-            .filter(crate::mods::stage_redirect::Selected::has_sections)
-            .map(|stage| from_stage(race, &stage, finish)),
+        (None, None) => match crate::mods::stage_redirect::current() {
+            Some(stage) => stage
+                .has_sections()
+                .then(|| from_stage(race, &stage, finish)),
+            // The stage of the game as the mods in force have it (a course a program builds is
+            // not it, whatever stage it stands on).
+            None => match GAME_STAGE.load(Ordering::Acquire) {
+                _ if crate::race::program_course::is_active() => None,
+                NO_STAGE => None,
+                game => crate::mods::edit_sections_holder(game).map(|_| {
+                    from_files(race, &format!("stage {game}"), finish, &mut |file| {
+                        read_edit_file(game, file)
+                    })
+                }),
+            },
+        },
     };
     let Some(made) = made else {
         return Ok(());
@@ -140,10 +176,20 @@ fn from_stage(
     stage: &crate::mods::stage_redirect::Selected,
     finish: u32,
 ) -> Result<Sections, String> {
-    let id = &stage.def.id;
-    let text = stage
-        .read_file(rc2k_core::mods::sections::FILE)
-        .map_err(|e| format!("{id}: {e}"))?;
+    from_files(race, &stage.def.id, finish, &mut |file| {
+        stage.read_file(file)
+    })
+}
+
+/// The table the file `sections.toml` of the stage `id` (`read` gives it and the looks it names)
+/// describes, its looks laid over the stage's own.
+fn from_files(
+    race: &Race,
+    id: &str,
+    finish: u32,
+    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<Sections, String> {
+    let text = read(rc2k_core::mods::sections::FILE).map_err(|e| format!("{id}: {e}"))?;
     let text = String::from_utf8(text).map_err(|_| format!("{id}: sections.toml is not text"))?;
     let def = SectionsDef::parse(id, &text)?;
     let own = race.course.stage_prefs.borrow().to_le_bytes();
@@ -154,7 +200,7 @@ fn from_stage(
             None => own.clone(),
             Some(file) => {
                 if !files.iter().any(|(name, _)| *name == file) {
-                    let bytes = stage.read_file(file).map_err(|e| format!("{id}: {e}"))?;
+                    let bytes = read(file).map_err(|e| format!("{id}: {e}"))?;
                     files.push((file, bytes));
                 }
                 let bytes = &files.iter().find(|(name, _)| *name == file).unwrap().1;
