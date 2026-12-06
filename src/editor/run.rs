@@ -91,6 +91,9 @@ pub(super) mod key {
     pub const ONE: usize = 0x02;
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
+    pub const FOUR: usize = 0x05;
+    pub const LEFT_BRACKET: usize = 0x1A;
+    pub const RIGHT_BRACKET: usize = 0x1B;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -108,6 +111,9 @@ pub(super) mod key {
     pub const DOWN: usize = 0x6B;
     pub const PAGE_DOWN: usize = 0x6C;
 }
+
+/// How far a press of the New object tool's turn keys turns the object (256 is a full turn).
+const OBJECT_TURN_STEP: u8 = 16;
 
 /// The race's steps in a second (the step clock counts hundredths).
 const STEPS_PER_SECOND: f64 = 100.0;
@@ -570,6 +576,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         new_corners: Vec::new(),
         wall_run: Vec::new(),
         wall_height: FIRST_WALL_HEIGHT,
+        object_slot: None,
+        object_yaw: 0,
         wall_solid: true,
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
@@ -1373,9 +1381,19 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 (key::ONE, Tool::Move),
                 (key::TWO, Tool::Face),
                 (key::THREE, Tool::Wall),
+                (key::FOUR, Tool::Object),
             ] {
                 if pressed(code) {
                     editor.tool = tool;
+                }
+            }
+            // The New object tool's turn: a sixteenth of a turn a press.
+            if editor.tool == Tool::Object {
+                if pressed(key::LEFT_BRACKET) {
+                    editor.object_yaw = editor.object_yaw.wrapping_sub(OBJECT_TURN_STEP);
+                }
+                if pressed(key::RIGHT_BRACKET) {
+                    editor.object_yaw = editor.object_yaw.wrapping_add(OBJECT_TURN_STEP);
                 }
             }
             // Enter makes the new face or wall (Enter keeps a grab: that is below).

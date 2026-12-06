@@ -8,8 +8,8 @@ use super::EditError;
 use super::edits::{
     Base, EditList, LightChange, LookChange, OpacityChange, PointMove, can_remove, removal_key,
 };
-use super::image::{CourseImage, FaceBytes, Point, is_drawn};
-use super::look::{AddedFace, Look, lights_of, put_lights};
+use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
+use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 
 /// One point a step moved: where it was and where it went.
@@ -404,16 +404,24 @@ impl Session {
         }
         let total = image.points.len() + points.len();
         for face in faces {
-            let corners = if face.is_triangle() { 3 } else { 4 };
+            let corners = face.corners();
             let named = &face.points[..corners];
-            if face.look.kind >= 0x10
+            let object = face
+                .marker
+                .as_ref()
+                .is_some_and(|record| is_object(record) && dword(record, 4) == face.points[0]);
+            let kind_fits = if face.marker.is_some() {
+                object
+            } else {
+                face.look.kind < 0x10
+            };
+            if !kind_fits
                 || named.iter().any(|&p| p as usize >= total)
-                || named[0] == named[1]
-                || named[0] == named[2]
-                || named[1] == named[2]
+                || (corners > 1
+                    && (named[0] == named[1] || named[0] == named[2] || named[1] == named[2]))
             {
                 return Err(EditError::new(
-                    "a new face must be a drawn face of corners at different points that are there",
+                    "a new face must be a drawn face of corners at different points that are there, or an object at a point that is there",
                 ));
             }
         }
@@ -1152,6 +1160,54 @@ mod tests {
         while s.redo(&mut image).is_some() {}
         assert_eq!(s.list().added_faces.len(), 0);
         assert_eq!(s.list().added_points.len(), 4);
+    }
+
+    #[test]
+    fn an_object_is_added_stands_on_its_ground_and_is_undone_in_one_step() {
+        let (mut image, mut s) = session();
+        let base = s.base();
+        let tree = *image.faces.last().unwrap();
+        assert_eq!(tree[1], 5);
+        let place = [12 * UNIT, 51 * UNIT, 10 * UNIT];
+        let n = image.points.len() as u32;
+        let object = AddedFace::object(&tree, n, 64, 2);
+        assert_eq!(
+            s.add(&mut image, &[place], &[object]).unwrap(),
+            Changed::Structure
+        );
+        let added = image.faces[base.faces as usize];
+        assert_eq!((added[0], added[1], added[8]), (0xFF, 5, 64));
+        assert_eq!(dword(&added, 4), n);
+        assert_eq!(dword(&added, 0x3C), 2);
+        assert_eq!(image.points[n as usize], place);
+        assert_eq!(s.list().added_faces, [object]);
+        // The list says the same in its text and applies the same to the stage's file.
+        let text = s.list().to_text();
+        let read = EditList::parse(&text).unwrap();
+        assert_eq!(read.added_faces, [object]);
+        let mut again = straight(6, 10, 10);
+        read.apply(&mut again).unwrap();
+        assert_eq!(again, image);
+        // An object at a point that is not there, or a record that is not an object's, is refused.
+        let before = image.clone();
+        let far = AddedFace::object(&tree, 99_999, 0, 2);
+        assert!(s.add(&mut image, &[], &[far]).is_err());
+        let mut chain = [0u8; crate::stage_edit::image::FACE];
+        chain[0] = 0xFF;
+        chain[1] = 0x3E;
+        let mut not_object = object;
+        not_object.marker = Some(chain);
+        assert!(s.add(&mut image, &[], &[not_object]).is_err());
+        assert_eq!(image, before);
+        // One undo takes the object and its point away.
+        s.undo(&mut image).unwrap();
+        assert_eq!(image, straight(6, 10, 10));
+        assert!(s.list().is_empty());
+        // The point of an object deleted is not kept by the list.
+        s.redo(&mut image).unwrap();
+        assert_eq!(s.remove(&mut image, base.faces), Some(Changed::Structure));
+        assert!(s.list().added_faces.is_empty());
+        assert!(s.list().without_unused_points().added_points.is_empty());
     }
 
     #[test]

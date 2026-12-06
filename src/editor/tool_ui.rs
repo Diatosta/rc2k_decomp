@@ -127,12 +127,69 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// The New object tool's part of the window: the kinds of object the stage has (a new object is a
+/// copy of one the stage has, so the stage's pictures are the ones it draws with), the way the object
+/// is turned.
+fn object_tool(ui: &Ui, editor: &mut Editor) {
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "1. Choose a slot below (Show one flies the camera to an object of it; with the Move tool, pick an object \
+             and use its slot). 2. Set the turn ([ and ] turn by a sixteenth). 3. Click the ground: the object stands \
+             on the face under the click. Ctrl+Z takes it back.",
+        );
+    }
+    let slots = rc2k_core::stage_edit::build::object_slots(&editor.image);
+    let picked_slot = editor
+        .picked_face()
+        .and_then(|f| editor.image.faces.get(f as usize))
+        .filter(|f| rc2k_core::stage_edit::look::is_object(f))
+        .map(|f| f[1]);
+    {
+        let _off = ui.begin_disabled_with_cond(picked_slot.is_none());
+        if ui.button("Use the picked object's slot")
+            && let Some(slot) = picked_slot
+        {
+            editor.object_slot = Some(slot);
+        }
+    }
+    match editor.object_slot {
+        Some(slot) => ui.text(format!("Putting down: slot {slot}")),
+        None => ui.text_disabled("No slot chosen yet"),
+    }
+    let mut degrees = i32::from(editor.object_yaw) * 360 / 256;
+    ui.set_next_item_width(ui.current_font_size() * 8.0);
+    if ui.slider("Turn (degrees)", 0, 359, &mut degrees) {
+        editor.object_yaw = (degrees.clamp(0, 359) * 256 / 360) as u8;
+    }
+    ui.separator();
+    ui.text(format!("{} slot(s) with objects in the stage", slots.len()));
+    for entry in &slots {
+        let chosen = editor.object_slot == Some(entry.slot);
+        if ui
+            .selectable_config(format!(
+                "slot {} ({} in the stage)##object{}",
+                entry.slot, entry.count, entry.slot
+            ))
+            .selected(chosen)
+            .build()
+        {
+            editor.object_slot = Some(entry.slot);
+        }
+        ui.same_line();
+        if ui.small_button(format!("Show one##show{}", entry.slot)) {
+            editor.look_at = Some(entry.first);
+        }
+    }
+}
+
 /// The options of the tool that is up (the N panel's "Tool" section).
 pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     match editor.tool {
         Tool::Move => move_tool(ui, editor),
         Tool::Face => face_tool(ui, editor),
         Tool::Wall => wall_tool(ui, editor),
+        Tool::Object => object_tool(ui, editor),
         Tool::Mod => super::mod_ui::tool_options(ui, editor),
     }
 }

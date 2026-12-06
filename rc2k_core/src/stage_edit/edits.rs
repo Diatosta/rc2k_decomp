@@ -48,9 +48,9 @@
 
 use super::EditError;
 use super::image::{
-    CourseImage, DRAWN_BELOW, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, Point, is_drawn,
+    CourseImage, DRAWN_BELOW, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, Point, dword, is_drawn,
 };
-use super::look::{AddedFace, Look, lights_of, put_lights};
+use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{opacity_of, put_opacity};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -473,10 +473,7 @@ impl EditList {
             return self.clone();
         };
         let first = base.points;
-        let named = |face: &AddedFace| -> Vec<u32> {
-            let corners = if face.is_triangle() { 3 } else { 4 };
-            face.points[..corners].to_vec()
-        };
+        let named = |face: &AddedFace| -> Vec<u32> { face.points[..face.corners()].to_vec() };
         let mut used = vec![false; self.added_points.len()];
         for face in &self.added_faces {
             for p in named(face) {
@@ -513,6 +510,10 @@ impl EditList {
             face.points = face.points.map(renumber);
             if triangle {
                 face.points[3] = face.points[2];
+            }
+            // An object's record names its point too.
+            if let Some(record) = &mut face.marker {
+                record[4..8].copy_from_slice(&face.points[0].to_le_bytes());
             }
         }
         list
@@ -733,20 +734,27 @@ impl EditList {
         }
         let total_points = image.points.len() + self.added_points.len();
         for (n, face) in self.added_faces.iter().enumerate() {
-            if face.look.kind >= DRAWN_BELOW {
+            if let Some(record) = &face.marker {
+                if !is_object(record) || face.points[0] != dword(record, 4) {
+                    return Err(EditError::new(format!(
+                        "the edit list for stage {stage} adds face {n} as an object, but its record is not an object's or stands at another point"
+                    )));
+                }
+            } else if face.look.kind >= DRAWN_BELOW {
                 return Err(EditError::new(format!(
                     "the edit list for stage {stage} adds face {n} of type {}, which is not a drawn face",
                     face.look.kind
                 )));
             }
-            let corners = if face.is_triangle() { 3 } else { 4 };
+            let corners = face.corners();
             let named = &face.points[..corners];
             if named.iter().any(|&p| p as usize >= total_points) {
                 return Err(EditError::new(format!(
                     "the edit list for stage {stage} adds face {n} with a corner that names a point that is not there"
                 )));
             }
-            if named[0] == named[1] || named[0] == named[2] || named[1] == named[2] {
+            if corners > 1 && (named[0] == named[1] || named[0] == named[2] || named[1] == named[2])
+            {
                 return Err(EditError::new(format!(
                     "the edit list for stage {stage} adds face {n} with two corners at one point"
                 )));

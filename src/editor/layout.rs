@@ -181,6 +181,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 (Tool::Move, "Move", "1"),
                 (Tool::Face, "New face", "2"),
                 (Tool::Wall, "New wall", "3"),
+                (Tool::Object, "New object", "4"),
             ] {
                 if ui
                     .selectable_config(format!("{name}  ({key})"))
@@ -415,6 +416,9 @@ fn tool_keys(editor: &Editor) -> String {
         }
         Tool::Wall => {
             "Click the ground along the wall, point after point | Enter makes the wall | drag a box chooses faces | Ctrl+Z undo | F1 help"
+        }
+        Tool::Object => {
+            "Click the ground to put the object there | [ and ] turn it | Ctrl+Z undo | F1 help"
         }
     }
     .to_owned()

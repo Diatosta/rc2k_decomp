@@ -530,8 +530,7 @@ impl Manifest {
         // The mod's page shows its own line, its settings and, with pieces, the row that opens the
         // HUD page; that page has the rows of the pieces.
         let hud_rows: usize = hud_pieces.iter().map(|p| p.options.len()).sum();
-        if hud_pieces.len() > MOST_HUD_PIECES || hud_rows > crate::options::advanced::ROW_SLOTS
-        {
+        if hud_pieces.len() > MOST_HUD_PIECES || hud_rows > crate::options::advanced::ROW_SLOTS {
             return Err(format!(
                 "mod.toml: hud_pieces: the HUD page has room for {MOST_HUD_PIECES} pieces and {} rows; the mod lists {} pieces of {hud_rows} rows",
                 crate::options::advanced::ROW_SLOTS,

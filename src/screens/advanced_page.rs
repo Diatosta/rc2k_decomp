@@ -492,10 +492,7 @@ fn draw_mod_settings(
     let pieces = crate::mods::hud_pieces_at(place);
     let entries = advanced_items::menu_rows().0.len();
     let defaults = advanced_items::has_defaults(place);
-    let lines = 1
-        + settings.len()
-        + usize::from(!pieces.is_empty())
-        + usize::from(entries > 0);
+    let lines = 1 + settings.len() + usize::from(!pieces.is_empty()) + usize::from(entries > 0);
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;

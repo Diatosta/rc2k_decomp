@@ -2,7 +2,7 @@
 //! adds (`AddedFace`): its look, its corner points and the per-corner light bytes the game keeps in
 //! the record. Both are read from and written into the 64-byte face record.
 
-use super::image::{FACE, FaceBytes, dword};
+use super::image::{FACE, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, dword};
 use crate::race::faces::{second_texture_of, store_textures, texture_of};
 use serde::{Deserialize, Serialize};
 
@@ -135,6 +135,54 @@ pub struct AddedFace {
     pub fog: [u8; 4],
     pub back_lights: [u8; 4],
     pub back_fog: [u8; 4],
+    /// For an object standing on the course (not a drawn face): its whole record, which the look
+    /// and the light rows then have no part in; every corner names the point it stands at.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "marker_hex")]
+    pub marker: Option<FaceBytes>,
+}
+
+/// The marker's record in the list's file: its bytes in hexadecimal.
+mod marker_hex {
+    use super::{FACE, FaceBytes};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<FaceBytes>, s: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(bytes) => {
+                let text: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                s.serialize_str(&text)
+            }
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<FaceBytes>, D::Error> {
+        let Some(text) = Option::<String>::deserialize(d)? else {
+            return Ok(None);
+        };
+        if text.len() != FACE * 2 || !text.is_ascii() {
+            return Err(serde::de::Error::custom(format!(
+                "an object's record is {} hexadecimal digits",
+                FACE * 2
+            )));
+        }
+        let mut bytes = [0u8; FACE];
+        for (k, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16).map_err(|_| {
+                serde::de::Error::custom("an object's record has a non-hexadecimal digit")
+            })?;
+        }
+        Ok(Some(bytes))
+    }
+}
+
+/// Where an object's record keeps its yaw (a turn is 256) and the ground face it stands on.
+const OBJECT_YAW: usize = 8;
+const OBJECT_GROUND: usize = 0x3C;
+
+/// Whether a record is an object standing on the course.
+pub fn is_object(face: &FaceBytes) -> bool {
+    face[0] == MARKER && (FIRST_OBJECT..=LAST_OBJECT).contains(&face[1])
 }
 
 impl AddedFace {
@@ -153,6 +201,28 @@ impl AddedFace {
             fog: row(at::FOG, 0),
             back_lights: row(at::BACK_LIGHTS, 0),
             back_fog: row(at::BACK_FOG, 0),
+            marker: None,
+        }
+    }
+
+    /// A new object: a copy of the record `like` (an object of the same slot the stage has) set
+    /// at `point` with `yaw`, standing on the ground face `ground`.
+    pub fn object(like: &FaceBytes, point: u32, yaw: u8, ground: u32) -> Self {
+        let mut record = *like;
+        record[4..8].copy_from_slice(&point.to_le_bytes());
+        record[OBJECT_YAW] = yaw;
+        record[OBJECT_GROUND..OBJECT_GROUND + 4].copy_from_slice(&ground.to_le_bytes());
+        Self::of(&record)
+    }
+
+    /// How many corners name points: one for an object, three for a triangle, else four.
+    pub fn corners(&self) -> usize {
+        if self.marker.is_some() {
+            1
+        } else if self.is_triangle() {
+            3
+        } else {
+            4
         }
     }
 
@@ -163,6 +233,9 @@ impl AddedFace {
 
     /// The face's record.
     pub fn to_bytes(&self) -> FaceBytes {
+        if let Some(record) = self.marker {
+            return record;
+        }
         let mut face = [0u8; FACE];
         self.look.put(&mut face);
         for (k, p) in self.points.iter().enumerate() {
@@ -181,6 +254,17 @@ impl AddedFace {
 
     /// The added face a record is.
     pub fn of(face: &FaceBytes) -> Self {
+        if is_object(face) {
+            return Self {
+                look: Look::default(),
+                points: [dword(face, at::CORNERS); 4],
+                lights: [0; 4],
+                fog: [0; 4],
+                back_lights: [0; 4],
+                back_fog: [0; 4],
+                marker: Some(*face),
+            };
+        }
         let row = |from: usize| [face[from], face[from + 1], face[from + 2], face[from + 3]];
         Self {
             look: Look::of(face),
@@ -189,6 +273,7 @@ impl AddedFace {
             fog: row(at::FOG),
             back_lights: row(at::BACK_LIGHTS),
             back_fog: row(at::BACK_FOG),
+            marker: None,
         }
     }
 }
