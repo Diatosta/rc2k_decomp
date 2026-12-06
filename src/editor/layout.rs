@@ -121,6 +121,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         blender_keys(ui, &screen, editor);
         mouse(ui, &screen, editor);
         super::mod_ui::process(o, &screen, editor);
+        super::reference_images::draw(ui, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
         overlay(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
@@ -281,6 +282,8 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             ) {
                 editor.toggle_map();
             }
+            view_buttons(ui, editor);
+            super::reference_images::section(ui, editor);
             {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(format!(
@@ -313,6 +316,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     };
                     match camera_view::parse(&text) {
                         Some((place, yaw, pitch)) => {
+                            editor.views.leave();
                             editor.camera.place = place;
                             editor.camera.yaw = yaw.to_radians();
                             editor.camera.pitch = pitch.to_radians();
@@ -380,6 +384,39 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         });
     editor.panels.item_at.collapsed = drawn.is_none();
     editor.panels.item = open;
+}
+
+/// The views along an axis, as buttons (the keypad's 1, 3, 7, 5 and 9 do the same): for a keyboard
+/// with no keypad.
+fn view_buttons(ui: &Ui, editor: &mut Editor) {
+    use rc2k_core::stage_edit::ortho::Side;
+    ui.text(format!("View: {}", editor.views.name(&editor.camera)));
+    for row in [
+        [Side::Front, Side::Right, Side::Top],
+        [Side::Back, Side::Left, Side::Bottom],
+    ] {
+        for (n, side) in row.into_iter().enumerate() {
+            if n > 0 {
+                ui.same_line();
+            }
+            if ui.button(side.name()) {
+                editor.map = None;
+                editor.views.go_to(&mut editor.camera, side);
+            }
+        }
+    }
+    let wide = ui.content_region_avail()[0];
+    let label = if editor.views.is_ortho() {
+        "Perspective (5)"
+    } else {
+        "Orthographic (5)"
+    };
+    if ui.button_with_size(label, [wide, 0.0]) {
+        editor.views.toggle(&mut editor.camera);
+    }
+    if ui.button_with_size("Opposite side (9)", [wide, 0.0]) {
+        editor.views.flip(&mut editor.camera);
+    }
 }
 
 /// What a line of the status bar is cut to when it is too long for the bar: the end, with dots.

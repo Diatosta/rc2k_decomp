@@ -42,6 +42,8 @@ use rc2k_core::scene::textures::Page;
 // ---- game data ----
 
 pub const ENTRIES: u32 = 0x80;
+/// The 1/w of every vertex of an orthographic view.
+const ORTHOGRAPHIC_RHW: f32 = 0.02;
 pub const MOST: u32 = 0x100;
 const FADE_TEXTURE: u32 = 0xC0;
 
@@ -271,13 +273,20 @@ fn place_with<R: x87_float::Rounds>(
     );
     let depth_factor = window.borrow().one_over_farthest;
     let mirror_at = window.borrow().view_centre[0];
+    let orthographic = window.borrow().ortho_divisor > 0.0;
     for (n, &(_, entry)) in entries.iter().enumerate() {
         let vertex = entry.record.get();
         let field = |offset: u32| crate::scene::point_records::vertex(part, quad, vertex, offset);
         let mut x = x87::add_with(r, field(0x0C), x_offset);
         let depth = x87::mul_with(r, field(0x18), depth_factor);
         let y = x87::add_with(r, field(0x1C), y_offset);
-        let rhw = x87::reciprocal_times_with(r, depth, crate::race::overlay_store::W_FACTOR);
+        // An orthographic view has the same scale at every depth: the textures are not
+        // foreshortened (a constant 1/w).
+        let rhw = if orthographic {
+            ORTHOGRAPHIC_RHW
+        } else {
+            x87::reciprocal_times_with(r, depth, crate::race::overlay_store::W_FACTOR)
+        };
         if mirrored && entries.len() > 2 {
             x = x87::mirrored_with(r, x, mirror_at, x_offset);
         }

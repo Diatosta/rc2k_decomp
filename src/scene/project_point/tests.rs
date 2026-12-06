@@ -92,3 +92,28 @@ fn screen_plain_matches_the_assembly() {
     };
     differential(test);
 }
+
+#[test]
+fn an_orthographic_window_puts_a_point_on_the_screen_whatever_its_depth() {
+    let window = crate::scene::view_window::first_window();
+    {
+        let mut w = window.borrow_mut();
+        w.view_scale = 500.0;
+        w.view_centre = [400.0, 300.0];
+        w.ortho_divisor = 1000.0;
+    }
+    let place = |depth: f32| {
+        let mut record = [0u32; 8];
+        record[4] = 2000.0f32.to_bits();
+        record[5] = 500.0f32.to_bits();
+        record[6] = depth.to_bits();
+        to_screen(&mut record, &window, 0, false, &std::cell::Cell::new(0u32));
+        (f32::from_bits(record[3]), f32::from_bits(record[7]))
+    };
+    // 500 / 1000 of the view's x and y, from the middle, at any depth.
+    assert_eq!(place(5000.0), (1400.0, 50.0));
+    assert_eq!(place(90000.0), (1400.0, 50.0));
+    // The same window in perspective puts them by their depth.
+    window.borrow_mut().ortho_divisor = 0.0;
+    assert_ne!(place(5000.0), place(90000.0));
+}

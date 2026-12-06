@@ -114,6 +114,30 @@ while it is held.
 
 A unit is a metre of the stage.
 
+## Views along an axis
+
+The keypad's keys look along an axis with no perspective, as Blender's do (the mod editors have them too):
+
+| Input | Does |
+| --- | --- |
+| Keypad 1, 3, 7 | Front (looking along +z, x to the right), right (looking along -x, z to the right), top (looking down, z up the picture), orthographic |
+| Ctrl + keypad 1, 3, 7 | The opposite side: back, left, bottom |
+| Keypad 9 | The view turned to the opposite side (a "User" view is turned half way round) |
+| Keypad 5 | Perspective or orthographic, looking the same way at the middle of the picture, at the size it has |
+| Wheel | Zoom about the cursor |
+| Middle mouse button held, mouse moved | Drag the picture |
+| W A S D | Pan (Shift: four times faster) |
+| E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
+| Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
+
+The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+
+## Reference pictures
+
+An orthographic view of a side (front, back, right, left, top, bottom) can show a picture to trace a road or a building from: the shelf's "Reference picture" section, with the view of that side up, takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path, as given or inside the mod's folder. The picture is laid on the plane of that view: its middle (metres to the right and up of the view), its width in metres, its turn in degrees and its opacity are set in the section, "Middle at the view's" puts its middle at what the view looks at, and it stays where it is in the course: it moves and zooms with the view and is not shown in perspective or in another side's view. Each side has a picture of its own. "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
+
+The picture is drawn over the 3D scene and under the editor's windows, since the stage's own faces would hide a picture put behind them. The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
+
 ## The whole stage
 
 M, or the panel's "The whole stage" button, swaps the scene for a view of every face of the stage at once, from
