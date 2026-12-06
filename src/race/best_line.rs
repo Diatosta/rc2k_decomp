@@ -514,6 +514,8 @@ fn store_best_line(
             write_n(&mut tables.map_y, place.checkpoint, place.y)?;
         }
         for (set, cameras) in cameras().iter().zip(&along.cameras) {
+            // A course with more cameras than the usual table has room for gets a longer one.
+            tables.room_for_cameras(cameras.faces.len());
             for (e, &face) in cameras.faces.iter().enumerate() {
                 write_n((set.list)(&mut tables), e as u32, face)?;
             }

@@ -22,9 +22,6 @@ use super::land::Land;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-/// The most cameras one set lists: the game's own list.
-pub const MOST_PER_SET: usize = 0x800;
-
 /// The metres of route beyond a road's ends whose checkpoints are looked after: the farthest a
 /// camera that serves a checkpoint of the road is found in the stage beside it.
 const REACH: f64 = 150.0;
@@ -102,9 +99,6 @@ pub struct SetReport {
 pub struct Report {
     /// By road, for each of the two sets.
     pub roads: Vec<[SetReport; 2]>,
-    /// The cameras no checkpoint has for its nearest, given up to keep a set within the game's
-    /// list.
-    pub trimmed: usize,
 }
 
 impl Report {
@@ -665,47 +659,6 @@ pub fn lay(
     if !gone.is_empty() {
         image.retain_faces(|n, _| !gone.contains(&n));
     }
-    // The game lists 2048 cameras to a set and drops the rest, in the order of the faces. A set
-    // over it gives up the cameras no checkpoint of the route has for its nearest (they are never
-    // looked through), then those the fewest checkpoints look through.
-    let route_places = &whole.places;
-    for spec in &SETS {
-        let cameras: Vec<usize> = (0..image.faces.len())
-            .filter(|&n| is_marker(&image.faces[n], spec.kind))
-            .collect();
-        if cameras.len() <= MOST_PER_SET {
-            continue;
-        }
-        let at: Vec<V> = cameras
-            .iter()
-            .map(|&n| metres(image.points[dword(&image.faces[n], 4) as usize]))
-            .collect();
-        let mut uses = vec![0usize; cameras.len()];
-        for &place in route_places {
-            let nearest = (0..cameras.len())
-                .map(|k| (k, flat_distance(at[k], place)))
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((k, _)) = nearest {
-                uses[k] += 1;
-            }
-        }
-        // The fewest uses first; of those, the one farthest from the route.
-        let reach: Vec<f64> = at
-            .iter()
-            .map(|&camera| {
-                route_places
-                    .iter()
-                    .map(|&p| flat_distance(camera, p))
-                    .fold(f64::MAX, f64::min)
-            })
-            .collect();
-        let mut order: Vec<usize> = (0..cameras.len()).collect();
-        order.sort_by(|&a, &b| uses[a].cmp(&uses[b]).then(reach[b].total_cmp(&reach[a])));
-        let excess = cameras.len() - MOST_PER_SET;
-        let drop: HashSet<usize> = order.iter().take(excess).map(|&k| cameras[k]).collect();
-        image.retain_faces(|n, _| !drop.contains(&n));
-        report.trimmed += excess;
-    }
     Ok(report)
 }
 
@@ -837,7 +790,7 @@ mod tests {
     }
 
     #[test]
-    fn a_set_over_the_games_list_gives_up_cameras_nobody_looks_through() {
+    fn a_set_over_the_games_old_list_keeps_every_camera() {
         let (mut image, route) = course_with_a_road();
         for k in 0..2100 {
             camera(
@@ -846,10 +799,12 @@ mod tests {
                 [5000.0 + f64::from(k), 52.0, 900.0],
             );
         }
+        let before = laid(&image, CAMERA_FIRST).len();
         let made = vec![true; image.faces.len()];
         let report = lay(&mut image, &route, std::slice::from_ref(&ROAD), &made).unwrap();
-        assert_eq!(laid(&image, CAMERA_FIRST).len(), MOST_PER_SET);
-        assert!(report.trimmed > 0);
+        // Nothing is given up for a list's length: the game's tables are sized from the course.
+        assert!(laid(&image, CAMERA_FIRST).len() >= before - report.totals().removed);
+        assert!(laid(&image, CAMERA_FIRST).len() > 0x800);
     }
 
     #[test]
