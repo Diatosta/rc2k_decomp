@@ -24,7 +24,7 @@ pub fn mode() -> ModeSpec {
                Del deletes the picked faces from the built course (no drawing, no collision).\n\
                Ctrl+J merges the picked places (at the first, the last or the middle).\n\
                Ctrl+T gives the other selected faces the picture of the one clicked last.\n\
-               The coordinates and the arrow keys move the picked places; the Light section sets, darkens or lightens their light; the texture list, picture over it (and its opacity at the picked corners) and face switches (solid wall, no driving, wet) act on the picked faces too.\n\
+               The coordinates, the arrow keys, G and the handle move the picked places, or the picked faces whole (the faces that meet them at their corners follow); the Light section sets, darkens or lightens their light; the texture list, picture over it (and its opacity at the picked corners) and face switches (solid wall, no driving, wet) act on the picked faces too.\n\
                Ctrl+S saves the joins of this rally."
             .into(),
         course_handler: COURSE,

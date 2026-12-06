@@ -324,7 +324,7 @@ pub(super) fn move_by(editor: &mut Editor, points: &[u32], delta: Point) {
     }
     match editor.session.translate(&mut editor.image, points, delta) {
         Ok(changed) => said(editor, Some(changed), ""),
-        Err(why) => editor.message = format!("not moved: {why}"),
+        Err(why) => editor.refuse(format!("not moved: {why}")),
     }
 }
 
@@ -732,7 +732,7 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
 
 /// A drag of the handle begun at the mouse on `axis`, if the line of sight can say where along it.
 fn begin_drag(editor: &mut Editor, screen: &Screen, view: &HandleView, axis: Axis, at: [f32; 2]) {
-    if editor.host_edits_refused() {
+    if !editor.mode_takes(HostEdits::MOVE_CORNERS) && editor.host_edits_refused() {
         return;
     }
     let game = [
@@ -797,10 +797,7 @@ fn end_drag(editor: &mut Editor) {
         editor.message = "not moved".to_owned();
         return;
     }
-    match editor.session.translate(&mut editor.image, &points, delta) {
-        Ok(changed) => said(editor, Some(changed), ""),
-        Err(why) => editor.message = format!("not moved: {why}"),
-    }
+    move_by(editor, &points, delta);
 }
 
 /// The game's screen place of a place in the window's pixels.
@@ -911,7 +908,7 @@ fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
 
 /// G: the selection (the corner or the faces) grabbed at the mouse.
 fn begin_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
-    if editor.host_edits_refused() {
+    if !editor.mode_takes(HostEdits::MOVE_CORNERS) && editor.host_edits_refused() {
         return;
     }
     let points: Vec<(u32, Point)> = editor
@@ -976,10 +973,7 @@ fn keep_grab(editor: &mut Editor) {
         editor.message = "not moved".to_owned();
         return;
     }
-    match editor.session.translate(&mut editor.image, &points, delta) {
-        Ok(changed) => said(editor, Some(changed), ""),
-        Err(why) => editor.refuse(format!("not moved: {why}")),
-    }
+    move_by(editor, &points, delta);
 }
 
 /// H hides the picked faces from view (it edits nothing), Alt+H shows them again.

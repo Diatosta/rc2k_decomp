@@ -6,6 +6,7 @@
 
 pub mod build_in;
 pub mod calls;
+pub mod circle;
 pub mod entry;
 pub mod event;
 pub mod fade;
