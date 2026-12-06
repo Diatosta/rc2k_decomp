@@ -298,6 +298,26 @@ impl Saved {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_cleared_piece_has_its_defaults_and_a_restricted_one_ignores_the_rows_it_lacks() {
+        let mut saved = Saved::default();
+        let moved = PieceOptions {
+            players: Players::Only(1),
+            scale_percent: 150,
+            x: 20,
+            y: -30,
+        };
+        saved.set("m", "p", moved);
+        assert_eq!(saved.get("m", "p", true), moved);
+        let kept = moved.restricted_to(&[Row::Players, Row::X]);
+        assert_eq!(
+            (kept.players, kept.scale_percent, kept.x, kept.y),
+            (Players::Only(1), 100, 20, 0)
+        );
+        saved.clear("m", "p");
+        assert_eq!(saved.get("m", "p", true), PieceOptions::default_for(true));
+    }
+
     use super::*;
 
     #[test]
