@@ -299,15 +299,81 @@ fn main() {
     if std::env::var_os("LOOKS").is_some() {
         for road in &built.report.roads {
             println!(
-                "road {} to {} steps {} pairs {} sheets {} ends {:?}\n from: {}\n to: {}",
+                "road {} to {} fade misses {}\n from: {}\n to: {}",
                 road.from,
                 road.to,
-                road.fade_steps,
-                road.fade_pairs,
-                road.fade_sheets,
-                road.ends,
+                road.fade_misses.len(),
                 road.from_look,
                 road.to_look
+            );
+        }
+    }
+    if std::env::var_os("MIDDLES").is_some() {
+        // For each road, a camera for the editor ("x y z yaw pitch", as `remote.py editorcam`) over
+        // the road's middle (where the textures fade), the road's start end and its finish end,
+        // looking along the road from behind and above.
+        let image = rc2k_joined::course::CourseImage::parse(&built.course.file()).unwrap();
+        let chain = image.chain().unwrap();
+        let place = |c: usize| image.marker_place(chain[c]).map(|v| f64::from(v) / 65536.0);
+        for (k, road) in built.report.roads.iter().enumerate() {
+            let (a, b) = (
+                built.report.stages[k].last_checkpoint,
+                built.report.stages[k + 1].first_checkpoint,
+            );
+            for (name, at) in [
+                ("start", a + (b - a) / 12),
+                ("middle", (a + b) / 2),
+                ("finish", b - (b - a) / 12),
+            ] {
+                let (p, q) = (place(at), place(at + 3));
+                let yaw = (q[0] - p[0]).atan2(q[2] - p[2]).to_degrees();
+                let back = 40.0;
+                let (sx, sz) = (yaw.to_radians().sin(), yaw.to_radians().cos());
+                println!(
+                    "camera road {} to {} {name}: {:.1} {:.1} {:.1} {:.2} -28",
+                    road.from,
+                    road.to,
+                    p[0] - sx * back,
+                    p[1] + 22.0,
+                    p[2] - sz * back,
+                    yaw
+                );
+            }
+        }
+    }
+    if std::env::var_os("MISSES").is_some() {
+        // The faces of the texture fades that could not show both pictures: one line a face, and
+        // the count of each road by reason and part.
+        for road in &built.report.roads {
+            let mut counts = std::collections::BTreeMap::new();
+            for miss in &road.fade_misses {
+                let part = if miss.middle { "middle" } else { "end" };
+                *counts.entry((part, miss.why.words())).or_insert(0usize) += 1;
+                println!(
+                    "miss road {} to {} face {} band {} {part} at ({:.1},{:.1},{:.1}): {}",
+                    road.from,
+                    road.to,
+                    miss.face,
+                    miss.band,
+                    miss.at[0],
+                    miss.at[1],
+                    miss.at[2],
+                    miss.why.words()
+                );
+            }
+            for ((part, why), n) in counts {
+                println!(
+                    "count road {} to {} {part}: {n} ({why})",
+                    road.from, road.to
+                );
+            }
+            println!(
+                "road {} to {}: {} faces in all, {} in the fades, {} misses",
+                road.from,
+                road.to,
+                road.faces,
+                road.fade_faces,
+                road.fade_misses.len()
             );
         }
     }

@@ -234,67 +234,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_is_the_same_as_the_builders_own_rendering_of_it() {
-        use rc2k_joined::blend as theirs;
-        let (one, two) = (picture(3, 128), picture(7, 128));
-        let rows = vec![
-            row(texture(1, false, 0x4000), texture(2, false, 0x4000), [0, 0]),
-            row(
-                texture(1, true, -0x3000),
-                texture(2, false, 0x2000),
-                [64, 0],
-            ),
-            row(
-                texture(2, false, 0x5000),
-                texture(1, true, -0x4000),
-                [0, 64],
-            ),
-        ];
-        let ours = sheet(rows.clone(), 85);
-        let frame = |t: &SheetTexture| theirs::Frame {
-            u0: t.u0,
-            v0: t.v0,
-            du: t.du,
-            dv: t.dv,
-            swap: t.swap,
-        };
-        let theirs_sheet = theirs::Sheet {
-            picture: 2000,
-            weight: 85,
-            parts: rows
-                .iter()
-                .map(|r| theirs::Part {
-                    first: theirs::Texture {
-                        picture: r.first.picture,
-                        frame: frame(&r.first),
-                    },
-                    second: theirs::Texture {
-                        picture: r.second.picture,
-                        frame: frame(&r.second),
-                    },
-                    turn: r.turn,
-                    at: (r.at[0] as usize, r.at[1] as usize),
-                })
-                .collect(),
-        };
-        let image = |n: u32| (n == 1).then_some(&one).or((n == 2).then_some(&two));
-        let theirs_image = |image: &Image| theirs::Image {
-            width: image.width,
-            height: image.height,
-            pixels: image.pixels.clone(),
-        };
-        let (a, b) = (theirs_image(&one), theirs_image(&two));
-        let theirs_pixels = theirs::render(&theirs_sheet, |n| match n {
-            1 => Some(&a),
-            2 => Some(&b),
-            _ => None,
-        })
-        .unwrap();
-        assert_eq!(render(&ours, image).unwrap(), theirs_pixels);
-        assert_eq!(sources(&ours), [1, 2]);
-    }
-
-    #[test]
     fn a_sheet_with_a_missing_picture_a_bad_share_or_a_row_outside_is_refused() {
         let one = picture(3, 64);
         let image = |n: u32| (n == 1).then_some(&one);

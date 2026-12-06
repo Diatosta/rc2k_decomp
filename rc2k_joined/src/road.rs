@@ -5,89 +5,77 @@
 
 use super::BuildError;
 use super::CUT_FROM;
-use super::blend::FADE_LENGTH;
 use super::course::{
     CHAIN, CourseImage, FACE, HIDE_PAIR_BITS, UNIT, dword, is_geometry, is_marker, set_dword,
     set_second_opacity,
 };
-use super::fade::Laying;
 use super::joins::{Fixes, Picture, Run};
 use super::land::Land;
+use super::laying::Laying;
 use super::maths;
 use super::profile::{Alternate, Barrier, FENCE_HEIGHT, Profile, Style, WALL_ROWS, pattern_place};
 use super::roadside::{Rng, least_offset, mix};
 use super::sides::{HILL_SCALE, Spread, Wander, Waves, normal, unit};
 
-/// The textures the road's faces have over the fade (`blend`): for each step, each band's (road,
-/// verge, the edge strips) two texture entries, both banks' alike.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Fade {
-    pub steps: Vec<[[u8; 2]; BANDS]>,
-    /// For each step, each band's corner order (`Style::pattern`): the fade's faces of a band are
-    /// laid in one order, so that the textures fade in place.
-    pub patterns: Vec<[u8; BANDS]>,
-    /// Which bands fade (their pictures are the sheets'): those are laid as the first stage lays
-    /// them throughout, the others change at the middle.
-    pub fades: [bool; BANDS],
+/// The metres of road over which the textures fade, centred on the road's middle: the first
+/// stage's pictures alone before it, the second's alone after it.
+pub const FADE_LENGTH: f64 = 400.0;
+
+/// The share of the textures' fade over the middle at `along` metres of a road of `total`: 0 up
+/// to 1 over the stretch the textures fade over, below 0 before it and above 1 after it.
+fn middle_share(along: f64, total: f64) -> f64 {
+    (along - (total - FADE_LENGTH) / 2.0) / FADE_LENGTH
 }
 
-impl Fade {
-    /// The share of the fade at `along` metres of a road of `total`: 0 up to 1 over the stretch
-    /// the textures fade over, and half a step either side of it (the steps' pictures mix out into
-    /// the plain ones, `dithered_step`); none further out.
-    fn share_at(&self, along: f64, total: f64) -> Option<f64> {
-        let share = Self::share(along, total);
-        let beyond = 0.5 / self.steps.len().max(1) as f64;
-        (-beyond..1.0 + beyond).contains(&share).then_some(share)
-    }
-
-    /// The share at `along` metres of a road of `total`, outside the fade too (below 0 before it,
-    /// above 1 after it).
-    fn share(along: f64, total: f64) -> f64 {
-        (along - (total - FADE_LENGTH) / 2.0) / FADE_LENGTH
-    }
-}
-
-/// The step of a fade of `steps` that a place `share` (0 up to 1) of the way through it takes at
-/// `draw` (0 up to 1): each step's picture is a mix, and its middle is where its share of the fade
-/// is; between two steps' middles a face takes the one after with the chance of how far on it
-/// is, so the fade is a mottle of the two pictures, not a line where one gives way to the other.
-/// Before the first step's middle and after the last's the face takes the step or, with the chance
-/// of how far from it the place is, the plain picture outside the fade (none): the fade lasts half
-/// a step further out than its steps do (`before`: at its start too, or only at its far end).
-fn dithered_step(share: f64, steps: usize, draw: f64, before: bool) -> Option<usize> {
-    let on = share * steps as f64 - 0.5;
-    if on < 0.0 {
-        return (!before || draw < 1.0 + on).then_some(0);
-    }
-    let last = (steps - 1) as f64;
-    if on > last {
-        return (draw < steps as f64 - on).then_some(steps - 1);
-    }
-    let low = on.floor() as usize;
-    Some(if low + 1 < steps && draw < on - low as f64 {
-        low + 1
-    } else {
-        low
-    })
-}
-
-/// The part of a draw that decides a fade's step.
-const FADE_DITHER: u64 = 0x7A93;
-
-/// A place's position on a fade's ladder of pictures: rung `k` (0 up to the steps) is the
-/// picture of step `k`, which is at the middle of the step's share of the fade; the rungs below
-/// 0 (a middle fade's `-1`) and at the steps are the road's plain pictures either side. Between
-/// two rungs the position is how far on from the first to the second.
-fn ladder_position(share: f64, steps: usize) -> f64 {
-    share * steps as f64 - 0.5
-}
-
-/// How a ground face lies on a fade's ladder: the face's own picture, and the picture of the next
-/// rung over it, with its opacity at the face's two rows (0 .. 255) and the order it is laid in.
+/// How a ground face lies in a fade: the face's own picture, and the other end's picture laid over
+/// it, with its opacity at the face's two rows (0 .. 255) and the order it is laid in.
 struct Mix {
     style: Style,
     over: Option<(Style, [u8; 2], u8)>,
+}
+
+/// Why a face in a fade could not be given the two pictures: it changes at once, from one picture
+/// to the other, and the builder reports it (`FadeMiss`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeWhy {
+    /// The style the fade starts from already has a second picture of its own (a blend the stage
+    /// lays), and a face holds two pictures.
+    SecondInFirst,
+    /// The style the fade ends in has one.
+    SecondInLast,
+    /// Both have.
+    SecondInBoth,
+    /// The far picture has no texture.
+    NoTexture,
+    /// The far picture's corners cannot be laid on the face as its own stage lays them.
+    Corners,
+}
+
+impl FadeWhy {
+    /// The reason in words.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::SecondInFirst => "the first style has a second picture of its own",
+            Self::SecondInLast => "the last style has a second picture of its own",
+            Self::SecondInBoth => "both styles have a second picture of their own",
+            Self::NoTexture => "the far picture has no texture",
+            Self::Corners => "the far picture's corners cannot be laid as its stage lays them",
+        }
+    }
+}
+
+/// A face of a fade that could not show both pictures, and where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FadeMiss {
+    /// The face's number in the course.
+    pub face: usize,
+    /// The band it is in (`Band` as a number: road, verge, left strip, right strip).
+    pub band: usize,
+    /// Whether it is in the fade over the road's middle (or at one of the road's ends).
+    pub middle: bool,
+    /// Where its centre lies (metres).
+    pub at: [f64; 3],
+    pub why: FadeWhy,
 }
 
 /// `style` without its second texture where that is never drawn: the blend the stages' pictures
@@ -101,44 +89,28 @@ fn without_dead_second(mut style: Style) -> Style {
     style
 }
 
-/// The pictures a ground face shows on a fade's ladder (`rung` the style of a rung, from `lowest`
-/// to `steps`) when its two rows lie at the positions `on`: the two rungs the face lies between,
-/// the first as its picture and the second laid over it, opaque in the share of the way on the
-/// rows are (the renderer blends the face's corners' opacity across it), so the pictures change
-/// smoothly along the road with no step. The plain rungs are always the face's own, the nearer
-/// of two steps' otherwise (what the wheels feel follows the face's own picture). None where the
-/// face cannot hold two pictures (one of them already has a second) or the second's corners
-/// cannot be laid as its stage lays them on the face's.
-fn mix_on_ladder(
-    rung: &dyn Fn(i32) -> Style,
-    steps: usize,
-    lowest: i32,
+/// The pictures a ground face shows in a fade from the style `before` to the style `after`, when
+/// its two rows lie at the shares `on` of the way (0 .. 1): the face's own picture is the nearer
+/// one (`own_after`: the later; what the wheels feel follows it) and the other is laid over it, as
+/// the face's second picture, opaque in the share of the way on the rows are (the renderer
+/// blends the face's corners' opacity across it), so the pictures change smoothly along the road
+/// with no step and no new picture. Refused: the face cannot hold two pictures (one of the
+/// styles already has a second) or the second's corners cannot be laid as its stage lays them on
+/// the face's.
+fn mix_between(
+    (before, after): (Style, Style),
     on: [f64; 2],
-) -> Option<Mix> {
-    let steps_here = steps as i32;
-    let on = on.map(|p| p.clamp(f64::from(lowest), steps as f64));
-    let low = (on[0].min(on[1]).floor() as i32).clamp(lowest, steps_here - 1);
-    let toward = |p: f64| (p - f64::from(low)).clamp(0.0, 1.0);
-    let (before, after) = (
-        without_dead_second(rung(low)),
-        without_dead_second(rung(low + 1)),
-    );
-    let (plain_before, plain_after) = (low < 0, low + 1 >= steps_here);
-    let nearer_after = (on[0] + on[1]) / 2.0 - f64::from(low) >= 0.5;
-    let reversed = !plain_before && (plain_after || nearer_after);
-    let (mut first, mut second) = if reversed {
+    own_after: bool,
+) -> Result<Mix, FadeWhy> {
+    let (before, after) = (without_dead_second(before), without_dead_second(after));
+    let (first, second) = if own_after {
         (after, before)
     } else {
         (before, after)
     };
-    // One light over the face, whichever pictures it shows.
-    if plain_before || plain_after {
-        first.light = second.light;
-    } else {
-        second.light = first.light;
-    }
     let opacity = on.map(|p| {
-        let share = if reversed { 1.0 - toward(p) } else { toward(p) };
+        let share = p.clamp(0.0, 1.0);
+        let share = if own_after { 1.0 - share } else { share };
         (share * f64::from(OVER_OPAQUE)).round() as u8
     });
     if opacity == [0, 0]
@@ -146,26 +118,33 @@ fn mix_on_ladder(
             && first.pattern == second.pattern
             && first.orders() == second.orders()
     {
-        return Some(Mix {
+        return Ok(Mix {
             style: first,
             over: None,
         });
     }
     if opacity == [OVER_OPAQUE; 2] {
-        return Some(Mix {
+        return Ok(Mix {
             style: second,
             over: None,
         });
     }
-    if first.template[0x21] != 0 || second.template[0x21] != 0 || second.texture == 0 {
-        return None;
+    match (before.template[0x21] != 0, after.template[0x21] != 0) {
+        (false, false) => {}
+        (true, false) => return Err(FadeWhy::SecondInFirst),
+        (false, true) => return Err(FadeWhy::SecondInLast),
+        (true, true) => return Err(FadeWhy::SecondInBoth),
+    }
+    if second.texture == 0 {
+        return Err(FadeWhy::NoTexture);
     }
     let order = Laying {
         pattern: second.pattern,
         order: second.orders()[0],
     }
-    .order_on(first.pattern)?;
-    Some(Mix {
+    .order_on(first.pattern)
+    .ok_or(FadeWhy::Corners)?;
+    Ok(Mix {
         style: first,
         over: Some((second, opacity, order)),
     })
@@ -179,12 +158,11 @@ pub enum RoadEnd {
 }
 
 /// The fade of the ground's bands at one end of a road: from the stage's own pictures at the join
-/// (`first`) to the road's (`last`) going away from it, in the steps of `fade` (the stage's
-/// bank, `fade::plan_end`). A band that is none in `first` keeps the road's.
+/// (`first`) to the road's (`last`) going away from it: the stage's pictures are the face's second
+/// picture, fading out over the road's. A band that is none in `first` keeps the road's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndFade {
     pub end: RoadEnd,
-    pub fade: Fade,
     /// The styles of the bands at the join and away from it (the order of `Band`; the walls have
     /// none: their pieces are not faded).
     pub first: [Option<Style>; BANDS],
@@ -247,12 +225,11 @@ impl EndFade {
         }
     }
 
-    /// The share (0 at the join, to 1) at `along` metres of a road of `total`, and half a step
-    /// further from the join (`dithered_step`): none outside.
+    /// The share (0 at the join, up to 1 where the fade ends) at `along` metres of a road of
+    /// `total`: none outside the fade.
     fn share_at(&self, along: f64, total: f64) -> Option<f64> {
         let share = self.share(along, total)?;
-        let beyond = 0.5 / self.fade.steps.len().max(1) as f64;
-        (0.0..1.0 + beyond).contains(&share).then_some(share)
+        (0.0..1.0).contains(&share).then_some(share)
     }
 
     /// The share at `along` metres of a road of `total`, outside the fade too (below 0 on the
@@ -269,57 +246,28 @@ impl EndFade {
         Some(metres / length)
     }
 
-    /// `style`, a ground band's at the road's own, with the pictures and the light of a place in
-    /// the fade.
-    fn style(&self, style: &Style, band: usize, step: usize, share: f64) -> Style {
-        let light = |own: &Option<Style>| own.map_or(style.light, |s| s.light);
+    /// The style of the band's picture at rung `rung` of the fade (0 the stage's own at the join,
+    /// 1 the road's, `plain`) with the light of a place `share` of the way: the light runs from
+    /// the stage's to the road's, and the switches are the road's.
+    fn rung(&self, plain: &Style, band: usize, rung: usize, share: f64) -> Style {
+        let light = |own: &Option<Style>| own.map_or(plain.light, |s| s.light);
         let (near, far) = (light(&self.first[band]), light(&self.last[band]));
-        if self.fade.fades[band] {
-            faded(
-                style,
-                self.first[band].as_ref(),
-                self.fade.steps[step][band],
-                self.fade.patterns[step][band],
-                (near, far),
-                share,
-            )
+        let mut out = if rung == 0 {
+            self.first[band].unwrap_or(*plain)
         } else {
-            Style {
-                light: (f64::from(near) + (f64::from(far) - f64::from(near)) * share)
-                    .round()
-                    .clamp(0.0, 255.0) as u8,
-                ..*style
-            }
-        }
+            *plain
+        };
+        out.switches = plain.switches;
+        out.light = light_between(near, far, share);
+        out
     }
 }
 
-/// `style` with the textures and the light of a place in the fade: the light runs from the first
-/// end's to the second's with the share.
-///
-/// A band that fades (`first` is the first stage's style of it) is laid as the first stage lays
-/// it: the sheets' pictures are the first texture's, the second turned to match (`fade::turn`), so
-/// the face is the first stage's own copy with everything the picture follows in it (the corner
-/// pattern, the kind's order, the second kind and the corners' blend bytes, which belong to the
-/// corners as the first stage orders them), taking only the switches from `style`, the stage the
-/// road is nearer.
-fn faded(
-    style: &Style,
-    first: Option<&Style>,
-    entries: [u8; 2],
-    pattern: u8,
-    lights: (u8, u8),
-    share: f64,
-) -> Style {
-    let (from, to) = (f64::from(lights.0), f64::from(lights.1));
-    let mut out = *first.unwrap_or(style);
-    out.switches = style.switches;
-    out.texture = entries[0];
-    out.pattern = pattern;
-    out.template[1] = entries[0];
-    out.template[0x21] = entries[1];
-    out.light = (from + (to - from) * share).round().clamp(0.0, 255.0) as u8;
-    out
+/// The light `share` (0 up to 1) of the way from `near` to `far`.
+fn light_between(near: u8, far: u8, share: f64) -> u8 {
+    (f64::from(near) + (f64::from(far) - f64::from(near)) * share)
+        .round()
+        .clamp(0.0, 255.0) as u8
 }
 
 /// The metres between two checkpoints, and the length of a row of the road's faces.
@@ -1652,6 +1600,11 @@ pub struct RoadMade {
     pub length: f64,
     /// The faces that may take another of their stage's pictures.
     pub swaps: Vec<Swap>,
+    /// The faces of the texture fades that could not show both pictures.
+    pub fade_misses: Vec<FadeMiss>,
+    /// How many ground faces lie in a texture fade (over the middle or at an end), those that
+    /// could not show both pictures included.
+    pub fade_faces: usize,
 }
 
 /// A face laid in its style's own picture that takes another picture its stage has for such a face
@@ -1725,8 +1678,8 @@ pub struct RoadSpec<'a> {
     /// The first stage's last checkpoint and the second's first (face numbers in the course).
     pub from_marker: usize,
     pub to_marker: usize,
-    /// The textures that fade over the middle of the road; none: they change at the middle.
-    pub fade: Option<Fade>,
+    /// Whether the textures fade over the middle of the road (or change at it).
+    pub fade: bool,
     /// The fades of the ground at the road's start and at its finish, from the stage's own
     /// pictures there; none: the pictures change at the join.
     pub ends: [Option<EndFade>; 2],
@@ -1873,6 +1826,8 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
     };
     let mut centre_faces = Vec::with_capacity(rows + 1);
     let mut swaps = Vec::new();
+    let mut fade_misses = Vec::new();
+    let mut fade_faces = 0;
     for r in 0..=rows {
         let t = ((r as f64 + 0.5) * row_length / total).min(1.0);
         let dominant = if t < 0.5 {
@@ -1885,10 +1840,10 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         } else {
             spec.from_profile
         };
-        let mid = spec.fade.as_ref().and_then(|fade| {
-            fade.share_at((r as f64 + 0.5) * row_length, total)
-                .map(|share| (fade, share))
-        });
+        let mid = spec
+            .fade
+            .then(|| middle_share((r as f64 + 0.5) * row_length, total))
+            .filter(|share| (0.0..1.0).contains(share));
         for b in 0..grid_sections[r].len() - 1 {
             let band = band_of(&grid_sections[r], b, centre_band);
             // The station of the pair further from the road: it carries the wall's row and fence
@@ -1968,117 +1923,52 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     }
                 },
             };
-            // The textures of the ground fade; the wall's pieces are mixed instead. The road's
-            // own faces change at the fade's steps (what the wheels feel does with them), the
-            // land's and the edge strips' are mixed from step to step.
+            // The textures of the ground fade, the first picture into the second laid over it; the
+            // wall's pieces are mixed instead. The face's own picture, the one the wheels feel, is
+            // the nearer one (at a join, the road's).
             let plain = style;
-            let draw = unit(&[seed, FADE_DITHER, r as u64, b as u64]);
             let row_middle = (r as f64 + 0.5) * row_length;
             let narrow = |row: usize, k: usize| {
                 (grid_sections[row][k].left - grid_sections[row][k + 1].left).abs() < LAND_LEAST
             };
-            // The step a place in a fade of `steps` steps takes.
-            let step_in = |share: f64, steps: usize, before: bool| {
-                if band == Band::Road {
-                    (0.0..1.0)
-                        .contains(&share)
-                        .then_some((share * steps as f64) as usize)
-                } else {
-                    dithered_step(share, steps, draw, before)
-                }
-            };
-            // A face on a fade's ladder shows two pictures of it, one over the other.
-            let mix = if wall {
-                None
-            } else if let Some((fade, share)) = mid {
-                let steps = fade.steps.len();
-                let share = share.clamp(0.0, 1.0);
-                let bands = band as usize;
+            let bands = band as usize;
+            let (mix, in_middle) = if wall {
+                (None, false)
+            } else if let Some(share) = mid {
+                let (from, to) = (spec.from_profile, spec.to_profile);
                 let light =
                     |profile: &Profile| profile.styles()[bands].map_or(plain.light, |s| s.light);
-                let first = fade.fades[bands]
-                    .then(|| spec.from_profile.styles()[bands])
-                    .flatten();
-                let rung = |k: i32| {
-                    let profile = if k >= (steps / 2) as i32 {
-                        spec.to_profile
-                    } else {
-                        spec.from_profile
-                    };
-                    let base = profile.styles()[bands].copied().unwrap_or(plain);
-                    match usize::try_from(k).ok().filter(|&k| k < steps) {
-                        Some(k) => faded(
-                            &base,
-                            first,
-                            fade.steps[k][bands],
-                            fade.patterns[k][bands],
-                            (light(spec.from_profile), light(spec.to_profile)),
-                            share,
-                        ),
-                        None => base,
-                    }
+                let eased = light_between(light(from), light(to), share);
+                let rung = |profile: &Profile| Style {
+                    switches: plain.switches,
+                    light: eased,
+                    ..profile.styles()[bands].copied().unwrap_or(plain)
                 };
-                let on = [r, r + 1]
-                    .map(|row| ladder_position(Fade::share(row as f64 * row_length, total), steps));
-                mix_on_ladder(&rung, steps, -1, on)
+                let on = [r, r + 1].map(|row| middle_share(row as f64 * row_length, total));
+                let own_after = (on[0] + on[1]) / 2.0 >= 0.5;
+                (
+                    Some(mix_between((rung(from), rung(to)), on, own_after)),
+                    true,
+                )
             } else {
-                let centre = (r as f64 + 0.5) * row_length;
-                spec.ends
-                    .iter()
-                    .flatten()
-                    .find_map(|end| {
-                        let share = end.share_at(centre, total)?;
-                        let steps = end.fade.steps.len();
-                        let share = share.clamp(0.0, 1.0);
-                        let rung = |k: i32| match usize::try_from(k).ok().filter(|&k| k < steps) {
-                            Some(k) => end.style(&plain, band as usize, k, share),
-                            None => plain,
-                        };
-                        let on = [r, r + 1].map(|row| {
-                            end.share(row as f64 * row_length, total)
-                                .map_or(0.0, |s| ladder_position(s, steps))
-                        });
-                        Some(mix_on_ladder(&rung, steps, 0, on))
-                    })
-                    .flatten()
+                let found = spec.ends.iter().flatten().find_map(|end| {
+                    let share = end.share_at(row_middle, total)?;
+                    let on = [r, r + 1]
+                        .map(|row| end.share(row as f64 * row_length, total).unwrap_or(0.0));
+                    let pair = (
+                        end.rung(&plain, bands, 0, share),
+                        end.rung(&plain, bands, 1, share),
+                    );
+                    Some(mix_between(pair, on, true))
+                });
+                (found, false)
             };
-            let fading = mid.and_then(|(fade, share)| {
-                step_in(share, fade.steps.len(), true)
-                    .map(|step| (fade, step, share.clamp(0.0, 1.0)))
-            });
-            let style = match fading.filter(|_| !wall && mix.is_none()) {
-                Some((fade, step, share)) => {
-                    let light = |profile: &Profile| {
-                        profile.styles()[band as usize].map_or(style.light, |s| s.light)
-                    };
-                    let first = fade.fades[band as usize]
-                        .then(|| spec.from_profile.styles()[band as usize])
-                        .flatten();
-                    faded(
-                        &style,
-                        first,
-                        fade.steps[step][band as usize],
-                        fade.patterns[step][band as usize],
-                        (light(spec.from_profile), light(spec.to_profile)),
-                        share,
-                    )
-                }
-                None if mix.is_some() => mix.as_ref().map_or(style, |m| m.style),
-                None if !wall => {
-                    // Near a join the stage's own pictures of the ground fade into the road's.
-                    let at = (r as f64 + 0.5) * row_length;
-                    spec.ends
-                        .iter()
-                        .flatten()
-                        .find_map(|end| {
-                            let share = end.share_at(at, total)?;
-                            let step = step_in(share, end.fade.steps.len(), false)?;
-                            Some(end.style(&style, band as usize, step, share.clamp(0.0, 1.0)))
-                        })
-                        .unwrap_or(style)
-                }
-                None => style,
+            let (mix, miss) = match mix {
+                Some(Ok(mix)) => (Some(mix), None),
+                Some(Err(why)) => (None, Some((why, in_middle))),
+                None => (None, None),
             };
+            let style = mix.as_ref().map_or(style, |m| m.style);
             // The first station of the verge on a side near a join is laid in the pictures the
             // stage lays its land in, in turn (`EndFade::cycle_style`), its light easing into the
             // fade's.
@@ -2141,9 +2031,9 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     ..*picture
                 })
             });
-            let (mix, style) = match cycle_pick {
-                Some(picture) => (None, picture),
-                None => (mix, style),
+            let (mix, style, miss) = match cycle_pick {
+                Some(picture) => (None, picture, None),
+                None => (mix, style, miss),
             };
             // Where nothing fades, a face may have one of the stage's other pictures: the faces
             // are laid in the style's own, and the swap is made once the roads' entries are
@@ -2293,6 +2183,27 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 made
             };
             image.faces.push(made);
+            if !wall && (mix.is_some() || miss.is_some()) {
+                fade_faces += 1;
+            }
+            if let Some((why, middle)) = miss.filter(|_| !wall) {
+                let face = image.faces.len() - 1;
+                let at = std::array::from_fn(|k| {
+                    (0..4)
+                        .map(|c| {
+                            f64::from(image.corner(&image.faces[face], c)[k]) / f64::from(UNIT)
+                        })
+                        .sum::<f64>()
+                        / 4.0
+                });
+                fade_misses.push(FadeMiss {
+                    face,
+                    band: bands,
+                    middle,
+                    at,
+                    why,
+                });
+            }
             if let Some((profile, a, over)) = alternate {
                 swaps.push(Swap {
                     face: image.faces.len() - 1,
@@ -2419,6 +2330,8 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         objects,
         length: total,
         swaps,
+        fade_misses,
+        fade_faces,
     })
 }
 
@@ -3084,7 +2997,7 @@ mod tests {
             });
         }
         let to = walled(32);
-        let (image, at) = built(&from, &to, None);
+        let (image, at) = built(&from, &to, false);
         for sign in [1.0, -1.0] {
             // The fence's faces stand beside the road's first stretch on this side, at about its
             // distance and height.
@@ -3585,7 +3498,7 @@ mod tests {
             marker: image.faces[chain_a[3]],
             from_marker: last,
             to_marker: far,
-            fade: None,
+            fade: false,
             ends: [None, None],
             ease: [None; 2],
             runs: Vec::new(),
@@ -3706,50 +3619,92 @@ mod tests {
         assert_eq!(switches(false), 0x00C4);
     }
 
+    /// A style of the verge with the texture `texture`, in a kind that lays its picture in `order`.
+    fn picture(texture: u8, order: u8) -> Style {
+        let mut style = walled(31).verge;
+        style.texture = texture;
+        style.template[1] = texture;
+        style.kind = (style.kind & !7) | order;
+        style.template[0x21] = 0;
+        style.template[0x22..0x26].fill(0);
+        style
+    }
+
     #[test]
-    fn a_fading_face_is_the_first_stages_copy_with_the_nearer_stages_switches() {
-        let first = walled(31);
-        let mut second = walled(32);
-        second.road.kind = 4;
-        second.road.switches = 0x12;
-        second.road.template[0x22..0x26].copy_from_slice(&[9, 9, 9, 9]);
-        let mut own = first.road;
-        own.kind = 0x0D;
-        own.template[0x20] = 5;
-        own.template[0x22..0x26].copy_from_slice(&[1, 2, 3, 4]);
-        let made = faded(&second.road, Some(&own), [7, 8], own.pattern, (10, 20), 0.5);
-        // Everything the picture follows is the first's, the switches the nearer stage's.
-        assert_eq!(made.kind, 0x0D);
-        assert_eq!(made.template[0x20], 5);
-        assert_eq!(&made.template[0x22..0x26], &[1, 2, 3, 4]);
-        assert_eq!(made.pattern, own.pattern);
-        assert_eq!(made.switches, 0x12);
+    fn a_face_between_two_pictures_has_the_nearer_as_its_own_and_the_other_over_it() {
+        let (before, after) = (picture(7, 0), picture(8, 0));
+        // A third of the way along: the first is the face's own, the second over it, in the share
+        // the rows are at (the renderer blends it across the face).
+        let mix = mix_between((before, after), [0.2, 0.4], false).unwrap();
+        assert_eq!(mix.style.texture, 7);
+        let (over, opacity, order) = mix.over.unwrap();
+        assert_eq!(over.texture, 8);
+        assert_eq!(opacity, [51, 102]);
+        assert_eq!(order, after.orders()[0]);
+        // Further on the later is the face's own (what the wheels feel) and the first over it,
+        // fading out.
+        let mix = mix_between((before, after), [0.6, 0.8], true).unwrap();
+        assert_eq!(mix.style.texture, 8);
+        let (over, opacity, _) = mix.over.unwrap();
+        assert_eq!(over.texture, 7);
+        assert_eq!(opacity, [102, 51]);
+        // Before the fade and after it a face has one picture.
+        let none = mix_between((before, after), [-0.1, 0.0], false).unwrap();
+        assert!(none.over.is_none() && none.style.texture == 7);
+        let done = mix_between((before, after), [1.0, 1.1], false).unwrap();
+        assert!(done.over.is_none() && done.style.texture == 8);
+        // The same picture laid the same way needs no second.
+        let same = mix_between((before, picture(7, 0)), [0.2, 0.4], false).unwrap();
+        assert!(same.over.is_none());
+    }
+
+    #[test]
+    fn a_face_that_cannot_hold_two_pictures_says_why() {
+        let (before, after) = (picture(7, 0), picture(8, 0));
+        let mut own = after;
+        own.template[0x21] = 9;
+        own.template[0x22..0x26].fill(200);
         assert_eq!(
-            (made.texture, made.template[1], made.template[0x21]),
-            (7, 7, 8)
+            mix_between((before, own), [0.2, 0.4], false).err(),
+            Some(FadeWhy::SecondInLast)
         );
-        assert_eq!(made.light, 15);
-        // A band that does not fade keeps the nearer stage's style whole.
-        let plain = faded(
-            &second.road,
-            None,
-            [7, 8],
-            second.road.pattern,
-            (10, 20),
-            0.5,
+        let mut none = after;
+        none.texture = 0;
+        assert_eq!(
+            mix_between((before, none), [0.2, 0.4], false).err(),
+            Some(FadeWhy::NoTexture)
         );
-        assert_eq!((plain.kind, plain.template[0x22]), (4, 9));
+        // A second picture that is never drawn (all its opacities are 0) is no second picture.
+        let mut dead = after;
+        dead.template[0x21] = 9;
+        assert!(mix_between((before, dead), [0.2, 0.4], false).is_ok());
+    }
+
+    #[test]
+    fn a_second_picture_is_laid_so_that_it_runs_along_the_road_as_in_its_own_stage() {
+        let before = picture(7, 0);
+        // The same picture laid turned: the second's order puts its corners where its stage has
+        // them.
+        let after = picture(7, 4);
+        let mix = mix_between((before, after), [0.2, 0.4], false).unwrap();
+        let (_, _, order) = mix.over.unwrap();
+        let carried = Laying {
+            pattern: after.pattern,
+            order: after.orders()[0],
+        }
+        .order_on(before.pattern);
+        assert_eq!(Some(order), carried);
     }
 
     /// A road of 1.9 km between two profiles, laid along x (a straight course to join it to).
-    fn built(from: &Profile, to: &Profile, fade: Option<Fade>) -> (CourseImage, usize) {
+    fn built(from: &Profile, to: &Profile, fade: bool) -> (CourseImage, usize) {
         built_by_hand(from, to, fade, [None, None], [None; 2], Vec::new()).unwrap()
     }
 
     fn built_by_hand(
         from: &Profile,
         to: &Profile,
-        fade: Option<Fade>,
+        fade: bool,
         ends: [Option<EndFade>; 2],
         ease: [Option<f64>; 2],
         runs: Vec<Run>,
@@ -3760,7 +3715,7 @@ mod tests {
     fn built_with(
         from: &Profile,
         to: &Profile,
-        fade: Option<Fade>,
+        fade: bool,
         ends: [Option<EndFade>; 2],
         ease: [Option<f64>; 2],
         runs: Vec<Run>,
@@ -3837,12 +3792,12 @@ mod tests {
     #[test]
     fn a_run_of_the_joins_file_stands_beside_the_road_and_a_missing_barrier_is_refused() {
         let (from, to) = (walled(31), walled(32));
-        let (plain, at) = built(&from, &to, None);
+        let (plain, at) = built(&from, &to, false);
         let runs = vec![
             a_run(true, Picture::Texture(77)),
             a_run(false, Picture::Wall),
         ];
-        let (with, _) = built_by_hand(&from, &to, None, [None, None], [None; 2], runs).unwrap();
+        let (with, _) = built_by_hand(&from, &to, false, [None, None], [None; 2], runs).unwrap();
         // 40 m in pieces of 8 m: five faces each.
         assert_eq!(with.faces.len(), plain.faces.len() + 10);
         let laid = faces_of(&with, at, 77);
@@ -3862,7 +3817,7 @@ mod tests {
             height: None,
             ..a_run(true, Picture::Barrier)
         };
-        let e = built_by_hand(&from, &to, None, [None, None], [None; 2], vec![run])
+        let e = built_by_hand(&from, &to, false, [None, None], [None; 2], vec![run])
             .err()
             .unwrap();
         assert!(e.0.contains("barrier"), "{e}");
@@ -3871,11 +3826,11 @@ mod tests {
     #[test]
     fn the_joins_file_can_lengthen_the_easing_at_one_end() {
         let (from, to) = (walled(31), walled(32));
-        let (plain, at) = built(&from, &to, None);
+        let (plain, at) = built(&from, &to, false);
         let (slow, _) = built_by_hand(
             &from,
             &to,
-            None,
+            false,
             [None, None],
             [Some(200.0), None],
             Vec::new(),
@@ -3892,9 +3847,17 @@ mod tests {
     fn fixed_and_plain(fixes: Fixes) -> (Vec<[f64; 3]>, Vec<[f64; 3]>, usize, usize) {
         let (from, to) = (walled(31), walled(32));
         let stage_points = straight(60, 0, 0).points.len();
-        let (plain, _) = built(&from, &to, None);
-        let (fixed, _) =
-            built_with(&from, &to, None, [None, None], [None; 2], Vec::new(), fixes).unwrap();
+        let (plain, _) = built(&from, &to, false);
+        let (fixed, _) = built_with(
+            &from,
+            &to,
+            false,
+            [None, None],
+            [None; 2],
+            Vec::new(),
+            fixes,
+        )
+        .unwrap();
         let metres = |image: &CourseImage| -> Vec<[f64; 3]> {
             image.points[stage_points..]
                 .iter()
@@ -4073,7 +4036,7 @@ mod tests {
         // (Most of the feet are dark, the rest bright: every foot of the road's gets the dark.)
         let feet: Vec<u8> = (0..80).map(|k| if k < 56 { 20 + k } else { 250 }).collect();
         p.land.foot = [crate::sides::measure_foot(&feet), None];
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         let (mut left, mut right, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
         for face in image.faces[from..]
             .iter()
@@ -4116,7 +4079,7 @@ mod tests {
     #[test]
     fn the_roads_edge_strip_borders_the_road_with_its_own_picture_on_each_side() {
         let p = walled(31);
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         // The left side (z positive) has the one picture, the right the other, each between the
         // road's edge and the strip's, and the land's picture lies beyond it.
         for (texture, left) in [(21u8, true), (22, false)] {
@@ -4146,18 +4109,12 @@ mod tests {
         }
     }
 
-    /// A fade of the verge at one end of a road: step `k` of `steps` has the texture `texture + k`.
-    fn a_verge_fade(end: RoadEnd, texture: u8, steps: usize, base: &Profile) -> EndFade {
-        let mut fade = Fade {
-            fades: [false, true, false, false],
-            ..Fade::default()
-        };
-        for k in 0..steps {
-            fade.steps
-                .push([[0; 2], [texture + k as u8, 0], [0; 2], [0; 2]]);
-            fade.patterns.push([base.verge.pattern; BANDS]);
-        }
+    /// A fade of the verge at one end of a road: from the stage's verge in the texture `texture`
+    /// (dark) into the road's own (bright).
+    fn a_verge_fade(end: RoadEnd, texture: u8, base: &Profile) -> EndFade {
         let (mut near, mut far) = (base.verge, base.verge);
+        near.texture = texture;
+        near.template[1] = texture;
         near.light = 40;
         far.light = 200;
         let mut first = [None; BANDS];
@@ -4166,7 +4123,6 @@ mod tests {
         last[Band::Verge as usize] = Some(far);
         EndFade {
             end,
-            fade,
             first,
             last,
             cycle: [Vec::new(), Vec::new()],
@@ -4174,89 +4130,137 @@ mod tests {
         }
     }
 
+    /// The faces of the course from `from` whose own picture is `own` and whose second is `over`,
+    /// as (the metres along their middle, the second's opacity, 0 up to 1).
+    fn laid_over(image: &CourseImage, from: usize, own: u8, over: u8) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = image.faces[from..]
+            .iter()
+            .filter(|f| crate::course::is_geometry(f) && f[1] == own && f[0x21] == over)
+            .map(|f| {
+                let along = (0..4)
+                    .map(|k| f64::from(image.corner(f, k)[0]) / f64::from(UNIT))
+                    .sum::<f64>()
+                    / 4.0;
+                let opacity =
+                    f64::from(f[0x22..0x26].iter().map(|&b| u32::from(b)).sum::<u32>()) / 1020.0;
+                (along, opacity)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+
+    /// The opacities go one way along the road, in small steps (a face is blended across its
+    /// length, so a step between two faces is what shows).
+    fn assert_smooth(shares: &[(f64, f64)], rising: bool) {
+        assert!(shares.len() > 5, "{}", shares.len());
+        for w in shares.windows(2) {
+            let step = if rising {
+                w[1].1 - w[0].1
+            } else {
+                w[0].1 - w[1].1
+            };
+            assert!(step >= -0.03, "{w:?}");
+            assert!(step < 0.25, "{w:?}");
+        }
+    }
+
     #[test]
-    fn near_a_join_the_stages_own_ground_pictures_fade_into_the_roads_step_by_step() {
+    fn near_a_join_the_stages_own_ground_pictures_fade_into_the_roads_with_no_step() {
         let (from, to) = (walled(31), walled(32));
         let ends = [
-            Some(a_verge_fade(RoadEnd::Start, 40, 4, &from)),
-            Some(a_verge_fade(RoadEnd::Finish, 60, 4, &to)),
+            Some(a_verge_fade(RoadEnd::Start, 40, &from)),
+            Some(a_verge_fade(RoadEnd::Finish, 60, &to)),
         ];
-        let (image, start) = built_by_hand(&from, &to, None, ends, [None; 2], Vec::new()).unwrap();
+        let (image, start) = built_by_hand(&from, &to, false, ends, [None; 2], Vec::new()).unwrap();
         let along = |f: &[[f64; 3]; 4]| f.iter().map(|c| c[0]).sum::<f64>() / 4.0;
+        let (first, last) = (472.0, 2400.0);
+        // The stage's own pictures are held while the road eases from the stage's end's width,
+        // then the road's own is the face's picture with the stage's over it, fading out.
+        let hold = CUT_FROM + ROAD_EASE;
+        for (stage, at_start) in [(40u8, true), (60, false)] {
+            let from_join = |x: f64| if at_start { x - first } else { last - x };
+            let alone: Vec<f64> = faces_of(&image, start, stage)
+                .iter()
+                .map(|f| from_join(along(f)))
+                .collect();
+            assert!(alone.iter().filter(|&&d| d < hold).count() > 5, "{stage}");
+            assert!(
+                alone.iter().all(|&d| d < hold + ROW + 2.0),
+                "{stage} {alone:?}"
+            );
+            let mut over = laid_over(&image, start, 23, stage);
+            for o in &mut over {
+                o.0 = from_join(o.0);
+            }
+            over.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_smooth(&over, false);
+            assert!(over[0].1 > 0.9 && over[over.len() - 1].1 < 0.1, "{over:?}");
+            assert!(
+                over.iter().all(|o| o.0 < hold + END_FADE_LENGTH + ROW),
+                "{over:?}"
+            );
+        }
+        // Beyond the stretch the verge is the profile's own.
         let count = |texture: u8, a: f64, b: f64| {
             faces_of(&image, start, texture)
                 .iter()
                 .filter(|f| (a..b).contains(&along(f)))
                 .count()
         };
-        let (first, last) = (472.0, 2400.0);
-        // The stage's own pictures are held while the road eases from the stage's end's width
-        // (the first step's), and the steps follow over the stretch after.
-        let hold = CUT_FROM + ROAD_EASE;
-        let quarter = END_FADE_LENGTH / 4.0;
-        // Each step has its own texture over its quarter of the stretch and mixes with its
-        // neighbours' half a quarter into theirs, never further: from the join the steps follow in
-        // order at the start, and in reverse at the finish.
-        let reach = quarter / 2.0;
-        for k in 0..4 {
-            let t = 40 + k as u8;
-            let a = first
-                + if k == 0 {
-                    0.0
-                } else {
-                    hold + k as f64 * quarter
-                };
-            let b = first + hold + (k + 1) as f64 * quarter;
-            assert!(count(t, a + 1.0, b - 1.0) > 5, "start step {k}");
-            assert_eq!(count(t, first, a - reach - 1.0), 0, "start step {k} before");
-            assert_eq!(count(t, b + reach + 1.0, last), 0, "start step {k} after");
-        }
-        // At the finish the steps run the other way from the join.
-        for k in 0..4 {
-            let t = 60 + k as u8;
-            let a = last - hold - (k + 1) as f64 * quarter;
-            let b = last
-                - if k == 0 {
-                    0.0
-                } else {
-                    hold + k as f64 * quarter
-                };
-            assert!(count(t, a + 1.0, b - 1.0) > 5, "finish step {k}");
-            assert_eq!(
-                count(t, first, a - reach - 1.0),
-                0,
-                "finish step {k} before"
-            );
-            assert_eq!(count(t, b + reach + 1.0, last), 0, "finish step {k} after");
-        }
-        // Beyond the stretch the verge is the profile's own.
         assert!(count(23, first + hold + END_FADE_LENGTH + 10.0, first + 800.0) > 50);
         assert_eq!(count(40, first + hold + END_FADE_LENGTH + 10.0, last), 0);
-        // The steps mix with no line where one gives way to the other: between two steps' middles
-        // a face has the nearer step's picture and the next one's laid over it, the share of the
-        // next going up smoothly along the road.
-        let mut shares: Vec<(f64, f64)> = Vec::new();
-        for f in &image.faces[start..] {
-            if !crate::course::is_geometry(f) || ![40, 41].contains(&f[1]) {
-                continue;
-            }
-            let corners: [[f64; 3]; 4] =
-                std::array::from_fn(|k| image.corner(f, k).map(|v| f64::from(v) / f64::from(UNIT)));
-            let opacity =
-                f64::from(f[0x22..0x26].iter().map(|&b| u32::from(b)).sum::<u32>()) / 1020.0;
-            match (f[1], f[0x21]) {
-                (40, 41) => shares.push((along(&corners), opacity)),
-                (41, 40) => shares.push((along(&corners), 1.0 - opacity)),
-                _ => {}
-            }
-        }
-        shares.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert!(shares.len() > 5, "{}", shares.len());
-        for w in shares.windows(2) {
-            assert!(w[1].1 >= w[0].1 - 0.03, "{w:?}");
-            assert!(w[1].1 - w[0].1 < 0.22, "{w:?}");
-        }
-        assert!(shares[0].1 < 0.2 && shares[shares.len() - 1].1 > 0.8);
+    }
+
+    #[test]
+    fn over_the_middle_the_first_pictures_fade_into_the_seconds_with_no_step() {
+        let (from, mut to) = (walled(31), walled(32));
+        to.verge.texture = 24;
+        to.verge.template[1] = 24;
+        let (image, start) = built(&from, &to, true);
+        let (low, high) = (472.0, 2400.0);
+        let (middle, half) = ((low + high) / 2.0, FADE_LENGTH / 2.0);
+        // Before the middle the first's picture is the face's own (what the wheels feel) with the
+        // second over it, after it the second's with the first over it: the second's share rises
+        // the whole way from none to all.
+        let before = laid_over(&image, start, 23, 24);
+        let after: Vec<(f64, f64)> = laid_over(&image, start, 24, 23)
+            .into_iter()
+            .map(|(x, o)| (x, 1.0 - o))
+            .collect();
+        assert!(before.iter().all(|o| o.0 < middle + ROW), "{before:?}");
+        assert!(after.iter().all(|o| o.0 > middle - ROW), "{after:?}");
+        let shares: Vec<(f64, f64)> = before.iter().chain(&after).copied().collect();
+        assert_smooth(&shares, true);
+        assert!(
+            shares[0].1 < 0.1 && shares[shares.len() - 1].1 > 0.9,
+            "{shares:?}"
+        );
+        assert!(
+            (shares[0].0 - (middle - half)).abs() < 3.0 * ROW,
+            "{shares:?}"
+        );
+        // Outside the fade each has its own picture alone, none of the other's.
+        let alone = |texture: u8, other: u8| {
+            image.faces[start..]
+                .iter()
+                .filter(|f| {
+                    crate::course::is_geometry(f)
+                        && f[1] == texture
+                        && f[0x21] == 0
+                        && f[0x22..0x26].iter().all(|&b| b == 0)
+                })
+                .map(|f| f64::from(image.corner(f, 0)[0]) / f64::from(UNIT))
+                .filter(|&x| x < middle - half - ROW || x > middle + half + ROW)
+                .count()
+                + usize::from(other == 0)
+        };
+        assert!(alone(23, 24) > 20 && alone(24, 23) > 20);
+        let early = faces_of(&image, start, 24)
+            .iter()
+            .filter(|f| f[0][0] < middle - half - ROW)
+            .count();
+        assert_eq!(early, 0);
     }
 
     #[test]
@@ -4268,7 +4272,7 @@ mod tests {
         crown.texture = 77;
         crown.template[1] = 77;
         from.crown = vec![(crown, 3.0)];
-        let (image, start) = built(&from, &to, None);
+        let (image, start) = built(&from, &to, false);
         let crowns = faces_of(&image, start, 77);
         assert!(crowns.len() > 20, "{}", crowns.len());
         for face in crowns {
@@ -4284,7 +4288,7 @@ mod tests {
     #[test]
     fn the_land_beside_a_join_goes_on_in_the_order_the_stage_lays_its_pictures() {
         let (from, to) = (walled(31), walled(32));
-        let mut start = a_verge_fade(RoadEnd::Start, 40, 4, &from);
+        let mut start = a_verge_fade(RoadEnd::Start, 40, &from);
         let pictures = |texture: u8| {
             let mut style = from.verge;
             style.texture = texture;
@@ -4294,7 +4298,7 @@ mod tests {
         // The stage's land has three pictures in turn on its left, the nearest to the join first.
         start.cycle = [vec![pictures(70), pictures(71), pictures(72)], Vec::new()];
         let ends = [Some(start), None];
-        let (image, first) = built_by_hand(&from, &to, None, ends, [None; 2], Vec::new()).unwrap();
+        let (image, first) = built_by_hand(&from, &to, false, ends, [None; 2], Vec::new()).unwrap();
         let join = 472.0;
         let mut seen = std::collections::BTreeMap::new();
         for texture in [70, 71, 72] {
@@ -4325,7 +4329,7 @@ mod tests {
     #[test]
     fn the_edge_strip_beside_a_join_goes_on_in_the_order_the_stage_lays_its_pictures() {
         let (from, to) = (walled(31), walled(32));
-        let mut start = a_verge_fade(RoadEnd::Start, 40, 4, &from);
+        let mut start = a_verge_fade(RoadEnd::Start, 40, &from);
         let pictures = |texture: u8| {
             let mut style = from.edge[0];
             style.texture = texture;
@@ -4334,7 +4338,7 @@ mod tests {
         };
         start.edge_cycle = [vec![pictures(80), pictures(81)], Vec::new()];
         let ends = [Some(start), None];
-        let (image, first) = built_by_hand(&from, &to, None, ends, [None; 2], Vec::new()).unwrap();
+        let (image, first) = built_by_hand(&from, &to, false, ends, [None; 2], Vec::new()).unwrap();
         let join = 472.0;
         let mut seen = std::collections::BTreeMap::new();
         for texture in [80, 81] {
@@ -4349,24 +4353,6 @@ mod tests {
             assert_eq!(texture, 80 + (1 - row.rem_euclid(2)) as u8, "row {row}");
         }
         assert!(seen.contains_key(&0));
-    }
-
-    #[test]
-    fn a_dithered_step_is_the_one_at_its_middle_and_mixes_with_the_next_between_two() {
-        // Four steps: the middles at 1/8, 3/8, 5/8, 7/8 of the fade.
-        assert_eq!(dithered_step(0.125, 4, 0.5, true), Some(0));
-        assert_eq!(dithered_step(0.375, 4, 0.5, true), Some(1));
-        // Half way between two middles, the draw decides.
-        assert_eq!(dithered_step(0.25, 4, 0.2, true), Some(1));
-        assert_eq!(dithered_step(0.25, 4, 0.8, true), Some(0));
-        // Past the first step's middle the plain picture mixes in, where the fade has one before
-        // it; a fade at a join has the step from the join on.
-        assert_eq!(dithered_step(0.0, 4, 0.9, true), None);
-        assert_eq!(dithered_step(0.0, 4, 0.9, false), Some(0));
-        assert_eq!(dithered_step(0.0, 4, 0.2, true), Some(0));
-        // Past the last step's middle, the plain picture after it.
-        assert_eq!(dithered_step(1.0, 4, 0.9, true), None);
-        assert_eq!(dithered_step(1.0, 4, 0.2, true), Some(3));
     }
 
     #[test]
@@ -4415,15 +4401,14 @@ mod tests {
             None
         );
         let own = walled(31);
-        let fade = a_verge_fade(RoadEnd::Finish, 40, 4, &own);
-        // From the join at the finish: the first step at the very end, the last at the stretch's
-        // far end; the share is 0 at the join.
+        let fade = a_verge_fade(RoadEnd::Finish, 40, &own);
+        // From the join at the finish the share is 0 at the join and 1 at the stretch's far end.
         let share = fade.share_at(1999.0, 2000.0).unwrap();
         assert!(share < 0.01);
         // The stage's own pictures are kept for the first metres, where the road still eases.
         let hold = CUT_FROM + ROAD_EASE;
         assert_eq!(fade.share_at(2000.0 - hold, 2000.0), Some(0.0));
-        // Half a step (an eighth of the stretch) further out the plain pictures begin.
+        // Past the stretch the plain pictures begin.
         let far = hold + END_FADE_LENGTH;
         assert_eq!(
             fade.share_at(2000.0 - far - 0.2 * END_FADE_LENGTH, 2000.0),
@@ -4433,23 +4418,31 @@ mod tests {
     }
 
     #[test]
-    fn a_band_that_does_not_fade_still_eases_its_light() {
+    fn a_rung_of_an_end_fade_eases_its_light_and_keeps_the_roads_switches() {
         let own = walled(31);
-        let mut fade = a_verge_fade(RoadEnd::Start, 40, 4, &own);
-        fade.fade.fades = [false; BANDS];
-        let lit = |share| fade.style(&own.verge, Band::Verge as usize, 0, share).light;
-        assert_eq!(lit(0.0), 40);
-        assert_eq!(lit(0.5), 120);
+        let fade = a_verge_fade(RoadEnd::Start, 40, &own);
+        let band = Band::Verge as usize;
+        let mut plain = own.verge;
+        plain.switches = 0x12;
+        let (stage, road) = (
+            fade.rung(&plain, band, 0, 0.5),
+            fade.rung(&plain, band, 1, 0.5),
+        );
+        assert_eq!((stage.light, road.light), (120, 120));
+        assert_eq!((stage.texture, road.texture), (40, own.verge.texture));
+        assert_eq!((stage.switches, road.switches), (0x12, 0x12));
+        assert_eq!(fade.rung(&plain, band, 0, 0.0).light, 40);
+        // A band the stage has none for keeps the road's.
         assert_eq!(
-            fade.style(&own.verge, Band::Verge as usize, 0, 0.5).texture,
-            own.verge.texture
+            fade.rung(&plain, Band::Road as usize, 0, 0.5).texture,
+            plain.texture
         );
     }
 
     #[test]
     fn a_backdrop_wall_stands_behind_the_wall_and_rises_over_it() {
         let p = walled(31);
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         let walls = faces_of(&image, from, 31);
         let tops = |near: bool| {
             walls
@@ -4478,7 +4471,7 @@ mod tests {
     #[test]
     fn the_backdrops_stand_as_tall_as_the_wall_from_the_first_row_of_a_join() {
         let p = walled(31);
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         let walls = faces_of(&image, from, 31);
         let start = 472.0;
         // The tallest point of the wall's faces within the first rows of the road: the wall's
@@ -4506,7 +4499,7 @@ mod tests {
     #[test]
     fn the_ground_behind_the_wall_is_floored_to_each_backdrop() {
         let p = walled(31);
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         // Nearly level faces of the land's picture, lying beside the road, outside the wall's foot,
         // at a mid-road row.
         let floors: Vec<[[f64; 3]; 4]> = faces_of(&image, from, p.verge.texture)
@@ -4613,7 +4606,7 @@ mod tests {
                 kept: 20.0,
             });
         }
-        let (image, at) = built(&p, &p, None);
+        let (image, at) = built(&p, &p, false);
         // Nearly level faces of the land's picture beyond the wall's foot in the road's first row
         // (the stage's tree wall stands there, the road's backdrop behind it): the floor between.
         let floors: Vec<[[f64; 3]; 4]> = faces_of(&image, at, p.verge.texture)
@@ -4638,7 +4631,7 @@ mod tests {
         p.wall_height = 2.0;
         p.wall_total = 3.0;
         assert!(!p.tree_wall());
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         // Away from the joins: nothing stands up behind the wall (the faces of the wall's
         // pictures are all at the wall's own distance)...
         let walls = faces_of(&image, from, 31);
@@ -4662,7 +4655,7 @@ mod tests {
         let mut p = walled(31);
         p.road_half = 4.0;
         p.join_road_half = 2.0;
-        let (image, from) = built(&p, &p, None);
+        let (image, from) = built(&p, &p, false);
         // The widest the road reaches across, over the rows of a stretch along it.
         let half = |x0: f64, x1: f64| {
             faces_of(&image, from, p.road.texture)
@@ -4696,12 +4689,7 @@ mod tests {
     #[test]
     fn over_the_fade_one_kind_of_wall_stands_at_any_place_the_nearer_stages() {
         let (from, to) = (walled(31), walled(32));
-        let fade = Fade {
-            steps: vec![[[1, 0]; BANDS]; 3],
-            patterns: vec![[from.road.pattern; BANDS]; 3],
-            fades: [false; BANDS],
-        };
-        let (image, start) = built(&from, &to, Some(fade));
+        let (image, start) = built(&from, &to, true);
         let along = |f: &[[f64; 3]; 4]| f.iter().map(|c| c[0]).sum::<f64>() / 4.0;
         let (first, second) = (faces_of(&image, start, 31), faces_of(&image, start, 32));
         let (low, high) = (472.0, 2400.0);
