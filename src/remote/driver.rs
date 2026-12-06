@@ -658,6 +658,12 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::debug::overlay::toggle_ui();
             Some("ok".to_string())
         }
+        // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
+        // as the advanced page's row does (`tools/remote.py editorlist`).
+        ("editorlist", []) => Some(
+            crate::editor::open_stage_list()
+                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
+        ),
         // The stage editor opened on a mode of a mod and a target its program builds the course of,
         // from whatever menu is up (`tools/remote.py editor MOD MODE TARGET`).
         ("editor", [mod_id, mode, target]) => Some(

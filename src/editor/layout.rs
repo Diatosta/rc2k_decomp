@@ -121,6 +121,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         blender_keys(ui, &screen, editor);
         mouse(ui, &screen, editor);
         super::mod_ui::process(o, &screen, editor);
+        super::reference_images::draw(ui, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
         overlay(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
@@ -282,6 +283,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 editor.toggle_map();
             }
             view_buttons(ui, editor);
+            super::reference_images::section(ui, editor);
             {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(format!(
@@ -403,16 +405,16 @@ fn view_buttons(ui: &Ui, editor: &mut Editor) {
             }
         }
     }
+    let wide = ui.content_region_avail()[0];
     let label = if editor.views.is_ortho() {
         "Perspective (5)"
     } else {
         "Orthographic (5)"
     };
-    if ui.button(label) {
+    if ui.button_with_size(label, [wide, 0.0]) {
         editor.views.toggle(&mut editor.camera);
     }
-    ui.same_line();
-    if ui.button("Opposite (9)") {
+    if ui.button_with_size("Opposite side (9)", [wide, 0.0]) {
         editor.views.flip(&mut editor.camera);
     }
 }

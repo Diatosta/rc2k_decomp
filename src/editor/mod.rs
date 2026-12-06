@@ -44,6 +44,8 @@ mod probe;
 #[cfg(debug_ui)]
 mod program;
 #[cfg(debug_ui)]
+mod reference_images;
+#[cfg(debug_ui)]
 mod run;
 #[cfg(debug_ui)]
 mod save;
@@ -75,10 +77,16 @@ pub fn active() -> bool {
 }
 /// Thumbnails of the texture browser made for the frame about to be begun.
 #[cfg(debug_ui)]
-pub use thumbs::feed as feed_thumbnails;
-/// The thumbnails forgotten when the debug UI's context is made again.
+pub fn feed_thumbnails(context: &mut crate::platform::ffi::imgui::ui::Context) {
+    thumbs::feed(context);
+    reference_images::feed(context);
+}
+/// The thumbnails and reference pictures forgotten when the debug UI's context is made again.
 #[cfg(debug_ui)]
-pub use thumbs::forget_pages as forget_thumbnail_pages;
+pub fn forget_thumbnail_pages() {
+    thumbs::forget_pages();
+    reference_images::forget_pages();
+}
 
 /// The program's window was closed: while the editor is open it asks to close (about unsaved edits
 /// first) and the program leaves when it has. `false`: the editor is not open, the window's close
@@ -109,6 +117,20 @@ pub fn open_program_mode(mod_id: &str, mode: &str, target: &str) -> Result<(), S
     #[cfg(not(debug_ui))]
     {
         let _ = (mod_id, mode, target);
+        Err("this build has no stage editor".to_owned())
+    }
+}
+
+/// Opens the editor's list of stages at the menu's next frame, as the advanced page's row does.
+/// Refused: this build has no editor.
+pub fn open_stage_list() -> Result<(), String> {
+    #[cfg(debug_ui)]
+    {
+        run::ask();
+        Ok(())
+    }
+    #[cfg(not(debug_ui))]
+    {
         Err("this build has no stage editor".to_owned())
     }
 }

@@ -303,6 +303,32 @@ mod reference_vectors {
     }
 
     #[test]
+    fn a_linear_cut_takes_the_screens_fraction_whatever_the_depths_are() {
+        let point = |screen_x: f32, depth: f32| CutPoint {
+            screen_x,
+            view: [0.0, 0.0, depth],
+            ..CutPoint::default()
+        };
+        let mut cut = Cut {
+            first: point(0.0, 10.0),
+            second: point(100.0, 1000.0),
+            made: CutPoint {
+                screen_x: 50.0,
+                ..CutPoint::default()
+            },
+            linear: true,
+            ..Cut::default()
+        };
+        cut.cut_at_x();
+        // Half way across the screen is half way along the segment: half way between the depths.
+        assert_eq!(cut.made.view[2], 505.0);
+        // The perspective's cut is nearer the near end (the picture is crowded far away).
+        cut.linear = false;
+        cut.cut_at_x();
+        assert!((cut.made.view[2] - 505.0).abs() > 100.0);
+    }
+
+    #[test]
     fn cut_at_depth_matches_the_assembly() {
         let test = Differential {
             name: "scene.clip_asm.cut_at_depth",

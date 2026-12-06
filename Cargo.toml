@@ -48,6 +48,9 @@ smallvec = { version = "1", features = ["const_generics"] }
 # run time, so it runs on every platform the game does. Without the text format (the tests have it), memory64 and SIMD.
 wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
 
+# A JPEG read for the editors' reference pictures (scalar code only, no unsafe).
+zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
+
 # The foundation's shared test parts (the lock, the frozen results, the recorded vectors).
 [dev-dependencies]
 rc2k_base = { path = "rc2k_base", features = ["test-support"] }

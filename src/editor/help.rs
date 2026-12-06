@@ -23,7 +23,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 13] = [
+const TOPICS: [Topic; 14] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -40,6 +40,23 @@ const TOPICS: [Topic; 13] = [
                 "P again or Escape leaves place mode.",
                 "A click on no face, on a wall or fence or past the stage's limits is refused.",
                 "The car stands on the slope; the engine sound and C follow it. It is not saved: the next race starts on the start line.",
+            ]),
+        ],
+    },
+    Topic {
+        name: "Views and pictures",
+        blocks: &[
+            Block::Bullets(&[
+                "The keypad's 1 (front), 3 (right) and 7 (top) look along an axis with no perspective, as Blender's do; Ctrl with them is the opposite side (back, left, bottom). 9 turns the view to the opposite side, 5 goes between perspective and orthographic. The view's name is at the top left; the shelf has buttons for a keyboard with no keypad.",
+                "In an orthographic view the wheel zooms about the cursor, the middle button drags the picture, W A S D pan it, E and Q slide the slice of the stage that is drawn along the view; the right button turns the view (it is then a \"User\" view). Picking, boxes, the move handle and the corners work as they do in perspective.",
+                "The sky behind the faces is drawn as the camera sees it, in perspective.",
+            ]),
+            Block::Heading("Reference pictures"),
+            Block::Bullets(&[
+                "In the view of one side (front, back, right, left, top or bottom) the shelf's \"Reference picture\" section takes a picture file (PNG, JPEG or PCX; a large one is shrunk to 4096 pixels): a map or a photograph to trace a road from.",
+                "The picture lies on that view's plane and stays where it is in the course: its middle, its width in metres and its turn are set in the section, and it moves and zooms with the view. Its opacity and \"Shown\" are the section's too. Each side has its own picture.",
+                "It is drawn over the 3D scene and under the editor's windows (the stage's faces would hide a picture behind them).",
+                "The pictures are saved with the edits (Ctrl+S): a file beside the stage's edit list, or the mod's own document of the mode. The picture files are not copied: a path inside the mod's folder is kept relative to it.",
             ]),
         ],
     },
@@ -171,6 +188,19 @@ const TOPICS: [Topic; 13] = [
                     "place the car (click the ground or the road); P or Escape leaves",
                 ),
                 ("M", "the whole stage"),
+            ]),
+            Block::Heading("Views along an axis"),
+            Block::Keys(&[
+                ("Keypad 1 / 3 / 7", "front / right / top, orthographic"),
+                ("Ctrl + keypad 1 / 3 / 7", "back / left / bottom"),
+                ("Keypad 5", "perspective or orthographic"),
+                ("Keypad 9", "the opposite side of the view"),
+                ("Wheel", "zooms about the cursor (orthographic)"),
+                ("Middle button", "drags the picture (orthographic)"),
+                (
+                    "W A S D / Q E",
+                    "pan / slide the drawn slice (orthographic)",
+                ),
             ]),
             Block::Heading("The whole stage (M)"),
             Block::Keys(&[

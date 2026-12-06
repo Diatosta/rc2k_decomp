@@ -65,9 +65,25 @@ impl Views {
         self.ortho.map_or(camera.place, |o| o.target)
     }
 
+    /// Where an eye that sees `world` as the camera does is: the camera's place in perspective; in
+    /// an orthographic view the eye is at the same distance behind `world` along the view (every
+    /// place has its own, as the rays are parallel).
+    pub fn eye_toward(&self, camera: &Camera, world: [f64; 3]) -> [f64; 3] {
+        match self.ortho {
+            Some(o) => std::array::from_fn(|k| world[k] + camera.place[k] - o.target[k]),
+            None => camera.place,
+        }
+    }
+
     /// The camera is put somewhere else by something that is not a view: a perspective one.
     pub fn leave(&mut self) {
         self.ortho = None;
+    }
+
+    /// The side an orthographic view looks along, when it is exactly one.
+    pub fn side(&self, camera: &Camera) -> Option<Side> {
+        self.ortho
+            .and_then(|_| Side::of_turns(camera.yaw, camera.pitch))
     }
 
     /// The text of the view's name ("Top ortho", "User persp").
@@ -225,4 +241,102 @@ pub fn finish(o: &Owners<'static>) {
         .window
         .borrow_mut()
         .ortho_divisor = 0.0;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn camera() -> Camera {
+        Camera {
+            place: [100.0, 50.0, -20.0],
+            yaw: 0.4,
+            pitch: -0.2,
+        }
+    }
+
+    fn near(a: [f64; 3], b: [f64; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
+    }
+
+    #[test]
+    fn a_side_view_looks_at_what_the_camera_looked_at_and_keeps_its_size() {
+        let (mut views, mut cam) = (Views::new(), camera());
+        let (_, _, ahead) = basis(cam.yaw, cam.pitch);
+        views.go_to(&mut cam, Side::Top);
+        let ortho = views.ortho.expect("orthographic");
+        let wanted: [f64; 3] =
+            std::array::from_fn(|k| camera().place[k] + ahead[k] * FOCUS_DISTANCE);
+        assert!(near(ortho.target, wanted));
+        assert!((ortho.scale - FIRST_SCREEN_SCALE / FOCUS_DISTANCE).abs() < 1e-9);
+        assert_eq!(views.name(&cam), "Top ortho");
+        assert_eq!(views.side(&cam), Some(Side::Top));
+        // Another side keeps the target and the scale.
+        views.go_to(&mut cam, Side::Right);
+        assert_eq!(views.ortho, Some(ortho));
+        assert_eq!(views.name(&cam), "Right ortho");
+    }
+
+    #[test]
+    fn perspective_and_orthographic_are_taken_by_turns_looking_the_same_way() {
+        let (mut views, mut cam) = (Views::new(), camera());
+        views.toggle(&mut cam);
+        assert!(views.is_ortho());
+        assert_eq!(views.name(&cam), "User ortho");
+        views.toggle(&mut cam);
+        assert!(!views.is_ortho());
+        // Back where the camera was: the same distance from the target as the scale says.
+        assert!(near(cam.place, camera().place), "{:?}", cam.place);
+        assert_eq!((cam.yaw, cam.pitch), (0.4, -0.2));
+    }
+
+    #[test]
+    fn the_opposite_side_and_the_half_turn_of_a_user_view() {
+        let (mut views, mut cam) = (Views::new(), camera());
+        views.go_to(&mut cam, Side::Front);
+        views.flip(&mut cam);
+        assert_eq!(views.side(&cam), Some(Side::Back));
+        views.go_to(&mut cam, Side::Top);
+        views.flip(&mut cam);
+        assert_eq!(views.side(&cam), Some(Side::Bottom));
+        cam.yaw = 0.4;
+        cam.pitch = -0.2;
+        views.flip(&mut cam);
+        assert!((cam.yaw - (0.4 + std::f64::consts::PI)).abs() < 1e-9);
+        assert_eq!(cam.pitch, 0.2);
+    }
+
+    #[test]
+    fn the_keys_pan_the_picture_and_slide_the_slice() {
+        let (mut views, mut cam) = (Views::new(), camera());
+        views.go_to(&mut cam, Side::Top);
+        let first = views.ortho.expect("ortho").target;
+        let scale = views.ortho.expect("ortho").scale;
+        // A second of W: up the picture (z in the top view) by the pan's pixels over the scale.
+        views.fly(&cam, [0.0, 1.0, 0.0], 1.0, false, 40.0);
+        let moved = views.ortho.expect("ortho").target;
+        assert!((moved[2] - first[2] - PAN_PIXELS / scale).abs() < 1e-2);
+        assert!((moved[0] - first[0]).abs() < 1e-6);
+        // E: along the way the view looks (down in the top view) by the flying speed.
+        views.fly(&cam, [0.0, 0.0, 1.0], 0.5, false, 40.0);
+        assert!((views.ortho.expect("ortho").target[1] - (moved[1] - 20.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_perspective_camera_is_not_flown_by_the_picture_keys() {
+        let (mut views, cam) = (Views::new(), camera());
+        views.fly(&cam, [1.0, 1.0, 1.0], 1.0, false, 40.0);
+        assert!(!views.is_ortho());
+    }
+
+    #[test]
+    fn an_eye_that_sees_a_place_is_behind_it_along_the_view() {
+        let (mut views, mut cam) = (Views::new(), camera());
+        assert_eq!(views.eye_toward(&cam, [1.0, 2.0, 3.0]), cam.place);
+        views.go_to(&mut cam, Side::Front);
+        let ortho = views.ortho.expect("ortho");
+        cam.place = ortho.eye(cam.yaw, cam.pitch, 160.0);
+        let eye = views.eye_toward(&cam, [10.0, 20.0, 30.0]);
+        assert!(near(eye, [10.0, 20.0, 30.0 - 160.0]));
+    }
 }

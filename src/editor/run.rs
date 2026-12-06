@@ -592,6 +592,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         refusal: None,
         wheel_sum: 0.0,
         views: super::views::Views::new(),
+        refs: super::reference_images::State::new(),
         grab: None,
         merge_picks: Vec::new(),
         merge_ask: false,
@@ -661,6 +662,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             list.changed.len()
         );
     }
+    super::reference_images::load(&mut editor);
     Ok(editor)
 }
 

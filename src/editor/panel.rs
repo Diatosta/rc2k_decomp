@@ -185,6 +185,15 @@ pub(super) fn redo(editor: &mut Editor) {
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
 /// whole course of a stage of the mod's.
 pub(super) fn save_now(editor: &mut Editor) -> bool {
+    let worked = save_edits_and_document(editor);
+    // The reference pictures go beside the edits.
+    if let Some(line) = super::reference_images::save(editor) {
+        editor.message = format!("{}; {line}", editor.message);
+    }
+    worked
+}
+
+fn save_edits_and_document(editor: &mut Editor) -> bool {
     if editor.program.is_some() {
         // The course is the program's: what is saved is the mode's document.
         let saved = super::document_file::save(editor);

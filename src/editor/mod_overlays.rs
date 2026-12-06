@@ -58,7 +58,7 @@ struct Sight {
 impl Sight {
     /// Whether the label anchored at `world` (metres) shows from the editor's camera.
     fn shows(&mut self, editor: &Editor, world: [f64; 3]) -> bool {
-        let eye = editor.camera.place;
+        let eye = editor.views.eye_toward(&editor.camera, world);
         let near = (0..3).map(|k| (eye[k] - world[k]).powi(2)).sum::<f64>();
         if near < SIGHT_NEAR * SIGHT_NEAR {
             return true;
@@ -304,6 +304,10 @@ fn colour(rgba: [u8; 4]) -> [f32; 4] {
 
 /// How much of a label's or marker's colour shows at `world` (metres) from the eye.
 fn fade_at(editor: &Editor, world: [f64; 3]) -> f32 {
+    // An orthographic view has no distance to fade by.
+    if editor.views.is_ortho() {
+        return label_fade(0.0) as f32;
+    }
     let eye = editor.camera.place;
     let metres = (0..3)
         .map(|k| (eye[k] - world[k]).powi(2))

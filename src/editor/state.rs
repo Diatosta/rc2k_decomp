@@ -396,6 +396,8 @@ pub struct Editor {
     pub wheel_sum: f32,
     /// Whether the camera is orthographic, and what the last frame drew.
     pub views: super::views::Views,
+    /// The reference pictures of the orthographic views.
+    pub refs: super::reference_images::State,
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
     /// beside the buttons until something else is done.
     pub refusal: Option<String>,
