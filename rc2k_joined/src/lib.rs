@@ -38,7 +38,6 @@ pub mod road_map;
 pub mod selection;
 pub mod view;
 pub mod wear;
-pub mod weather;
 
 pub(crate) use rc2k_roadkit::RoadPoint;
 pub(crate) use rc2k_roadkit::cut::CUT_FROM;
@@ -366,8 +365,8 @@ impl Report {
     }
 }
 
-/// One stage's look: its own preferences (the light, the fog, the sky, the lamps: the weather
-/// mixes them along the route, `weather::overlay`) and the slot its sky's object is in.
+/// One stage's look: its own preferences (the light, the fog, the sky, the lamps: the game
+/// mixes them along the route as the course's sections) and the slot its sky's object is in.
 #[derive(Clone, Debug)]
 pub struct Section {
     pub prefs: Vec<u8>,
@@ -388,7 +387,7 @@ pub struct Built {
     pub textures: Vec<entries::TextureEntry>,
     /// The stages' looks, a stage's each, in order.
     pub sections: Vec<Section>,
-    /// Each stage's first and last checkpoint along the route (`weather::mix_at`).
+    /// Each stage's first and last checkpoint along the route (the sections the game mixes the looks between).
     pub stage_ranges: Vec<(u32, u32)>,
     /// The kinds of the object slots beyond the stage table's: (slot, kind).
     pub extra_slots: Vec<(u32, u32)>,
