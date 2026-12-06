@@ -277,7 +277,14 @@ pub(super) fn save_stage(
         return Err(why);
     }
     let file = course_file(editor)?;
-    put_stage(editor, name, display, file, new)
+    let lines = rc2k_core::stage_edit::line_sidecar::make(
+        &editor.image,
+        editor.session.list(),
+        &editor.extras_to_save(),
+        &file,
+    )
+    .map_err(|e| e.0)?;
+    put_stage(editor, name, display, file, new, lines)
 }
 
 /// The course `file` saved as the stage `name` of the mod named in the panel, the editor going on
@@ -288,13 +295,23 @@ pub(super) fn put_stage(
     display: &str,
     file: Vec<u8>,
     new: bool,
+    lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
 ) -> Result<String, String> {
-    let done = save::save_stage(&editor.mod_id, name, display, editor.stage, &file, new)?;
+    let done = save::save_stage(
+        &editor.mod_id,
+        name,
+        display,
+        editor.stage,
+        &file,
+        new,
+        lines.as_ref(),
+    )?;
     editor.target = Target::Stage(StageTarget {
         name: name.to_owned(),
         display: display.to_owned(),
     });
     editor.rebase = Some(file);
+    editor.rebase_lines = lines;
     editor.keep_message = true;
     Ok(done)
 }

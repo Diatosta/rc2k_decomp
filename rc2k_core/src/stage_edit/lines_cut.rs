@@ -20,6 +20,18 @@ use super::look::{AddedFace, Look, WALL_A, WALL_B};
 use super::over::WAY_BITS;
 use std::collections::HashMap;
 
+/// The picture corner (0 .. 3) that face corner `k` takes its place in the picture from, for each of
+/// the eight orders (the type byte's low three bits): the game's table of the corner offsets in a
+/// texture's record, divided by four.
+const PICTURE_CORNER: [u8; 32] = [
+    0, 1, 2, 3, 1, 0, 3, 2, 2, 3, 0, 1, 3, 2, 1, 0, 2, 0, 3, 1, 3, 1, 2, 0, 0, 2, 1, 3, 1, 3, 0, 2,
+];
+
+/// Where picture corner `c` is in the picture: (0, 0), (1, 0), (0, 1), (1, 1).
+fn picture_place(c: u8) -> [f64; 2] {
+    [f64::from(c & 1), f64::from(c >> 1)]
+}
+
 /// The area, in square metres, below which a piece is dropped.
 const LEAST_AREA: f64 = 1.0e-6;
 
@@ -324,6 +336,40 @@ pub fn cut_ground(
                 if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) == 0 {
                     return;
                 }
+                // A picture that is laid by the face's corners (most are; a ground picture mapped
+                // from the world's x and z needs nothing) is laid with the order that runs it the
+                // way it ran on the face: the order whose corners take the picture places the
+                // face's picture has at the piece's corners, as nearly as the eight allow.
+                let order = {
+                    let own = usize::from(half_look.kind & 7);
+                    let wanted: Vec<[f64; 2]> = vs
+                        .iter()
+                        .map(|v| {
+                            let mut at = [0.0; 2];
+                            for j in 0..3 {
+                                let c = picture_place(PICTURE_CORNER[own * 4 + h[j]]);
+                                at[0] += v.b[j] * c[0];
+                                at[1] += v.b[j] * c[1];
+                            }
+                            at
+                        })
+                        .collect();
+                    let error = |o: usize| -> f64 {
+                        (0..3)
+                            .map(|k| {
+                                let c = picture_place(PICTURE_CORNER[o * 4 + k]);
+                                (c[0] - wanted[k][0]).powi(2) + (c[1] - wanted[k][1]).powi(2)
+                            })
+                            .sum()
+                    };
+                    (0..8).fold(own, |best, o| {
+                        if error(o) + 1.0e-9 < error(best) {
+                            o
+                        } else {
+                            best
+                        }
+                    })
+                };
                 let switches = (half_look.switches & !(WALL_A | WALL_B))
                     | match bit {
                         Bit::None => half_look.switches & (WALL_A | WALL_B),
@@ -332,6 +378,7 @@ pub fn cut_ground(
                     };
                 let mut face = AddedFace::new(
                     Look {
+                        kind: (half_look.kind & !7) | order as u8,
                         switches,
                         ..half_look
                     },

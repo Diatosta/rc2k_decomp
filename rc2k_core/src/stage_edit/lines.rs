@@ -320,7 +320,18 @@ impl Line {
 
     /// The smoothed path of the line, a sample every `step` metres (and the last point).
     pub fn path(&self, step: f64) -> Vec<[f64; 2]> {
-        resample(&curve(&self.points), step)
+        let poly = curve(&self.points);
+        // A corner point is a place of the path itself (a post, a bend of the wall), not cut off.
+        let n = self.points.len();
+        let corners: Vec<[f64; 2]> = self
+            .points
+            .iter()
+            .enumerate()
+            .filter(|(k, p)| !p.smooth && *k > 0 && *k + 1 < n)
+            .map(|(_, p)| p.metres())
+            .collect();
+        let keep: Vec<bool> = poly.iter().map(|v| corners.contains(v)).collect();
+        resample_keeping(&poly, step, &keep)
     }
 }
 
@@ -446,12 +457,19 @@ pub fn nearest_segment(points: &[LinePoint], at: [f64; 2]) -> Option<(usize, f64
 /// The polyline sampled every `step` metres of its length, from its first point, with its last point
 /// as the end (a short last piece is merged into the one before).
 pub fn resample(poly: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    resample_keeping(poly, step, &vec![false; poly.len()])
+}
+
+/// As `resample`, with the vertices `keep` is true of (not the first or the last) among the
+/// samples, the spacing begun again from each.
+pub fn resample_keeping(poly: &[[f64; 2]], step: f64, keep: &[bool]) -> Vec<[f64; 2]> {
     let Some(&first) = poly.first() else {
         return Vec::new();
     };
     let mut out = vec![first];
+    let mut kept = vec![false];
     let mut since = 0.0;
-    for pair in poly.windows(2) {
+    for (j, pair) in poly.windows(2).enumerate() {
         let (a, b) = (pair[0], pair[1]);
         let length = distance(a, b);
         let mut at = 0.0;
@@ -460,12 +478,25 @@ pub fn resample(poly: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
             since = 0.0;
             let t = at / length;
             out.push(mix(a, b, 1.0 - t, t));
+            kept.push(false);
         }
         since += length - at;
+        if keep.get(j + 1) == Some(&true) && j + 2 < poly.len() {
+            // A sample just before the corner gives way to it.
+            if since < step * 0.25 && out.len() > 1 && !kept[kept.len() - 1] {
+                out.pop();
+                kept.pop();
+            }
+            if out.last() != Some(&b) {
+                out.push(b);
+                kept.push(true);
+            }
+            since = 0.0;
+        }
     }
     let last = poly[poly.len() - 1];
     if out.last() != Some(&last) {
-        if since < step * 0.3 && out.len() > 1 {
+        if since < step * 0.3 && out.len() > 1 && !kept[kept.len() - 1] {
             out.pop();
         }
         out.push(last);
@@ -1123,6 +1154,93 @@ mod tests {
         l.spec = Spec::Fence(plain);
         let made = build_fence(&l, &plain, &ground, &image, &all, &none).unwrap();
         assert!(made.replaces.is_empty());
+    }
+
+    /// The switches of the face of the ground made by `made` over `image` that has the place
+    /// (metres): the pieces, else a face of the course that was not cut.
+    fn switches_at(image: &CourseImage, made: &Made, x: f64, z: f64) -> Option<u16> {
+        let unit = f64::from(UNIT);
+        let at = |n: u32| -> [f64; 2] {
+            let p = image
+                .points
+                .get(n as usize)
+                .copied()
+                .unwrap_or_else(|| made.points[n as usize - image.points.len()]);
+            [f64::from(p[0]) / unit, f64::from(p[2]) / unit]
+        };
+        let inside = |c: [[f64; 2]; 3]| -> bool {
+            let side =
+                |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
+            let s = [side(c[0], c[1]), side(c[1], c[2]), side(c[2], c[0])];
+            s.iter().all(|&v| v >= -1.0e-6) || s.iter().all(|&v| v <= 1.0e-6)
+        };
+        for face in &made.faces {
+            if face.look.kind & 8 == 0
+                && inside([at(face.points[0]), at(face.points[1]), at(face.points[2])])
+            {
+                return Some(face.look.switches);
+            }
+        }
+        for (n, bytes) in image.faces.iter().enumerate() {
+            if is_drawn(bytes) && !made.replaces.contains(&(n as u32)) {
+                let c: Vec<[f64; 2]> = image
+                    .corners(bytes)
+                    .iter()
+                    .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                    .collect();
+                if (c.len() >= 3 && inside([c[0], c[1], c[2]]))
+                    || (c.len() == 4 && inside([c[3], c[2], c[1]]))
+                {
+                    return Some(Look::of(bytes).switches);
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_sharp_corner_has_a_wall_on_both_its_segments_up_to_the_corner() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let mut l = line(&[(5_000, -2_000), (30_000, -2_000), (30_000, 3_000)]);
+        l.points[1].smooth = false;
+        let Spec::Fence(f) = l.spec else {
+            unreachable!()
+        };
+        let none = std::collections::HashSet::new();
+        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        // The corner is a place of the wall.
+        assert!(l.path(2.0).contains(&[30.0, -2.0]));
+        let both = WALL_A | WALL_B;
+        let meets = |a: [f64; 2], b: [f64; 2]| -> bool {
+            let (sa, sb) = (
+                switches_at(&image, &made, a[0], a[1]).unwrap(),
+                switches_at(&image, &made, b[0], b[1]).unwrap(),
+            );
+            (sa | sb) & both == both
+        };
+        // Steps across the first segment, from 0.01 m short of the corner to its start, and across
+        // the second, from the corner on: each meets the wall; steps beside it do not.
+        for k in 0..=50 {
+            let t = f64::from(k) / 50.0;
+            let x = 5.0 + (30.0 - 5.0) * t;
+            let x = if k == 50 {
+                29.99
+            } else if k == 0 {
+                5.02
+            } else {
+                x
+            };
+            assert!(meets([x, -2.3], [x, -1.7]), "first segment at {x}");
+            let z = -2.0 + 5.0 * t;
+            let z = if k == 0 { -1.99 } else { z };
+            assert!(meets([29.7, z], [30.3, z]), "second segment at {z}");
+        }
+        // Along the wall, or past its end, nothing is met.
+        assert!(!meets([10.0, -2.3], [12.0, -2.3]));
+        assert!(!meets([10.0, -1.7], [12.0, -1.7]));
+        assert!(!meets([2.0, -2.3], [2.0, -1.7]));
+        assert!(!meets([30.3, 3.5], [29.7, 3.5]));
     }
 
     #[test]

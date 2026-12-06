@@ -376,13 +376,17 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
 - **A fence** has a picture (a texture of the stage: type its number, or click one in the texture list and "Use the chosen
   texture"), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence **cuts the ground
-  faces it crosses along the line** (each taken apart into its two triangles, the ones the line crosses cut into pieces: the pieces
-  on one side of the line carry one wall bit, those on the other side the other) and the pieces take the faces' place: the
-  faces cut are taken away, the pieces are the line's. A cut face's picture is drawn over its pieces, squeezed to fit each, so the
-  ground shows a seam along a solid fence, and a face a route marker names as its ground is named as face 0 afterwards
+  faces it crosses along the line** (each taken apart into its two triangles, the ones the line crosses cut into pieces every 2 metres
+  of the line: the pieces on one side of the line carry one wall bit, those on the other side the other) and the pieces take the faces' place:
+  the faces cut are taken away, the pieces are the line's. A corner point is a place of the wall and of the fence's posts, so the
+  wall goes right up to the corner on both its sides. **The picture of a cut face.** A face has no texture coordinates of its own: it
+  lays its picture on its four corners by one of eight orders (the low three bits of its type byte), so a piece cannot show the part of the
+  picture it covered. A picture the game maps from the world's x and z (a setting of the texture) shows exactly as before on the
+  pieces; any other is laid on each piece in the order that runs it the way it ran on the face, squeezed to fit the piece, so a face of such a
+  picture shows a change along the wall. A face a route marker names as its ground is named as face 0 afterwards
   (as for any face taken away; only the computer driver's choice of surface reads it): the message says how many. A line
   that crosses no face it may cut is not solid (the message says so); only faces of the stage's own file are cut, not faces other lines or hand edits
-  added, and where a corner point makes a sharp bend the inside of the bend may leave a gap in the wall. A fence that is not solid is only drawn.
+  added. A fence that is not solid is only drawn.
 - **Poles** stand on the ground every *spacing* metres along the line, *offset* to the left of the way it goes (negative: to
   the right), turned along the line plus the turn, or across it. The object is chosen from the same grid as the New object tool's and
   takes a slot of the stage's table as it does.
@@ -392,6 +396,12 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   (it stays the line's; delete it, or the line, to be rid of it). A face deleted by hand leaves the line.
   A line that would take the course past the game's room for faces is refused naming the line. In a course a mod's program builds
   (the connected rally's join editor) the tool has the same limits as the New object tool: the course is changed by the mode's entries alone.
+
+**Lines and "Save the stage".** A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
+(the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of
+the stage's course file, then the edit list over `lines.base` that adds what the lines made, takes away what they cut and holds the lines).
+Opening the stage applies the list to `lines.base`, which is the state the editor was in, so the lines can be edited and applied again;
+if the stage's course is not the file the pair was made for (another tool changed it), the lines are not opened and the Item panel says so.
 
 ## The texture browser
 

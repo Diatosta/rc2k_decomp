@@ -18,6 +18,7 @@ pub mod gaps;
 pub mod handle;
 pub mod image;
 pub mod light;
+pub mod line_sidecar;
 pub mod lines;
 pub mod lines_cut;
 pub mod list;

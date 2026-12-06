@@ -7,6 +7,7 @@ use rc2k_core::mods::overlay::FOLDER;
 use rc2k_core::mods::stage::{self, StageDef};
 use rc2k_core::stage_edit::check::course_problem;
 use rc2k_core::stage_edit::edits::{EditList, file_name};
+use rc2k_core::stage_edit::line_sidecar::Sidecar;
 use rc2k_core::stage_edit::mod_folder::manifest_text;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -135,6 +136,7 @@ pub fn save_stage(
     base: u32,
     course: &[u8],
     new: bool,
+    lines: Option<&Sidecar>,
 ) -> Result<String, String> {
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     // Checked before anything is written: the manifest as the game will read it, the course as the
@@ -159,12 +161,68 @@ pub fn save_stage(
         std::fs::write(&manifest_file, manifest)
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
     }
+    write_lines(&folder.join(LINES_FOLDER).join(name), lines)?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
-        "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}",
+        "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}{}",
         course.len(),
+        lines.map_or_else(String::new, |l| format!(
+            ", with its lines kept ({} bytes beside it)",
+            l.base.len() + l.list.len()
+        )),
         seen_note(made)
     ))
+}
+
+/// What the lines of a stage are kept in, apart from its course: the course without what they made
+/// and a file that has the edit list over it, after a first line with the check number of the stage's
+/// course.
+/// The folder of the mod they are in (a stage's own folder takes only the files of a stage), by
+/// the stage's name.
+const LINES_FOLDER: &str = "stage_lines";
+const LINES_BASE: &str = "lines.base";
+const LINES_FILE: &str = "lines.toml";
+
+/// The lines of a stage written into its folder, or an earlier pair taken away when there are none.
+fn write_lines(stage_folder: &std::path::Path, lines: Option<&Sidecar>) -> Result<(), String> {
+    let (base, file) = (stage_folder.join(LINES_BASE), stage_folder.join(LINES_FILE));
+    let Some(side) = lines else {
+        for path in [&base, &file] {
+            if path.exists() {
+                std::fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+        }
+        return Ok(());
+    };
+    // The first line is the check number of the course the pair goes with; the rest is the list.
+    let text = format!("# check {}\n{}", side.check, side.list);
+    std::fs::create_dir_all(stage_folder)
+        .and_then(|()| std::fs::write(&base, &side.base))
+        .and_then(|()| std::fs::write(&file, text))
+        .map_err(|e| format!("{}: {e}", stage_folder.display()))
+}
+
+/// The lines kept beside the stage `name` of the mod `mod_id`, if it has any. Refused, with the
+/// reason, a pair that cannot be read.
+pub fn read_lines(mod_id: &str, name: &str) -> Result<Option<Sidecar>, String> {
+    let folder = mods_root()?.join(mod_id).join(LINES_FOLDER).join(name);
+    let file = folder.join(LINES_FILE);
+    if !file.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let (first, list) = text.split_once('\n').unwrap_or((&text, ""));
+    let check = first
+        .strip_prefix("# check ")
+        .and_then(|n| n.trim().parse::<u32>().ok())
+        .ok_or_else(|| format!("{}: its first line is not the check number", file.display()))?;
+    let base = std::fs::read(folder.join(LINES_BASE))
+        .map_err(|e| format!("{}: {e}", folder.join(LINES_BASE).display()))?;
+    Ok(Some(Sidecar {
+        base,
+        list: list.to_owned(),
+        check,
+    }))
 }
 
 /// The mod whose edit list of `stage` the game would read now, if the path it resolves to is
