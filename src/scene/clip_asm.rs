@@ -247,6 +247,7 @@ mod reference_vectors {
             made: CutPoint::from_out_words(out_1, out_2),
             plane: w[PLANE / 4] as i32,
             scratch: w[SCRATCH / 4],
+            linear: false,
         }
     }
 

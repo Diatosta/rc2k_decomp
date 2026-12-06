@@ -144,8 +144,9 @@ impl Views {
         }
     }
 
-    /// A pan or a fly by the keys (or the pad's stick): `across` and `up` the picture's, `depth`
-    /// along the way it looks, each from -1 to 1, in `seconds`; `fast` is Shift.
+    /// A pan or a slide by the keys (or the pad's stick) over `seconds`: `by` is how far across and up
+    /// the picture and along the way it looks, each from -1 to 1 (the first two at the pan's pixels a
+    /// second, the third at `speed` metres a second); `fast` is Shift.
     pub fn fly(&mut self, camera: &Camera, by: [f64; 3], seconds: f64, fast: bool, speed: f64) {
         let Some(ortho) = self.ortho.as_mut() else {
             return;

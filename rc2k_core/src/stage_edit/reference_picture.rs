@@ -42,13 +42,7 @@ pub fn fitted(picture: &BigPicture, most: u32) -> Rgba {
                 }
             }
             let alpha = sum[3];
-            let colour = |s: u64| {
-                if alpha == 0 {
-                    0
-                } else {
-                    ((s + alpha / 2) / alpha) as u8
-                }
-            };
+            let colour = |s: u64| (s + alpha / 2).checked_div(alpha).map_or(0, |v| v as u8);
             bytes.extend_from_slice(&[
                 colour(sum[0]),
                 colour(sum[1]),

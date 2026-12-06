@@ -130,7 +130,9 @@ fn decode_jpeg(file: &[u8]) -> Result<BigPicture, String> {
         return Err("the JPEG is not three colours".to_owned());
     }
     let pixels = bytes
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| 0xFF00_0000 | u32::from(c[0]) << 16 | u32::from(c[1]) << 8 | u32::from(c[2]))
         .collect();
     Ok(BigPicture {
@@ -387,15 +389,14 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     ui.same_line();
     {
         let _off = ui.begin_disabled_with_cond(!has);
-        if ui.button("Read again") {
-            if let Some(file) = editor
+        if ui.button("Read again")
+            && let Some(file) = editor
                 .refs
                 .list
                 .get(side)
                 .and_then(|r| resolve(editor, &r.path).ok())
-            {
-                forget(&file);
-            }
+        {
+            forget(&file);
         }
         ui.same_line();
         if ui.button("Remove") {

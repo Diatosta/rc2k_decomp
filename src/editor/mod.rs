@@ -123,6 +123,7 @@ pub fn open_program_mode(mod_id: &str, mode: &str, target: &str) -> Result<(), S
 
 /// Opens the editor's list of stages at the menu's next frame, as the advanced page's row does.
 /// Refused: this build has no editor.
+#[cfg(feature = "remote")]
 pub fn open_stage_list() -> Result<(), String> {
     #[cfg(debug_ui)]
     {
