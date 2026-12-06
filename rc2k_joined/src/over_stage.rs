@@ -12,30 +12,27 @@ const ALONG: usize = 5;
 /// How many of them must stand on the stage's land for the wall to go.
 const MOST_ON_STAGE: usize = 3;
 /// How far from a wall's foot height, in metres, land still holds the wall.
-const HOLDS: f64 = 0.8;
+const HOLDS: f64 = 2.0;
 
 fn metres(p: [i32; 3]) -> [f64; 3] {
     p.map(|v| f64::from(v) / f64::from(UNIT))
 }
 
-/// Takes away the walls of the builder's (`made`, by face) whose foot stands on the stage's land
-/// and on none of the builder's: at least `MOST_ON_STAGE` of the `ALONG` places along the foot
-/// have a stage's level face within `HOLDS` metres of the foot's height, and none has one of the
-/// builder's. Returns how many were taken.
+/// Takes away the walls of the builder's (`made`, by face) whose foot stands on the stage's land:
+/// at least `MOST_ON_STAGE` of the `ALONG` places along the foot have a stage's level face within
+/// `HOLDS` metres of the foot's height (the builder's own land running under the stage's there
+/// does not hold a wall: the stage's land is the stage's, with its own walls). Returns how many
+/// were taken.
 pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
-    let (mut stage, mut builder) = (Land::default(), Land::default());
+    let mut stage = Land::default();
     for (n, face) in image
         .faces
         .iter()
         .enumerate()
-        .filter(|(_, f)| is_geometry(f))
+        .filter(|(n, f)| !made[*n] && is_geometry(f))
     {
         let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
-        if made[n] {
-            builder.add_face(&corners);
-        } else {
-            stage.add_face(&corners);
-        }
+        stage.add_face(&corners);
     }
     let mut gone = vec![false; image.faces.len()];
     for (n, face) in image.faces.iter().enumerate() {
@@ -54,15 +51,13 @@ pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
         if maths::hypot(ex, ez) < 1e-3 {
             continue;
         }
-        let (mut on_stage, mut on_builder) = (0, 0);
+        let mut on_stage = 0;
         for k in 0..ALONG {
             let t = k as f64 / (ALONG - 1) as f64;
             let (x, y, z) = (a[0] + ex * t, a[1] + (b[1] - a[1]) * t, a[2] + ez * t);
-            let holds = |land: &Land| land.top(x, z).is_some_and(|top| (top - y).abs() <= HOLDS);
-            on_stage += usize::from(holds(&stage));
-            on_builder += usize::from(holds(&builder));
+            on_stage += usize::from(stage.top(x, z).is_some_and(|top| (top - y).abs() <= HOLDS));
         }
-        gone[n] = on_stage >= MOST_ON_STAGE && on_builder == 0;
+        gone[n] = on_stage >= MOST_ON_STAGE;
     }
     let count = gone.iter().filter(|&&g| g).count();
     if count > 0 {
@@ -174,6 +169,20 @@ mod tests {
         let made = [false, true, true, true, false];
         assert_eq!(drop_on_stage_land(&mut image, &made), 1);
         assert_eq!(image.faces.len(), 4);
+    }
+
+    #[test]
+    fn a_wall_on_the_stages_land_goes_though_the_builders_land_runs_under_it_too() {
+        let mut image = course::tests::straight(300, 0, 0);
+        image.faces.clear();
+        image.points.clear();
+        // The stage's land and the builder's over the same ground (x 0..8), a wall of the builder's.
+        add(&mut image, ground(0.0, 0.0, 8.0));
+        add(&mut image, ground(0.0, 0.0, 8.0));
+        add(&mut image, wall(4.0));
+        let made = [false, true, true];
+        assert_eq!(drop_on_stage_land(&mut image, &made), 1);
+        assert_eq!(image.faces.len(), 2);
     }
 
     #[test]

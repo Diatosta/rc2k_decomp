@@ -388,7 +388,7 @@ const MEET: f64 = 80.0;
 /// has (often a flare a stage widens its road to at its end) to the road's own: the land's meeting
 /// is longer, the road itself narrows sooner so that a flare is not carried on as a road far wider
 /// than the stage's. The stage's own pictures of the ground are kept for as far.
-const ROAD_EASE: f64 = 40.0;
+const ROAD_EASE: f64 = 16.0;
 /// A wall lower than this (metres) has no faces.
 const WALL_LEAST: f64 = 0.15;
 /// The metres of road a fence takes to run from where the stage has it to the road's wall, for
