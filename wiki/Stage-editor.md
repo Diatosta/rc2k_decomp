@@ -58,6 +58,8 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
 - **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
+The Tools panel shows the camera's place and the way it looks, live every frame as the camera flies ("View (x y z yaw pitch)": metres, then yaw and pitch in degrees, yaw 0 looking along +z). **Copy view** puts those five numbers on the clipboard; **Go to view** puts the camera at the view typed or pasted in the field above it (the clipboard's, when the field is empty), so a view someone shares can be reproduced exactly. `tools/remote.py editorcam "x y z yaw pitch"` does the same from a test.
+
 The windows keep to the size of the game's window: they start inside it, and a window dragged past an edge stops at the edge (it never shows outside, and does not jump back when it is let go); when the game's window was made smaller since, a window found outside it is brought inside and one larger than it is cut to it, and a display of another size puts them at their first places. Drag a window by its title to move it, and its edge to size it; the places
 are remembered with the debug window's own (`var/imgui.ini`). Each of the three has a close button, and N, T and F1 bring them back.
 

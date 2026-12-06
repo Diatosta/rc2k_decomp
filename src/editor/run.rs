@@ -565,6 +565,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
         light_step: DEFAULT_LIGHT_STEP,
+        goto_view: String::new(),
         texture_target: Default::default(),
         over_opacity: super::over_ui::FIRST_OPACITY,
         textures,

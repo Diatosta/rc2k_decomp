@@ -6,6 +6,7 @@
 //! stage and reads and writes the files.
 
 pub mod build;
+pub mod camera_view;
 pub mod check;
 pub mod closing;
 pub mod corner_picks;

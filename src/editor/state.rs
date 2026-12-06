@@ -352,6 +352,8 @@ pub struct Editor {
     pub light_step: i32,
     /// Which picture of a face a texture of the list is put on, and the opacity (0..255) the picture
     /// over the face's own is set to.
+    /// The text the "Go to view" field holds.
+    pub goto_view: String,
     pub texture_target: super::over_ui::TextureTarget,
     pub over_opacity: i32,
     /// The textures the stage's faces use.

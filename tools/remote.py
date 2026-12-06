@@ -40,6 +40,7 @@
     remote.py debugui                    the debug window shown or hidden (Ctrl+F11)
     remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
     remote.py editorcam X Y Z YAW PITCH  the open editor's camera put at a place (metres), looking along yaw / pitch (degrees; yaw 0 looks along +z)
+                                         (the text of the Tools panel's "Copy view" is these five numbers: `editorcam "X Y Z YAW PITCH"` goes back to it)
     remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course, once the editor has drawn a frame
     remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
     remote.py editorface N / editorsound   a face's textures, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)

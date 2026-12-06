@@ -11,6 +11,7 @@ use super::state::{self, Editor, Target, Tool};
 use super::{help, item_panel};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
+use rc2k_core::stage_edit::camera_view;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
 /// for (13 pixels); they grow with the font and never take more than a share of the display.
@@ -269,12 +270,48 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 editor.toggle_map();
             }
             {
-                let [x, y, z] = editor.camera.place;
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(format!(
-                    "Flying {} units/s (keypad + and -)\nCamera at {x:.1}, {y:.1}, {z:.1}",
+                    "Flying {} units/s (keypad + and -)",
                     state::SPEEDS[editor.speed]
                 ));
+                let view = camera_view::text(
+                    editor.camera.place,
+                    editor.camera.yaw.to_degrees(),
+                    editor.camera.pitch.to_degrees(),
+                );
+                ui.text_disabled(format!("View (x y z yaw pitch): {view}"));
+                if ui.button_with_size("Copy view", [wide, 0.0]) {
+                    let copied = crate::platform::ffi::sdl_clipboard::set_text(&view);
+                    editor.message = if copied {
+                        format!("view copied: {view}")
+                    } else {
+                        "the view could not be copied".to_owned()
+                    };
+                }
+                ui.set_next_item_width(wide);
+                ui.input_text("##goto", &mut editor.goto_view)
+                    .hint("paste x y z yaw pitch")
+                    .build();
+                if ui.button_with_size("Go to view", [wide, 0.0]) {
+                    let text = if editor.goto_view.trim().is_empty() {
+                        crate::platform::ffi::sdl_clipboard::text().unwrap_or_default()
+                    } else {
+                        editor.goto_view.clone()
+                    };
+                    match camera_view::parse(&text) {
+                        Some((place, yaw, pitch)) => {
+                            editor.camera.place = place;
+                            editor.camera.yaw = yaw.to_radians();
+                            editor.camera.pitch = pitch.to_radians();
+                            editor.map = None;
+                            editor.message = "the camera is at that view".to_owned();
+                        }
+                        None => {
+                            editor.refuse("not a view: five numbers expected (x y z yaw pitch)")
+                        }
+                    }
+                }
             }
             ui.separator();
             ui.text("Mod");
