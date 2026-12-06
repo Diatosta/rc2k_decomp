@@ -51,7 +51,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   "Light" (below), "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
-  3 New wall), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
+  3 New wall, 4 New object), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line.
@@ -74,7 +74,9 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    first corner again to close the face (or press Enter or "Make the face"; three corners make a triangle). The status bar
    says what each click did, or why it was refused.
    **Add a wall.** Pick the New wall tool, choose a texture and a height, click the ground along the wall point after point,
-   press Enter or "Make the wall". In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
+   press Enter or "Make the wall".
+   **Put an object.** Pick the New object tool (4), choose a slot in its list, set the turn, click the ground: see [New objects](#new-objects).
+   In the face and wall tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
 8. **Textures.** Under "Textures" click a texture in the browser to put it on the selected faces (and to use it for new faces).
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
@@ -271,7 +273,8 @@ The same words and keys as the join editor's.
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
-| 1, 2, 3 | The Move, New face and New wall tools; Enter makes the new face or wall |
+| 1, 2, 3, 4 | The Move, New face, New wall and New object tools; Enter makes the new face or wall |
+| [ and ] | With the New object tool: turn the object to put down a sixteenth of a turn |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 | Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
 
@@ -324,6 +327,18 @@ faces" under it, sets the texture. The panel names the texture's surface. A face
 texture is chosen. What was made is selected, and one undo takes a face or wall away again whole
 (its points, faces and the ground's wall bits together). The new points and faces are numbered after the
 stage file's own, which the edit list keeps (see "The edit list").
+
+## New objects
+
+The **New object** tool (key 4) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The tool's panel lists the
+slots of the objects the stage has (an object of the stage stands for a slot of the stage's table of objects, whose model and
+picture the stage loads), each with how many of them the stage has and a "Show one" button that flies the camera to one. Choose
+a slot (or, with the Move tool, pick an object and press "Use the picked object's slot"), set the turn (the slider, or `[` and `]`
+by a sixteenth of a turn) and click the ground: the object stands where the click met the face (the face under the click is the
+ground it stands on), turned as set, and is picked. The new object is a copy of an object of the same slot the stage has (its record's
+other bytes are that one's), at a new point. One undo takes it away, and it is shown in the scene when the course is made again.
+It is saved in the edit list as an `[[add_face]]` with a `marker` (below). A kind of object the stage has no slot for cannot be
+put down (the stage's table of objects would have to change).
 
 ## The texture browser
 
@@ -561,7 +576,9 @@ is not there, or not at `from`, refuses the list. `to` is where it goes. A list 
 or `[[remove]]` only, is as good. A marker's entry also names the object (`object`), as the
 face's first byte alone does not tell objects apart. `[[change]]` checks the face's whole look (type
 byte, texture, switches, the second triangle's type and texture) as the file has it and refuses the list when
-another look is there. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
+another look is there. An `[[add_face]]` that has a `marker` (the record's 64 bytes in hexadecimal) is an object: its record is an
+object's (first byte 255, second byte a slot), its first corner is the point it stands at, and it has no look; a new object is
+a copy of an object of the slot the stage has with its point, its turn (byte 8) and its ground face (the dword at byte 60) set. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
 the list's order; a corner names the file's points or the added ones. A list that adds names the counts of the file it
 is for (`file_faces`, `file_points`) and refuses a stage whose file has other counts (a mod that replaced the stage's
 file); an added face must be a drawn face (type byte below 16) with corners at different points that are there. The file is

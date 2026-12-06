@@ -28,6 +28,8 @@ pub enum Tool {
     Face,
     /// Pick the points a new wall runs along.
     Wall,
+    /// Click the ground to stand a new object of one of the stage's kinds on it.
+    Object,
     /// The tool of a mod's mode that is open: its clicks go to the mod's program.
     Mod,
 }
@@ -346,6 +348,9 @@ pub struct Editor {
     /// The points picked for a new wall.
     pub wall_run: Vec<u32>,
     pub wall_height: f32,
+    /// The object slot the New object tool puts down, and the way it is turned (a full turn is 256).
+    pub object_slot: Option<u8>,
+    pub object_yaw: u8,
     pub wall_solid: bool,
     /// What new faces look like (the texture is chosen from the stage's).
     pub new_look: Look,

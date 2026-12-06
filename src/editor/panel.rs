@@ -1292,6 +1292,10 @@ pub(super) fn add_corner(
         return;
     };
     let at = along(&ray, hit.distance);
+    if editor.tool == Tool::Object {
+        put_object(editor, at, hit.face);
+        return;
+    }
     if editor.tool == Tool::Wall {
         let nearest = editor
             .image
@@ -1400,6 +1404,42 @@ fn pick_corner(editor: &mut Editor, corner: Corner, reach: i32) {
     editor.new_corners.push(corner);
 }
 
+/// A new object of the chosen slot at `at`, on the ground face `ground`, turned as the tool has it:
+/// one step of the session, the object picked.
+fn put_object(editor: &mut Editor, at: Point, ground: u32) {
+    let Some(slot) = editor.object_slot else {
+        editor.refuse("not put: choose an object in the tool's list first");
+        return;
+    };
+    if editor.host_edits_refused() {
+        return;
+    }
+    let plan = match build::object(&editor.image, slot, at, editor.object_yaw, ground) {
+        Ok(plan) => plan,
+        Err(why) => {
+            editor.refuse(format!("not put: {why}"));
+            return;
+        }
+    };
+    let before = editor.image.faces.len();
+    match editor
+        .session
+        .add(&mut editor.image, &plan.points, &plan.faces)
+    {
+        Ok(changed) => {
+            said(editor, Some(changed), "");
+            editor.selected = (before as u32..editor.image.faces.len() as u32).collect();
+            editor.refusal = None;
+            editor.message = format!(
+                "an object of slot {slot} put on face {ground} at {}, turned {} degrees (Ctrl+Z takes it back)",
+                units_text(at),
+                u32::from(editor.object_yaw) * 360 / 256
+            );
+        }
+        Err(why) => editor.refuse(format!("not put: {why}")),
+    }
+}
+
 /// What the new face or wall is made as, or why it cannot be.
 fn new_look(editor: &mut Editor) -> Option<Look> {
     if editor.new_look.texture == 0 {
@@ -1451,6 +1491,9 @@ pub(super) fn make_new(editor: &mut Editor) {
     match editor.tool {
         Tool::Move | Tool::Mod => {
             editor.refuse("nothing made: pick the New face or the New wall tool first");
+        }
+        Tool::Object => {
+            editor.refuse("click the ground to put the object there");
         }
         Tool::Face => {
             let count = editor.new_corners.len();

@@ -245,6 +245,7 @@ pub(super) fn snapshot(
         Tool::Move => "move".to_owned(),
         Tool::Face => "face".to_owned(),
         Tool::Wall => "wall".to_owned(),
+        Tool::Object => "object".to_owned(),
         Tool::Mod => editor
             .modes
             .open

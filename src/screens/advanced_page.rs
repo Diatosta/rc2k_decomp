@@ -83,14 +83,19 @@ fn set_turn_button(o: crate::owners::Owners<'static>, text: u32) -> Result<(), R
     Ok(())
 }
 
-/// The "apply" button: shown on the settings' parts, whose rows it applies; hidden on the mods'
-/// page, where a change counts at once.
-fn set_apply_button(o: crate::owners::Owners<'static>, shown: bool) -> Result<(), Refused> {
+/// The button beside the turn button: "apply" on the settings' parts, whose rows it applies;
+/// hidden on the mods' list, where a change counts at once; "defaults" (`string`) on a mod's
+/// settings and HUD pages, where it sets the mod's values back to the defaults.
+fn set_apply_button(
+    o: crate::owners::Owners<'static>,
+    shown: bool,
+    string: u32,
+) -> Result<(), Refused> {
     crate::menu::axes_items::set_look(
         o.menus,
         2 + ROW_SLOTS as u32,
         Look {
-            string: id::APPLY,
+            string,
             passed_over: false,
             behind: APPLY_BEHIND,
         },
@@ -107,7 +112,7 @@ fn draw_settings(
 ) -> Result<(), Refused> {
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
-    set_apply_button(o, true)?;
+    set_apply_button(o, true, id::APPLY)?;
     let values = advanced_items::shown(o);
     let mut texts = Vec::new();
     let shown_rows = rows_on_page(page, caps::STAGE_EDITOR, caps::SHARE_SHEET);
@@ -254,7 +259,7 @@ fn draw_mods(
     };
     let pickers = crate::mods::pick::PICKERS;
     let removing = advanced_items::removing();
-    set_apply_button(o, false)?;
+    set_apply_button(o, false, id::APPLY)?;
     for slot in 0..ROW_SLOTS {
         let action = match view {
             ModsView::Actions => mods_action(slot, pickers),
@@ -367,8 +372,7 @@ fn draw_mod_hud(
     let own = |n: u32| own_text(o.strings, n);
     let pieces = crate::mods::hud_pieces_at(place);
     let shown_rows: usize = pieces.iter().map(|p| p.def.options.len()).sum();
-    // The row that sets the choices back to their defaults comes last.
-    let lines = shown_rows + 1;
+    let lines = shown_rows;
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -376,7 +380,7 @@ fn draw_mod_hud(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
     }
-    set_apply_button(o, false)?;
+    set_apply_button(o, true, id::MODS_DEFAULTS)?;
     set_turn_button(o, id::MODS_BUTTON)?;
     let mut values = Vec::new();
     for piece in &pieces {
@@ -394,7 +398,6 @@ fn draw_mod_hud(
             ));
         }
     }
-    values.push((own(id::MODS_DEFAULTS), Vec::new()));
     let notes = vec![own(id::MODS_HUD_HELP)];
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
@@ -421,7 +424,7 @@ fn draw_mod_menu(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(ACTION_SPRITE));
     }
-    set_apply_button(o, false)?;
+    set_apply_button(o, false, id::APPLY)?;
     let more = pages(rows.len(), per_page) > 1;
     set_turn_button(o, if more { id::MODS_MORE } else { id::MODS_BUTTON })?;
     let values: Vec<(Vec<u8>, Vec<u8>)> = rows[shown]
@@ -488,12 +491,8 @@ fn draw_mod_settings(
     let settings = crate::mods::settings_of(place);
     let pieces = crate::mods::hud_pieces_at(place);
     let entries = advanced_items::menu_rows().0.len();
-    let defaults = advanced_items::has_defaults_row(place);
-    let lines = 1
-        + settings.len()
-        + usize::from(!pieces.is_empty())
-        + usize::from(entries > 0)
-        + usize::from(defaults);
+    let defaults = advanced_items::has_defaults(place);
+    let lines = 1 + settings.len() + usize::from(!pieces.is_empty()) + usize::from(entries > 0);
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -501,7 +500,7 @@ fn draw_mod_settings(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
     }
-    set_apply_button(o, false)?;
+    set_apply_button(o, defaults, id::MODS_DEFAULTS)?;
     set_turn_button(o, id::MODS_BUTTON)?;
     // The mod's line: its name and its state, as in the list.
     let state = state_text(o, &row.status);
@@ -548,9 +547,6 @@ fn draw_mod_settings(
             own(id::MODS_MENU),
             filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
-    }
-    if defaults {
-        values.push((own(id::MODS_DEFAULTS), Vec::new()));
     }
     let mut notes = Vec::new();
     for line in wrap_note(&row.description, NOTE_CHARS, DESCRIPTION_LINES) {

@@ -39,6 +39,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
         Tool::Move => "Tool: Move".to_owned(),
         Tool::Face => "Tool: New face".to_owned(),
         Tool::Wall => "Tool: New wall".to_owned(),
+        Tool::Object => "Tool: New object".to_owned(),
         Tool::Mod => super::mod_ui::tool_name(editor),
     };
     if ui.collapsing_header(format!("{tool}###tool"), TreeNodeFlags::DEFAULT_OPEN) {
