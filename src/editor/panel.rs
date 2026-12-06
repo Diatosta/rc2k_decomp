@@ -288,7 +288,7 @@ pub(super) fn save_stage(
     let lines = rc2k_core::stage_edit::line_sidecar::make(
         &editor.image,
         editor.session.list(),
-        &editor.extras_to_save(),
+        &editor.extras_to_save()?,
         &file,
     )
     .map_err(|e| e.0)?;
