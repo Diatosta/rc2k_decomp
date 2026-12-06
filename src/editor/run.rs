@@ -579,6 +579,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         browser: super::browser::Browser::made(),
         look_at: None,
         map: None,
+        map_cache: None,
         refusal: None,
         wheel_sum: 0.0,
         grab: None,

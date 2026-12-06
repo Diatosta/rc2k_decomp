@@ -11,7 +11,7 @@ use crate::platform::ffi::imgui::ui::{DrawFlags, MouseButton, Ui};
 use rc2k_core::math::portable;
 use rc2k_core::stage_edit::describe::{Class, classify};
 use rc2k_core::stage_edit::image::{FaceBytes, MARKER, Point, is_drawn};
-use rc2k_core::stage_edit::overview::{Bounds, Overview};
+use rc2k_core::stage_edit::overview::{Bounds, Overview, Projector, keep_lowest_ranks};
 
 /// The most faces drawn in a frame: the window's draw list is rebuilt every frame, and a stage's
 /// ground can hold far more faces than the frame has time for. Past it the faces that say least
@@ -81,6 +81,7 @@ fn dot(class: Class) -> Option<([f32; 4], f64)> {
 impl Editor {
     /// The whole-stage view opened, or closed again.
     pub fn toggle_map(&mut self) {
+        self.map_cache = None;
         self.map = match self.map {
             Some(_) => None,
             None => Some(Map::default()),
@@ -179,6 +180,102 @@ pub(super) fn shade(base: [f32; 3], height: f64) -> [f32; 4] {
     [base[0] * k, base[1] * k, base[2] * k, 1.0]
 }
 
+/// A face of the stage as the view draws it, worked out once: what it is, where its corners are.
+struct Drawn {
+    /// Its colour (the class's, shaded by its height) and how early it goes in.
+    colour: [f32; 4],
+    rank: u8,
+    road: bool,
+    /// The corners (three or four) in the course's fixed point.
+    corners: [Point; 4],
+    count: usize,
+}
+
+/// A marker shown as a dot.
+struct Marker {
+    place: Point,
+    colour: [f32; 4],
+    /// The zoom from which it shows.
+    from: f64,
+}
+
+/// What the view draws of the stage, kept while the course does not change: working out what each
+/// face is (its class, its surface, its corners) costs far more than placing it, and the view
+/// is drawn again every frame.
+pub struct Cache {
+    /// The course's revision and the faces taken away it was made for.
+    revision: u32,
+    removed: usize,
+    faces: Vec<Drawn>,
+    markers: Vec<Marker>,
+}
+
+impl Cache {
+    fn of(
+        editor: &Editor,
+        bounds: &Bounds,
+        surface_of: &mut dyn FnMut(&FaceBytes) -> Option<u8>,
+    ) -> Self {
+        let height_of =
+            |y: f64| (y - bounds.least[1]) / (bounds.most[1] - bounds.least[1]).max(1.0);
+        let mut faces = Vec::new();
+        let mut markers = Vec::new();
+        for (n, face) in editor.image.faces.iter().enumerate() {
+            if editor.session.is_removed(n as u32) {
+                continue;
+            }
+            if face[0] == MARKER {
+                let Some(place) = editor.shown_place(face) else {
+                    continue;
+                };
+                if let Some((colour, from)) = dot(classify(&editor.image, face, None)) {
+                    markers.push(Marker {
+                        place,
+                        colour,
+                        from,
+                    });
+                }
+                continue;
+            }
+            if !is_drawn(face) {
+                continue;
+            }
+            let shown = editor.shown_corners(face);
+            if shown.len() < 3 {
+                continue;
+            }
+            let class = classify(&editor.image, face, surface_of(face));
+            let Some((base, rank)) = paint(class) else {
+                continue;
+            };
+            let count = shown.len().min(4);
+            let mut corners = [[0; 3]; 4];
+            corners[..count].copy_from_slice(&shown[..count]);
+            let up = shown.iter().map(|p| f64::from(p[1])).sum::<f64>()
+                / shown.len() as f64
+                / f64::from(rc2k_core::stage_edit::image::UNIT);
+            faces.push(Drawn {
+                colour: shade(base, height_of(up)),
+                rank,
+                road: class == Class::Road,
+                corners,
+                count,
+            });
+        }
+        Self {
+            revision: editor.course_revision,
+            removed: editor.session.list().removed.len(),
+            faces,
+            markers,
+        }
+    }
+
+    fn is_for(&self, editor: &Editor) -> bool {
+        self.revision == editor.course_revision
+            && self.removed == editor.session.list().removed.len()
+    }
+}
+
 /// One face to draw.
 struct Piece {
     depth: f64,
@@ -189,7 +286,7 @@ struct Piece {
 }
 
 /// The faces' corners in the window's pixels, the quad's in the order that goes round it.
-fn pixels(view: &Overview, middle: [f64; 2], corners: &[Point]) -> ([[f32; 2]; 4], f64) {
+fn pixels(view: &Projector, middle: [f64; 2], corners: &[Point]) -> ([[f32; 2]; 4], f64) {
     let mut out = [[0.0f32; 2]; 4];
     let mut depth = 0.0;
     for (k, &p) in corners.iter().take(4).enumerate() {
@@ -251,47 +348,34 @@ pub(super) fn draw(
     }
     let jump = mouse(ui, map, size);
     let view = map.view?;
+    if !editor
+        .map_cache
+        .as_ref()
+        .is_some_and(|cache| cache.is_for(editor))
+    {
+        let cache = Cache::of(editor, &bounds, surface_of);
+        editor.map_cache = Some(cache);
+    }
     let editor = &*editor;
-    let height_of = |y: f64| (y - bounds.least[1]) / (bounds.most[1] - bounds.least[1]).max(1.0);
+    let cache = editor.map_cache.as_ref()?;
+    let projector = view.projector();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut dots: Vec<([f32; 2], [f32; 4])> = Vec::new();
-    let mut total = 0;
-    for (n, face) in editor.image.faces.iter().enumerate() {
-        if editor.session.is_removed(n as u32) {
-            continue;
+    for marker in &cache.markers {
+        if view.zoom >= marker.from {
+            let at = projector.place(marker.place).at;
+            dots.push((
+                [(middle[0] + at[0]) as f32, (middle[1] + at[1]) as f32],
+                marker.colour,
+            ));
         }
-        if face[0] == MARKER {
-            let Some(place) = editor.shown_place(face) else {
-                continue;
-            };
-            if let Some((colour, from)) = dot(classify(&editor.image, face, None))
-                && view.zoom >= from
-            {
-                let at = view.place(place).at;
-                dots.push((
-                    [(middle[0] + at[0]) as f32, (middle[1] + at[1]) as f32],
-                    colour,
-                ));
-            }
-            continue;
-        }
-        if !is_drawn(face) {
-            continue;
-        }
-        let corners = editor.shown_corners(face);
-        if corners.len() < 3 {
-            continue;
-        }
-        let surface = surface_of(face);
-        let class = classify(&editor.image, face, surface);
-        let Some((base, rank)) = paint(class) else {
-            continue;
-        };
-        total += 1;
-        let (at, depth) = pixels(&view, middle, &corners);
-        let used = &at[..corners.len().min(4)];
+    }
+    let total = cache.faces.len();
+    for face in &cache.faces {
+        let corners = &face.corners[..face.count];
+        let (at, depth) = pixels(&projector, middle, corners);
         let (mut least, mut most) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for p in used {
+        for p in &at[..face.count] {
             for k in 0..2 {
                 least[k] = least[k].min(p[k]);
                 most[k] = most[k].max(p[k]);
@@ -300,24 +384,18 @@ pub(super) fn draw(
         if most[0] < 0.0 || most[1] < 0.0 || least[0] > display[0] || least[1] > display[1] {
             continue;
         }
-        let up = corners.iter().map(|p| f64::from(p[1])).sum::<f64>()
-            / corners.len() as f64
-            / f64::from(rc2k_core::stage_edit::image::UNIT);
         pieces.push(Piece {
-            depth: if class == Class::Road {
-                depth + ROAD_LIFT
-            } else {
-                depth
-            },
-            rank,
-            colour: shade(base, height_of(up)),
+            depth: if face.road { depth + ROAD_LIFT } else { depth },
+            rank: face.rank,
+            colour: face.colour,
             corners: at,
-            count: corners.len().min(4),
+            count: face.count,
         });
     }
     if pieces.len() > MOST_FACES {
-        pieces.sort_by_key(|p| p.rank);
-        pieces.truncate(MOST_FACES);
+        let ranks: Vec<u8> = pieces.iter().map(|p| p.rank).collect();
+        let mut keep = keep_lowest_ranks(&ranks, MOST_FACES).into_iter();
+        pieces.retain(|_| keep.next().unwrap_or(false));
     }
     // Farther first: what is nearer the eye covers it.
     pieces.sort_by(|a, b| a.depth.total_cmp(&b.depth));
@@ -350,7 +428,7 @@ pub(super) fn draw(
             return;
         }
         let corners = editor.shown_corners(bytes);
-        let (at, _) = pixels(&view, middle, &corners);
+        let (at, _) = pixels(&projector, middle, &corners);
         let n = corners.len().min(4);
         for k in 0..n {
             list.add_line(at[k], at[(k + 1) % n], PICKED)

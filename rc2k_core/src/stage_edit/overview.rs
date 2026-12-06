@@ -148,14 +148,19 @@ impl Overview {
     }
 
     fn place_units(&self, p: [f64; 3]) -> Placed {
-        let (sy, cy) = portable::sin_cos(self.yaw);
-        let (st, ct) = portable::sin_cos(self.tilt);
-        let (dx, dz) = (p[0] - self.centre[0], p[2] - self.centre[1]);
-        let (across, along) = (dx * cy - dz * sy, dx * sy + dz * cy);
-        let up = p[1] - self.height;
-        Placed {
-            at: [across * self.zoom, -(along * st + up * ct) * self.zoom],
-            depth: up * st - along * ct,
+        self.projector().place_units(p)
+    }
+
+    /// The view's turn and tilt worked out once, for placing the many points of a frame.
+    pub fn projector(&self) -> Projector {
+        let (sin_yaw, cos_yaw) = portable::sin_cos(self.yaw);
+        let (sin_tilt, cos_tilt) = portable::sin_cos(self.tilt);
+        Projector {
+            view: *self,
+            sin_yaw,
+            cos_yaw,
+            sin_tilt,
+            cos_tilt,
         }
     }
 
@@ -202,6 +207,69 @@ impl Overview {
     /// The tilt changed by `by` radians, held between the least and straight down.
     pub fn tilt_by(&mut self, by: f64) {
         self.tilt = (self.tilt + by).clamp(LEAST_TILT, STRAIGHT_DOWN);
+    }
+}
+
+/// Which of `ranks` (each face's, in the order they come) stay when only `most` may: the faces of
+/// the lowest ranks, the first of the rank that is only part kept.
+pub fn keep_lowest_ranks(ranks: &[u8], most: usize) -> Vec<bool> {
+    let mut counts = [0usize; 256];
+    for &rank in ranks {
+        counts[usize::from(rank)] += 1;
+    }
+    let (mut room, mut cut) = (most, 0usize);
+    while cut < counts.len() && counts[cut] <= room {
+        room -= counts[cut];
+        cut += 1;
+    }
+    ranks
+        .iter()
+        .map(|&rank| {
+            let rank = usize::from(rank);
+            if rank < cut {
+                true
+            } else if rank == cut && room > 0 {
+                room -= 1;
+                true
+            } else {
+                false
+            }
+        })
+        .collect()
+}
+
+/// A view with its sines and cosines worked out: placing a point is a few multiplications.
+#[derive(Clone, Copy, Debug)]
+pub struct Projector {
+    view: Overview,
+    sin_yaw: f64,
+    cos_yaw: f64,
+    sin_tilt: f64,
+    cos_tilt: f64,
+}
+
+impl Projector {
+    /// A point of the course (whole 16.16 numbers) in the view, from the middle of the screen
+    /// (pixels, y down).
+    pub fn place(&self, p: Point) -> Placed {
+        self.place_units(p.map(|v| f64::from(v) / f64::from(UNIT)))
+    }
+
+    fn place_units(&self, p: [f64; 3]) -> Placed {
+        let view = &self.view;
+        let (dx, dz) = (p[0] - view.centre[0], p[2] - view.centre[1]);
+        let (across, along) = (
+            dx * self.cos_yaw - dz * self.sin_yaw,
+            dx * self.sin_yaw + dz * self.cos_yaw,
+        );
+        let up = p[1] - view.height;
+        Placed {
+            at: [
+                across * view.zoom,
+                -(along * self.sin_tilt + up * self.cos_tilt) * view.zoom,
+            ],
+            depth: up * self.sin_tilt - along * self.cos_tilt,
+        }
     }
 }
 
@@ -329,5 +397,27 @@ mod tests {
         assert_eq!(v.tilt, LEAST_TILT);
         v.tilt_by(9.0);
         assert_eq!(v.tilt, STRAIGHT_DOWN);
+    }
+
+    #[test]
+    fn the_projector_places_points_as_the_view_does() {
+        let mut view = Overview::fitting(&bounds(), [800.0, 600.0]);
+        view.yaw = 0.7;
+        view.tilt = 0.9;
+        let projector = view.projector();
+        for p in [point(10.0, 3.0, 20.0), point(-90.0, 15.0, 400.0)] {
+            assert_eq!(projector.place(p), view.place(p));
+        }
+    }
+
+    #[test]
+    fn too_many_faces_keep_the_lowest_ranks_and_the_first_of_the_cut_rank() {
+        let ranks = [2, 0, 1, 1, 0, 2, 1];
+        assert_eq!(keep_lowest_ranks(&ranks, 10), vec![true; 7]);
+        assert_eq!(
+            keep_lowest_ranks(&ranks, 4),
+            [false, true, true, true, true, false, false]
+        );
+        assert_eq!(keep_lowest_ranks(&ranks, 0), vec![false; 7]);
     }
 }
