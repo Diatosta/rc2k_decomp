@@ -457,7 +457,7 @@ of the views raises the camera by the bias the game gives it). The same holds fo
 a checkpoint whose nearest camera is more than 52 m (the first set) or 78 m (the second) away, or cannot see it, is given a camera of
 its own, and a stage's camera that is under the road's land or behind a face the builder made, and for which there is no place for
 another, is taken away. The report counts the cameras laid, those taken away and the checkpoints left with none that sees them. Both
-sets keep to the game's list of 2048 faces; a rally that would pass it is refused.
+sets keep to the game's list of 2048 faces (the game drops the rest without a word, and Kielder's stages alone hold more than that in the first set): a set over it gives up first the cameras no checkpoint looks through, then those the fewest do.
 
 ## The editor's queries and world overlays
 

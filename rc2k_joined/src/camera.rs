@@ -667,7 +667,7 @@ pub fn lay(
     }
     // The game lists 2048 cameras to a set and drops the rest, in the order of the faces. A set
     // over it gives up the cameras no checkpoint of the route has for its nearest (they are never
-    // looked through), the farthest from the route first.
+    // looked through), then those the fewest checkpoints look through.
     let route_places = &whole.places;
     for spec in &SETS {
         let cameras: Vec<usize> = (0..image.faces.len())
@@ -680,34 +680,29 @@ pub fn lay(
             .iter()
             .map(|&n| metres(image.points[dword(&image.faces[n], 4) as usize]))
             .collect();
-        let mut used = vec![false; cameras.len()];
-        let mut reach = vec![f64::MAX; cameras.len()];
+        let mut uses = vec![0usize; cameras.len()];
         for &place in route_places {
             let nearest = (0..cameras.len())
                 .map(|k| (k, flat_distance(at[k], place)))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((k, _)) = nearest {
-                used[k] = true;
+                uses[k] += 1;
             }
         }
-        for (k, &camera) in at.iter().enumerate() {
-            reach[k] = route_places
-                .iter()
-                .map(|&p| flat_distance(camera, p))
-                .fold(f64::MAX, f64::min);
-        }
-        let mut unused: Vec<usize> = (0..cameras.len()).filter(|&k| !used[k]).collect();
-        unused.sort_by(|&a, &b| reach[b].total_cmp(&reach[a]));
+        // The fewest uses first; of those, the one farthest from the route.
+        let reach: Vec<f64> = at
+            .iter()
+            .map(|&camera| {
+                route_places
+                    .iter()
+                    .map(|&p| flat_distance(camera, p))
+                    .fold(f64::MAX, f64::min)
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..cameras.len()).collect();
+        order.sort_by(|&a, &b| uses[a].cmp(&uses[b]).then(reach[b].total_cmp(&reach[a])));
         let excess = cameras.len() - MOST_PER_SET;
-        if unused.len() < excess {
-            return Err(BuildError::new(format!(
-                "{} replay cameras of kind {:#04x}, {} of them in use: the game lists {MOST_PER_SET} at most",
-                cameras.len(),
-                spec.kind,
-                cameras.len() - unused.len()
-            )));
-        }
-        let drop: HashSet<usize> = unused.iter().take(excess).map(|&k| cameras[k]).collect();
+        let drop: HashSet<usize> = order.iter().take(excess).map(|&k| cameras[k]).collect();
         image.retain_faces(|n, _| !drop.contains(&n));
         report.trimmed += excess;
     }
