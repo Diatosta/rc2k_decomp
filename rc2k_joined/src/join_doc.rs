@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use super::BuildError;
 use super::join_edit::{
-    AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesSwitchesText, FacesTextureText,
-    MergeAt, MergeText, QuadText, TextureText,
+    AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
+    FacesTextureText, MergeAt, MergeText, QuadText, TextureText,
 };
 use super::joins::{GroundText, LightText, RunText, TreeWallText};
 
@@ -35,6 +35,8 @@ pub enum Entry {
     CornerLight(CornerLightText),
     FacesTexture(FacesTextureText),
     FacesSwitches(FacesSwitchesText),
+    FacesOver(FacesOverText),
+    CornerOpacity(CornerLightText),
     Run(RunText),
     Ground(GroundText),
     TreeWall(TreeWallText),
@@ -113,9 +115,30 @@ impl Entry {
                     .join(", ")
             ),
             Entry::FacesTexture(t) => format!(
-                "texture {} on {}",
+                "texture {}{} on {}",
                 t.texture,
+                if t.first_only { " (own picture)" } else { "" },
                 t.faces.iter().map(name).collect::<Vec<_>>().join(", ")
+            ),
+            Entry::FacesOver(o) => format!(
+                "picture over {} on {}",
+                o.texture
+                    .map_or("taken off".to_owned(), |t| format!("texture {t}")),
+                o.faces.iter().map(name).collect::<Vec<_>>().join(", ")
+            ),
+            Entry::CornerOpacity(c) => format!(
+                "opacity {} of {}",
+                match (c.to, c.step) {
+                    (Some(to), _) => format!("set to {to}"),
+                    (None, Some(step)) if step < 0 => format!("lowered by {}", -step),
+                    (None, Some(step)) => format!("raised by {step}"),
+                    (None, None) => "unchanged".to_owned(),
+                },
+                c.corners
+                    .iter()
+                    .map(|k| format!("corner {} of {}", k.corner, name(&k.face)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Entry::FacesSwitches(f) => format!(
                 "switches {} on {}",
@@ -218,8 +241,13 @@ impl Entry {
                 }
                 out
             }
-            Entry::CornerLight(c) => {
-                let mut out = String::from("[[join.corner_light]]\n");
+            Entry::CornerLight(c) | Entry::CornerOpacity(c) => {
+                let table = if matches!(self, Entry::CornerLight(_)) {
+                    "corner_light"
+                } else {
+                    "corner_opacity"
+                };
+                let mut out = format!("[[join.{table}]]\n");
                 if let Some(to) = c.to {
                     out.push_str(&format!("to = {to}\n"));
                 }
@@ -228,7 +256,7 @@ impl Entry {
                 }
                 for k in &c.corners {
                     out.push_str(&format!(
-                        "[[join.corner_light.corner]]\n{}corner = {}\n",
+                        "[[join.{table}.corner]]\n{}corner = {}\n",
                         body(&k.face),
                         k.corner
                     ));
@@ -237,8 +265,21 @@ impl Entry {
             }
             Entry::FacesTexture(t) => {
                 let mut out = format!("[[join.faces_texture]]\ntexture = {}\n", t.texture);
+                if t.first_only {
+                    out.push_str("first_only = true\n");
+                }
                 for face in &t.faces {
                     out.push_str(&format!("[[join.faces_texture.face]]\n{}", body(face)));
+                }
+                out
+            }
+            Entry::FacesOver(o) => {
+                let mut out = String::from("[[join.faces_over]]\n");
+                if let Some(texture) = o.texture {
+                    out.push_str(&format!("texture = {texture}\n"));
+                }
+                for face in &o.faces {
+                    out.push_str(&format!("[[join.faces_over.face]]\n{}", body(face)));
                 }
                 out
             }
@@ -654,11 +695,33 @@ mod tests {
             Entry::FacesTexture(FacesTextureText {
                 faces: vec![key(5), key(6)],
                 texture: 32193,
+                first_only: false,
+            }),
+            Entry::FacesTexture(FacesTextureText {
+                faces: vec![key(5)],
+                texture: 32194,
+                first_only: true,
             }),
             Entry::FacesSwitches(FacesSwitchesText {
                 faces: vec![key(5)],
                 set: 0xC00,
                 clear: 0x1000,
+            }),
+            Entry::FacesOver(FacesOverText {
+                faces: vec![key(5), key(6)],
+                texture: Some(32193),
+            }),
+            Entry::FacesOver(FacesOverText {
+                faces: vec![key(6)],
+                texture: None,
+            }),
+            Entry::CornerOpacity(CornerLightText {
+                corners: vec![CornerRefText {
+                    face: key(5),
+                    corner: 2,
+                }],
+                to: Some(90),
+                step: None,
             }),
             Entry::Run(RunText {
                 stage: 41,
@@ -708,7 +771,7 @@ mod tests {
         let again = Document::new(&text).unwrap();
         assert_eq!(again.entries([41, 42], false), doc.entries([41, 42], false));
         assert_eq!(again.entries([42, 43], true), doc.entries([42, 43], true));
-        assert_eq!(again.count(), 14);
+        assert_eq!(again.count(), 18);
         assert!(!again.changed());
         // The builder reads the same text: the file is a joins file.
         assert!(text.contains("[[join.quad.corner]]") && text.contains("direction = \"backward\""));

@@ -2,7 +2,9 @@
 //! away (`hide`), a corner of a face moved (`corner`), a face made between corners of others
 //! (`quad`), a face's picture changed (`texture`) and two corners of two faces brought together
 //! (`merge`), the light of faces' corners set or stepped (`corner_light`), and several faces given a
-//! texture of the course's table (`faces_texture`) or switch bits put on or taken off (`faces_switches`).
+//! texture of the course's table (`faces_texture`) or switch bits put on or taken off (`faces_switches`),
+//! and the picture over a face's own put on faces or taken off them (`faces_over`) and its opacity at corners
+//! set or stepped (`corner_opacity`).
 //! Each is applied to the finished course, after every rule of the builder, so what the editor shows is what is changed.
 //!
 //! A face is named so that a rebuilt course finds it again: a face of a stage's own file by the
@@ -16,8 +18,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::course::{
-    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, dword, is_geometry, second_texture_of,
-    set_dword, set_textures, switches, texture_of,
+    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, WAY_BITS, dword, is_geometry,
+    second_texture_of, set_dword, set_second_opacity, set_textures, switches, texture_of,
 };
 use super::inspect::face_corners;
 use super::join_frame::RouteFrame;
@@ -36,6 +38,8 @@ pub const ANY_KIND: u16 = u16::MAX;
 
 /// Where the four corner lights of a face's record begin.
 const LIGHTS_AT: usize = 0x14;
+/// Where a face keeps the opacity of its second picture at its four corners.
+const OPACITY_AT: usize = 0x22;
 
 /// The most lines of notes about edits a report holds.
 const MOST_NOTE_LINES: usize = 100;
@@ -203,12 +207,29 @@ pub enum Edit {
     },
     /// The faces given the texture of the course's table that is of this kind (the first such
     /// entry; a face with a second texture of its own gets it too).
-    FacesTexture { faces: Vec<FaceKey>, kind: u32 },
+    FacesTexture {
+        faces: Vec<FaceKey>,
+        kind: u32,
+        first_only: bool,
+    },
     /// The switch bits `set` put on the faces and `clear` taken off them (a bit in both is set).
     FacesSwitches {
         faces: Vec<FaceKey>,
         set: u16,
         clear: u16,
+    },
+    /// The faces given the picture over their own (the second picture, laid as the first is) of the
+    /// table's texture of this kind, or, with none, rid of it. A face that showed none of it (its
+    /// four opacities 0) shows it whole.
+    FacesOver {
+        faces: Vec<FaceKey>,
+        kind: Option<u32>,
+    },
+    /// The opacity (0 clear .. 255 full) of the picture over the face's own at corners of faces
+    /// (each face's own corner) set to a value or stepped.
+    CornerOpacity {
+        corners: Vec<CornerKey>,
+        opacity: LightBy,
     },
 }
 
@@ -428,7 +449,7 @@ impl CornerLightText {
     }
 }
 
-/// The most faces a `faces_texture` or `faces_switches` entry names.
+/// The most faces a `faces_texture`, `faces_switches` or `faces_over` entry names.
 pub const MOST_FACES: usize = 12;
 
 /// A `faces_texture` entry: the faces (a list of `face` tables) and the kind of the texture they
@@ -440,6 +461,10 @@ pub struct FacesTextureText {
     #[serde(rename = "face")]
     pub faces: Vec<FaceRef>,
     pub texture: u32,
+    /// Only the faces' own picture is given it: a picture over it stays (without this, a face with
+    /// a second picture of its own gets the texture on both, as entries always did).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_only: bool,
 }
 
 /// A `faces_switches` entry: the faces and the switch bits put on (`set`) and taken off (`clear`).
@@ -452,6 +477,17 @@ pub struct FacesSwitchesText {
     pub set: u16,
     #[serde(default)]
     pub clear: u16,
+}
+
+/// A `faces_over` entry: the faces and the kind of the texture they are given as the picture over
+/// their own (none: the picture over their own is taken off).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FacesOverText {
+    #[serde(rename = "face")]
+    pub faces: Vec<FaceRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<u32>,
 }
 
 fn face_keys(faces: &[FaceRef], what: &str) -> Result<Vec<FaceKey>, String> {
@@ -469,7 +505,31 @@ impl FacesTextureText {
         Ok(Edit::FacesTexture {
             faces: face_keys(&self.faces, "a faces texture")?,
             kind: self.texture,
+            first_only: self.first_only,
         })
+    }
+}
+
+impl FacesOverText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::FacesOver {
+            faces: face_keys(&self.faces, "a faces over entry")?,
+            kind: self.texture,
+        })
+    }
+}
+
+impl CornerLightText {
+    /// The entry as an opacity edit (a `corner_opacity` entry has the fields of a corner light:
+    /// the opacity is `to` a value or `step`ped).
+    pub fn opacity_edit(&self) -> Result<Edit, String> {
+        match self.edit()? {
+            Edit::CornerLight { corners, light } => Ok(Edit::CornerOpacity {
+                corners,
+                opacity: light,
+            }),
+            _ => Err("a corner opacity names a corner at least".to_owned()),
+        }
     }
 }
 
@@ -1135,7 +1195,11 @@ fn apply_one(
                 image.faces[n][at] = light.apply(image.faces[n][at]);
             }
         }
-        Edit::FacesTexture { faces, kind } => {
+        Edit::FacesTexture {
+            faces,
+            kind,
+            first_only,
+        } => {
             // The first entry of the table of that kind (the table's empty first entry is none).
             let slot = textures
                 .iter()
@@ -1152,8 +1216,66 @@ fn apply_one(
                 set_textures(
                     &mut image.faces[n],
                     slot,
-                    if second == 0 { second } else { slot },
+                    if second == 0 || *first_only {
+                        second
+                    } else {
+                        slot
+                    },
                 );
+            }
+        }
+        Edit::CornerOpacity { corners, opacity } => {
+            let mut found = Vec::with_capacity(corners.len());
+            for c in corners {
+                if c.corner > 3 {
+                    return Err(format!("face has no corner {}", c.corner));
+                }
+                found.push((find(image, finder, &c.face)?, c.corner));
+            }
+            for (n, k) in found {
+                let face = &mut image.faces[n];
+                let mut now: [u8; 4] = std::array::from_fn(|i| face[OPACITY_AT + i]);
+                now[k] = opacity.apply(now[k]);
+                set_second_opacity(face, now);
+            }
+        }
+        Edit::FacesOver { faces, kind } => {
+            let slot = match kind {
+                None => None,
+                Some(kind) => {
+                    let slot = textures
+                        .iter()
+                        .skip(1)
+                        .position(|k| k == kind)
+                        .map(|at| at + 1)
+                        .ok_or_else(|| format!("the course's textures have none of kind {kind}"))?;
+                    Some(u16::try_from(slot).map_err(|_| "texture entry out of range".to_owned())?)
+                }
+            };
+            let found = find_all(image, finder, faces, &find)?;
+            for n in found {
+                let face = &mut image.faces[n];
+                match slot {
+                    Some(slot) => {
+                        // Laid as the face's own picture is; shown whole where it showed none.
+                        face[0x20] = face[0] & 7;
+                        let first = texture_of(face);
+                        set_textures(face, first, slot);
+                        let shown = (0..4).any(|k| {
+                            let byte = face[OPACITY_AT + k];
+                            (if k == 3 { byte & !WAY_BITS } else { byte }) != 0
+                        });
+                        if !shown {
+                            set_second_opacity(face, [0xFF; 4]);
+                        }
+                    }
+                    None => {
+                        face[0x20] = 0;
+                        let first = texture_of(face);
+                        set_textures(face, first, 0);
+                        set_second_opacity(face, [0; 4]);
+                    }
+                }
             }
         }
         Edit::FacesSwitches { faces, set, clear } => {
@@ -1771,6 +1893,7 @@ mod tests {
             edit(Edit::FacesTexture {
                 faces: faces.iter().map(|&f| stage_face(f)).collect(),
                 kind,
+                first_only: false,
             })
         };
         applied(&mut image, &[give(32193, &[1, 2, 2])], &frame);
@@ -1798,6 +1921,108 @@ mod tests {
         assert!(why.contains("none of kind 0"), "{why}");
         let (_, _) = refused(&mut image, give(200, &[3, 99]), &frame);
         assert_eq!(texture_of(&image.faces[c]), 1);
+    }
+
+    #[test]
+    fn a_picture_over_the_face_is_given_shown_whole_faded_by_corner_and_taken_off() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let (a, b) = (
+            image.face_from(41, 1).unwrap(),
+            image.face_from(41, 2).unwrap(),
+        );
+        set_textures(&mut image.faces[a], 1, 0);
+        set_textures(&mut image.faces[b], 1, 0);
+        image.faces[a][0x25] = 0x04;
+        let over = |texture| {
+            edit(Edit::FacesOver {
+                faces: vec![stage_face(1), stage_face(2), stage_face(1)],
+                kind: texture,
+            })
+        };
+        applied(&mut image, &[over(Some(32193))], &frame);
+        for n in [a, b] {
+            // Entry 3 of the table, laid as the face's own is, shown whole.
+            assert_eq!(
+                (
+                    texture_of(&image.faces[n]),
+                    second_texture_of(&image.faces[n])
+                ),
+                (1, 3)
+            );
+            assert_eq!(image.faces[n][0x20], image.faces[n][0] & 7);
+            assert_eq!(image.faces[n][0x22..0x25], [0xFF; 3]);
+        }
+        // The face's direction flags stay with the fourth corner's opacity.
+        assert_eq!(image.faces[a][0x25] & 0x06, 0x04);
+        let fade = Edit::CornerOpacity {
+            corners: vec![
+                CornerKey {
+                    face: stage_face(1),
+                    corner: 1,
+                },
+                CornerKey {
+                    face: stage_face(2),
+                    corner: 3,
+                },
+            ],
+            opacity: LightBy::To(40),
+        };
+        applied(&mut image, &[edit(fade)], &frame);
+        assert_eq!(image.faces[a][0x22..0x25], [0xFF, 40, 0xFF]);
+        assert_eq!(image.faces[b][0x22..0x25], [0xFF; 3]);
+        assert_eq!(image.faces[b][0x25] & !0x06, 40 & !0x06);
+        let step = Edit::CornerOpacity {
+            corners: vec![CornerKey {
+                face: stage_face(1),
+                corner: 1,
+            }],
+            opacity: LightBy::Step(-100),
+        };
+        applied(&mut image, &[edit(step)], &frame);
+        assert_eq!(image.faces[a][0x23], 0);
+        // A picture over taken off leaves the face's own and no opacity.
+        applied(&mut image, &[over(None)], &frame);
+        for n in [a, b] {
+            assert_eq!(second_texture_of(&image.faces[n]), 0);
+            assert_eq!(image.faces[n][0x20], 0);
+            assert_eq!(image.faces[n][0x22..0x25], [0; 3]);
+            assert_eq!(texture_of(&image.faces[n]), 1);
+        }
+        assert_eq!(image.faces[a][0x25] & 0x06, 0x04);
+        let (why, _) = refused(&mut image, over(Some(555)), &frame);
+        assert!(why.contains("none of kind 555"), "{why}");
+    }
+
+    #[test]
+    fn faces_texture_first_only_keeps_a_second_picture() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let a = image.face_from(41, 1).unwrap();
+        set_textures(&mut image.faces[a], 1, 2);
+        let give = |first_only| {
+            edit(Edit::FacesTexture {
+                faces: vec![stage_face(1)],
+                kind: 32193,
+                first_only,
+            })
+        };
+        applied(&mut image, &[give(true)], &frame);
+        assert_eq!(
+            (
+                texture_of(&image.faces[a]),
+                second_texture_of(&image.faces[a])
+            ),
+            (3, 2)
+        );
+        applied(&mut image, &[give(false)], &frame);
+        assert_eq!(
+            (
+                texture_of(&image.faces[a]),
+                second_texture_of(&image.faces[a])
+            ),
+            (3, 3)
+        );
     }
 
     #[test]
@@ -1841,7 +2066,11 @@ mod tests {
             toml::from_str(&format!("texture = 32193\n{face}")).unwrap();
         assert!(matches!(
             texture.edit(),
-            Ok(Edit::FacesTexture { kind: 32193, .. })
+            Ok(Edit::FacesTexture {
+                kind: 32193,
+                first_only: false,
+                ..
+            })
         ));
         let switch: FacesSwitchesText = toml::from_str(&format!("set = 3072\n{face}")).unwrap();
         assert!(matches!(

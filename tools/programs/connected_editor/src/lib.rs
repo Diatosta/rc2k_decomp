@@ -21,13 +21,15 @@ use rc2k_joined::editor_mode::{
 };
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
-    ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesSwitchesText,
-    FacesTextureText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, TextureText,
+    ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
+    FacesSwitchesText, FacesTextureText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
+    MergeText, TextureText,
 };
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, HostEditIn, OpenIn, TranslateIn};
+use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ParsedEntry, PopupItem, entries_reply, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
@@ -545,6 +547,9 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
                 Entry::FacesTexture(FacesTextureText {
                     faces: names,
                     texture: *kind,
+                    // The editor's own texture list sets the face's own picture; a picture over
+                    // it is set apart.
+                    first_only: true,
                 })
             },
             format!("faces given the texture of kind {kind}"),
@@ -567,6 +572,28 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
                 }
             ),
         ),
+        HostEditIn::OverTexture { kind, faces, .. } => faces_entries(
+            faces,
+            |names| {
+                Entry::FacesOver(FacesOverText {
+                    faces: names,
+                    texture: Some(*kind),
+                })
+            },
+            format!("faces given the picture over of kind {kind}"),
+        ),
+        HostEditIn::OverRemove { faces } => faces_entries(
+            faces,
+            |names| {
+                Entry::FacesOver(FacesOverText {
+                    faces: names,
+                    texture: None,
+                })
+            },
+            "picture over taken off faces".to_owned(),
+        ),
+        HostEditIn::OverOpacity(value) => opacity_places(Opacity::To(*value)),
+        HostEditIn::OverFade => opacity_places(Opacity::Fade),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
@@ -893,6 +920,79 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
     ])
 }
 
+/// What the picture over the faces' own is given at the picked corners.
+#[derive(Clone, Copy)]
+enum Opacity {
+    /// This opacity at every picked corner.
+    To(u8),
+    /// An opacity along the picked places: clear at the first, full at the last.
+    Fade,
+}
+
+/// The picked places' corners given the opacity of the picture over their faces' own: entries
+/// (twelve corners to an entry) for the corners that are to have one value, each value its own.
+fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
+    let mut points = Points::default();
+    let sources = info()?.sources;
+    let places = picked_places(&mut points)
+        .map_err(|_| "pick corner places first (Tab for corners)".to_owned())?;
+    let values: Vec<u8> = match opacity {
+        Opacity::To(v) => vec![v; places.len()],
+        Opacity::Fade => {
+            let at: Vec<[i32; 3]> = places.iter().map(|(_, place)| *place).collect();
+            fade::along(&at).ok_or("pick two places at least, apart, to fade between")?
+        }
+    };
+    // The corners of the places that get one value go together.
+    let mut by_value: Vec<(u8, Vec<(FaceRecord, usize)>)> = Vec::new();
+    for ((here, _), value) in places.into_iter().zip(values) {
+        match by_value.iter_mut().find(|(v, _)| *v == value) {
+            Some((_, corners)) => corners.extend(here),
+            None => by_value.push((value, here)),
+        }
+    }
+    let mut ops = Vec::new();
+    let mut corners_set = 0;
+    for (value, corners) in &by_value {
+        for chunk in corners.chunks(doc_entries::MOST_MERGED) {
+            let mut refs = Vec::new();
+            let mut names = Vec::new();
+            for (f, corner) in chunk {
+                let name = name_of(f, &sources, &points)?;
+                refs.push(CornerRefText {
+                    face: name.clone(),
+                    corner: *corner,
+                });
+                names.push(name);
+            }
+            corners_set += refs.len();
+            let names: Vec<&FaceRef> = names.iter().collect();
+            ops.push(entry_op(
+                Entry::CornerOpacity(CornerLightText {
+                    corners: refs,
+                    to: Some(*value),
+                    step: None,
+                }),
+                &names,
+            )?);
+        }
+    }
+    let words = match opacity {
+        Opacity::To(v) => format!("set to {v}"),
+        Opacity::Fade => "faded along the picked places".to_owned(),
+    };
+    Ok(vec![
+        Op::Group {
+            label: "opacity of the picture over".into(),
+            ops,
+        },
+        status(
+            format!("the picture over {corners_set} corner(s): opacity {words}"),
+            false,
+        ),
+    ])
+}
+
 /// The light the panel's numbers ask for: the value, or the step (up or down).
 fn panel_light(command: &str) -> Result<LightBy, String> {
     let (light, step) = TASTE.with(|t| {
@@ -1058,6 +1158,16 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
             .corners
             .iter()
             .map(|k| ("lit", k.face.clone(), YELLOW))
+            .collect(),
+        Entry::CornerOpacity(c) => c
+            .corners
+            .iter()
+            .map(|k| ("faded", k.face.clone(), YELLOW))
+            .collect(),
+        Entry::FacesOver(o) => o
+            .faces
+            .iter()
+            .map(|f| ("picture over", f.clone(), BLUE))
             .collect(),
         Entry::Merge(m) => m
             .corners

@@ -107,6 +107,8 @@ pub fn mode() -> ModeSpec {
             default_on: true,
             valid_for: OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
         }],
-        host_edits: HostEdits(HostEdits::TEXTURE | HostEdits::SWITCHES | HostEdits::LIGHT),
+        host_edits: HostEdits(
+            HostEdits::TEXTURE | HostEdits::SWITCHES | HostEdits::LIGHT | HostEdits::OVER,
+        ),
     }
 }
