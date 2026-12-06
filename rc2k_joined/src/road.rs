@@ -193,6 +193,8 @@ pub struct EndFade {
     /// turn at the join (`Profile::rim_cycle`), the nearest to it first: where there are some,
     /// the first station of the verge on that side is laid in them near the join (`cycle_style`).
     pub cycle: [Vec<Style>; 2],
+    /// The same for the edge strips (`Profile::edge_cycle`): each strip's face is laid in them.
+    pub edge_cycle: [Vec<Style>; 2],
 }
 
 impl EndFade {
@@ -212,13 +214,12 @@ impl EndFade {
     /// being the fade's. None where the stage has no cycle on the side, or past the fade.
     fn cycle_style(
         &self,
-        side: usize,
+        cycle: &[Style],
         along: f64,
         total: f64,
         row_length: f64,
         draw: f64,
     ) -> Option<Style> {
-        let cycle = &self.cycle[side];
         let share = self.share(along, total)?;
         if cycle.is_empty() || !(0.0..1.0).contains(&share) || draw >= 1.0 - share {
             return None;
@@ -234,6 +235,18 @@ impl EndFade {
         (room >= END_FADE_LEAST).then_some(room)
     }
 
+    /// The metres from the join the stage's own pictures are kept for on a road of `total` metres
+    /// (the first step's), while the road still eases from the width the stage's end has: none
+    /// where the road has not room for them and the whole fade.
+    fn hold(total: f64) -> f64 {
+        let hold = CUT_FROM + ROAD_EASE;
+        if (total - FADE_LENGTH) / 2.0 >= hold + END_FADE_LENGTH {
+            hold
+        } else {
+            0.0
+        }
+    }
+
     /// The share (0 at the join, to 1) at `along` metres of a road of `total`, and half a step
     /// further from the join (`dithered_step`): none outside.
     fn share_at(&self, along: f64, total: f64) -> Option<f64> {
@@ -246,7 +259,14 @@ impl EndFade {
     /// far side of the join, above 1 beyond the fade); none where the road has no room for one.
     fn share(&self, along: f64, total: f64) -> Option<f64> {
         let length = Self::length(total)?;
-        Some(self.metres_from_join(along, total) / length)
+        let hold = Self::hold(total);
+        let metres = self.metres_from_join(along, total);
+        let metres = if metres > 0.0 {
+            (metres - hold).max(0.0)
+        } else {
+            metres
+        };
+        Some(metres / length)
     }
 
     /// `style`, a ground band's at the road's own, with the pictures and the light of a place in
@@ -350,10 +370,10 @@ const LAND_LEAST: f64 = 0.05;
 const FLOOR_STATIONS: usize = 5;
 /// The land beside the ground is one face across up to this many times the stages' face width
 /// (`LAND_FACE`); wider it is split into the fewest equal faces no wider than that.
-const SHOULDER_FACES_WIDE: f64 = 2.0;
+const SHOULDER_FACES_WIDE: f64 = 1.5;
 /// The most stations between the ground's edge and a wall's foot (the land between is that many
 /// plus one faces).
-const SHOULDER_STATIONS: usize = 5;
+const SHOULDER_STATIONS: usize = 7;
 /// How far, in metres, a wall's shade reaches over the land before it: the stages' land is dark at
 /// the wall's foot and as bright as the open land by about this far from it.
 const FOOT_SHADE_REACH: f64 = 4.0;
@@ -364,6 +384,11 @@ const FOOT_DRAW: f64 = 0.35;
 /// The metres over which the road's ground eases from the stage's own at a join into the road's
 /// own shape.
 const MEET: f64 = 80.0;
+/// The metres, beyond `CUT_FROM`, over which the road's width eases from the width the stage's end
+/// has (often a flare a stage widens its road to at its end) to the road's own: the land's meeting
+/// is longer, the road itself narrows sooner so that a flare is not carried on as a road far wider
+/// than the stage's. The stage's own pictures of the ground are kept for as far.
+const ROAD_EASE: f64 = 40.0;
 /// A wall lower than this (metres) has no faces.
 const WALL_LEAST: f64 = 0.15;
 /// The metres of road a fence takes to run from where the stage has it to the road's wall, for
@@ -1328,7 +1353,7 @@ impl<'a> Terrain<'a> {
         let shoulder_to = wall_left - ground;
         let foot = blended(ground + shoulder_to, own(shoulder_to, 1)) - lower;
         // The land is one face across until it is much wider than the stages' faces (their picture
-        // laid over it once); wider it is the fewest equal faces none wider than twice theirs (a
+        // laid over it once); wider it is the fewest equal faces none wider than one and a half times theirs (a
         // picture over one wide face would be streaks), the stations that are not needed meeting
         // at the wall's foot; each is as high as the stage's land is there.
         let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
@@ -1774,7 +1799,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         let strip = edge - road;
         for (k, profile) in [spec.from_profile, spec.to_profile].into_iter().enumerate() {
             let metres = if k == 0 { c.along } else { total - c.along };
-            let share = 1.0 - smooth((metres - CUT_FROM).max(0.0) / terrain.meet[k]);
+            let share = 1.0 - smooth((metres - CUT_FROM).max(0.0) / terrain.meet[k].min(ROAD_EASE));
             road = lerp(road, profile.join_road_half, share);
         }
         edge = road + strip;
@@ -2071,10 +2096,21 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 }
             })
             .then_some(usize::from(b < centre_band));
-            let cycle_pick = cycle_side.and_then(|side| {
+            // The edge strips go in the stage's cycle of its own strip.
+            let edge_side = match band {
+                Band::EdgeLeft => Some(0),
+                Band::EdgeRight => Some(1),
+                _ => None,
+            };
+            let cycle_pick = cycle_side.or(edge_side).and_then(|side| {
                 let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
                 spec.ends.iter().flatten().find_map(|end| {
-                    let picture = end.cycle_style(side, row_middle, total, row_length, draw)?;
+                    let cycle = if edge_side.is_some() {
+                        &end.edge_cycle[side]
+                    } else {
+                        &end.cycle[side]
+                    };
+                    let picture = end.cycle_style(cycle, row_middle, total, row_length, draw)?;
                     let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
                     let light = f64::from(picture.light)
                         + (f64::from(style.light) - f64::from(picture.light)) * share;
@@ -2082,6 +2118,27 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                         light: light.round().clamp(0.0, 255.0) as u8,
                         ..picture
                     })
+                })
+            });
+            // Beyond the end's fade the stage nearer (up to the road's middle) lays its edge strip's
+            // pictures along the road in the cycle it has at the join, row after row from it. (The
+            // land beside has its own band of pictures on the stage, at other places across and on
+            // another slope: only the strip, whose place is the road's edge, is carried on.)
+            let cycle_pick = cycle_pick.or_else(|| {
+                let side = edge_side?;
+                let cycle = &dominant.edge_cycle[side];
+                let metres = if t < 0.5 {
+                    row_middle
+                } else {
+                    total - row_middle
+                };
+                let row = (metres / row_length).floor() as usize;
+                let picture = cycle.get(
+                    (cycle.len().checked_sub(1)? + cycle.len() - row % cycle.len()) % cycle.len(),
+                )?;
+                Some(Style {
+                    light: style.light,
+                    ..*picture
                 })
             });
             let (mix, style) = match cycle_pick {
@@ -3099,7 +3156,9 @@ mod tests {
         let wide = lefts(200.0);
         let faces: Vec<f64> = wide.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(
-            faces.iter().all(|&w| w <= 2.0 * LAND_FACE + 1e-9),
+            faces
+                .iter()
+                .all(|&w| w <= SHOULDER_FACES_WIDE * LAND_FACE + 1e-9),
             "{wide:?}"
         );
         assert!(
@@ -4111,6 +4170,7 @@ mod tests {
             first,
             last,
             cycle: [Vec::new(), Vec::new()],
+            edge_cycle: [Vec::new(), Vec::new()],
         }
     }
 
@@ -4130,6 +4190,9 @@ mod tests {
                 .count()
         };
         let (first, last) = (472.0, 2400.0);
+        // The stage's own pictures are held while the road eases from the stage's end's width
+        // (the first step's), and the steps follow over the stretch after.
+        let hold = CUT_FROM + ROAD_EASE;
         let quarter = END_FADE_LENGTH / 4.0;
         // Each step has its own texture over its quarter of the stretch and mixes with its
         // neighbours' half a quarter into theirs, never further: from the join the steps follow in
@@ -4137,7 +4200,13 @@ mod tests {
         let reach = quarter / 2.0;
         for k in 0..4 {
             let t = 40 + k as u8;
-            let (a, b) = (first + k as f64 * quarter, first + (k + 1) as f64 * quarter);
+            let a = first
+                + if k == 0 {
+                    0.0
+                } else {
+                    hold + k as f64 * quarter
+                };
+            let b = first + hold + (k + 1) as f64 * quarter;
             assert!(count(t, a + 1.0, b - 1.0) > 5, "start step {k}");
             assert_eq!(count(t, first, a - reach - 1.0), 0, "start step {k} before");
             assert_eq!(count(t, b + reach + 1.0, last), 0, "start step {k} after");
@@ -4145,7 +4214,13 @@ mod tests {
         // At the finish the steps run the other way from the join.
         for k in 0..4 {
             let t = 60 + k as u8;
-            let (a, b) = (last - (k + 1) as f64 * quarter, last - k as f64 * quarter);
+            let a = last - hold - (k + 1) as f64 * quarter;
+            let b = last
+                - if k == 0 {
+                    0.0
+                } else {
+                    hold + k as f64 * quarter
+                };
             assert!(count(t, a + 1.0, b - 1.0) > 5, "finish step {k}");
             assert_eq!(
                 count(t, first, a - reach - 1.0),
@@ -4155,8 +4230,8 @@ mod tests {
             assert_eq!(count(t, b + reach + 1.0, last), 0, "finish step {k} after");
         }
         // Beyond the stretch the verge is the profile's own.
-        assert!(count(23, first + END_FADE_LENGTH + 10.0, first + 800.0) > 50);
-        assert_eq!(count(40, first + END_FADE_LENGTH + 10.0, last), 0);
+        assert!(count(23, first + hold + END_FADE_LENGTH + 10.0, first + 800.0) > 50);
+        assert_eq!(count(40, first + hold + END_FADE_LENGTH + 10.0, last), 0);
         // The steps mix with no line where one gives way to the other: between two steps' middles
         // a face has the nearer step's picture and the next one's laid over it, the share of the
         // next going up smoothly along the road.
@@ -4239,9 +4314,41 @@ mod tests {
         for (&(row, _), &texture) in &seen {
             let expected = 70 + (2 - row.rem_euclid(3)) as u8;
             assert_eq!(texture, expected, "row {row}");
-            assert!((row as f64) < END_FADE_LENGTH / ROW, "row {row}");
+            assert!(
+                (row as f64) < (CUT_FROM + ROAD_EASE + END_FADE_LENGTH) / ROW,
+                "row {row}"
+            );
         }
         assert!(seen.contains_key(&(0, *sides.iter().next().unwrap())));
+    }
+
+    #[test]
+    fn the_edge_strip_beside_a_join_goes_on_in_the_order_the_stage_lays_its_pictures() {
+        let (from, to) = (walled(31), walled(32));
+        let mut start = a_verge_fade(RoadEnd::Start, 40, 4, &from);
+        let pictures = |texture: u8| {
+            let mut style = from.edge[0];
+            style.texture = texture;
+            style.template[1] = texture;
+            style
+        };
+        start.edge_cycle = [vec![pictures(80), pictures(81)], Vec::new()];
+        let ends = [Some(start), None];
+        let (image, first) = built_by_hand(&from, &to, None, ends, [None; 2], Vec::new()).unwrap();
+        let join = 472.0;
+        let mut seen = std::collections::BTreeMap::new();
+        for texture in [80, 81] {
+            for f in faces_of(&image, first, texture) {
+                let along = f.iter().map(|c| c[0]).sum::<f64>() / 4.0;
+                let row = ((along - join) / ROW).floor() as i64;
+                assert_eq!(seen.insert(row, texture), None, "row {row}");
+            }
+        }
+        assert!(seen.len() >= 8, "{seen:?}");
+        for (&row, &texture) in &seen {
+            assert_eq!(texture, 80 + (1 - row.rem_euclid(2)) as u8, "row {row}");
+        }
+        assert!(seen.contains_key(&0));
     }
 
     #[test]
@@ -4313,13 +4420,16 @@ mod tests {
         // far end; the share is 0 at the join.
         let share = fade.share_at(1999.0, 2000.0).unwrap();
         assert!(share < 0.01);
+        // The stage's own pictures are kept for the first metres, where the road still eases.
+        let hold = CUT_FROM + ROAD_EASE;
+        assert_eq!(fade.share_at(2000.0 - hold, 2000.0), Some(0.0));
         // Half a step (an eighth of the stretch) further out the plain pictures begin.
-        assert_eq!(fade.share_at(2000.0 - END_FADE_LENGTH * 1.2, 2000.0), None);
-        assert!(
-            fade.share_at(2000.0 - END_FADE_LENGTH + 1.0, 2000.0)
-                .unwrap()
-                > 0.99
+        let far = hold + END_FADE_LENGTH;
+        assert_eq!(
+            fade.share_at(2000.0 - far - 0.2 * END_FADE_LENGTH, 2000.0),
+            None
         );
+        assert!(fade.share_at(2000.0 - far + 1.0, 2000.0).unwrap() > 0.99);
     }
 
     #[test]

@@ -393,6 +393,9 @@ pub struct Profile {
     /// face by face in a cycle (`land_cycle`): for each side (`[left, right]`) the pictures in the
     /// order they follow from the end into the stage, none where the land has no cycle.
     pub rim_cycle: [Vec<Style>; 2],
+    /// The same for the edge strip itself (the faces that border the road): for each side the
+    /// pictures it lays in turn at the join, the nearest first, none where it lays no cycle.
+    pub edge_cycle: [Vec<Style>; 2],
     /// The terrain's face (what the walls' styles fall back on; the road has no terrain).
     pub terrain: Style,
     /// The hedge wall's face, where there are walls.
@@ -496,10 +499,12 @@ impl Profile {
                 .join(",")
         };
         let lumps = format!(
-            "{lumps}, hills {} m, {others}, land cycle left [{}] right [{}]",
+            "{lumps}, hills {} m, {others}, land cycle left [{}] right [{}], edge cycle left [{}] right [{}]",
             hills.join(" "),
             cycle(&self.rim_cycle[0]),
-            cycle(&self.rim_cycle[1])
+            cycle(&self.rim_cycle[1]),
+            cycle(&self.edge_cycle[0]),
+            cycle(&self.edge_cycle[1])
         );
         format!(
             "road {} to {:.1} m, edge {} / {} to {:.1} m, verge {} to {:.1} m, terrain {}, {}, land rising {} (ripple {:.2} m, {}), {}, {} objects in {:.0} m",
@@ -578,6 +583,7 @@ impl Profile {
         styles.extend(self.edge.iter_mut());
         styles.extend(self.rim.iter_mut().flatten());
         styles.extend(self.rim_cycle.iter_mut().flatten());
+        styles.extend(self.edge_cycle.iter_mut().flatten());
         styles.extend(self.wall.as_mut());
         styles.extend(self.crown.iter_mut().map(|c| &mut c.0));
         // The barriers the join's sides have (a fence, the tree wall behind it): their pictures
@@ -618,6 +624,7 @@ impl Profile {
             centre_half: None,
             rim: [None; BANDS],
             rim_cycle: [Vec::new(), Vec::new()],
+            edge_cycle: [Vec::new(), Vec::new()],
             terrain: Style {
                 switches: 0xC0,
                 ..style
@@ -776,6 +783,7 @@ pub fn measure(image: &CourseImage, chain: &[usize], end: End, furniture: &HashS
         let styles = rim.styles();
         profile.rim = std::array::from_fn(|band| styles[band].copied());
         profile.rim_cycle = rim.rim_cycle;
+        profile.edge_cycle = rim.edge_cycle;
     }
     if let Some(half) = measure_between(image, chain, end, furniture, (0.0, JOIN_WINDOW))
         .and_then(|at| at.centre_half)
@@ -1059,9 +1067,13 @@ fn measure_between(
     // strip on a side has the other side's.
     let any_edge = style_of(&edge_of(None), road);
     let verge = style_of(&land_styles, any_edge);
-    let rim_cycle = land_seen.map(|seen| {
+    let rim_cycle = land_seen.clone().map(|seen| {
         let land: Vec<LandSeen> = seen.into_iter().filter(|s| !is_edge(s.inner)).collect();
         land_cycle(&land, verge)
+    });
+    let edge_cycle = land_seen.map(|seen| {
+        let strip: Vec<LandSeen> = seen.into_iter().filter(|s| is_edge(s.inner)).collect();
+        land_cycle(&strip, any_edge)
     });
     let edge = [Some(true), Some(false)].map(|left| style_of(&edge_of(left), any_edge));
     let edge_half = median(
@@ -1185,6 +1197,7 @@ fn measure_between(
         centre_half,
         rim: [None; BANDS],
         rim_cycle,
+        edge_cycle,
         terrain,
         wall,
         wall_height,
