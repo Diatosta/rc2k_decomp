@@ -23,6 +23,10 @@
 //! "SKIN"  (optional) pictures put in places of the settings' picture lists that the stage leaves empty
 //!         (the pictures its added objects are drawn with): a u32 count and for each the kind the
 //!         place is of (u32, as `SKIN_KINDS`) and the picture's number (u32)
+//! "AIDS"  (optional) the ids (`mod/name`) of the models and pictures mods add that the entries above name:
+//!         a u32 count and for each a byte length and the id's bytes. An entry of "OBJS" (its kind),
+//!         "SKIN" (its picture) or "PICS" names one by `ASSET_FLAG` or its place in this list. The
+//!         game's numbers for added assets are never written (see `mods::added`).
 //! ```
 //!
 //! The course is the game's own layout so that everything that reads a face finds its texture in
@@ -31,6 +35,7 @@
 
 use super::faces::{BYTE_TEXTURES, MOST_TEXTURES};
 use crate::Invalid;
+use crate::mods::added::Assets;
 
 /// The container's first four bytes.
 pub const MAGIC: [u8; 4] = *b"RC2X";
@@ -49,6 +54,14 @@ const TRAITS: [u8; 4] = *b"TANI";
 /// The object slots' tag, and the skins' tag.
 const OBJECTS: [u8; 4] = *b"OBJS";
 const SKINS: [u8; 4] = *b"SKIN";
+/// The added assets' ids' tag.
+const ASSET_IDS: [u8; 4] = *b"AIDS";
+/// An entry's value with this bit set names an added asset: its place in `Extras::asset_ids` is in the
+/// low bits.
+pub const ASSET_FLAG: u32 = 0x8000_0000;
+/// The most ids (and the longest) a container may carry.
+pub const MOST_ASSET_IDS: usize = 2 * MOST_OBJECT_ENTRIES;
+const MOST_ID_BYTES: usize = 100;
 /// The bytes before the first section.
 const HEAD: usize = 12;
 /// The most extra textures.
@@ -107,6 +120,9 @@ pub struct Extras {
     pub object_slots: Vec<(u8, u32)>,
     /// Pictures (kind, picture) put into places of the stage's picture lists that it leaves empty.
     pub skins: Vec<(u16, u32)>,
+    /// The ids of added assets the slots' kinds, the skins' pictures and the pictures name by
+    /// `ASSET_FLAG` and their place here (instead of a game number: see `named` and `resolved`).
+    pub asset_ids: Vec<String>,
 }
 
 impl Extras {
@@ -121,6 +137,68 @@ impl Extras {
             && self.pictures.is_empty()
             && self.object_slots.is_empty()
             && self.skins.is_empty()
+    }
+
+    /// Whether `value` names an id of this list.
+    fn names_id(&self, value: u32) -> bool {
+        value & ASSET_FLAG != 0 && ((value & !ASSET_FLAG) as usize) < self.asset_ids.len()
+    }
+
+    /// The game numbers of added assets turned into their ids (what is written to a file): `assets`
+    /// says which number is which. Refused, with the reason: an added number no mod in force holds.
+    pub fn named(&mut self, assets: &crate::mods::added::Assets) -> Result<(), String> {
+        use crate::mods::added::Kind;
+        let put = |ids: &mut Vec<String>, kind: Kind, value: &mut u32| -> Result<(), String> {
+            if let Some(id) = assets.id_of(kind, *value)? {
+                let at = match ids.iter().position(|i| i == id) {
+                    Some(at) => at,
+                    None => {
+                        ids.push(id.to_owned());
+                        ids.len() - 1
+                    }
+                };
+                *value = ASSET_FLAG | at as u32;
+            }
+            Ok(())
+        };
+        let mut ids = std::mem::take(&mut self.asset_ids);
+        for (_, kind) in &mut self.object_slots {
+            put(&mut ids, Kind::Model, kind)?;
+        }
+        for (_, picture) in &mut self.skins {
+            put(&mut ids, Kind::Picture, picture)?;
+        }
+        for picture in &mut self.pictures {
+            put(&mut ids, Kind::Picture, picture)?;
+        }
+        self.asset_ids = ids;
+        Ok(())
+    }
+
+    /// The ids turned into the game numbers `assets` gives them now. Refused, with the id named, an
+    /// id no mod in force holds.
+    pub fn resolved(&mut self, assets: &crate::mods::added::Assets) -> Result<(), String> {
+        use crate::mods::added::Kind;
+        let ids = std::mem::take(&mut self.asset_ids);
+        let get = |kind: Kind, value: &mut u32| -> Result<(), String> {
+            if value.checked_shr(31) == Some(1) {
+                let id = ids
+                    .get((*value & !ASSET_FLAG) as usize)
+                    .ok_or("a stage's asset id that is not in its list")?;
+                *value = assets.number_of(kind, id)?;
+            }
+            Ok(())
+        };
+        for (_, kind) in &mut self.object_slots {
+            get(Kind::Model, kind)?;
+        }
+        for (_, picture) in &mut self.skins {
+            get(Kind::Picture, picture)?;
+        }
+        for picture in &mut self.pictures {
+            get(Kind::Picture, picture)?;
+        }
+        Ok(())
     }
 
     /// The pictures the textures' kinds name, each once, in the order of the textures. A kind
@@ -155,6 +233,7 @@ impl Extras {
             .collect();
         kept.object_slots.clone_from(&self.object_slots);
         kept.skins.clone_from(&self.skins);
+        kept.asset_ids.clone_from(&self.asset_ids);
         kept
     }
 
@@ -189,7 +268,7 @@ impl Extras {
             return Some("more pictures than a stage's extended course can add");
         }
         for (n, picture) in self.pictures.iter().enumerate() {
-            if !(1..=LAST_PICTURE).contains(picture) {
+            if !is_picture(*picture) && !self.names_id(*picture) {
                 return Some("a picture number the game has no texture place for");
             }
             if self.pictures[..n].contains(picture) {
@@ -200,7 +279,9 @@ impl Extras {
             return Some("more object slots or skins than a stage's extended course can carry");
         }
         for (n, &(slot, kind)) in self.object_slots.iter().enumerate() {
-            if !OBJECT_SLOTS.contains(&slot) || !(1..=MOST_OBJECT_KIND).contains(&kind) {
+            if !OBJECT_SLOTS.contains(&slot)
+                || !((1..=MOST_OBJECT_KIND).contains(&kind) || self.names_id(kind))
+            {
                 return Some("an object slot or kind the game has none of");
             }
             if self.object_slots[..n].iter().any(|&(s, _)| s == slot) {
@@ -208,12 +289,22 @@ impl Extras {
             }
         }
         for (n, &(kind, picture)) in self.skins.iter().enumerate() {
-            if !SKIN_KINDS.iter().any(|r| r.contains(&kind)) || !is_picture(picture) {
+            if !SKIN_KINDS.iter().any(|r| r.contains(&kind))
+                || !(is_picture(picture) || self.names_id(picture))
+            {
                 return Some("a skin for a kind or a picture the game has no place for");
             }
             if self.skins[..n].iter().any(|&(k, _)| k == kind) {
                 return Some("a skin for one kind twice");
             }
+        }
+        if self.asset_ids.len() > MOST_ASSET_IDS
+            || self
+                .asset_ids
+                .iter()
+                .any(|id| id.len() > MOST_ID_BYTES || crate::mods::added::check_id(id).is_err())
+        {
+            return Some("an asset id that is no id, or more ids than a stage can carry");
         }
         let wide = BYTE_TEXTURES + self.textures.len();
         for texture in &self.textures {
@@ -266,6 +357,7 @@ struct Sections<'a> {
     traits: Option<&'a [u8]>,
     objects: Option<&'a [u8]>,
     skins: Option<&'a [u8]>,
+    ids: Option<&'a [u8]>,
 }
 
 /// The sections of a container.
@@ -298,6 +390,7 @@ fn sections(file: &[u8]) -> Result<Sections<'_>, Invalid> {
             TRAITS => &mut found.traits,
             OBJECTS => &mut found.objects,
             SKINS => &mut found.skins,
+            ASSET_IDS => &mut found.ids,
             _ => {
                 return Err(Invalid(
                     "an extended course with a section this program does not know",
@@ -453,6 +546,25 @@ pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
             })
             .collect();
     }
+    if let Some(body) = found.ids {
+        let what = "the extended course's asset ids do not fill their section";
+        let n = dword(body, 0).ok_or(Invalid(what))? as usize;
+        if n > MOST_ASSET_IDS {
+            return Err(Invalid("an extended course with too many asset ids"));
+        }
+        let mut at = 4;
+        for _ in 0..n {
+            let len = usize::from(*body.get(at).ok_or(Invalid(what))?);
+            let id = body.get(at + 1..at + 1 + len).ok_or(Invalid(what))?;
+            extras
+                .asset_ids
+                .push(String::from_utf8(id.to_vec()).map_err(|_| Invalid(what))?);
+            at += 1 + len;
+        }
+        if at != body.len() {
+            return Err(Invalid(what));
+        }
+    }
     if let Some(why) = extras.problem() {
         return Err(Invalid(why));
     }
@@ -474,6 +586,21 @@ fn section(file: &mut Vec<u8>, tag: &[u8; 4], body: &[u8]) {
 pub fn join(course: &[u8], extras: &Extras) -> Result<Vec<u8>, Invalid> {
     if let Some(why) = extras.problem() {
         return Err(Invalid(why));
+    }
+    let raw_model = extras
+        .object_slots
+        .iter()
+        .any(|&(_, kind)| kind & ASSET_FLAG == 0 && Assets::is_model_kind(kind));
+    let raw_picture = extras
+        .skins
+        .iter()
+        .map(|&(_, picture)| picture)
+        .chain(extras.pictures.iter().copied())
+        .any(|n| n & ASSET_FLAG == 0 && Assets::is_picture_number(n));
+    if raw_model || raw_picture {
+        return Err(Invalid(
+            "a number of an added model or picture written to a course: it is named by its id",
+        ));
     }
     let mut body: Vec<([u8; 4], Vec<u8>)> = Vec::new();
     if !extras.textures.is_empty() {
@@ -535,6 +662,14 @@ pub fn join(course: &[u8], extras: &Extras) -> Result<Vec<u8>, Invalid> {
             skins.extend_from_slice(&picture.to_le_bytes());
         }
         body.push((SKINS, skins));
+    }
+    if !extras.asset_ids.is_empty() {
+        let mut ids = (extras.asset_ids.len() as u32).to_le_bytes().to_vec();
+        for id in &extras.asset_ids {
+            ids.push(id.len() as u8);
+            ids.extend_from_slice(id.as_bytes());
+        }
+        body.push((ASSET_IDS, ids));
     }
     let mut file = Vec::with_capacity(
         HEAD + 8 + course.len() + body.iter().map(|(_, b)| 8 + b.len()).sum::<usize>(),
@@ -604,10 +739,50 @@ mod tests {
     }
 
     #[test]
+    fn added_assets_travel_by_their_ids_and_never_by_number() {
+        let assets = crate::mods::added::Assets::build(&[(
+            &"zed".parse().unwrap(),
+            &crate::mods::added::Added::parse(
+                &"zed".parse().unwrap(),
+                "[[model]]\nname = \"m\"\nfile = \"a.ro3\"\n[[picture]]\nname = \"p\"\nfile = \"b.pcx\"\n",
+                &["a.ro3", "b.pcx"],
+            )
+            .unwrap(),
+        )])
+        .unwrap();
+        let mut extras = Extras {
+            object_slots: vec![(5, 800), (6, 42)],
+            skins: vec![(0x10, 3000)],
+            pictures: vec![3000, 77],
+            ..Extras::default()
+        };
+        assert!(join(&[1], &extras).is_err(), "numbers are not written");
+        extras.named(&assets).unwrap();
+        assert_eq!(extras.asset_ids, ["zed/m", "zed/p"]);
+        let file = join(&[1, 2, 3], &extras).unwrap();
+        let mut back = split(&file).unwrap().extras;
+        assert_eq!(back, extras);
+        back.resolved(&assets).unwrap();
+        assert_eq!(back.object_slots, [(5, 800), (6, 42)]);
+        assert_eq!(back.skins, [(0x10, 3000)]);
+        assert_eq!(back.pictures, [3000, 77]);
+        let mut gone = split(&file).unwrap().extras;
+        let e = gone
+            .resolved(&crate::mods::added::Assets::default())
+            .unwrap_err();
+        assert!(e.contains("zed/m"), "{e}");
+        let mut unknown = Extras {
+            object_slots: vec![(5, 801)],
+            ..Extras::default()
+        };
+        assert!(unknown.named(&assets).is_err());
+    }
+
+    #[test]
     fn object_slots_and_skins_travel_in_the_container() {
         let extras = Extras {
-            object_slots: vec![(5, 42), (0x37, 4000)],
-            skins: vec![(0x10, 300), (0x80, 0xF9F)],
+            object_slots: vec![(5, 42), (0x37, 700)],
+            skins: vec![(0x10, 300), (0x80, 2999)],
             ..Extras::default()
         };
         assert!(!extras.is_empty());

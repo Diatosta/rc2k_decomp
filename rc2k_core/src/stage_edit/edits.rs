@@ -58,6 +58,7 @@ use super::image::{
 };
 use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{opacity_of, put_opacity};
+use crate::mods::added::{Assets, Kind};
 use crate::race::extended_course::{self, Extras, MOST_OBJECT_ENTRIES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -116,24 +117,80 @@ struct FileText {
     opacity: Vec<LightText>,
 }
 
+/// An entry names the game's own object kind by number, or an added model by its id (`model`).
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct ObjectSlotText {
     slot: u8,
-    kind: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
 }
 
+/// A picture by the game's number, or an added picture by its id (`asset`).
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct ObjectSkinText {
     texture_kind: u16,
-    picture: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    picture: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct ObjectPictureText {
-    picture: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    picture: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
+}
+
+/// The game's number an entry names, by number (a game's own) or by an added asset's id.
+fn read_number(
+    kind: Kind,
+    number: Option<u32>,
+    id: Option<&str>,
+    assets: &Assets,
+) -> Result<u32, EditError> {
+    match (number, id) {
+        (Some(_), Some(_)) => Err(EditError::new(
+            "an entry of the edit list names a model or picture by number and by id",
+        )),
+        (None, None) => Err(EditError::new(
+            "an entry of the edit list names no model or picture",
+        )),
+        (Some(n), None) if is_added(kind, n) => Err(EditError::new(format!(
+            "the edit list names the number {n}, which is one of an added {}: name it by its id",
+            kind.word()
+        ))),
+        (Some(n), None) => Ok(n),
+        (None, Some(id)) => assets.number_of(kind, id).map_err(EditError::new),
+    }
+}
+
+fn is_added(kind: Kind, number: u32) -> bool {
+    match kind {
+        Kind::Model => Assets::is_model_kind(number),
+        Kind::Picture => Assets::is_picture_number(number),
+    }
+}
+
+/// How an entry is written: the game's own number, or the id of the added asset the number is.
+fn write_number(
+    kind: Kind,
+    number: u32,
+    assets: &Assets,
+) -> Result<(Option<u32>, Option<String>), EditError> {
+    if !is_added(kind, number) {
+        return Ok((Some(number), None));
+    }
+    match assets.id_of(kind, number).map_err(EditError::new)? {
+        Some(id) => Ok((None, Some(id.to_owned()))),
+        None => Ok((Some(number), None)),
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -425,6 +482,13 @@ impl EditList {
     /// The list read from a file's text. Refused: text that is not the format, another format
     /// number, a face named twice.
     pub fn parse(text: &str) -> Result<Self, EditError> {
+        Self::parse_with(text, &Assets::default())
+    }
+
+    /// The list read from a file's text, with the ids of added models and pictures it names turned
+    /// into the numbers `assets` gives them. Refused, as `parse` does, and an id no mod in force holds,
+    /// or the number of an added asset (a file names those by id).
+    pub fn parse_with(text: &str, assets: &Assets) -> Result<Self, EditError> {
         let file: FileText =
             toml::from_str(text).map_err(|e| EditError::new(format!("the edit list: {e}")))?;
         if file.format != FORMAT {
@@ -462,7 +526,8 @@ impl EditList {
         list.added_points = file.add_point.into_iter().map(|p| p.place).collect();
         list.added_faces = file.add_face;
         for o in file.object_slot {
-            if list.object_slots.insert(o.slot, o.kind).is_some() {
+            let kind = read_number(Kind::Model, o.kind, o.model.as_deref(), assets)?;
+            if list.object_slots.insert(o.slot, kind).is_some() {
                 return Err(EditError::new(format!(
                     "the edit list sets object slot {} twice",
                     o.slot
@@ -470,11 +535,8 @@ impl EditList {
             }
         }
         for o in file.object_skin {
-            if list
-                .object_skins
-                .insert(o.texture_kind, o.picture)
-                .is_some()
-            {
+            let picture = read_number(Kind::Picture, o.picture, o.asset.as_deref(), assets)?;
+            if list.object_skins.insert(o.texture_kind, picture).is_some() {
                 return Err(EditError::new(format!(
                     "the edit list gives texture kind {} a picture twice",
                     o.texture_kind
@@ -482,10 +544,10 @@ impl EditList {
             }
         }
         for o in file.object_picture {
-            if !list.object_pictures.insert(o.picture) {
+            let picture = read_number(Kind::Picture, o.picture, o.asset.as_deref(), assets)?;
+            if !list.object_pictures.insert(picture) {
                 return Err(EditError::new(format!(
-                    "the edit list loads picture {} twice",
-                    o.picture
+                    "the edit list loads picture {picture} twice"
                 )));
             }
         }
@@ -667,6 +729,32 @@ impl EditList {
 
     /// The list as its file's text (faces and points in order).
     pub fn to_text(&self) -> String {
+        self.to_text_with(&Assets::default())
+            .expect("a list that names added models or pictures is written with `to_text_with`")
+    }
+
+    /// The list as its file's text, the added models and pictures it names written by their ids
+    /// (as `assets` says which number is which). Refused: a number of an added asset no mod holds.
+    pub fn to_text_with(&self, assets: &Assets) -> Result<String, EditError> {
+        let mut slots = Vec::new();
+        for (&slot, &number) in &self.object_slots {
+            let (kind, model) = write_number(Kind::Model, number, assets)?;
+            slots.push(ObjectSlotText { slot, kind, model });
+        }
+        let mut pictures = Vec::new();
+        for &number in &self.object_pictures {
+            let (picture, asset) = write_number(Kind::Picture, number, assets)?;
+            pictures.push(ObjectPictureText { picture, asset });
+        }
+        let mut skins = Vec::new();
+        for (&texture_kind, &number) in &self.object_skins {
+            let (picture, asset) = write_number(Kind::Picture, number, assets)?;
+            skins.push(ObjectSkinText {
+                texture_kind,
+                picture,
+                asset,
+            });
+        }
         let file = FileText {
             format: FORMAT,
             stage: self.stage,
@@ -696,24 +784,9 @@ impl EditList {
                 .map(|&place| AddPointText { place })
                 .collect(),
             add_face: self.added_faces.clone(),
-            object_slot: self
-                .object_slots
-                .iter()
-                .map(|(&slot, &kind)| ObjectSlotText { slot, kind })
-                .collect(),
-            object_picture: self
-                .object_pictures
-                .iter()
-                .map(|&picture| ObjectPictureText { picture })
-                .collect(),
-            object_skin: self
-                .object_skins
-                .iter()
-                .map(|(&texture_kind, &picture)| ObjectSkinText {
-                    texture_kind,
-                    picture,
-                })
-                .collect(),
+            object_slot: slots,
+            object_picture: pictures,
+            object_skin: skins,
             change: self
                 .changed
                 .iter()
@@ -751,7 +824,7 @@ impl EditList {
         );
         // Serialising plain numbers cannot fail.
         text.push_str(&toml::to_string(&file).unwrap_or_default());
-        text
+        Ok(text)
     }
 
     /// The list applied to `image`, the course file's lists, for a race: faces and points added,
@@ -922,16 +995,23 @@ impl EditList {
 
     /// A course file with the list applied: the file as it is when the list is empty.
     pub fn apply_to_file(&self, file: &[u8]) -> Result<Vec<u8>, EditError> {
+        self.apply_to_file_with(file, &Assets::default())
+    }
+
+    /// `apply_to_file`, the added models and pictures the list names (by the numbers `assets`
+    /// gives them) carried in the file by their ids.
+    pub fn apply_to_file_with(&self, file: &[u8], assets: &Assets) -> Result<Vec<u8>, EditError> {
         if self.is_empty() {
             return Ok(file.to_vec());
         }
         let mut image = CourseImage::parse(file)?;
         self.apply(&mut image)?;
         let plain = image.pack();
-        let extras = self.extras();
+        let mut extras = self.extras();
         if extras.is_empty() {
             return Ok(plain);
         }
+        extras.named(assets).map_err(EditError::new)?;
         // The stage's table of objects and picture lists change: the extended course carries them.
         extended_course::join(&plain, &extras).map_err(|e| EditError::new(e.0))
     }
@@ -1402,5 +1482,50 @@ mod tests {
         let mut both = c.clone();
         both.absorb(&a);
         assert!(both.adds() && !both.changed.is_empty());
+    }
+
+    fn zed_assets() -> Assets {
+        let id: crate::mods::id::ModId = "zed".parse().unwrap();
+        let added = crate::mods::added::Added::parse(
+            &id,
+            "[[model]]\nname = \"m\"\nfile = \"a.ro3\"\n[[picture]]\nname = \"p\"\nfile = \"b.pcx\"\n",
+            &["a.ro3", "b.pcx"],
+        )
+        .unwrap();
+        Assets::build(&[(&id, &added)]).unwrap()
+    }
+
+    #[test]
+    fn added_models_and_pictures_are_written_by_id_and_never_by_number() {
+        let assets = zed_assets();
+        let mut list = EditList::new(41);
+        list.object_slots.insert(5, 800);
+        list.object_slots.insert(6, 42);
+        list.object_skins.insert(0x84, 3000);
+        list.object_pictures.insert(3000);
+        let text = list.to_text_with(&assets).unwrap();
+        assert!(text.contains("model = \"zed/m\"") && text.contains("asset = \"zed/p\""));
+        assert!(!text.contains("800") && !text.contains("3000"), "{text}");
+        assert_eq!(
+            EditList::parse_with(&text, &assets).unwrap().object_slots,
+            list.object_slots
+        );
+        let back = EditList::parse_with(&text, &assets).unwrap();
+        assert_eq!(
+            (back.object_skins, back.object_pictures),
+            (list.object_skins.clone(), list.object_pictures.clone())
+        );
+        // The numbers move with the mods in force: the file still names the same assets.
+        let e = EditList::parse_with(&text, &Assets::default())
+            .unwrap_err()
+            .0;
+        assert!(e.contains("zed/m") && e.contains("not held"), "{e}");
+        let raw = "format = 1\nstage = 41\n[[object_slot]]\nslot = 5\nkind = 800\n";
+        assert!(EditList::parse_with(raw, &assets).is_err());
+        assert!(list.to_text_with(&Assets::default()).is_err());
+        // The container made from the list carries the ids.
+        let mut extras = list.extras();
+        extras.named(&assets).unwrap();
+        assert_eq!(extras.asset_ids, ["zed/m", "zed/p"]);
     }
 }

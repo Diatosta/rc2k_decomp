@@ -39,6 +39,8 @@ pub enum TextureId {
         stage: String,
         picture: u32,
     },
+    /// A picture a mod adds (`mods::added`), by its id.
+    Added(String),
 }
 
 impl std::fmt::Display for TextureId {
@@ -50,6 +52,7 @@ impl std::fmt::Display for TextureId {
                 stage,
                 picture,
             } => write!(f, "mod:{mod_id}:{stage}:{picture}"),
+            Self::Added(id) => write!(f, "added:{id}"),
         }
     }
 }
@@ -60,6 +63,11 @@ impl TextureId {
         let bad = || EditError::new(format!("\"{text}\" does not name a texture"));
         if let Some(kind) = text.strip_prefix("game:") {
             return kind.parse().map(Self::Game).map_err(|_| bad());
+        }
+        if let Some(id) = text.strip_prefix("added:") {
+            return crate::mods::added::check_id(id)
+                .map(|()| Self::Added(id.to_owned()))
+                .map_err(|_| bad());
         }
         let rest = text.strip_prefix("mod:").ok_or_else(bad)?;
         // The picture and the stage come off the end: a mod's id has no colon.

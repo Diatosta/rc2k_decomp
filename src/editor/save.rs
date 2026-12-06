@@ -108,8 +108,9 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
         ));
     }
     let parent = file.parent().ok_or("the edit list has no folder")?;
+    let text = list.to_text_with(&crate::mods::assets()).map_err(|e| e.0)?;
     std::fs::create_dir_all(parent)
-        .and_then(|()| std::fs::write(&file, list.to_text()))
+        .and_then(|()| std::fs::write(&file, text))
         .map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(

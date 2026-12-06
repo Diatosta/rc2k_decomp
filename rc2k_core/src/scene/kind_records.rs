@@ -61,6 +61,16 @@ impl KindRecords {
         self.bytes[start..start + n].copy_from_slice(&file[..n]);
     }
 
+    /// The record of kind `from` copied over the record of kind `to`. Refused: a kind past the records.
+    pub fn copy_record(&mut self, from: usize, to: usize) -> Result<(), Invalid> {
+        if from >= KINDS || to >= KINDS {
+            return Err(Invalid("a kind past the kind records"));
+        }
+        self.bytes
+            .copy_within(from * RECORD_LEN..(from + 1) * RECORD_LEN, to * RECORD_LEN);
+        Ok(())
+    }
+
     /// The records' bytes, by kind.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes

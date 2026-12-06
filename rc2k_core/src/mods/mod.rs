@@ -8,6 +8,7 @@
 //! offers (`setting_def`) with the values the player has chosen for them (`setting_values`). Reading the
 //! folders is the program's (`rc2k_decomp::mods`).
 
+pub mod added;
 pub mod assess;
 pub mod depends;
 pub mod drive_figures;
