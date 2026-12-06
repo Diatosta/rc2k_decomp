@@ -308,10 +308,24 @@ impl Store {
 
     /// The picture of an object's model: the pictures its faces name, drawn as the game draws it.
     fn make_object(&mut self, source: &ThumbSource) -> Result<Vec<u8>, String> {
-        let mut pictures: HashMap<u16, BigPicture> = HashMap::new();
+        let mut pictures: HashMap<u32, BigPicture> = HashMap::new();
+        let mut why = None;
         for &(word, number) in &source.pictures {
-            let sheet = self.sheet(&format!("p{number}"), || picture_paths(number))?;
-            pictures.insert(word, sheet.clone());
+            // A picture that cannot be read leaves its faces out of the picture of the model.
+            match self.sheet(&format!("p{number}"), || picture_paths(number)) {
+                Ok(sheet) => {
+                    pictures.insert(word, sheet.clone());
+                }
+                Err(e) => {
+                    why.get_or_insert(format!("picture {number} of texture kind {word}: {e}"));
+                }
+            }
+        }
+        // Only a model whose every picture failed is a failure: one with none to name is drawn plain.
+        if pictures.is_empty()
+            && let Some(why) = why
+        {
+            return Err(why);
         }
         Ok(rc2k_core::stage_edit::objects::render(
             &source.model,

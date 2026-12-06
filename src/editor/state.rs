@@ -686,7 +686,19 @@ impl Editor {
     pub fn extras_to_save(&self) -> rc2k_core::race::extended_course::Extras {
         let mut extras = self.extras.clone();
         if self.program.is_none() {
-            extras.pictures = extras.pictures_of_kinds();
+            // The textures' pictures, and those the file had for objects.
+            let mut pictures = extras.pictures_of_kinds();
+            for &p in &extras.pictures {
+                if !pictures.contains(&p) {
+                    pictures.push(p);
+                }
+            }
+            extras.pictures = pictures;
+        }
+        for &p in &self.session.list().object_pictures {
+            if !extras.pictures.contains(&p) {
+                extras.pictures.push(p);
+            }
         }
         // The object slots and skins the session sets are the file's too.
         let own = self.session.list().extras();
@@ -711,6 +723,7 @@ impl Editor {
             .object_slots
             .retain(|e| !own.object_slots.contains(e));
         self.extras.skins.retain(|e| !own.skins.contains(e));
+        self.extras.pictures.retain(|p| !own.pictures.contains(p));
     }
 
     /// The face's number in the scene, if it is there.

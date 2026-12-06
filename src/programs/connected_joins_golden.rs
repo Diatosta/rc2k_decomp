@@ -28,7 +28,7 @@ use rc2k_joined::join_edit::{
     FacesOverText, FacesSwitchesText, FacesTextureText, MergeAt, MergeText, QuadText, TextureText,
     key_of,
 };
-use rc2k_joined::joins::{GroundText, LightText, RunText, SideText, TreeWallText};
+use rc2k_joined::joins::{GroundText, LightText, ObjectText, RunText, SideText, TreeWallText};
 use rc2k_joined::program::{self, Finish, JOINS_FILE, ReadError, Request, Source};
 use rc2k_program::block::Block;
 use rc2k_program::editor::build_in::RacePlan;
@@ -117,6 +117,36 @@ fn before_entries(places: &[u32]) -> Vec<DocEntry> {
             value: 90,
         })),
     ]
+}
+
+/// An object put on the ground of `image` (a course built from the same stages): standing on the
+/// first face that has ground under its middle.
+fn object_entry(image: &CourseImage, join: u32) -> DocEntry {
+    let among: Vec<usize> = (0..image.faces.len()).collect();
+    let at = image
+        .faces
+        .iter()
+        .filter(|f| rc2k_joined::course::is_ground(f))
+        .find_map(|face| {
+            let corners = face_corners(image, face);
+            let n = corners.len() as f64;
+            let middle: [f64; 3] =
+                std::array::from_fn(|k| corners.iter().map(|c| c[k]).sum::<f64>() / n);
+            let above = [middle[0], middle[1] + 0.5, middle[2]];
+            rc2k_joined::inspect::ground_under(image, &among, above, None).map(|_| above)
+        })
+        .expect("a course with ground");
+    DocEntry {
+        join,
+        entry: Entry::Object(ObjectText {
+            kind: 88,
+            at,
+            turn: 30.0,
+            record: None,
+            skins: vec![[18, 311]],
+            pictures: vec![129],
+        }),
+    }
 }
 
 /// The entries that change the finished course, naming faces of `image` (the first phase's course):
@@ -307,12 +337,20 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
             direction,
         };
         // The first phase with the entries that shape the build, to name the faces the others change.
-        let before_list = before_entries(&places);
-        let before_text = doc_entries::joins_text(&before_list, backward, |_| true);
+        let mut before_list = before_entries(&places);
         let mut native = Mod {
             joins: joins.clone(),
             docs: HashMap::new(),
         };
+        // An object stands where the course built without it has ground; the course is then built with it.
+        {
+            let pre_text = doc_entries::joins_text(&before_list, backward, |_| true);
+            let pre = program::output(&program::build(&mut native, &request, &pre_text).unwrap())
+                .unwrap();
+            let (pre_image, _) = program::course_of(&mut native, &pre, &request).unwrap();
+            before_list.push(object_entry(&pre_image, places[0]));
+        }
+        let before_text = doc_entries::joins_text(&before_list, backward, |_| true);
         let first =
             program::output(&program::build(&mut native, &request, &before_text).unwrap()).unwrap();
         let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
@@ -379,6 +417,12 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
         let kept =
             program::second(&mut native, &first, &request, &after_text, Finish::Keep).unwrap();
         let kept_time = begun.elapsed();
+        // The object stands: the report says nothing of it left out.
+        {
+            let block = Block::parse(&document).unwrap();
+            let report = String::from_utf8_lossy(block.required(tag::OUT_REPORT).unwrap());
+            assert!(!report.contains("not put"), "{target}: {report}");
+        }
         let same = document == file;
         if !same {
             let (a, b) = (

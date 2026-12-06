@@ -1203,7 +1203,10 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     }
     // The wheel moves the camera along the view, a step a notch (a notch comes over several frames).
     let notches = rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
-    if notches != 0 && editor.tool == Tool::Object && ui.io().key_shift() {
+    let shift = ui.io().key_shift()
+        || crate::input::held_keys::is_down(super::run::key::SHIFT)
+        || crate::input::held_keys::is_down(super::run::key::RIGHT_SHIFT);
+    if notches != 0 && editor.tool == Tool::Object && shift {
         // Shift and the wheel turn the New object tool's object a notch (15 degrees) at a time.
         editor
             .objects
@@ -1446,6 +1449,7 @@ fn put_object(editor: &mut Editor, at: Point, ground: u32) {
         &prefs,
         &entry.choice,
         &entry.skins,
+        &entry.places,
         at,
         yaw,
         ground,

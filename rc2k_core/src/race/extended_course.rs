@@ -145,11 +145,13 @@ impl Extras {
             ..Extras::default()
         };
         let named = kept.pictures_of_kinds();
+        // A picture no texture names is one an object needs: it stays.
+        let all_named = self.pictures_of_kinds();
         kept.pictures = self
             .pictures
             .iter()
             .copied()
-            .filter(|p| named.contains(p))
+            .filter(|p| named.contains(p) || !all_named.contains(p))
             .collect();
         kept.object_slots.clone_from(&self.object_slots);
         kept.skins.clone_from(&self.skins);

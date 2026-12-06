@@ -541,12 +541,15 @@ course of a stage of the game.
 the join editor of the old debug window made a mode of the stage editor. It is opened from the mod's page on the mods list (one entry for
 each rally and way: "Joins: Wales, forwards"), builds the rally's course with the mod's own builder (`tools/programs/connected_builder`,
 10 to 25 s the first time) and opens the stage editor on it. A document is a rally driven one way, `programs/joins/<rally>_<fwd|back>.toml`
-(`wales_fwd`, `manx_back`, ...), of the fourteen kinds of entries a rally's joins have:
+(`wales_fwd`, `manx_back`, ...), of the fifteen kinds of entries a rally's joins have:
 
 | Kind | Phase | What it does |
 | --- | --- | --- |
 | Delete a face (the `[[join.hide]]` table of old files), Move a corner, Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners | after the build | change the finished course's faces (the second phase) |
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
+| Object put on the course (`[[join.object]]`: `kind`, `at` x, y, z in metres of the finished course, `turn` in degrees, optional `record` and `skins`) | before the build | an object of any kind of the game stands on the ground under its place (see below) |
+
+**An object put on the course.** The entry's `kind` is any object kind of the game (the model's file number), `at` its place and `turn` the way it is turned; the builder puts a marker there, standing on the ground face under the place (the highest ground not above the place), after the course is made and its edits applied. The kind takes the slot the stages' objects of that kind have in the course's table, or, when none stands in the rally, a free one (a slot nothing stands as: the table's 54 and the slots the connected course borrows beyond it, `rc2k_joined::course::EXTRA_SLOTS`); with none free the object is left out with a note in the report, as an object with no ground under its place is. `record` is the 64 bytes (128 hexadecimal digits) of the record of an object of that kind in a stage (the editor writes the one it has read); left out, the builder copies the record of an object of the kind that stands in the course, or makes a plain one. `skins` (`[[18, 311], ...]`: a texture kind and a picture) puts pictures in the places of the first stage's picture lists that it leaves empty, so that a model of another stage has pictures where the first stage has none. `pictures` (`[129, 130]`) lists the pictures the model names outright (the faces whose texture word has bit 16 set take the picture of that number, `TXnnnn`); the builder loads those the course does not load already, as extra pictures of the course (at most 192 in all). In the document the entry's fields are `object`, `x`, `y`, `z`, `turn`, `record`, `skins` (words `kind:picture`) and `pictures` (numbers).
 
 A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a face the builder made
 by where its centre is (`centre 1524.5 49.9 1375.2 kind 8`) or, as the old editor wrote it, by its place along the road (`at 12.5 left out 5 up 1.2 kind 3`).

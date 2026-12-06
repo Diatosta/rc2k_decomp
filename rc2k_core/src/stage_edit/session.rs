@@ -51,6 +51,8 @@ struct OpacityStep {
 struct TableStep {
     slots: Vec<(u8, Option<u32>, Option<u32>)>,
     skins: Vec<(u16, Option<u32>, Option<u32>)>,
+    /// Pictures loaded with the stage: (picture, whether it was there, whether it is now).
+    pictures: Vec<(u32, bool, bool)>,
 }
 
 impl TableStep {
@@ -58,6 +60,7 @@ impl TableStep {
         Self {
             slots: self.slots.iter().map(|&(k, b, a)| (k, a, b)).collect(),
             skins: self.skins.iter().map(|&(k, b, a)| (k, a, b)).collect(),
+            pictures: self.pictures.iter().map(|&(p, b, a)| (p, a, b)).collect(),
         }
     }
 }
@@ -497,8 +500,14 @@ impl Session {
                 })
                 .filter(|(_, before, after)| before != after)
                 .collect(),
+            pictures: tables
+                .pictures
+                .iter()
+                .filter(|p| !self.list.object_pictures.contains(p))
+                .map(|&p| (p, false, true))
+                .collect(),
         };
-        if !set.slots.is_empty() || !set.skins.is_empty() {
+        if !set.slots.is_empty() || !set.skins.is_empty() || !set.pictures.is_empty() {
             steps.push(Step::Tables(set));
         }
         let mut changes = Vec::new();
@@ -819,6 +828,13 @@ impl Session {
                         Some(kind) => self.list.object_slots.insert(slot, kind),
                         None => self.list.object_slots.remove(&slot),
                     };
+                }
+                for &(picture, _, after) in &tables.pictures {
+                    if after {
+                        self.list.object_pictures.insert(picture);
+                    } else {
+                        self.list.object_pictures.remove(&picture);
+                    }
                 }
                 for &(kind, _, after) in &tables.skins {
                     match after {

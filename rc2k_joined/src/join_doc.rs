@@ -13,7 +13,7 @@ use super::join_edit::{
     AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
     FacesTextureText, MergeAt, MergeText, QuadText, TextureText,
 };
-use super::joins::{GroundText, LightText, RunText, TreeWallText};
+use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
 /// The line that begins the editor's entries.
 pub const BEGIN: &str =
@@ -41,6 +41,7 @@ pub enum Entry {
     Ground(GroundText),
     TreeWall(TreeWallText),
     Light(LightText),
+    Object(ObjectText),
 }
 
 impl Entry {
@@ -173,6 +174,10 @@ impl Entry {
                 w.from,
                 w.to
             ),
+            Entry::Object(o) => format!(
+                "object {} at {:.1}, {:.1}, {:.1} m, turned {:.0} degrees",
+                o.kind, o.at[0], o.at[1], o.at[2], o.turn
+            ),
             Entry::Light(l) => format!(
                 "light {}, stage {} end, {}, {:.1} to {:.1} m",
                 l.value,
@@ -300,6 +305,7 @@ impl Entry {
             Entry::Ground(g) => format!("[[join.ground]]\n{}", body(g)),
             Entry::TreeWall(w) => format!("[[join.tree_wall]]\n{}", body(w)),
             Entry::Light(l) => format!("[[join.light]]\n{}", body(l)),
+            Entry::Object(o) => format!("[[join.object]]\n{}", body(o)),
         }
     }
 }
@@ -756,6 +762,14 @@ mod tests {
                 to: 9.0,
                 value: 200,
             }),
+            Entry::Object(ObjectText {
+                kind: 88,
+                at: [120.5, 14.25, -300.0],
+                turn: 45.0,
+                record: Some("ff".repeat(64)),
+                skins: vec![[18, 311], [0x80, 211]],
+                pictures: vec![129, 130],
+            }),
         ]
     }
 
@@ -771,7 +785,7 @@ mod tests {
         let again = Document::new(&text).unwrap();
         assert_eq!(again.entries([41, 42], false), doc.entries([41, 42], false));
         assert_eq!(again.entries([42, 43], true), doc.entries([42, 43], true));
-        assert_eq!(again.count(), 18);
+        assert_eq!(again.count(), 19);
         assert!(!again.changed());
         // The builder reads the same text: the file is a joins file.
         assert!(text.contains("[[join.quad.corner]]") && text.contains("direction = \"backward\""));

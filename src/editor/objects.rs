@@ -9,7 +9,8 @@ use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::race::stage_files::StagePrefsFile;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::objects::{
-    Model, ObjectChoice, StageObjects, catalogue, model_file, model_words, picture_of,
+    Model, ObjectChoice, StageObjects, by_picture, catalogue, model_file, model_pictures,
+    model_words, picture_of,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,8 +33,9 @@ const MOST_TYPED: usize = 8;
 #[derive(Debug)]
 pub struct ThumbSource {
     pub model: Model,
-    /// The picture of each texture kind the model names that has one.
-    pub pictures: Vec<(u16, u32)>,
+    /// The picture of each face texture the model names that has one: the key is the texture kind,
+    /// or `by_picture(n)` for a face that names picture `n` outright.
+    pub pictures: Vec<(u32, u32)>,
 }
 
 /// An object of the game, ready to be listed and put.
@@ -46,6 +48,8 @@ pub struct Entry {
     /// has none there (texture kind, picture).
     pub source: u32,
     pub skins: Vec<(u16, u32)>,
+    /// The pictures the model names outright (loaded with the stage when it has not got them).
+    pub places: Vec<u32>,
     pub thumb: Arc<ThumbSource>,
 }
 
@@ -173,6 +177,14 @@ impl Catalogue {
 
     /// An object's model, its size and the pictures that draw it.
     fn read_model(&mut self, choice: ObjectChoice) {
+        let known = self.unreadable.len();
+        self.read_model_inner(choice);
+        for why in &self.unreadable[known..] {
+            crate::program_log::log(&format!("editor: the object list: {why}"));
+        }
+    }
+
+    fn read_model_inner(&mut self, choice: ObjectChoice) {
         let key = model_file(choice.kind);
         let file = match GameFiles.load(&key, MAX_FILE_BYTES) {
             Ok(file) => file,
@@ -197,9 +209,11 @@ impl Catalogue {
             return;
         };
         let source_stage = source.stage;
-        let pictures: Vec<(u16, u32)> = words
+        let places = model_pictures(&model);
+        let pictures: Vec<(u32, u32)> = words
             .iter()
-            .filter_map(|&w| Some((w, picture_of(w, &source.pictures)?)))
+            .filter_map(|&w| Some((u32::from(w), picture_of(w, &source.pictures)?)))
+            .chain(places.iter().map(|&n| (by_picture(n), n)))
             .collect();
         let size = model.size();
         self.entries.push(Entry {
@@ -207,6 +221,7 @@ impl Catalogue {
             size,
             source: source_stage,
             skins,
+            places,
             thumb: Arc::new(ThumbSource { model, pictures }),
         });
         self.entries.sort_by_key(|e| e.choice.kind);

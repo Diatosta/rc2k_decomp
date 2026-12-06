@@ -109,6 +109,8 @@ struct FileText {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     object_skin: Vec<ObjectSkinText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    object_picture: Vec<ObjectPictureText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     light: Vec<LightText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     opacity: Vec<LightText>,
@@ -125,6 +127,12 @@ struct ObjectSlotText {
 #[serde(deny_unknown_fields)]
 struct ObjectSkinText {
     texture_kind: u16,
+    picture: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct ObjectPictureText {
     picture: u32,
 }
 
@@ -295,6 +303,8 @@ pub struct EditList {
     pub object_slots: BTreeMap<u8, u32>,
     /// The pictures put in the picture lists' empty places, by the texture kind the place is of.
     pub object_skins: BTreeMap<u16, u32>,
+    /// The pictures the stage loads besides its own, for the objects added.
+    pub object_pictures: std::collections::BTreeSet<u32>,
 }
 
 impl EditList {
@@ -311,12 +321,14 @@ impl EditList {
             added_faces: Vec::new(),
             object_slots: BTreeMap::new(),
             object_skins: BTreeMap::new(),
+            object_pictures: std::collections::BTreeSet::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
         self.object_slots.is_empty()
             && self.object_skins.is_empty()
+            && self.object_pictures.is_empty()
             && self.removed.is_empty()
             && self.moved.is_empty()
             && self.changed.is_empty()
@@ -401,6 +413,8 @@ impl EditList {
         for (&kind, &picture) in &other.object_skins {
             self.object_skins.entry(kind).or_insert(picture);
         }
+        self.object_pictures
+            .extend(other.object_pictures.iter().copied());
         if other.adds() && !self.adds() {
             self.base = other.base;
             self.added_points.clone_from(&other.added_points);
@@ -428,6 +442,7 @@ impl EditList {
             || file.add_face.len() > MOST_ADDED
             || file.object_slot.len() > MOST_OBJECT_ENTRIES
             || file.object_skin.len() > MOST_OBJECT_ENTRIES
+            || file.object_picture.len() > MOST_OBJECT_ENTRIES
         {
             return Err(EditError::new(
                 "the edit list names too many faces or points",
@@ -463,6 +478,14 @@ impl EditList {
                 return Err(EditError::new(format!(
                     "the edit list gives texture kind {} a picture twice",
                     o.texture_kind
+                )));
+            }
+        }
+        for o in file.object_picture {
+            if !list.object_pictures.insert(o.picture) {
+                return Err(EditError::new(format!(
+                    "the edit list loads picture {} twice",
+                    o.picture
                 )));
             }
         }
@@ -558,6 +581,7 @@ impl EditList {
         Extras {
             object_slots: self.object_slots.iter().map(|(&s, &k)| (s, k)).collect(),
             skins: self.object_skins.iter().map(|(&k, &p)| (k, p)).collect(),
+            pictures: self.object_pictures.iter().copied().collect(),
             ..Extras::default()
         }
     }
@@ -676,6 +700,11 @@ impl EditList {
                 .object_slots
                 .iter()
                 .map(|(&slot, &kind)| ObjectSlotText { slot, kind })
+                .collect(),
+            object_picture: self
+                .object_pictures
+                .iter()
+                .map(|&picture| ObjectPictureText { picture })
                 .collect(),
             object_skin: self
                 .object_skins

@@ -116,11 +116,38 @@ pub fn picture_places(prefs: &StagePrefsFile) -> Vec<(u16, u32)> {
 
 /// The texture kinds a model's faces name.
 pub fn model_words(model: &Model) -> Vec<u16> {
-    let mut words: Vec<u16> = model.faces.iter().map(|f| f.texture).collect();
+    let mut words: Vec<u16> = model
+        .faces
+        .iter()
+        .filter(|f| f.texture >> PLACE_SHIFT == 0)
+        .map(|f| f.texture as u16)
+        .collect();
     words.sort_unstable();
     words.dedup();
     words
 }
+
+/// The pictures a model's faces name outright (a texture word with the face's flag set is a picture's
+/// number, `TXnnnn`, as it is; the other faces take theirs from the stage's lists by texture kind).
+pub fn model_pictures(model: &Model) -> Vec<u32> {
+    let mut pictures: Vec<u32> = model
+        .faces
+        .iter()
+        .filter(|f| f.texture >> PLACE_SHIFT != 0)
+        .map(|f| f.texture & 0xFFFF)
+        .collect();
+    pictures.sort_unstable();
+    pictures.dedup();
+    pictures
+}
+
+/// The key a thumbnail's picture lookup takes for a face that names picture `number` outright.
+pub fn by_picture(number: u32) -> u32 {
+    1 << PLACE_SHIFT | number
+}
+
+/// Where a texture word's flag is: set, the low half is a picture's number.
+const PLACE_SHIFT: u32 = 16;
 
 impl ObjectChoice {
     /// The stage whose pictures draw the object best for a model naming `words`: the one whose
@@ -163,7 +190,9 @@ pub fn picture_of(kind: u16, pictures: &[(u16, u32)]) -> Option<u32> {
 /// place in the picture in pixels).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelFace {
-    pub texture: u16,
+    /// The texture word: the low half is a texture kind, or, with the bit above it set (`PLACE_SHIFT`),
+    /// a picture's number.
+    pub texture: u32,
     pub corners: Vec<(usize, [f32; 2])>,
 }
 
@@ -216,7 +245,7 @@ impl Model {
             }
             let variant = (texture >> 16) as u8;
             let mut face = ModelFace {
-                texture: texture as u16,
+                texture: texture & 0x1_FFFF,
                 corners: Vec::with_capacity(corners),
             };
             for k in 0..corners {
@@ -269,13 +298,15 @@ const TURN: f32 = 0.6;
 const TILT: f32 = 0.35;
 /// The share of the picture a model's longest way fills.
 const FILL: f32 = 0.9;
+/// The colour of a face that has no picture (0xAARRGGBB).
+const PLAIN: u32 = 0xFFB4_B4B4;
 /// How dark a face turned from the light is (of full).
 const LEAST_LIGHT: f32 = 0.55;
 
 /// A small picture of `model` as red, green, blue and alpha bytes, `PICTURE_SIDE` square, seen from
 /// a little above and to one side; `picture(kind)` gives the picture a face's texture kind is
 /// drawn with (a face with none is left out). Transparent where nothing is drawn.
-pub fn render<'a>(model: &Model, picture: impl Fn(u16) -> Option<&'a BigPicture>) -> Vec<u8> {
+pub fn render<'a>(model: &Model, picture: impl Fn(u32) -> Option<&'a BigPicture>) -> Vec<u8> {
     let side = PICTURE_SIDE;
     let mut out = vec![0u8; side * side * 4];
     if model.points.is_empty() {
@@ -312,12 +343,8 @@ pub fn render<'a>(model: &Model, picture: impl Fn(u16) -> Option<&'a BigPicture>
     };
     let mut depth = vec![f32::MAX; side * side];
     for face in &model.faces {
-        let Some(picture) = picture(face.texture) else {
-            continue;
-        };
-        if picture.width == 0 || picture.height == 0 {
-            continue;
-        }
+        // A face whose texture kind has no picture is drawn plain grey: the shape still shows.
+        let picture = picture(face.texture).filter(|p| p.width != 0 && p.height != 0);
         let corners: Vec<([f32; 3], [f32; 2])> = face
             .corners
             .iter()
@@ -367,7 +394,7 @@ fn face_shade(points: &[[f32; 3]]) -> f32 {
 /// drawn into the picture where it is nearer than what is there.
 fn fill(
     triangle: [([f32; 3], [f32; 2]); 3],
-    picture: &BigPicture,
+    picture: Option<&BigPicture>,
     shade: f32,
     depth: &mut [f32],
     out: &mut [u8],
@@ -387,7 +414,9 @@ fn fill(
         (a[1].max(b[1]).max(c[1]).ceil() as i32).min(side - 1),
     ];
     // A picture that is not a game picture's size (a replacement) is scaled to by its size.
-    let scale = [picture.width as f32 / 256.0, picture.height as f32 / 256.0];
+    let scale = picture.map_or([1.0, 1.0], |p| {
+        [p.width as f32 / 256.0, p.height as f32 / 256.0]
+    });
     for y in low[1]..=high[1] {
         for x in low[0]..=high[0] {
             let p = [x as f32 + 0.5, y as f32 + 0.5];
@@ -404,11 +433,16 @@ fn fill(
             }
             let u = (w0 * ua[0] + w1 * ub[0] + w2 * uc[0]) * scale[0];
             let v = (w0 * ua[1] + w1 * ub[1] + w2 * uc[1]) * scale[1];
-            let (tx, ty) = (
-                (u as i32).clamp(0, picture.width as i32 - 1) as usize,
-                (v as i32).clamp(0, picture.height as i32 - 1) as usize,
-            );
-            let texel = picture.pixels[ty * picture.width as usize + tx];
+            let texel = match picture {
+                Some(picture) => {
+                    let (tx, ty) = (
+                        (u as i32).clamp(0, picture.width as i32 - 1) as usize,
+                        (v as i32).clamp(0, picture.height as i32 - 1) as usize,
+                    );
+                    picture.pixels[ty * picture.width as usize + tx]
+                }
+                None => PLAIN,
+            };
             if texel >> 24 == 0 {
                 continue;
             }
@@ -443,6 +477,7 @@ pub fn plan(
     prefs: &StagePrefsFile,
     choice: &ObjectChoice,
     skins: &[(u16, u32)],
+    pictures: &[u32],
     at: Point,
     yaw: u8,
     ground: u32,
@@ -481,6 +516,13 @@ pub fn plan(
                 "texture kind {kind} stays picture {have} (the stage's own), not picture {picture}"
             )),
             _ => {}
+        }
+    }
+    // The pictures the model names outright are loaded with the stage's.
+    let loaded = prefs.pictures();
+    for &picture in pictures {
+        if !loaded.contains(&picture) && !tables.pictures.contains(&picture) {
+            tables.pictures.push(picture);
         }
     }
     let mut record = choice.record;
@@ -614,9 +656,11 @@ mod tests {
         let model = Model::parse(&quad_file(0x7D, 1), 5).unwrap();
         assert_eq!(model.points.len(), 4);
         assert_eq!(model.faces.len(), 1);
-        assert_eq!(model.faces[0].texture, 0x7D);
+        // The face's flag (the variant 1) makes the word a picture's number.
+        assert_eq!(model.faces[0].texture, 0x1_007D);
+        assert!(model_words(&model).is_empty());
+        assert_eq!(model_pictures(&model), [0x7D]);
         assert_eq!(model.faces[0].corners[1], (1, [255.0, 255.0]));
-        assert_eq!(model_words(&model), [0x7D]);
         assert_eq!(model.size(), (2.0, 2.0));
         // A face of another variant is not drawn; a car's model is turned.
         assert!(
@@ -657,7 +701,9 @@ mod tests {
         let covered = drawn.chunks(4).filter(|p| p[3] == 255).count();
         assert!(covered > 200, "{covered}");
         assert!(drawn.chunks(4).filter(|p| p[3] == 255).all(|p| p[0] > p[1]));
-        assert!(render(&model, |_| None).iter().all(|&b| b == 0));
+        // With no picture the faces are plain grey.
+        let plain = render(&model, |_| None);
+        assert!(plain.chunks(4).any(|p| p[3] == 255 && p[0] == p[1]));
         // Transparent texels are not drawn.
         let clear = BigPicture {
             pixels: vec![0; 256 * 256],
@@ -680,7 +726,7 @@ mod tests {
         let at = [3 * super::super::image::UNIT, 0, 0];
         let prefs = prefs_with(&[(5, 40), (6, 41)], &[(9, 300)]);
         // The slot the table has.
-        let held = plan(&image, &prefs, &choice(41), &[], at, 20, 1).unwrap();
+        let held = plan(&image, &prefs, &choice(41), &[], &[], at, 20, 1).unwrap();
         assert_eq!(held.slot, 6);
         assert!(held.tables.is_empty());
         assert_eq!(held.face.to_bytes()[1], 6);
@@ -690,6 +736,7 @@ mod tests {
             &prefs,
             &choice(99),
             &[(9, 500), (10, 501)],
+            &[77],
             at,
             20,
             1,
@@ -699,6 +746,7 @@ mod tests {
         assert_eq!(new.face.to_bytes()[1], 2);
         // The place the stage has a picture in keeps it; the empty one takes the object's.
         assert_eq!(new.tables.skins, [(10, 501)]);
+        assert_eq!(new.tables.pictures, [77]);
         assert!(new.notes.iter().any(|n| n.contains("stays picture 300")));
     }
 
@@ -710,12 +758,12 @@ mod tests {
             image.faces.push(marker(slot));
         }
         let prefs = prefs_with(&slots, &[]);
-        let why = plan(&image, &prefs, &choice(7), &[], [0; 3], 0, 1)
+        let why = plan(&image, &prefs, &choice(7), &[], &[], [0; 3], 0, 1)
             .unwrap_err()
             .0;
         assert!(why.contains("54 slots"), "{why}");
         // A kind it holds is still put.
-        assert!(plan(&image, &prefs, &choice(105), &[], [0; 3], 0, 1).is_ok());
+        assert!(plan(&image, &prefs, &choice(105), &[], &[], [0; 3], 0, 1).is_ok());
     }
 
     #[test]
@@ -723,6 +771,18 @@ mod tests {
         let image = straight(2, 0, 0);
         let marker_face = image.faces.len() as u32 - 1;
         let prefs = prefs_with(&[(5, 40)], &[]);
-        assert!(plan(&image, &prefs, &choice(40), &[], [0; 3], 0, marker_face).is_err());
+        assert!(
+            plan(
+                &image,
+                &prefs,
+                &choice(40),
+                &[],
+                &[],
+                [0; 3],
+                0,
+                marker_face
+            )
+            .is_err()
+        );
     }
 }

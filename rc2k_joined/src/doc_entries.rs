@@ -14,7 +14,9 @@ use crate::join_edit::{
     FacesSwitchesText, FacesTextureText, MOST_FACES, MergeAt, MergeText, QuadText, Side,
     TextureText,
 };
-use crate::joins::{GroundText, LightText, PictureText, RunText, SideText, TreeWallText};
+use crate::joins::{
+    GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
+};
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
 };
@@ -40,6 +42,7 @@ pub const KIND_FACES_TEXTURE: u16 = 11;
 pub const KIND_FACES_SWITCHES: u16 = 12;
 pub const KIND_FACES_OVER: u16 = 13;
 pub const KIND_CORNER_OPACITY: u16 = 14;
+pub const KIND_OBJECT: u16 = 15;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -81,6 +84,22 @@ pub const F_SWITCHES_SET: u16 = 39;
 pub const F_SWITCHES_CLEAR: u16 = 40;
 /// A faces texture entry that gives only the faces' own picture the texture.
 pub const F_FIRST_ONLY: u16 = 41;
+/// An object put on the course: its kind, where it stands (x, y up, z), the turn in degrees, its
+/// record (128 hexadecimal digits) and its pictures (`texture kind:picture` words).
+pub const F_OBJECT_KIND: u16 = 42;
+pub const F_AT_X: u16 = 43;
+pub const F_AT_Y: u16 = 44;
+pub const F_AT_Z: u16 = 45;
+pub const F_TURN: u16 = 46;
+pub const F_RECORD: u16 = 47;
+pub const F_SKINS: u16 = 48;
+/// The pictures it names outright (picture numbers).
+pub const F_PICTURES: u16 = 49;
+/// How far from the origin an object may stand, in thousandths of a metre.
+const MOST_PLACE_MM: i32 = 30_000_000;
+/// The longest record text and pictures text.
+const RECORD_CHARS: u16 = 128;
+const SKINS_CHARS: u16 = 250;
 /// The most a texture's kind is (the game's texture numbers are far below it).
 const MOST_TEXTURE_KIND: i32 = 1 << 24;
 
@@ -333,6 +352,67 @@ fn build_kinds() -> Vec<EntryKind> {
         FieldType::Int { min: 0, max: 255 },
         true,
     ));
+    let object = vec![
+        field(
+            F_OBJECT_KIND,
+            "object",
+            "Object kind",
+            FieldType::Int { min: 1, max: 9999 },
+            true,
+        ),
+        field(
+            F_AT_X,
+            "x",
+            "Place x (m)",
+            metres(-MOST_PLACE_MM, MOST_PLACE_MM),
+            true,
+        ),
+        field(
+            F_AT_Y,
+            "y",
+            "Place height (m)",
+            metres(-MOST_PLACE_MM, MOST_PLACE_MM),
+            true,
+        ),
+        field(
+            F_AT_Z,
+            "z",
+            "Place z (m)",
+            metres(-MOST_PLACE_MM, MOST_PLACE_MM),
+            true,
+        ),
+        field(
+            F_TURN,
+            "turn",
+            "Turn (degrees)",
+            FieldType::Int {
+                min: -360,
+                max: 360,
+            },
+            false,
+        ),
+        field(
+            F_RECORD,
+            "record",
+            "The object's record (hexadecimal)",
+            text(RECORD_CHARS),
+            false,
+        ),
+        field(
+            F_SKINS,
+            "skins",
+            "Pictures (texture kind:picture ...)",
+            text(SKINS_CHARS),
+            false,
+        ),
+        field(
+            F_PICTURES,
+            "pictures",
+            "Pictures it names (numbers)",
+            text(SKINS_CHARS),
+            false,
+        ),
+    ];
     vec![
         kind(
             KIND_HIDE,
@@ -400,6 +480,7 @@ fn build_kinds() -> Vec<EntryKind> {
         kind(KIND_GROUND, "Road's land", before, 0, ground),
         kind(KIND_TREE_WALL, "Wall of trees", before, 0, tree_wall),
         kind(KIND_LIGHT, "Light of the land", before, 0, light),
+        kind(KIND_OBJECT, "Object put on the course", before, 0, object),
         kind(
             KIND_CORNER_LIGHT,
             "Light of corners",
@@ -560,6 +641,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::FacesSwitches(_) => KIND_FACES_SWITCHES,
         Entry::FacesOver(_) => KIND_FACES_OVER,
         Entry::CornerOpacity(_) => KIND_CORNER_OPACITY,
+        Entry::Object(_) => KIND_OBJECT,
     }
 }
 
@@ -974,6 +1056,24 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             v.push(m(F_TO, l.to)?);
             v.push((F_VALUE, Value::Int(i32::from(l.value))));
         }
+        Entry::Object(o) => {
+            v.push((F_OBJECT_KIND, Value::Int(o.kind as i32)));
+            v.push(m(F_AT_X, o.at[0])?);
+            v.push(m(F_AT_Y, o.at[1])?);
+            v.push(m(F_AT_Z, o.at[2])?);
+            v.push((F_TURN, Value::Int(o.turn.round() as i32)));
+            if let Some(record) = &o.record {
+                v.push((F_RECORD, Value::Text(record.clone())));
+            }
+            if !o.skins.is_empty() {
+                let words: Vec<String> = o.skins.iter().map(|[k, p]| format!("{k}:{p}")).collect();
+                v.push((F_SKINS, Value::Text(words.join(" "))));
+            }
+            if !o.pictures.is_empty() {
+                let words: Vec<String> = o.pictures.iter().map(u32::to_string).collect();
+                v.push((F_PICTURES, Value::Text(words.join(" "))));
+            }
+        }
     }
     Ok(v)
 }
@@ -1213,6 +1313,51 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             to: len_of(v, F_TO, "to")?,
             value: u8::try_from(int_of(v, F_VALUE, "the light")?).map_err(|_| "the light")?,
         }),
+        KIND_OBJECT => {
+            let skins = match get(v, F_SKINS) {
+                Some(Value::Text(t)) => t
+                    .split_whitespace()
+                    .map(|word| {
+                        let (k, p) = word
+                            .split_once(':')
+                            .ok_or_else(|| format!("a picture `{word}` is not kind:picture"))?;
+                        Ok([
+                            k.parse()
+                                .map_err(|_| format!("`{k}` is not a texture kind"))?,
+                            p.parse().map_err(|_| format!("`{p}` is not a picture"))?,
+                        ])
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
+                _ => Vec::new(),
+            };
+            let object = ObjectText {
+                kind: u32::try_from(int_of(v, F_OBJECT_KIND, "the object kind")?)
+                    .map_err(|_| "the object kind")?,
+                at: [
+                    len_of(v, F_AT_X, "the place x")?,
+                    len_of(v, F_AT_Y, "the place height")?,
+                    len_of(v, F_AT_Z, "the place z")?,
+                ],
+                turn: match get(v, F_TURN) {
+                    Some(Value::Int(n)) => f64::from(*n),
+                    _ => 0.0,
+                },
+                record: match get(v, F_RECORD) {
+                    Some(Value::Text(t)) if !t.is_empty() => Some(t.clone()),
+                    _ => None,
+                },
+                skins,
+                pictures: match get(v, F_PICTURES) {
+                    Some(Value::Text(t)) => t
+                        .split_whitespace()
+                        .map(|w| w.parse().map_err(|_| format!("`{w}` is not a picture")))
+                        .collect::<Result<Vec<u32>, String>>()?,
+                    _ => Vec::new(),
+                },
+            };
+            object.check()?;
+            Entry::Object(object)
+        }
         other => return Err(format!("no kind {other}")),
     };
     Ok(DocEntry { join, entry })
@@ -1657,6 +1802,14 @@ mod tests {
                 to: 40.0,
                 value: 90,
             })),
+            e(Entry::Object(ObjectText {
+                kind: 88,
+                at: [120.5, 14.25, -300.0],
+                turn: 45.0,
+                record: Some("0f".repeat(64)),
+                skins: vec![[18, 311], [128, 211]],
+                pictures: vec![129],
+            })),
         ]
     }
 
@@ -1726,9 +1879,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_fourteen_with_unique_numbers_and_tags() {
+    fn the_kinds_are_fifteen_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 14);
+        assert_eq!(kinds.len(), 15);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -1738,7 +1891,7 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 14);
+        assert_eq!(ids.len(), 15);
     }
 
     #[test]

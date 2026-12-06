@@ -75,7 +75,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    says what each click did, or why it was refused.
    **Add a wall.** Pick the New wall tool, choose a texture and a height, click the ground along the wall point after point,
    press Enter or "Make the wall".
-   **Put an object.** Pick the New object tool (4), choose a slot in its list, set the turn, click the ground: see [New objects](#new-objects).
+   **Put an object.** Pick the New object tool (4), choose an object from the game's in its list, set the turn, click the ground: see [New objects](#new-objects).
    In the face and wall tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
 8. **Textures.** Under "Textures" click a texture in the browser to put it on the selected faces (and to use it for new faces).
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
@@ -274,7 +274,8 @@ The same words and keys as the join editor's.
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | 1, 2, 3, 4 | The Move, New face, New wall and New object tools; Enter makes the new face or wall |
-| [ and ] | With the New object tool: turn the object to put down a sixteenth of a turn |
+| R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back |
+| Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 | Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
 
@@ -330,15 +331,33 @@ stage file's own, which the edit list keeps (see "The edit list").
 
 ## New objects
 
-The **New object** tool (key 4) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The tool's panel lists the
-slots of the objects the stage has (an object of the stage stands for a slot of the stage's table of objects, whose model and
-picture the stage loads), each with how many of them the stage has and a "Show one" button that flies the camera to one. Choose
-a slot (or, with the Move tool, pick an object and press "Use the picked object's slot"), set the turn (the slider, or `[` and `]`
-by a sixteenth of a turn) and click the ground: the object stands where the click met the face (the face under the click is the
-ground it stands on), turned as set, and is picked. The new object is a copy of an object of the same slot the stage has (its record's
-other bytes are that one's), at a new point. One undo takes it away, and it is shown in the scene when the course is made again.
-It is saved in the edit list as an `[[add_face]]` with a `marker` (below). A kind of object the stage has no slot for cannot be
-put down (the stage's table of objects would have to change).
+The **New object** tool (key 4) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The tool's panel lists **the
+objects of every stage of the game**: the first time the tool is up the editor reads the game's stages' tables of objects and the
+models, a few every frame ("Reading the game's stages: 12 of 70"), and then each kind of object has a cell with **a small picture of
+its model** (drawn as the game draws it, from the pictures of a stage that has it; it may take a few moments for all the pictures to appear)
+and its name, **Object *n***, where *n* is the object's kind (the number of its model's file, [Object files](Object-files)): the game's
+data has no names for them. Hovering a cell says how large the model is, which stages have it, which of the stage's own objects it is
+(with right-click: the camera flies to one the stage has) and the stage whose pictures draw it. "Only this stage's objects" narrows the
+list to the kinds the stage being edited has.
+
+Choose an object, set the turn and click the ground: the object stands where the click met the face (the face under the click is the
+ground it stands on), turned as set, and is picked. **The turn** is the slider (degrees), or **R**: the object is turned by the mouse
+as Blender's rotate does (half a degree a pixel; type degrees and the typed number takes over; **Enter** or a click keeps it, **Escape**
+or the right button gives back what it was), or **Shift and the wheel**, 15 degrees a notch. (The bracket keys the tool had are gone:
+they are not on every keyboard.) One undo takes the object away, and it is shown in the scene when the course is made again.
+
+How the stage draws it. A stage's table of objects has 54 slots (2 to 55); each holds the kind of the objects that stand as that slot,
+and the stage's picture lists give the pictures the models name by a texture kind. An object of a kind the stage's table already holds
+stands as that slot. An object of another kind **takes a free slot** (one that holds no kind, else one nothing on the course stands
+as) and the table is set so; the places of the stage's picture lists the model names by texture kind that the stage leaves empty are given the pictures
+of the stage the object is from, and a place the stage has a picture in keeps it (the object is then drawn in the stage's own look: the
+message says which). **The limit**: the table has 54 slots; when objects stand as all of them the tool refuses with that reason ("take
+away the objects of one kind first"). The models also have to fit the game's room for objects when the stage loads, as every
+stage's do.
+
+It is saved in the edit list as an `[[add_face]]` with a `marker` (below) and, for the table, `[[object_slot]]` (`slot`, `kind`) and
+`[[object_skin]]` (`texture_kind`, `picture`) and `[[object_picture]]` (`picture`) entries (below), one step of undo with the object. The stage of a mod saves the same two
+tables in its extended course file (`OBJS` and `SKIN`: [Course files](Course-files#the-extended-course-format)).
 
 ## The texture browser
 
@@ -564,6 +583,14 @@ texture = 85
 switches = 128
 second_kind = 3
 second_texture = 0
+
+[[object_slot]]          # the stage's table of objects: this slot holds this object kind
+slot = 12
+kind = 205
+
+[[object_skin]]          # a place of the stage's picture lists, left empty by the stage, given a picture
+texture_kind = 18
+picture = 311
 ```
 
 `face` is the face's number in the course file (as the game or the mod's own `cdat00c` holds it),
@@ -578,7 +605,12 @@ face's first byte alone does not tell objects apart. `[[change]]` checks the fac
 byte, texture, switches, the second triangle's type and texture) as the file has it and refuses the list when
 another look is there. An `[[add_face]]` that has a `marker` (the record's 64 bytes in hexadecimal) is an object: its record is an
 object's (first byte 255, second byte a slot), its first corner is the point it stands at, and it has no look; a new object is
-a copy of an object of the slot the stage has with its point, its turn (byte 8) and its ground face (the dword at byte 60) set. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
+a copy of the record of an object of its kind that stands in a stage of the game, with its slot, its point, its turn (byte 8) and its
+ground face (the dword at byte 60) set. `[[object_slot]]` makes a slot of the stage's table of objects hold an object kind (a slot from 2 to
+55, a kind from 1 to 9999; the stage's own table is `LOCALDAT`'s), and `[[object_skin]]` puts a picture (1 to 3999) in the place of the stage's
+picture lists that texture kind has (the first list's kinds 0 to 51, the second's 64 to 111, the third's 128 to 134), when the stage leaves
+the place empty (a place with a picture keeps it). `[[object_picture]]` lists a picture the stage loads besides its own (the pictures an added object's model names outright: a face whose texture word has bit 16 set takes the picture of that number, as the trees' do; at most 60). A list that has any of these makes the stage load from an extended course file
+made with them; two lists that set one slot to different kinds, or one place to different pictures, overlap and the later mod is refused. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
 the list's order; a corner names the file's points or the added ones. A list that adds names the counts of the file it
 is for (`file_faces`, `file_points`) and refuses a stage whose file has other counts (a mod that replaced the stage's
 file); an added face must be a drawn face (type byte below 16) with corners at different points that are there. The file is
