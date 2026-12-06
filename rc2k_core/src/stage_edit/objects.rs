@@ -633,21 +633,21 @@ mod tests {
         let mut file = vec![0u8; 0x2C];
         file[4..8].copy_from_slice(&4u32.to_le_bytes());
         file[8..12].copy_from_slice(&1u32.to_le_bytes());
-        for (x, y) in [(-1, 0), (1, 0), (1, 2), (-1, 2)] {
+        for (x, y) in [(-1i32, 0i32), (1, 0), (1, 2), (-1, 2)] {
             for v in [x * 65536, y * 65536, 0] {
-                file.extend_from_slice(&(v as i32).to_le_bytes());
+                file.extend_from_slice(&v.to_le_bytes());
             }
         }
         file.extend_from_slice(&4u32.to_le_bytes());
         file.extend_from_slice(&(texture | variant << 16).to_le_bytes());
         file.extend_from_slice(&[0; 8]);
-        for (n, (u, v)) in [(0, 255), (255, 255), (255, 0), (0, 0)]
+        for (n, (u, v)) in [(0i32, 255i32), (255, 255), (255, 0), (0, 0)]
             .into_iter()
             .enumerate()
         {
             file.extend_from_slice(&(n as u32).to_le_bytes());
-            file.extend_from_slice(&((u << 16) as i32).to_le_bytes());
-            file.extend_from_slice(&((v << 16) as i32).to_le_bytes());
+            file.extend_from_slice(&(u << 16).to_le_bytes());
+            file.extend_from_slice(&(v << 16).to_le_bytes());
             file.extend_from_slice(&[0; 4]);
         }
         file
