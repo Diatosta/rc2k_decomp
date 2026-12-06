@@ -370,10 +370,10 @@ const LAND_LEAST: f64 = 0.05;
 const FLOOR_STATIONS: usize = 5;
 /// The land beside the ground is one face across up to this many times the stages' face width
 /// (`LAND_FACE`); wider it is split into the fewest equal faces no wider than that.
-const SHOULDER_FACES_WIDE: f64 = 2.0;
+const SHOULDER_FACES_WIDE: f64 = 1.5;
 /// The most stations between the ground's edge and a wall's foot (the land between is that many
 /// plus one faces).
-const SHOULDER_STATIONS: usize = 5;
+const SHOULDER_STATIONS: usize = 7;
 /// How far, in metres, a wall's shade reaches over the land before it: the stages' land is dark at
 /// the wall's foot and as bright as the open land by about this far from it.
 const FOOT_SHADE_REACH: f64 = 4.0;
@@ -1353,7 +1353,7 @@ impl<'a> Terrain<'a> {
         let shoulder_to = wall_left - ground;
         let foot = blended(ground + shoulder_to, own(shoulder_to, 1)) - lower;
         // The land is one face across until it is much wider than the stages' faces (their picture
-        // laid over it once); wider it is the fewest equal faces none wider than twice theirs (a
+        // laid over it once); wider it is the fewest equal faces none wider than one and a half times theirs (a
         // picture over one wide face would be streaks), the stations that are not needed meeting
         // at the wall's foot; each is as high as the stage's land is there.
         let faces = ((shoulder_to / (LAND_FACE * SHOULDER_FACES_WIDE)).ceil() as usize).max(1);
@@ -2118,6 +2118,28 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                         light: light.round().clamp(0.0, 255.0) as u8,
                         ..picture
                     })
+                })
+            });
+            // Beyond the end's fade the stage nearer (up to the road's middle) lays its land's and edge strip's pictures along
+            // the road in the cycle it has at the join, row after row from the join.
+            let cycle_pick = cycle_pick.or_else(|| {
+                let side = cycle_side.or(edge_side)?;
+                let far = if edge_side.is_some() {
+                    &dominant.edge_cycle[side]
+                } else {
+                    &dominant.rim_cycle[side]
+                };
+                let metres = if t < 0.5 {
+                    row_middle
+                } else {
+                    total - row_middle
+                };
+                let row = (metres / row_length).floor() as usize;
+                let picture =
+                    far.get((far.len().checked_sub(1)? + far.len() - row % far.len()) % far.len())?;
+                Some(Style {
+                    light: style.light,
+                    ..*picture
                 })
             });
             let (mix, style) = match cycle_pick {
@@ -3135,7 +3157,9 @@ mod tests {
         let wide = lefts(200.0);
         let faces: Vec<f64> = wide.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(
-            faces.iter().all(|&w| w <= 2.0 * LAND_FACE + 1e-9),
+            faces
+                .iter()
+                .all(|&w| w <= SHOULDER_FACES_WIDE * LAND_FACE + 1e-9),
             "{wide:?}"
         );
         assert!(

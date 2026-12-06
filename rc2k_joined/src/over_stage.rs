@@ -73,12 +73,14 @@ pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
 
 /// How far above the builder's land a stage's face must lie, in metres, to be a slab over it.
 const SLAB_ABOVE: f64 = 0.4;
+/// How many of the five places over a face must have builder land under them.
+const SLAB_PLACES: usize = 3;
 /// How far above, at the most: a face higher than that is a bank or a hill, not a slab.
 const SLAB_MOST: f64 = 3.0;
 
-/// Takes away the stage's level faces that lie over the builder's land as a slab: most of the
-/// places over a face (the middle and the points between it and each corner) have builder land
-/// under them, from `SLAB_ABOVE` to `SLAB_MOST` metres below. Returns how many were taken.
+/// Takes away the stage's level faces that lie over the builder's land as a slab: at least
+/// `SLAB_PLACES` of the places over a face (the middle and the points between it and each corner)
+/// have builder land under them, from `SLAB_ABOVE` to `SLAB_MOST` metres below. Returns how many were taken.
 pub fn drop_slabs(image: &mut CourseImage, made: &[bool]) -> usize {
     let mut builder = Land::default();
     for (n, face) in image
@@ -117,7 +119,7 @@ pub fn drop_slabs(image: &mut CourseImage, made: &[bool]) -> usize {
                 over += 1;
             }
         }
-        gone[n] = over >= 4;
+        gone[n] = over >= SLAB_PLACES;
     }
     let count = gone.iter().filter(|&&g| g).count();
     if count > 0 {
