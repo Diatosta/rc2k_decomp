@@ -63,6 +63,11 @@ impl Saved {
             .insert(setting.to_owned(), written);
     }
 
+    /// Every value kept for the mod `mod_id` dropped: its settings have their defaults again.
+    pub fn clear_mod(&mut self, mod_id: &str) {
+        self.mods.remove(mod_id);
+    }
+
     /// The settings `defs` of the mod `mod_id` with the values the file gives them; the notes
     /// say which values the file holds that the declaration does not allow.
     pub fn resolve(&self, mod_id: &str, defs: &[Def]) -> (Resolved, Vec<String>) {

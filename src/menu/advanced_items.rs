@@ -446,7 +446,34 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         highlight(o, FIRST_ROW_ITEM);
         return Ok(());
     }
+    let menu = usize::from(!mod_menu().rows.is_empty());
+    if usize::from(row) == 1 + settings + usize::from(hud) + menu && has_defaults_row(place) {
+        return reset_values(o, place);
+    }
+    if usize::from(row) > settings {
+        return Ok(());
+    }
     crate::mods::step_setting(place, usize::from(row) - 1, up);
+    crate::mods::apply_values(o)?;
+    reload_background(o)
+}
+
+/// Whether the mod at `place` has anything to set back to its defaults: a setting or a HUD piece.
+/// Its page has the row for it, last.
+pub fn has_defaults_row(place: usize) -> bool {
+    !crate::mods::settings_of(place).is_empty() || !crate::mods::hud_pieces_at(place).is_empty()
+}
+
+/// The row that sets every value of the mod at `place` (its settings and its HUD pieces' choices)
+/// back to its defaults, after a question. Values that only the rules read are not read in again
+/// (`mods::apply_values` reads files again for the settings that pick files alone).
+fn reset_values(o: Owners<'static>, place: usize) -> Result<(), Refused> {
+    use rc2k_core::strings::own::id;
+    if !crate::error_dialog::ask_yes(id::MODS_DEFAULTS_TITLE, id::MODS_DEFAULTS_ASK, 0) {
+        return Ok(());
+    }
+    crate::mods::reset_settings(place);
+    crate::programs::hud::reset_choices(&crate::mods::hud_pieces_at(place));
     crate::mods::apply_values(o)?;
     reload_background(o)
 }
@@ -477,17 +504,23 @@ fn pick_entry(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     reload_background(o)
 }
 
-/// A key on a row of the HUD page of the mod at `place`: four rows for each piece, in the order of
-/// `Row::ALL`.
+/// A key on a row of the HUD page of the mod at `place`: the rows each piece offers, in the order
+/// of `Row::ALL`.
 fn step_hud(o: Owners<'static>, place: usize, row: u8, up: bool) -> Result<(), Refused> {
-    use rc2k_core::programs::hud::options::Row;
     let pieces = crate::mods::hud_pieces_at(place);
-    let (piece, field) = (
-        usize::from(row) / Row::ALL.len(),
-        usize::from(row) % Row::ALL.len(),
-    );
-    if let Some(piece) = pieces.get(piece) {
-        crate::programs::hud::step_choice(piece, Row::ALL[field], up);
+    let rows: usize = pieces.iter().map(|p| p.def.options.len()).sum();
+    if usize::from(row) == rows {
+        return reset_values(o, place);
+    }
+    // Each piece lists the rows it offers, one after the other.
+    let mut at = usize::from(row);
+    for piece in &pieces {
+        let offered = &piece.def.options;
+        if at < offered.len() {
+            crate::programs::hud::step_choice(piece, offered[at], up);
+            break;
+        }
+        at -= offered.len();
     }
     reload_background(o)
 }

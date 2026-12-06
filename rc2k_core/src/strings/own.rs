@@ -416,6 +416,11 @@ pub mod id {
     /// The panel the stage page shows while the course of a stage whose course a program builds
     /// is built for its map.
     pub const STAGE_PAGE_BUILDING: u32 = FIRST + 0x1FB;
+    /// A mod's page: the row that sets every value of the mod back to its default, and the
+    /// question that row asks (its title and text).
+    pub const MODS_DEFAULTS: u32 = FIRST + 0x1FC;
+    pub const MODS_DEFAULTS_TITLE: u32 = FIRST + 0x1FD;
+    pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -613,6 +618,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("stage_page.drive_no_record", id::DRIVE_NO_RECORD),
     ("stage_page.drive_stages", id::DRIVE_STAGES),
     ("stage_page.building", id::STAGE_PAGE_BUILDING),
+    ("advanced.mods_defaults", id::MODS_DEFAULTS),
+    ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
+    ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
     (
         "advanced.mods_settings_help_hud",
         id::MODS_SETTINGS_HELP_HUD,

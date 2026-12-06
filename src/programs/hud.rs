@@ -116,7 +116,27 @@ fn read_options() -> Saved {
 pub(crate) fn choice(piece: &HudPiece) -> PieceOptions {
     let mut guard = engine();
     let engine = guard.get_or_insert_with(Engine::default);
-    options_of(engine).get(&piece.mod_id, &piece.def.id, piece.def.default_on)
+    options_of(engine)
+        .get(&piece.mod_id, &piece.def.id, piece.def.default_on)
+        .restricted_to(&piece.def.options)
+}
+
+/// The choices of `pieces` dropped, kept at once: each has its defaults again.
+pub(crate) fn reset_choices(pieces: &[HudPiece]) {
+    let mut guard = engine();
+    let engine = guard.get_or_insert_with(Engine::default);
+    let saved = options_of(engine);
+    for piece in pieces {
+        saved.clear(&piece.mod_id, &piece.def.id);
+    }
+    let path = crate::files::host_path(rc2k_core::programs::hud::options::FILE.as_bytes());
+    if let Err(e) = std::fs::write(&path, saved.to_text()) {
+        log(&format!(
+            "{} could not be written: {e}",
+            rc2k_core::programs::hud::options::FILE
+        ));
+    }
+    CHOICES.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Row `row` of the piece's choices one step up or down, kept at once.
@@ -126,7 +146,7 @@ pub(crate) fn step_choice(piece: &HudPiece, row: Row, up: bool) {
     let saved = options_of(engine);
     let now = saved.get(&piece.mod_id, &piece.def.id, piece.def.default_on);
     let next = now.stepped(row, piece.def.per_player, up);
-    if next == now {
+    if next == now || !piece.def.options.contains(&row) {
         return;
     }
     saved.set(&piece.mod_id, &piece.def.id, next);

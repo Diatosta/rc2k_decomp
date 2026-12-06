@@ -24,6 +24,7 @@
 use super::id::ModId;
 use super::overlay::checked_key;
 use super::setting_def::{self, Def, RawSetting, RawVariant, Variant};
+use crate::programs::hud::options::Row as HudRow;
 use crate::programs::hud::replace::Replaceable;
 use rc2k_program::api::SUPPORTED_VERSIONS;
 use rc2k_program::kind::Kind;
@@ -217,6 +218,9 @@ struct RawHudPiece {
     default_on: bool,
     /// The piece of the game's HUD this one replaces (`programs::hud::replace`).
     replaces: Option<String>,
+    /// The rows the piece has on the HUD page (`players`, `scale`, `x`, `y`); none listed: all four,
+    /// or the players' alone for a piece that replaces one of the game's.
+    options: Option<Vec<String>>,
 }
 
 fn yes() -> bool {
@@ -234,12 +238,14 @@ pub struct HudPieceDef {
     pub default_on: bool,
     /// The piece of the game's own HUD this one is drawn instead of, while it is on.
     pub replaces: Option<Replaceable>,
+    /// The rows the piece has on the HUD page, in the page's order.
+    pub options: Vec<HudRow>,
 }
 
 /// The longest piece id.
 pub const MOST_PIECE_ID_BYTES: usize = 32;
 
-/// The rows a piece has on the mod's HUD page: its switch, its scale and its two offsets.
+/// The most rows a piece has on the mod's HUD page: its switch, its scale and its two offsets.
 pub const HUD_ROWS_PER_PIECE: usize = 4;
 
 /// The most pieces a mod has: the HUD page's rows hold this many.
@@ -255,12 +261,39 @@ impl RawHudPiece {
             Some(id) => Some(Replaceable::from_id(id).map_err(|why| bad(&why))?),
             None => None,
         };
+        let options = match &self.options {
+            None if replaces.is_some() => vec![HudRow::Players],
+            None => HudRow::ALL.to_vec(),
+            Some(names) => {
+                let mut rows = Vec::new();
+                for name in names {
+                    let row = HudRow::from_name(name).ok_or_else(|| {
+                        bad(&format!(
+                            "options: `{name}` is none of players, scale, x or y"
+                        ))
+                    })?;
+                    if rows.contains(&row) {
+                        return Err(bad(&format!("options: `{name}` is listed twice")));
+                    }
+                    rows.push(row);
+                }
+                if rows.is_empty() {
+                    return Err(bad("options: the list is empty (the piece needs a row)"));
+                }
+                // The page's order, whatever the order written.
+                HudRow::ALL
+                    .into_iter()
+                    .filter(|r| rows.contains(r))
+                    .collect()
+            }
+        };
         Ok(HudPieceDef {
             id: self.id,
             name: self.name,
             per_player: self.per_player,
             default_on: self.default_on,
             replaces,
+            options,
         })
     }
 }
@@ -496,13 +529,17 @@ impl Manifest {
         }
         // The mod's page shows its own line, its settings and, with pieces, the row that opens the
         // HUD page; that page has the rows of the pieces.
-        if hud_pieces.len() > MOST_HUD_PIECES {
+        let hud_rows: usize = hud_pieces.iter().map(|p| p.options.len()).sum();
+        if hud_pieces.len() > MOST_HUD_PIECES || hud_rows + 1 > crate::options::advanced::ROW_SLOTS
+        {
             return Err(format!(
-                "mod.toml: hud_pieces: the HUD page has room for {MOST_HUD_PIECES} pieces, the mod lists {}",
+                "mod.toml: hud_pieces: the HUD page has room for {MOST_HUD_PIECES} pieces and {} rows besides the one for the defaults; the mod lists {} pieces of {hud_rows} rows",
+                crate::options::advanced::ROW_SLOTS - 1,
                 hud_pieces.len()
             ));
         }
-        let rows = 1 + settings.len() + usize::from(!hud_pieces.is_empty());
+        // The rows after them: the HUD row, and the row that sets the values back to the defaults.
+        let rows = 1 + settings.len() + usize::from(!hud_pieces.is_empty()) + 1;
         if rows > crate::options::advanced::ROW_SLOTS {
             return Err(format!(
                 "mod.toml: the mod's page has room for {} rows; its {} settings and the HUD row need {rows}",
@@ -854,6 +891,32 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_offers_all_rows_or_those_it_lists_and_a_replacing_one_the_players_alone() {
+        let rows = |extra: &str| {
+            Manifest::parse(&format!(
+                "{GOOD}{UI}[[hud_pieces]]\nid = \"a\"\nname = \"N\"\n{extra}"
+            ))
+            .map(|m| m.hud_pieces[0].options.clone())
+        };
+        assert_eq!(rows("").unwrap(), HudRow::ALL.to_vec());
+        assert_eq!(
+            rows("replaces = \"progress_bar\"\n").unwrap(),
+            vec![HudRow::Players]
+        );
+        assert_eq!(
+            rows("replaces = \"progress_bar\"\noptions = [\"y\", \"scale\"]\n").unwrap(),
+            vec![HudRow::Scale, HudRow::Y]
+        );
+        for bad in [
+            "options = []\n",
+            "options = [\"size\"]\n",
+            "options = [\"x\", \"x\"]\n",
+        ] {
+            assert!(rows(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn hud_pieces_need_an_interface_program_and_fit_the_pages() {
         let piece = |id: &str| format!("[[hud_pieces]]\nid = \"{id}\"\nname = \"N\"\n");
         for bad in [
@@ -868,7 +931,9 @@ mod tests {
                 .to_owned(),
             // Inputs of a course builder.
             "[[programs]]\nfile = \"b.wasm\"\napi = 1\nhud_inputs = [\"damage\"]\n".to_owned(),
-            // Four pieces do not fit the HUD page's twelve rows.
+            // Three pieces of four rows do not fit the HUD page's twelve rows with the defaults row.
+            format!("{UI}{}{}{}", piece("a"), piece("b"), piece("c")),
+            // Four pieces do not fit either.
             format!(
                 "{UI}{}{}{}{}",
                 piece("a"),
@@ -879,7 +944,8 @@ mod tests {
         ] {
             assert!(Manifest::parse(&format!("{GOOD}{bad}")).is_err(), "{bad}");
         }
-        let three = format!("{UI}{}{}{}", piece("a"), piece("b"), piece("c"));
+        let few = |id: &str| format!("{}options = [\"players\"]\n", piece(id));
+        let three = format!("{UI}{}{}{}", few("a"), few("b"), few("c"));
         assert_eq!(
             Manifest::parse(&format!("{GOOD}{three}"))
                 .unwrap()

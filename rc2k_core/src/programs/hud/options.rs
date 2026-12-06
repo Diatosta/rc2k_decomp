@@ -77,6 +77,17 @@ pub enum Row {
 
 impl Row {
     pub const ALL: [Row; 4] = [Row::Players, Row::Scale, Row::X, Row::Y];
+
+    /// The row a manifest's `options` name stands for.
+    pub fn from_name(name: &str) -> Option<Row> {
+        match name {
+            "players" => Some(Row::Players),
+            "scale" => Some(Row::Scale),
+            "x" => Some(Row::X),
+            "y" => Some(Row::Y),
+            _ => None,
+        }
+    }
 }
 
 impl PieceOptions {
@@ -91,6 +102,30 @@ impl PieceOptions {
             scale_percent: 100,
             x: 0,
             y: 0,
+        }
+    }
+
+    /// The choices with every row `offered` does not hold put back to its default: what the piece
+    /// does not offer is not shifted or scaled by an old file's values.
+    pub fn restricted_to(&self, offered: &[Row]) -> PieceOptions {
+        let default = PieceOptions::default_for(true);
+        PieceOptions {
+            players: self.players,
+            scale_percent: if offered.contains(&Row::Scale) {
+                self.scale_percent
+            } else {
+                default.scale_percent
+            },
+            x: if offered.contains(&Row::X) {
+                self.x
+            } else {
+                default.x
+            },
+            y: if offered.contains(&Row::Y) {
+                self.y
+            } else {
+                default.y
+            },
         }
     }
 
@@ -249,6 +284,11 @@ impl Saved {
             .get(&key(mod_id, piece))
             .copied()
             .unwrap_or_else(|| PieceOptions::default_for(default_on))
+    }
+
+    /// The piece's choices dropped: it has its defaults again.
+    pub fn clear(&mut self, mod_id: &str, piece: &str) {
+        self.entries.remove(&key(mod_id, piece));
     }
 
     pub fn set(&mut self, mod_id: &str, piece: &str, options: PieceOptions) {
