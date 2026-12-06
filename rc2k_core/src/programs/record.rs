@@ -67,6 +67,8 @@ impl ProgramRecord {
         out.push(match self.rules.damage {
             Damage::AsStage => 0,
             Damage::Full => 1,
+            Damage::Third => 2,
+            Damage::Half => 3,
         });
         out.push(u8::from(self.rules.tyres));
         out
@@ -107,6 +109,8 @@ impl ProgramRecord {
         let damage = match at.take(1)?[0] {
             0 => Damage::AsStage,
             1 => Damage::Full,
+            2 => Damage::Third,
+            3 => Damage::Half,
             _ => return None,
         };
         let tyres = match at.take(1)?[0] {
@@ -247,6 +251,21 @@ mod tests {
             ProgramRecord::from_bytes(&record().to_bytes()),
             Some(record())
         );
+    }
+
+    #[test]
+    fn every_damage_rule_round_trips_and_the_first_two_keep_their_codes() {
+        for damage in [Damage::AsStage, Damage::Third, Damage::Half, Damage::Full] {
+            let mut kept = record();
+            kept.rules.damage = damage;
+            assert_eq!(ProgramRecord::from_bytes(&kept.to_bytes()), Some(kept));
+        }
+        let code = |damage| {
+            let mut kept = record();
+            kept.rules.damage = damage;
+            kept.to_bytes()[kept.to_bytes().len() - 2]
+        };
+        assert_eq!((code(Damage::AsStage), code(Damage::Full)), (0, 1));
     }
 
     #[test]

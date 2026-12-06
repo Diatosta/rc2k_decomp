@@ -9,7 +9,6 @@
 
 use crate::errors::Refused;
 use crate::race::owner::Race;
-use rc2k_core::mods::rally::Damage;
 use rc2k_core::race::course_rules as rules;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -72,7 +71,7 @@ pub fn set_up(_race: &Race) {
         return;
     };
     let stages = rules::stage_count(places.places.iter().map(|place| place.stage));
-    let divisor = rules::wear_divisor(stages, chosen.damage == Damage::Full);
+    let divisor = rules::wear_divisor(stages, chosen.damage);
     DIVISOR.store(divisor.map_or(0, f32::to_bits), Ordering::Release);
     IN_A_ROW.store(rules::stand_still_in_a_row(stages), Ordering::Release);
     let section_stage = crate::race::sections::table().map_or_else(Vec::new, |table| {

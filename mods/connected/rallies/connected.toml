@@ -9,6 +9,9 @@ name = "Wales"
 [drive.course]
 program = "connected:course_builder"
 
+[drive.course.rules]
+damage = "@damage"
+
 [[drive.stage]]
 course = 41
 
@@ -32,6 +35,9 @@ name = "Kielder"
 
 [drive.course]
 program = "connected:course_builder"
+
+[drive.course.rules]
+damage = "@damage"
 
 [[drive.stage]]
 course = 61
@@ -57,6 +63,9 @@ name = "Scotland"
 [drive.course]
 program = "connected:course_builder"
 
+[drive.course.rules]
+damage = "@damage"
+
 [[drive.stage]]
 course = 31
 
@@ -80,6 +89,9 @@ name = "Jim Clark"
 
 [drive.course]
 program = "connected:course_builder"
+
+[drive.course.rules]
+damage = "@damage"
 
 [[drive.stage]]
 course = 71
@@ -105,6 +117,9 @@ name = "Ireland"
 [drive.course]
 program = "connected:course_builder"
 
+[drive.course.rules]
+damage = "@damage"
+
 [[drive.stage]]
 course = 51
 
@@ -128,6 +143,9 @@ name = "Isle of Man"
 
 [drive.course]
 program = "connected:course_builder"
+
+[drive.course.rules]
+damage = "@damage"
 
 [[drive.stage]]
 course = 21
