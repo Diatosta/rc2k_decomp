@@ -7,6 +7,8 @@ own in the place of the game's: pictures, sounds, music, models, courses, tables
 would have read its own file of the same name. Nothing of the game's folder is changed or copied,
 and a game with no mod in force runs exactly as it did.
 
+Models and pictures a mod adds (not only replaces) are on [Adding models and pictures](Adding-models-and-pictures).
+
 This page is the first step: the folder, the manifest, the order, and what can be replaced. Making
 new stages, cars and rallies out of a mod's files comes in later steps. The [stage editor](Stage-editor)
 makes a mod's first kinds of edit: an edit list that takes faces and objects away from one of the game's own stages, moves its points, changes faces' textures and adds faces and walls. Several mods' edit lists for one stage are all applied, in the mods' order, unless two of them change the same thing: the later mod is then left out, with the reason shown here and in the Console (and comes back if the earlier one is switched off).
