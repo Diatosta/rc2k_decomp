@@ -244,6 +244,34 @@ fn route_distance(route: &[(f64, f64)], at: (f64, f64)) -> f64 {
     best
 }
 
+/// The pixels a road's picture counts nearer its road than a stage's picture counts its route
+/// where they overlap, so the road's own picture wins along it.
+const ROAD_ADVANTAGE: f64 = 24.0;
+/// How far from the road's path (in pixels) its picture still shows: the farthest a tile of the
+/// road's picture is kept from it (`road_map`'s corridor and the fade of the stages' pieces).
+const ROAD_REACH: f64 = road_map::CORRIDOR + 2.0 * road_map::FADE;
+/// Where pictures overlap, the pixels over which one fades into the other: a picture's weight
+/// falls from 1 at the nearest route's distance to 0 this much farther.
+const PICTURE_BLEND: f64 = 24.0;
+
+/// The pixel of several pictures at one place, each given with its route's distance from the
+/// place: the pictures within `PICTURE_BLEND` of the nearest one's distance are mixed, each by how
+/// much nearer its route is, so no picture's edge cuts across another's where they overlap.
+/// `None` for no picture.
+fn blend_by_distance(layers: &[(Rgb, f64)]) -> Option<Rgb> {
+    let nearest = layers.iter().map(|l| l.1).fold(f64::INFINITY, f64::min);
+    let mut sum = [0.0f64; 3];
+    let mut total = 0.0;
+    for (p, d) in layers {
+        let weight = (1.0 - (d - nearest) / PICTURE_BLEND).max(0.0);
+        total += weight;
+        for k in 0..3 {
+            sum[k] += f64::from(p[k]) * weight;
+        }
+    }
+    (total > 0.0).then(|| sum.map(|c| (c / total).round() as u8))
+}
+
 /// The map of the rally. Refused: a stage with no tile, its route's ends not placed on its map, a
 /// road that cannot be drawn, a map too large for its table.
 pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, BuildError> {
@@ -371,9 +399,9 @@ pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, Bui
     }
     // A picture's pixel in the rally's frame plus this is its place in the table.
     let to_table = (-first_x * tile, -first_y * tile);
-    // The table's tiles: where a road's picture keeps a tile it is the road's, else the stages'
-    // pixels (a later stage over an earlier), and a tile with no pixel of the map is not kept.
-    let mut road_tiles: HashMap<(usize, usize), (usize, usize, f32)> = HashMap::new();
+    // The table's tiles: every pixel is the pictures that have it (the stages' and the roads')
+    // blended by how near each one's own route is. A tile with no pixel of the map is not kept.
+    let mut road_tiles: HashMap<(usize, usize), Vec<(usize, usize)>> = HashMap::new();
     let mut wanted: BTreeSet<(usize, usize)> = BTreeSet::new();
     for (r, picture) in pictures.iter().enumerate() {
         let (cols, rows) = (picture.w / TILE, picture.h / TILE);
@@ -383,16 +411,11 @@ pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, Bui
         );
         for cy in 0..rows {
             for cx in 0..cols {
-                // Where two roads' pictures keep a tile, the one it is nearer its road in is.
-                if let Some(near) = picture.kept[cy * cols + cx] {
-                    let place = road_tiles.entry((at.0 + cx, at.1 + cy)).or_insert((
-                        r,
-                        cy * cols + cx,
-                        near,
-                    ));
-                    if near < place.2 {
-                        *place = (r, cy * cols + cx, near);
-                    }
+                if picture.kept[cy * cols + cx].is_some() {
+                    road_tiles
+                        .entry((at.0 + cx, at.1 + cy))
+                        .or_default()
+                        .push((r, cy * cols + cx));
                     wanted.insert((at.1 + cy, at.0 + cx));
                 }
             }
@@ -425,62 +448,55 @@ pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, Bui
                 .collect()
         })
         .collect();
+    // Each road's path in the rally's pixels.
+    let road_paths: Vec<Vec<(f64, f64)>> = pictures
+        .iter()
+        .map(|p| {
+            p.path
+                .iter()
+                .map(|&(x, y)| (x + p.origin.0 as f64, y + p.origin.1 as f64))
+                .collect()
+        })
+        .collect();
     let mut table = TileMap::sized(width as usize, height as usize);
     for &(ty, tx) in &wanted {
         let mut pixels = [[0u8; 3]; TILE * TILE];
         let mut any = false;
-        if let Some(&(r, n, _)) = road_tiles.get(&(tx, ty)) {
-            let picture = &pictures[r];
-            let (cx, cy) = (n % (picture.w / TILE), n / (picture.w / TILE));
-            for j in 0..TILE {
-                for i in 0..TILE {
-                    pixels[j * TILE + i] = picture.rgb[(cy * TILE + j) * picture.w + cx * TILE + i];
+        let on_road = road_tiles.get(&(tx, ty));
+        for j in 0..TILE {
+            for i in 0..TILE {
+                let rally = (
+                    (tx * TILE + i) as i64 - to_table.0,
+                    (ty * TILE + j) as i64 - to_table.1,
+                );
+                let at = (rally.0 as f64, rally.1 as f64);
+                let mut layers: Vec<(Rgb, f64)> = Vec::new();
+                for (k, (region, shift)) in regions.iter().zip(&shifts).enumerate() {
+                    let Some(p) =
+                        region.pixel((rally.0 - shift.0) as i32, (rally.1 - shift.1) as i32)
+                    else {
+                        continue;
+                    };
+                    if p.iter().map(|&c| u32::from(c)).sum::<u32>() > BLACK {
+                        layers.push((p, route_distance(&routes[k], at)));
+                    }
                 }
-            }
-            any = true;
-        } else {
-            for j in 0..TILE {
-                for i in 0..TILE {
-                    let rally = (
-                        (tx * TILE + i) as i64 - to_table.0,
-                        (ty * TILE + j) as i64 - to_table.1,
-                    );
-                    // Where more than one stage's map has a pixel, it is the stage whose
-                    // route is nearest (a later one where they are as near): a map reaches
-                    // beyond its own stage's land, over another's where the route turns back.
-                    let mut first: Option<(usize, Rgb)> = None;
-                    let mut best: Option<(f64, Rgb)> = None;
-                    for (k, (region, shift)) in regions.iter().zip(&shifts).enumerate() {
-                        let Some(p) =
-                            region.pixel((rally.0 - shift.0) as i32, (rally.1 - shift.1) as i32)
-                        else {
-                            continue;
-                        };
-                        if p.iter().map(|&c| u32::from(c)).sum::<u32>() <= BLACK {
-                            continue;
-                        }
-                        let at = (rally.0 as f64, rally.1 as f64);
-                        match (first, best) {
-                            (None, _) => first = Some((k, p)),
-                            (Some((m, q)), None) => {
-                                let (dq, dp) = (
-                                    route_distance(&routes[m], at),
-                                    route_distance(&routes[k], at),
-                                );
-                                best = Some(if dp <= dq { (dp, p) } else { (dq, q) });
-                            }
-                            (Some(_), Some((d, _))) => {
-                                let dp = route_distance(&routes[k], at);
-                                if dp <= d {
-                                    best = Some((dp, p));
-                                }
-                            }
-                        }
+                for &(r, n) in on_road.map_or(&[][..], Vec::as_slice) {
+                    let picture = &pictures[r];
+                    let cols = picture.w / TILE;
+                    let (cx, cy) = (n % cols, n / cols);
+                    let near = route_distance(&road_paths[r], at);
+                    if near < ROAD_REACH {
+                        layers.push((
+                            picture.rgb[(cy * TILE + j) * picture.w + cx * TILE + i],
+                            near - ROAD_ADVANTAGE,
+                        ));
                     }
-                    if let Some((_, p)) = best.or(first.map(|(_, p)| (0.0, p))) {
-                        pixels[j * TILE + i] = p;
-                        any = true;
-                    }
+                }
+                let pixel = blend_by_distance(&layers);
+                if let Some(p) = pixel {
+                    pixels[j * TILE + i] = p;
+                    any = true;
                 }
             }
         }
@@ -965,5 +981,29 @@ mod tests {
         assert_eq!(shift, (before.0 + 7, before.1 + 3));
         s.anchors.clear();
         assert!(stage_shift(&s, &[], SCALE).is_err());
+    }
+
+    #[test]
+    fn overlapping_pictures_fade_into_each_other_by_their_routes_distance() {
+        let (red, blue) = ([200u8, 0, 0], [0u8, 0, 200]);
+        assert_eq!(blend_by_distance(&[]), None);
+        assert_eq!(blend_by_distance(&[(red, 500.0)]), Some(red));
+        // The nearer route's picture alone where the other is a blend's width farther or more.
+        assert_eq!(
+            blend_by_distance(&[(red, 10.0), (blue, 10.0 + PICTURE_BLEND)]),
+            Some(red)
+        );
+        // Equally near: half and half; and nearer by half the width: a third and two thirds.
+        assert_eq!(
+            blend_by_distance(&[(red, 30.0), (blue, 30.0)]),
+            Some([100, 0, 100])
+        );
+        let third = blend_by_distance(&[(red, 0.0), (blue, PICTURE_BLEND / 2.0)]).unwrap();
+        assert_eq!(third, [133, 0, 67]);
+        // The order does not matter, and no step: nearer by a pixel changes the pixel little.
+        let a = blend_by_distance(&[(red, 0.0), (blue, 1.0)]).unwrap();
+        let b = blend_by_distance(&[(blue, 1.0), (red, 0.0)]).unwrap();
+        assert_eq!(a, b);
+        assert!(a[0] > 90 && a[2] > 90 && a[0] > a[2]);
     }
 }
