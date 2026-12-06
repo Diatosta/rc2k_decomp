@@ -193,7 +193,9 @@ pub struct OverlaySpec {
 pub struct HostEdits(pub u8);
 
 impl HostEdits {
+    /// Moving corners (the Item panel's coordinates, the arrows) and merging them (Ctrl+J).
     pub const MOVE_CORNERS: u8 = 1;
+    /// Taking faces away (Del).
     pub const HIDE: u8 = 2;
     pub const TEXTURE: u8 = 4;
     pub const ADD_FACE: u8 = 8;

@@ -16,21 +16,19 @@ mod route;
 use merge::{CornerAt, merge_places};
 use ranges::runs;
 use rc2k_joined::doc_entries::{self, DocEntry, MODE};
-use rc2k_joined::editor_mode::{
-    self, C_HIDE, C_LIGHT_DARKEN, C_LIGHT_LIGHTEN, C_LIGHT_SET, C_MERGE, C_MOVE, C_PICTURE,
-};
+use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
     FacesSwitchesText, FacesTextureText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
-    MergeText, TextureText,
+    MergeText,
 };
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, HostEditIn, OpenIn, TranslateIn};
 use rc2k_program::editor::fade;
-use rc2k_program::editor::ops::{Op, ParsedEntry, PopupItem, entries_reply, ops_reply};
+use rc2k_program::editor::ops::{Op, ParsedEntry, entries_reply, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
     EditorQuery, EditorTopic, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
@@ -42,7 +40,7 @@ use rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL;
 use rc2k_program::menu::{
     EntriesIn, EntriesOut, Entry as MenuEntry, Order, PickIn, Place, Visibility,
 };
-use rc2k_program::page::{Page, PageValue, Widget};
+use rc2k_program::page::{Page, Widget};
 use rc2k_program::registration::{InitOut, Param, Registration};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -115,42 +113,10 @@ fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
     editor_query(query, room).map_err(|e| e.to_string())
 }
 
-/// The panel's tokens.
-const T_DX: u32 = 1;
-const T_DY: u32 = 2;
-const T_DZ: u32 = 3;
-const T_MOVE: u32 = 4;
-const T_HIDE: u32 = 5;
-const T_PICTURE: u32 = 6;
-const T_MERGE: u32 = 7;
-const T_LIGHT: u32 = 8;
-const T_STEP: u32 = 9;
-const T_LIGHT_SET: u32 = 10;
-const T_DARKEN: u32 = 11;
-const T_LIGHTEN: u32 = 12;
-
-/// The light the panel starts at, and the step of its darken and lighten buttons.
-const START_LIGHT: i32 = 128;
-const START_STEP: i32 = 16;
-
-/// What the player set in the panel: the move a "move the picked corners" does, in hundredths of
-/// a metre.
-struct Taste {
-    by: [i32; 3],
-    /// The light a "set the light" gives (0 to 255) and the step a darken or lighten makes.
-    light: i32,
-    step: i32,
-}
-
 /// A picked place and the corners of the faces that have one there.
 type PlaceCorners = (Vec<(FaceRecord, usize)>, [i32; 3]);
 
 thread_local! {
-    static TASTE: RefCell<Taste> = const { RefCell::new(Taste {
-        by: [0, 25, 0],
-        light: START_LIGHT,
-        step: START_STEP,
-    }) };
     /// The target the mode is open on.
     static TARGET: RefCell<String> = const { RefCell::new(String::new()) };
     /// What the overlay has found out about stage faces' centres, for the stages in `SOURCES`.
@@ -594,6 +560,9 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         ),
         HostEditIn::OverOpacity(value) => opacity_places(Opacity::To(*value)),
         HostEditIn::OverFade => opacity_places(Opacity::Fade),
+        HostEditIn::Hide { faces } => hide(faces),
+        HostEditIn::Merge { place } => merge(u32::from(*place)),
+        HostEditIn::Move { by } => move_places(*by),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
@@ -622,11 +591,10 @@ fn faces_entries(
     ])
 }
 
-fn hide() -> Result<Vec<Op>, String> {
-    let mut points = Points::default();
-    let faces = picked_faces(&mut points)?;
+/// The faces `numbers` left out of the build.
+fn hide(numbers: &[u32]) -> Result<Vec<Op>, String> {
     let mut ops = Vec::new();
-    for (_, _, name) in &faces {
+    for name in &named_faces(numbers)? {
         ops.push(entry_op(Entry::Hide(name.clone()), &[name])?);
     }
     let n = ops.len();
@@ -636,35 +604,6 @@ fn hide() -> Result<Vec<Op>, String> {
             ops,
         },
         status(format!("{n} face(s) hidden in the joins"), false),
-    ])
-}
-
-fn picture() -> Result<Vec<Op>, String> {
-    let mut points = Points::default();
-    let faces = picked_faces(&mut points)?;
-    let Some(((_, _, from), rest)) = faces.split_first() else {
-        return Err("pick faces first".into());
-    };
-    if rest.is_empty() {
-        return Err("pick the face whose picture it is, then the faces that take it".into());
-    }
-    let mut ops = Vec::new();
-    for (_, _, name) in rest {
-        ops.push(entry_op(
-            Entry::Texture(TextureText {
-                face: name.clone(),
-                from: from.clone(),
-            }),
-            &[name, from],
-        )?);
-    }
-    let n = ops.len();
-    Ok(vec![
-        Op::Group {
-            label: "take a picture".into(),
-            ops,
-        },
-        status(format!("{n} face(s) take the first one's picture"), false),
     ])
 }
 
@@ -694,28 +633,7 @@ fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
     Ok(out)
 }
 
-fn merge_ask() -> Result<Vec<Op>, String> {
-    let picked = selection()?.places.len();
-    if picked < 2 {
-        return Err("pick two places first (click one, then Shift+click the other)".into());
-    }
-    if picked > MOST_PLACES {
-        return Err(format!(
-            "{picked} places are picked: a merge takes {MOST_PLACES} at most"
-        ));
-    }
-    Ok(vec![Op::Popup {
-        items: ["At first", "At last", "At middle"]
-            .iter()
-            .enumerate()
-            .map(|(token, label)| PopupItem {
-                label: (*label).into(),
-                token: token as u32,
-            })
-            .collect(),
-    }])
-}
-
+/// The picked places merged at `token`'s place (0 at the first, 1 at the last, 2 at the middle).
 fn merge(token: u32) -> Result<Vec<Op>, String> {
     let place = match token {
         0 => MergeAt::First,
@@ -815,10 +733,11 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
     ])
 }
 
-fn move_places() -> Result<Vec<Op>, String> {
-    let by = TASTE.with(|t| t.borrow().by).map(|v| f64::from(v) / 100.0);
+/// The picked places' corners moved by `units` (the course's units).
+fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
+    let by = units.map(|v| f64::from(v) / UNITS);
     if by == [0.0; 3] {
-        return Err("set a move in the panel first".into());
+        return Err("the move is nothing".into());
     }
     let mut points = Points::default();
     let sources = info()?.sources;
@@ -993,35 +912,8 @@ fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
     ])
 }
 
-/// The light the panel's numbers ask for: the value, or the step (up or down).
-fn panel_light(command: &str) -> Result<LightBy, String> {
-    let (light, step) = TASTE.with(|t| {
-        let t = t.borrow();
-        (t.light, t.step)
-    });
-    Ok(match command {
-        C_LIGHT_SET => LightBy::To(u8::try_from(light).map_err(|_| "the light is 0 to 255")?),
-        C_LIGHT_DARKEN => LightBy::Step(-i16::try_from(step).map_err(|_| "the step is 1 to 255")?),
-        _ => LightBy::Step(i16::try_from(step).map_err(|_| "the step is 1 to 255")?),
-    })
-}
-
-fn run(command: &str) -> Vec<Op> {
-    let made = match command {
-        C_MERGE => merge_ask(),
-        C_HIDE => hide(),
-        C_PICTURE => picture(),
-        C_MOVE => move_places(),
-        C_LIGHT_SET | C_LIGHT_DARKEN | C_LIGHT_LIGHTEN => {
-            panel_light(command).and_then(light_places)
-        }
-        other => Err(format!("no command {other}")),
-    };
-    made.unwrap_or_else(|why| vec![status(why, true)])
-}
-
-// ---- the panel ------------------------------------------------------------------------------------
-
+/// The page of the Item panel: what the document holds. The editing is the editor's own panels' and
+/// keys' (the face and corner edits become entries).
 fn panel() -> Result<Page, String> {
     let total = {
         let bytes = ask(&EditorQuery::Document {
@@ -1036,19 +928,6 @@ fn panel() -> Result<Page, String> {
             .total
     };
     let target = TARGET.with(|t| t.borrow().clone());
-    let (by, light, step) = TASTE.with(|t| {
-        let t = t.borrow();
-        (t.by, t.light, t.step)
-    });
-    let number = |token, label: &str, value| Widget::Number {
-        token,
-        label: label.into(),
-        min: -20_000,
-        max: 20_000,
-        step: 5,
-        value,
-        decimals: 2,
-    };
     Ok(Page {
         title: "Joins".into(),
         widgets: vec![
@@ -1061,86 +940,11 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick places (Tab for corners) and set a move; or pick faces and hide them or give them a picture."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del leaves faces out of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates and arrows move places, the Light section lights them."
                     .into(),
             ),
-            number(T_DX, "Move east (m)", by[0]),
-            number(T_DY, "Move up (m)", by[1]),
-            number(T_DZ, "Move north (m)", by[2]),
-            Widget::Button {
-                token: T_MOVE,
-                label: "Move the picked places".into(),
-            },
-            Widget::Text("The light of the picked places' corners (0 dark, 255 full):".into()),
-            Widget::Number {
-                token: T_LIGHT,
-                label: "Light".into(),
-                min: 0,
-                max: 255,
-                step: 1,
-                value: light,
-                decimals: 0,
-            },
-            Widget::Button {
-                token: T_LIGHT_SET,
-                label: "Set the light of the picked places".into(),
-            },
-            Widget::Number {
-                token: T_STEP,
-                label: "Step for Darken / Lighten".into(),
-                min: 1,
-                max: 255,
-                step: 1,
-                value: step,
-                decimals: 0,
-            },
-            Widget::Button {
-                token: T_DARKEN,
-                label: "Darken the picked places".into(),
-            },
-            Widget::Button {
-                token: T_LIGHTEN,
-                label: "Lighten the picked places".into(),
-            },
-            Widget::Button {
-                token: T_MERGE,
-                label: "Merge the picked places (Ctrl+J)".into(),
-            },
-            Widget::Button {
-                token: T_HIDE,
-                label: "Hide the picked faces (Ctrl+H)".into(),
-            },
-            Widget::Button {
-                token: T_PICTURE,
-                label: "Give the faces the first one's picture (Ctrl+T)".into(),
-            },
         ],
     })
-}
-
-fn panel_event(token: u32, value: PageValue) -> Vec<Op> {
-    match (token, value) {
-        (T_DX | T_DY | T_DZ, PageValue::Int(v)) => {
-            TASTE.with(|t| t.borrow_mut().by[(token - T_DX) as usize] = v);
-            Vec::new()
-        }
-        (T_LIGHT, PageValue::Int(v)) => {
-            TASTE.with(|t| t.borrow_mut().light = v);
-            Vec::new()
-        }
-        (T_STEP, PageValue::Int(v)) => {
-            TASTE.with(|t| t.borrow_mut().step = v);
-            Vec::new()
-        }
-        (T_LIGHT_SET, _) => run(C_LIGHT_SET),
-        (T_DARKEN, _) => run(C_LIGHT_DARKEN),
-        (T_LIGHTEN, _) => run(C_LIGHT_LIGHTEN),
-        (T_MOVE, _) => run(C_MOVE),
-        (T_MERGE, _) => run(C_MERGE),
-        (T_HIDE, _) => run(C_HIDE),
-        (T_PICTURE, _) => run(C_PICTURE),
-        _ => Vec::new(),
-    }
 }
 
 // ---- the overlay ----------------------------------------------------------------------------------
@@ -1445,7 +1249,7 @@ fn opened(open: &OpenIn) -> Vec<Op> {
     match doc_entries::stages_of(&open.target) {
         Ok((_, direction)) => vec![status(
             format!(
-                "{}: Ctrl+J merges places, Ctrl+H hides faces, Ctrl+T gives a picture ({})",
+                "{}: Ctrl+J merges places, Del leaves faces out, Ctrl+T gives a picture ({})",
                 title_of(&open.target),
                 if direction == Direction::Backward {
                     "backwards"
@@ -1464,10 +1268,10 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     let ops = match call {
         EditorCallIn::DocParse(call) => return import(&call),
         EditorCallIn::Open(open) => opened(&open),
-        EditorCallIn::Command(c) => run(&c.command),
-        // The only menu the mode asks for is the merge's (from its key or from the panel's button).
-        EditorCallIn::MenuPick(m) => merge(m.token).unwrap_or_else(|why| vec![status(why, true)]),
-        EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),
+        // The mode has no commands, menus or panel buttons of its own: the editor's own do the work.
+        EditorCallIn::Command(c) => vec![status(format!("no command {}", c.command), true)],
+        EditorCallIn::MenuPick(_) => vec![status("the mode asks for no menu", true)],
+        EditorCallIn::PanelEvent(_) => vec![status("the panel has no controls", true)],
         EditorCallIn::Translate(t) => translate(&t),
         EditorCallIn::Tool(_) => Vec::new(),
         EditorCallIn::Panel(_) => {

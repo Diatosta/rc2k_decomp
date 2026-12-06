@@ -1919,12 +1919,10 @@ mod tests {
             (3, 3)
         );
         assert_eq!(texture_of(&image.faces[c]), 1);
-        // A kind the table has not, and the empty first entry, are refused; so is a face not there,
-        // and then no face is changed.
+        // A kind the table has not is refused (kind 0 is none: the own picture is taken off); so is
+        // a face not there, and then no face is changed.
         let (why, _) = refused(&mut image, give(555, &[3]), &frame);
         assert!(why.contains("none of kind 555"), "{why}");
-        let (why, _) = refused(&mut image, give(0, &[3]), &frame);
-        assert!(why.contains("none of kind 0"), "{why}");
         let (_, _) = refused(&mut image, give(200, &[3, 99]), &frame);
         assert_eq!(texture_of(&image.faces[c]), 1);
     }

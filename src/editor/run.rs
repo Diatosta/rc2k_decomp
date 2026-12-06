@@ -1451,6 +1451,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                     ))
             })
         });
+        if pressed(key::T) {
+            super::panel::copy_picture(editor);
+        }
         if pressed(key::J) && !mode_has_it {
             editor.asks.merge = true;
         }

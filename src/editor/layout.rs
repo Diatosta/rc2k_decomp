@@ -10,7 +10,7 @@ use super::panel::{
 use super::state::{self, Editor, Target, Tool};
 use super::{help, item_panel};
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::camera_view;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
@@ -218,6 +218,17 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 2);
                 if ui.button_with_size("Merge corners (Ctrl+J)", [wide, 0.0]) {
                     editor.asks.merge = true;
+                }
+            }
+            {
+                let _off = ui.begin_disabled_with_cond(editor.selected.len() < 2);
+                if ui.button_with_size("Picture from the picked face (Ctrl+T)", [wide, 0.0]) {
+                    super::panel::copy_picture(editor);
+                }
+                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                    ui.tooltip_text(
+                        "The face clicked last gives its own picture to the other selected faces.",
+                    );
                 }
             }
             {
