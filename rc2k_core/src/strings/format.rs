@@ -95,6 +95,24 @@ pub fn time(hundredths: u32, show_hours: bool) -> Vec<u8> {
     out
 }
 
+/// A time in hundredths of a second as the replay viewer's panel shows it: as `time` below an
+/// hour; from an hour on "H:MM:SS", the hundredths left out, which is no wider than the other
+/// (the panel's room holds eight characters: a replay of the connected rally runs over an hour).
+pub fn panel_time(hundredths: u32, show_hours: bool) -> Vec<u8> {
+    const HOUR: u32 = 360_000;
+    if hundredths < HOUR {
+        return time(hundredths, show_hours);
+    }
+    let two = Pad::Zeros(2);
+    let rest = hundredths % HOUR / 100;
+    let mut out = decimal(hundredths / HOUR, Pad::None);
+    out.push(b':');
+    out.extend(decimal(rest / 60, two));
+    out.push(b':');
+    out.extend(decimal(rest % 60, two));
+    out
+}
+
 /// The low `digits` hex digits of `value`, upper case, most significant first; `None` for
 /// more than 8.
 pub fn hex(value: u32, digits: u32) -> Option<Vec<u8>> {
@@ -201,6 +219,11 @@ mod tests {
         assert_eq!(s(time(12_345, true)), "00:02:03.45");
         assert_eq!(s(time(366_100, false)), "01:01:01.00");
         assert_eq!(s(time(0, false)), "00:00.00");
+        assert_eq!(s(panel_time(12_345, false)), "02:03.45");
+        assert_eq!(s(panel_time(540_000, false)), "1:30:00");
+        assert_eq!(s(panel_time(366_100, false)), "1:01:01");
+        assert_eq!(s(panel_time(359_999, false)), "59:59.99");
+        assert_eq!(s(panel_time(1_080_000, true)), "3:00:00");
     }
 
     #[test]

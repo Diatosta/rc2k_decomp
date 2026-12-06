@@ -71,9 +71,10 @@ pub(super) fn draw_viewer_panel(
         }
         Ok(())
     };
-    // The time shown, the replay's length.
+    // The time shown, the replay's length (`panel_time`: from an hour on without the hundredths,
+    // for the room the panel has).
     let append_time = |hundredths: u32| {
-        let time = crate::strings::append_time::append_time(
+        let time = rc2k_core::strings::format::panel_time(
             hundredths,
             crate::strings::append_time::show_hours(strings),
         );
