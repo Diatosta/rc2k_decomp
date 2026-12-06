@@ -13,7 +13,9 @@
 //! onto the stage's, at its own height) the strip is a riser: an upright face that closes the
 //! slit the sky shows through.
 
-use super::course::{CourseImage, FaceBytes, UNIT, dword, is_geometry, set_dword, switches};
+use super::course::{
+    CourseImage, FaceBytes, UNIT, dword, is_geometry, is_ground, set_dword, switches,
+};
 use super::inspect::{self, Class, Metres, UPRIGHT_BELOW};
 use super::land::Land;
 use super::maths;
@@ -36,6 +38,11 @@ const OVERLAP: f64 = 0.3;
 /// How far apart, in metres, two edges that lie on each other's land may be at both ends of a
 /// strip for it to be laid between them.
 const LAPPED: f64 = 2.0;
+/// A strip whose edges are further apart than this (metres) is a bridge over what lies between
+/// them: it is not laid where that is ground the car drives on (a road runs between them).
+const WIDE: f64 = 3.0;
+/// How far (metres) a driven face may lie below or above a bridging strip's middle to be under it.
+const OVER_ROAD: f64 = 1.0;
 /// A strip that ends this near (metres) an end of either edge goes on to it.
 const END_REACH: f64 = 1.0;
 /// The shortest stretch of an edge, in metres, that a strip is laid along.
@@ -422,6 +429,12 @@ fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: boo
             }
         }
     }
+    // The ground the car drives on: a strip that spans it is laid across a road.
+    let mut driven = Land::default();
+    for face in image.faces.iter().filter(|f| is_ground(f)) {
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        driven.add_face(&corners);
+    }
     let mut strips: Vec<Strip> = Vec::new();
     for e in &builder {
         let [p, q] = e.ends.map(at);
@@ -504,6 +517,20 @@ fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: boo
                 || (sb[1] - mb[1]).abs() > MOST_STEP
             {
                 continue;
+            }
+            if reach.iter().any(|&r| r > WIDE) {
+                let over_road = [0.35, 0.65].into_iter().any(|t| {
+                    let (a, b) = (lerp(sa, ma, t), lerp(sb, mb, t));
+                    [0.25, 0.5, 0.75].into_iter().any(|u| {
+                        let m = lerp(a, b, u);
+                        driven
+                            .top(m[0], m[2])
+                            .is_some_and(|top| (top - m[1]).abs() <= OVER_ROAD)
+                    })
+                });
+                if over_road {
+                    continue;
+                }
             }
             strips.push(Strip {
                 stage: (s, [lo, hi]),
@@ -991,6 +1018,43 @@ mod tests {
         // The stage's points and faces stay.
         assert_eq!(image.points[0], [0, UNIT, 0]);
         assert_eq!(image.faces.len(), 3);
+    }
+
+    #[test]
+    fn no_strip_is_laid_across_a_road_between_the_two_edges() {
+        // A gap of 8 m, and a face the car drives on lying in it.
+        let mut image = scene(8.0, 0.0, [0.0, 8.0]);
+        assert_eq!(lay_on_land(&mut image.clone(), |n| n == 1).faces, 1);
+        let unit = f64::from(UNIT);
+        let mut road = [0u8; FACE];
+        for (k, c) in [
+            [-7.0, 1.0, 0.0],
+            [-1.0, 1.0, 0.0],
+            [-7.0, 1.0, 8.0],
+            [-1.0, 1.0, 8.0],
+        ]
+        .iter()
+        .enumerate()
+        {
+            image.points.push([
+                (c[0] * unit) as i32,
+                (c[1] * unit) as i32,
+                (c[2] * unit) as i32,
+            ]);
+            set_dword(&mut road, 4 + 4 * k, (image.points.len() - 1) as u32);
+        }
+        image.faces.push(road);
+        lay_on_land(&mut image, |n| n == 1);
+        // Any strip laid reaches from the road's edge: none spans from the stage's edge to the
+        // builder's.
+        for n in 3..image.faces.len() {
+            let xs: Vec<f64> = corners(&image, n).iter().map(|c| c[0]).collect();
+            let (low, high) = (
+                xs.iter().copied().fold(f64::MAX, f64::min),
+                xs.iter().copied().fold(f64::MIN, f64::max),
+            );
+            assert!(high - low < 4.0, "{xs:?}");
+        }
     }
 
     #[test]

@@ -25,7 +25,7 @@ fn metres(p: [i32; 3]) -> [f64; 3] {
 /// were taken.
 pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
     let mut stage = Land::default();
-    for (n, face) in image
+    for (_, face) in image
         .faces
         .iter()
         .enumerate()
