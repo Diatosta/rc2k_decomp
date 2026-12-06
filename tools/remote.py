@@ -45,7 +45,7 @@
     remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course, once the editor has drawn a frame
     remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
     remote.py editorface N / editorsound   a face's textures, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)
-    remote.py editorfades                how many faces have a built course's fade texture, and where some are (metres)
+    remote.py editorfades                how many faces have a fade sheet's texture or a second picture blended along the face, and where some are (metres)
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines

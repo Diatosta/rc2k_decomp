@@ -362,6 +362,21 @@ impl Report {
                 r.fade_misses.len(),
                 r.fade_faces
             ));
+            // Why, by the part of the fade the faces are in.
+            let mut why: std::collections::BTreeMap<(bool, &str), usize> = Default::default();
+            for miss in &r.fade_misses {
+                *why.entry((!miss.middle, miss.why.words())).or_default() += 1;
+            }
+            for ((end, words), n) in why {
+                out.push(format!(
+                    "    {n} faces {} that change at once: {words}",
+                    if end {
+                        "at the road's ends"
+                    } else {
+                        "over its middle"
+                    }
+                ));
+            }
         }
         if let Some(why) = &self.map_refused {
             out.push(format!("  no map of its own: {why}"));
@@ -940,7 +955,7 @@ pub fn build_rally(
         // (`road::generate`).
         let end_fade = |end, from: &Profile| road::EndFade {
             end,
-            first: from.rim.clone(),
+            first: from.rim,
             last: from.styles().map(<Option<&Style>>::copied),
             cycle: from.rim_cycle.clone(),
             edge_cycle: from.edge_cycle.clone(),

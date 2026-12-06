@@ -10,7 +10,7 @@ use rc2k_core::race::faces::{second_texture_of, texture_of};
 use rc2k_core::stage_edit::image::{UNIT, is_drawn};
 use std::sync::Mutex;
 
-/// The texture kinds a built course's fade sheets give, and the most faces `fades` lists.
+/// The texture kinds a program's fade sheets give, and the most faces `fades` lists.
 const FADE_KINDS: u32 = 16000;
 const MOST_FADES_LISTED: usize = 12;
 
@@ -32,8 +32,10 @@ pub enum Request {
     Ray([f64; 2]),
     /// A face's corners: each point's number, place (metres) and place on the window.
     Face(u32),
-    /// The faces that have a built course's fade texture (a kind of 16000 and up) for a texture or
-    /// a second texture: how many, and the first few with their centres (metres).
+    /// The faces of a texture fade of a built course: those with a fade sheet's texture (a kind
+    /// of 16000 and up) for a texture or a second texture, and those with a second picture whose
+    /// opacity is between none and all at one of the corners (a blend along the road): how many,
+    /// and the first few with their centres (metres).
     Fades,
     /// The first car: its place (metres), heading, pitch and roll (degrees).
     Car,
@@ -207,8 +209,20 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .faces
                 .iter()
                 .enumerate()
-                .filter(|(_, f)| {
-                    is_drawn(f) && (is_fade(texture_of(f)) || is_fade(second_texture_of(f)))
+                .filter(|(n, f)| {
+                    // Of a stage's own faces only the sheets' kinds count; a blend along a face
+                    // is a fade where the builder made the face.
+                    let made = editor.program.as_ref().is_some_and(|program| {
+                        program
+                            .origin_of(*n as u32)
+                            .is_none_or(|(label, _)| label == "made by the builder")
+                    });
+                    let blended = made
+                        && second_texture_of(f) != 0
+                        && f[0x22..0x26].iter().any(|&o| o != 0 && o != 255)
+                        && f[0x22..0x26].windows(2).any(|w| w[0] != w[1]);
+                    is_drawn(f)
+                        && (is_fade(texture_of(f)) || is_fade(second_texture_of(f)) || blended)
                 })
                 .map(|(n, f)| {
                     let points = editor.image.face_points(f);
@@ -228,7 +242,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .map(|(n, c)| format!("{n} ({:.1} {:.1} {:.1})", c[0], c[1], c[2]))
                 .collect();
             format!(
-                "{} faces with a fade texture: {}",
+                "{} faces with a fade texture or a blended second picture: {}",
                 found.len(),
                 list.join(", ")
             )
