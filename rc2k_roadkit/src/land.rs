@@ -2,12 +2,34 @@
 //! the land lies beside a route (the rises and dips, and the height at a road's join).
 
 use super::course::UNIT;
+use super::maths;
 use std::collections::HashMap;
 
 /// The metres a square of the grid is wide.
 const SQUARE: f64 = 16.0;
 /// A face is a wall (not land) when its normal's vertical share is under this.
 pub const LAND_STEEPNESS: f64 = 0.4;
+
+/// How wide the faces of the land beside the ground are: the stages' are 8 m wide (measured), one
+/// picture over each.
+pub const LAND_FACE: f64 = 8.0;
+/// The metres beside the ground's edge over which the land's ripple grows from none to all.
+pub const RIPPLE_GROWS: f64 = 8.0;
+/// The standard deviation of the land's ripple for a ripple of one (the sum of its waves).
+const RIPPLE_SPREAD: f64 = 0.69;
+
+/// The standard deviation of the height the land has `offset` metres beyond the ground's edge from
+/// the ripple (`ripple`) and the lumps (`roughness`) alone: the hills are what a stage's land has
+/// beyond it.
+pub fn land_spread(ripple: f64, roughness: f64, offset: f64) -> f64 {
+    maths::hypot(ripple * RIPPLE_SPREAD, roughness) * smooth(offset / RIPPLE_GROWS)
+}
+
+/// Smooth from 0 at 0 to 1 at 1.
+pub fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 /// A triangle in metres: three points (x, height, z).
 type Triangle = [[f64; 3]; 3];

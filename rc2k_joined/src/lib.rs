@@ -12,82 +12,46 @@
 //! while it works (`entries`); the course has one table of at most 1024 textures. The route is one
 //! chain of checkpoints from the first stage's start to the last stage's finish.
 
-pub mod bow_tie;
 pub mod cache;
 pub mod calls;
-pub mod camera;
 pub mod closure;
-pub mod course;
-pub mod cut;
 pub mod doc_entries;
 pub mod editor_mode;
 pub mod entries;
 pub mod floating;
-pub mod foot;
 pub mod game;
-pub mod inspect;
 pub mod join_doc;
 pub mod join_edit;
 pub mod join_frame;
 pub mod joins;
-pub mod land;
 pub mod laying;
 pub mod layout;
 pub mod locate;
-pub mod map_raster;
 pub mod over_stage;
-pub mod portable;
 pub mod prefs;
-pub mod profile;
 pub mod program;
 pub mod put_objects;
 pub mod rally_map;
 pub mod reference;
-pub mod resample;
 pub mod road;
 pub mod road_map;
-pub mod roadside;
 pub mod selection;
-pub mod shade;
-pub mod sides;
-pub mod stage_map;
-pub mod stitch;
 pub mod view;
-pub mod wall_ends;
 pub mod wear;
 pub mod weather;
+
+pub(crate) use rc2k_roadkit::RoadPoint;
+pub(crate) use rc2k_roadkit::cut::CUT_FROM;
+pub(crate) use rc2k_roadkit::maths;
+pub use rc2k_roadkit::{
+    BuildError, bow_tie, camera, course, cut, foot, inspect, land, map_raster, portable, profile,
+    resample, roadside, shade, sides, stage_map, stitch, wall_ends,
+};
 
 use course::{CHAIN, CourseImage, Packed, UNIT, dword, set_dword};
 use layout::{Placement, Shape};
 use profile::{End, Profile, Style};
 use std::collections::HashMap;
-
-/// The plan's maths, the same on every machine (`math::portable`): the road's and the layout's
-/// numbers do not depend on the platform's maths library.
-pub(crate) mod maths {
-    pub(crate) use crate::portable::{atan2, cos, sin};
-
-    /// The length of the vector (a, b).
-    pub(crate) fn hypot(a: f64, b: f64) -> f64 {
-        (a * a + b * b).sqrt()
-    }
-}
-
-/// A rally that could not be built, with the reason.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BuildError(pub String);
-
-impl BuildError {
-    pub fn new(reason: impl Into<String>) -> Self {
-        BuildError(reason.into())
-    }
-}
-
-impl std::fmt::Display for BuildError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
 
 /// The least metres from the middle of a road to either end of it: the road's floor is twice this
 /// (and a little more). The stages draw up to 12 cells of 32 m round the camera (the widest of the
@@ -481,9 +445,6 @@ fn place_of(image: &CourseImage, marker: usize, heading: f64) -> road::Place {
     }
 }
 
-/// A point of a road's centre line in the plan with the metres of ground it has each side there.
-type RoadPoint = (f64, f64, f64);
-
 /// How far the models of the objects reach, by object slot: asked of `model` for the slot's kind
 /// once, as the rules need it.
 struct Reaches<'a> {
@@ -527,13 +488,6 @@ fn road_line(
     let to = place_of(after, after_chain[0], heading_at(after, after_chain, 0, 8));
     road::centre_line(from, to, road::ROW / 2.0)
 }
-
-/// The metres of a stage's ground beyond its route's end (or behind its start) that the road's
-/// ground replaces: from this far beyond the end, to `CUT_TO` (more where the ground runs on: see
-/// `cut::reach`), and this far to each side.
-const CUT_FROM: f64 = 12.0;
-const CUT_TO: f64 = 400.0;
-const CUT_WIDTH: f64 = 150.0;
 
 /// Takes from each stage what the roads between the stages run through: its objects standing
 /// where its route is outside its timed part (before its start line, after its finish line) or

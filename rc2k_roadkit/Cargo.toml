@@ -1,0 +1,16 @@
+[package]
+name = "rc2k_roadkit"
+version = "0.1.0"
+edition = "2024"
+description = "The road kit: what reads a stage's look and lays road, walls and land over a course (profiles, cross-sections, ground, cuts, shading, cameras, the stage map). Pure (no platform, no I/O); shared by the connected rally's builder and the base game's line builder."
+
+[dependencies]
+# Maths functions that give the same bits on every machine.
+libm = { version = "0.2", default-features = false }
+
+[features]
+# The hand-made courses the tests of the crates using this one build on (`course::tests`).
+test-support = []
+
+[lints]
+workspace = true

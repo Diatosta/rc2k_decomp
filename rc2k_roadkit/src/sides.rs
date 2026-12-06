@@ -79,7 +79,7 @@ pub struct LandLight {
 
 impl LandLight {
     /// A light that is `light` at every curvature and every place of the distribution.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn even(light: u8) -> Self {
         LandLight {
             edges: [0.0; LIGHT_BINS - 1],
