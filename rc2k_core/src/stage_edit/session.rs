@@ -9,6 +9,7 @@ use super::edits::{
     Base, EditList, LightChange, LookChange, OpacityChange, PointMove, can_remove, removal_key,
 };
 use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
+use super::lines::{Line, Made, Owned, face_hash};
 use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 use crate::race::extended_course::Extras;
@@ -102,6 +103,15 @@ enum Step {
     Opacities(Vec<OpacityStep>),
     /// Steps done together, in order (undone together, last first).
     Group(Vec<Step>),
+    /// Added faces deleted together (their numbers, ascending, with their records).
+    RemoveMany(Vec<(u32, FaceBytes)>),
+    /// Added faces put back at their numbers (ascending).
+    InsertMany(Vec<(u32, FaceBytes)>),
+    /// The stage's lines changed: what they were and what they are.
+    Lines {
+        before: Vec<Line>,
+        after: Vec<Line>,
+    },
 }
 
 impl Step {
@@ -167,6 +177,12 @@ impl Step {
                     .collect(),
             ),
             Step::Group(steps) => Step::Group(steps.iter().rev().map(Step::inverse).collect()),
+            Step::RemoveMany(faces) => Step::InsertMany(faces.clone()),
+            Step::InsertMany(faces) => Step::RemoveMany(faces.clone()),
+            Step::Lines { before, after } => Step::Lines {
+                before: after.clone(),
+                after: before.clone(),
+            },
         }
     }
 }
@@ -185,6 +201,47 @@ pub enum Changed {
     Structure,
     /// These faces look different now (their records are in the image).
     Looks(Vec<u32>),
+    /// The lines (their points and settings) changed; no face did.
+    Lines,
+}
+
+/// What building a line did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Applied {
+    pub changed: Changed,
+    /// How many faces the line made, and how many of its earlier ones it replaced.
+    pub made: usize,
+    pub replaced: usize,
+    /// The faces edited by hand that were kept (they stay the line's, flagged).
+    pub kept: Vec<u32>,
+}
+
+/// Refuses a face that is not a drawn face of corners at different points that are there (among
+/// `total` points), or an object at a point that is there.
+fn validate_added(total: usize, faces: &[AddedFace]) -> Result<(), EditError> {
+    for face in faces {
+        let corners = face.corners();
+        let named = &face.points[..corners];
+        let object = face
+            .marker
+            .as_ref()
+            .is_some_and(|record| is_object(record) && dword(record, 4) == face.points[0]);
+        let kind_fits = if face.marker.is_some() {
+            object
+        } else {
+            face.look.kind < 0x10
+        };
+        if !kind_fits
+            || named.iter().any(|&p| p as usize >= total)
+            || (corners > 1
+                && (named[0] == named[1] || named[0] == named[2] || named[1] == named[2]))
+        {
+            return Err(EditError::new(
+                "a new face must be a drawn face of corners at different points that are there, or an object at a point that is there",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The editing of one stage.
@@ -269,11 +326,31 @@ impl Session {
             return None;
         }
         let step = if self.is_added_face(face) {
-            Step::DeleteAdded { face, bytes }
+            let delete = Step::DeleteAdded { face, bytes };
+            match self.lines_after_deleting(&[face]) {
+                Some(lines) => Step::Group(vec![delete, lines]),
+                None => delete,
+            }
         } else {
             Step::Remove(face)
         };
         Some(self.push(image, step))
+    }
+
+    /// The step that numbers the lines' faces anew after the added faces `deleted` (ascending)
+    /// are deleted, if any line owns a face after the first of them.
+    fn lines_after_deleting(&self, deleted: &[u32]) -> Option<Step> {
+        let first = *deleted.first()?;
+        let owns = |l: &Line| l.owned.iter().any(|o| o.face >= first);
+        self.list.lines.iter().any(owns).then(|| Step::Lines {
+            before: self.list.lines.clone(),
+            after: self
+                .list
+                .lines
+                .iter()
+                .map(|l| l.after_deleting(deleted))
+                .collect(),
+        })
     }
 
     /// Puts a face back (a new step). `None` where it is not taken away.
@@ -321,6 +398,17 @@ impl Session {
                 steps.push(Step::Restore(face));
             }
             done.push(face);
+        }
+        let mut deleted: Vec<u32> = steps
+            .iter()
+            .filter_map(|s| match s {
+                Step::DeleteAdded { face, .. } => Some(*face),
+                _ => None,
+            })
+            .collect();
+        deleted.sort_unstable();
+        if let Some(lines) = self.lines_after_deleting(&deleted) {
+            steps.push(lines);
         }
         match steps.len() {
             0 => None,
@@ -440,48 +528,9 @@ impl Session {
         self.add_with_tables(image, &[point], std::slice::from_ref(face), &[], tables)
     }
 
-    fn add_with_tables(
-        &mut self,
-        image: &mut CourseImage,
-        points: &[Point],
-        faces: &[AddedFace],
-        looks: &[(u32, Look)],
-        tables: &Extras,
-    ) -> Result<Changed, EditError> {
-        if let Some(why) = tables.problem() {
-            return Err(EditError::new(format!("the object's tables: {why}")));
-        }
-        if points.is_empty() && faces.is_empty() {
-            return Err(EditError::new("nothing to add"));
-        }
-        let total = image.points.len() + points.len();
-        for face in faces {
-            let corners = face.corners();
-            let named = &face.points[..corners];
-            let object = face
-                .marker
-                .as_ref()
-                .is_some_and(|record| is_object(record) && dword(record, 4) == face.points[0]);
-            let kind_fits = if face.marker.is_some() {
-                object
-            } else {
-                face.look.kind < 0x10
-            };
-            if !kind_fits
-                || named.iter().any(|&p| p as usize >= total)
-                || (corners > 1
-                    && (named[0] == named[1] || named[0] == named[2] || named[1] == named[2]))
-            {
-                return Err(EditError::new(
-                    "a new face must be a drawn face of corners at different points that are there, or an object at a point that is there",
-                ));
-            }
-        }
-        let mut steps = vec![Step::Append {
-            points: points.to_vec(),
-            faces: faces.iter().map(AddedFace::to_bytes).collect(),
-        }];
-        let set = TableStep {
+    /// What setting `tables` in the stage's tables changes.
+    fn table_step(&self, tables: &Extras) -> TableStep {
+        TableStep {
             slots: tables
                 .object_slots
                 .iter()
@@ -506,7 +555,30 @@ impl Session {
                 .filter(|p| !self.list.object_pictures.contains(p))
                 .map(|&p| (p, false, true))
                 .collect(),
-        };
+        }
+    }
+
+    fn add_with_tables(
+        &mut self,
+        image: &mut CourseImage,
+        points: &[Point],
+        faces: &[AddedFace],
+        looks: &[(u32, Look)],
+        tables: &Extras,
+    ) -> Result<Changed, EditError> {
+        if let Some(why) = tables.problem() {
+            return Err(EditError::new(format!("the object's tables: {why}")));
+        }
+        if points.is_empty() && faces.is_empty() {
+            return Err(EditError::new("nothing to add"));
+        }
+        let total = image.points.len() + points.len();
+        validate_added(total, faces)?;
+        let mut steps = vec![Step::Append {
+            points: points.to_vec(),
+            faces: faces.iter().map(AddedFace::to_bytes).collect(),
+        }];
+        let set = self.table_step(tables);
         if !set.slots.is_empty() || !set.skins.is_empty() || !set.pictures.is_empty() {
             steps.push(Step::Tables(set));
         }
@@ -740,6 +812,221 @@ impl Session {
         Ok(self.push(image, Step::Group(steps)))
     }
 
+    /// The stage's lines.
+    pub fn lines(&self) -> &[Line] {
+        &self.list.lines
+    }
+
+    /// The line of this number.
+    pub fn line(&self, id: u32) -> Option<&Line> {
+        self.list.lines.iter().find(|l| l.id == id)
+    }
+
+    /// Changes the lines (one step): their points and settings. The faces they made stay as they are
+    /// until a line is built again. `None` where nothing changes.
+    pub fn set_lines(&mut self, image: &mut CourseImage, after: Vec<Line>) -> Option<Changed> {
+        if after == self.list.lines {
+            return None;
+        }
+        let before = self.list.lines.clone();
+        Some(self.push(image, Step::Lines { before, after }))
+    }
+
+    /// The faces of a line that were edited by hand since it made them (or were kept so before):
+    /// their record is no longer the one it made.
+    pub fn edited_by_hand(&self, image: &CourseImage, line: &Line) -> Vec<u32> {
+        let at = |n: u32| image.points.get(n as usize).copied();
+        line.owned
+            .iter()
+            .filter(|o| {
+                o.kept
+                    || image
+                        .faces
+                        .get(o.face as usize)
+                        .is_none_or(|f| face_hash(f, &at) != o.hash)
+            })
+            .map(|o| o.face)
+            .collect()
+    }
+
+    /// Builds line `id` again from what `made` is (one step): the faces it made before are
+    /// replaced by the new ones, except those edited by hand, which stay (flagged) and are named in
+    /// the answer. The stage's tables get what `tables` sets. Refused, with nothing changed: a line
+    /// that is not there, a course that would have more faces than the game has room for, new faces
+    /// that are not valid.
+    pub fn apply_line(
+        &mut self,
+        image: &mut CourseImage,
+        id: u32,
+        made: &Made,
+        tables: &Extras,
+    ) -> Result<Applied, EditError> {
+        let line = self
+            .line(id)
+            .ok_or_else(|| EditError::new(format!("line {id} is not there")))?
+            .clone();
+        let kept = self.edited_by_hand(image, &line);
+        let mut deleted: Vec<u32> = line
+            .owned
+            .iter()
+            .map(|o| o.face)
+            .filter(|f| !kept.contains(f) && (*f as usize) < image.faces.len())
+            .collect();
+        deleted.sort_unstable();
+        if let Some(why) = tables.problem() {
+            return Err(EditError::new(format!("the object's tables: {why}")));
+        }
+        let total = image.points.len() + made.points.len();
+        validate_added(total, &made.faces)?;
+        let faces_after = image.faces.len() - deleted.len() + made.faces.len();
+        if faces_after > super::check::MOST_FACES {
+            return Err(EditError::new(format!(
+                "{} would make the course {faces_after} faces, the game has room for {}",
+                line.label(),
+                super::check::MOST_FACES
+            )));
+        }
+        let records: Vec<FaceBytes> = made.faces.iter().map(AddedFace::to_bytes).collect();
+        let at = |n: u32| {
+            image
+                .points
+                .get(n as usize)
+                .or_else(|| {
+                    made.points
+                        .get((n as usize).checked_sub(image.points.len())?)
+                })
+                .copied()
+        };
+        let first = (image.faces.len() - deleted.len()) as u32;
+        let mut now = line.after_deleting(&deleted);
+        for o in &mut now.owned {
+            o.kept = true;
+        }
+        for (k, record) in records.iter().enumerate() {
+            now.owned.push(Owned {
+                face: first + k as u32,
+                hash: face_hash(record, &at),
+                kept: false,
+            });
+        }
+        now.made_for = Some(now.fingerprint());
+        // The faces the line cut before come back, and the faces it cuts now go.
+        let comes_back: Vec<u32> = line
+            .replaced
+            .iter()
+            .copied()
+            .filter(|f| !made.replaces.contains(f) && self.is_removed(*f))
+            .collect();
+        let goes: Vec<u32> = made
+            .replaces
+            .iter()
+            .copied()
+            .filter(|&f| !self.is_removed(f))
+            .collect();
+        if let Some(&bad) = goes.iter().find(|&&f| {
+            image
+                .faces
+                .get(f as usize)
+                .is_none_or(|b| !super::edits::can_remove(b))
+                || f >= self.base.faces
+        }) {
+            return Err(EditError::new(format!(
+                "{} cuts face {bad}, which cannot be taken away",
+                line.label()
+            )));
+        }
+        now.replaced.clone_from(&made.replaces);
+        let after: Vec<Line> = self
+            .list
+            .lines
+            .iter()
+            .map(|l| {
+                if l.id == id {
+                    now.clone()
+                } else {
+                    l.after_deleting(&deleted)
+                }
+            })
+            .collect();
+        let mut steps = Vec::new();
+        if !deleted.is_empty() {
+            steps.push(Step::RemoveMany(
+                deleted
+                    .iter()
+                    .map(|&f| (f, image.faces[f as usize]))
+                    .collect(),
+            ));
+        }
+        steps.extend(comes_back.iter().map(|&f| Step::Restore(f)));
+        steps.extend(goes.iter().map(|&f| Step::Remove(f)));
+        steps.push(Step::Append {
+            points: made.points.clone(),
+            faces: records,
+        });
+        let set = self.table_step(tables);
+        if !set.slots.is_empty() || !set.skins.is_empty() || !set.pictures.is_empty() {
+            steps.push(Step::Tables(set));
+        }
+        steps.push(Step::Lines {
+            before: self.list.lines.clone(),
+            after,
+        });
+        let changed = self.push(image, Step::Group(steps));
+        let kept: Vec<u32> = now
+            .owned
+            .iter()
+            .filter(|o| o.kept)
+            .map(|o| o.face)
+            .collect();
+        Ok(Applied {
+            changed,
+            made: made.faces.len(),
+            replaced: deleted.len(),
+            kept,
+        })
+    }
+
+    /// Takes line `id` away (one step) with the faces it made, except those edited by hand, which
+    /// stay as plain faces. `None` where there is no such line.
+    pub fn remove_line(&mut self, image: &mut CourseImage, id: u32) -> Option<Applied> {
+        let line = self.line(id)?.clone();
+        let kept = self.edited_by_hand(image, &line);
+        let mut deleted: Vec<u32> = line
+            .owned
+            .iter()
+            .map(|o| o.face)
+            .filter(|f| !kept.contains(f) && (*f as usize) < image.faces.len())
+            .collect();
+        deleted.sort_unstable();
+        let after: Vec<Line> = self
+            .list
+            .lines
+            .iter()
+            .filter(|l| l.id != id)
+            .map(|l| l.after_deleting(&deleted))
+            .collect();
+        let mut steps = Vec::new();
+        if !deleted.is_empty() {
+            steps.push(Step::RemoveMany(
+                deleted
+                    .iter()
+                    .map(|&f| (f, image.faces[f as usize]))
+                    .collect(),
+            ));
+        }
+        steps.push(Step::Lines {
+            before: self.list.lines.clone(),
+            after,
+        });
+        let changed = self.push(image, Step::Group(steps));
+        Some(Applied {
+            changed,
+            made: 0,
+            replaced: deleted.len(),
+            kept,
+        })
+    }
+
     pub fn undo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.undo.pop()?;
         self.redo.push(step.clone());
@@ -821,6 +1108,42 @@ impl Session {
                 image.faces.insert(*face as usize, *bytes);
                 self.sync_added(image);
                 Changed::Structure
+            }
+            Step::RemoveMany(faces) => {
+                let mut next = 0;
+                let mut at = 0u32;
+                image.faces.retain(|_| {
+                    let gone = faces.get(next).is_some_and(|f| f.0 == at);
+                    if gone {
+                        next += 1;
+                    }
+                    at += 1;
+                    !gone
+                });
+                self.sync_added(image);
+                Changed::Structure
+            }
+            Step::InsertMany(faces) => {
+                let total = image.faces.len() + faces.len();
+                let mut old = std::mem::take(&mut image.faces).into_iter();
+                let mut put = faces.iter().peekable();
+                let mut out = Vec::with_capacity(total);
+                while out.len() < total {
+                    match put.peek() {
+                        Some(&&(at, bytes)) if at as usize == out.len() => {
+                            out.push(bytes);
+                            put.next();
+                        }
+                        _ => out.extend(old.next()),
+                    }
+                }
+                image.faces = out;
+                self.sync_added(image);
+                Changed::Structure
+            }
+            Step::Lines { after, .. } => {
+                self.list.lines.clone_from(after);
+                Changed::Lines
             }
             Step::Tables(tables) => {
                 for &(slot, _, after) in &tables.slots {
@@ -1399,5 +1722,121 @@ mod tests {
                 .is_err()
         );
         assert_eq!(image, before);
+    }
+
+    fn fence_line() -> Line {
+        use super::super::lines::{Fence, LinePoint, Spec};
+        let mut line = Line::new(
+            1,
+            Spec::Fence(Fence {
+                texture: 3,
+                ..Fence::default()
+            }),
+        );
+        line.points = vec![
+            LinePoint::new(14_000, 10_000),
+            LinePoint::new(46_000, 10_000),
+        ];
+        line
+    }
+
+    fn built(image: &CourseImage, line: &Line) -> Made {
+        use super::super::lines::{Ground, Spec, build_fence};
+        let ground = Ground::new(image, |_| true);
+        let Spec::Fence(f) = line.spec else {
+            unreachable!()
+        };
+        build_fence(
+            line,
+            &f,
+            &ground,
+            image,
+            &|_| true,
+            &std::collections::HashSet::new(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_line_is_built_again_in_place_undone_and_keeps_what_was_edited_by_hand() {
+        let (mut image, mut s) = session();
+        let original = image.clone();
+        s.set_lines(&mut image, vec![fence_line()]).unwrap();
+        let line = s.line(1).unwrap().clone();
+        let made = built(&image, &line);
+        let first = s
+            .apply_line(&mut image, 1, &made, &Extras::default())
+            .unwrap();
+        assert_eq!((first.made, first.replaced), (made.faces.len(), 0));
+        let count = image.faces.len();
+        assert_eq!(s.line(1).unwrap().owned.len(), made.faces.len());
+        assert!(s.line(1).unwrap().is_built());
+        assert!(s.edited_by_hand(&image, s.line(1).unwrap()).is_empty());
+        // Built again: the same count, nothing piled up.
+        let again = s
+            .apply_line(&mut image, 1, &made, &Extras::default())
+            .unwrap();
+        assert_eq!(again.replaced, made.faces.len());
+        assert_eq!(image.faces.len(), count);
+        // A face of it edited by hand is kept, flagged, and the rest is replaced.
+        let owned = s.line(1).unwrap().owned[0].face;
+        s.change_looks(&mut image, &[owned], |l| l.with_first_texture(9))
+            .unwrap();
+        let hand = s
+            .apply_line(&mut image, 1, &made, &Extras::default())
+            .unwrap();
+        assert_eq!(hand.kept, vec![owned]);
+        assert_eq!(image.faces.len(), count + 1);
+        s.undo(&mut image).unwrap();
+        assert_eq!(image.faces.len(), count);
+        s.undo(&mut image).unwrap();
+        s.undo(&mut image).unwrap();
+        s.undo(&mut image).unwrap();
+        s.undo(&mut image).unwrap();
+        assert_eq!(image, original);
+        assert!(s.lines().is_empty());
+    }
+
+    #[test]
+    fn deleting_a_face_before_a_lines_faces_numbers_them_anew() {
+        let (mut image, mut s) = session();
+        let (points, face) = new_quad(&image);
+        s.add(&mut image, &points, &[face]).unwrap();
+        s.set_lines(&mut image, vec![fence_line()]).unwrap();
+        let line = s.line(1).unwrap().clone();
+        let made = built(&image, &line);
+        s.apply_line(&mut image, 1, &made, &Extras::default())
+            .unwrap();
+        let before = s.line(1).unwrap().owned.clone();
+        // The added face before the line's goes: the line's numbers follow.
+        let faces = s.base().faces;
+        s.remove(&mut image, faces).unwrap();
+        let after = &s.line(1).unwrap().owned;
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after[0].face + 1, before[0].face);
+        let before = after.clone();
+        // A face of the line deleted by hand leaves the line.
+        s.remove(&mut image, before[0].face).unwrap();
+        assert_eq!(s.line(1).unwrap().owned.len(), before.len() - 1);
+        s.undo(&mut image).unwrap();
+        assert_eq!(s.line(1).unwrap().owned.len(), before.len());
+        assert!(s.edited_by_hand(&image, s.line(1).unwrap()).is_empty());
+        // A line taken away takes its faces with it.
+        let gone = s.remove_line(&mut image, 1).unwrap();
+        assert_eq!(gone.replaced, before.len());
+        assert!(s.lines().is_empty());
+    }
+
+    #[test]
+    fn a_line_over_the_room_of_the_game_is_refused_naming_it() {
+        let (mut image, mut s) = session();
+        s.set_lines(&mut image, vec![fence_line()]).unwrap();
+        let mut made = built(&image, s.line(1).unwrap());
+        let face = made.faces[0];
+        made.faces = vec![face; super::super::check::MOST_FACES + 1];
+        let why = s
+            .apply_line(&mut image, 1, &made, &Extras::default())
+            .unwrap_err();
+        assert!(why.0.contains("Fence line 1"), "{}", why.0);
     }
 }

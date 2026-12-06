@@ -18,6 +18,8 @@ pub mod gaps;
 pub mod handle;
 pub mod image;
 pub mod light;
+pub mod lines;
+pub mod lines_cut;
 pub mod list;
 pub mod look;
 pub mod merge;

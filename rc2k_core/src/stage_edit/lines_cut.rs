@@ -1,0 +1,378 @@
+//! The wall a solid fence makes: the game finds a wall where a probe of the car passes between two
+//! ground faces that carry the two wall bits between them, so a fence line over the ground is made
+//! solid by cutting the ground faces it crosses along it. Each face is taken apart into its two
+//! triangles, the triangles the line crosses are cut into pieces along the line (the pieces on its
+//! left carry one wall bit and those on its right the other, and the others none), and the pieces
+//! take the place of the face.
+//!
+//! The line is a polyline. Each of its segments owns a slab of the ground: the strip between the
+//! planes through its two ends that bisect the turns there. A triangle is cut by the slabs one
+//! after the other, and the part of a slab on each side of the segment is a piece. Where a bend is
+//! so sharp that slabs overlap (the inner side of a corner) the part in both belongs to the first,
+//! so a wall may have a gap there: gentle curves are what it is for.
+//!
+//! A piece's picture is its face's, drawn over the piece's three corners, so the picture of a cut
+//! triangle is squeezed to fit its pieces.
+
+use super::image::{CourseImage, Point, UNIT, dword};
+use super::lines::Made;
+use super::look::{AddedFace, Look, WALL_A, WALL_B};
+use super::over::WAY_BITS;
+use std::collections::HashMap;
+
+/// The area, in square metres, below which a piece is dropped.
+const LEAST_AREA: f64 = 1.0e-6;
+
+/// A corner of a piece: its place in the triangle it is cut from, as weights of the triangle's
+/// three corners, and the place in the ground's plane.
+#[derive(Clone, Copy, Debug)]
+struct Vertex {
+    b: [f64; 3],
+    x: f64,
+    z: f64,
+}
+
+type Triangle = [[f64; 2]; 3];
+
+/// The pieces a triangle is cut into, each with its wall bit.
+type Pieces = Vec<(Vec<Vertex>, Bit)>;
+
+fn vertex(tri: &Triangle, b: [f64; 3]) -> Vertex {
+    Vertex {
+        b,
+        x: b[0] * tri[0][0] + b[1] * tri[1][0] + b[2] * tri[2][0],
+        z: b[0] * tri[0][1] + b[1] * tri[1][1] + b[2] * tri[2][1],
+    }
+}
+
+/// How far the vertex is on the side the normal `n` points to of the line `n . p = c`.
+fn side(v: &Vertex, n: [f64; 2], c: f64) -> f64 {
+    n[0] * v.x + n[1] * v.z - c
+}
+
+fn area(poly: &[Vertex]) -> f64 {
+    let mut sum = 0.0;
+    for k in 0..poly.len() {
+        let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+        sum += a.x * b.z - b.x * a.z;
+    }
+    sum.abs() / 2.0
+}
+
+/// The part of the convex polygon on the side of the line `n . p = c` that `n` points to (or the
+/// other side). The place an edge meets the line is worked out from the edge's lesser end, so that
+/// two polygons that share the edge find the same place.
+fn clip(poly: &[Vertex], tri: &Triangle, n: [f64; 2], c: f64, positive: bool) -> Vec<Vertex> {
+    let sign = if positive { 1.0 } else { -1.0 };
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for k in 0..poly.len() {
+        let (p, q) = (poly[k], poly[(k + 1) % poly.len()]);
+        let (sp, sq) = (side(&p, n, c), side(&q, n, c));
+        if sp * sign >= 0.0 {
+            out.push(p);
+        }
+        if (sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0) {
+            let (from, to, sf, st) = if p.b.partial_cmp(&q.b) == Some(std::cmp::Ordering::Greater) {
+                (q, p, sq, sp)
+            } else {
+                (p, q, sp, sq)
+            };
+            let t = sf / (sf - st);
+            out.push(vertex(
+                tri,
+                std::array::from_fn(|j| from.b[j] + t * (to.b[j] - from.b[j])),
+            ));
+        }
+    }
+    out
+}
+
+/// Which wall bit a piece carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bit {
+    None,
+    Left,
+    Right,
+}
+
+/// The slabs of a polyline.
+struct Slabs {
+    /// The line's places, metres.
+    at: Vec<[f64; 2]>,
+    /// For each place the normal of the plane through it that bisects the turn, and its constant.
+    plane: Vec<([f64; 2], f64)>,
+    /// For each segment its left normal and the constant of its line.
+    left: Vec<([f64; 2], f64)>,
+}
+
+impl Slabs {
+    /// The slabs of the path; `None` for a path of less than two different places, or one that
+    /// turns back on itself.
+    fn of(path: &[[f64; 2]]) -> Option<Self> {
+        let mut at: Vec<[f64; 2]> = Vec::new();
+        for p in path {
+            if at
+                .last()
+                .is_none_or(|l| ((l[0] - p[0]).powi(2) + (l[1] - p[1]).powi(2)).sqrt() > 1.0e-9)
+            {
+                at.push(*p);
+            }
+        }
+        if at.len() < 2 {
+            return None;
+        }
+        let unit = |v: [f64; 2]| -> Option<[f64; 2]> {
+            let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
+            (n > 1.0e-9).then(|| [v[0] / n, v[1] / n])
+        };
+        let directions: Vec<[f64; 2]> = at
+            .windows(2)
+            .map(|w| unit([w[1][0] - w[0][0], w[1][1] - w[0][1]]))
+            .collect::<Option<_>>()?;
+        let mut plane = Vec::with_capacity(at.len());
+        for k in 0..at.len() {
+            let m = if k == 0 {
+                directions[0]
+            } else if k == at.len() - 1 {
+                directions[k - 1]
+            } else {
+                unit([
+                    directions[k - 1][0] + directions[k][0],
+                    directions[k - 1][1] + directions[k][1],
+                ])?
+            };
+            plane.push((m, m[0] * at[k][0] + m[1] * at[k][1]));
+        }
+        let left = directions
+            .iter()
+            .zip(&at)
+            .map(|(d, p)| {
+                let n = [-d[1], d[0]];
+                (n, n[0] * p[0] + n[1] * p[1])
+            })
+            .collect();
+        Some(Self { at, plane, left })
+    }
+
+    fn segments(&self) -> usize {
+        self.at.len() - 1
+    }
+
+    /// The pieces of a triangle cut along the line, each with the wall bit it carries; `None` when
+    /// the line does not cross the triangle.
+    fn cut(&self, tri: &Triangle) -> Option<Pieces> {
+        let start: Vec<Vertex> = (0..3)
+            .map(|k| vertex(tri, std::array::from_fn(|j| f64::from(u8::from(j == k)))))
+            .collect();
+        let mut remaining = vec![start];
+        let mut pieces: Pieces = Vec::new();
+        let mut crossed = false;
+        for i in 0..self.segments() {
+            let (m_start, c_start) = self.plane[i];
+            let (m_end, c_end) = self.plane[i + 1];
+            let mut next = Vec::new();
+            for q in remaining {
+                let before = clip(&q, tri, m_start, c_start, false);
+                if i == 0 && area(&before) > LEAST_AREA {
+                    pieces.push((before, Bit::None));
+                }
+                let rest = clip(&q, tri, m_start, c_start, true);
+                let within = clip(&rest, tri, m_end, c_end, false);
+                let after = clip(&rest, tri, m_end, c_end, true);
+                if area(&after) > LEAST_AREA {
+                    next.push(after);
+                }
+                if area(&within) <= LEAST_AREA {
+                    continue;
+                }
+                let (n, c) = self.left[i];
+                let (l, r) = (
+                    clip(&within, tri, n, c, true),
+                    clip(&within, tri, n, c, false),
+                );
+                if area(&l) > LEAST_AREA && area(&r) > LEAST_AREA {
+                    crossed = true;
+                    pieces.push((l, Bit::Left));
+                    pieces.push((r, Bit::Right));
+                } else {
+                    pieces.push((within, Bit::None));
+                }
+            }
+            remaining = next;
+        }
+        pieces.extend(remaining.into_iter().map(|q| (q, Bit::None)));
+        crossed.then_some(pieces)
+    }
+}
+
+/// The corners of a face as places in metres.
+fn metres(p: Point) -> [f64; 3] {
+    p.map(|v| f64::from(v) / f64::from(UNIT))
+}
+
+fn fixed(v: f64) -> i32 {
+    (v * f64::from(UNIT)).round() as i32
+}
+
+/// A row of four per-corner bytes at the vertex of a piece: the corners' bytes mixed by the weights.
+fn mixed(row: [u8; 4], corners: [usize; 3], b: [f64; 3]) -> u8 {
+    let v: f64 = (0..3).map(|j| b[j] * f64::from(row[corners[j]])).sum();
+    v.round().clamp(0.0, 255.0) as u8
+}
+
+/// What cutting did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cut {
+    /// The faces of the course that were cut (and replaced by pieces).
+    pub faces: usize,
+    /// How many of them a marker names as the ground it stands on (the marker names face 0
+    /// after, as for any face taken away).
+    pub named: usize,
+}
+
+/// Cuts the ground faces `candidates` (numbers of faces of `image` that may be cut) that the path
+/// crosses: `made` gets the pieces as faces and the faces cut in `replaces`. The pieces' new points
+/// are numbered from `first_point`. `named` holds the faces the markers of the course name.
+pub fn cut_ground(
+    path: &[[f64; 2]],
+    candidates: &[u32],
+    image: &CourseImage,
+    named: &std::collections::HashSet<u32>,
+    first_point: u32,
+    made: &mut Made,
+) -> Cut {
+    let Some(slabs) = Slabs::of(path) else {
+        return Cut::default();
+    };
+    let mut done = Cut::default();
+    // New points by place, so that pieces that meet share a point.
+    let mut places: HashMap<Point, u32> = made
+        .points
+        .iter()
+        .enumerate()
+        .map(|(k, p)| (*p, first_point + k as u32))
+        .collect();
+    for &number in candidates {
+        let Some(bytes) = image.faces.get(number as usize) else {
+            continue;
+        };
+        let numbers: Vec<u32> = (0..4).map(|k| dword(bytes, 4 + 4 * k)).collect();
+        let corners = image.corners(bytes);
+        if corners.len() < 3 {
+            continue;
+        }
+        let look = Look::of(bytes);
+        let row = |at: usize| -> [u8; 4] { std::array::from_fn(|k| bytes[at + k]) };
+        let (lights, fog, back_lights, back_fog) = (row(0x14), row(0x22), row(0x28), row(0x2C));
+        let halves: Vec<[usize; 3]> = if corners.len() == 4 {
+            vec![[0, 1, 2], [3, 2, 1]]
+        } else {
+            vec![[0, 1, 2]]
+        };
+        let cuts: Vec<Option<Pieces>> = halves
+            .iter()
+            .map(|h| {
+                let tri: Triangle = std::array::from_fn(|j| {
+                    let m = metres(corners[h[j]]);
+                    [m[0], m[2]]
+                });
+                slabs.cut(&tri)
+            })
+            .collect();
+        if cuts.iter().all(Option::is_none) {
+            continue;
+        }
+        done.faces += 1;
+        if named.contains(&number) {
+            done.named += 1;
+        }
+        made.replaces.push(number);
+        for (h, cut) in halves.iter().zip(cuts) {
+            let half_look = look;
+            let tri_points: Triangle = std::array::from_fn(|j| {
+                let m = metres(corners[h[j]]);
+                [m[0], m[2]]
+            });
+            let heights: [f64; 3] = std::array::from_fn(|j| metres(corners[h[j]])[1]);
+            let mut push = |made: &mut Made, vs: [&Vertex; 3], bit: Bit| {
+                let ids: Vec<Option<u32>> = vs
+                    .iter()
+                    .map(|v| {
+                        // A corner of the triangle itself keeps its point.
+                        (0..3).find(|&j| v.b[j] == 1.0).map(|j| numbers[h[j]])
+                    })
+                    .collect();
+                let mut point = |made: &mut Made, v: &Vertex, id: Option<u32>| -> u32 {
+                    id.unwrap_or_else(|| {
+                        let y: f64 = (0..3).map(|j| v.b[j] * heights[j]).sum();
+                        let p = [fixed(v.x), fixed(y), fixed(v.z)];
+                        *places.entry(p).or_insert_with(|| {
+                            made.points.push(p);
+                            first_point + made.points.len() as u32 - 1
+                        })
+                    })
+                };
+                let n: [u32; 3] = std::array::from_fn(|j| point(made, vs[j], ids[j]));
+                if n[0] == n[1] || n[1] == n[2] || n[0] == n[2] {
+                    return;
+                }
+                let place = |j: usize| -> [i128; 2] {
+                    let v = vs[j];
+                    [i128::from(fixed(v.x)), i128::from(fixed(v.z))]
+                };
+                let (a, b, c) = (place(0), place(1), place(2));
+                if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) == 0 {
+                    return;
+                }
+                let switches = (half_look.switches & !(WALL_A | WALL_B))
+                    | match bit {
+                        Bit::None => half_look.switches & (WALL_A | WALL_B),
+                        Bit::Left => WALL_A,
+                        Bit::Right => WALL_B,
+                    };
+                let mut face = AddedFace::new(
+                    Look {
+                        switches,
+                        ..half_look
+                    },
+                    [n[0], n[1], n[2], n[2]],
+                    None,
+                );
+                let at = |row: [u8; 4], v: &Vertex| mixed(row, *h, v.b);
+                let rows = |row: [u8; 4]| -> [u8; 4] {
+                    let c = [at(row, vs[0]), at(row, vs[1]), at(row, vs[2])];
+                    [c[0], c[1], c[2], c[2]]
+                };
+                face.lights = rows(lights);
+                face.back_lights = rows(back_lights);
+                face.back_fog = rows(back_fog);
+                let mut f = rows(fog);
+                f[3] = (f[3] & !WAY_BITS) | (fog[3] & WAY_BITS);
+                face.fog = f;
+                made.faces.push(face);
+            };
+            match cut {
+                None => {
+                    let vs: Vec<Vertex> = (0..3)
+                        .map(|k| {
+                            vertex(
+                                &tri_points,
+                                std::array::from_fn(|j| f64::from(u8::from(j == k))),
+                            )
+                        })
+                        .collect();
+                    push(made, [&vs[0], &vs[1], &vs[2]], Bit::None);
+                }
+                Some(pieces) => {
+                    for (poly, bit) in pieces {
+                        for k in 1..poly.len().saturating_sub(1) {
+                            push(made, [&poly[0], &poly[k], &poly[k + 1]], bit);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    made.replaces.sort_unstable();
+    done
+}
