@@ -375,6 +375,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   longest has about 5100), 2048 replay camera faces to a set (1024) and 524287 faces (the game's
   room was about 262000), and the panel's distance goes on past 65.5 km along the line instead of
   starting again. The game's own stages, replays and saves are unchanged.
+- A **race time of an hour or more** (the connected rally's runs last over an hour) shows on the HUD's time panel as
+  H:MM:SS (hundredths left out) in place of starting again from 0:00; the longest shown is 9:59:59. The game's own
+  stages never reach an hour and show as before.
+- A **mod's drive that is a whole race** (a rally of drives, like the connected rally) has its name alone on the stage
+  line of the results and times pages, in place of "stage 1/6: name".
 - The **windscreen Pong** can be played: the bat follows player 1's steering.
 - The **computer drivers are shuffled** at a championship's start as the game meant, and a
   race's other **hidden slips** were put right ([Fixed bugs](Fixed-bugs)).

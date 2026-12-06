@@ -15,6 +15,18 @@ Each entry says:
 
 ---
 
+## The race clock started again after an hour
+
+*Original*: the HUD's time panel (`hud::layout_0` .. `_2`, the digits' remainder by 0x57E40).
+*Fixed*: 2026-12-06.
+
+- **What**: the panel's six digits took the time's remainder by one hour (the code's comment said an hour and a half).
+- **In game**: a time of an hour or more went back to 00:00.00. The game's stages never last an hour; a mod's
+  rally that joins them does.
+- **Seen**: yes, in the connected rally (59:59 followed by 00).
+- **Fix**: from an hour on the panel shows H:MM:SS (`rc2k_core::hud::panels::lap_sprites`); under an hour it is
+  unchanged. The longest it shows is 9:59:59.
+
 ## A stage with no race left the screen in the race's mode
 
 *Original*: `race::single_rally_race` (0x4843EC, the early return at 0x4845F9).

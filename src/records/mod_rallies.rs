@@ -249,6 +249,13 @@ impl StageTables {
         }
     }
 
+    /// Whether `record` is a drive of a rally of drives: a whole race of its own (a course a
+    /// program builds), not a numbered stage of a count. Its heading names it without a number.
+    pub fn is_whole_drive(&self, record: RecordRef) -> bool {
+        self.drive_of(record)
+            .is_some_and(|(table, _)| table.rally.rally.follows_set())
+    }
+
     /// The mod's rally and the place of its stage (from 0) when `record` is a stage whose course
     /// a program builds: the one stage of a rally of one drive (the whole course) or a stage of a
     /// rally of drives.

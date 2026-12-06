@@ -29,13 +29,23 @@ pub(super) fn heading_text(
         &mut |id| fault.ok(string_bytes(o.string_owners(), id)),
         label,
         number,
-        stages.stages_of(record),
+        heading_count(stages, record),
         &name,
     );
     fault.check()?;
     let mut line = line?;
     line.push(0);
     Ok(line)
+}
+
+/// The count a heading shows the stage's number of: 0 (no number) for a drive that is a whole
+/// race, else the rally's stages.
+fn heading_count(stages: &crate::records::stages_store::StageTables, record: RecordRef) -> u32 {
+    if stages.is_whole_drive(record) {
+        0
+    } else {
+        stages.stages_of(record)
+    }
 }
 
 /// The text id of the name a stage's heading shows: its track's, or the rally's own for a mod's
@@ -69,7 +79,7 @@ pub(super) fn draw_stage_heading(
     rc2k_core::screens::stage_panel::heading(
         &mut PanelScreen::new(canvas, o),
         record.record(&o.system.records().stage_tables())?.number(),
-        stages.stages_of(record),
+        heading_count(stages, record),
         &name,
     )
 }

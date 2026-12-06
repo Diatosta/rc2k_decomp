@@ -181,8 +181,10 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     Ok(())
 }
 
-/// A stage line: string `label`, " ", the stage's number of `of` (6, or 1 for a mod's rally of one drive), ": ", the stage's name (string
-/// `name`, looked up in the track pack after the rest), without a NUL.
+/// A stage line: string `label`, " ", the stage's number of `of` (6, or 1 for a mod's rally of one
+/// drive), ": ", the stage's name (string `name`, looked up in the track pack after the rest),
+/// without a NUL. With `of` 0 (a drive that is a whole race of its own, not a stage of a count)
+/// the line is the name alone.
 pub fn stage_line<E>(
     strings: &mut dyn FnMut(u32) -> Vec<u8>,
     label: u32,
@@ -190,6 +192,10 @@ pub fn stage_line<E>(
     of: u32,
     name: &dyn Fn() -> Result<u32, E>,
 ) -> Result<Vec<u8>, E> {
+    if of == 0 {
+        let name = name()?;
+        return Ok(strings(name));
+    }
     let mut line = strings(label);
     line.push(b' ');
     line.extend(fraction(number, of));
@@ -281,6 +287,17 @@ pub fn records_none<S: Screen<Font = Font>>(s: &mut S, none: &[u8]) -> Result<bo
 mod tests {
     use super::*;
     use crate::screens::screen::Drawn;
+
+    #[test]
+    fn stage_lines() {
+        let mut strings = |id: u32| format!("<{id}>").into_bytes();
+        let mut line = |of| {
+            stage_line::<()>(&mut strings, 1, 2, of, &|| Ok(7))
+                .map(|l| String::from_utf8(l).unwrap())
+        };
+        assert_eq!(line(6), Ok("<1> 2/6: <7>".to_string()));
+        assert_eq!(line(0), Ok("<7>".to_string()));
+    }
 
     #[derive(Default)]
     struct Record(Vec<String>, Vec<u8>);
