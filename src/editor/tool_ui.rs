@@ -198,7 +198,7 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
             ),
         );
     } else if ui.button("Turn with the mouse (R)") {
-        editor.objects.begin_turning();
+        super::panel::begin_turn(editor);
     }
     object_grid(ui, editor);
 }

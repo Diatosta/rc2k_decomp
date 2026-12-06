@@ -278,7 +278,7 @@ const TOPICS: [Topic; 15] = [
             ),
             Block::Heading("New objects (key 4)"),
             Block::Text(
-                "The tool lists the objects of every stage of the game, each with a picture of its model and its kind (right-click one: the camera flies to one the stage has). Choose one and click the ground: it stands on the face under the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so.",
+                "The tool lists the objects of every stage of the game, each with a picture of its model and its kind (right-click one: the camera flies to one the stage has). Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
             ),
             Block::Keys(&[
                 (
@@ -288,7 +288,10 @@ const TOPICS: [Topic; 15] = [
                 ("Digits, minus, point", "while turning: type the degrees"),
                 ("Enter or click", "keeps the turn"),
                 ("Escape or right click", "gives the turn back"),
-                ("Shift + wheel", "turns the object 15 degrees a notch"),
+                (
+                    "Shift + wheel",
+                    "turns the object (or the objects selected) 15 degrees a notch",
+                ),
             ]),
             Block::Heading("Lines (key 5)"),
             Block::Text(

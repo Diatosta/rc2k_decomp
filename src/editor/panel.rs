@@ -1165,8 +1165,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             editor.objects.cancel_turning();
             editor.message = "turn given back".to_owned();
         } else if ui.is_mouse_clicked(MouseButton::Left) {
-            editor.objects.keep_turning();
-            editor.message = format!("turn kept: {:.0} degrees", editor.objects.degrees);
+            keep_turn(editor);
         } else {
             editor.objects.mouse_turns(ui.io().mouse_delta()[0]);
         }
@@ -1266,6 +1265,12 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             .objects
             .turn_by(notches as f32 * super::objects::DEGREES_PER_NOTCH);
         editor.message = format!("turned to {:.0} degrees", editor.objects.degrees);
+    } else if notches != 0 && shift && !selected_objects(editor).is_empty() {
+        // The same turns the objects selected on the course, each a notch from where it stands.
+        turn_selected(
+            editor,
+            Turn::By(notches as f32 * super::objects::DEGREES_PER_NOTCH),
+        );
     } else if notches != 0 && editor.map.is_none() && editor.views.is_ortho() {
         // An orthographic view zooms: about the cursor.
         let (_, _, centre) = screen.projection.parts();
@@ -1486,6 +1491,106 @@ fn pick_corner(editor: &mut Editor, corner: Corner, reach: i32) {
         _ => "; click the first corner again to close the face",
     });
     editor.new_corners.push(corner);
+}
+
+/// How the selected objects are turned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Turn {
+    /// To face this many degrees.
+    To(f32),
+    /// This many degrees more, each from where it stands.
+    By(f32),
+}
+
+/// The selected faces that are objects standing on the course and not taken away.
+pub(super) fn selected_objects(editor: &Editor) -> Vec<u32> {
+    editor
+        .selected
+        .iter()
+        .copied()
+        .filter(|&f| {
+            !editor.session.is_removed(f)
+                && editor
+                    .image
+                    .faces
+                    .get(f as usize)
+                    .is_some_and(rc2k_core::stage_edit::look::is_object)
+        })
+        .collect()
+}
+
+/// R: the turn by the mouse begins, of the New object tool's object or, with another tool up, of the
+/// selected objects (which then start from the first one's turn).
+pub(super) fn begin_turn(editor: &mut Editor) {
+    let of_selection = editor.tool != Tool::Object;
+    if of_selection {
+        let Some(&first) = selected_objects(editor).first() else {
+            editor.refuse("nothing to turn: select an object first");
+            return;
+        };
+        if editor.host_edits_refused() {
+            return;
+        }
+        let yaw = rc2k_core::stage_edit::look::object_yaw(&editor.image.faces[first as usize]);
+        editor.objects.degrees = super::objects::degrees_of(yaw);
+    }
+    editor.objects.begin_turning(of_selection);
+    editor.message =
+        "turning the object: move the mouse or type degrees, Enter keeps it, Esc gives it back"
+            .to_owned();
+}
+
+/// Enter or a click: the turn is kept. Of the selected objects it is made, as one step.
+pub(super) fn keep_turn(editor: &mut Editor) {
+    let of_selection = editor
+        .objects
+        .turning
+        .as_ref()
+        .is_some_and(|t| t.of_selection);
+    editor.objects.keep_turning();
+    if of_selection {
+        turn_selected(editor, Turn::To(editor.objects.degrees));
+    } else {
+        editor.message = format!("turn kept: {:.0} degrees", editor.objects.degrees);
+    }
+}
+
+/// The selected objects turned as one step of the session (the turned ones stay selected).
+pub(super) fn turn_selected(editor: &mut Editor, how: Turn) {
+    let faces = selected_objects(editor);
+    if faces.is_empty() {
+        editor.refuse("nothing to turn: select an object first");
+        return;
+    }
+    if editor.host_edits_refused() {
+        return;
+    }
+    let turns: Vec<(u32, u8)> = faces
+        .iter()
+        .map(|&f| {
+            let now = rc2k_core::stage_edit::look::object_yaw(&editor.image.faces[f as usize]);
+            let to = match how {
+                Turn::To(degrees) => super::objects::record_yaw(degrees),
+                Turn::By(degrees) => now.wrapping_add(super::objects::record_yaw(degrees)),
+            };
+            (f, to)
+        })
+        .collect();
+    let turned = turns
+        .iter()
+        .filter(|&&(f, to)| {
+            rc2k_core::stage_edit::look::object_yaw(&editor.image.faces[f as usize]) != to
+        })
+        .count() as u32;
+    match editor.session.turn_objects(&mut editor.image, &turns) {
+        Ok(changed) => {
+            said(editor, Some(changed), "");
+            let end = editor.image.faces.len() as u32;
+            editor.selected = (end - turned..end).collect();
+            editor.message = format!("{turned} object(s) turned (Ctrl+Z takes it back)");
+        }
+        Err(why) => editor.refuse(format!("not turned: {}", why.0)),
+    }
 }
 
 /// A new object of the chosen kind at `at`, on the ground face `ground`, turned as the tool has it: one

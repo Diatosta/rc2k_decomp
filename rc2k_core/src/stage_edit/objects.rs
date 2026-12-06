@@ -142,6 +142,21 @@ pub fn model_pictures(model: &Model) -> Vec<u32> {
     pictures
 }
 
+/// The pictures a game model's plain texture words name by their numbers: a word that has no fixed
+/// picture and no picture in the lists of the stage that draws the model (`given`: the kinds that
+/// stage's lists give a picture) is drawn with the picture of the same number (a lorry's `TX0144`),
+/// which the stage must load.
+pub fn numbered_pictures(words: &[u16], given: &[(u16, u32)]) -> Vec<u32> {
+    words
+        .iter()
+        .filter(|&&w| {
+            !FIXED_PICTURES.iter().any(|&(k, _)| k == usize::from(w))
+                && !given.iter().any(|&(k, _)| k == w)
+        })
+        .map(|&w| u32::from(w))
+        .collect()
+}
+
 /// The key a thumbnail's picture lookup takes for a face that names picture `number` outright.
 pub fn by_picture(number: u32) -> u32 {
     1 << PLACE_SHIFT | number
@@ -268,6 +283,20 @@ impl Model {
             }
         }
         Ok(Self { points, faces: out })
+    }
+
+    /// The model's points as they stand on a course: turned `yaw` (a turn is 256) about the
+    /// vertical and set at `at` (the course's fixed point, `UNIT` to a metre).
+    pub fn placed(&self, at: [i32; 3], yaw: u8) -> Vec<[i32; 3]> {
+        let angle = f32::from(yaw) / 256.0 * std::f32::consts::TAU;
+        let (sin, cos) = (portable::sinf(angle), portable::cosf(angle));
+        self.points
+            .iter()
+            .map(|&[x, y, z]| {
+                let turned = [x * cos - z * sin, y, x * sin + z * cos];
+                std::array::from_fn(|k| at[k].saturating_add((turned[k] * UNIT).round() as i32))
+            })
+            .collect()
     }
 
     /// The least and the most of each coordinate.
@@ -627,6 +656,17 @@ mod tests {
         assert_eq!(picture_of(8, &[(7, 5)]), None);
     }
 
+    #[test]
+    fn a_kind_no_list_gives_a_picture_is_drawn_with_the_picture_of_its_number() {
+        // A lorry's kind 144 has no picture in the stage's lists and no fixed picture: picture 144.
+        assert_eq!(numbered_pictures(&[144], &[]), [144]);
+        // A kind the stage's lists give a picture, or with a fixed one, names none.
+        assert!(numbered_pictures(&[7], &[(7, 300)]).is_empty());
+        assert!(numbered_pictures(&[FIXED_PICTURES[0].0 as u16], &[]).is_empty());
+        // A kind the lists have a place for but leave empty is drawn so as well (a house's kind 107).
+        assert_eq!(numbered_pictures(&[7, 107], &[(7, 300)]), [107]);
+    }
+
     /// A model file of one quad naming texture kind `texture` (with `variant` in the face's high
     /// word), the points at the corners of a unit square standing upright.
     fn quad_file(texture: u32, variant: u32) -> Vec<u8> {
@@ -651,6 +691,24 @@ mod tests {
             file.extend_from_slice(&[0; 4]);
         }
         file
+    }
+
+    #[test]
+    fn a_model_is_placed_turned_about_the_vertical_at_a_place() {
+        let model = Model::parse(&quad_file(0x7D, 0), 5).unwrap();
+        let at = [10 * 65536, 3 * 65536, -4 * 65536];
+        // Not turned: the points where the file has them, moved to the place.
+        let plain = model.placed(at, 0);
+        assert_eq!(plain[0], [9 * 65536, 3 * 65536, -4 * 65536]);
+        assert_eq!(plain[2], [11 * 65536, 5 * 65536, -4 * 65536]);
+        // A quarter turn (64) takes the model's x to the course's z, and its z to -x: height stays.
+        let quarter = model.placed(at, 64);
+        assert_eq!(quarter[0][1], 3 * 65536);
+        assert_eq!(quarter[2][1], 5 * 65536);
+        assert_eq!(quarter[0][0], 10 * 65536);
+        assert_eq!(quarter[0][2], -4 * 65536 - 65536);
+        // A full turn is no turn.
+        assert_eq!(model.placed(at, 0), plain);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use rc2k_core::race::stage_files::StagePrefsFile;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::objects::{
     Model, ObjectChoice, StageObjects, by_picture, catalogue, model_file, model_pictures,
-    model_words, picture_of,
+    model_words, numbered_pictures, picture_of,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -271,11 +271,16 @@ impl Catalogue {
             return;
         };
         let source_stage = source.stage;
-        let places = model_pictures(&model);
+        // The pictures the model names outright, and those its plain words name by their numbers.
+        let numbered = numbered_pictures(&words, &source.pictures);
+        let outright = model_pictures(&model);
+        let mut places = outright.clone();
+        places.extend(numbered.iter().copied().filter(|n| !outright.contains(n)));
         let pictures: Vec<(u32, u32)> = words
             .iter()
             .filter_map(|&w| Some((u32::from(w), picture_of(w, &source.pictures)?)))
-            .chain(places.iter().map(|&n| (by_picture(n), n)))
+            .chain(numbered.iter().map(|&n| (n, n)))
+            .chain(outright.iter().map(|&n| (by_picture(n), n)))
             .collect();
         let size = model.size();
         self.entries.push(Entry {
@@ -296,6 +301,8 @@ impl Catalogue {
 pub struct Turning {
     pub before: f32,
     pub typed: String,
+    /// Whether it is the selected objects of the course that are turned (and not the tool's).
+    pub of_selection: bool,
 }
 
 /// What the New object tool holds.
@@ -309,12 +316,24 @@ pub struct ObjectTool {
     pub catalogue: Catalogue,
     /// Only the objects the stage being edited has.
     pub only_here: bool,
+    /// The turn the slider of the selected objects is dragged to, kept until it is let go.
+    pub slide: Option<i32>,
+}
+
+/// A turn in degrees as an object's record has it (a full turn is 256).
+pub fn record_yaw(degrees: f32) -> u8 {
+    (degrees / FULL * RECORD_TURN).round() as i32 as u8
+}
+
+/// The degrees (0 up to 360) of an object's record's turn.
+pub fn degrees_of(yaw: u8) -> f32 {
+    f32::from(yaw) / RECORD_TURN * FULL
 }
 
 impl ObjectTool {
     /// The turn as an object's record has it (a full turn is 256).
     pub fn yaw(&self) -> u8 {
-        (self.degrees / FULL * RECORD_TURN).round() as i32 as u8
+        record_yaw(self.degrees)
     }
 
     /// The turn made `by` degrees more, kept within a full turn.
@@ -322,11 +341,12 @@ impl ObjectTool {
         self.degrees = (self.degrees + by).rem_euclid(FULL);
     }
 
-    /// R: the turn by the mouse begins.
-    pub fn begin_turning(&mut self) {
+    /// R: the turn by the mouse begins (of the selected objects of the course, or the tool's).
+    pub fn begin_turning(&mut self, of_selection: bool) {
         self.turning = Some(Turning {
             before: self.degrees,
             typed: String::new(),
+            of_selection,
         });
     }
 
@@ -439,7 +459,7 @@ mod tests {
         };
         tool.mouse_turns(100.0);
         assert!((tool.degrees - 10.0).abs() < 1e-3, "not turning yet");
-        tool.begin_turning();
+        tool.begin_turning(false);
         tool.mouse_turns(100.0);
         assert!((tool.degrees - 60.0).abs() < 1e-3);
         for c in "45x".chars() {
@@ -463,7 +483,7 @@ mod tests {
         tool.cancel_turning();
         assert!((tool.degrees - 10.0).abs() < 1e-3);
         assert!(tool.turning.is_none());
-        tool.begin_turning();
+        tool.begin_turning(false);
         tool.type_char('-');
         tool.type_char('9');
         tool.type_char('0');
