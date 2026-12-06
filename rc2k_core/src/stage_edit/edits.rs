@@ -28,6 +28,11 @@
 //! face = 99
 //! from = [255, 255, 255, 255]
 //! to = [255, 120, 255, 255]
+//!
+//! [[opacity]]           # a face's second picture's opacity at its four corners (0 clear .. 255
+//! face = 99             # full), checked by the opacity the file has; the picture itself is a
+//! from = [0, 0, 0, 0]   # change of the look (`second_texture`)
+//! to = [0, 0, 255, 255]
 //! ```
 //!
 //! A list may add: `file_faces` and `file_points` say how many faces and points the stage's file has
@@ -46,6 +51,7 @@ use super::image::{
     CourseImage, DRAWN_BELOW, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, Point, is_drawn,
 };
 use super::look::{AddedFace, Look, lights_of, put_lights};
+use super::over::{opacity_of, put_opacity};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -93,6 +99,8 @@ struct FileText {
     change: Vec<ChangeText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     light: Vec<LightText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    opacity: Vec<LightText>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -172,6 +180,14 @@ pub struct LightChange {
     pub to: [u8; 4],
 }
 
+/// A face's second picture's opacity at its four corners changed: what the file has and what the
+/// list makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpacityChange {
+    pub from: [u8; 4],
+    pub to: [u8; 4],
+}
+
 /// How many faces and points a stage's own course file has: what a list that adds is written for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Base {
@@ -197,6 +213,8 @@ pub enum Overlap {
     Look(u32),
     /// Both change the corner lights of a face.
     Light(u32),
+    /// Both change the opacity of a face's second picture.
+    Opacity(u32),
     /// Both add faces or points (the added ones are numbered after the file's own, so two lists
     /// that add would number them alike).
     Added,
@@ -209,6 +227,9 @@ impl std::fmt::Display for Overlap {
             Overlap::Point(n) => write!(f, "both move point {n}"),
             Overlap::Look(n) => write!(f, "both change the look of face {n}"),
             Overlap::Light(n) => write!(f, "both change the corner lights of face {n}"),
+            Overlap::Opacity(n) => {
+                write!(f, "both change the opacity of face {n}'s second picture")
+            }
             Overlap::Added => f.write_str("both add faces or points"),
         }
     }
@@ -226,6 +247,8 @@ pub struct EditList {
     pub changed: BTreeMap<u32, LookChange>,
     /// The faces whose corner lights change, by face number (the file's own faces).
     pub lit: BTreeMap<u32, LightChange>,
+    /// The faces whose second picture's opacity changes, by face number (the file's own faces).
+    pub opacity: BTreeMap<u32, OpacityChange>,
     /// The file the added things are numbered after: kept with them.
     pub base: Option<Base>,
     /// The points added, numbered from `base.points`.
@@ -242,6 +265,7 @@ impl EditList {
             moved: BTreeMap::new(),
             changed: BTreeMap::new(),
             lit: BTreeMap::new(),
+            opacity: BTreeMap::new(),
             base: None,
             added_points: Vec::new(),
             added_faces: Vec::new(),
@@ -253,6 +277,7 @@ impl EditList {
             && self.moved.is_empty()
             && self.changed.is_empty()
             && self.lit.is_empty()
+            && self.opacity.is_empty()
             && !self.adds()
     }
 
@@ -288,6 +313,12 @@ impl EditList {
                 .find(|f| other.lit.contains_key(f))
                 .map(|&f| Overlap::Light(f))
         })
+        .or_else(|| {
+            self.opacity
+                .keys()
+                .find(|f| other.opacity.contains_key(f))
+                .map(|&f| Overlap::Opacity(f))
+        })
         .or_else(|| (self.adds() && other.adds()).then_some(Overlap::Added))
     }
 
@@ -304,6 +335,9 @@ impl EditList {
         }
         for (&face, &change) in &other.lit {
             self.lit.entry(face).or_insert(change);
+        }
+        for (&face, &change) in &other.opacity {
+            self.opacity.entry(face).or_insert(change);
         }
         if other.adds() && !self.adds() {
             self.base = other.base;
@@ -327,6 +361,7 @@ impl EditList {
             || file.moves.len() > MOST_MOVES
             || file.change.len() > MOST_CHANGES
             || file.light.len() > MOST_CHANGES
+            || file.opacity.len() > MOST_CHANGES
             || file.add_point.len() > MOST_ADDED
             || file.add_face.len() > MOST_ADDED
         {
@@ -380,6 +415,24 @@ impl EditList {
                 return Err(EditError::new(format!(
                     "the edit list lights face {} twice",
                     l.face
+                )));
+            }
+        }
+        for o in file.opacity {
+            if o.from == o.to {
+                return Err(EditError::new(format!(
+                    "the edit list gives face {} the opacity it has",
+                    o.face
+                )));
+            }
+            let change = OpacityChange {
+                from: o.from,
+                to: o.to,
+            };
+            if list.opacity.insert(o.face, change).is_some() {
+                return Err(EditError::new(format!(
+                    "the edit list sets the opacity of face {} twice",
+                    o.face
                 )));
             }
         }
@@ -540,6 +593,15 @@ impl EditList {
                     to: c.to,
                 })
                 .collect(),
+            opacity: self
+                .opacity
+                .iter()
+                .map(|(&face, c)| LightText {
+                    face,
+                    from: c.from,
+                    to: c.to,
+                })
+                .collect(),
         };
         let mut text = String::from(
             "# A stage edit list (the stage editor writes it): faces of the stage's own course\n\
@@ -654,6 +716,21 @@ impl EditList {
                 )));
             }
         }
+        for (&face, change) in &self.opacity {
+            let Some(found) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} sets the opacity of face {face}, but the course has only {} faces",
+                    image.faces.len()
+                )));
+            };
+            if !is_drawn(found) || opacity_of(found) != change.from {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} sets the opacity of face {face} from {:?}, but the course's face has {:?}",
+                    change.from,
+                    opacity_of(found)
+                )));
+            }
+        }
         let total_points = image.points.len() + self.added_points.len();
         for (n, face) in self.added_faces.iter().enumerate() {
             if face.look.kind >= DRAWN_BELOW {
@@ -685,6 +762,9 @@ impl EditList {
         for (&face, change) in &self.lit {
             put_lights(&mut image.faces[face as usize], change.to);
         }
+        for (&face, change) in &self.opacity {
+            put_opacity(&mut image.faces[face as usize], change.to);
+        }
         for (&point, m) in &self.moved {
             image.points[point as usize] = m.to;
         }
@@ -710,6 +790,31 @@ mod tests {
     use super::super::image::tests::straight;
     use super::super::image::{UNIT, dword};
     use super::*;
+
+    #[test]
+    fn opacity_changes_round_trip_apply_and_are_checked_against_the_file() {
+        let mut image = straight(4, 10, 10);
+        let mut list = EditList::new(41);
+        list.opacity.insert(
+            2,
+            OpacityChange {
+                from: [0; 4],
+                to: [0, 40, 255, 0xF9],
+            },
+        );
+        assert!(list.to_text().contains("[[opacity]]"));
+        assert_eq!(EditList::parse(&list.to_text()).unwrap(), list);
+        assert!(!list.is_empty());
+        let mut other = EditList::new(41);
+        other.opacity.insert(2, list.opacity[&2]);
+        assert_eq!(list.overlap(&other), Some(Overlap::Opacity(2)));
+        let mut file = image.clone();
+        list.apply(&mut file).unwrap();
+        assert_eq!(opacity_of(&file.faces[2]), [0, 40, 255, 0xF9]);
+        // A face that is not as the list says refuses the list.
+        put_opacity(&mut image.faces[2], [9, 0, 0, 0]);
+        assert!(list.apply(&mut image).is_err());
+    }
 
     #[test]
     fn a_list_round_trips_through_its_text() {

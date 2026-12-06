@@ -58,6 +58,8 @@ const FIRST_STAGE: u32 = 0x15;
 const HIDDEN: u8 = 0x80;
 /// Where a face record's four corner lights begin.
 const LIGHTS_AT: u32 = 0x14;
+/// Where a face keeps the opacity of its second picture at its four corners.
+const OPACITY_AT: u32 = 0x22;
 /// The light the Light section starts at, and the step of its darken and lighten buttons.
 const DEFAULT_LIGHT: i32 = 128;
 const DEFAULT_LIGHT_STEP: i32 = 16;
@@ -563,6 +565,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
         light_step: DEFAULT_LIGHT_STEP,
+        goto_view: String::new(),
+        texture_target: Default::default(),
+        over_opacity: super::over_ui::FIRST_OPACITY,
         textures,
         chosen_texture: None,
         add_from: (41, 1),
@@ -931,6 +936,16 @@ fn show_looks(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
             .enumerate()
         {
             write_face_field::<u8>(course, at, LIGHTS_AT + k as u32, light)?;
+        }
+        // The opacity of the picture over the face's own at its four corners (the last byte also
+        // holds the face's direction flags, which the image keeps).
+        for k in 0..4 {
+            write_face_field::<u8>(
+                course,
+                at,
+                OPACITY_AT + k,
+                bytes[OPACITY_AT as usize + k as usize],
+            )?;
         }
         if look.kind < 0x10 {
             write_face_field::<u8>(

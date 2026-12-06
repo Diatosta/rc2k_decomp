@@ -25,7 +25,8 @@ use rc2k_joined::inspect::face_corners;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceKey, FaceRef,
-    FacesSwitchesText, FacesTextureText, MergeAt, MergeText, QuadText, TextureText, key_of,
+    FacesOverText, FacesSwitchesText, FacesTextureText, MergeAt, MergeText, QuadText, TextureText,
+    key_of,
 };
 use rc2k_joined::joins::{GroundText, LightText, RunText, SideText, TreeWallText};
 use rc2k_joined::program::{self, Finish, JOINS_FILE, ReadError, Request, Source};
@@ -221,6 +222,17 @@ fn after_entries(
         e(Entry::FacesTexture(FacesTextureText {
             faces: vec![any_picture(&stage_faces[0]), any_picture(&stage_faces[1])],
             texture: *textures.get(2).expect("the course's table has textures"),
+            first_only: false,
+        })),
+        // The picture over a stage face's own, and its opacity at corners of other faces.
+        e(Entry::FacesOver(FacesOverText {
+            faces: vec![any_picture(&stage_faces[2])],
+            texture: Some(*textures.get(3).expect("the course's table has textures")),
+        })),
+        e(Entry::CornerOpacity(CornerLightText {
+            corners: vec![corner(&stage_faces[3], 1), corner(&stage_faces[3], 2)],
+            to: Some(120),
+            step: None,
         })),
         e(Entry::FacesSwitches(FacesSwitchesText {
             faces: vec![any_picture(&stage_faces[1])],

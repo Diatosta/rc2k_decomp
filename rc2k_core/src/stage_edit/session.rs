@@ -5,9 +5,12 @@
 //! faces and points at its end and the faces' looks as changed (the faces taken away stay in it).
 
 use super::EditError;
-use super::edits::{Base, EditList, LightChange, LookChange, PointMove, can_remove, removal_key};
+use super::edits::{
+    Base, EditList, LightChange, LookChange, OpacityChange, PointMove, can_remove, removal_key,
+};
 use super::image::{CourseImage, FaceBytes, Point, is_drawn};
 use super::look::{AddedFace, Look, lights_of, put_lights};
+use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,14 @@ struct LookStep {
 /// One face's corner lights a step changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LightStep {
+    face: u32,
+    before: [u8; 4],
+    after: [u8; 4],
+}
+
+/// One face's second picture's opacity a step changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OpacityStep {
     face: u32,
     before: [u8; 4],
     after: [u8; 4],
@@ -64,6 +75,8 @@ enum Step {
     Looks(Vec<LookStep>),
     /// Some faces' corner lights changed together.
     Lights(Vec<LightStep>),
+    /// Some faces' second pictures' opacities changed together.
+    Opacities(Vec<OpacityStep>),
     /// Steps done together, in order (undone together, last first).
     Group(Vec<Step>),
 }
@@ -113,6 +126,16 @@ impl Step {
                 faces
                     .iter()
                     .map(|l| LightStep {
+                        face: l.face,
+                        before: l.after,
+                        after: l.before,
+                    })
+                    .collect(),
+            ),
+            Step::Opacities(faces) => Step::Opacities(
+                faces
+                    .iter()
+                    .map(|l| OpacityStep {
                         face: l.face,
                         before: l.after,
                         after: l.before,
@@ -493,6 +516,141 @@ impl Session {
         Ok(self.push(image, Step::Lights(steps)))
     }
 
+    /// The checked faces of an edit of second pictures: each a drawn face of the course that is
+    /// there, once.
+    fn drawn_faces(&self, image: &CourseImage, faces: &[u32]) -> Result<Vec<u32>, EditError> {
+        let mut checked: Vec<u32> = Vec::new();
+        for &face in faces {
+            let Some(bytes) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!("face {face} is not in the course")));
+            };
+            if !is_drawn(bytes) || self.is_removed(face) {
+                return Err(EditError::new(format!(
+                    "face {face} is not a drawn face that is there"
+                )));
+            }
+            if !checked.contains(&face) {
+                checked.push(face);
+            }
+        }
+        Ok(checked)
+    }
+
+    /// Sets the opacity of faces' second pictures at their four corners together (one step): each
+    /// face with the opacities it is to have. Refused, with nothing changed, as `set_lights`.
+    pub fn set_opacities(
+        &mut self,
+        image: &mut CourseImage,
+        opacities: &[(u32, [u8; 4])],
+    ) -> Result<Changed, EditError> {
+        let steps = self.opacity_steps(image, opacities)?;
+        if steps.is_empty() {
+            return Err(EditError::new("nothing changes"));
+        }
+        Ok(self.push(image, Step::Opacities(steps)))
+    }
+
+    fn opacity_steps(
+        &self,
+        image: &CourseImage,
+        opacities: &[(u32, [u8; 4])],
+    ) -> Result<Vec<OpacityStep>, EditError> {
+        let faces: Vec<u32> = opacities.iter().map(|&(f, _)| f).collect();
+        self.drawn_faces(image, &faces)?;
+        let mut steps: Vec<OpacityStep> = Vec::new();
+        for &(face, mut after) in opacities {
+            // The fourth corner's byte is the face's flags too: its way bits are not opacity.
+            after[3] &= !WAY_BITS;
+            let before = opacity_of(&image.faces[face as usize]);
+            if before != after && !steps.iter().any(|l| l.face == face) {
+                steps.push(OpacityStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+        }
+        Ok(steps)
+    }
+
+    /// Puts the picture `texture` over `faces`' own, as the face's own is laid: it shows whole
+    /// (a face that shows none of a picture over its own now gets full opacity at its corners; one
+    /// that shows some keeps it). One step. Refused, with nothing changed, as `change_looks`.
+    pub fn set_over(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+        texture: u16,
+    ) -> Result<Changed, EditError> {
+        let faces = self.drawn_faces(image, faces)?;
+        let mut looks = Vec::new();
+        let mut opacities = Vec::new();
+        for &face in &faces {
+            let bytes = &image.faces[face as usize];
+            let before = Look::of(bytes);
+            let after = before.with_second(texture);
+            if before != after {
+                looks.push(LookStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+            if opacity_of(bytes) == [0; 4] {
+                opacities.push((face, [OPAQUE; 4]));
+            }
+        }
+        let mut steps = Vec::new();
+        if !looks.is_empty() {
+            steps.push(Step::Looks(looks));
+        }
+        let opacities = self.opacity_steps(image, &opacities)?;
+        if !opacities.is_empty() {
+            steps.push(Step::Opacities(opacities));
+        }
+        if steps.is_empty() {
+            return Err(EditError::new("nothing changes"));
+        }
+        Ok(self.push(image, Step::Group(steps)))
+    }
+
+    /// Takes the picture over `faces`' own away (and its opacities). One step. Refused, with
+    /// nothing changed, as `set_over`.
+    pub fn remove_over(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+    ) -> Result<Changed, EditError> {
+        let faces = self.drawn_faces(image, faces)?;
+        let mut looks = Vec::new();
+        let mut opacities = Vec::new();
+        for &face in &faces {
+            let bytes = &image.faces[face as usize];
+            let before = Look::of(bytes);
+            let after = before.without_second();
+            if before != after {
+                looks.push(LookStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+            opacities.push((face, [0; 4]));
+        }
+        let mut steps = Vec::new();
+        if !looks.is_empty() {
+            steps.push(Step::Looks(looks));
+        }
+        let opacities = self.opacity_steps(image, &opacities)?;
+        if !opacities.is_empty() {
+            steps.push(Step::Opacities(opacities));
+        }
+        if steps.is_empty() {
+            return Err(EditError::new("nothing changes"));
+        }
+        Ok(self.push(image, Step::Group(steps)))
+    }
+
     pub fn undo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.undo.pop()?;
         self.redo.push(step.clone());
@@ -576,10 +734,23 @@ impl Session {
                 Changed::Structure
             }
             Step::Group(steps) => {
+                // Steps that only change looks and the like change those faces only; one that
+                // adds or takes faces makes the numbers change.
+                let mut looked: Vec<u32> = Vec::new();
+                let mut structure = false;
                 for step in steps {
-                    self.take(image, step);
+                    match self.take(image, step) {
+                        Changed::Looks(faces) => looked.extend(faces),
+                        _ => structure = true,
+                    }
                 }
-                Changed::Structure
+                if structure {
+                    Changed::Structure
+                } else {
+                    looked.sort_unstable();
+                    looked.dedup();
+                    Changed::Looks(looked)
+                }
             }
             Step::Lights(faces) => {
                 for l in faces {
@@ -594,6 +765,25 @@ impl Session {
                             self.list
                                 .lit
                                 .insert(l.face, LightChange { from, to: l.after });
+                        }
+                    }
+                }
+                self.sync_added(image);
+                Changed::Looks(faces.iter().map(|l| l.face).collect())
+            }
+            Step::Opacities(faces) => {
+                for l in faces {
+                    if let Some(bytes) = image.faces.get_mut(l.face as usize) {
+                        put_opacity(bytes, l.after);
+                    }
+                    if l.face < self.base.faces {
+                        let from = self.list.opacity.get(&l.face).map_or(l.before, |c| c.from);
+                        if l.after == from {
+                            self.list.opacity.remove(&l.face);
+                        } else {
+                            self.list
+                                .opacity
+                                .insert(l.face, OpacityChange { from, to: l.after });
                         }
                     }
                 }
@@ -673,6 +863,60 @@ mod tests {
         assert!(!s.is_removed(2));
         assert!(s.undo(&mut image).is_some());
         assert!(s.is_removed(2));
+    }
+
+    #[test]
+    fn a_picture_over_a_face_is_one_step_with_its_opacity_and_undone_whole() {
+        let (mut image, mut s) = session();
+        let file_look = Look::of(&image.faces[2]);
+        s.set_over(&mut image, &[2, 3, 2], 9).unwrap();
+        for face in [2, 3] {
+            let look = Look::of(&image.faces[face]);
+            assert_eq!((look.second_texture, look.second_kind), (9, look.kind & 7));
+            assert_eq!(
+                opacity_of(&image.faces[face]),
+                [OPAQUE, OPAQUE, OPAQUE, 0xF9]
+            );
+        }
+        assert_eq!(
+            image.faces[2][1], file_look.texture as u8,
+            "the face's own stays"
+        );
+        assert_eq!(s.steps(), 1);
+        assert_eq!(s.list().changed.len(), 2);
+        assert_eq!(s.list().opacity.len(), 2);
+        // The opacity at some corners alone: another step, kept against the file's own.
+        s.set_opacities(&mut image, &[(2, [0, 0, 128, 0xF9])])
+            .unwrap();
+        assert_eq!(
+            s.list().opacity[&2],
+            OpacityChange {
+                from: [0; 4],
+                to: [0, 0, 128, 0xF9]
+            }
+        );
+        assert!(
+            s.set_opacities(&mut image, &[(2, [0, 0, 128, 255])])
+                .is_err()
+        );
+        s.undo(&mut image).unwrap();
+        s.undo(&mut image).unwrap();
+        assert_eq!(Look::of(&image.faces[2]), file_look);
+        assert!(s.list().changed.is_empty() && s.list().opacity.is_empty());
+        s.redo(&mut image).unwrap();
+        assert_eq!(Look::of(&image.faces[3]).second_texture, 9);
+        // Taking it away is one step too, and the file's list shows nothing left of it.
+        s.remove_over(&mut image, &[2, 3]).unwrap();
+        assert_eq!(opacity_of(&image.faces[3]), [0; 4]);
+        assert_eq!(Look::of(&image.faces[3]).second_texture, 0);
+        assert!(s.list().changed.is_empty() && s.list().opacity.is_empty());
+        assert!(
+            s.remove_over(&mut image, &[2]).is_err(),
+            "nothing to take away"
+        );
+        assert!(s.set_over(&mut image, &[999], 9).is_err());
+        let marker = image.faces.iter().position(|f| !is_drawn(f)).unwrap() as u32;
+        assert!(s.set_over(&mut image, &[marker], 9).is_err());
     }
 
     #[test]

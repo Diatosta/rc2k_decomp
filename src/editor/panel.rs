@@ -329,7 +329,7 @@ pub(super) fn switch_mode(editor: &mut Editor) {
     editor.message = match editor.mode {
         Mode::Faces => "picking faces (Tab for corners)".to_owned(),
         Mode::Corner => {
-            "picking corners: click the first, then the second (Ctrl+J merges them; Tab for faces)"
+            "picking corners: click the first, Shift+click the second (Ctrl+J merges them; Tab for faces)"
                 .to_owned()
         }
     };
@@ -803,8 +803,8 @@ fn game_place(screen: &Screen, at: [f32; 2]) -> [f64; 2] {
 }
 
 /// A click in the corner-picking mode: the face under the mouse is picked and its corner nearest the
-/// mouse is the corner chosen; it is also the next of the corners to merge. A plain click is the
-/// first or the second (a third starts again); `add` (Shift) adds one beyond two.
+/// mouse is the corner chosen; it is also the next of the corners to merge. A plain click replaces
+/// the corners picked with that one; `add` (Shift) adds it to them.
 fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bool) {
     pick_at(editor, &screen.projection, game_place(screen, at), false);
     let Some(face) = editor.picked_face() else {
@@ -828,7 +828,7 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
         editor.refuse("not picked: that face has no corner in view");
         return;
     };
-    if !add && editor.merge_picks.len() >= 2 {
+    if !add {
         editor.drop_picks();
     }
     if !editor.pick_corner(face, point) {
@@ -840,7 +840,7 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
     editor.refusal = None;
     let n = editor.merge_picks.len();
     editor.message = match n {
-        1 => format!("corner 1: point {point} of face {face}; click the second corner"),
+        1 => format!("corner 1: point {point} of face {face}; Shift+click adds the next corner"),
         2 => format!(
             "corner 2: point {point} of face {face}; Ctrl+J merges the two (Shift+click adds more)"
         ),
@@ -858,7 +858,7 @@ fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
     use rc2k_core::stage_edit::selection::{COINCIDENT, coincident, with_coincident};
     use rc2k_core::stage_edit::weld::merge_places;
     if editor.merge_picks.len() < 2 {
-        editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
+        editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then Shift+click the second)");
         return;
     }
     let places: Vec<Point> = editor
@@ -1018,7 +1018,7 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         if editor.merge_picks.len() >= 2 {
             editor.merge_ask = true;
         } else {
-            editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
+            editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then Shift+click the second)");
         }
     }
 }
@@ -1490,6 +1490,10 @@ pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
 
 /// The texture put on the selected faces.
 pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
+    if editor.texture_target == super::over_ui::TextureTarget::Over {
+        super::over_ui::put_texture(editor, texture);
+        return;
+    }
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
@@ -1516,7 +1520,7 @@ pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
     }
     match editor
         .session
-        .change_looks(&mut editor.image, &faces, |l| l.with_texture(texture))
+        .change_looks(&mut editor.image, &faces, |l| l.with_first_texture(texture))
     {
         Ok(changed) => said(editor, Some(changed), ""),
         Err(why) => editor.message = format!("not changed: {why}"),
@@ -1526,9 +1530,17 @@ pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
 /// The light of the corners picked (the points the move tool would move) set or stepped, in every
 /// face that uses them, as one step.
 pub(super) fn light_corners(editor: &mut Editor, edit: rc2k_core::stage_edit::light::LightEdit) {
-    if editor.program_looks_refused(
-        "the corner lights of this course are an entry kind of the mode (pick the corners, then its Light button)",
-    ) {
+    use rc2k_core::stage_edit::light::LightEdit;
+    // A course a mod's program builds is lit by entries of the mode's document: the mode makes
+    // them, as its own buttons do.
+    if editor.mode_takes(HostEdits::LIGHT) {
+        editor.ask_mode(match edit {
+            LightEdit::Set(value) => HostEditIn::LightTo(value),
+            LightEdit::Step(by) => HostEditIn::LightStep(by),
+        });
+        return;
+    }
+    if editor.program_looks_refused("the corner lights of this course cannot be changed here") {
         return;
     }
     let points = editor.moving_points();

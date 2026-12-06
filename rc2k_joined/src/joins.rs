@@ -118,6 +118,10 @@ struct JoinText {
     faces_texture: Vec<Spanned<join_edit::FacesTextureText>>,
     #[serde(default)]
     faces_switches: Vec<Spanned<join_edit::FacesSwitchesText>>,
+    #[serde(default)]
+    faces_over: Vec<Spanned<join_edit::FacesOverText>>,
+    #[serde(default)]
+    corner_opacity: Vec<Spanned<join_edit::CornerLightText>>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -532,6 +536,16 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             f.get_ref().edit().map_err(|w| bad("a faces switches", w))?;
             entries.push(Entry::FacesSwitches(f.get_ref().clone()));
         }
+        for o in &join.faces_over {
+            o.get_ref().edit().map_err(|w| bad("a faces over", w))?;
+            entries.push(Entry::FacesOver(o.get_ref().clone()));
+        }
+        for c in &join.corner_opacity {
+            c.get_ref()
+                .opacity_edit()
+                .map_err(|w| bad("a corner opacity", w))?;
+            entries.push(Entry::CornerOpacity(c.get_ref().clone()));
+        }
         entries.extend(join.run.iter().map(|r| Entry::Run(r.get_ref().clone())));
         entries.extend(
             join.ground
@@ -859,6 +873,14 @@ pub fn plan(
             let l = line_of(source, f.span().start);
             out.edits.push(edit(l, f.get_ref().edit())?);
         }
+        for o in &join.faces_over {
+            let l = line_of(source, o.span().start);
+            out.edits.push(edit(l, o.get_ref().edit())?);
+        }
+        for c in &join.corner_opacity {
+            let l = line_of(source, c.span().start);
+            out.edits.push(edit(l, c.get_ref().opacity_edit())?);
+        }
         for s in &join.start_line {
             let l = line_of(source, s.span().start);
             let s = s.get_ref();
@@ -885,11 +907,12 @@ pub fn plan(
     // textures) the entries that follow it name the new picture: they are applied in the file's
     // order, as the editor made them. (Files without such entries are applied by kind, as they
     // always were.)
-    if out
-        .edits
-        .iter()
-        .any(|e| matches!(e.edit, join_edit::Edit::FacesTexture { .. }))
-    {
+    if out.edits.iter().any(|e| {
+        matches!(
+            e.edit,
+            join_edit::Edit::FacesTexture { .. } | join_edit::Edit::FacesOver { .. }
+        )
+    }) {
         out.edits.sort_by_key(|e| e.line);
     }
     Ok(out)
@@ -974,7 +997,7 @@ mod tests {
         assert!(matches!(plan.edits[1].edit, Edit::Hide(_)));
         assert!(matches!(
             &plan.edits[2].edit,
-            Edit::FacesTexture { faces, kind: 32193 } if faces.len() == 2
+            Edit::FacesTexture { faces, kind: 32193, .. } if faces.len() == 2
         ));
         // A file with no such entry keeps its edits by kind (hides first).
         let old = "[[join]]\nstages = [41, 42]\n\

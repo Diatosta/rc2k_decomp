@@ -74,11 +74,6 @@ pub fn check_mode(mode: &ModeSpec, mod_id: &str) -> Result<(), Refusal> {
             "has an editor mode {id} whose two course steps are one handler"
         )));
     }
-    if !mode.host_edits.is_valid() {
-        return Err(Refusal::new(format!(
-            "has an editor mode {id} taking edits that do not exist"
-        )));
-    }
     check_documents(mode, id)?;
     check_kinds(mode, id)?;
     check_tools_and_commands(mode, id)?;
@@ -472,7 +467,6 @@ mod tests {
             |m| m.label = "a\u{202E}b".into(),
             |m| m.help = "x".repeat(MAX_EDITOR_HELP_BYTES + 1),
             |m| m.edit_handler = Some(m.course_handler),
-            |m| m.host_edits = HostEdits(0x80),
             |m| {
                 let d = m.documents[0].clone();
                 m.documents.push(d);

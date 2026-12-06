@@ -1,114 +1,419 @@
-//! The editor's help window (F1): the steps of "How to" and the keys.
+//! The editor's help window (F1): a list of topics on the left, the text of the topic chosen on the
+//! right (short bullets, the keys in tables), then one topic for each mod mode.
 
 use super::state::{Editor, SPEEDS};
-use crate::platform::ffi::imgui::ui::{Condition, Ui};
+use crate::platform::ffi::imgui::ui::{Condition, TableColumnFlags, TableFlags, Ui};
 
-/// The steps of "How to": each a short heading and what to do (the wiki's "How to" says the same).
-const HOW_TO: [(&str, &str); 11] = [
-    (
-        "Fly",
-        "W A S D fly, E up, Q down, Shift four times faster; the keypad + and - change the speed (it is shown in the keys list below), the mouse wheel moves the camera forward and back along the view; hold the right mouse button and move the mouse to turn. C puts the camera behind the car. P enters place mode: a click on the ground or the road puts the car there, facing along the course, and C then puts the camera behind it (P again or Escape leaves; a click on no face, on a wall or fence or past the stage's limits is refused).",
-    ),
-    (
-        "The whole stage",
-        "M (or the button) shows every face of the stage at once from above, with no draw distance: drag to pan, the wheel zooms, the right button turns and tilts, R fits the stage again, M goes back to the camera. Editing waits for the camera.",
-    ),
-    (
-        "The windows",
-        "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New wall), the edits, the view switches, and the mod to save into. The Item panel on the right (N) has the selection's coordinates, which can be typed in place (a corner: x, y, z; several: their centre, and a change moves them all), the picked face's properties, the tool's options, the textures and the stage. The bar at the bottom says what was done or why it was refused, and the keys of the tool that is up. F1 (or the Help button) opens this window. Drag a window by its title to move it; the places are remembered.",
-    ),
-    (
-        "Pick",
-        "Click a face: the Item panel (N) says what it is (type, texture, surface). Shift+click adds to the selection, a drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away), Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.",
-    ),
-    (
-        "Take away",
-        "With a face picked press Del (or the button) to take it away, again to put it back. Objects taken away show when the stage is loaded again.",
-    ),
-    (
-        "Move",
-        "Drag an axis of the handle, or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps. The move tool's mode picks faces or one corner.",
-    ),
-    (
-        "Add a face or a wall",
-        "New face: 1. pick the New face tool (2). 2. Choose a texture (click one in the Textures section, or copy the picked face's look). 3. Click the ground for each corner round the edge. 4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle. New wall: 1. pick the New wall tool (3). 2. Choose a texture and a height. 3. Click the ground along the wall, point after point. 4. Press Enter or Make the wall. In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. The status line at the bottom says what each click did, or why it was refused. Undo (Ctrl+Z) takes a new face or wall away whole.",
-    ),
-    (
-        "Textures",
-        "The Textures section of the Item panel shows the picked face's pictures and a grid of every texture of the game and the enabled mods (filter it, size it, hover for where a texture comes from): click one to put it on the selected faces, star it as a favourite, or right-click it to add it to a collection. A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
-    ),
-    (
-        "Save",
-        "Name the mod (the tool shelf) and press Save (Ctrl+S). The edits go into the mod as an edit list, or, for a stage of the mod's own, as the whole course. The game sees it when the editor is closed.",
-    ),
-    (
-        "New stage",
-        "On the advanced page open the list of stages and choose \"new stage\", name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from. It is saved in the mod at once.",
-    ),
-    (
-        "Race it",
-        "Close the editor (Esc), switch the mod on in the advanced options and choose the stage (or a rally of the mod) in the stage choice; a new stage is raced like any other.",
-    ),
+/// One part of a topic's text.
+enum Block {
+    /// A small heading.
+    Heading(&'static str),
+    /// A sentence or two.
+    Text(&'static str),
+    /// Short points, one to a line.
+    Bullets(&'static [&'static str]),
+    /// Keys (or buttons) and what each does.
+    Keys(&'static [(&'static str, &'static str)]),
+}
+
+/// A topic of the help: its name in the list and its text.
+struct Topic {
+    name: &'static str,
+    blocks: &'static [Block],
+}
+
+/// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
+const TOPICS: [Topic; 13] = [
+    Topic {
+        name: "Fly",
+        blocks: &[
+            Block::Bullets(&[
+                "W A S D fly, E goes up, Q down; Shift is four times faster.",
+                "The keypad + and - change the speed (the Keys topic shows it).",
+                "The mouse wheel moves the camera forward and back along the view.",
+                "Hold the right mouse button and move the mouse to turn.",
+                "C puts the camera behind the car.",
+            ]),
+            Block::Heading("Place the car"),
+            Block::Bullets(&[
+                "P enters place mode: a click on the ground or the road puts the car there, facing along the course; C then puts the camera behind it.",
+                "P again or Escape leaves place mode.",
+                "A click on no face, on a wall or fence or past the stage's limits is refused.",
+                "The car stands on the slope; the engine sound and C follow it. It is not saved: the next race starts on the start line.",
+            ]),
+        ],
+    },
+    Topic {
+        name: "The whole stage",
+        blocks: &[Block::Bullets(&[
+            "M (or the button) shows every face of the stage at once from above, with no draw distance.",
+            "Drag to pan, the wheel zooms, the right button turns and tilts.",
+            "R fits the stage again; M goes back to the camera.",
+            "Editing waits for the camera.",
+        ])],
+    },
+    Topic {
+        name: "The windows",
+        blocks: &[Block::Bullets(&[
+            "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New wall), the edits, the view switches, and the mod to save into.",
+            "The Item panel on the right (N) has the selection's coordinates, the picked face's properties, the tool's options, the textures and the stage.",
+            "In the Item panel the coordinates can be typed in place: a corner's x, y, z; for several corners their centre, and a change moves them all.",
+            "The bar at the bottom says what was done or why it was refused, and the keys of the tool that is up.",
+            "F1 (or the Help button) opens this window.",
+            "Drag a window by its title to move it; the places are remembered.",
+        ])],
+    },
+    Topic {
+        name: "Pick",
+        blocks: &[Block::Bullets(&[
+            "Click a face: the Item panel (N) says what it is (type, texture, surface).",
+            "A click without Shift or Ctrl picks that one item and lets go of the others.",
+            "Shift+click adds to the selection.",
+            "A drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away).",
+            "Alt+click again at the same place picks the next face under the cursor.",
+            "Tab switches between picking faces and corners.",
+        ])],
+    },
+    Topic {
+        name: "Take away",
+        blocks: &[Block::Bullets(&[
+            "With a face picked press Del (or the button) to take it away, again to put it back.",
+            "Objects taken away show when the stage is loaded again.",
+        ])],
+    },
+    Topic {
+        name: "Move",
+        blocks: &[Block::Bullets(&[
+            "Drag an axis of the handle.",
+            "Or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps.",
+            "Or type a coordinate in the Item panel.",
+            "The move tool's mode picks faces or one corner.",
+        ])],
+    },
+    Topic {
+        name: "Add a face or a wall",
+        blocks: &[
+            Block::Heading("New face"),
+            Block::Bullets(&[
+                "1. Pick the New face tool (2).",
+                "2. Choose a texture (click one in the Textures section, or copy the picked face's look).",
+                "3. Click the ground for each corner round the edge.",
+                "4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle.",
+            ]),
+            Block::Heading("New wall"),
+            Block::Bullets(&[
+                "1. Pick the New wall tool (3).",
+                "2. Choose a texture and a height.",
+                "3. Click the ground along the wall, point after point.",
+                "4. Press Enter or Make the wall.",
+            ]),
+            Block::Heading("Good to know"),
+            Block::Bullets(&[
+                "In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape.",
+                "The status line at the bottom says what each click did, or why it was refused.",
+                "Undo (Ctrl+Z) takes a new face or wall away whole.",
+            ]),
+        ],
+    },
+    Topic {
+        name: "Textures",
+        blocks: &[
+            Block::Bullets(&[
+                "The Textures section of the Item panel shows the picked face's pictures and a grid of every texture of the game and the enabled mods.",
+                "Filter the grid, size it, hover a texture for where it comes from.",
+                "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
+                "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
+            ]),
+            Block::Heading("The picture over a face's own"),
+            Block::Bullets(&[
+                "\"A texture of the list is put on\" chooses which picture a click sets: \"Face's picture\" (the face's own) or \"Picture over it\" (the second picture, laid over the first).",
+                "With \"Picture over it\" the section offers the picture's opacity at the picked corners: a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
+                "Tab picks corners; with faces selected, every corner of them is meant.",
+            ]),
+        ],
+    },
+    Topic {
+        name: "Save",
+        blocks: &[Block::Bullets(&[
+            "Name the mod (the tool shelf) and press Save (Ctrl+S).",
+            "The edits go into the mod as an edit list, or, for a stage of the mod's own, as the whole course.",
+            "The game sees it when the editor is closed.",
+        ])],
+    },
+    Topic {
+        name: "New stage",
+        blocks: &[Block::Bullets(&[
+            "On the advanced page open the list of stages and choose \"new stage\".",
+            "Name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from.",
+            "It is saved in the mod at once.",
+        ])],
+    },
+    Topic {
+        name: "Race it",
+        blocks: &[Block::Bullets(&[
+            "Close the editor (Esc), switch the mod on in the advanced options and choose the stage (or a rally of the mod) in the stage choice.",
+            "A new stage is raced like any other.",
+        ])],
+    },
+    Topic {
+        name: "Keys",
+        blocks: &[
+            Block::Heading("Fly and look"),
+            Block::Keys(&[
+                ("W A S D", "fly; Shift four times faster"),
+                ("E / Q", "up / down"),
+                ("Keypad + and -", "the flying speed (shown below)"),
+                ("Mouse wheel", "the camera forward and back"),
+                ("Right button", "turn"),
+                ("C", "the camera behind the car"),
+                (
+                    "P",
+                    "place the car (click the ground or the road); P or Escape leaves",
+                ),
+                ("M", "the whole stage"),
+            ]),
+            Block::Heading("The whole stage (M)"),
+            Block::Keys(&[
+                ("Left button", "pans"),
+                ("Wheel", "zooms"),
+                ("Right button", "turns and tilts"),
+                ("W A S D", "pan"),
+                ("Q E", "zoom"),
+                ("Arrows", "turn and tilt"),
+                ("R", "fits the stage again"),
+            ]),
+            Block::Heading("Windows and tools"),
+            Block::Keys(&[
+                ("N", "the Item panel"),
+                ("T", "the tool shelf"),
+                ("F1", "this help"),
+                ("1 / 2 / 3", "Move / New face / New wall"),
+                ("Enter", "makes the new face or wall"),
+                ("Ctrl+Z", "undo (new faces and walls are taken away whole)"),
+                ("Ctrl+S", "save"),
+                ("Esc", "close the editor"),
+            ]),
+            Block::Heading("Pick (Blender keys)"),
+            Block::Keys(&[
+                ("Click", "picks that item alone"),
+                ("Shift+click", "adds to the selection"),
+                (
+                    "Drag a box",
+                    "chooses what is inside (Shift adds, Ctrl takes away)",
+                ),
+                (
+                    "Alt+click",
+                    "again at the same place picks the next face under the cursor",
+                ),
+                (
+                    "Tab",
+                    "switches picking faces and corners (shown at the top right)",
+                ),
+                ("H", "hides the picked faces; Alt+H shows them"),
+                ("Z", "the wireframe round the camera"),
+                ("V", "the gaps in red (edges no other face covers)"),
+            ]),
+            Block::Heading("Move"),
+            Block::Keys(&[
+                ("G", "grabs the selection and moves it with the mouse"),
+                (
+                    "X, Y, Z (while grabbing)",
+                    "lock an axis; the same key lets it go",
+                ),
+                (
+                    "Click or Enter (while grabbing)",
+                    "keeps the move (one undo step)",
+                ),
+                ("Escape or right click (while grabbing)", "cancels it"),
+                ("Drag a handle axis", "moves along it"),
+                ("Arrow keys", "nudge by the step (x, z)"),
+                ("Page Up / Down", "nudge (y); Shift makes ten steps"),
+                ("Del", "takes the picked faces away (again puts them back)"),
+            ]),
+            Block::Heading("Merge corners"),
+            Block::Text(
+                "Picking corners: click the first corner and Shift+click the second (Shift+click adds more), press Ctrl+J and choose At first, At last or At middle (the end edges of two walls merge top with top, foot with foot).",
+            ),
+            Block::Heading("New faces and walls"),
+            Block::Text(
+                "Pick the tool, click the ground for each corner or point, then make it (Enter); undo takes it away again. Taking an object away shows after the stage is loaded again.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Gamepad",
+        blocks: &[Block::Keys(&[
+            ("Left stick", "flies"),
+            ("Right stick", "turns"),
+            ("Triggers", "go down / up"),
+            ("A", "picks at the cross"),
+            ("B", "takes away"),
+            ("X", "next face"),
+            ("Y", "faces / corner (or makes the new face or wall)"),
+            ("Shoulders", "undo / redo"),
+            ("D-pad", "nudges x / z"),
+            ("Stick presses", "nudge y"),
+            ("Back", "the speed"),
+            ("Start", "saves"),
+            ("Back and Start together", "close"),
+        ])],
+    },
 ];
 
-/// The help window: the steps of "How to" and the keys.
-pub(super) fn how_to_ui(ui: &Ui) {
+/// The topic of the keys (its text also tells the flying speed now).
+const KEYS_TOPIC: usize = 11;
+
+/// How wide the list of topics is, in font heights.
+const LIST_EMS: f32 = 17.0;
+
+/// The text of a topic: its blocks.
+fn blocks_ui(ui: &Ui, blocks: &[Block]) {
     let _wrap = ui.push_text_wrap_pos(0.0);
-    for (n, (heading, text)) in HOW_TO.iter().enumerate() {
-        ui.text(format!("{}. {heading}: {text}", n + 1));
-        ui.spacing();
+    for block in blocks {
+        match block {
+            Block::Heading(text) => {
+                ui.spacing();
+                ui.separator_with_text(text);
+            }
+            Block::Text(text) => {
+                ui.text(text);
+                ui.spacing();
+            }
+            Block::Bullets(lines) => {
+                for line in *lines {
+                    ui.bullet();
+                    ui.same_line();
+                    ui.text_wrapped(line);
+                }
+                ui.spacing();
+            }
+            Block::Keys(rows) => keys_table(ui, rows),
+        }
     }
 }
 
-/// The keys and the gamepad's buttons, as paragraphs.
-pub(super) fn keys_ui(ui: &Ui, editor: &Editor) {
+/// Keys and what they do, as a table of two columns.
+fn keys_table(ui: &Ui, rows: &[(&str, &str)]) {
+    let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
+    let Some(_table) = ui.begin_table_with_flags("keys", 2, flags) else {
+        return;
+    };
+    ui.table_setup_column_stretch_weight("Key", TableColumnFlags::NONE, 1.0);
+    ui.table_setup_column_stretch_weight("What it does", TableColumnFlags::NONE, 2.0);
+    ui.table_headers_row();
+    for (key, what) in rows {
+        ui.table_next_row();
+        ui.table_next_column();
+        ui.text_wrapped(key);
+        ui.table_next_column();
+        ui.text_wrapped(what);
+    }
+}
+
+/// The topic of one mod mode: what it says about itself, its tools and its commands.
+fn mode_ui(ui: &Ui, a: &super::mode::Available) {
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text(format!(
-        "Fly: W A S D, Q down, E up, Shift four times faster; the right mouse button turns. Speed {} units/s (keypad + and -); the mouse wheel moves the camera forward and back.",
-        SPEEDS[editor.speed]
-    ));
-    ui.spacing();
-    ui.text(
-        "Place the car: P, then click the ground or the road; the car stands there on the slope, facing along the course; \
-         the engine sound and C (camera behind the car) follow it. P again or Escape leaves; it is not saved, and the next race starts on the start line.",
-    );
-    ui.spacing();
-    ui.text(
-        "Whole stage: M. Left button pans, wheel zooms, right button turns and tilts; W A S D pan, \
-         Q E zoom, the arrows turn and tilt, R fits the stage again.",
-    );
-    ui.spacing();
-    ui.text(
-        "Windows: N the Item panel, T the tool shelf, F1 this help. Tools: 1 Move, 2 New face, 3 New wall; \
-         Enter makes the new face or wall.",
-    );
-    ui.spacing();
-    ui.text(
-        "Blender keys: Tab switches picking faces and corners (shown at the top right); G grabs the \
-         selection and moves it with the mouse (X, Y, Z lock an axis, the same key lets it go; a click or \
-         Enter keeps the move, Escape or a right click cancels it; one undo step); H hides the picked faces, \
-         Alt+H shows them; Z shows the wireframe round the camera, V the gaps in red (edges no other face covers); \
-         Shift+click adds to the selection; drag a box to choose what is inside (Shift adds, Ctrl takes away); \
-         Alt+click again at the same place picks the next face under the cursor. \
-         Merge: picking corners, click the first corner and then the second (Shift+click adds more), press Ctrl+J and choose At \
-         first, At last or At middle (the end edges of two walls merge top with top, foot with foot).",
-    );
-    ui.spacing();
-    ui.text(
-        "Move: drag a handle axis, or nudge by the step with the arrow keys (x, z) and Page Up / Down (y), \
-         Shift for ten steps; or type a coordinate in the Item panel.",
-    );
-    ui.spacing();
-    ui.text(
-        "New faces and walls: pick the tool, click the ground for each corner or point, then make it (Enter); \
-         undo takes it away again. Taking an object away shows after the stage is loaded again.",
-    );
-    ui.spacing();
-    ui.text(
-        "Gamepad: the left stick flies, the right stick turns, the triggers go down / up, A picks at the cross, \
-         B takes away, X next face, Y faces / corner (or makes the new face or wall), the shoulders undo / redo, the D-pad nudges x / z, \
-         the stick presses y, Back the speed, Start saves, Back and Start together close.",
-    );
+    // A help of several lines: the first says what it is about, the others are the points.
+    let mut lines = a.spec.help.lines();
+    if let Some(first) = lines.next() {
+        ui.text_wrapped(first);
+        for line in lines {
+            ui.bullet();
+            ui.same_line();
+            ui.text_wrapped(line);
+        }
+        ui.spacing();
+    }
+    if !a.spec.tools.is_empty() {
+        ui.separator_with_text("Tools");
+        let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
+        if let Some(_table) = ui.begin_table_with_flags("mode tools", 2, flags) {
+            ui.table_setup_column_stretch_weight("Tool (key)", TableColumnFlags::NONE, 1.0);
+            ui.table_setup_column_stretch_weight("What it does", TableColumnFlags::NONE, 2.0);
+            ui.table_headers_row();
+            for tool in &a.spec.tools {
+                let key = tool.key.map_or_else(|| "no key".to_owned(), |k| k.name());
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_wrapped(format!("{} ({key})", tool.label));
+                ui.table_next_column();
+                ui.text_wrapped(&tool.hint);
+            }
+        }
+    }
+    if !a.spec.commands.is_empty() {
+        ui.separator_with_text("Commands");
+        let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
+        if let Some(_table) = ui.begin_table_with_flags("mode commands", 2, flags) {
+            ui.table_setup_column_stretch_weight("Command", TableColumnFlags::NONE, 2.0);
+            ui.table_setup_column_stretch_weight("Key", TableColumnFlags::NONE, 1.0);
+            ui.table_headers_row();
+            for command in &a.spec.commands {
+                let key = command
+                    .key
+                    .map_or_else(|| "no key".to_owned(), |k| k.name());
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_wrapped(&command.label);
+                ui.table_next_column();
+                ui.text_wrapped(key);
+            }
+        }
+    }
+}
+
+/// The list of topics (the editor's, then a mod's mode each) and the text of the one chosen.
+fn topics_ui(ui: &Ui, editor: &mut Editor) {
+    let modes = editor.modes.available.len();
+    let count = TOPICS.len() + modes;
+    editor.panels.help_topic = editor.panels.help_topic.min(count - 1);
+    let chosen = editor.panels.help_topic;
+    let width = ui.current_font_size() * LIST_EMS;
+    let mut pick = None;
+    ui.child_window("help topics")
+        .size([width, 0.0])
+        .border(true)
+        .build(ui, || {
+            for (n, topic) in TOPICS.iter().enumerate() {
+                if ui
+                    .selectable_config(topic.name)
+                    .selected(n == chosen)
+                    .build()
+                {
+                    pick = Some(n);
+                }
+            }
+            for (n, a) in editor.modes.available.iter().enumerate() {
+                if n == 0 {
+                    ui.separator();
+                }
+                let label = format!("Mod: {}##mode{n}", a.spec.label);
+                if ui
+                    .selectable_config(label)
+                    .selected(TOPICS.len() + n == chosen)
+                    .build()
+                {
+                    pick = Some(TOPICS.len() + n);
+                }
+            }
+        });
+    ui.same_line();
+    ui.child_window("help text").border(true).build(ui, || {
+        if let Some(topic) = TOPICS.get(chosen) {
+            blocks_ui(ui, topic.blocks);
+            if chosen == KEYS_TOPIC {
+                ui.text_disabled(format!(
+                    "Flying speed now: {} units/s",
+                    SPEEDS[editor.speed]
+                ));
+            }
+        } else if let Some(a) = editor.modes.available.get(chosen - TOPICS.len()) {
+            mode_ui(ui, a);
+        }
+    });
+    if let Some(n) = pick {
+        editor.panels.help_topic = n;
+    }
 }
 
 /// The help window (F1): where it goes and what is in it.
@@ -122,16 +427,16 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         (layout.width - size[0]) / 2.0,
         (layout.height - size[1]) / 2.0,
     ];
+    let (at, put) = layout.place(&editor.panels.help_at, ui, at, Condition::Appearing);
+    let (size, grown) = layout.sized(&editor.panels.help_at, size, Condition::Appearing);
     ui.window("How to use the editor##edit_help")
         .opened(&mut open)
-        .size(size, Condition::Appearing)
-        .position(at, Condition::Appearing)
+        .flags(super::layout::MOVED_BY_US)
+        .size(size, grown)
+        .position(at, put)
         .build(|| {
-            how_to_ui(ui);
-            ui.separator();
-            ui.text("Keys and gamepad");
-            keys_ui(ui, editor);
-            super::mod_ui::help(ui, editor);
+            editor.panels.help_at.track(ui);
+            topics_ui(ui, editor);
         });
     if !open {
         editor.panels.help = false;

@@ -37,11 +37,13 @@ pub fn mode() -> ModeSpec {
     ModeSpec {
         id: MODE.into(),
         label: "Connected rally joins".into(),
-        help: "Pick faces and corner places, then: Ctrl+J merges the picked places (at the first, the last or the middle), \
-               Ctrl+H hides the picked faces, Ctrl+T gives the other picked faces the first one's picture, the editor's own \
-               texture list and face switches (solid wall, no driving, wet) act on the picked faces as entries too, and the panel \
-               moves the picked corners by the numbers set there, or sets, darkens or lightens their light (the shade each \
-               face's corner is drawn with) by the numbers set there. Ctrl+S saves the joins of this rally."
+        help: "Pick faces and corner places (Tab switches), then:\n\
+               Ctrl+J merges the picked places (at the first, the last or the middle).\n\
+               Ctrl+H hides the picked faces.\n\
+               Ctrl+T gives the other picked faces the first one's picture.\n\
+               The editor's own texture list, picture over it (and its opacity at the picked corners), light and face switches (solid wall, no driving, wet) act on the picked faces as entries too.\n\
+               The panel moves the picked corners by the numbers set there, or sets, darkens or lightens their light (the shade each face's corner is drawn with).\n\
+               Ctrl+S saves the joins of this rally."
             .into(),
         course_handler: COURSE,
         edit_handler: Some(EDIT),
@@ -105,6 +107,8 @@ pub fn mode() -> ModeSpec {
             default_on: true,
             valid_for: OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
         }],
-        host_edits: HostEdits(HostEdits::TEXTURE | HostEdits::SWITCHES),
+        host_edits: HostEdits(
+            HostEdits::TEXTURE | HostEdits::SWITCHES | HostEdits::LIGHT | HostEdits::OVER,
+        ),
     }
 }

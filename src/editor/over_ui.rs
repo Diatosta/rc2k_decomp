@@ -1,0 +1,206 @@
+//! The picture over a face's own (the second picture): which of a face's two pictures a click in the
+//! texture list sets, and the opacity the second shows with at the picked corners (0 clear .. 255
+//! full, or fading along the picked corners), and taking it away. A course a mod's program builds
+//! is changed by the mode that takes these edits (`HostEdits::OVER`), or refused.
+
+use super::panel::{looks_to_change, said};
+use super::state::Editor;
+use crate::platform::ffi::imgui::ui::Ui;
+use rc2k_core::stage_edit::over::corner_opacities;
+use rc2k_program::editor::calls::HostEditIn;
+use rc2k_program::editor::fade;
+use rc2k_program::editor::mode::HostEdits;
+use std::collections::BTreeMap;
+
+/// Which picture of a face a texture of the list is put on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextureTarget {
+    /// The face's own picture (a picture over it stays as it is).
+    #[default]
+    Face,
+    /// The picture over the face's own.
+    Over,
+}
+
+/// The opacity the slider starts at.
+pub const FIRST_OPACITY: i32 = 255;
+
+/// The switch of the target, and, for the picture over, its opacity controls.
+pub(super) fn section(ui: &Ui, editor: &mut Editor) {
+    ui.text("A texture of the list is put on:");
+    for (target, name, tip) in [
+        (
+            TextureTarget::Face,
+            "Face's picture",
+            "A click on a texture puts it on the selected faces' own picture; a picture over it stays.",
+        ),
+        (
+            TextureTarget::Over,
+            "Picture over it",
+            "A click on a texture puts it on the second picture of the selected faces, laid over the face's own and \
+             showing by its opacity at each corner; the face's own picture stays.",
+        ),
+    ] {
+        if ui.radio_button_bool(name, editor.texture_target == target) {
+            editor.texture_target = target;
+        }
+        tip_if_hovered(ui, tip);
+        ui.same_line();
+    }
+    ui.new_line();
+    if editor.texture_target != TextureTarget::Over {
+        return;
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "Opacity of the picture over the face's own, at each picked corner (Tab picks corners): 0 clear, 255 full.",
+    );
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
+    ui.slider("Opacity##over", 0, 255, &mut editor.over_opacity);
+    ui.same_line();
+    if ui.button("Set") {
+        set_opacity(editor, editor.over_opacity.clamp(0, 255) as u8);
+    }
+    tip_if_hovered(
+        ui,
+        "The picture over the face's own shows with this opacity at every picked corner.",
+    );
+    if ui.button("Fade along the picked corners") {
+        fade_along(editor);
+    }
+    tip_if_hovered(
+        ui,
+        "The opacity goes from 0 at the first corner picked to full at the last, each picked corner by how far \
+             along the way from the first to the last it is: pick an edge's corner first and the other edge's last.",
+    );
+    if ui.button("Remove picture over it") {
+        remove(editor);
+    }
+    tip_if_hovered(
+        ui,
+        "Takes the second picture (and its opacity) off the selected faces.",
+    );
+}
+
+/// How wide a tooltip is, in font heights.
+const TIP_EMS: f32 = 30.0;
+
+/// The tooltip `text`, wrapped, while the last item is hovered.
+fn tip_if_hovered(ui: &Ui, text: &str) {
+    if ui.is_item_hovered() {
+        ui.tooltip(|| {
+            let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * TIP_EMS);
+            ui.text(text);
+        });
+    }
+}
+
+/// A texture of the list put on the picture over the selected faces' own.
+pub(super) fn put_texture(editor: &mut Editor, texture: u16) {
+    let faces = looks_to_change(editor);
+    if faces.is_empty() {
+        editor.message = "select a drawn face first".to_owned();
+        return;
+    }
+    if editor.mode_takes(HostEdits::OVER) {
+        let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+            editor.refuse(format!("not changed: the course has no texture {texture}"));
+            return;
+        };
+        editor.ask_mode(HostEditIn::OverTexture {
+            texture,
+            kind,
+            faces,
+        });
+        return;
+    }
+    if editor.program_looks_refused("the picture over a face cannot be set in this course") {
+        return;
+    }
+    let did = editor.session.set_over(&mut editor.image, &faces, texture);
+    report(editor, did);
+}
+
+/// The picture over the selected faces' own taken away.
+fn remove(editor: &mut Editor) {
+    let faces = looks_to_change(editor);
+    if faces.is_empty() {
+        editor.message = "select a drawn face first".to_owned();
+        return;
+    }
+    if editor.mode_takes(HostEdits::OVER) {
+        editor.ask_mode(HostEditIn::OverRemove { faces });
+        return;
+    }
+    if editor.program_looks_refused("the picture over a face cannot be taken off in this course") {
+        return;
+    }
+    let did = editor.session.remove_over(&mut editor.image, &faces);
+    report(editor, did);
+}
+
+/// The opacity of the picture over the faces' own set at the picked corners.
+fn set_opacity(editor: &mut Editor, value: u8) {
+    if editor.mode_takes(HostEdits::OVER) {
+        editor.ask_mode(HostEditIn::OverOpacity(value));
+        return;
+    }
+    corners_opacity(editor, "set", |_| Some(value));
+}
+
+/// The opacity of the picture over the faces' own faded along the picked corners.
+fn fade_along(editor: &mut Editor) {
+    if editor.mode_takes(HostEdits::OVER) {
+        editor.ask_mode(HostEditIn::OverFade);
+        return;
+    }
+    let points = editor.moving_points();
+    let places: Vec<[i32; 3]> = points
+        .iter()
+        .filter_map(|&p| editor.image.points.get(p as usize).copied())
+        .collect();
+    let Some(values) = fade::along(&places).filter(|v| v.len() == points.len()) else {
+        editor.refuse("not changed: pick two corners at least, in two places, to fade between");
+        return;
+    };
+    let by_point: BTreeMap<u32, u8> = points.into_iter().zip(values).collect();
+    corners_opacity(editor, "fade", |p| by_point.get(&p).copied());
+}
+
+/// The picked corners' opacities, each point's from `value` (a point it gives none for stays).
+fn corners_opacity(editor: &mut Editor, what: &str, value: impl Fn(u32) -> Option<u8>) {
+    if editor.program_looks_refused(
+        "the opacity of the picture over a face cannot be set in this course",
+    ) {
+        return;
+    }
+    let points = editor.moving_points();
+    if points.is_empty() {
+        editor.message = "pick corners (Tab) or faces first".to_owned();
+        return;
+    }
+    let made = corner_opacities(
+        &editor.image,
+        &editor.users,
+        &points,
+        |f| !editor.session.is_removed(f),
+        value,
+    );
+    if made.is_empty() {
+        editor.message = format!("nothing to change: the corners have that opacity ({what})");
+        return;
+    }
+    let did = editor.session.set_opacities(&mut editor.image, &made);
+    report(editor, did);
+}
+
+/// What an edit of the picture over a face did.
+fn report(
+    editor: &mut Editor,
+    did: Result<rc2k_core::stage_edit::session::Changed, rc2k_core::stage_edit::EditError>,
+) {
+    match did {
+        Ok(changed) => said(editor, Some(changed), ""),
+        Err(why) => editor.message = format!("not changed: {why}"),
+    }
+}

@@ -10,6 +10,8 @@ mod browser;
 #[cfg(debug_ui)]
 mod document_file;
 #[cfg(debug_ui)]
+mod float;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod item_panel;
@@ -28,6 +30,8 @@ mod mod_panel;
 mod mod_ui;
 #[cfg(debug_ui)]
 mod mode;
+#[cfg(debug_ui)]
+mod over_ui;
 #[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]

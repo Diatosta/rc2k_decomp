@@ -11,6 +11,7 @@ use super::state::{self, Editor, Target, Tool};
 use super::{help, item_panel};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
+use rc2k_core::stage_edit::camera_view;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
 /// for (13 pixels); they grow with the font and never take more than a share of the display.
@@ -18,6 +19,9 @@ const ITEM_WIDTH: f32 = 340.0;
 const SHELF_WIDTH: f32 = 190.0;
 const ITEM_SHARE: f32 = 0.42;
 const SHELF_SHARE: f32 = 0.26;
+/// The flags of the windows the player moves by their title bars: the editor moves them (`Float`),
+/// so that they stop at the display's edge, and they do not fold up.
+pub(super) const MOVED_BY_US: WindowFlags = WindowFlags::NO_MOVE.union(WindowFlags::NO_COLLAPSE);
 /// The look of the window's background.
 const BACKGROUND: f32 = 0.82;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
@@ -51,6 +55,34 @@ impl Frame {
             top: size * 2.3,
             bar: ui.text_line_height_with_spacing() * 2.0 + size * 1.1,
             gap: size * 0.4,
+        }
+    }
+
+    /// Where a window is put: `first` as `when` says, unless the editor decides its place (it is
+    /// held by its title bar, or was found outside the display).
+    pub(super) fn place(
+        &self,
+        float: &super::float::Float,
+        ui: &Ui,
+        first: [f32; 2],
+        when: Condition,
+    ) -> ([f32; 2], Condition) {
+        match float.forced(ui, [self.width, self.height], self.bar) {
+            Some(at) => (at, Condition::Always),
+            None => (first, when),
+        }
+    }
+
+    /// The size a window is given: `first` as `when` says, cut to the display when it is larger.
+    pub(super) fn sized(
+        &self,
+        float: &super::float::Float,
+        first: [f32; 2],
+        when: Condition,
+    ) -> ([f32; 2], Condition) {
+        match float.cut([self.width, self.height], self.bar) {
+            Some(size) => (size, Condition::Always),
+            None => (first, when),
         }
     }
 
@@ -124,16 +156,6 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// Whether the window being built lies inside the display (it does not when the display is
-/// smaller than when its place was saved).
-fn inside(ui: &Ui, frame: &Frame) -> bool {
-    let (at, size) = (ui.window_pos(), ui.window_size());
-    at[0] >= -1.0
-        && at[1] >= -1.0
-        && at[0] + size[0] <= frame.width + 1.0
-        && at[1] + size[1] <= frame.height + 1.0
-}
-
 /// The tool shelf: the tools, the edits and views, the mod to save into.
 fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let when = if refit {
@@ -142,14 +164,20 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         Condition::FirstUseEver
     };
     let mut open = true;
-    let mut lost = false;
+    let (at, put) = frame.place(&editor.panels.shelf_at, ui, [frame.gap, frame.top], when);
+    let (size, grown) = frame.sized(
+        &editor.panels.shelf_at,
+        [frame.shelf_width(), frame.panel_height()],
+        when,
+    );
     ui.window("Tools##edit_shelf")
         .opened(&mut open)
-        .size([frame.shelf_width(), frame.panel_height()], when)
-        .position([frame.gap, frame.top], when)
+        .flags(MOVED_BY_US)
+        .size(size, grown)
+        .position(at, put)
         .bg_alpha(BACKGROUND)
         .build(|| {
-            lost = !inside(ui, frame);
+            editor.panels.shelf_at.track(ui);
             let wide = ui.content_region_avail()[0];
             for (tool, name, key) in [
                 (Tool::Move, "Move", "1"),
@@ -242,12 +270,48 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 editor.toggle_map();
             }
             {
-                let [x, y, z] = editor.camera.place;
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(format!(
-                    "Flying {} units/s (keypad + and -)\nCamera at {x:.1}, {y:.1}, {z:.1}",
+                    "Flying {} units/s (keypad + and -)",
                     state::SPEEDS[editor.speed]
                 ));
+                let view = camera_view::text(
+                    editor.camera.place,
+                    editor.camera.yaw.to_degrees(),
+                    editor.camera.pitch.to_degrees(),
+                );
+                ui.text_disabled(format!("View (x y z yaw pitch): {view}"));
+                if ui.button_with_size("Copy view", [wide, 0.0]) {
+                    let copied = crate::platform::ffi::sdl_clipboard::set_text(&view);
+                    editor.message = if copied {
+                        format!("view copied: {view}")
+                    } else {
+                        "the view could not be copied".to_owned()
+                    };
+                }
+                ui.set_next_item_width(wide);
+                ui.input_text("##goto", &mut editor.goto_view)
+                    .hint("paste x y z yaw pitch")
+                    .build();
+                if ui.button_with_size("Go to view", [wide, 0.0]) {
+                    let text = if editor.goto_view.trim().is_empty() {
+                        crate::platform::ffi::sdl_clipboard::text().unwrap_or_default()
+                    } else {
+                        editor.goto_view.clone()
+                    };
+                    match camera_view::parse(&text) {
+                        Some((place, yaw, pitch)) => {
+                            editor.camera.place = place;
+                            editor.camera.yaw = yaw.to_radians();
+                            editor.camera.pitch = pitch.to_radians();
+                            editor.map = None;
+                            editor.message = "the camera is at that view".to_owned();
+                        }
+                        None => {
+                            editor.refuse("not a view: five numbers expected (x y z yaw pitch)");
+                        }
+                    }
+                }
             }
             ui.separator();
             ui.text("Mod");
@@ -276,7 +340,6 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             }
         });
     editor.panels.shelf = open;
-    editor.panels.refit |= lost;
 }
 
 /// The Item panel (N).
@@ -288,18 +351,20 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     let width = frame.item_width();
     let mut open = true;
-    let mut lost = false;
+    let first = [frame.width - width - frame.gap, frame.top];
+    let (at, put) = frame.place(&editor.panels.item_at, ui, first, when);
+    let (size, grown) = frame.sized(&editor.panels.item_at, [width, frame.panel_height()], when);
     ui.window("Item##edit_item")
         .opened(&mut open)
-        .size([width, frame.panel_height()], when)
-        .position([frame.width - width - frame.gap, frame.top], when)
+        .flags(MOVED_BY_US)
+        .size(size, grown)
+        .position(at, put)
         .bg_alpha(BACKGROUND)
         .build(|| {
-            lost = !inside(ui, frame);
+            editor.panels.item_at.track(ui);
             item_panel::draw(ui, editor);
         });
     editor.panels.item = open;
-    editor.panels.refit |= lost;
 }
 
 /// What a line of the status bar is cut to when it is too long for the bar: the end, with dots.
