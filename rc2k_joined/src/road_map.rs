@@ -17,7 +17,7 @@ use super::stage_map::{Rgb, TILE};
 /// the car.
 const MARGIN: f64 = 96.0;
 /// The pixels over which a piece's cut edge fades into the land carried on from it.
-const FADE: f64 = 14.0;
+pub(crate) const FADE: f64 = 14.0;
 /// How far land is carried on from a piece before the road's own land takes over, in pixels, and
 /// how much the border wobbles.
 const CARRY: f64 = 55.0;
@@ -74,7 +74,7 @@ pub const BLACK: u32 = 36;
 
 /// How far from the road's path, in pixels, its picture is kept (the stages' maps keep a
 /// ribbon of about this width round their routes).
-const CORRIDOR: f64 = 80.0;
+pub(crate) const CORRIDOR: f64 = 80.0;
 
 /// A stage map's piece, turned as its stage is: the pixels of the map round the route's end, those
 /// the map has (`have`), and where the end's checkpoint is in them.

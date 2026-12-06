@@ -503,6 +503,7 @@ name = "rc2k_joined"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rc2k_core",
  "rc2k_program",
  "serde",
  "toml",
