@@ -446,6 +446,19 @@ the face), and the pictures plain outside the fade take part as its two ends, ha
 the face's own picture, so it changes where the nearest step does); an edge strip with a second picture that is drawn takes the
 step of each face by chance between the two nearest steps, as before. Where a stage lays the land beside its edge strip in a cycle of pictures (the places of one picture, a face each, in turn along the route), the land's first face on that side near a join goes on in that cycle in the order the stage has it, the join's row with the picture before the stage's first and each further row with the one before that, with fewer of its faces in the cycle (the rest the fade's) as the fade goes on. A fade at a road's finish begins in the stage's own pictures at the join, as the one at its start does. A row of a wall that has no height at one end (a crown that is gone from one row to the next) has no face there: such a face would be a triangle with a picture cut and out of its shape.
 
+The replay's cameras are the faces of two sets of markers (the game gives each checkpoint the nearest camera of each set, and the
+replay's fixed views stand there and look at the car); the stages have them all along their routes and the roads had none, so the
+checkpoints of a road took a camera of a stage far off (the picture zoomed in, with the car lost in a blur), and a stage's camera
+near a join could stand under the road's land (a slanted ground face across the view). After the roads are made
+(`rc2k_joined::camera`) both sets are laid along each road as the stages lay theirs (measured on the six rallies' stages: the first set
+every 78 m, 2.5 to 8 m to either side of the route and 1 to 3 m over the land, the second every 118 m on the route and 6 cm over the land),
+on the road's ground and off every wall, each seeing the checkpoints it is given (the line to the car is clear of every face, as each
+of the views raises the camera by the bias the game gives it). The same holds for the stages' checkpoints within 150 m of a road's end:
+a checkpoint whose nearest camera is more than 52 m (the first set) or 78 m (the second) away, or cannot see it, is given a camera of
+its own, and a stage's camera that is under the road's land or behind a face the builder made, and for which there is no place for
+another, is taken away. The report counts the cameras laid, those taken away and the checkpoints left with none that sees them. Both
+sets keep to the game's list of 2048 faces; a rally that would pass it is refused.
+
 ## The editor's queries and world overlays
 
 A mod's editor mode (`rc2k_program::editor`) may ask the open course what it needs, and may draw in the stage editor's view.
