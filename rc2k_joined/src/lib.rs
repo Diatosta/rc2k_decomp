@@ -1510,6 +1510,10 @@ pub fn build_rally(
         .map(|n| combined.origin.get(n).copied().flatten().is_none())
         .collect();
     over_stage::drop_on_stage_land(&mut combined, &made);
+    let made: Vec<bool> = (0..combined.faces.len())
+        .map(|n| combined.origin.get(n).copied().flatten().is_none())
+        .collect();
+    over_stage::drop_slabs(&mut combined, &made);
     // Points of the builder's a hair from another point of the course are that point: the editor
     // shows the places the points make, and two a few millimetres apart are two.
     let made: Vec<bool> = (0..combined.faces.len())

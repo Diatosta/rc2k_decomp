@@ -3,7 +3,7 @@
 //! stage keeps lie over it) a wall of the builder's left standing there would be a hedge or a tree
 //! wall in the middle of the stage's ground. Such walls are taken away.
 
-use super::course::{CourseImage, UNIT, is_geometry};
+use super::course::{CourseImage, UNIT, is_geometry, is_ground};
 use super::land::Land;
 use super::maths;
 
@@ -71,6 +71,61 @@ pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
     count
 }
 
+/// How far above the builder's land a stage's face must lie, in metres, to be a slab over it.
+const SLAB_ABOVE: f64 = 0.4;
+/// How far above, at the most: a face higher than that is a bank or a hill, not a slab.
+const SLAB_MOST: f64 = 3.0;
+
+/// Takes away the stage's level faces that lie over the builder's land as a slab: most of the
+/// places over a face (the middle and the points between it and each corner) have builder land
+/// under them, from `SLAB_ABOVE` to `SLAB_MOST` metres below. Returns how many were taken.
+pub fn drop_slabs(image: &mut CourseImage, made: &[bool]) -> usize {
+    let mut builder = Land::default();
+    for (n, face) in image
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| is_geometry(f))
+    {
+        if made[n] {
+            let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+            builder.add_face(&corners);
+        }
+    }
+    let mut gone = vec![false; image.faces.len()];
+    for (n, face) in image.faces.iter().enumerate() {
+        if made[n] || !is_ground(face) {
+            continue;
+        }
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        if !Land::is_level(&corners) {
+            continue;
+        }
+        let p: Vec<[f64; 3]> = corners.iter().map(|&c| metres(c)).collect();
+        let middle = [0, 1, 2].map(|i| p.iter().map(|q| q[i]).sum::<f64>() / 4.0);
+        let mut over = 0;
+        let mut places = vec![middle];
+        places.extend(
+            p.iter()
+                .map(|q| [0, 1, 2].map(|i| (q[i] + middle[i]) / 2.0)),
+        );
+        for q in &places {
+            if builder
+                .top(q[0], q[2])
+                .is_some_and(|top| (SLAB_ABOVE..=SLAB_MOST).contains(&(q[1] - top)))
+            {
+                over += 1;
+            }
+        }
+        gone[n] = over >= 4;
+    }
+    let count = gone.iter().filter(|&&g| g).count();
+    if count > 0 {
+        image.retain_faces(|n, _| !gone[n]);
+    }
+    count
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +172,20 @@ mod tests {
         let made = [false, true, true, true, false];
         assert_eq!(drop_on_stage_land(&mut image, &made), 1);
         assert_eq!(image.faces.len(), 4);
+    }
+
+    #[test]
+    fn a_stage_face_lying_a_metre_over_the_builders_land_goes_and_one_beside_it_stays() {
+        let mut image = course::tests::straight(300, 0, 0);
+        image.faces.clear();
+        image.points.clear();
+        // The builder's land (x 0..8), a stage's face a metre over it, one beside it and one 6 m up.
+        add(&mut image, ground(0.0, 0.0, 8.0));
+        add(&mut image, ground(1.0, 0.0, 8.0));
+        add(&mut image, ground(1.0, 8.0, 16.0));
+        add(&mut image, ground(6.0, 0.0, 8.0));
+        let made = [true, false, false, false];
+        assert_eq!(drop_slabs(&mut image, &made), 1);
+        assert_eq!(image.faces.len(), 3);
     }
 }
