@@ -354,6 +354,7 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
         ui.group(|| {
             if texture == 0 {
                 ui.text(format!("Face's {what}: none"));
+                let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled("Only the picture over it is drawn (as the game's water faces).");
                 return;
             }

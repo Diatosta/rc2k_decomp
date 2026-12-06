@@ -196,9 +196,12 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             let picked = editor.picked_face();
             {
                 let _off = ui.begin_disabled_with_cond(picked.is_none());
-                let away = picked.is_some_and(|f| editor.session.is_removed(f));
+                let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
+                let away = !deletes && picked.is_some_and(|f| editor.session.is_removed(f));
                 if ui.button_with_size(
-                    if away {
+                    if deletes {
+                        "Delete (Del)"
+                    } else if away {
                         "Put back (Del)"
                     } else {
                         "Take away (Del)"
@@ -222,7 +225,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             }
             {
                 let _off = ui.begin_disabled_with_cond(editor.selected.len() < 2);
-                if ui.button_with_size("Picture from the picked face (Ctrl+T)", [wide, 0.0]) {
+                if ui.button_with_size("Copy picture (Ctrl+T)", [wide, 0.0]) {
                     super::panel::copy_picture(editor);
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {

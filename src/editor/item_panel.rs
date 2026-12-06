@@ -240,7 +240,10 @@ fn face(ui: &Ui, editor: &mut Editor) {
     let all_away = picked && faces.iter().all(|&f| editor.session.is_removed(f));
     {
         let _off = ui.begin_disabled_with_cond(!picked);
-        if ui.button(if all_away {
+        let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
+        if ui.button(if deletes {
+            "Delete (Del)"
+        } else if all_away {
             "Put back (Del)"
         } else {
             "Take away (Del)"

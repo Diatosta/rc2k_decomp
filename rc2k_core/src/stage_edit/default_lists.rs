@@ -1,5 +1,5 @@
 //! The lists the texture browser has of its own, made from the game's textures: water, shadows,
-//! roads and verges. They are not the player's (nothing is added to them or taken away): a list
+//! roads, gravel and verges. They are not the player's (nothing is added to them or taken away): a list
 //! can be copied to a collection of the player's, which is then theirs to change.
 
 /// What is known of a texture's kind from the game's texture info.
@@ -15,6 +15,7 @@ pub enum DefaultList {
     Water,
     Shadows,
     Roads,
+    Gravel,
     Verges,
 }
 
@@ -23,16 +24,20 @@ pub enum DefaultList {
 const SHADOW_PICTURES: std::ops::RangeInclusive<u32> = 588..=590;
 /// The surface kinds.
 const WATER: u8 = 5;
-/// The surfaces a road has: tarmac, gravel, dust, cattle grid.
-const ROAD: [u8; 4] = [1, 2, 6, 10];
+/// The surfaces of a made road: tarmac and cattle grid. (Gravel and dust are also the surfaces of
+/// plain ground, so they are a list of their own.)
+const ROAD: [u8; 2] = [1, 10];
+/// The surfaces of gravel and dust.
+const GRAVEL: [u8; 2] = [2, 6];
 /// The surfaces of a verge: mud, snow, grass, rough, ice, thick snow, snow gravel.
 const VERGE: [u8; 7] = [3, 4, 7, 8, 9, 11, 12];
 
 impl DefaultList {
-    pub const ALL: [DefaultList; 4] = [
+    pub const ALL: [DefaultList; 5] = [
         DefaultList::Water,
         DefaultList::Shadows,
         DefaultList::Roads,
+        DefaultList::Gravel,
         DefaultList::Verges,
     ];
 
@@ -41,7 +46,8 @@ impl DefaultList {
         match self {
             DefaultList::Water => "Water",
             DefaultList::Shadows => "Shadows",
-            DefaultList::Roads => "Roads",
+            DefaultList::Roads => "Roads (tarmac)",
+            DefaultList::Gravel => "Gravel and dust",
             DefaultList::Verges => "Verges",
         }
     }
@@ -60,6 +66,7 @@ impl DefaultList {
         match self {
             DefaultList::Water => any(&[WATER]),
             DefaultList::Roads => only(&ROAD),
+            DefaultList::Gravel => only(&GRAVEL),
             DefaultList::Verges => only(&VERGE),
             DefaultList::Shadows => SHADOW_PICTURES.contains(&(kind / 16)),
         }
@@ -107,8 +114,10 @@ mod tests {
     fn lists_pick_by_surface() {
         assert!(DefaultList::Water.has(0, &facts(&[0, 5])));
         assert!(!DefaultList::Water.has(0, &facts(&[1])));
-        assert!(DefaultList::Roads.has(0, &facts(&[1, 2])));
+        assert!(DefaultList::Roads.has(0, &facts(&[1, 10])));
         assert!(DefaultList::Roads.has(0, &facts(&[0, 1])));
+        assert!(!DefaultList::Roads.has(0, &facts(&[1, 2])));
+        assert!(DefaultList::Gravel.has(0, &facts(&[2, 6])));
         assert!(!DefaultList::Roads.has(0, &facts(&[1, 7])));
         assert!(!DefaultList::Roads.has(0, &facts(&[0])));
         assert!(DefaultList::Verges.has(0, &facts(&[7, 8])));
