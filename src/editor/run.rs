@@ -70,6 +70,7 @@ const DEFAULT_LIGHT_STEP: i32 = 16;
 /// The scan codes of the keys (the game's key tables).
 pub(super) mod key {
     pub const ESCAPE: usize = 0x01;
+    pub const BACKSPACE: usize = 0x0E;
     pub const CONTROL: usize = 0x1D;
     pub const SHIFT: usize = 0x2A;
     pub const W: usize = 0x11;
@@ -95,8 +96,6 @@ pub(super) mod key {
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
     pub const FOUR: usize = 0x05;
-    pub const LEFT_BRACKET: usize = 0x1A;
-    pub const RIGHT_BRACKET: usize = 0x1B;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -119,9 +118,6 @@ pub(super) mod key {
     pub const DOWN: usize = 0x6B;
     pub const PAGE_DOWN: usize = 0x6C;
 }
-
-/// How far a press of the New object tool's turn keys turns the object (256 is a full turn).
-const OBJECT_TURN_STEP: u8 = 16;
 
 /// The race's steps in a second (the step clock counts hundredths).
 const STEPS_PER_SECOND: f64 = 100.0;
@@ -470,6 +466,11 @@ fn base_table(race: &Race) -> [u32; BYTE_TEXTURES] {
     race.course.stage_prefs.borrow().texture_kinds
 }
 
+/// The stage's settings as it loaded them.
+fn prefs_bytes(race: &Race) -> Vec<u8> {
+    race.course.stage_prefs.borrow().to_le_bytes()
+}
+
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
 /// image (a whole stage of a mod has none: its course file has everything).
 fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
@@ -591,8 +592,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         new_corners: Vec::new(),
         wall_run: Vec::new(),
         wall_height: FIRST_WALL_HEIGHT,
-        object_slot: None,
-        object_yaw: 0,
+        objects: super::objects::ObjectTool::default(),
+        prefs_bytes: prefs_bytes(race),
         wall_solid: true,
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
@@ -714,6 +715,8 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.behind_car = false;
         editor.base_table = base_table(race);
         editor.extras = race.course.extras().clone();
+        // The tables the session sets are in the scene's file as well; they are the session's.
+        editor.drop_session_tables();
         editor.textures = stage_textures(race, &editor.image, &editor.texture_table());
         if !std::mem::take(&mut editor.keep_message) {
             let skipped = editor
@@ -1381,6 +1384,51 @@ fn take_view_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool, control:
     }
 }
 
+/// The keys while the New object tool's object is being turned: the digits, the minus and the point
+/// type the degrees (the number row or the keypad), Backspace takes the last back, Enter keeps the turn.
+fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
+    // (scan code, character): the number row, then the keypad.
+    const TYPED: [(usize, char); 25] = [
+        (0x02, '1'),
+        (0x03, '2'),
+        (0x04, '3'),
+        (0x05, '4'),
+        (0x06, '5'),
+        (0x07, '6'),
+        (0x08, '7'),
+        (0x09, '8'),
+        (0x0A, '9'),
+        (0x0B, '0'),
+        (0x0C, '-'),
+        (0x34, '.'),
+        (0x33, '.'),
+        (0x4A, '-'),
+        (0x53, '.'),
+        (0x47, '7'),
+        (0x48, '8'),
+        (0x49, '9'),
+        (0x4B, '4'),
+        (0x4C, '5'),
+        (0x4D, '6'),
+        (0x4F, '1'),
+        (0x50, '2'),
+        (0x51, '3'),
+        (0x52, '0'),
+    ];
+    for &(code, character) in &TYPED {
+        if pressed(code) {
+            editor.objects.type_char(character);
+        }
+    }
+    if pressed(key::BACKSPACE) {
+        editor.objects.backspace();
+    }
+    if pressed(key::ENTER) {
+        editor.objects.keep_turning();
+        editor.message = format!("turn kept: {:.0} degrees", editor.objects.degrees);
+    }
+}
+
 /// The keys of the editor, once a frame.
 fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let devices = &o.input.devices;
@@ -1401,6 +1449,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if pressed(key::ESCAPE) && !eaten {
         if editor.boxing.take().is_some() {
             editor.message = "box cancelled".to_owned();
+        } else if editor.objects.turning.is_some() {
+            editor.objects.cancel_turning();
+            editor.message = "turn given back".to_owned();
         } else if editor.placing {
             super::place_car::toggle(editor);
         } else if editor.drag.is_some() {
@@ -1444,6 +1495,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         return;
     }
     take_view_keys(editor, &pressed, control);
+    // The keys that end a turn are not also the editor's own that frame.
+    let was_turning = editor.objects.turning.is_some();
+    if was_turning {
+        take_turning_keys(editor, &pressed);
+    }
     if !control {
         let speed = SPEEDS[editor.speed] * if down(key::SHIFT) { SHIFT_FACTOR } else { 1.0 };
         let ahead = forward(&editor.camera);
@@ -1499,8 +1555,15 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::P) && !mode_has_p {
             super::place_car::toggle(editor);
         }
-        if pressed(key::R) {
-            editor.reload = editor.stale;
+        if pressed(key::R) && !was_turning {
+            if editor.tool == Tool::Object {
+                // The New object tool's R turns the object by the mouse, as Blender's rotate does;
+                // the panel's button makes the scene again.
+                editor.objects.begin_turning();
+                editor.message = "turning the object: move the mouse or type degrees, Enter keeps it, Esc gives it back".to_owned();
+            } else {
+                editor.reload = editor.stale;
+            }
         }
         if pressed(key::KEYPAD_PLUS) {
             editor.step_speed(1);
@@ -1514,7 +1577,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::TAB) {
             super::panel::switch_mode(editor);
         }
-        if editor.grab.is_none() && editor.drag.is_none() {
+        if editor.grab.is_none() && editor.drag.is_none() && !was_turning {
             for (code, tool) in [
                 (key::ONE, Tool::Move),
                 (key::TWO, Tool::Face),
@@ -1523,15 +1586,6 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             ] {
                 if pressed(code) {
                     editor.tool = tool;
-                }
-            }
-            // The New object tool's turn: a sixteenth of a turn a press.
-            if editor.tool == Tool::Object {
-                if pressed(key::LEFT_BRACKET) {
-                    editor.object_yaw = editor.object_yaw.wrapping_sub(OBJECT_TURN_STEP);
-                }
-                if pressed(key::RIGHT_BRACKET) {
-                    editor.object_yaw = editor.object_yaw.wrapping_add(OBJECT_TURN_STEP);
                 }
             }
             // Enter makes the new face or wall (Enter keeps a grab: that is below).

@@ -18,6 +18,7 @@ use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
+use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
@@ -1120,6 +1121,20 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if editor.objects.turning.is_some() {
+        // R turns the New object tool's object by the mouse: a click keeps the turn, the right button
+        // gives it back (Escape does too).
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            editor.objects.cancel_turning();
+            editor.message = "turn given back".to_owned();
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            editor.objects.keep_turning();
+            editor.message = format!("turn kept: {:.0} degrees", editor.objects.degrees);
+        } else {
+            editor.objects.mouse_turns(ui.io().mouse_delta()[0]);
+        }
+        return;
+    }
     if editor.drag.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {
             cancel_drag(editor);
@@ -1188,7 +1203,13 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     }
     // The wheel moves the camera along the view, a step a notch (a notch comes over several frames).
     let notches = rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
-    if notches != 0 && editor.map.is_none() && editor.views.is_ortho() {
+    if notches != 0 && editor.tool == Tool::Object && ui.io().key_shift() {
+        // Shift and the wheel turn the New object tool's object a notch (15 degrees) at a time.
+        editor
+            .objects
+            .turn_by(notches as f32 * super::objects::DEGREES_PER_NOTCH);
+        editor.message = format!("turned to {:.0} degrees", editor.objects.degrees);
+    } else if notches != 0 && editor.map.is_none() && editor.views.is_ortho() {
         // An orthographic view zooms: about the cursor.
         let (_, _, centre) = screen.projection.parts();
         let about = [
@@ -1399,39 +1420,63 @@ fn pick_corner(editor: &mut Editor, corner: Corner, reach: i32) {
     editor.new_corners.push(corner);
 }
 
-/// A new object of the chosen slot at `at`, on the ground face `ground`, turned as the tool has it:
-/// one step of the session, the object picked.
+/// A new object of the chosen kind at `at`, on the ground face `ground`, turned as the tool has it: one
+/// step of the session (with the stage's table of objects and picture lists it needs), the object picked.
 fn put_object(editor: &mut Editor, at: Point, ground: u32) {
-    let Some(slot) = editor.object_slot else {
+    let Some(entry) = editor
+        .objects
+        .kind
+        .and_then(|kind| editor.objects.catalogue.entry(kind))
+        .cloned()
+    else {
         editor.refuse("not put: choose an object in the tool's list first");
         return;
     };
     if editor.host_edits_refused() {
         return;
     }
-    let plan = match build::object(&editor.image, slot, at, editor.object_yaw, ground) {
+    let Some(prefs) = super::objects::stage_prefs(editor) else {
+        editor.refuse("not put: the stage's settings are not known");
+        return;
+    };
+    let yaw = editor.objects.yaw();
+    let kind = entry.choice.kind;
+    let plan = match objects::plan(
+        &editor.image,
+        &prefs,
+        &entry.choice,
+        &entry.skins,
+        at,
+        yaw,
+        ground,
+    ) {
         Ok(plan) => plan,
         Err(why) => {
-            editor.refuse(format!("not put: {why}"));
+            editor.refuse(format!("not put: {}", why.0));
             return;
         }
     };
     let before = editor.image.faces.len();
     match editor
         .session
-        .add(&mut editor.image, &plan.points, &plan.faces)
+        .add_object(&mut editor.image, plan.point, &plan.face, &plan.tables)
     {
         Ok(changed) => {
             said(editor, Some(changed), "");
             editor.selected = (before as u32..editor.image.faces.len() as u32).collect();
             editor.refusal = None;
+            let notes = if plan.notes.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", plan.notes.join("; "))
+            };
             editor.message = format!(
-                "an object of slot {slot} put on face {ground} at {}, turned {} degrees (Ctrl+Z takes it back)",
+                "object {kind} put on face {ground} at {}, turned {:.0} degrees{notes} (Ctrl+Z takes it back)",
                 units_text(at),
-                u32::from(editor.object_yaw) * 360 / 256
+                editor.objects.degrees
             );
         }
-        Err(why) => editor.refuse(format!("not put: {why}")),
+        Err(why) => editor.refuse(format!("not put: {}", why.0)),
     }
 }
 

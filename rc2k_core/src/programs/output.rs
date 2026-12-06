@@ -1206,7 +1206,7 @@ mod tests {
                         kind: 9,
                         ..extended_course::ExtraTexture::default()
                     }],
-                    pictures: Vec::new(),
+                    ..extended_course::Extras::default()
                 },
             )
             .unwrap()

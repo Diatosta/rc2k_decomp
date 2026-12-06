@@ -28,7 +28,7 @@ pub enum Tool {
     Face,
     /// Pick the points a new wall runs along.
     Wall,
-    /// Click the ground to stand a new object of one of the stage's kinds on it.
+    /// Click the ground to stand a new object of any of the game's kinds on it.
     Object,
     /// The tool of a mod's mode that is open: its clicks go to the mod's program.
     Mod,
@@ -377,9 +377,11 @@ pub struct Editor {
     /// The points picked for a new wall.
     pub wall_run: Vec<u32>,
     pub wall_height: f32,
-    /// The object slot the New object tool puts down, and the way it is turned (a full turn is 256).
-    pub object_slot: Option<u8>,
-    pub object_yaw: u8,
+    /// The New object tool: the object it puts down, the way it is turned, the game's objects.
+    pub objects: super::objects::ObjectTool,
+    /// The stage's settings as the editor opened it: its table of objects and picture lists before
+    /// the session's own edits are laid on them.
+    pub prefs_bytes: Vec<u8>,
     pub wall_solid: bool,
     /// What new faces look like (the texture is chosen from the stage's).
     pub new_look: Look,
@@ -686,7 +688,29 @@ impl Editor {
         if self.program.is_none() {
             extras.pictures = extras.pictures_of_kinds();
         }
+        // The object slots and skins the session sets are the file's too.
+        let own = self.session.list().extras();
+        for (slot, kind) in own.object_slots {
+            if !extras.object_slots.iter().any(|&(s, _)| s == slot) {
+                extras.object_slots.push((slot, kind));
+            }
+        }
+        for (texture_kind, picture) in own.skins {
+            if !extras.skins.iter().any(|&(k, _)| k == texture_kind) {
+                extras.skins.push((texture_kind, picture));
+            }
+        }
         extras
+    }
+
+    /// The object slots and skins the scene's file carries for the session's own edits taken out of
+    /// `extras` (the scene was made with them; they are the session's to keep or take back).
+    pub fn drop_session_tables(&mut self) {
+        let own = self.session.list().extras();
+        self.extras
+            .object_slots
+            .retain(|e| !own.object_slots.contains(e));
+        self.extras.skins.retain(|e| !own.skins.contains(e));
     }
 
     /// The face's number in the scene, if it is there.

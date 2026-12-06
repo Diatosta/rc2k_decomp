@@ -49,6 +49,10 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     prefs
         .add_pictures(&extras.pictures)
         .map_err(|e| crate::errors::Recover(e.0))?;
+    // The objects it adds: their slots' kinds, and the pictures they are drawn with.
+    prefs
+        .add_objects(&extras)
+        .map_err(|e| crate::errors::Recover(e.0))?;
     let mut stored = course.stage_prefs.borrow_mut();
     stored.set_from_le_bytes(prefs.bytes())?;
     stored.extra_traits = extras.textures.iter().map(|t| t.traits).collect();

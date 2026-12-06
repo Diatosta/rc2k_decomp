@@ -41,6 +41,12 @@
 //! bytes) after the file's faces, so that the first added point has the number `file_points`.
 //! Corners name the file's points or the added ones.
 //!
+//! A list may also give the stage's table of objects more: each `[[object_slot]]` (`slot`, `kind`)
+//! makes an object slot of the stage's table hold an object kind, and each `[[object_skin]]`
+//! (`texture_kind`, `picture`) puts a picture into a place of the stage's picture lists that the stage
+//! leaves empty, so that objects of kinds from other stages can stand in this one; the stage then
+//! loads from an extended course file (`extended_course`) made with them.
+//!
 //! It lives in the mod at `srclvls/levelNN/cdat00c.edit.toml` (`file_name`), beside where the
 //! stage's own course file would be, and is applied when the stage loads. Face and point numbers
 //! are those of the course file as the mod or the game holds it. The course's points are shared by
@@ -52,6 +58,7 @@ use super::image::{
 };
 use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{opacity_of, put_opacity};
+use crate::race::extended_course::{self, Extras, MOST_OBJECT_ENTRIES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -98,9 +105,27 @@ struct FileText {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     change: Vec<ChangeText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    object_slot: Vec<ObjectSlotText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    object_skin: Vec<ObjectSkinText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     light: Vec<LightText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     opacity: Vec<LightText>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct ObjectSlotText {
+    slot: u8,
+    kind: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct ObjectSkinText {
+    texture_kind: u16,
+    picture: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -215,6 +240,10 @@ pub enum Overlap {
     Light(u32),
     /// Both change the opacity of a face's second picture.
     Opacity(u32),
+    /// Both set an object slot, to different kinds.
+    ObjectSlot(u8),
+    /// Both put a picture in the same place of the picture lists, different pictures.
+    Skin(u16),
     /// Both add faces or points (the added ones are numbered after the file's own, so two lists
     /// that add would number them alike).
     Added,
@@ -230,6 +259,13 @@ impl std::fmt::Display for Overlap {
             Overlap::Opacity(n) => {
                 write!(f, "both change the opacity of face {n}'s second picture")
             }
+            Overlap::ObjectSlot(n) => {
+                write!(f, "both make object slot {n} hold a kind, different ones")
+            }
+            Overlap::Skin(n) => write!(
+                f,
+                "both put different pictures in the picture lists' place of kind {n}"
+            ),
             Overlap::Added => f.write_str("both add faces or points"),
         }
     }
@@ -255,6 +291,10 @@ pub struct EditList {
     pub added_points: Vec<Point>,
     /// The faces added, numbered from `base.faces`.
     pub added_faces: Vec<AddedFace>,
+    /// The object slots of the stage's table made to hold a kind, by slot.
+    pub object_slots: BTreeMap<u8, u32>,
+    /// The pictures put in the picture lists' empty places, by the texture kind the place is of.
+    pub object_skins: BTreeMap<u16, u32>,
 }
 
 impl EditList {
@@ -269,11 +309,15 @@ impl EditList {
             base: None,
             added_points: Vec::new(),
             added_faces: Vec::new(),
+            object_slots: BTreeMap::new(),
+            object_skins: BTreeMap::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty()
+        self.object_slots.is_empty()
+            && self.object_skins.is_empty()
+            && self.removed.is_empty()
             && self.moved.is_empty()
             && self.changed.is_empty()
             && self.lit.is_empty()
@@ -319,6 +363,18 @@ impl EditList {
                 .find(|f| other.opacity.contains_key(f))
                 .map(|&f| Overlap::Opacity(f))
         })
+        .or_else(|| {
+            self.object_slots
+                .iter()
+                .find(|(slot, kind)| other.object_slots.get(slot).is_some_and(|k| k != *kind))
+                .map(|(&slot, _)| Overlap::ObjectSlot(slot))
+        })
+        .or_else(|| {
+            self.object_skins
+                .iter()
+                .find(|(kind, picture)| other.object_skins.get(kind).is_some_and(|p| p != *picture))
+                .map(|(&kind, _)| Overlap::Skin(kind))
+        })
         .or_else(|| (self.adds() && other.adds()).then_some(Overlap::Added))
     }
 
@@ -338,6 +394,12 @@ impl EditList {
         }
         for (&face, &change) in &other.opacity {
             self.opacity.entry(face).or_insert(change);
+        }
+        for (&slot, &kind) in &other.object_slots {
+            self.object_slots.entry(slot).or_insert(kind);
+        }
+        for (&kind, &picture) in &other.object_skins {
+            self.object_skins.entry(kind).or_insert(picture);
         }
         if other.adds() && !self.adds() {
             self.base = other.base;
@@ -364,6 +426,8 @@ impl EditList {
             || file.opacity.len() > MOST_CHANGES
             || file.add_point.len() > MOST_ADDED
             || file.add_face.len() > MOST_ADDED
+            || file.object_slot.len() > MOST_OBJECT_ENTRIES
+            || file.object_skin.len() > MOST_OBJECT_ENTRIES
         {
             return Err(EditError::new(
                 "the edit list names too many faces or points",
@@ -382,6 +446,29 @@ impl EditList {
         }
         list.added_points = file.add_point.into_iter().map(|p| p.place).collect();
         list.added_faces = file.add_face;
+        for o in file.object_slot {
+            if list.object_slots.insert(o.slot, o.kind).is_some() {
+                return Err(EditError::new(format!(
+                    "the edit list sets object slot {} twice",
+                    o.slot
+                )));
+            }
+        }
+        for o in file.object_skin {
+            if list
+                .object_skins
+                .insert(o.texture_kind, o.picture)
+                .is_some()
+            {
+                return Err(EditError::new(format!(
+                    "the edit list gives texture kind {} a picture twice",
+                    o.texture_kind
+                )));
+            }
+        }
+        if let Some(why) = list.extras().problem() {
+            return Err(EditError::new(format!("the edit list's objects: {why}")));
+        }
         for c in file.change {
             if c.from == c.to {
                 return Err(EditError::new(format!(
@@ -464,6 +551,15 @@ impl EditList {
             }
         }
         Ok(list)
+    }
+
+    /// The object slots and skins the list sets, as an extended course carries them.
+    pub fn extras(&self) -> Extras {
+        Extras {
+            object_slots: self.object_slots.iter().map(|(&s, &k)| (s, k)).collect(),
+            skins: self.object_skins.iter().map(|(&k, &p)| (k, p)).collect(),
+            ..Extras::default()
+        }
     }
 
     /// The list without the points it adds that no face it adds uses, the others numbered anew
@@ -576,6 +672,19 @@ impl EditList {
                 .map(|&place| AddPointText { place })
                 .collect(),
             add_face: self.added_faces.clone(),
+            object_slot: self
+                .object_slots
+                .iter()
+                .map(|(&slot, &kind)| ObjectSlotText { slot, kind })
+                .collect(),
+            object_skin: self
+                .object_skins
+                .iter()
+                .map(|(&texture_kind, &picture)| ObjectSkinText {
+                    texture_kind,
+                    picture,
+                })
+                .collect(),
             change: self
                 .changed
                 .iter()
@@ -789,7 +898,13 @@ impl EditList {
         }
         let mut image = CourseImage::parse(file)?;
         self.apply(&mut image)?;
-        Ok(image.pack())
+        let plain = image.pack();
+        let extras = self.extras();
+        if extras.is_empty() {
+            return Ok(plain);
+        }
+        // The stage's table of objects and picture lists change: the extended course carries them.
+        extended_course::join(&plain, &extras).map_err(|e| EditError::new(e.0))
     }
 }
 

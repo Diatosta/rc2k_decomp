@@ -18,6 +18,11 @@
 //! "TANI"  (optional) what the textures past 255 are like to draw: a u32 count (that of `TKND`), then
 //!         for each a tint (u32), a speed (u16, 0 for a texture that does not animate) and the
 //!         eight frames of its animation (u16 each)
+//! "OBJS"  (optional) the stage's object slots set beyond its settings' table: a u32 count and for each
+//!         the slot (u32, `OBJECT_SLOTS`) and the object kind (u32) it holds
+//! "SKIN"  (optional) pictures put in places of the settings' picture lists that the stage leaves empty
+//!         (the pictures its added objects are drawn with): a u32 count and for each the kind the
+//!         place is of (u32, as `SKIN_KINDS`) and the picture's number (u32)
 //! ```
 //!
 //! The course is the game's own layout so that everything that reads a face finds its texture in
@@ -41,6 +46,9 @@ const PICTURES: [u8; 4] = *b"PICS";
 const RECORDS: [u8; 4] = *b"TINF";
 /// The animations' and tints' tag.
 const TRAITS: [u8; 4] = *b"TANI";
+/// The object slots' tag, and the skins' tag.
+const OBJECTS: [u8; 4] = *b"OBJS";
+const SKINS: [u8; 4] = *b"SKIN";
 /// The bytes before the first section.
 const HEAD: usize = 12;
 /// The most extra textures.
@@ -57,6 +65,15 @@ const TRAITS_BYTES: usize = 4 + 2 + 2 * FRAMES;
 pub const MOST_SPEED: u16 = 255;
 /// The frames of an animation.
 pub const FRAMES: usize = 8;
+/// The slots a stage's table of objects holds that the objects standing on the course may name.
+pub const OBJECT_SLOTS: std::ops::RangeInclusive<u8> = 2..=0x37;
+/// The highest object kind a model file's name can hold (four digits).
+pub const MOST_OBJECT_KIND: u32 = 9999;
+/// The texture kinds whose pictures the stage's settings list: the ranges of kinds the three picture
+/// lists give a place each (the first list, the second and the third).
+pub const SKIN_KINDS: [std::ops::Range<u16>; 3] = [0..0x34, 0x40..0x70, 0x80..0x88];
+/// The most object slots and skins a container may carry.
+pub const MOST_OBJECT_ENTRIES: usize = 256;
 
 /// How a texture past 255 is drawn: its tint, and its animation (the textures it shows in turn).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,6 +103,10 @@ pub struct ExtraTexture {
 pub struct Extras {
     pub textures: Vec<ExtraTexture>,
     pub pictures: Vec<u32>,
+    /// Object slots (slot, kind) the stage's table of objects gets: each makes the slot hold the kind.
+    pub object_slots: Vec<(u8, u32)>,
+    /// Pictures (kind, picture) put into places of the stage's picture lists that it leaves empty.
+    pub skins: Vec<(u16, u32)>,
 }
 
 impl Extras {
@@ -96,7 +117,10 @@ impl Extras {
 
     /// Whether there is nothing.
     pub fn is_empty(&self) -> bool {
-        self.textures.is_empty() && self.pictures.is_empty()
+        self.textures.is_empty()
+            && self.pictures.is_empty()
+            && self.object_slots.is_empty()
+            && self.skins.is_empty()
     }
 
     /// The pictures the textures' kinds name, each once, in the order of the textures. A kind
@@ -118,6 +142,7 @@ impl Extras {
         let mut kept = Extras {
             textures,
             pictures: Vec::new(),
+            ..Extras::default()
         };
         let named = kept.pictures_of_kinds();
         kept.pictures = self
@@ -126,6 +151,8 @@ impl Extras {
             .copied()
             .filter(|p| named.contains(p))
             .collect();
+        kept.object_slots.clone_from(&self.object_slots);
+        kept.skins.clone_from(&self.skins);
         kept
     }
 
@@ -167,6 +194,25 @@ impl Extras {
                 return Some("a picture listed twice");
             }
         }
+        if self.object_slots.len() > MOST_OBJECT_ENTRIES || self.skins.len() > MOST_OBJECT_ENTRIES {
+            return Some("more object slots or skins than a stage's extended course can carry");
+        }
+        for (n, &(slot, kind)) in self.object_slots.iter().enumerate() {
+            if !OBJECT_SLOTS.contains(&slot) || !(1..=MOST_OBJECT_KIND).contains(&kind) {
+                return Some("an object slot or kind the game has none of");
+            }
+            if self.object_slots[..n].iter().any(|&(s, _)| s == slot) {
+                return Some("an object slot set twice");
+            }
+        }
+        for (n, &(kind, picture)) in self.skins.iter().enumerate() {
+            if !SKIN_KINDS.iter().any(|r| r.contains(&kind)) || !is_picture(picture) {
+                return Some("a skin for a kind or a picture the game has no place for");
+            }
+            if self.skins[..n].iter().any(|&(k, _)| k == kind) {
+                return Some("a skin for one kind twice");
+            }
+        }
         let wide = BYTE_TEXTURES + self.textures.len();
         for texture in &self.textures {
             let t = &texture.traits;
@@ -179,6 +225,10 @@ impl Extras {
         }
         None
     }
+}
+
+fn is_picture(picture: u32) -> bool {
+    (1..=LAST_PICTURE).contains(&picture)
 }
 
 /// What a course file holds: the course in the game's layout and what the extended format adds
@@ -212,6 +262,8 @@ struct Sections<'a> {
     pictures: Option<&'a [u8]>,
     records: Option<&'a [u8]>,
     traits: Option<&'a [u8]>,
+    objects: Option<&'a [u8]>,
+    skins: Option<&'a [u8]>,
 }
 
 /// The sections of a container.
@@ -242,6 +294,8 @@ fn sections(file: &[u8]) -> Result<Sections<'_>, Invalid> {
             PICTURES => &mut found.pictures,
             RECORDS => &mut found.records,
             TRAITS => &mut found.traits,
+            OBJECTS => &mut found.objects,
+            SKINS => &mut found.skins,
             _ => {
                 return Err(Invalid(
                     "an extended course with a section this program does not know",
@@ -359,6 +413,44 @@ pub fn split(file: &[u8]) -> Result<Parts<'_>, Invalid> {
             };
         }
     }
+    if let Some(body) = found.objects {
+        let what = "the extended course's object slots do not fill their section";
+        let (n, rest) = entries(body, 8, what)?;
+        if n > MOST_OBJECT_ENTRIES {
+            return Err(Invalid("an extended course with too many object slots"));
+        }
+        extras.object_slots = rest
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| {
+                let slot = dword(c, 0).unwrap_or(u32::MAX);
+                (
+                    u8::try_from(slot).unwrap_or(u8::MAX),
+                    dword(c, 4).unwrap_or(0),
+                )
+            })
+            .collect();
+    }
+    if let Some(body) = found.skins {
+        let what = "the extended course's skins do not fill their section";
+        let (n, rest) = entries(body, 8, what)?;
+        if n > MOST_OBJECT_ENTRIES {
+            return Err(Invalid("an extended course with too many skins"));
+        }
+        extras.skins = rest
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| {
+                let kind = dword(c, 0).unwrap_or(u32::MAX);
+                (
+                    u16::try_from(kind).unwrap_or(u16::MAX),
+                    dword(c, 4).unwrap_or(0),
+                )
+            })
+            .collect();
+    }
     if let Some(why) = extras.problem() {
         return Err(Invalid(why));
     }
@@ -426,6 +518,22 @@ pub fn join(course: &[u8], extras: &Extras) -> Result<Vec<u8>, Invalid> {
         }
         body.push((TRAITS, traits));
     }
+    if !extras.object_slots.is_empty() {
+        let mut slots = (extras.object_slots.len() as u32).to_le_bytes().to_vec();
+        for &(slot, kind) in &extras.object_slots {
+            slots.extend_from_slice(&u32::from(slot).to_le_bytes());
+            slots.extend_from_slice(&kind.to_le_bytes());
+        }
+        body.push((OBJECTS, slots));
+    }
+    if !extras.skins.is_empty() {
+        let mut skins = (extras.skins.len() as u32).to_le_bytes().to_vec();
+        for &(kind, picture) in &extras.skins {
+            skins.extend_from_slice(&u32::from(kind).to_le_bytes());
+            skins.extend_from_slice(&picture.to_le_bytes());
+        }
+        body.push((SKINS, skins));
+    }
     let mut file = Vec::with_capacity(
         HEAD + 8 + course.len() + body.iter().map(|(_, b)| 8 + b.len()).sum::<usize>(),
     );
@@ -452,7 +560,7 @@ mod tests {
                     ..ExtraTexture::default()
                 })
                 .collect(),
-            pictures: Vec::new(),
+            ..Extras::default()
         }
     }
 
@@ -491,6 +599,51 @@ mod tests {
             (without.course, without.extras.textures.len()),
             (&course[..], 0)
         );
+    }
+
+    #[test]
+    fn object_slots_and_skins_travel_in_the_container() {
+        let extras = Extras {
+            object_slots: vec![(5, 42), (0x37, 4000)],
+            skins: vec![(0x10, 300), (0x80, 0xF9F)],
+            ..Extras::default()
+        };
+        assert!(!extras.is_empty());
+        let file = join(&[1, 2, 3], &extras).unwrap();
+        let parts = split(&file).unwrap();
+        assert_eq!(parts.extras, extras);
+        assert!(parts.extended);
+        // The cut keeps them whatever textures it keeps.
+        assert_eq!(extras.first(0).object_slots, extras.object_slots);
+        for bad in [
+            Extras {
+                object_slots: vec![(1, 5)],
+                ..Extras::default()
+            },
+            Extras {
+                object_slots: vec![(8, 0)],
+                ..Extras::default()
+            },
+            Extras {
+                object_slots: vec![(8, 5), (8, 6)],
+                ..Extras::default()
+            },
+            Extras {
+                skins: vec![(0x34, 5)],
+                ..Extras::default()
+            },
+            Extras {
+                skins: vec![(0x10, 0)],
+                ..Extras::default()
+            },
+            Extras {
+                skins: vec![(0x10, 5), (0x10, 6)],
+                ..Extras::default()
+            },
+        ] {
+            assert!(bad.problem().is_some(), "{bad:?}");
+            assert!(join(&[1], &bad).is_err());
+        }
     }
 
     #[test]

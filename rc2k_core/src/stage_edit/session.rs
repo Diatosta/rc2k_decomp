@@ -11,6 +11,7 @@ use super::edits::{
 use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
 use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
+use crate::race::extended_course::Extras;
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,9 +45,28 @@ struct OpacityStep {
     after: [u8; 4],
 }
 
+/// The object slots and skins a step set: each with what the list had (`None` for nothing) and
+/// what it has after.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TableStep {
+    slots: Vec<(u8, Option<u32>, Option<u32>)>,
+    skins: Vec<(u16, Option<u32>, Option<u32>)>,
+}
+
+impl TableStep {
+    fn inverse(&self) -> Self {
+        Self {
+            slots: self.slots.iter().map(|&(k, b, a)| (k, a, b)).collect(),
+            skins: self.skins.iter().map(|&(k, b, a)| (k, a, b)).collect(),
+        }
+    }
+}
+
 /// One step the editor took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
+    /// Object slots and skins of the stage's tables set.
+    Tables(TableStep),
     Remove(u32),
     Restore(u32),
     /// Some points moved together (a drag, a nudge).
@@ -84,6 +104,7 @@ enum Step {
 impl Step {
     fn inverse(&self) -> Step {
         match self {
+            Step::Tables(tables) => Step::Tables(tables.inverse()),
             Step::Remove(face) => Step::Restore(*face),
             Step::Restore(face) => Step::Remove(*face),
             Step::Move(points) => Step::Move(
@@ -399,6 +420,34 @@ impl Session {
         faces: &[AddedFace],
         looks: &[(u32, Look)],
     ) -> Result<Changed, EditError> {
+        self.add_with_tables(image, points, faces, looks, &Extras::default())
+    }
+
+    /// Adds an object (its point and its record) in one step with the object slots and skins of
+    /// `tables` it needs set in the stage's tables (`Extras::object_slots` and `skins`; those the
+    /// list has already as they are change nothing). Refused as `add` does, and for a slot or a
+    /// skin the game has no place for.
+    pub fn add_object(
+        &mut self,
+        image: &mut CourseImage,
+        point: Point,
+        face: &AddedFace,
+        tables: &Extras,
+    ) -> Result<Changed, EditError> {
+        self.add_with_tables(image, &[point], std::slice::from_ref(face), &[], tables)
+    }
+
+    fn add_with_tables(
+        &mut self,
+        image: &mut CourseImage,
+        points: &[Point],
+        faces: &[AddedFace],
+        looks: &[(u32, Look)],
+        tables: &Extras,
+    ) -> Result<Changed, EditError> {
+        if let Some(why) = tables.problem() {
+            return Err(EditError::new(format!("the object's tables: {why}")));
+        }
         if points.is_empty() && faces.is_empty() {
             return Err(EditError::new("nothing to add"));
         }
@@ -429,6 +478,29 @@ impl Session {
             points: points.to_vec(),
             faces: faces.iter().map(AddedFace::to_bytes).collect(),
         }];
+        let set = TableStep {
+            slots: tables
+                .object_slots
+                .iter()
+                .map(|&(slot, kind)| (slot, self.list.object_slots.get(&slot).copied(), Some(kind)))
+                .filter(|(_, before, after)| before != after)
+                .collect(),
+            skins: tables
+                .skins
+                .iter()
+                .map(|&(kind, picture)| {
+                    (
+                        kind,
+                        self.list.object_skins.get(&kind).copied(),
+                        Some(picture),
+                    )
+                })
+                .filter(|(_, before, after)| before != after)
+                .collect(),
+        };
+        if !set.slots.is_empty() || !set.skins.is_empty() {
+            steps.push(Step::Tables(set));
+        }
         let mut changes = Vec::new();
         for &(face, after) in looks {
             let bytes = image
@@ -739,6 +811,21 @@ impl Session {
             Step::InsertAdded { face, bytes } => {
                 image.faces.insert(*face as usize, *bytes);
                 self.sync_added(image);
+                Changed::Structure
+            }
+            Step::Tables(tables) => {
+                for &(slot, _, after) in &tables.slots {
+                    match after {
+                        Some(kind) => self.list.object_slots.insert(slot, kind),
+                        None => self.list.object_slots.remove(&slot),
+                    };
+                }
+                for &(kind, _, after) in &tables.skins {
+                    match after {
+                        Some(picture) => self.list.object_skins.insert(kind, picture),
+                        None => self.list.object_skins.remove(&kind),
+                    };
+                }
                 Changed::Structure
             }
             Step::Group(steps) => {
