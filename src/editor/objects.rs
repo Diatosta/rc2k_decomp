@@ -186,15 +186,12 @@ impl Catalogue {
 
     fn read_model_inner(&mut self, choice: ObjectChoice) {
         let key = model_file(choice.kind);
-        let file = match GameFiles.load(&key, MAX_FILE_BYTES) {
-            Ok(file) => file,
-            Err(_) => {
-                self.unreadable.push(format!(
-                    "object {}'s model ({key}) is not there",
-                    choice.kind
-                ));
-                return;
-            }
+        let Ok(file) = GameFiles.load(&key, MAX_FILE_BYTES) else {
+            self.unreadable.push(format!(
+                "object {}'s model ({key}) is not there",
+                choice.kind
+            ));
+            return;
         };
         let model = match Model::parse(&file, choice.kind) {
             Ok(model) => model,
