@@ -57,7 +57,7 @@ fn fixed_camera(
             (&tables.nearest_camera_1, &tables.replay_cameras_1)
         };
         // The car's checkpoint is held to the line's count (`MOST_CHECKS` at most; the tables hold two more),
-        // its nearest camera is a number of the list (`MOST_CAMERAS` at most; the table holds as many).
+        // its nearest camera is a number of the list (the table holds as many as the course lists).
         let camera = *nearest
             .get(car.checkpoint as usize)
             .ok_or(crate::errors::BadInput(

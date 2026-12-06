@@ -3,8 +3,9 @@
 //! map anchors. Distances and angles come from closures asked in a fixed order;
 //! the share's sum keeps `f64` intermediates rounded to `f32` where stored.
 
-/// The most faces a set of replay cameras lists.
-pub const MOST_CAMERAS: u32 = 0x800;
+/// The faces a set of replay cameras has room for at least (a course with more has a longer
+/// table, sized from it).
+pub const BASE_CAMERAS: u32 = 0x800;
 
 /// The cameras each set of the game's own stages was laid out with: a replay check hashes these.
 pub const LEGACY_CAMERAS: usize = 0x400;
@@ -23,23 +24,11 @@ pub fn distances(last: u32, mut length: impl FnMut(u32) -> u32) -> Vec<u32> {
     sums
 }
 
-/// The replay cameras' faces from face 0 on (`is_camera`), up to `MOST_CAMERAS`. Gives the list
-/// and the face the search stopped at.
+/// The replay cameras' faces from face 0 on (`is_camera`), all of them. Gives the list and the face
+/// the search stopped at (the face count).
 pub fn camera_faces(faces: u32, mut is_camera: impl FnMut(u32) -> bool) -> (Vec<u32>, u32) {
-    let mut list = Vec::new();
-    let mut face = 0u32;
-    loop {
-        if is_camera(face) {
-            list.push(face);
-            if list.len() as u32 == MOST_CAMERAS {
-                return (list, face);
-            }
-        }
-        face += 1;
-        if face == faces {
-            return (list, face);
-        }
-    }
+    let list: Vec<u32> = (0..faces).filter(|&face| is_camera(face)).collect();
+    (list, faces)
 }
 
 /// The nearest of `count` cameras (`distance(e)` asked in order; the last wins a tie): its
@@ -134,11 +123,10 @@ mod tests {
         assert_eq!(distances(0, |_| unreachable!()), [0]);
         let (list, stopped) = camera_faces(10, |f| f % 3 == 2);
         assert_eq!((list, stopped), (vec![2, 5, 8], 10));
+        // No cap: a course of more cameras than a set's usual table has a longer one.
         let (list, stopped) = camera_faces(5000, |_| true);
-        assert_eq!(
-            (list.len() as u32, stopped),
-            (MOST_CAMERAS, MOST_CAMERAS - 1)
-        );
+        assert_eq!((list.len() as u32, stopped), (5000, 5000));
+        assert_eq!(list[BASE_CAMERAS as usize], BASE_CAMERAS);
         assert_eq!(nearest_camera(4, |e| [9, 3, 7, 3][e as usize]), (3, 3));
         assert_eq!(nearest_camera(1, |_| u32::MAX), (u32::MAX, 0));
     }

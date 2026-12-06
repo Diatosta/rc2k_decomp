@@ -13,8 +13,9 @@ use crate::memory::session::{ArcRead, DrawArc};
 
 /// How many checkpoints a table has room for.
 const ROOM: usize = rc2k_core::race::checkpoints::TABLE_ROOM;
-/// The replay cameras a set lists.
-const CAMERAS: usize = rc2k_core::race::best_line::MOST_CAMERAS as usize;
+/// The replay cameras a set's table has room for at least; a course with more has a longer table
+/// (`Checkpoints::room_for_cameras`).
+const BASE_CAMERAS: usize = rc2k_core::race::best_line::BASE_CAMERAS as usize;
 /// The cameras the hash covers: those a game stage's sets were laid out with.
 #[cfg(feature = "remote")]
 const LEGACY_CAMERAS: usize = rc2k_core::race::best_line::LEGACY_CAMERAS;
@@ -50,10 +51,12 @@ pub struct Checkpoints {
     pub nearest_camera_2: [u32; ROOM],
     /// The line's length (`race::best_line`).
     pub line_length: u32,
-    /// The first set's faces (`physics::update_camera`, `race::best_line`).
-    pub replay_cameras_1: [u32; CAMERAS],
-    /// The second set's faces (section "replaycam2"; see `nearest_camera_2`).
-    pub replay_cameras_2: [u32; CAMERAS],
+    /// The first set's faces (`physics::update_camera`, `race::best_line`): `BASE_CAMERAS` long,
+    /// or as many as the course has when it has more.
+    pub replay_cameras_1: Vec<u32>,
+    /// The second set's faces (section "replaycam2"; see `nearest_camera_2`), as long as the
+    /// first.
+    pub replay_cameras_2: Vec<u32>,
     /// Each checkpoint's distance along the line without the 32-bit wrap `distances` has, for a
     /// course longer than the engine's distances reach (`race::frame_draw`'s distance figure).
     /// Not one of the tables: nothing reads past it and a replay check does not hash it.
@@ -61,7 +64,7 @@ pub struct Checkpoints {
 }
 
 impl Checkpoints {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             checkpoint_faces: [0; ROOM],
             check_counts: [0; ROOM - 2],
@@ -72,9 +75,20 @@ impl Checkpoints {
             nearest_camera_1: [0; ROOM],
             nearest_camera_2: [0; ROOM],
             line_length: 0,
-            replay_cameras_1: [0; CAMERAS],
-            replay_cameras_2: [0; CAMERAS],
+            replay_cameras_1: vec![0; BASE_CAMERAS],
+            replay_cameras_2: vec![0; BASE_CAMERAS],
             wide_distances: Vec::new(),
+        }
+    }
+
+    /// Room in both camera tables for `cameras` faces: they grow, as the course needs, and stay
+    /// as long once longer (what an earlier stage left past a shorter list stays, as it did in
+    /// the fixed table).
+    pub fn room_for_cameras(&mut self, cameras: usize) {
+        for table in [&mut self.replay_cameras_1, &mut self.replay_cameras_2] {
+            if table.len() < cameras {
+                table.resize(cameras, 0);
+            }
         }
     }
 
@@ -293,8 +307,8 @@ mod tests {
         nearest_camera_1: [u32; ROOM],
         nearest_camera_2: [u32; ROOM],
         line_length: u32,
-        replay_cameras_1: [u32; CAMERAS],
-        replay_cameras_2: [u32; CAMERAS],
+        replay_cameras_1: [u32; BASE_CAMERAS],
+        replay_cameras_2: [u32; BASE_CAMERAS],
     }
 
     impl Layout {
@@ -331,8 +345,8 @@ mod tests {
             nearest_camera_1: [0; ROOM],
             nearest_camera_2: [0; ROOM],
             line_length: 0,
-            replay_cameras_1: [0; CAMERAS],
-            replay_cameras_2: [0; CAMERAS],
+            replay_cameras_1: [0; BASE_CAMERAS],
+            replay_cameras_2: [0; BASE_CAMERAS],
         });
         let mut plain = Box::new(Checkpoints::new());
         let mut next = 0u32;

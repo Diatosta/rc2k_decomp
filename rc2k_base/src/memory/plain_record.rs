@@ -227,6 +227,38 @@ impl<T: PlainRecord, const N: usize> PlainRecord for [T; N] {
     }
 }
 
+/// A table whose length is the record's to change (the replay's block places): walked and
+/// filled as an array of its present length; merged as an array when the lengths agree, else
+/// the table `now` has is taken whole.
+impl<T: PlainRecord> PlainRecord for Vec<T> {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        if self.len() == now.len() && now.len() == start.len() {
+            for ((to, now), start) in self.iter_mut().zip(now).zip(start) {
+                to.merge_changes(now, start);
+            }
+        } else if now.len() != start.len() {
+            self.clone_from(now);
+        }
+    }
+
+    fn fill(&mut self, bytes: &[u8], at: &mut usize) {
+        for element in self.iter_mut() {
+            element.fill(bytes, at);
+        }
+    }
+
+    fn visit(&self, visitor: &mut dyn CellVisitor) {
+        if self.is_empty() || T::visit_slice(self.as_slice(), visitor) {
+            return;
+        }
+        for (i, element) in self.iter().enumerate() {
+            visitor.index(i);
+            element.visit(visitor);
+            visitor.leave();
+        }
+    }
+}
+
 /// A run of bytes reported as one run with no index, as a field of byte cells (`Bytes<N>`) is:
 /// what `#[plain(bytes)]` fields are walked with.
 #[cfg_attr(

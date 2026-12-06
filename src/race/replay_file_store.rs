@@ -5,7 +5,7 @@
 //! opened.
 
 use crate::files::handle::FileId;
-use rc2k_core::race::replay_v2::MOST_BLOCKS;
+use rc2k_core::race::replay_v2::INDEX_HEAD_LEN;
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct ReplayFileBlock {
@@ -67,9 +67,10 @@ pub struct ReplayIndex {
     pub block_count: u32,
     /// Frames in the replay (`race::replay`, `drive::write_replay_frames`).
     pub frame_count: u32,
-    /// (Offset, size) per block, 8 bytes a block, and the rest of the index (`race::replay`,
-    /// `drive::read_replay_frame`).
-    pub block_places: [u32; 2 * MOST_BLOCKS as usize],
+    /// (Offset, size) per block, 8 bytes a block, and the room the index has past them: at least
+    /// `BASE_BLOCKS` blocks' once a replay is open (`race::replay`, `drive::read_replay_frame`);
+    /// it grows with a recording or a paste (`ensure_blocks`).
+    pub block_places: Vec<u32>,
 }
 
 impl ReplayFileBlock {
@@ -97,58 +98,74 @@ impl ReplayFileBlock {
                 seal: 0,
                 block_count: 0,
                 frame_count: 0,
-                block_places: [0; 2 * MOST_BLOCKS as usize],
+                block_places: Vec::new(),
             },
         }
     }
 }
 
 impl ReplayIndex {
-    /// The index's dwords in the file's order.
-    fn words(&self) -> impl Iterator<Item = u32> {
-        [self.magic, self.seal, self.block_count, self.frame_count]
-            .into_iter()
-            .chain(self.block_places)
+    /// The blocks the table has room for.
+    pub fn room(&self) -> usize {
+        self.block_places.len() / 2
     }
 
-    /// The index's dwords in the file's order, to write.
-    fn words_mut(&mut self) -> impl Iterator<Item = &mut u32> {
-        [
+    /// Room for `blocks` blocks (`rc2k_core::race::replay_v2::table_room`); what is there is kept,
+    /// the rest zero.
+    pub fn ensure_blocks(&mut self, blocks: u32) {
+        let room = rc2k_core::race::replay_v2::table_room(blocks);
+        if self.room() < room {
+            self.block_places.resize(2 * room, 0);
+        }
+    }
+
+    /// Every dword of the index set to 0, the table at its usual room.
+    pub fn clear(&mut self) {
+        self.magic = 0;
+        self.seal = 0;
+        self.block_count = 0;
+        self.frame_count = 0;
+        self.block_places.clear();
+        self.ensure_blocks(0);
+    }
+
+    /// The whole index written to the replay file `file` as the own format's index at a file's end
+    /// (`rc2k_core::race::replay_v2::own_index_bytes`): the usual index, or the long one for a
+    /// replay of more blocks than it has room for: (the bytes written, whether all of them were).
+    pub fn write_to(&self, file: FileId) -> (u32, bool) {
+        let bytes = rc2k_core::race::replay_v2::own_index_bytes(
+            [self.magic, self.seal, self.block_count, self.frame_count],
+            self.block_count,
+            &self.block_places,
+        );
+        crate::files::handle::write_slice(file, &bytes)
+    }
+
+    /// The index's first `len` bytes read from the replay file `file` into its first dwords, the
+    /// others left as they are (the table is given room for what is read): (the bytes read,
+    /// whether all of them were).
+    pub fn read_from(&mut self, file: FileId, len: usize) -> (u32, bool) {
+        self.ensure_blocks(((len.saturating_sub(INDEX_HEAD_LEN)) / 8) as u32);
+        let mut bytes = vec![0; len];
+        let got = crate::files::handle::read_slice(file, &mut bytes);
+        let mut words = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| u32::from_le_bytes(*chunk));
+        for head in [
             &mut self.magic,
             &mut self.seal,
             &mut self.block_count,
             &mut self.frame_count,
-        ]
-        .into_iter()
-        .chain(&mut self.block_places)
-    }
-
-    /// Every dword of the index set to 0.
-    pub fn clear(&mut self) {
-        for word in self.words_mut() {
-            *word = 0;
+        ] {
+            if let Some(word) = words.next() {
+                *head = word;
+            }
         }
-    }
-
-    /// The whole index written to the replay file `file`, its dwords in order: (the bytes
-    /// written, whether all of them were).
-    pub fn write_to(&self, file: FileId) -> (u32, bool) {
-        let bytes: Vec<u8> = self.words().flat_map(u32::to_le_bytes).collect();
-        crate::files::handle::write_slice(file, &bytes)
-    }
-
-    /// The index's first `len` bytes read from the replay file `file` into its first dwords,
-    /// the others left as they are: (the bytes read, whether all of them were).
-    pub fn read_from(&mut self, file: FileId, len: usize) -> (u32, bool) {
-        let mut bytes = vec![0; len];
-        let got = crate::files::handle::read_slice(file, &mut bytes);
-        for (word, chunk) in self.words_mut().zip(bytes.as_chunks::<4>().0) {
-            *word = u32::from_le_bytes(*chunk);
+        for (place, word) in self.block_places.iter_mut().zip(words) {
+            *place = word;
         }
         got
     }
 }
-
-/// The index's dwords: "RCIB" through the places of the own format (`OWN_INDEX_LEN` bytes);
-/// the old format's index is the first 0x3850 / 4 of them.
-pub(super) const INDEX_DWORDS: usize = 4 + 2 * MOST_BLOCKS as usize;

@@ -422,8 +422,8 @@ impl Report {
         ));
         let cameras = self.cameras.totals();
         out.push(format!(
-            "  replay cameras: {} laid along the roads, {} of the stages' taken away, {} checkpoints left without one that sees them, {} of no use given up for the game's list",
-            cameras.added, cameras.removed, cameras.unseen, self.cameras.trimmed
+            "  replay cameras: {} laid along the roads, {} of the stages' taken away, {} checkpoints left without one that sees them",
+            cameras.added, cameras.removed, cameras.unseen
         ));
         out.push(format!("  timed places: {}", self.timed.len()));
         out

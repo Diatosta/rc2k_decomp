@@ -15,6 +15,21 @@ Each entry says:
 
 ---
 
+## The replay viewer hid the hours of a long replay's times
+
+*Original*: the replay viewer's panel (`menu::replay_viewer::panel`, the times at the bar's two ends).
+*Fixed*: 2026-12-06.
+
+- **What**: the panel's times were written as "HH:MM:SS.hh" from an hour on, a text longer than the room beside
+  the bar; the hours drew under the bar's end marks. The original's replays last half an hour at most, so it never
+  came up.
+- **In game**: the total of a replay of 1:30:00 showed as "30:00.00", and a replay of the connected rally (about 96
+  minutes) as its minutes alone. (The replay was also cut at 90 minutes by the own format's index then: see
+  [Replay files](Replay-files#the-file).)
+- **Seen**: yes, in the connected rally's replay (a total of "30:00.00").
+- **Fix**: from an hour on the panel's times are "H:MM:SS", the hundredths left out, as the HUD's
+  (`rc2k_core::strings::format::panel_time`); under an hour they are unchanged.
+
 ## The race clock started again after an hour
 
 *Original*: the HUD's time panel (`hud::layout_0` .. `_2`, the digits' remainder by 0x57E40).

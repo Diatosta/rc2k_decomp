@@ -514,10 +514,18 @@ fn store_best_line(
             write_n(&mut tables.map_y, place.checkpoint, place.y)?;
         }
         for (set, cameras) in cameras().iter().zip(&along.cameras) {
+            // A course with more cameras than the usual table has room for gets a longer one.
+            tables.room_for_cameras(cameras.faces.len());
             for (e, &face) in cameras.faces.iter().enumerate() {
                 write_n((set.list)(&mut tables), e as u32, face)?;
             }
             *(set.count)(&mut vars) = cameras.faces.len() as u32;
+            // The first checkpoint whose nearest camera is past the game's old list of 2048.
+            let past_old_list = cameras.nearest.iter().position(|&c| c >= 2048);
+            crate::program_log::log(&format!(
+                "best line: {} replay cameras listed; the first checkpoint looking through one past the old 2048: {past_old_list:?}",
+                cameras.faces.len()
+            ));
             for (c, &nearest) in cameras.nearest.iter().enumerate() {
                 write_n((set.nearest)(&mut tables), c as u32, nearest)?;
             }

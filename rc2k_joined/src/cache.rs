@@ -32,7 +32,7 @@ use crate::game::KIND_RECORD;
 pub const SOURCE_HASH: &str = env!("RC2K_JOINED_SOURCE_HASH");
 
 /// The file's format number: bumped when this module's layout changes.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 /// The file's first bytes.
 const MAGIC: &[u8; 8] = b"RC2KCONN";
@@ -641,7 +641,6 @@ fn write_report(w: &mut Writer, report: &Report) {
         w.usize(*v);
     }
     w.option(map_refused, |w, why| w.str(why));
-    w.usize(cameras.trimmed);
     w.list(&cameras.roads, |w, road| {
         for set in road {
             for v in [set.added, set.removed, set.unseen] {
@@ -868,7 +867,6 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
     let floating_walls = r.usize()?;
     let map_refused = r.option(Reader::str)?;
     let cameras = camera::Report {
-        trimmed: r.usize()?,
         roads: r.list(|r| {
             let mut road = [camera::SetReport::default(); 2];
             for set in &mut road {
