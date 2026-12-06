@@ -193,6 +193,8 @@ pub struct EndFade {
     /// turn at the join (`Profile::rim_cycle`), the nearest to it first: where there are some,
     /// the first station of the verge on that side is laid in them near the join (`cycle_style`).
     pub cycle: [Vec<Style>; 2],
+    /// The same for the edge strips (`Profile::edge_cycle`): each strip's face is laid in them.
+    pub edge_cycle: [Vec<Style>; 2],
 }
 
 impl EndFade {
@@ -212,13 +214,12 @@ impl EndFade {
     /// being the fade's. None where the stage has no cycle on the side, or past the fade.
     fn cycle_style(
         &self,
-        side: usize,
+        cycle: &[Style],
         along: f64,
         total: f64,
         row_length: f64,
         draw: f64,
     ) -> Option<Style> {
-        let cycle = &self.cycle[side];
         let share = self.share(along, total)?;
         if cycle.is_empty() || !(0.0..1.0).contains(&share) || draw >= 1.0 - share {
             return None;
@@ -2095,10 +2096,21 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                 }
             })
             .then_some(usize::from(b < centre_band));
-            let cycle_pick = cycle_side.and_then(|side| {
+            // The edge strips go in the stage's cycle of its own strip.
+            let edge_side = match band {
+                Band::EdgeLeft => Some(0),
+                Band::EdgeRight => Some(1),
+                _ => None,
+            };
+            let cycle_pick = cycle_side.or(edge_side).and_then(|side| {
                 let draw = unit(&[seed, CYCLE_DRAW, r as u64, side as u64]);
                 spec.ends.iter().flatten().find_map(|end| {
-                    let picture = end.cycle_style(side, row_middle, total, row_length, draw)?;
+                    let cycle = if edge_side.is_some() {
+                        &end.edge_cycle[side]
+                    } else {
+                        &end.cycle[side]
+                    };
+                    let picture = end.cycle_style(cycle, row_middle, total, row_length, draw)?;
                     let share = end.share(row_middle, total)?.clamp(0.0, 1.0);
                     let light = f64::from(picture.light)
                         + (f64::from(style.light) - f64::from(picture.light)) * share;
@@ -4135,6 +4147,7 @@ mod tests {
             first,
             last,
             cycle: [Vec::new(), Vec::new()],
+            edge_cycle: [Vec::new(), Vec::new()],
         }
     }
 
@@ -4284,6 +4297,35 @@ mod tests {
             );
         }
         assert!(seen.contains_key(&(0, *sides.iter().next().unwrap())));
+    }
+
+    #[test]
+    fn the_edge_strip_beside_a_join_goes_on_in_the_order_the_stage_lays_its_pictures() {
+        let (from, to) = (walled(31), walled(32));
+        let mut start = a_verge_fade(RoadEnd::Start, 40, 4, &from);
+        let pictures = |texture: u8| {
+            let mut style = from.edge[0];
+            style.texture = texture;
+            style.template[1] = texture;
+            style
+        };
+        start.edge_cycle = [vec![pictures(80), pictures(81)], Vec::new()];
+        let ends = [Some(start), None];
+        let (image, first) = built_by_hand(&from, &to, None, ends, [None; 2], Vec::new()).unwrap();
+        let join = 472.0;
+        let mut seen = std::collections::BTreeMap::new();
+        for texture in [80, 81] {
+            for f in faces_of(&image, first, texture) {
+                let along = f.iter().map(|c| c[0]).sum::<f64>() / 4.0;
+                let row = ((along - join) / ROW).floor() as i64;
+                assert_eq!(seen.insert(row, texture), None, "row {row}");
+            }
+        }
+        assert!(seen.len() >= 8, "{seen:?}");
+        for (&row, &texture) in &seen {
+            assert_eq!(texture, 80 + (1 - row.rem_euclid(2)) as u8, "row {row}");
+        }
+        assert!(seen.contains_key(&0));
     }
 
     #[test]

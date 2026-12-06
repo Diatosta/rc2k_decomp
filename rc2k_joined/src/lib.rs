@@ -1258,14 +1258,15 @@ pub fn build_rally(
         });
         let end_fade = |end,
                         look: &fade::EndLook,
-                        cycle: &[Vec<Style>; 2],
+                        cycles: [&[Vec<Style>; 2]; 2],
                         planned: Option<fade::EndPlanned>| {
             planned.map(|planned| road::EndFade {
                 end,
                 fade: planned.fade,
                 first: look.first.map(<Option<&Style>>::copied),
                 last: look.last.map(<Option<&Style>>::copied),
-                cycle: cycle.clone(),
+                cycle: cycles[0].clone(),
+                edge_cycle: cycles[1].clone(),
             })
         };
         let [planned_start, planned_finish] = fading.ends;
@@ -1273,13 +1274,13 @@ pub fn build_rally(
             end_fade(
                 road::RoadEnd::Start,
                 &looks[0],
-                &from_profile.rim_cycle,
+                [&from_profile.rim_cycle, &from_profile.edge_cycle],
                 planned_start,
             ),
             end_fade(
                 road::RoadEnd::Finish,
                 &looks[1],
-                &to_profile.rim_cycle,
+                [&to_profile.rim_cycle, &to_profile.edge_cycle],
                 planned_finish,
             ),
         ];
