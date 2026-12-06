@@ -191,6 +191,14 @@ const TOPICS: [Topic; 13] = [
                 ("Enter", "makes the new face or wall"),
                 ("Ctrl+Z", "undo (new faces and walls are taken away whole)"),
                 ("Ctrl+S", "save"),
+                (
+                    "Ctrl+J",
+                    "merge the picked corners (a menu: at first, last, middle)",
+                ),
+                (
+                    "Ctrl+T",
+                    "the face clicked last gives its picture to the other selected faces",
+                ),
                 ("Esc", "close the editor"),
             ]),
             Block::Heading("Pick (Blender keys)"),
