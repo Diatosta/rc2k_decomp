@@ -405,6 +405,9 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             Op::Status { text, refused } => {
                 said = true;
                 if refused {
+                    // What was shown moved is not moved: the program made no entry of it.
+                    editor.settling = None;
+                    editor.points_stale = true;
                     editor.refuse(format!("{who}: {text}"));
                 } else {
                     editor.message = format!("{who}: {text}");

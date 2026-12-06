@@ -16,7 +16,7 @@ use rc2k_core::programs::prepared::Prepared;
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::edits::Base;
 use rc2k_core::stage_edit::image::CourseImage;
-use rc2k_core::stage_edit::rebuild::edits_between;
+use rc2k_core::stage_edit::rebuild::{Rebuilt, rebuild_between};
 use rc2k_core::stage_edit::session::Session;
 use rc2k_program::built::{Origins, Skipped};
 use rc2k_program::editor::entry::Phase;
@@ -339,6 +339,8 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
     if let Some(program) = editor.program.as_mut() {
         program.refused = Some(revision);
     }
+    editor.settling = None;
+    editor.points_stale = true;
     let undone = editor
         .modes
         .open
@@ -369,14 +371,20 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
         program.origins = Some(origins);
     }
     let listed = if extras == program.extras {
-        edits_between(&program.base, &image).map_err(|e| e.0)
+        rebuild_between(&program.base, &image).map_err(|e| e.0)
     } else {
         Err("the second phase changed the course's textures past the first 256".to_owned())
     };
     match listed {
-        Ok(list) => {
-            show_list(editor, list)?;
-            Ok("in place")
+        Ok(rebuilt) => {
+            show_list(editor, rebuilt)?;
+            Ok(match super::run::reload_reason(editor) {
+                Some(why) => {
+                    crate::program_log::log(&format!("editor: the scene is made again: {why}"));
+                    "scene made again"
+                }
+                None => "in place",
+            })
         }
         Err(why) => {
             crate::program_log::log(&format!(
@@ -388,20 +396,39 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     }
 }
 
-/// The edit list shown: the scene's looks, points and hidden faces are made to show it, and a face or
-/// point it adds makes the scene again (the editor's own structure check finds it).
-fn show_list(
-    editor: &mut Editor,
-    list: rc2k_core::stage_edit::edits::EditList,
-) -> Result<(), String> {
+/// What the second phase did, shown: the scene's looks, points, corners and hidden faces are made to
+/// show it, and a face it adds, or points past the room the scene has, make the scene again (the
+/// editor's own structure check finds it).
+fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
     let Some(program) = editor.program.as_ref() else {
         return Err("the editor holds no program's course".to_owned());
     };
     let (base, exact) = (program.base.clone(), program.exact);
     let old = editor.session.list().clone();
+    let list = rebuilt.list.clone();
     let mut image = base.clone();
     list.apply_keeping_removed(&mut image).map_err(|e| e.0)?;
+    rebuilt.put_corners(&mut image);
     if exact {
+        // The points past the first phase's, and the faces' corners, as the scene has them.
+        let shown = &editor.image;
+        editor.touched.extend(
+            (base.points.len()..image.points.len())
+                .filter(|&p| shown.points.get(p) != image.points.get(p))
+                .map(|p| p as u32),
+        );
+        let corners_of = |image: &CourseImage, n: usize| {
+            image.faces.get(n).map(|f| {
+                std::array::from_fn::<u32, 4, _>(|k| {
+                    rc2k_core::stage_edit::image::dword(f, 4 + 4 * k)
+                })
+            })
+        };
+        editor.corners_dirty.extend(
+            (0..base.faces.len().min(image.faces.len()))
+                .filter(|&n| corners_of(shown, n) != corners_of(&image, n))
+                .map(|n| n as u32),
+        );
         editor
             .touched
             .extend(old.moved.keys().chain(list.moved.keys()).copied());
@@ -420,6 +447,8 @@ fn show_list(
     editor.session = Session::new(list, Base::of(&base));
     editor.users = image.point_users();
     editor.image = image;
+    // What was shown moved meanwhile is what the course shows now.
+    editor.settling = None;
     changed_course(editor);
     if let Some(program) = editor.program.as_mut() {
         program.exact = true;
@@ -447,6 +476,7 @@ fn changed_course(editor: &mut Editor) {
 /// The editor begins again from `file`, the second phase's course numbered otherwise than the first
 /// phase's: the scene is made from it at the same camera.
 fn begin_again(editor: &mut Editor, file: Vec<u8>) {
+    editor.settling = None;
     editor.rebase = Some(file);
     if let Some(program) = editor.program.as_mut() {
         program.exact = false;

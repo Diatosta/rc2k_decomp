@@ -43,6 +43,9 @@ pub struct Built {
     pub faces: Vec<Option<u32>>,
     /// Each point's number in the scene.
     pub points: Vec<u32>,
+    /// The scene's points left over for the points added while it shows the course (a course a
+    /// mod's program built): the points after the last of `points` are put there, in order.
+    pub spare: std::ops::Range<u32>,
     /// Each face's cell when the scene was made.
     pub cells: Vec<u32>,
     /// What structure the scene has.
@@ -76,11 +79,23 @@ impl Signature {
 }
 
 impl Built {
+    /// Whether the scene, as it was made, shows the structure `signature` has: the same faces,
+    /// and no more points than it has places for (the points a course a mod's program built
+    /// gains are put in the spare ones).
+    pub fn shows(&self, signature: &Signature) -> bool {
+        signature == &self.signature
+            || (!self.spare.is_empty()
+                && signature.added_faces == self.signature.added_faces
+                && signature.markers_away == self.signature.markers_away
+                && signature.points <= self.points.len() + self.spare.len())
+    }
+
     /// The scene made from the course file as the stage has it: the numbers are the file's own.
     pub fn of_file(image: &CourseImage) -> Self {
         Self {
             faces: (0..image.faces.len() as u32).map(Some).collect(),
             points: (0..image.points.len() as u32).collect(),
+            spare: 0..0,
             cells: image.faces.iter().map(|f| face_cell(image, f)).collect(),
             signature: Signature::of(image, Base::of(image), std::iter::empty()),
         }
@@ -91,6 +106,7 @@ impl Built {
         Self {
             faces: packed.faces.clone(),
             points: packed.points.clone(),
+            spare: packed.spare_points.clone(),
             cells: image.faces.iter().map(|f| face_cell(image, f)).collect(),
             signature: Signature::of(image, base, removed.iter().copied()),
         }
@@ -159,6 +175,17 @@ pub struct Grab {
     pub lock: Option<Axis>,
     /// How far the points have been moved, in units.
     pub offset: [f64; 3],
+}
+
+/// A move a mod's program is making entries of, shown where it will be until the course the program
+/// builds for it is shown (the points go back where they were meanwhile, and then to their new
+/// places, without it).
+#[derive(Clone, Debug)]
+pub struct Settling {
+    /// The points moved, with the place each had.
+    pub points: Vec<(u32, Point)>,
+    /// How far they are moved, in the file's numbers.
+    pub by: Point,
 }
 
 /// The camera's flying speeds, in units a second (the keys step through them).
@@ -343,6 +370,8 @@ pub struct Editor {
     pub route_at: Option<[f64; 2]>,
     /// The faces whose look the scene is to be made to show.
     pub looks_dirty: BTreeSet<u32>,
+    /// The faces whose corners (the points they use) the scene is to be made to show.
+    pub corners_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.
     pub new_corners: Vec<Corner>,
     /// The points picked for a new wall.
@@ -387,6 +416,8 @@ pub struct Editor {
     pub map_cache: Option<super::overview::Cache>,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
+    /// A move a mod's program is still making the course of.
+    pub settling: Option<Settling>,
     /// The corners picked in `Corner` mode, one for each place and in the order picked (a click, a
     /// box and a mod's selection all pick through `pick_corner` and `corner_picks`).
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
@@ -663,9 +694,17 @@ impl Editor {
         self.built.faces.get(face as usize).copied().flatten()
     }
 
-    /// The point's number in the scene.
+    /// The point's number in the scene: the one the scene was made with, or a spare one for a point
+    /// added since.
     pub fn scene_point(&self, point: u32) -> Option<u32> {
-        self.built.points.get(point as usize).copied()
+        let made = self.built.points.len() as u32;
+        match point.checked_sub(made) {
+            None => self.built.points.get(point as usize).copied(),
+            Some(n) => {
+                let slot = self.built.spare.start.checked_add(n)?;
+                (slot < self.built.spare.end).then_some(slot)
+            }
+        }
     }
 
     /// The face picked, if any.
@@ -817,7 +856,43 @@ impl Editor {
             let fixed = grab.offset.map(rc2k_core::stage_edit::handle::to_fixed);
             return Some(std::array::from_fn(|k| base[k].saturating_add(fixed[k])));
         }
+        if let Some(settling) = &self.settling
+            && let Some(&(_, base)) = settling.points.iter().find(|(p, _)| *p == point)
+        {
+            return Some(std::array::from_fn(|k| {
+                base[k].saturating_add(settling.by[k])
+            }));
+        }
         self.image.points.get(point as usize).copied()
+    }
+
+    /// The `points` are moved by `by`, a mod's program making the course of it: they are shown
+    /// moved until the course is shown (a move that follows one not yet shown adds to it).
+    pub fn settle_move(&mut self, points: &[u32], by: Point) {
+        let mut moved: Vec<(u32, Point)> = Vec::new();
+        let mut total = by;
+        if let Some(settling) = self.settling.take() {
+            let same = settling.points.len() == points.len()
+                && points
+                    .iter()
+                    .all(|p| settling.points.iter().any(|(q, _)| q == p));
+            if same {
+                total = std::array::from_fn(|k| settling.by[k].saturating_add(by[k]));
+                moved = settling.points;
+            }
+        }
+        if moved.is_empty() {
+            moved = points
+                .iter()
+                .filter_map(|&p| Some((p, *self.image.points.get(p as usize)?)))
+                .collect();
+        }
+        self.settling = Some(Settling {
+            points: moved,
+            by: total,
+        });
+        self.points_stale = true;
+        self.course_changed();
     }
 
     /// A drawn face's corners where they are shown.

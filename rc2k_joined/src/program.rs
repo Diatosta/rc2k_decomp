@@ -554,15 +554,43 @@ pub fn course_of(
     request: &Request,
 ) -> Result<(CourseImage, RouteFrame), String> {
     let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
-    let (image, _, frame) = open(source, &block, request)?;
-    Ok((image, frame))
+    let opened = open(source, &block, request, &Pictures::All)?;
+    Ok((opened.image, opened.frame))
+}
+
+/// The stages whose faces' own pictures the faces' origins are given.
+enum Pictures<'a> {
+    /// Every stage's: the file of each is read.
+    All,
+    /// These stages' only (the edits name faces by their pictures in no others); a face of
+    /// another stage has picture 0 in its origin.
+    Of(&'a [u32]),
+}
+
+impl Pictures<'_> {
+    fn wants(&self, stage: u32) -> bool {
+        match self {
+            Pictures::All => true,
+            Pictures::Of(stages) => stages.contains(&stage),
+        }
+    }
+}
+
+/// The first phase's course opened for the second phase.
+struct Opened {
+    image: CourseImage,
+    origins: Origins,
+    frame: RouteFrame,
+    /// The kinds of the course's texture table, whose entries the entries of faces' textures name.
+    kinds: Vec<u32>,
 }
 
 fn open(
     source: &mut dyn Source,
     block: &Block<'_>,
     request: &Request,
-) -> Result<(CourseImage, Origins, RouteFrame), String> {
+    wanted: &Pictures<'_>,
+) -> Result<Opened, String> {
     let course = block
         .required(tag::OUT_COURSE)
         .map_err(|e| format!("the first phase's course: {e}"))?;
@@ -570,6 +598,12 @@ fn open(
     let origins = parts
         .origins
         .ok_or("the first phase's output has no record of where its faces came from")?;
+    let kinds: Vec<u32> = parts
+        .textures
+        .unwrap_or_default()
+        .iter()
+        .map(|t| t.kind)
+        .collect();
     let mut image = CourseImage::parse(course).map_err(|BuildError(why)| why)?;
     if origins.faces.len() != image.faces.len() {
         return Err("the first phase's origins and faces do not match".into());
@@ -577,18 +611,33 @@ fn open(
     // What each face is named by: its stage's face and that face's own picture byte.
     let mut pictures: Vec<(u32, Vec<u8>)> = Vec::new();
     let mut named = Vec::with_capacity(image.faces.len());
+    // The stage each source is, when it is one (a course has more than a hundred thousand faces:
+    // the sources' labels are read once).
+    let stage_of_source: Vec<Option<u32>> = origins
+        .sources
+        .iter()
+        .map(|label| {
+            label
+                .strip_prefix("stage ")
+                .and_then(|s| s.parse::<u32>().ok())
+        })
+        .collect();
     for &(index, number) in &origins.faces {
-        let label = origins
-            .sources
+        let stage = stage_of_source
             .get(usize::from(index))
             .ok_or("a face of a source that is not listed")?;
-        let Some(stage) = label
-            .strip_prefix("stage ")
-            .and_then(|s| s.parse::<u32>().ok())
-        else {
+        let Some(stage) = *stage else {
             named.push(None);
             continue;
         };
+        if !wanted.wants(stage) {
+            named.push(Some(Origin {
+                stage,
+                face: number,
+                kind: 0,
+            }));
+            continue;
+        }
         if !pictures.iter().any(|(s, _)| *s == stage) {
             pictures.push((stage, picture_bytes(source, stage)?));
         }
@@ -617,7 +666,12 @@ fn open(
         })
         .collect();
     let frame = RouteFrame::new(route, spans_of(block, &request.places)?)?;
-    Ok((image, origins, frame))
+    Ok(Opened {
+        image,
+        origins,
+        frame,
+        kinds,
+    })
 }
 
 /// The report's text with what the second phase changed: the counts of its first line and a line
@@ -705,25 +759,28 @@ pub fn second_numbered(
 ) -> Result<Vec<u8>, String> {
     let too_long = |e: rc2k_program::block::BlockError| format!("the result does not fit: {e}");
     let block = Block::parse(base).map_err(|e| format!("the first phase's output: {e}"))?;
-    let (mut image, mut origins, frame) = open(source, &block, request)?;
+    let plan = joins::plan(&after.text, &[], &request.places, request.direction)
+        .map_err(|BuildError(why)| why)?;
+    // The faces' own pictures are read for the stages the edits name faces by them of.
+    let by_picture: Vec<u32> = plan
+        .edits
+        .iter()
+        .flat_map(|e| e.edit.stages_by_picture())
+        .collect();
+    let Opened {
+        mut image,
+        mut origins,
+        frame,
+        kinds,
+    } = open(source, &block, request, &Pictures::Of(&by_picture))?;
     let course = block
         .required(tag::OUT_COURSE)
         .map_err(|e| format!("the first phase's course: {e}"))?;
     let first_faces = image.faces.len();
-    let plan = joins::plan(&after.text, &[], &request.places, request.direction)
-        .map_err(|BuildError(why)| why)?;
     let hiding = match finish {
         Finish::Pack => Hiding::Remove,
         Finish::Keep => Hiding::Mark(HIDDEN),
     };
-    // The course's texture table, whose entries the entries of faces' textures name by their kinds.
-    let kinds: Vec<u32> = Parts::read(&block)
-        .map_err(|e| format!("the first phase's parts: {e}"))?
-        .textures
-        .unwrap_or_default()
-        .iter()
-        .map(|t| t.kind)
-        .collect();
     let done = join_edit::apply_hiding(&mut image, &plan.edits, &frame, &kinds, hiding);
     let edits = done.applied;
     let skipped = skipped_of(&done, after);

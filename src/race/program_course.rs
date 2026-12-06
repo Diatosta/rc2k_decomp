@@ -82,6 +82,9 @@ struct State {
     /// The first phase's course, when the course built applies the document's second phase
     /// (the editor's later second phases are of the first phase's course).
     first_phase: Option<(Arc<Prepared>, Vec<EntryInput>)>,
+    /// How many points the built course's file has beyond the course's own (the editor's scene has
+    /// room for the points its second phase adds).
+    spare_points: usize,
     /// What the built course is known by: for a replay's or a network game's record.
     record: Option<ProgramRecord>,
     /// Made when the first picture is kept.
@@ -93,6 +96,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     built: None,
     output: None,
     first_phase: None,
+    spare_points: 0,
     record: None,
     sources: None,
 });
@@ -129,6 +133,7 @@ pub fn choose(chosen: Option<Chosen>) {
     kept.built = None;
     kept.output = None;
     kept.first_phase = None;
+    kept.spare_points = 0;
     kept.record = None;
     kept.sources = None;
 }
@@ -147,6 +152,16 @@ pub fn first_phase() -> Option<(Arc<Prepared>, Vec<EntryInput>)> {
         return None;
     }
     state().first_phase.clone()
+}
+
+/// How many points the built course's file has beyond the course's own: room, in the editor's scene,
+/// for the points the second phase adds.
+#[cfg(debug_ui)]
+pub fn spare_points() -> usize {
+    if !is_active() {
+        return 0;
+    }
+    state().spare_points
 }
 
 /// The built course, when it is built.
@@ -423,7 +438,24 @@ pub fn build(
             chosen.rally, left_out.entry, left_out.reason
         ));
     }
-    let prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
+    let mut prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
+    // The editor's scene of the first phase's course is given room for the points the second phase
+    // adds, so that they are shown without a new load.
+    let spare_points = if chosen.editor.is_some() && first_phase.is_none() {
+        prepared.file = rc2k_core::stage_edit::image::with_spare_points(
+            &prepared.file,
+            rc2k_core::stage_edit::image::SPARE_POINTS,
+        )
+        .map_err(|e| {
+            refuse(format!(
+                "the course cannot be given room for more points: {}",
+                e.0
+            ))
+        })?;
+        rc2k_core::stage_edit::image::SPARE_POINTS
+    } else {
+        0
+    };
     let sections = prepared.sections();
     crate::program_log::log(&format!(
         "race::program_course: sections start at checkpoints {:?}",
@@ -445,6 +477,7 @@ pub fn build(
     kept.built = Some(Arc::new(prepared));
     kept.output = Some(Arc::new(output));
     kept.first_phase = first_phase;
+    kept.spare_points = spare_points;
     kept.record = Some(record);
     Ok(())
 }

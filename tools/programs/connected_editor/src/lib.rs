@@ -27,6 +27,7 @@ use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, HostEditIn, OpenIn, TranslateIn};
+use rc2k_program::editor::circle::round;
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ParsedEntry, entries_reply, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
@@ -69,6 +70,8 @@ const MOST_FACES: usize = 12;
 const MOST_TRANSLATED: usize = 96;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
 const NEAR_MM: i64 = 40;
+/// The widest circle (its radius, in thousandths of a metre) of faces one question asks for.
+const MOST_ROUND_MM: i64 = 200_000;
 /// The most points one question asks for (the game's limit of one answer is 4096).
 const POINT_SPAN: u32 = 2048;
 /// The most faces one question asks for.
@@ -733,7 +736,9 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
     ])
 }
 
-/// The picked places' corners moved by `units` (the course's units).
+/// The picked places' corners moved by `units` (the course's units); with no place picked, the
+/// corners of the picked faces (the face moves as a whole, and the faces that meet it at its
+/// corners keep their corners joined to it).
 fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
     let by = units.map(|v| f64::from(v) / UNITS);
     if by == [0.0; 3] {
@@ -741,11 +746,35 @@ fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
     }
     let mut points = Points::default();
     let sources = info()?.sources;
-    let places = picked_places(&mut points)?;
+    let places = if selection()?.places.is_empty() {
+        places_of_picked_faces(&mut points)?
+    } else {
+        picked_places(&mut points)?
+    };
+    // The faces' corners as they are while the entries are applied one after the other: an entry
+    // moves a corner, so the face a later entry names (by its centre) is named as it will then be.
+    let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
+    for (here, _) in &places {
+        for (f, _) in here {
+            if let std::collections::hash_map::Entry::Vacant(slot) =
+                geometry.entry(f.number as usize)
+            {
+                slot.insert(
+                    corners_of(f)
+                        .iter()
+                        .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+                        .collect::<Result<Vec<_>, _>>()?,
+                );
+            }
+        }
+    }
     let mut ops = Vec::new();
     for (here, _) in &places {
         for (f, corner) in here {
-            let name = name_of(f, &sources, &points)?;
+            let current = geometry
+                .get_mut(&(f.number as usize))
+                .ok_or("a face of a place is not known")?;
+            let name = name_at(f, &sources, current);
             ops.push(entry_op(
                 Entry::Corner(CornerText {
                     face: name.clone(),
@@ -754,6 +783,11 @@ fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
                 }),
                 &[&name],
             )?);
+            if let Some(slot) = current.get_mut(*corner) {
+                for k in 0..3 {
+                    slot[k] = slot[k].saturating_add(units[k]);
+                }
+            }
         }
     }
     let n = ops.len();
@@ -767,6 +801,48 @@ fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
             false,
         ),
     ])
+}
+
+/// The places of the picked faces' corners, each with the corners of the faces that have one there
+/// (one question finds the faces round all the places).
+fn places_of_picked_faces(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
+    let picked = picked_faces(points)
+        .map_err(|_| "pick a corner place (Tab for corners) or faces first".to_owned())?;
+    let mut places: Vec<[i32; 3]> = Vec::new();
+    for (_, f, _) in &picked {
+        for c in corners_of(f) {
+            let place = points.get(c).ok_or("a corner's point is not known")?;
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+    }
+    let near = faces_round(&places)?;
+    let numbers: Vec<u32> = near.iter().flat_map(corners_of).collect();
+    points.fetch(&numbers)?;
+    let mut out = Vec::new();
+    for place in places {
+        let here = corners_at(place, near.clone(), points);
+        if !here.is_empty() {
+            out.push((here, place));
+        }
+    }
+    Ok(out)
+}
+
+/// The faces with a corner near any of `places`, in one question: a circle round them all.
+fn faces_round(places: &[[i32; 3]]) -> Result<Vec<FaceRecord>, String> {
+    let circle = round(places, NEAR_MM, MOST_ROUND_MM)
+        .ok_or("the picked faces are too far apart to move together")?;
+    let bytes = ask(&EditorQuery::FacesNear {
+        x_mm: circle.x_mm,
+        z_mm: circle.z_mm,
+        radius_mm: circle.radius_mm,
+    })
+    .map_err(|e| format!("the faces round the picked faces: {e} (pick fewer faces)"))?;
+    let (_, faces) = read_answer(&bytes, EditorTopic::FacesNear, FaceRecord::read)
+        .ok_or("the faces round the picked faces do not read")?;
+    Ok(faces)
 }
 
 /// The picked places' corners lit: one entry for each place, of the corners of the faces that have
@@ -940,7 +1016,7 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates and arrows move places, the Light section lights them."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, arrows, G and the handle move places or faces whole, the Light section lights them."
                     .into(),
             ),
         ],

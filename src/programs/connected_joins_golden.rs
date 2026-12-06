@@ -581,3 +581,82 @@ fn the_second_phase_in_the_interpreter_is_the_native_one_and_is_timed() {
     crate::files::state::write_directory(0, &before, true, "test").unwrap();
     assert!(built.output == expected, "the interpreter's course differs");
 }
+
+/// The second phase in the interpreter, each kind of after-build entry alone, and how long each
+/// takes (the editor's wait after an edit of that kind).
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL), a joins file (RC2K_JOINS) and the built program (RC2K_CONNECTED_WASM)"]
+fn the_second_phase_in_the_interpreter_is_timed_by_the_kind_of_entry() {
+    let _lock = crate::test_support::test_lock();
+    let install = env("RC2K_GOLDEN_INSTALL");
+    let joins = std::fs::read(env("RC2K_JOINS")).unwrap();
+    let module = std::fs::read(env("RC2K_CONNECTED_WASM")).unwrap();
+    let target = std::env::var("RC2K_TARGET").unwrap_or_else(|_| "wales_fwd".to_owned());
+    let base = format!("{}/", install.trim_end_matches('/'));
+    let before = crate::files::state::directory_text(0, "test").unwrap();
+    crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
+    let (places, direction) = doc_entries::stages_of(&target).unwrap();
+    let request = Request {
+        places: places.clone(),
+        direction,
+    };
+    let mut native = Mod {
+        joins: joins.clone(),
+        docs: HashMap::new(),
+    };
+    let first = program::output(&program::build(&mut native, &request, "").unwrap()).unwrap();
+    let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
+    let mut resolves = |_: &FaceRef| true;
+    let entries = after_entries(&image, &frame, &table_kinds(&first), &mut resolves);
+    let stages = [StageInput {
+        place: places[0],
+        backwards: false,
+    }];
+    let time_of = |list: &[DocEntry]| {
+        let inputs: Vec<EntryInput> = list
+            .iter()
+            .enumerate()
+            .map(|(n, e)| {
+                let (kind, payload) = doc_entries::encode(e).unwrap();
+                EntryInput {
+                    phase: 1,
+                    kind,
+                    id: n as u32,
+                    payload,
+                }
+            })
+            .collect();
+        let editor = EditorInput {
+            target: &target,
+            handler: rc2k_joined::editor_mode::EDIT,
+            base: Some(&first),
+            pack: false,
+            entries: &inputs,
+        };
+        let input =
+            course_builder_input_for(program::REVISION, &stages, &[], Some(&editor)).unwrap();
+        let begun = Instant::now();
+        let built = course_build::run(
+            "connected",
+            module.clone(),
+            1,
+            input,
+            Box::new(Mod {
+                joins: joins.clone(),
+                docs: HashMap::new(),
+            }),
+            Limits::standard(),
+        )
+        .unwrap_or_else(|e| panic!("the program was refused: {e}"));
+        (begun.elapsed(), built.stats.fuel)
+    };
+    for (n, entry) in entries.iter().enumerate() {
+        let (took, fuel) = time_of(std::slice::from_ref(entry));
+        println!(
+            "entry {n} ({}): {:.0} ms, {fuel} instructions",
+            entry.entry.describe(),
+            took.as_secs_f64() * 1000.0
+        );
+    }
+    crate::files::state::write_directory(0, &before, true, "test").unwrap();
+}
