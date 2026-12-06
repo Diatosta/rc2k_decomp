@@ -574,7 +574,9 @@ impl Editor {
             return false;
         };
         let why = format!(
-            "this course is built by a mod's program ({}), which does not take the editor's own edits; use the mode's tools",
+            "this edit cannot be made in a course built by a mod's program ({}): it has no entry kind for it. \
+             Possible here: Del (leave faces out), Ctrl+J merge, Ctrl+T picture, the coordinates and arrows, \
+             light, texture, picture over, switches",
             program.mod_id
         );
         self.refuse(why);

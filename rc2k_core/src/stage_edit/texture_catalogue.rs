@@ -2,6 +2,7 @@
 //! the enabled mods' stages bring, each once, with where it comes from, and the filter that picks
 //! which of them the browser shows.
 
+use super::default_lists::{DefaultList, Facts};
 use super::texture_sets::{TextureId, TextureSets};
 
 /// A texture's place in a stage of the game's table: the stage's course number and the texture's
@@ -18,6 +19,8 @@ pub struct Entry {
     pub id: TextureId,
     /// The stages of the game that have it, in the order of their courses (none for a mod's).
     pub places: Vec<Place>,
+    /// What the game's texture info says of it (nothing for a mod's picture).
+    pub facts: Facts,
 }
 
 /// What the browser shows: everything, or the textures of one list or place.
@@ -34,6 +37,8 @@ pub enum Scope {
     Stage(u32),
     /// A mod, by id.
     Mod(String),
+    /// One of the browser's own lists, made from the game's textures.
+    Default(DefaultList),
 }
 
 /// The rally a stage's course number belongs to.
@@ -72,6 +77,7 @@ impl Catalogue {
                 Entry {
                     id: TextureId::Game(kind),
                     places,
+                    facts: Facts::default(),
                 }
             })
             .collect();
@@ -84,6 +90,7 @@ impl Catalogue {
             self.entries.push(Entry {
                 id,
                 places: Vec::new(),
+                facts: Facts::default(),
             });
         }
     }
@@ -156,6 +163,10 @@ fn in_scope(entry: &Entry, scope: &Scope) -> bool {
         Scope::Rally(rally) => entry.places.iter().any(|p| rally_of(p.course) == *rally),
         Scope::Stage(course) => entry.places.iter().any(|p| p.course == *course),
         Scope::Mod(id) => matches!(&entry.id, TextureId::Mod { mod_id, .. } if mod_id == id),
+        Scope::Default(list) => match entry.id {
+            TextureId::Game(kind) => list.has(kind, &entry.facts),
+            TextureId::Mod { .. } => false,
+        },
     }
 }
 
@@ -213,6 +224,19 @@ mod tests {
             picture: 902,
         });
         c
+    }
+
+    #[test]
+    fn a_default_list_shows_the_game_textures_with_its_surface_and_no_mod_picture() {
+        let mut c = catalogue();
+        c.entries[1].facts.surfaces = vec![5];
+        let water = c.shown(
+            &Scope::Default(DefaultList::Water),
+            "",
+            &TextureSets::default(),
+        );
+        let ids: Vec<_> = water.iter().map(|s| s.id.to_string()).collect();
+        assert_eq!(ids, ["game:17"]);
     }
 
     #[test]

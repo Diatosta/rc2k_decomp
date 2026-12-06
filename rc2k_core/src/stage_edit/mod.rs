@@ -10,6 +10,7 @@ pub mod camera_view;
 pub mod check;
 pub mod closing;
 pub mod corner_picks;
+pub mod default_lists;
 pub mod describe;
 pub mod document;
 pub mod edits;
