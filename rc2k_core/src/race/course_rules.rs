@@ -3,6 +3,7 @@
 //! shared out over them, the stand-still rule counts in a row, and the tyres may change by
 //! themselves for each stage entered.
 
+use crate::mods::rally::Damage;
 use crate::race::cars::set_up_pick;
 use crate::race::sections::Sections;
 
@@ -24,10 +25,19 @@ pub fn stage_count(stages: impl IntoIterator<Item = u32>) -> usize {
 }
 
 /// The number a step's rise in a wear or damage gauge is divided by so that the car lasts the
-/// course as it lasts one stage: the stages the course has. `None` where the gauges are not
-/// scaled: a course of one stage, or the rally's `full` damage.
-pub fn wear_divisor(stages: usize, full: bool) -> Option<f32> {
-    (stages > 1 && !full).then_some(stages as f32)
+/// course as it lasts one stage (the stages the course has), or a third or a half of the rally's
+/// choosing. `None` where the gauges are not scaled: a course of one stage, or the rally's `full`
+/// damage.
+pub fn wear_divisor(stages: usize, damage: Damage) -> Option<f32> {
+    if stages <= 1 {
+        return None;
+    }
+    match damage {
+        Damage::AsStage => Some(stages as f32),
+        Damage::Third => Some(3.0),
+        Damage::Half => Some(2.0),
+        Damage::Full => None,
+    }
 }
 
 /// A gauge after this step's wear (`before` and `after` the step's own sums and holds): its rise
@@ -101,9 +111,12 @@ mod tests {
 
     #[test]
     fn wear_is_shared_over_the_stages_unless_it_is_full() {
-        assert_eq!(wear_divisor(6, false), Some(6.0));
-        assert_eq!(wear_divisor(6, true), None);
-        assert_eq!(wear_divisor(1, false), None);
+        assert_eq!(wear_divisor(6, Damage::AsStage), Some(6.0));
+        assert_eq!(wear_divisor(6, Damage::Third), Some(3.0));
+        assert_eq!(wear_divisor(6, Damage::Half), Some(2.0));
+        assert_eq!(wear_divisor(6, Damage::Full), None);
+        assert_eq!(wear_divisor(1, Damage::AsStage), None);
+        assert_eq!(wear_divisor(1, Damage::Half), None);
         assert!(stand_still_in_a_row(2) && !stand_still_in_a_row(1));
     }
 

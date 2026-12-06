@@ -43,10 +43,11 @@
 //!
 //! The rules of a course of several stages: `damage` is `"stage"` (the car's wear over the whole
 //! course is what a stage's would be: each step counts at the part one stage is of the course;
-//! the default) or `"full"` (as a stage's own); `tyres` is whether the car's tyres change for each
+//! the default), `"third"` or `"half"` (each step counts at that part of a stage's) or `"full"`
+//! (as a stage's own); `tyres` is whether the car's tyres change for each
 //! stage entered, to the kind the game's automatic set-up has for it (off by default). A rule
 //! bound to a setting reads the player's choice when the race is chosen: `damage` needs a
-//! choice setting whose choices are `stage` and `full`, `tyres` a switch.
+//! choice setting whose choices are among `stage`, `third`, `half` and `full`, `tyres` a switch.
 //!
 //! The stage's own texts, map and pictures are the original stage's (a mod's stage has the ones
 //! of its base stage, `super::stage`). The file is one of the
@@ -132,6 +133,10 @@ pub const MOST_ARG_NAME: usize = 64;
 pub enum Damage {
     /// The wear of the whole course is what a stage's is.
     AsStage,
+    /// Every step wears at a third of what it does in a stage.
+    Third,
+    /// Every step wears at a half of what it does in a stage.
+    Half,
     /// Every step wears as it does in a stage.
     Full,
 }
@@ -139,11 +144,15 @@ pub enum Damage {
 impl Damage {
     /// The choice ids of a setting that gives the rule.
     pub const STAGE_CHOICE: &'static str = "stage";
+    pub const THIRD_CHOICE: &'static str = "third";
+    pub const HALF_CHOICE: &'static str = "half";
     pub const FULL_CHOICE: &'static str = "full";
 
     fn from_choice(id: &str) -> Option<Damage> {
         match id {
             Self::STAGE_CHOICE => Some(Damage::AsStage),
+            Self::THIRD_CHOICE => Some(Damage::Third),
+            Self::HALF_CHOICE => Some(Damage::Half),
             Self::FULL_CHOICE => Some(Damage::Full),
             _ => None,
         }
@@ -210,7 +219,7 @@ impl CourseRules {
                 let wanted = if rule == "tyres" {
                     "a switch"
                 } else {
-                    "a choice whose choices are `stage` and `full`"
+                    "a choice whose choices are among `stage`, `third`, `half` and `full`"
                 };
                 return Err(format!(
                     "`course.rules.{rule}` is bound to `@{id}`, which is not {wanted}"
@@ -977,16 +986,16 @@ mod tests {
                 .unwrap_err()
                 .contains("a switch")
         );
-        let odd = [choice(&["stage", "half"]), switch];
+        let odd = [choice(&["stage", "quarter"]), switch];
         assert!(
             bound
                 .check_settings(&odd)
                 .unwrap_err()
-                .contains("`stage` and `full`")
+                .contains("`stage`, `third`, `half` and `full`")
         );
         assert_eq!(fixed.check_settings(&[]), Ok(()));
         for bad in [
-            "[course.rules]\ndamage = \"half\"\n",
+            "[course.rules]\ndamage = \"quarter\"\n",
             "[course.rules]\ndamage = \"@Bad\"\n",
             "[course.rules]\ntyres = \"yes\"\n",
             "[course.rules]\ntyres = 3\n",
