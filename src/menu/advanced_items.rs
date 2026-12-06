@@ -122,7 +122,7 @@ pub(super) fn close() {
 /// The page shows its next part (the first after the last); on a mod's settings, the list again,
 /// on the part the mod is on.
 pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
-    REMOVING.store(false, Ordering::Relaxed);
+    // The removal in wait stays on across the list's parts: only the Escape key (above) ends it.
     if close_hud(o) {
         return Ok(());
     }
@@ -367,7 +367,11 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
 /// A key on the row slot `row` of the mods' page's actions: add a mod, or the start (or the end) of
 /// the removal of one (which goes back to the list to choose it).
 fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
-    match mods_action(usize::from(row), crate::mods::pick::PICKERS) {
+    let action = mods_action(usize::from(row), crate::mods::pick::PICKERS);
+    if !matches!(action, Some(ModsAction::Remove)) {
+        REMOVING.store(false, Ordering::Relaxed);
+    }
+    match action {
         Some(ModsAction::Add) => crate::menu::mods_install::add(o, false),
         Some(ModsAction::AddFolder) => crate::menu::mods_install::add(o, true),
         Some(ModsAction::Rescan) => crate::menu::mods_install::look_again(o),

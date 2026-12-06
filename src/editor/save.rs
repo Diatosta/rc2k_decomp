@@ -35,6 +35,21 @@ fn list_file(root: &std::path::Path, id: &ModId, stage: u32) -> PathBuf {
     path
 }
 
+/// A file of the sections the mod `mod_id` keeps for the game's stage `stage` (`srclvls/level<NN>`),
+/// read from its folder whether the mod is switched on or not. `None`: the mod has no such folder
+/// (or is an archive); the error: the file cannot be read.
+pub(super) fn read_kept_sections_file(
+    mod_id: &str,
+    stage: u32,
+    file: &str,
+) -> Option<Result<Vec<u8>, String>> {
+    let id = ModId::new(mod_id).ok()?;
+    let folder = SectionsPlace::Game(stage).folder(&mods_root().ok()?.join(id.to_string()));
+    let path = folder.join(file);
+    path.is_file()
+        .then(|| std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())))
+}
+
 /// The mods were changed by the editor (a file of a mod written): they are read again at its close.
 pub(super) fn set_wrote() {
     WROTE.store(true, Ordering::Relaxed);

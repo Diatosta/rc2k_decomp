@@ -476,7 +476,12 @@ fn prefs_bytes(race: &Race) -> Vec<u8> {
 /// The sections window's state: the stage's own look as the race set it up and, for a stage of a
 /// mod that has a `sections.toml` (or a stage of the game a mod in force gives sections), the
 /// sections it holds.
-fn sections_of(race: &Race, stage: u32, target: &Target) -> super::sections_ui::State {
+fn sections_of(
+    race: &Race,
+    stage: u32,
+    target: &Target,
+    mod_id: &str,
+) -> super::sections_ui::State {
     let own = crate::race::sections::own_prefs().unwrap_or_else(|| prefs_bytes(race));
     let read = match target {
         Target::Stage(_) => crate::mods::stage_redirect::current()
@@ -485,11 +490,27 @@ fn sections_of(race: &Race, stage: u32, target: &Target) -> super::sections_ui::
                 let id = stage.def.id.clone();
                 read_sections(&id, &own, |file| stage.read_file(file))
             }),
-        Target::Edits => crate::mods::edit_sections_holder(stage).map(|_| {
-            read_sections(&format!("stage {stage}"), &own, |file| {
+        Target::Edits => match crate::mods::edit_sections_holder(stage) {
+            Some(_) => Some(read_sections(&format!("stage {stage}"), &own, |file| {
                 crate::race::sections::read_edit_file(stage, file)
-            })
-        }),
+            })),
+            // The mod the editor saves into keeps the sections but is not switched on (a mod the
+            // editor just made is off): they are still the stage's, so the editor shows them.
+            None => super::save::read_kept_sections_file(
+                mod_id,
+                stage,
+                rc2k_core::mods::sections::FILE,
+            )
+            .map(|_| {
+                crate::program_log::log(&format!(
+                    "editor: the sections of stage {stage} are read from mods/{mod_id}, which is not switched on"
+                ));
+                read_sections(&format!("stage {stage}"), &own, |file| {
+                    super::save::read_kept_sections_file(mod_id, stage, file)
+                        .unwrap_or_else(|| Err(format!("{file} is not in mods/{mod_id}")))
+                })
+            }),
+        },
         Target::Program => None,
     };
     super::sections_ui::State::new(own, read)
@@ -603,7 +624,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         .collect();
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
-    let sections = sections_of(race, stage, target);
+    let sections = sections_of(race, stage, target, &mod_id);
     let mut editor = Editor {
         stage,
         target: target.clone(),
