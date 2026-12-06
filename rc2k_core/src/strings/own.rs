@@ -416,8 +416,8 @@ pub mod id {
     /// The panel the stage page shows while the course of a stage whose course a program builds
     /// is built for its map.
     pub const STAGE_PAGE_BUILDING: u32 = FIRST + 0x1FB;
-    /// A mod's page: the row that sets every value of the mod back to its default, and the
-    /// question that row asks (its title and text).
+    /// A mod's page: the button that sets every value of the mod back to its default, and the
+    /// question it asks (its title and text).
     pub const MODS_DEFAULTS: u32 = FIRST + 0x1FC;
     pub const MODS_DEFAULTS_TITLE: u32 = FIRST + 0x1FD;
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;

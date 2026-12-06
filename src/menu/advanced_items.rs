@@ -446,10 +446,6 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         highlight(o, FIRST_ROW_ITEM);
         return Ok(());
     }
-    let menu = usize::from(!mod_menu().rows.is_empty());
-    if usize::from(row) == 1 + settings + usize::from(hud) + menu && has_defaults_row(place) {
-        return reset_values(o, place);
-    }
     if usize::from(row) > settings {
         return Ok(());
     }
@@ -459,12 +455,12 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
 }
 
 /// Whether the mod at `place` has anything to set back to its defaults: a setting or a HUD piece.
-/// Its page has the row for it, last.
-pub fn has_defaults_row(place: usize) -> bool {
+/// Its page has the "defaults" button for it.
+pub fn has_defaults(place: usize) -> bool {
     !crate::mods::settings_of(place).is_empty() || !crate::mods::hud_pieces_at(place).is_empty()
 }
 
-/// The row that sets every value of the mod at `place` (its settings and its HUD pieces' choices)
+/// Sets every value of the mod at `place` (its settings and its HUD pieces' choices)
 /// back to its defaults, after a question. Values that only the rules read are not read in again
 /// (`mods::apply_values` reads files again for the settings that pick files alone).
 fn reset_values(o: Owners<'static>, place: usize) -> Result<(), Refused> {
@@ -508,10 +504,6 @@ fn pick_entry(o: Owners<'static>, row: u8) -> Result<(), Refused> {
 /// of `Row::ALL`.
 fn step_hud(o: Owners<'static>, place: usize, row: u8, up: bool) -> Result<(), Refused> {
     let pieces = crate::mods::hud_pieces_at(place);
-    let rows: usize = pieces.iter().map(|p| p.def.options.len()).sum();
-    if usize::from(row) == rows {
-        return reset_values(o, place);
-    }
     // Each piece lists the rows it offers, one after the other.
     let mut at = usize::from(row);
     for piece in &pieces {
@@ -664,8 +656,18 @@ pub fn toggle_rain_and_snow(o: Owners<'static>) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Makes the changed rows real.
+/// Makes the changed rows real. On a mod's own page (its settings or its HUD pieces) the button
+/// is "defaults": it asks and sets the mod's values back to the defaults.
 pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
+    if let Some(place) = open_mod()
+        && !menu_open()
+    {
+        return if has_defaults(place) {
+            reset_values(o, place)
+        } else {
+            Ok(())
+        };
+    }
     shown(o);
     let mut guard = STATE
         .lock()

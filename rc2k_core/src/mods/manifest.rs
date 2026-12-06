@@ -530,16 +530,16 @@ impl Manifest {
         // The mod's page shows its own line, its settings and, with pieces, the row that opens the
         // HUD page; that page has the rows of the pieces.
         let hud_rows: usize = hud_pieces.iter().map(|p| p.options.len()).sum();
-        if hud_pieces.len() > MOST_HUD_PIECES || hud_rows + 1 > crate::options::advanced::ROW_SLOTS
+        if hud_pieces.len() > MOST_HUD_PIECES || hud_rows > crate::options::advanced::ROW_SLOTS
         {
             return Err(format!(
-                "mod.toml: hud_pieces: the HUD page has room for {MOST_HUD_PIECES} pieces and {} rows besides the one for the defaults; the mod lists {} pieces of {hud_rows} rows",
-                crate::options::advanced::ROW_SLOTS - 1,
+                "mod.toml: hud_pieces: the HUD page has room for {MOST_HUD_PIECES} pieces and {} rows; the mod lists {} pieces of {hud_rows} rows",
+                crate::options::advanced::ROW_SLOTS,
                 hud_pieces.len()
             ));
         }
-        // The rows after them: the HUD row, and the row that sets the values back to the defaults.
-        let rows = 1 + settings.len() + usize::from(!hud_pieces.is_empty()) + 1;
+        // The rows after them: the HUD row.
+        let rows = 1 + settings.len() + usize::from(!hud_pieces.is_empty());
         if rows > crate::options::advanced::ROW_SLOTS {
             return Err(format!(
                 "mod.toml: the mod's page has room for {} rows; its {} settings and the HUD row need {rows}",
@@ -931,9 +931,7 @@ mod tests {
                 .to_owned(),
             // Inputs of a course builder.
             "[[programs]]\nfile = \"b.wasm\"\napi = 1\nhud_inputs = [\"damage\"]\n".to_owned(),
-            // Three pieces of four rows do not fit the HUD page's twelve rows with the defaults row.
-            format!("{UI}{}{}{}", piece("a"), piece("b"), piece("c")),
-            // Four pieces do not fit either.
+            // Four pieces of four rows do not fit the HUD page's twelve rows.
             format!(
                 "{UI}{}{}{}{}",
                 piece("a"),
