@@ -308,7 +308,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                             editor.message = "the camera is at that view".to_owned();
                         }
                         None => {
-                            editor.refuse("not a view: five numbers expected (x y z yaw pitch)")
+                            editor.refuse("not a view: five numbers expected (x y z yaw pitch)");
                         }
                     }
                 }
