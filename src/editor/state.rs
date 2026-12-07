@@ -299,6 +299,8 @@ pub struct Editor {
     /// The lines of the stage just saved (kept beside the course `rebase` holds): the editor goes on
     /// with them.
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+    /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
+    pub reapply_lines: Vec<u32>,
     /// The line the panel ends with is to stay through the next load of the scene.
     pub keep_message: bool,
     /// The kinds of `localdat`'s 256 textures (0 for none).

@@ -714,6 +714,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         fresh_blank: false,
         rebase: None,
         rebase_lines: None,
+        reapply_lines: Vec::new(),
         keep_message: false,
         base_table,
         extras,
@@ -1426,9 +1427,17 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
     let form = editor.form.clone();
     match form.kind {
         NewKind::Copy => super::panel::save_stage(editor, &form.name, &form.display, true),
+        // A stage a road line was applied to is made as it is now (its lines and map with it).
+        NewKind::Flat
+            if editor.session.lines().iter().any(|l| {
+                matches!(l.spec, rc2k_core::stage_edit::lines::Spec::Road(_)) && l.is_built()
+            }) =>
+        {
+            super::panel::save_stage(editor, &form.name, &form.display, true)
+        }
         NewKind::Flat => {
             let course = flat_course(&editor.image, &editor.extras_to_save()?, form.span)?;
-            super::panel::put_stage(editor, &form.name, &form.display, course, true, None)
+            super::panel::put_stage(editor, &form.name, &form.display, course, true, None, None)
         }
     }
 }
@@ -1499,8 +1508,15 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;
+    let tool = (editor.lines.current, editor.lines.poles, editor.lines.road);
     editor.lines = super::lines::LineTool::default();
     if lines.is_some() {
+        // The line being edited stays the one (the road line's Apply rebuilds the stage under it).
+        (editor.lines.current, editor.lines.poles, editor.lines.road) = tool;
+        editor.lines.current = editor
+            .lines
+            .current
+            .filter(|&id| editor.session.line(id).is_some());
         // The scene is made from the course the editor holds, whose faces the lines' are among.
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
@@ -2336,6 +2352,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             {
                 return Ok(());
             }
+            super::lines::reapply(editor);
             super::program::poll(editor);
             editor.refresh_nearby();
             if editor.check_structure {

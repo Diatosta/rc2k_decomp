@@ -316,7 +316,29 @@ pub(super) fn save_stage(
         &file,
     )
     .map_err(|e| e.0)?;
-    put_stage(editor, name, display, file, new, lines)
+    let map = road_map(editor)?;
+    put_stage(editor, name, display, file, new, lines, map.as_deref())
+}
+
+/// The route map of the stage's road line, when it has one that was applied (the course on the
+/// editor is what the line made, so the map is the line's).
+fn road_map(editor: &Editor) -> Result<Option<Vec<u8>>, String> {
+    use rc2k_core::stage_edit::lines::Spec;
+    let Some((line, Spec::Road(road))) = editor
+        .session
+        .lines()
+        .iter()
+        .find(|l| matches!(l.spec, Spec::Road(_)))
+        .map(|l| (l, l.spec))
+    else {
+        return Ok(None);
+    };
+    if !line.is_built() {
+        return Ok(None);
+    }
+    rc2k_core::stage_edit::road_line::build(line, &road)
+        .map(|built| Some(built.map))
+        .map_err(|e| e.0)
 }
 
 /// The course `file` saved as the stage `name` of the mod named in the panel, the editor going on
@@ -328,6 +350,7 @@ pub(super) fn put_stage(
     file: Vec<u8>,
     new: bool,
     lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+    map: Option<&[u8]>,
 ) -> Result<String, String> {
     // The sections are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
@@ -340,6 +363,7 @@ pub(super) fn put_stage(
         save::StageFiles {
             course: &file,
             lines: lines.as_ref(),
+            map,
             details: &details,
         },
         new,

@@ -32,9 +32,13 @@ pub const COURSE: &str = "cdat00c";
 /// `localdat`.
 pub const PREFS: &str = "localdat";
 
+/// The stage's own route map inside its folder: the file the game reads as `files\maps\mapNN.sq`
+/// (NN the base stage's number) while the stage is selected.
+pub const MAP: &str = "map.sq";
+
 /// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
 /// looks (`super::sections::is_look_file`).
-const FILES: [&str; 4] = [MANIFEST, COURSE, PREFS, super::sections::FILE];
+const FILES: [&str; 5] = [MANIFEST, COURSE, PREFS, MAP, super::sections::FILE];
 
 /// The first and the last picture number a stage's own pictures may have: numbers of the game's
 /// first picture folder that the game has no picture for (and that a picture's alpha partner,

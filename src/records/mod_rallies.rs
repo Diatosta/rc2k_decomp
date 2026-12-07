@@ -704,6 +704,7 @@ mod tests {
             archive: false,
             under: String::new(),
             has_prefs: false,
+            has_map: false,
             has_sections: false,
             pictures: Vec::new(),
         });

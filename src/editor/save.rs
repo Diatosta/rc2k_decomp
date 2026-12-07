@@ -156,6 +156,7 @@ pub fn save_stage(
     let StageFiles {
         course,
         lines,
+        map,
         details,
     } = files;
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
@@ -186,6 +187,11 @@ pub fn save_stage(
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
     }
     write_lines(&folder.join(LINES_FOLDER).join(name), lines)?;
+    if let Some(map) = map {
+        // The stage's own route map (a stage with none is shown the base stage's).
+        let file = stage_folder.join(stage::MAP);
+        std::fs::write(&file, map).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
         "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}{}",
@@ -193,6 +199,9 @@ pub fn save_stage(
         lines.map_or_else(String::new, |l| format!(
             ", with its lines kept ({} bytes beside it)",
             l.base.len() + l.list.len()
+        )) + &map.map_or_else(String::new, |m| format!(
+            ", and its route map ({} bytes)",
+            m.len()
         )),
         seen_note(made)
     ))
@@ -205,6 +214,8 @@ pub struct StageFiles<'a> {
     pub course: &'a [u8],
     /// The lines kept beside the course.
     pub lines: Option<&'a Sidecar>,
+    /// The stage's own route map (`map.sq`), when it has one.
+    pub map: Option<&'a [u8]>,
     /// What the stage's manifest sets over its base stage's.
     pub details: &'a StageDetails,
 }

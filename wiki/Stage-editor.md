@@ -409,6 +409,32 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   A line that would take the course past the game's room for faces is refused naming the line. In a course a mod's program builds
   (the connected rally's join editor) the tool has the same limits as the New object tool: the course is changed by the mode's entries alone.
 
+### The road line
+
+In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *New lines are* and lay a line of points: it is the
+middle of the stage's road, laid on the stage's plane even beyond the ground the new stage has (that is only a strip). The tool draws the road's
+edge and its verge's along the line. **Apply makes the whole stage again around the line**:
+
+- the **road** (a face a few metres long across the whole road), a **verge** each side and **flat ground** beyond, out to 32 m past the verge, the
+  looks being the road, verge and ground pictures of the line's settings (taken from the stage's own, "Take the looks from the stage as it is now",
+  or any texture of the stage's list); the ground is narrower where the inside of a bend or another part of the road leaves no more room (inside a very tight bend, a hairpin, a small gap is left in the ground at the bend's centre);
+- the **route**: a run-up of seven checkpoints along the line's first direction, the start line at the first point, checkpoints about 8 m apart,
+  splits at the spacing set (at most 14, the game's 16 timed places with the start and finish), the finish line at the last point and a run-out of seven
+  checkpoints, both ways; the first car starts among the run-up's checkpoints as on any stage;
+- **replay cameras** beside the road every 24 checkpoints, and the **route map** (the game's map format at its scale, the route drawn in orange with
+  the start, splits and finish marked, saved with the stage as `map.sq` and read in place of the base stage's map while the stage is selected; the
+  markers carry its places).
+
+Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
+point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
+width plus its verge (about 10 m for the defaults)**, when it **comes within about twice that of another part of itself** (a hairpin's two arms need
+about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
+map's 19 km, or when the course would hold more faces than the game does. A stage has one road line. Road lines are only for stages made with New
+stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
+The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). **Applying has no undo**: the
+stage is made again and the history starts anew; the line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are to be applied
+again. Save keeps the line with the stage (`stage_lines`) and writes `map.sq` beside the course.
+
 **Lines and "Save the stage".** A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
 (the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of
 the stage's course file, then the edit list over `lines.base` that adds what the lines made, takes away what they cut and holds the lines).
@@ -556,7 +582,7 @@ A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod hold
 | `cdat00c` | The course, unpacked, in the game's own file format ([Course files](Course-files)). |
 | `localdat` | (Optional.) Settings laid over the base stage's, as `srclvls/levelNN/localdat` is. |
 
-The new stage is driven **as its base stage**: its texts, map, pictures, co-driver, class times, light, fog,
+The new stage is driven **as its base stage**: its texts, map (unless the stage has its own `map.sq`, as a road line's stage does), pictures, co-driver, class times, light, fog,
 sky, textures and objects (`localdat`) are the base stage's, and only the course is the mod's. A
 stage of a mod is raced from a [rally of the mod](Mods#rallies-made-of-the-games-stages) that names it
 (`stage = "name"`, or `stage = "mod:name"` for another mod's), or opened again in the editor (the stage choice
@@ -594,7 +620,7 @@ The Tools window's **Stage details** button (under "Extras") opens a window with
 - A blank field is the base stage's (the fields show "base's" as their hint). A refusal under the fields says which figure is not right and why.
 - "Save the details" writes the manifest of a stage already in the mod; for a new stage the details are written when it is created, and with every later save of the stage.
 
-The name, the map picture, the wind and the weather's words of the page, the computer drivers' times (made for the championship's events only, which a stage of a mod is not part of) and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
+The name, the map picture (a road line's stage has its own route map, `map.sq`), the wind and the weather's words of the page, the computer drivers' times (made for the championship's events only, which a stage of a mod is not part of) and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
 
 ## Sections: look and weather along a stage
 
@@ -722,7 +748,7 @@ file); an added face must be a drawn face (type byte below 16) with corners at d
 in the course area of a mod, so it counts in the mod's fingerprint: a replay made with it is played
 back only with the same edit.
 
-A `[[line]]` (the Lines tool's) keeps a line: `id`, `kind` (`"fence"` or `"poles"`), the settings of the kind (a fence: `texture`, `height`
+A `[[line]]` (the Lines tool's) keeps a line: `id`, `kind` (`"fence"`, `"poles"` or `"road"`), the settings of the kind (a road: `road`, `verge` and `ground` (looks), `half_width`, `verge_width`, `split_every` in millimetres; a fence: `texture`, `height`
 and `spacing` in millimetres, `solid`; poles: `object` (the object kind), `spacing`, `offset`, `turn`, `across`), its `points` (`x`, `z` in whole millimetres,
 `height` in millimetres when fixed, `smooth`), the faces it made as `owned` runs (first number, count) with a `hashes` string (eight hexadecimal
 digits of check number a face), `kept` (faces edited by hand that were kept), `replaced` (the stage's own faces a solid fence cut and took away) and `made_for` (a number of the points and settings the faces are of).

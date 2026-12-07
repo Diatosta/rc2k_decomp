@@ -1163,6 +1163,8 @@ pub struct ModStage {
     pub under: String,
     /// Whether the stage has settings of its own (`localdat`) to lay over its base stage's.
     pub has_prefs: bool,
+    /// Whether the stage has a route map of its own (`map.sq`).
+    pub has_map: bool,
     /// Whether the stage is cut into sections (`sections.toml`).
     pub has_sections: bool,
     /// The pictures of the stage that a variant in force stands in for: the picture's file name
@@ -1211,6 +1213,10 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
                 has_prefs: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,
                     rc2k_core::mods::stage::PREFS,
+                )),
+                has_map: accepted.keys.contains(&rc2k_core::mods::stage::key(
+                    &def.id,
+                    rc2k_core::mods::stage::MAP,
                 )),
                 has_sections: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,

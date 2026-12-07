@@ -34,19 +34,19 @@ pub const MOST_SPAN: usize = 4000;
 /// Checkpoints between two timed places, about: how many splits a stage of a length has.
 const SPLIT_EVERY: usize = 30;
 /// Checkpoints between two replay cameras.
-const CAMERA_EVERY: usize = 24;
+pub(super) const CAMERA_EVERY: usize = 24;
 /// How far the replay cameras stand from the road's middle and above it, in units.
-const CAMERA_SIDE: i32 = 14;
-const CAMERA_HEIGHT: i32 = 3;
+pub(super) const CAMERA_SIDE: i32 = 14;
+pub(super) const CAMERA_HEIGHT: i32 = 3;
 /// The route marker's two figures for the computer drivers about the bend (8 is none), and the
 /// two bytes the game's own markers all have.
-const STRAIGHT: u8 = 8;
-const MARK_18: u8 = 16;
-const MARK_24: u8 = 1;
+pub(super) const STRAIGHT: u8 = 8;
+pub(super) const MARK_18: u8 = 16;
+pub(super) const MARK_24: u8 = 1;
 /// The ground face a marker names.
-const NAMED: usize = 0x3C;
+pub(super) const NAMED: usize = 0x3C;
 /// The route marker's figures (offsets).
-const BEND: usize = 0x0A;
+pub(super) const BEND: usize = 0x0A;
 
 /// What a flat stage is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +88,44 @@ pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
     Some((commonest(true)?, commonest(false)?))
 }
 
+/// The looks of a stage's road, of its verge (the commonest look among the driven faces that touch
+/// a road face of the route) and of its ground, found by what the stage has. The verge is the
+/// ground's when no face touches the road. `None` as for `looks_of`.
+pub fn looks_of_three(image: &CourseImage) -> Option<(Look, Look, Look)> {
+    let (road, ground) = looks_of(image)?;
+    let route = super::check::route(image, CHAIN);
+    let mut on_route = std::collections::HashSet::new();
+    let mut road_points = std::collections::HashSet::new();
+    for &marker in &route {
+        let named = dword(&image.faces[marker as usize], NAMED) as usize;
+        if let Some(face) = image.faces.get(named).filter(|f| is_drawn(f)) {
+            on_route.insert(named);
+            road_points.extend(super::look::corner_points(face));
+        }
+    }
+    let mut counts: std::collections::BTreeMap<Look, usize> = std::collections::BTreeMap::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        let driven = is_drawn(face)
+            && face[1] != 0
+            && Look::of(face).switches & super::look::NOT_DRIVEN_ON == 0;
+        if driven
+            && !on_route.contains(&n)
+            && super::look::corner_points(face)
+                .iter()
+                .any(|p| road_points.contains(p))
+        {
+            *counts.entry(plain(Look::of(face))).or_default() += 1;
+        }
+    }
+    let verge = counts
+        .into_iter()
+        .max_by_key(|&(_, n)| n)
+        .map_or(ground, |(look, _)| look);
+    Some((road, verge, ground))
+}
+
 /// `look` without the bits that make a face a wall, which a road or a field is not.
-fn plain(look: Look) -> Look {
+pub(super) fn plain(look: Look) -> Look {
     look.with_switches(0, WALL_A | WALL_B)
 }
 
@@ -111,7 +147,7 @@ fn checkpoint_x(k: usize) -> i32 {
     (k as i32) * TILE
 }
 
-fn marker(kind: u8, point: u32, ground: u32) -> FaceBytes {
+pub(super) fn marker(kind: u8, point: u32, ground: u32) -> FaceBytes {
     let mut face = [0u8; FACE];
     face[0] = MARKER;
     face[1] = kind;
@@ -239,12 +275,24 @@ impl Maker {
     }
 }
 
-/// The header of a made course: the game's files' marker word and the unset face numbers.
-fn header() -> [u8; HEADER] {
+/// Where the header says the editor made the course (the game reads nothing there), and what it says.
+const MADE_AT: usize = 0xF0;
+const MADE_TAG: &[u8; 16] = b"rc2k new stage\0\0";
+
+/// The header of a made course: the game's files' marker word, the unset face numbers and the
+/// tag that says the editor made the course.
+pub(super) fn header() -> [u8; HEADER] {
     let mut h = [0u8; HEADER];
     h[..4].copy_from_slice(b"sout");
     h[0x14..0x2C].fill(0xFF);
+    h[MADE_AT..MADE_AT + MADE_TAG.len()].copy_from_slice(MADE_TAG);
     h
+}
+
+/// Whether the course is one the editor made from nothing (a flat stage or a road line's): a stage
+/// of the game, or a copy of one, has no such tag.
+pub fn made_here(image: &CourseImage) -> bool {
+    image.header[MADE_AT..MADE_AT + MADE_TAG.len()] == MADE_TAG[..]
 }
 
 /// A flat stage as `spec` says: faces, points and both routes; `pack` makes the file.
