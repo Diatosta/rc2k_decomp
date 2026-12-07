@@ -781,8 +781,9 @@ fn sample_heights(
 }
 
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
-/// picture) from the ground up by the height, and with `solid` the ground faces the line crosses
-/// cut along it (`lines_cut`), so that the car meets a wall there. `cuttable` says which faces of
+/// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
+/// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
+/// along it (`lines_cut`). `cuttable` says which faces of
 /// the course may be cut, `named` holds the faces the markers name as their ground.
 pub fn build_fence(
     line: &Line,
