@@ -353,7 +353,7 @@ const TOPICS: [Topic; 15] = [
             ),
             Block::Heading("Several mods"),
             Block::Text(
-                "When more than one mod, in force or only installed, keeps sections for a stage of the game, the window lists them with their number of sections and the one the race uses (the first in force; a later one is left out, as the mods page says). Click one to load its sections for editing; Ctrl+S saves into that mod.",
+                "When more than one mod, in force or only installed, keeps sections for a stage of the game, the window lists them with their number of sections and the one the race uses (the first in force; a later one is left out, as the mods page says). Click one to load its sections for editing; Ctrl+S saves into that mod. The window always shows the list on a stage of the game, with a name field and two buttons: \"Start from the stage's own (a new mod)\" drops the sections shown and opens one plain section in the stage's own look, and \"Copy into a new mod\" puts the sections being edited into the new mod; Ctrl+S then makes the mod and saves into it (a name that is not a mod's, or is taken by an installed mod, is refused with the reason). Switch the new mod on in the advanced options to race it; while another mod in force has sections for the stage, that one is read first.",
             ),
             Block::Heading("Saving"),
             Block::Text(
