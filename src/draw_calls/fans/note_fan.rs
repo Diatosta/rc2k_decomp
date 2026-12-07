@@ -92,6 +92,41 @@ fn note_fan(part: &PartScratch, vertices: &[crate::render::rasteriser::Vertex]) 
     });
 }
 
+#[cfg(debug_ui)]
+/// A fan of the program's own drawn with the picture `texture` (`texture_store::levels::make_picture_level`)
+/// and the render states `part` has now with `changes` set over them: the states the game's own
+/// drawing goes on with are left as they were.
+pub fn draw_picture_fan(
+    part: &PartScratch,
+    vertices: &[crate::render::rasteriser::Vertex],
+    texture: TextureNote,
+    changes: &[(u32, u32)],
+) {
+    if vertices.len() < 3 {
+        return;
+    }
+    let mut words = crate::draw_calls::states::render_cache::all_kept(part);
+    for &(state, value) in changes {
+        words[state as usize] = value;
+    }
+    let mut bounds = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for v in vertices {
+        let (x, y) = (f32::from_bits(v[0]), f32::from_bits(v[1]));
+        bounds = (
+            bounds.0.min(x),
+            bounds.1.min(y),
+            bounds.2.max(x),
+            bounds.3.max(y),
+        );
+    }
+    note(part, |pending| {
+        let states = pending.shared_states.of(words);
+        pending
+            .noted
+            .push_fan(vertices, states, Some(texture), bounds);
+    });
+}
+
 /// Surface `surface`'s level, as the last fan with it read it while no level has been made or let
 /// go since.
 fn level_of(pending: &mut Pending, surface: usize) -> Option<LevelFacts> {
