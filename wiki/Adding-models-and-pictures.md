@@ -110,3 +110,12 @@ A model file is the game's own `.ro3`: a header, the points (16.16 fixed point),
 texture word, the face's normal number, then for each corner its point, its place in the picture in 16.16 pixels and its
 normal number) and the normals (three floats each). Other converters (glTF, OBJ) need a writer for this format that also
 sets the texture words as above; the add-on's `build_ro3` is the reference.
+
+## A test pack to try it with
+
+`tools/test_assets/make_pack.py` makes a small pack, `rc2k_test_pack`, from nothing but the script (run it with
+Blender: `blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`): a crate, a traffic cone and
+a sign board on a post, which a car hits (`behaves_like = 3`), and three pictures made in the script, a checker, stripes
+and an arrow. `tools/test_assets/rc2k_test_map/` is a mod that needs the pack and puts the three models on the road
+near the start of stage 4-3 (stage 73). Copy both into `mods/`, switch the pack on and then the map, and race the stage.
+
