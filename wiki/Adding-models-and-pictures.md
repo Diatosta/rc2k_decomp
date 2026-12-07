@@ -42,7 +42,11 @@ name = "post"                  # id: roadside/post
 title = "Marker post"          # what the editor lists it as (default: the name)
 file = "models/post.ro3"       # default: models/<name>.ro3
 pictures = ["stripes"]
-behaves_like = 3               # the game's object kind whose record the model takes (what a car hits)
+behaves_like = 3               # optional: the game's object kind whose record the model starts from
+hit = "shakes"                 # optional: none, solid, shakes, falls, rises, touches or flashes
+reach = "outline"              # optional: centre (only the place it stands on) or outline (every point of it)
+sound = 4                      # optional: the sound of a touch, 0 to 11
+fades_at = 120                 # optional: the distance it is drawn to (0: always)
 
 [[picture]]
 name = "stripes"               # id: roadside/stripes
@@ -59,8 +63,16 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
 - What a car hits is the model's **points** (a car is stopped when a point of the object is inside it), and which
   objects are hit at all, how they are drawn and how they react is in a record each object kind has. An added model has no
   record of its own: `behaves_like` names one of the game's object kinds (below 800; see [Object files](Object-files)) and
-  the model takes that kind's record. Without it a car passes through the model. Give a model that is to be hit enough
-  points where the car goes (the game's trees have a ring of them).
+  the model takes that kind's record. Without it (and without `hit`) a car passes through the model. Over the record the
+  model may name what the kind's record does by name: `hit`, `reach`, `sound` and `fades_at`, as described in
+  [Object files](Object-files#what-a-kinds-record-does) (without `behaves_like` the record starts from nothing hit, its
+  outline tried; a `reach` the response has no kind for, a sound past 11 or a distance past 65535 refuses the mod with the
+  reason). The properties can also be changed in the stage editor: choose the model in the New object list (or select one
+  placed) and the Item panel's "Object properties" shows them; for a model of a mod in a folder they are edited there, one
+  undo step each, and written into `assets.toml` when saved (Ctrl+S; the file is read and written as a table, so
+  comments in it are not kept); the race uses them from the next start after the editor is closed. The game's own kinds are
+  shown there but not changed. Give a model that is to be hit enough points where the car goes (the game's trees have a
+  ring of them), or use `reach = "centre"` for a small one.
 - Files in `models/` and `pictures/` must be named by the list; the list must name files the mod has.
 - Models change how the game plays (a car hits them) and the pictures are part of what a replay is played with: the
   list, the models and the pictures are all in the mod's fingerprint. A replay or saved game that used the mod is played
@@ -99,9 +111,10 @@ Step by step:
    64 corners (triangles and quads are the usual).
 2. UV-unwrap it (the active UV map is used; v runs up as in Blender) and give each face a material whose Image Texture
    node feeds Base Color. Images are scaled to 256 x 256.
-3. Give the object custom properties: `rc2k_behaves_like` (a number below 800: the game's object kind whose record the
-   model takes, so a car hits it as it hits that object; without it a car passes through) and, if you like, `rc2k_title`
-   (what the editor lists it as).
+3. Give the object custom properties: `rc2k_hit` ("none", "solid", "shakes", "falls", "rises", "touches" or
+   "flashes"), `rc2k_reach` ("centre" or "outline"), `rc2k_sound` (0 to 11), `rc2k_fades_at` (the distance it is drawn
+   to) and, if you like, `rc2k_behaves_like` (a number below 800: the game's object kind whose record the model starts
+   from; without any of these a car passes through) and `rc2k_title` (what the editor lists it as).
 4. Export into `mods/<pack id>/`. A mod that makes stages names the pack in its `depends`.
 5. Switch the pack on in the game's mods page, open the stage editor, choose New object, find the model (last in the list,
    "from mod ...") and click the ground.
@@ -114,7 +127,8 @@ sets the texture words as above; the add-on's `build_ro3` is the reference.
 ## A test pack to try it with
 
 The sample mod `rc2k_test_pack` (in the repository's `mods/`, and in a built game's `mods` folder) is a small pack: a
-crate, a traffic cone and a sign board on a post, which a car hits (`behaves_like = 3`), and three pictures, a checker,
+crate that shakes where any point of it is under the car, a traffic cone that is knocked away when the car is over its foot
+and a sign board on a post that is a wall (`hit` and `reach` in its `assets.toml`), and three pictures, a checker,
 stripes and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. It is made
 from nothing but a script, `tools/test_assets/make_pack.py` (run it with Blender:
 `blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`), which is an example of making a pack

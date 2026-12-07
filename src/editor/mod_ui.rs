@@ -130,16 +130,21 @@ impl Editor {
             || self.modes.document_dirty()
             || self.refs.dirty
             || self.sections.unsaved()
+            || self.kind_props.unsaved()
     }
 
     /// Whether undo has a step to take back.
     pub fn can_undo(&self) -> bool {
-        self.session.can_undo() || self.modes.undo_owner() == Some(Owner::Document)
+        self.session.can_undo()
+            || self.modes.undo_owner() == Some(Owner::Document)
+            || self.kind_props.can_undo(self.session.steps())
     }
 
     /// Whether redo has a step to do again.
     pub fn can_redo(&self) -> bool {
-        self.session.can_redo() || self.modes.redo_owner() == Some(Owner::Document)
+        self.session.can_redo()
+            || self.modes.redo_owner() == Some(Owner::Document)
+            || self.kind_props.can_redo(self.session.steps())
     }
 }
 

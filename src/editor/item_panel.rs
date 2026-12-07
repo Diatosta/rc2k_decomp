@@ -38,6 +38,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
         selection(ui, editor);
         turn_section(ui, editor);
     }
+    super::kind_props::section(ui, editor);
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }

@@ -9,6 +9,11 @@
 //! pictures = ["stripes", "other/bark"]   # optional: the pictures its faces name, see below
 //! behaves_like = 3                    # optional: the game's object kind whose record (what a car hits)
 //!                                     # the model takes; none: a car passes through it
+//! hit = "shakes"                      # optional, over the record: "none", "solid", "shakes", "falls",
+//!                                     # "rises", "touches" or "flashes" (wiki: Object files)
+//! reach = "outline"                   # optional: "centre" (the place it stands on) or "outline" (its points)
+//! sound = 4                           # optional: the sound of a touch, 0 to 11
+//! fades_at = 120                      # optional: the distance past which it is not drawn, 0 for never
 //!
 //! [[picture]]
 //! name = "bark"                       # `<mod id>/bark`
@@ -29,6 +34,7 @@
 //! named as the game's models do, by its number, and passes unchanged.
 
 use super::id::{BadName, ModId, check_name};
+use crate::scene::kind_props::{Hit, Overrides, Props, Reach, SOUNDS};
 use serde::Deserialize;
 use std::ops::RangeInclusive;
 
@@ -52,6 +58,14 @@ pub const LOCAL_FLAG: u32 = 0x8000;
 const MODEL_FACES_AT: usize = 0x2C;
 /// The game's folder of the files of added models and pictures.
 const GAME_FOLDER: &str = "files/s/extr/";
+
+/// What a model with no `behaves_like` starts from: nothing hit, its outline tried once it is.
+pub const PLAIN: Props = Props {
+    hit: Hit::None,
+    reach: Reach::Outline,
+    sound: 0,
+    fades_at: 0,
+};
 
 /// The folders of a mod's added models and pictures.
 pub const MODELS_FOLDER: &str = "models/";
@@ -100,6 +114,10 @@ struct ModelText {
     #[serde(default)]
     pictures: Vec<String>,
     behaves_like: Option<u32>,
+    hit: Option<Hit>,
+    reach: Option<Reach>,
+    sound: Option<u32>,
+    fades_at: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +139,8 @@ pub struct AddedModel {
     pub pictures: Vec<String>,
     /// The game's object kind whose record it takes.
     pub behaves_like: Option<u32>,
+    /// The record's named properties it sets over that record.
+    pub props: Overrides,
 }
 
 /// A picture a mod adds.
@@ -225,7 +245,40 @@ impl Added {
                     MODEL_KINDS.start()
                 )));
             }
+            let props = Overrides {
+                hit: m.hit,
+                reach: m.reach,
+                sound: m
+                    .sound
+                    .map(|v| {
+                        u8::try_from(v).ok().filter(|&n| n < SOUNDS).ok_or_else(|| {
+                            fail(format!(
+                                "the model {}: sound {v} is past the game's sounds (0 to {})",
+                                m.name,
+                                SOUNDS - 1
+                            ))
+                        })
+                    })
+                    .transpose()?,
+                fades_at: m
+                    .fades_at
+                    .map(|v| {
+                        u16::try_from(v).map_err(|_| {
+                            fail(format!(
+                                "the model {}: fades_at {v} is past {}",
+                                m.name,
+                                u16::MAX
+                            ))
+                        })
+                    })
+                    .transpose()?,
+            };
+            // What is named alone (a reach the response lacks) is known before any record is.
+            props
+                .apply(PLAIN)
+                .map_err(|e| fail(format!("the model {}: {e}", m.name)))?;
             added.models.push(AddedModel {
+                props,
                 behaves_like: m.behaves_like,
                 title: m.title.unwrap_or_else(|| m.name.clone()),
                 name: m.name,
@@ -235,6 +288,131 @@ impl Added {
         }
         Ok(added)
     }
+}
+
+/// The key a line sets (`key = ...`), if it is such a line.
+fn key_of(line: &str) -> Option<&str> {
+    let (key, _) = line.split_once('=')?;
+    let key = key.trim();
+    (!key.is_empty() && !key.starts_with('#') && !key.starts_with('[')).then_some(key)
+}
+
+/// The part of a line from its comment on (with the blanks before it), if it has one: a `#` outside
+/// a string.
+fn comment_of(line: &str) -> &str {
+    let mut quoted = false;
+    for (at, c) in line.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '#' if !quoted => return &line[line[..at].trim_end().len()..],
+            _ => {}
+        }
+    }
+    ""
+}
+
+/// The text of a mod's `assets.toml` with the named properties of the model `name` set (the ones
+/// `wanted` names) and taken away (the ones it does not): only those lines of that model change, in
+/// place; a new key goes after the model's last line. Everything else, comments and order
+/// included, stays as written. Refused: a file that is not a list, a model it does not have.
+pub fn set_model_props(text: &str, name: &str, wanted: &Overrides) -> Result<String, String> {
+    let fail = |why: String| format!("{FILE}: {why}");
+    let parsed: FileText = toml::from_str(text).map_err(|e| fail(e.to_string()))?;
+    if !parsed.model.iter().any(|m| m.name == name) {
+        return Err(fail(format!("there is no model {name}")));
+    }
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+    // The model's block: from its header to the next table header.
+    let is_header = |l: &str| l.trim_start().starts_with('[');
+    let mut found = None;
+    let mut at = 0;
+    while at < lines.len() {
+        if lines[at].trim_start().starts_with("[[model]]") {
+            let end = (at + 1..lines.len())
+                .find(|&k| is_header(&lines[k]))
+                .unwrap_or(lines.len());
+            let named = lines[at + 1..end].iter().any(|l| {
+                key_of(l) == Some("name")
+                    && toml::from_str::<toml::Table>(l)
+                        .is_ok_and(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))
+            });
+            if named {
+                found = Some((at, end));
+                break;
+            }
+            at = end;
+        } else {
+            at += 1;
+        }
+    }
+    let (start, mut end) =
+        found.ok_or_else(|| fail(format!("model {name} is not written as a [[model]] table")))?;
+    let values: [(&str, Option<String>); 4] = [
+        ("hit", wanted.hit.map(|h| format!("\"{}\"", h.name()))),
+        ("reach", wanted.reach.map(|r| format!("\"{}\"", r.name()))),
+        ("sound", wanted.sound.map(|v| v.to_string())),
+        ("fades_at", wanted.fades_at.map(|v| v.to_string())),
+    ];
+    let mut added: Vec<(&str, String)> = Vec::new();
+    for (key, value) in values {
+        let place = (start + 1..end).find(|&k| key_of(&lines[k]) == Some(key));
+        match (place, value) {
+            (Some(k), Some(v)) => {
+                let line = &lines[k];
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let eol = &line[line.trim_end_matches(['\r', '\n']).len()..];
+                let body = line.trim_end_matches(['\r', '\n']);
+                let comment = comment_of(body);
+                lines[k] = format!("{indent}{key} = {v}{comment}{eol}");
+            }
+            (Some(k), None) => {
+                lines.remove(k);
+                end -= 1;
+            }
+            (None, Some(v)) => added.push((key, v)),
+            (None, None) => {}
+        }
+    }
+    if !added.is_empty() {
+        // After the model's last line that is not blank or a comment.
+        let last = (start..end)
+            .rev()
+            .find(|&k| {
+                let t = lines[k].trim();
+                !t.is_empty() && !t.starts_with('#')
+            })
+            .unwrap_or(start);
+        let eol = if lines[last].ends_with("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        if !lines[last].ends_with('\n') {
+            lines[last].push_str(eol);
+        }
+        for (n, (key, v)) in added.into_iter().enumerate() {
+            lines.insert(last + 1 + n, format!("{key} = {v}{eol}"));
+        }
+    }
+    let out = lines.concat();
+    // What was written must read back as the model with exactly these properties.
+    let back: FileText =
+        toml::from_str(&out).map_err(|e| fail(format!("the edit made it unreadable: {e}")))?;
+    let model = back
+        .model
+        .iter()
+        .find(|m| m.name == name)
+        .ok_or_else(|| fail("the edit lost the model".to_owned()))?;
+    let same = model.hit == wanted.hit
+        && model.reach == wanted.reach
+        && model.sound == wanted.sound.map(u32::from)
+        && model.fades_at == wanted.fades_at.map(u32::from);
+    if !same {
+        return Err(fail(format!(
+            "the edit did not give the model {name} the properties asked"
+        )));
+    }
+    Ok(out)
 }
 
 /// A model in force, with its number.
@@ -250,6 +428,26 @@ pub struct ModelAsset {
     pub pictures: Vec<u32>,
     /// The game's object kind whose record it takes.
     pub behaves_like: Option<u32>,
+    /// The record's named properties it sets over that record.
+    pub props: Overrides,
+}
+
+impl ModelAsset {
+    /// `record` (its kind's, after the record `behaves_like` names was copied in) with the named
+    /// properties laid over it. Nothing changes when none is named.
+    pub fn lay_over(&self, record: &mut [u8]) -> Result<(), String> {
+        if self.props.is_empty() {
+            return Ok(());
+        }
+        let mut base = Props::of(record).map_err(|e| e.0.to_owned())?.0;
+        if self.behaves_like.is_none() {
+            base.reach = PLAIN.reach;
+        }
+        self.props
+            .apply(base)?
+            .put(record)
+            .map_err(|e| e.0.to_owned())
+    }
 }
 
 /// A picture in force, with its number.
@@ -338,6 +536,7 @@ impl Assets {
                     file: m.file.clone(),
                     pictures: Vec::new(),
                     behaves_like: m.behaves_like,
+                    props: m.props,
                 });
             }
         }
@@ -518,6 +717,88 @@ mod tests {
         let m = id(mod_id);
         let a = Added::parse(&m, text, keys).unwrap();
         (m, a)
+    }
+
+    #[test]
+    fn named_properties_are_read_checked_and_laid_over_a_record() {
+        let m = id("zed");
+        let with = |extra: &str| {
+            Added::parse(&m, &format!("[[model]]\nname = \"post\"\n{extra}\n"), &KEYS)
+        };
+        let a = with("hit = \"shakes\"\nsound = 4\nfades_at = 120").unwrap();
+        let p = a.models[0].props;
+        assert_eq!(
+            (p.hit, p.reach, p.sound, p.fades_at),
+            (Some(Hit::Shakes), None, Some(4), Some(120))
+        );
+        for bad in [
+            "hit = \"explodes\"",
+            "sound = 12",
+            "fades_at = 70000",
+            "hit = \"falls\"\nreach = \"outline\"",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        let asset = |behaves_like, text: &str| {
+            let a = with(text).unwrap();
+            ModelAsset {
+                id: "zed/post".into(),
+                mod_id: m.clone(),
+                title: String::new(),
+                kind: 800,
+                file: a.models[0].file.clone(),
+                pictures: Vec::new(),
+                behaves_like,
+                props: a.models[0].props,
+            }
+        };
+        // From a plain default a response takes the outline.
+        let mut record = [0u8; 0x80];
+        asset(None, "hit = \"solid\"")
+            .lay_over(&mut record)
+            .unwrap();
+        assert_eq!(record[0x1C], 5);
+        // From a kind's record the reach it had stays when the new response has it.
+        let mut record = [0u8; 0x80];
+        record[0x1C] = 10;
+        record[0x24] = 0x10;
+        asset(Some(1), "hit = \"shakes\"\nsound = 2")
+            .lay_over(&mut record)
+            .unwrap();
+        assert_eq!((record[0x1C], record[0x24]), (3, 0x12));
+        // Nothing named: nothing changes.
+        let mut record = [7u8; 0x80];
+        asset(Some(1), "").lay_over(&mut record).unwrap();
+        assert_eq!(record, [7u8; 0x80]);
+    }
+
+    #[test]
+    fn the_named_properties_change_only_the_models_own_lines() {
+        let text = "# my pack\n\n[[model]]  # first\nname = \"a\"\n# how it is hit\nhit = \"solid\"  # a wall\nsound = 3\npictures = [\n  \"x\", # the skin\n]\n\n# the second\n[[model]]\nname = \"b\"\nhit = \"none\"\n";
+        let wanted = Overrides {
+            hit: Some(Hit::Shakes),
+            fades_at: Some(90),
+            ..Default::default()
+        };
+        let out = set_model_props(text, "a", &wanted).unwrap();
+        let expected = "# my pack\n\n[[model]]  # first\nname = \"a\"\n# how it is hit\nhit = \"shakes\"  # a wall\npictures = [\n  \"x\", # the skin\n]\nfades_at = 90\n\n# the second\n[[model]]\nname = \"b\"\nhit = \"none\"\n";
+        assert_eq!(out, expected);
+        // The other model is edited as well, and the first stays.
+        let b = Overrides {
+            hit: Some(Hit::Solid),
+            sound: Some(2),
+            ..Default::default()
+        };
+        let both = set_model_props(&out, "b", &b).unwrap();
+        assert!(both.starts_with(&expected[..expected.len() - "hit = \"none\"\n".len()]));
+        assert!(both.ends_with("hit = \"solid\"\nsound = 2\n"));
+        assert!(set_model_props(text, "c", &wanted).is_err());
+        // A file with no final newline gets one only where a line is added.
+        let bare = set_model_props("[[model]]\nname = \"a\"", "a", &wanted).unwrap();
+        assert_eq!(
+            bare,
+            "[[model]]\nname = \"a\"\nhit = \"shakes\"\nfades_at = 90\n"
+        );
     }
 
     const KEYS: [&str; 4] = [

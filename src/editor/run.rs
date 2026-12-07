@@ -814,6 +814,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         modes: super::mode::ModState::default(),
         program: None,
         sections,
+        kind_props: super::kind_props::State::default(),
     };
     if let Some(request) = &opening.program {
         let origins = crate::race::program_course::built()
@@ -2386,6 +2387,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             editor.views.prepare(&o, &mut editor.camera);
             show_camera(race, &editor.camera);
             super::sections_ui::sync(race, o.scene, editor)?;
+            super::kind_props::sync(race, o.scene, editor);
             super::place_car::follow_camera(race, o.scene, editor)?;
         }
         silence_controls(o);

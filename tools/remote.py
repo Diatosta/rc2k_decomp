@@ -25,6 +25,7 @@
     remote.py time n                     the arcade's countdown set to n
     remote.py clock n                    the race clock set to n hundredths of a second
     remote.py state                      frames, race flag, menu, item, speed, time, place, cars
+    remote.py lit                        the course faces the car has touched: object slot, kind, contact kind, the bytes a touch moves (turn, count, way, tilt) and the offset a knock gave
     remote.py renderer gpu|gl|software   swaps the 3D's renderer in game (desktop); the answer names the one that runs
     remote.py chat                       the lobby chat box's lines, joined by |
     remote.py clipset FILE / clipget FILE / camframe PGM   the save code page's clipboard set from a file / written to a file, and the stand-in camera's frame (RC2K_FAKE_CAMERA=1; a binary PGM)
@@ -574,7 +575,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

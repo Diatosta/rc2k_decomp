@@ -71,6 +71,22 @@ impl KindRecords {
         Ok(())
     }
 
+    /// The record of kind `kind`. Refused: a kind past the records.
+    pub fn record(&self, kind: usize) -> Result<&[u8], Invalid> {
+        if kind >= KINDS {
+            return Err(Invalid("a kind past the kind records"));
+        }
+        Ok(&self.bytes[kind * RECORD_LEN..(kind + 1) * RECORD_LEN])
+    }
+
+    /// The record of kind `kind`, to change. Refused: a kind past the records.
+    pub fn record_mut(&mut self, kind: usize) -> Result<&mut [u8], Invalid> {
+        if kind >= KINDS {
+            return Err(Invalid("a kind past the kind records"));
+        }
+        Ok(&mut self.bytes[kind * RECORD_LEN..(kind + 1) * RECORD_LEN])
+    }
+
     /// The records' bytes, by kind.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes

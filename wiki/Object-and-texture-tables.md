@@ -36,12 +36,16 @@ A record is `0x80` bytes. The fields the game is known to read:
 
 | Offset | Type | Meaning |
 | --- | --- | --- |
+| `0x1C` | u8 | The **contact kind**: what a car's touch does and what is tried against the car. See [Object files](Object-files#what-a-kinds-record-does). |
 | `0x1D` | u16 | Another object kind to draw in this one's place when it is far away (a simpler model); 0 for none. |
+| `0x1F` | u8 | Not 0: the object is lit from the stage's light table instead of the light gathered around it. |
 | `0x20` | u8 | How the object is turned when drawn. 0: as placed on the course. 1 or 2: always facing the viewer. 4: the object has two shapes, one stored right after the other, and moves between them. 5: turned with the view about the upright axis. |
 | `0x22` | u16 | The distance beyond which the object fades out (and is replaced by the kind at `0x1D`, if any); 0 for never. |
+| `0x24` | u8 | The low four bits: the sound of a touch, 0 .. 11 (0 and 1 are the same; a higher number falls back to 0). |
 
 In the game's files the first twelve bytes hold three i32, and several other single bytes
-up to `0x24` are set; what those mean is not known. Everything from `0x28` on is zero.
+up to `0x24` are set; what those mean is not known (the game does not read them for a roadside
+object). Everything from `0x28` on is zero.
 
 ## Textures: TEXTINFO
 

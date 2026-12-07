@@ -175,6 +175,9 @@ pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
 
 /// Undo: the step made last, of the stage's edits or of an open mode's document.
 pub(super) fn undo(editor: &mut Editor) {
+    if super::kind_props::undo_props(editor, false) {
+        return;
+    }
     if super::sections_ui::undo_sections(editor, false) {
         return;
     }
@@ -187,6 +190,9 @@ pub(super) fn undo(editor: &mut Editor) {
 }
 
 pub(super) fn redo(editor: &mut Editor) {
+    if super::kind_props::undo_props(editor, true) {
+        return;
+    }
     if super::sections_ui::undo_sections(editor, true) {
         return;
     }
@@ -204,6 +210,9 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
     let worked = save_edits_and_document(editor);
     // The reference pictures go beside the edits.
     if let Some(line) = super::reference_images::save(editor) {
+        editor.message = format!("{}; {line}", editor.message);
+    }
+    if let Some(line) = super::kind_props::save(editor) {
         editor.message = format!("{}; {line}", editor.message);
     }
     worked
