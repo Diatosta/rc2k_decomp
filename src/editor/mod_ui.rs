@@ -877,6 +877,12 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
                         available.mod_name
                     )),
                 }
+                if let Err(why) = super::document_file::load_lines(editor) {
+                    editor.refuse(format!(
+                        "{}: the lines are not read, there are none: {why}",
+                        available.mod_name
+                    ));
+                }
             }
             if let (Some(program), Some(open)) =
                 (editor.program.as_mut(), editor.modes.open.as_ref())

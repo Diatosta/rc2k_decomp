@@ -9,6 +9,7 @@ use super::state::Editor;
 use rc2k_core::programs::editor::registration::document_path;
 use rc2k_core::stage_edit::document::Schema;
 use rc2k_core::stage_edit::document::text::{parse_text, write_text};
+use rc2k_core::stage_edit::lines_file;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::ops::ParsedEntry;
 use std::path::PathBuf;
@@ -101,6 +102,75 @@ pub(super) fn holds_entries(
     }
 }
 
+/// Where the lines of the Lines tool are kept beside the document in a mod: the tool's lines
+/// (points and settings) and which entries of the document each made, so that a line is edited and
+/// applied again in a later session, replacing its own entries.
+pub const LINES_TEMPLATE: &str = "programs/lines/{target}.toml";
+
+/// The text of the lines file: the lines and the marks of the entries each made.
+fn lines_text(editor: &Editor) -> Result<String, String> {
+    let built: lines_file::Built = editor
+        .line_entries
+        .iter()
+        .map(|(line, ids)| {
+            let marks = ids
+                .iter()
+                .filter_map(|&id| editor.modes.open.as_ref()?.document.entry(id))
+                .map(|e| lines_file::entry_mark(e.kind, &e.payload))
+                .collect();
+            (*line, marks)
+        })
+        .collect();
+    lines_file::write(
+        editor.stage,
+        editor.session.lines(),
+        &built,
+        &crate::mods::assets(),
+    )
+    .map_err(|e| e.0)
+}
+
+/// The lines of the target put back in the editor, and which of the document's entries each made.
+/// Nothing when the mod has no lines file.
+pub fn load_lines(editor: &mut Editor) -> Result<usize, String> {
+    let Some(open) = editor.modes.open.as_ref() else {
+        return Ok(0);
+    };
+    let (mod_id, target) = (open.mod_id.clone(), open.target.clone());
+    let Some(text) = read(&mod_id, LINES_TEMPLATE, &target)? else {
+        return Ok(0);
+    };
+    let (lines, built) = lines_file::read(&text, &crate::mods::assets())
+        .map_err(|e| format!("{}: {}", LINES_TEMPLATE.replace("{target}", &target), e.0))?;
+    let count = lines.len();
+    editor.session.restore_lines(lines);
+    editor.line_entries.clear();
+    let marks: Vec<(u32, String)> = open_entries(editor)
+        .into_iter()
+        .map(|(id, kind, payload)| (id, lines_file::entry_mark(kind, &payload)))
+        .collect();
+    for (line, wanted) in built {
+        let ids = editor.line_entries.entry(line).or_default();
+        for (id, mark) in &marks {
+            if wanted.contains(mark) {
+                ids.insert(*id);
+            }
+        }
+    }
+    Ok(count)
+}
+
+/// The open mode's document's entries as (id, kind, payload).
+fn open_entries(editor: &Editor) -> Vec<(u32, u16, Vec<u8>)> {
+    editor.modes.open.as_ref().map_or_else(Vec::new, |open| {
+        open.document
+            .entries()
+            .iter()
+            .map(|e| (e.id, e.kind, e.payload.clone()))
+            .collect()
+    })
+}
+
 /// `text` kept as the document of the target: in the mod's folder, or in the store for a mod in an
 /// archive.
 pub(super) fn write_document(
@@ -177,6 +247,12 @@ pub fn load(editor: &mut Editor) -> Result<String, String> {
 /// The dirty documents written into the mod's folder. The line to tell, or the reason nothing (more)
 /// was saved.
 pub fn save(editor: &mut Editor) -> Result<String, String> {
+    // The lines are kept when there are some (or a file of them is there to be emptied).
+    let lines = if editor.session.lines().is_empty() {
+        None
+    } else {
+        Some(lines_text(editor)?)
+    };
     let faces = editor.image.faces.len() as u32;
     let Some(open) = editor.modes.open.as_mut() else {
         return Err("no mode is open".into());
@@ -221,6 +297,10 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
         }
         open.document.mark_saved(&spec.name).map_err(|e| e.0)?;
         saved.push(spec.template.replace("{target}", &target));
+    }
+    if let Some(text) = lines {
+        write_document(&mod_id, LINES_TEMPLATE, &target, &text)?;
+        saved.push(LINES_TEMPLATE.replace("{target}", &target));
     }
     if saved.is_empty() {
         return Ok("nothing to save: the documents are as the files have them".into());

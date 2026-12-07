@@ -373,7 +373,7 @@ tables in its extended course file (`OBJS` and `SKIN`: [Course files](Course-fil
 
 ## Lines
 
-The **Lines** tool (key 5, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is not kept past the session) lays
+The **Lines** tool (key 5, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners cuts, and so lays, only where it is not on the ground's edges) lays
 a line of points on the ground and builds a fence or a row of objects (poles) along it.
 
 - **Laying a line.** Click the ground: the first click starts a line (a fence; tick "New lines are poles" first for a row of objects),

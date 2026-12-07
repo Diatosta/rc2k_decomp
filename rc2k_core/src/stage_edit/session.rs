@@ -874,6 +874,12 @@ impl Session {
         Some(self.push(image, Step::Lines { before, after }))
     }
 
+    /// The lines a course built from a document had when it was saved, put back with no step of
+    /// undo (what they made is in the document, not in the lines).
+    pub fn restore_lines(&mut self, lines: Vec<Line>) {
+        self.list.lines = lines;
+    }
+
     /// Line `id` is noted as built from its present points and settings, with no step of undo: a
     /// course built from a document (a mod's program) holds what a line made in the document, not in
     /// the line.
