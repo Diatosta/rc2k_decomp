@@ -119,15 +119,22 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
         if from == to {
             continue;
         }
-        if is_object(from) && is_object(to) {
+        if is_object(from) {
             // An object moved or turned: its point, its turn and the ground it stands on are all
-            // that differ.
+            // that differ (an object moved and then taken away is taken away).
             let mut same = *from;
             set_dword(&mut same, CORNERS_AT, dword(to, CORNERS_AT));
             same[OBJECT_YAW] = to[OBJECT_YAW];
             set_dword(&mut same, OBJECT_GROUND, dword(to, OBJECT_GROUND));
-            if same == *to && (dword(to, CORNERS_AT) as usize) < edited.points.len() {
+            if is_object(to)
+                && same == *to
+                && (dword(to, CORNERS_AT) as usize) < edited.points.len()
+            {
                 objects.push((n, *to));
+                continue;
+            }
+            if is_hidden_copy(&same, to) {
+                list.removed.insert(n, removal_key(from));
                 continue;
             }
         }
@@ -420,5 +427,12 @@ mod tests {
         let mut other = base.clone();
         other.faces[there][1] = 9;
         assert!(rebuild_between(&base, &other).is_err());
+        // An object turned and then taken away is taken away.
+        let mut gone = base.clone();
+        gone.faces[there][8] = 64;
+        gone.faces[there][0] = 0x80;
+        let rebuilt = rebuild_between(&base, &gone).unwrap();
+        assert_eq!(rebuilt.list.removed.keys().copied().collect::<Vec<_>>(), [there as u32]);
+        assert!(rebuilt.objects.is_empty());
     }
 }
