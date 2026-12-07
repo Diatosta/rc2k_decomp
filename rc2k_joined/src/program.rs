@@ -906,8 +906,32 @@ pub fn second_numbered(
         .required(tag::OUT_ORIGINS)
         .map_err(|e| format!("the origins: {e}"))?;
     let (faces, points) = (image.faces.len(), image.points.len());
+    // The tables the objects put changed: their records (the slots beyond the stage table's and the
+    // pictures beyond the lists, when there are any) go where a block has them, in the order of the
+    // tags.
+    let mut changed: Vec<(u16, Vec<u8>)> = Vec::new();
+    if let Some(tables) = &tables {
+        let mut written = BlockWriter::new();
+        Parts {
+            slots: tables.slots.clone(),
+            pictures: tables.pictures.clone(),
+            ..Parts::default()
+        }
+        .write(&mut written)
+        .map_err(too_long)?;
+        let written = written.finish();
+        let written = Block::parse(&written).map_err(|e| format!("the object tables: {e}"))?;
+        changed = written
+            .records()
+            .map(|r| (r.tag, r.data.to_vec()))
+            .collect();
+        changed.reverse();
+    }
     let mut out = BlockWriter::new();
     for record in block.records() {
+        while let Some((tag, data)) = changed.pop_if(|(tag, _)| *tag < record.tag) {
+            out.record(tag, &data).map_err(too_long)?;
+        }
         let data: Vec<u8> = match record.tag {
             tag::OUT_COURSE => file.clone(),
             tag::OUT_ORIGINS => origin_record.to_vec(),
@@ -922,7 +946,7 @@ pub fn second_numbered(
             .into_bytes(),
             // The base's own list (a base the editor gave back) is not this phase's.
             tag::OUT_SKIPPED => continue,
-            // The tables the objects put changed are written after the others.
+            // The lists the objects put changed are written in their place, from the tables.
             tag::OUT_SLOTS | tag::OUT_PICTURES if tables.is_some() => continue,
             tag::OUT_PREFS if tables.is_some() => {
                 tables.as_ref().map_or_else(Vec::new, |t| t.prefs.clone())
@@ -931,20 +955,8 @@ pub fn second_numbered(
         };
         out.record(record.tag, &data).map_err(too_long)?;
     }
-    if let Some(tables) = &tables {
-        let mut changed = BlockWriter::new();
-        Parts {
-            slots: tables.slots.clone(),
-            pictures: tables.pictures.clone(),
-            ..Parts::default()
-        }
-        .write(&mut changed)
-        .map_err(too_long)?;
-        let changed = changed.finish();
-        let changed = Block::parse(&changed).map_err(|e| format!("the object tables: {e}"))?;
-        for record in changed.records() {
-            out.record(record.tag, record.data).map_err(too_long)?;
-        }
+    while let Some((tag, data)) = changed.pop() {
+        out.record(tag, &data).map_err(too_long)?;
     }
     if let Some(list) = origin_block
         .optional(tag::OUT_SKIPPED)
