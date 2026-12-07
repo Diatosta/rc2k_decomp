@@ -466,8 +466,7 @@ Apply). The Item panel's Tool section sets how:
 **Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
 new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the
 Item panel says how many points were carried over; the stage's other lines are then applied on that ground, so fences and poles follow it.
-Points of the road and verge, and anything sculpted with *Include the road*, are made flat again. A road line whose ground, verge and
-road share one look cannot be told apart and gives flat ground.
+Points of the road and verge, and anything sculpted with *Include the road*, are made flat again. A road line whose ground and road share one look cannot be told apart and gives flat ground.
 
 ## The texture browser
 

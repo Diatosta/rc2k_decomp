@@ -768,10 +768,10 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             return;
         }
     };
-    // The ground sculpted since the stage was made is laid over the new ground (the road's own
-    // ground look is the one the sculpt moved; a road with the same look for its verge or road
-    // cannot be told apart, and is made flat).
-    let sculpted = if road.ground == road.verge || road.ground == road.road {
+    // The ground sculpted since the stage was made is laid over the new ground (the faces of the
+    // road's ground look are the ground; a road with the ground's look for its road itself cannot be
+    // told apart from it, and is made flat).
+    let sculpted = if road.ground == road.road {
         0
     } else {
         rc2k_core::stage_edit::sculpt::carry_heights(
