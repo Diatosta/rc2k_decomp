@@ -529,6 +529,11 @@ looks only (pictures, sounds, texts) stay each player's own and are never sent. 
 - The player's own other mods that change play are switched off for the session, and the player's own set (list, order and
   values) comes back when the session ends, however it ends.
 
+**The stage of a mod** the host chooses in the lobby is the course every machine races: the host tells its content id as well as the
+stage's number (its base stage's), and each machine puts the mod's course, edit lists and sections in force for the race and takes them away
+after it, so the next race of a stage of the game is the game's. A machine that has not the host's version of a mod is refused or sent it as
+above; a machine of an older version of the game is refused at the join, with the reason.
+
 The lobby shows the session's mods ("mods: a, b", or "no mods") above the players' table. The cars the session's mods add are in the
 network car choice, and a mod's rallies come only from the session's set: what a machine can pick is the session's.
 

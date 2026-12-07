@@ -76,6 +76,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Finding hosts over Tailscale**: [Network play](#network-play).
 - **Playing through Steam** (in progress): [Network play](#network-play).
 - **Add and remove mods from the mods page**: a zip (or a folder) picked with the system's file dialog, the browser's on the web, is checked as a mod and put into `mods`, listed off at once; a mod is removed after a question that names the mods needing it: [Mods](Mods#adding-and-removing-a-mod-from-the-page).
+- **Network races on a stage of a mod**: every machine races the mod's course the host chose, and a later race of a stage of the game is the game's: [Mods](Mods#mods-in-a-network-game).
 - **Mods in a network game**: the host's mods that change play are the session's; a machine that lacks them takes them from the host if its player agrees: [Mods](Mods#mods-in-a-network-game).
 - **Replays rendered to a video**, from the viewer's camera button in a third row and from the command line:
   [Replays](#replays).

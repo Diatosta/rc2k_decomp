@@ -194,6 +194,10 @@ impl Session {
                     let Some(id) = r.str() else { break };
                     self.take_mod_unavailable(&id);
                 }
+                Some(STAGE) => {
+                    let Some(stage) = r.str() else { break };
+                    self.take_stage(stage);
+                }
                 // A kind this machine does not know is passed over.
                 Some(_) => {}
                 None => break,
