@@ -220,6 +220,13 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
         );
         return false;
     }
+    if editor.blank {
+        editor.form.show = true;
+        editor.refuse(
+            "not saved: this is a new stage: name it and create it in the Item panel's form first",
+        );
+        return false;
+    }
     let saved = match &editor.target {
         Target::Edits => save_edits(editor),
         Target::Stage(stage) => {
@@ -307,15 +314,20 @@ pub(super) fn put_stage(
 ) -> Result<String, String> {
     // The sections are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
+    let details = editor.details.details()?;
     let done = save::save_stage(
         &editor.mod_id,
         name,
         display,
         editor.stage,
-        &file,
+        save::StageFiles {
+            course: &file,
+            lines: lines.as_ref(),
+            details: &details,
+        },
         new,
-        lines.as_ref(),
     )?;
+    editor.blank = false;
     editor.target = Target::Stage(StageTarget {
         name: name.to_owned(),
         display: display.to_owned(),

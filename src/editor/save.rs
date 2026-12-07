@@ -4,7 +4,7 @@
 
 use rc2k_core::mods::id::ModId;
 use rc2k_core::mods::overlay::FOLDER;
-use rc2k_core::mods::stage::{self, StageDef};
+use rc2k_core::mods::stage::{self, StageDef, StageDetails};
 use rc2k_core::stage_edit::check::course_problem;
 use rc2k_core::stage_edit::edits::{EditList, file_name};
 use rc2k_core::stage_edit::line_sidecar::Sidecar;
@@ -150,15 +150,19 @@ pub fn save_stage(
     name: &str,
     display: &str,
     base: u32,
-    course: &[u8],
+    files: StageFiles<'_>,
     new: bool,
-    lines: Option<&Sidecar>,
 ) -> Result<String, String> {
+    let StageFiles {
+        course,
+        lines,
+        details,
+    } = files;
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     // Checked before anything is written: the manifest as the game will read it, the course as the
     // game will run it.
-    let manifest = StageDef::manifest_text(display, base);
-    StageDef::parse(&id, name, &manifest)?;
+    let manifest = StageDef::manifest_with(display, base, details);
+    let wanted = StageDef::parse(&id, name, &manifest)?;
     if let Some(why) = course_problem(course) {
         return Err(why);
     }
@@ -172,8 +176,12 @@ pub fn save_stage(
     std::fs::create_dir_all(&stage_folder)
         .and_then(|()| std::fs::write(stage_folder.join(stage::COURSE), course))
         .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
+    // A manifest the player wrote by hand is kept unless what it says differs from the editor's.
     let manifest_file = stage_folder.join(stage::MANIFEST);
-    if !manifest_file.exists() {
+    let held = std::fs::read_to_string(&manifest_file)
+        .ok()
+        .and_then(|text| StageDef::parse(&id, name, &text).ok());
+    if held.as_ref() != Some(&wanted) {
         std::fs::write(&manifest_file, manifest)
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
     }
@@ -188,6 +196,42 @@ pub fn save_stage(
         )),
         seen_note(made)
     ))
+}
+
+/// What a stage of a mod is saved with besides its names.
+#[derive(Clone, Copy)]
+pub struct StageFiles<'a> {
+    /// The whole course file.
+    pub course: &'a [u8],
+    /// The lines kept beside the course.
+    pub lines: Option<&'a Sidecar>,
+    /// What the stage's manifest sets over its base stage's.
+    pub details: &'a StageDetails,
+}
+
+/// The details of the stage `name` of the mod `mod_id` written into its manifest, which the stage
+/// must have (a stage saved before); the line to tell the player.
+pub fn save_details(
+    mod_id: &str,
+    name: &str,
+    display: &str,
+    base: u32,
+    details: &StageDetails,
+) -> Result<String, String> {
+    let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
+    let manifest = StageDef::manifest_with(display, base, details);
+    StageDef::parse(&id, name, &manifest)?;
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let stage_folder = folder.join("stages").join(name);
+    if !stage_folder.is_dir() {
+        return Err(format!(
+            "the stage {name} is not saved in mods/{mod_id} yet: save it first"
+        ));
+    }
+    let file = stage_folder.join(stage::MANIFEST);
+    std::fs::write(&file, manifest).map_err(|e| format!("{}: {e}", file.display()))?;
+    WROTE.store(true, Ordering::Relaxed);
+    Ok(format!("saved the details of the stage {id}:{name}"))
 }
 
 /// What the lines of a stage are kept in, apart from its course: the course without what they made

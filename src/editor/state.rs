@@ -257,6 +257,11 @@ pub struct NewStageForm {
     pub create: bool,
     /// The panel's form is to be shown open (the page's "new stage" choice opened the editor).
     pub show: bool,
+    /// The game's stages the new stage may take its look from (course number and label), and the
+    /// one it is shown with now; empty when the editor was not opened for a new stage.
+    pub looks: Vec<(u32, String)>,
+    /// The stage whose look the new stage is to take, chosen in the form, to be opened.
+    pub look_change: Option<u32>,
 }
 
 impl Default for NewStageForm {
@@ -268,6 +273,8 @@ impl Default for NewStageForm {
             span: 120,
             create: false,
             show: false,
+            looks: Vec::new(),
+            look_change: None,
         }
     }
 }
@@ -278,6 +285,15 @@ pub struct Editor {
     pub stage: u32,
     pub target: Target,
     pub form: NewStageForm,
+    /// What the stage sets itself over its base stage's (the "Stage details" window).
+    pub details: super::details_ui::State,
+    /// The details are to be written into the stage's manifest (the run loop does it).
+    pub details_save: bool,
+    /// The course is a new stage's, flat and not yet made into a stage of a mod: saving asks for the
+    /// form first.
+    pub blank: bool,
+    /// The blank stage has just been loaded: the camera is to be put behind its car.
+    pub fresh_blank: bool,
     /// The course file the editor is to begin again from (a stage of a mod just saved or made).
     pub rebase: Option<Vec<u8>>,
     /// The lines of the stage just saved (kept beside the course `rebase` holds): the editor goes on
@@ -496,6 +512,7 @@ pub struct Panels {
     pub item_at: super::float::Float,
     pub help_at: super::float::Float,
     pub sections_at: super::float::Float,
+    pub details_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -511,6 +528,7 @@ impl Default for Panels {
             item_at: Default::default(),
             help_at: Default::default(),
             sections_at: Default::default(),
+            details_at: Default::default(),
         }
     }
 }

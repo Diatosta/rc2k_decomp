@@ -225,6 +225,10 @@ struct Opening {
     mod_id: Option<String>,
     /// A new stage of a mod is being made.
     new_stage: bool,
+    /// What the stage of a mod sets itself over its base stage's.
+    details: rc2k_core::mods::stage::StageDetails,
+    /// The stages a new stage may take its look from (`NewStageForm::looks`).
+    looks: Vec<(u32, String)>,
     /// The mode of a mod and its target, when the course is one the mod's program builds.
     program: Option<ProgramRequest>,
 }
@@ -292,6 +296,8 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         target: Target::Program,
         mod_id: Some(request.mod_id.clone()),
         new_stage: false,
+        details: Default::default(),
+        looks: Vec::new(),
         program: Some(request.clone()),
     })
 }
@@ -318,6 +324,31 @@ fn present_courses(o: Owners<'static>) -> impl Fn(u32) -> bool {
     move |n| o.race.shared.switches.borrow().course_present[n as usize] != 0
 }
 
+/// The game's stages a new stage may take its look from, with the names the stage list shows.
+fn look_choices(o: Owners<'static>, present: impl Fn(u32) -> bool) -> Vec<(u32, String)> {
+    rc2k_core::mods::rally::COURSES
+        .iter()
+        .copied()
+        .filter(|&course| present(course))
+        .filter_map(|course| {
+            let label = list::game_name(o, course).ok()?;
+            Some((course, String::from_utf8_lossy(&label).into_owned()))
+        })
+        .collect()
+}
+
+/// What a new stage's editor takes over when it is opened again on another stage's look.
+struct Carried {
+    stage: u32,
+    form: NewStageForm,
+    details: super::details_ui::State,
+}
+
+/// The stage the editor is to be opened on again, for the new stage's look (`Editor::form`).
+static REOPEN: std::sync::Mutex<Option<Carried>> = std::sync::Mutex::new(None);
+/// What the editor opened again starts with.
+static CARRIED: std::sync::Mutex<Option<Carried>> = std::sync::Mutex::new(None);
+
 /// A menu's frame: opens the editor if it was asked for; true if it ran. The stage is loaded again,
 /// with the edits in its course, whenever the editor asks for it (`prepare_reload`).
 pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
@@ -328,7 +359,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
-    let opening = if let Some(request) = asked {
+    let mut opening = if let Some(request) = asked {
         let Some(opening) = program_opening(o, &request) else {
             return Ok(true);
         };
@@ -344,12 +375,17 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
         let new_stage = choice == list::Choice::New;
-        let (stage, target, mod_id) = match choice {
+        let (stage, target, mod_id, details) = match choice {
             list::Choice::Game(course) => {
                 LOOK.store(course, Ordering::Relaxed);
-                (course, Target::Edits, None)
+                (course, Target::Edits, None, Default::default())
             }
-            list::Choice::New => (LOOK.load(Ordering::Relaxed), Target::Edits, None),
+            list::Choice::New => (
+                LOOK.load(Ordering::Relaxed),
+                Target::Edits,
+                None,
+                Default::default(),
+            ),
             list::Choice::Mod(k) => {
                 let Some(made) = crate::mods::stages().into_iter().nth(k) else {
                     crate::program_log::log(
@@ -368,30 +404,61 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                     made.def.base_course,
                     target,
                     Some(made.content_id.mod_id.to_string()),
+                    made.def.details.clone(),
                 )
             }
+        };
+        let looks = if new_stage {
+            look_choices(o, present_courses(o))
+        } else {
+            Vec::new()
         };
         Opening {
             stage,
             target,
             mod_id,
             new_stage,
+            details,
+            looks,
             program: None,
         }
     };
-    let stage = opening.stage;
-    crate::program_log::log(&format!("editor: stage {stage} opened"));
+    crate::program_log::log(&format!("editor: stage {} opened", opening.stage));
     load::hold_raw(true);
     crate::race::frame_draw::FREE_VIEW.store(true, Ordering::Relaxed);
     let mut resume = false;
     let result = loop {
+        let stage = opening.stage;
         RELOAD.store(false, Ordering::Relaxed);
         // The stage loaded again with the edits does not show the loading screen over the scene.
         crate::race::loading_bar_frame::QUIET.store(resume, Ordering::Relaxed);
         let done = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| {
             open(race, o, &opening, resume)
         });
-        if done.is_err() || !RELOAD.load(Ordering::Relaxed) {
+        if done.is_err() {
+            break done;
+        }
+        let reopen = REOPEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(carried) = reopen {
+            // The new stage takes the look of another stage: the editor is opened on that one, blank
+            // again, with the form as it was.
+            crate::program_log::log(&format!(
+                "editor: the new stage takes the look of stage {}",
+                carried.stage
+            ));
+            opening.stage = carried.stage;
+            LOOK.store(carried.stage, Ordering::Relaxed);
+            *CARRIED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(carried);
+            state::close();
+            resume = false;
+            continue;
+        }
+        if !RELOAD.load(Ordering::Relaxed) {
             break done;
         }
         crate::program_log::log(&format!(
@@ -629,6 +696,10 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         stage,
         target: target.clone(),
         form: NewStageForm::default(),
+        details: super::details_ui::State::of(&opening.details),
+        details_save: false,
+        blank: false,
+        fresh_blank: false,
         rebase: None,
         rebase_lines: None,
         keep_message: false,
@@ -823,7 +894,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.scene_stale = true;
         editor.course_changed();
         editor.points_stale = false;
-        editor.behind_car = false;
+        editor.behind_car = std::mem::take(&mut editor.fresh_blank);
         editor.base_table = base_table(race);
         editor.extras = race.course.extras().clone();
         // The tables the session sets are in the scene's file as well; they are the session's.
@@ -843,11 +914,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
     } else {
         let mut editor = begin(race, opening)?;
         if opening.new_stage {
-            editor.form.show = true;
-            editor.message = format!(
-                "a new stage of a mod: name it in the panel's form (its road and ground are stage {}'s)",
-                opening.stage
-            );
+            start_blank(&mut editor, opening);
         }
         state::open(editor);
     }
@@ -858,6 +925,61 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         OPENED_UI.store(true, Ordering::Relaxed);
     }
     editor_loop(race, o)
+}
+
+/// The editor of a new stage: a blank flat stage in the look of the stage the scene is of, the form
+/// open (what it says before it is made is the player's: the form carried over from the look
+/// the player left).
+fn start_blank(editor: &mut Editor, opening: &Opening) {
+    editor.form.show = true;
+    editor.form.looks.clone_from(&opening.looks);
+    let carried = CARRIED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(carried) = carried {
+        editor.form = NewStageForm {
+            looks: opening.looks.clone(),
+            create: false,
+            look_change: None,
+            ..carried.form
+        };
+        editor.details = carried.details;
+    }
+    editor.message = match blank_course(editor) {
+        Ok(file) => {
+            editor.rebase = Some(file);
+            editor.blank = true;
+            editor.fresh_blank = true;
+            editor.keep_message = true;
+            format!(
+                "a new stage: blank flat ground in the look of stage {}; choose the look, name it and create it in the Item panel's form",
+                opening.stage
+            )
+        }
+        Err(why) => format!("the blank stage is not made: {why}"),
+    };
+}
+
+/// The course file of a blank flat stage in the look of the stage the editor holds.
+fn blank_course(editor: &Editor) -> Result<Vec<u8>, String> {
+    flat_course(&editor.image, &editor.extras_to_save()?, editor.form.span)
+}
+
+/// The course file of a flat stage of `span` checkpoints in the look of `image`'s road and ground.
+fn flat_course(
+    image: &CourseImage,
+    extras: &rc2k_core::race::extended_course::Extras,
+    span: i32,
+) -> Result<Vec<u8>, String> {
+    let (road, ground) = new_stage::looks_of(image).ok_or(
+        "this stage has no road with ground beside it for the new stage to take its look from",
+    )?;
+    let span = usize::try_from(span).map_err(|_| "the road's length is negative")?;
+    new_stage::flat(FlatSpec { road, ground, span })
+        .map_err(|e| e.0)?
+        .to_file(extras)
+        .map_err(|e| e.0)
 }
 
 /// An engine turn (a whole number of 2^32 to the circle) from radians.
@@ -1288,17 +1410,24 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
     match form.kind {
         NewKind::Copy => super::panel::save_stage(editor, &form.name, &form.display, true),
         NewKind::Flat => {
-            let (road, ground) = new_stage::looks_of(&editor.image).ok_or(
-                "this stage has no road with ground beside it for the new stage to take its look from",
-            )?;
-            let span = usize::try_from(form.span).map_err(|_| "the road's length is negative")?;
-            let course = new_stage::flat(FlatSpec { road, ground, span })
-                .map_err(|e| e.0)?
-                .to_file(&editor.extras_to_save()?)
-                .map_err(|e| e.0)?;
+            let course = flat_course(&editor.image, &editor.extras_to_save()?, form.span)?;
             super::panel::put_stage(editor, &form.name, &form.display, course, true, None)
         }
     }
+}
+
+/// The stage's details written into its manifest.
+fn save_details(editor: &Editor) -> Result<String, String> {
+    let Target::Stage(stage) = &editor.target else {
+        return Err("only a stage of a mod has details to save".to_owned());
+    };
+    super::save::save_details(
+        &editor.mod_id,
+        &stage.name,
+        &stage.display,
+        editor.stage,
+        &editor.details.details()?,
+    )
 }
 
 /// The editor made to work on `file`, the course of the stage of a mod it has just saved: the
@@ -2118,6 +2247,23 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);
             if editor.close {
                 return Ok(());
+            }
+            if let Some(course) = editor.form.look_change.take() {
+                *REOPEN
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Carried {
+                    stage: course,
+                    form: editor.form.clone(),
+                    details: editor.details.clone(),
+                });
+                return Ok(());
+            }
+            if std::mem::take(&mut editor.details_save) {
+                editor.message = match save_details(editor) {
+                    Ok(done) => done,
+                    Err(why) => format!("not saved: {why}"),
+                };
+                crate::program_log::log(&format!("editor: {}", editor.message));
             }
             if std::mem::take(&mut editor.form.create) {
                 editor.message = match make_stage(editor) {
