@@ -98,6 +98,47 @@ impl Document {
         Ok(applied)
     }
 
+    /// The serial the next step will have: a mark for `join_since`.
+    pub fn next_serial(&self) -> u64 {
+        self.next_serial
+    }
+
+    /// The steps made since `mark` (a `next_serial`) made one step of undo, labelled `label`: what a
+    /// tool that tells its edit in several calls leaves, so that one undo takes all of it back.
+    /// Returns how many steps were joined (steps no longer in the history are not counted).
+    pub fn join_since(&mut self, mark: u64, label: &str) -> usize {
+        let from = self
+            .undo
+            .iter()
+            .rposition(|step| step.serial < mark)
+            .map_or(0, |at| at + 1);
+        let tail = self.undo.split_off(from);
+        let count = tail.len();
+        let mut joined: Option<Step> = None;
+        for step in tail {
+            match joined.as_mut() {
+                None => joined = Some(step),
+                Some(whole) => {
+                    whole.serial = step.serial;
+                    whole.changes.extend(step.changes);
+                    for document in step.documents {
+                        if !whole.documents.contains(&document) {
+                            whole.documents.push(document);
+                        }
+                    }
+                    whole.touched.merge(step.touched);
+                }
+            }
+        }
+        if let Some(mut whole) = joined {
+            if count > 1 {
+                label.clone_into(&mut whole.label);
+            }
+            self.undo.push(whole);
+        }
+        count
+    }
+
     fn apply_each(
         &mut self,
         ops: &[Op],

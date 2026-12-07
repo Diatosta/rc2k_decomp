@@ -67,7 +67,18 @@ pub enum FieldType {
     CornerRef,
     /// A place in the course: three coordinates in course units.
     Place,
+    /// An object kind (a model): a whole number 1 to `MOST_MODEL_KIND`. A model a mod adds has a
+    /// number that depends on the mods in force; the game writes it into a file as the model's id.
+    Model,
+    /// Text of at most `MOST_PICTURES_CHARS` characters of words that name pictures by number
+    /// (`3000`, `18:3001`: any number may follow a colon). A picture a mod adds has a number that
+    /// depends on the mods in force; the game writes it into a file as the picture's id.
+    Pictures,
 }
+
+/// The highest object kind a `FieldType::Model` holds, and the longest `FieldType::Pictures` text.
+pub const MOST_MODEL_KIND: i32 = 9999;
+pub const MOST_PICTURES_CHARS: u16 = 256;
 
 impl FieldType {
     fn write(&self, out: &mut Out) {
@@ -98,6 +109,12 @@ impl FieldType {
             }
             FieldType::Place => {
                 out.u8(7);
+            }
+            FieldType::Model => {
+                out.u8(8);
+            }
+            FieldType::Pictures => {
+                out.u8(9);
             }
         }
     }
@@ -133,6 +150,8 @@ impl FieldType {
             5 => FieldType::FaceRef,
             6 => FieldType::CornerRef,
             7 => FieldType::Place,
+            8 => FieldType::Model,
+            9 => FieldType::Pictures,
             _ => return None,
         })
     }
@@ -317,10 +336,22 @@ impl Value {
                 in_range(v, *min, *max)?;
                 Value::Int(v)
             }
+            FieldType::Model => {
+                let v = f.i32().ok_or(short)?;
+                in_range(v, 1, MOST_MODEL_KIND)?;
+                Value::Int(v)
+            }
             FieldType::Bool => Value::Bool(f.bool().ok_or(short)?),
             FieldType::Text { max_chars } => {
                 let text = f.text().ok_or(short)?;
                 if text.chars().count() > usize::from(*max_chars) {
+                    return Err(ValueError::TooLong);
+                }
+                Value::Text(String::from(text))
+            }
+            FieldType::Pictures => {
+                let text = f.text().ok_or(short)?;
+                if text.chars().count() > usize::from(MOST_PICTURES_CHARS) {
                     return Err(ValueError::TooLong);
                 }
                 Value::Text(String::from(text))

@@ -960,13 +960,6 @@ impl<'a> Finder<'a> {
         self.gone.push(n);
     }
 
-    /// An object put on the course after the finder began: it is found from now on.
-    fn added_object(&mut self, n: usize) {
-        if let Some(objects) = self.objects.get_mut() {
-            objects.push(n);
-        }
-    }
-
     /// The faces of the stages' own files, by their stage and number there.
     fn by_origin(&self, image: &CourseImage) -> &ByOrigin {
         self.by_origin.get_or_init(|| {
@@ -1382,7 +1375,7 @@ fn apply_one(
         } => {
             let n = find_or_object(image, finder, face)?;
             if is_object(&image.faces[n]) {
-                move_object(image, finder, hidden, n, *by, *turn)?;
+                move_object(image, n, *by, *turn)?;
             } else {
                 if turn.is_some() {
                     return Err("only an object turns".to_owned());
@@ -1664,13 +1657,12 @@ fn laid_face(image: &mut CourseImage, template: FaceBytes, places: &[[i32; 3]]) 
     face
 }
 
-/// The object `n` moved by `by` metres and turned to `turn` degrees: the object is taken away and a
-/// copy of its record put at the end of the course, on a point of its own, standing on the ground
-/// under its new place (the ground it stood on when there is none).
+/// The object `n` moved by `by` metres and turned to `turn` degrees: its record stands on a point
+/// of its own at the new place (the old point is left, unused), on the ground under it (the ground
+/// it stood on when there is none). The object keeps its face number, so the editor shows the move
+/// in the scene as it is.
 fn move_object(
     image: &mut CourseImage,
-    finder: &mut Finder,
-    hidden: &mut Vec<usize>,
     n: usize,
     by: [f64; 3],
     turn: Option<f64>,
@@ -1699,12 +1691,7 @@ fn move_object(
     if let Some((_, ground)) = ground_under(image, &among, above, None) {
         set_dword(&mut record, OBJECT_GROUND, ground as u32);
     }
-    finder.took_away(n);
-    hidden.push(n);
-    image.origin.resize(image.faces.len(), None);
-    image.faces.push(record);
-    image.origin.push(None);
-    finder.added_object(image.faces.len() - 1);
+    image.faces[n] = record;
     Ok(())
 }
 
@@ -2835,7 +2822,7 @@ mod tests {
     }
 
     #[test]
-    fn an_object_is_moved_and_turned_as_a_copy_and_found_again_where_it_stands_now() {
+    fn an_object_is_moved_and_turned_in_place_and_found_again_where_it_stands_now() {
         let mut image = tagged(8);
         let frame = frame(8);
         let first = stand(&mut image, [3.0, 50.0, 1.0]);
@@ -2860,31 +2847,16 @@ mod tests {
             Hiding::Mark(0x80),
         );
         assert_eq!(done.skipped, []);
-        // The original is hidden (it keeps its number); two copies stand at the end, the first of
-        // them hidden in its turn.
-        assert_eq!(image.faces[first][0], 0x80);
-        assert_eq!(image.faces.len(), faces + 2);
-        let last = image.faces[faces + 1];
-        assert_eq!(last[0], crate::course::MARKER);
+        // The object keeps its face number and stands on a point of its own: no face is added.
+        assert_eq!(image.faces.len(), faces);
+        let moved = image.faces[first];
+        assert_eq!(moved[0], crate::course::MARKER);
         assert_eq!(
-            image.points[dword(&last, 4) as usize],
+            image.points[dword(&moved, 4) as usize],
             [5.0, 50.0, 2.5].map(units)
         );
         // The turn is the first move's: 90 degrees is a quarter of 256, and the second move keeps it.
-        assert_eq!(last[OBJECT_YAW], 64);
-        assert_eq!(image.faces[faces][0], 0x80);
-        // Hidden objects are left out when the faces are removed instead.
-        let mut removed = tagged(8);
-        stand(&mut removed, [3.0, 50.0, 1.0]);
-        let before = removed.faces.len();
-        let done = apply(
-            &mut removed,
-            &[move_it([2.0, 0.0, 0.5], None, [3.0, 50.0, 1.0])],
-            &frame,
-            &TABLE,
-        );
-        assert_eq!(done.skipped, []);
-        assert_eq!(removed.faces.len(), before);
+        assert_eq!(moved[OBJECT_YAW], 64);
     }
 
     #[test]

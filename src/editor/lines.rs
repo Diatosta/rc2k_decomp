@@ -654,20 +654,16 @@ fn pole_record(
     Ok((record, plan.tables, plan.notes))
 }
 
-/// Apply: line `id` is built again from its points and settings (one step).
-pub(super) fn apply(editor: &mut Editor, id: u32) {
-    if editor.host_edits_refused() {
-        return;
-    }
-    let Some(line) = editor.session.line(id).cloned() else {
-        return;
-    };
-    if let Spec::Road(road) = line.spec {
-        apply_road(editor, &line, road);
-        return;
-    }
+/// What line `id` makes on the ground as the editor holds it: its faces (and the ground it cuts,
+/// the objects it stands), the tables its objects need, and what is to be told.
+pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<String>), String> {
+    let line = editor
+        .session
+        .line(id)
+        .cloned()
+        .ok_or_else(|| format!("line {id} is not there"))?;
     let ground = ground_for(editor, &line);
-    let built: Result<(Made, Extras, Vec<String>), String> = match line.spec {
+    let (made, tables, mut notes) = match line.spec {
         Spec::Fence(f) => {
             let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
             let base = editor.session.base().faces;
@@ -685,23 +681,43 @@ pub(super) fn apply(editor: &mut Editor, id: u32) {
                 .collect();
             build_fence(&line, &f, &ground, &editor.image, &cuttable, &named)
                 .map(|m| (m, Extras::default(), Vec::new()))
-                .map_err(|e| e.0)
+                .map_err(|e| e.0)?
         }
-        Spec::Poles(p) => pole_record(editor, &p).and_then(|(record, tables, notes)| {
-            build_poles(&line, &p, &ground, &editor.image, &record)
-                .map(|m| (m, tables, notes))
-                .map_err(|e| e.0)
-        }),
-        Spec::Road(_) => return,
+        Spec::Poles(p) => {
+            let (record, tables, notes) = pole_record(editor, &p)?;
+            let made = build_poles(&line, &p, &ground, &editor.image, &record).map_err(|e| e.0)?;
+            (made, tables, notes)
+        }
+        Spec::Road(_) => return Err("a road line builds a stage, not faces".to_owned()),
     };
-    let (made, tables, mut notes) = match built {
-        Ok(b) => b,
+    notes.extend(made.notes.iter().cloned());
+    Ok((made, tables, notes))
+}
+
+/// Apply: line `id` is built again from its points and settings (one step).
+pub(super) fn apply(editor: &mut Editor, id: u32) {
+    if super::host_edits::takes_faces(editor) {
+        // A mode that takes the faces tools add lays what the line builds as entries of its document.
+        super::host_edits::apply_line(editor, id);
+        return;
+    }
+    if editor.host_edits_refused() {
+        return;
+    }
+    let Some(line) = editor.session.line(id).cloned() else {
+        return;
+    };
+    if let Spec::Road(road) = line.spec {
+        apply_road(editor, &line, road);
+        return;
+    }
+    let (made, tables, notes) = match build_made(editor, id) {
+        Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
             return;
         }
     };
-    notes.extend(made.notes.iter().cloned());
     match editor
         .session
         .apply_line(&mut editor.image, id, &made, &tables)

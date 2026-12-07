@@ -715,6 +715,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase: None,
         rebase_lines: None,
         reapply_lines: Vec::new(),
+        laying: None,
+        moving: Vec::new(),
+        line_entries: std::collections::BTreeMap::new(),
         keep_message: false,
         base_table,
         extras,
@@ -768,6 +771,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         route_at: None,
         looks_dirty,
         corners_dirty: Default::default(),
+        objects_dirty: Default::default(),
         new_corners: Vec::new(),
         wall_run: Vec::new(),
         wall_height: FIRST_WALL_HEIGHT,
@@ -905,6 +909,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         editor.touched.clear();
         editor.looks_dirty.clear();
         editor.corners_dirty.clear();
+        editor.objects_dirty.clear();
         editor.reload = false;
         editor.stale = false;
         editor.check_structure = true;
@@ -1278,6 +1283,42 @@ fn show_corners(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
                     scene,
                 )?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// The scene's objects made to stand where the editor's do and face the way they face: the point
+/// of the marker (a point of the scene's), its turn and the ground it stands on.
+fn show_objects(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
+    let course = race.course.reads();
+    let dirty = std::mem::take(&mut editor.objects_dirty);
+    for face in dirty {
+        let (Some(at), Some(bytes)) = (
+            editor.scene_face(face),
+            editor.image.faces.get(face as usize),
+        ) else {
+            continue;
+        };
+        let write = crate::race::course_places::write_face_field::<u32>;
+        if let Some(scene) = editor.scene_point(rc2k_core::stage_edit::image::dword(bytes, 4)) {
+            write(course, at, 4, scene)?;
+        }
+        crate::race::course_places::write_face_field::<u8>(
+            course,
+            at,
+            rc2k_core::stage_edit::look::OBJECT_YAW as u32,
+            bytes[rc2k_core::stage_edit::look::OBJECT_YAW],
+        )?;
+        let ground =
+            rc2k_core::stage_edit::image::dword(bytes, rc2k_core::stage_edit::look::OBJECT_GROUND);
+        if let Some(scene) = editor.scene_face(ground) {
+            write(
+                course,
+                at,
+                rc2k_core::stage_edit::look::OBJECT_GROUND as u32,
+                scene,
+            )?;
         }
     }
     Ok(())
@@ -2353,6 +2394,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 return Ok(());
             }
             super::lines::reapply(editor);
+            super::host_edits::resume_line(editor);
             super::program::poll(editor);
             editor.refresh_nearby();
             if editor.check_structure {
@@ -2400,6 +2442,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             if !editor.corners_dirty.is_empty() {
                 show_corners(race, editor)?;
+            }
+            if !editor.objects_dirty.is_empty() {
+                show_objects(race, editor)?;
             }
             if !editor.looks_dirty.is_empty() {
                 show_looks(race, editor)?;

@@ -221,7 +221,12 @@ fn check_field_type(ty: &FieldType) -> Result<(), String> {
                 }
             }
         }
-        FieldType::Bool | FieldType::FaceRef | FieldType::CornerRef | FieldType::Place => {}
+        FieldType::Bool
+        | FieldType::FaceRef
+        | FieldType::CornerRef
+        | FieldType::Place
+        | FieldType::Model
+        | FieldType::Pictures => {}
     }
     Ok(())
 }

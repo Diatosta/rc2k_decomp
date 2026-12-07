@@ -778,3 +778,25 @@ fn random_ops_with_undo_and_redo_never_lose_an_entry() {
         }
     }
 }
+
+#[test]
+fn steps_made_since_a_mark_are_joined_into_one_undo() {
+    let mut doc = document();
+    doc.apply_ops(&[add(2, note("before"))], &FACES).unwrap();
+    let mark = doc.next_serial();
+    doc.apply_ops(&[add(2, note("a")), add(2, note("b"))], &FACES)
+        .unwrap();
+    doc.apply_ops(&[add(1, hide(3))], &FACES).unwrap();
+    assert_eq!(doc.join_since(mark, "lay a line"), 3);
+    assert_eq!(ids(&doc), [1, 2, 3, 4]);
+    let undone = doc.undo().unwrap();
+    assert_eq!(undone.label, "lay a line");
+    assert_eq!(ids(&doc), [1]);
+    doc.redo().unwrap();
+    assert_eq!(ids(&doc), [1, 2, 3, 4]);
+    // A single step stays as it was.
+    let mark = doc.next_serial();
+    doc.apply_ops(&[add(1, hide(4))], &FACES).unwrap();
+    assert_eq!(doc.join_since(mark, "other"), 1);
+    assert_eq!(doc.undo().unwrap().label, "add an entry");
+}

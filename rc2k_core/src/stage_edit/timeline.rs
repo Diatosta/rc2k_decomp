@@ -38,6 +38,24 @@ impl Timeline {
         }
     }
 
+    /// The newest `count` steps, all of `owner`, were joined into one step (a document's
+    /// `join_since`). Nothing changes when the newest steps are not all of `owner`.
+    pub fn joined(&mut self, owner: Owner, count: usize) {
+        if count < 2 || self.done.len() < count {
+            return;
+        }
+        let from = self.done.len() - count;
+        if self.done[from..].iter().all(|&o| o == owner) {
+            self.done.truncate(from + 1);
+        }
+    }
+
+    /// Every step of `owner` is forgotten (its history was started again).
+    pub fn forget(&mut self, owner: Owner) {
+        self.done.retain(|&o| o != owner);
+        self.undone.retain(|&o| o != owner);
+    }
+
     /// Whose step is undone next; it moves to redo.
     pub fn undo(&mut self) -> Option<Owner> {
         let owner = self.done.pop()?;
@@ -113,5 +131,29 @@ mod tests {
             stage += usize::from(owner == Owner::Stage);
         }
         assert_eq!(stage, 0);
+    }
+
+    #[test]
+    fn joined_steps_are_one_and_forgotten_ones_are_gone() {
+        let mut t = Timeline::default();
+        t.made(Owner::Stage);
+        t.made_many(Owner::Document, 3);
+        t.joined(Owner::Document, 3);
+        assert_eq!(t.undo(), Some(Owner::Document));
+        assert_eq!(t.undo(), Some(Owner::Stage));
+        assert_eq!(t.undo(), None);
+        // Steps of another owner among the newest are not joined.
+        let mut t = Timeline::default();
+        t.made(Owner::Stage);
+        t.made(Owner::Document);
+        t.joined(Owner::Document, 2);
+        assert_eq!(t.undo(), Some(Owner::Document));
+        assert_eq!(t.undo(), Some(Owner::Stage));
+        let mut t = Timeline::default();
+        t.made_many(Owner::Stage, 2);
+        t.made(Owner::Document);
+        t.forget(Owner::Stage);
+        assert_eq!(t.undo(), Some(Owner::Document));
+        assert_eq!(t.undo(), None);
     }
 }

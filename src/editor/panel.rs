@@ -1626,9 +1626,6 @@ pub(super) fn turn_selected(editor: &mut Editor, how: Turn) {
         editor.refuse("nothing to turn: select an object first");
         return;
     }
-    if editor.host_edits_refused() {
-        return;
-    }
     let turns: Vec<(u32, u8)> = faces
         .iter()
         .map(|&f| {
@@ -1640,6 +1637,13 @@ pub(super) fn turn_selected(editor: &mut Editor, how: Turn) {
             (f, to)
         })
         .collect();
+    if super::host_edits::takes_objects(editor) {
+        super::host_edits::turn_objects(editor, &turns);
+        return;
+    }
+    if editor.host_edits_refused() {
+        return;
+    }
     let turned = turns
         .iter()
         .filter(|&&(f, to)| {

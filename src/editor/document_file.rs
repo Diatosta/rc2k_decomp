@@ -95,7 +95,7 @@ pub(super) fn holds_entries(
     }
     match read_mods_own(mod_id, template, target)? {
         None => Ok(false),
-        Some(text) => parse_text(schema, &spec.id, document, &text)
+        Some(text) => parse_text(schema, &spec.id, document, &text, &crate::mods::assets())
             .map(|entries| !entries.is_empty())
             .map_err(|e| format!("{}: {}", template.replace("{target}", target), e.0)),
     }
@@ -132,11 +132,14 @@ pub fn read_documents(
     let mut found = Vec::new();
     for document in &spec.documents {
         let entries = match read(mod_id, &document.template, target)? {
-            Some(text) if text.len() <= document.max_bytes as usize => {
-                parse_text(schema, &spec.id, &document.name, &text).map_err(|e| {
-                    format!("{}: {}", document.template.replace("{target}", target), e.0)
-                })?
-            }
+            Some(text) if text.len() <= document.max_bytes as usize => parse_text(
+                schema,
+                &spec.id,
+                &document.name,
+                &text,
+                &crate::mods::assets(),
+            )
+            .map_err(|e| format!("{}: {}", document.template.replace("{target}", target), e.0))?,
             Some(text) => {
                 return Err(format!(
                     "{} is {} bytes, more than the {} the mode allows",
@@ -184,6 +187,7 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
         open.spec.id.clone(),
     );
     let schema = open.document.schema().clone();
+    let assets = crate::mods::assets();
     // A mod in a folder is saved into it (its author's case); a mod in an archive into the store.
     let folder = mod_is_folder(&mod_id);
     let mod_folder = if folder {
@@ -200,8 +204,8 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
             .document
             .checked_text(
                 &spec.name,
-                |entries| write_text(&schema, &mode, &spec.name, entries),
-                |text| parse_text(&schema, &mode, &spec.name, text),
+                |entries| write_text(&schema, &mode, &spec.name, entries, &assets),
+                |text| parse_text(&schema, &mode, &spec.name, text, &assets),
                 &faces,
             )
             .map_err(|e| e.0)?;

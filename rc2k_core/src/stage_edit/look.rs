@@ -177,8 +177,8 @@ mod marker_hex {
 }
 
 /// Where an object's record keeps its yaw (a turn is 256) and the ground face it stands on.
-const OBJECT_YAW: usize = 8;
-const OBJECT_GROUND: usize = 0x3C;
+pub const OBJECT_YAW: usize = 8;
+pub const OBJECT_GROUND: usize = 0x3C;
 
 /// The yaw an object's record has (a turn is 256).
 pub fn object_yaw(record: &FaceBytes) -> u8 {

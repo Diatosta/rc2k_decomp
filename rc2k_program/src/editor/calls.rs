@@ -147,12 +147,16 @@ pub enum HostEditIn {
     Merge { place: u8 },
     /// The picked corner places moved by `by`, in the course's units.
     Move { by: [i32; 3] },
-    /// What a tool that adds faces made (New face, New wall, a tool of a mod's that builds lines
-    /// and walls): faces laid, and switches put on or taken off faces of the course (the ground
-    /// made solid beside a wall). All of it is one step.
+    /// What a tool that adds faces made (New face, New wall, the Lines tool): faces laid, faces of
+    /// the course taken away (the ground a fence cuts), objects put (the poles of a line) and
+    /// switches put on or taken off faces of the course (the ground made solid beside a wall). All
+    /// of it is one step; a plan of more than `MOST_LAID` of each is told in several, one after the
+    /// other.
     Laid {
         faces: Vec<LaidFace>,
         switches: Vec<SwitchChange>,
+        hides: Vec<u32>,
+        objects: Vec<PutObject>,
     },
     /// An object put on the course.
     PutObject(PutObject),
@@ -168,7 +172,7 @@ pub enum HostEditIn {
 }
 
 /// The most faces, and the most objects, one host edit holds (a call may make
-/// `limits::MAX_ENTRIES_PER_CALL` entries).
+/// `limits::MAX_EDITOR_OPS` ops, a group counting its ops).
 pub const MOST_LAID: usize = 64;
 pub const MOST_OBJECTS: usize = 64;
 /// The most corners of a face and the bytes of a record.
@@ -262,7 +266,12 @@ impl TranslateIn {
             HostEditIn::Move { by } => {
                 out.u8(10).i32(by[0]).i32(by[1]).i32(by[2]);
             }
-            HostEditIn::Laid { faces, switches } => {
+            HostEditIn::Laid {
+                faces,
+                switches,
+                hides,
+                objects,
+            } => {
                 out.u8(11).count(faces.len());
                 for face in faces {
                     out.u8(face.corners.len() as u8);
@@ -276,20 +285,15 @@ impl TranslateIn {
                     out.u16(change.set).u16(change.clear);
                     write_ids(out, &change.faces);
                 }
+                write_ids(out, hides);
+                out.count(objects.len());
+                for o in objects {
+                    write_object(out, o);
+                }
             }
             HostEditIn::PutObject(o) => {
-                out.u8(12)
-                    .u32(o.kind)
-                    .i32(o.at[0])
-                    .i32(o.at[1])
-                    .i32(o.at[2])
-                    .i32(o.turn)
-                    .blob(&o.record)
-                    .count(o.skins.len());
-                for [kind, picture] in &o.skins {
-                    out.u32(*kind).u32(*picture);
-                }
-                write_ids(out, &o.pictures);
+                out.u8(12);
+                write_object(out, o);
             }
             HostEditIn::ObjectsAway { at } => {
                 out.u8(13);
@@ -371,32 +375,23 @@ impl TranslateIn {
                         faces: read_ids(f)?,
                     });
                 }
-                HostEditIn::Laid { faces, switches }
-            }
-            12 => {
-                let kind = f.u32()?;
-                let at = [f.i32()?, f.i32()?, f.i32()?];
-                let turn = f.i32()?;
-                let record = f.blob()?.to_vec();
-                if record.len() != RECORD_BYTES {
+                let hides = read_ids(f)?;
+                if hides.len() > MOST_LAID {
                     return None;
                 }
                 let n = usize::from(f.u16()?);
-                if n * 8 > f.left() {
+                if n > MOST_LAID {
                     return None;
                 }
-                let skins = (0..n)
-                    .map(|_| Some([f.u32()?, f.u32()?]))
-                    .collect::<Option<_>>()?;
-                HostEditIn::PutObject(PutObject {
-                    kind,
-                    at,
-                    turn,
-                    record,
-                    skins,
-                    pictures: read_ids(f)?,
-                })
+                let objects = (0..n).map(|_| read_object(f)).collect::<Option<Vec<_>>>()?;
+                HostEditIn::Laid {
+                    faces,
+                    switches,
+                    hides,
+                    objects,
+                }
             }
+            12 => HostEditIn::PutObject(read_object(f)?),
             13 => HostEditIn::ObjectsAway {
                 at: read_places(f)?,
             },
@@ -449,6 +444,45 @@ fn read_value(f: &mut Fields<'_>) -> Option<PageValue> {
         (2, 1) => PageValue::Bool(true),
         (3, i) => PageValue::Int(i as i32),
         _ => return None,
+    })
+}
+
+fn write_object(out: &mut Out, o: &PutObject) {
+    out.u32(o.kind)
+        .i32(o.at[0])
+        .i32(o.at[1])
+        .i32(o.at[2])
+        .i32(o.turn)
+        .blob(&o.record)
+        .count(o.skins.len());
+    for [kind, picture] in &o.skins {
+        out.u32(*kind).u32(*picture);
+    }
+    write_ids(out, &o.pictures);
+}
+
+fn read_object(f: &mut Fields<'_>) -> Option<PutObject> {
+    let kind = f.u32()?;
+    let at = [f.i32()?, f.i32()?, f.i32()?];
+    let turn = f.i32()?;
+    let record = f.blob()?.to_vec();
+    if record.len() != RECORD_BYTES {
+        return None;
+    }
+    let n = usize::from(f.u16()?);
+    if n * 8 > f.left() {
+        return None;
+    }
+    let skins = (0..n)
+        .map(|_| Some([f.u32()?, f.u32()?]))
+        .collect::<Option<_>>()?;
+    Some(PutObject {
+        kind,
+        at,
+        turn,
+        record,
+        skins,
+        pictures: read_ids(f)?,
     })
 }
 
@@ -794,6 +828,15 @@ mod tests {
                         set: 0xC00,
                         clear: 0,
                         faces: vec![5, 6],
+                    }],
+                    hides: vec![8, 9, 10],
+                    objects: vec![PutObject {
+                        kind: 12,
+                        at: [4, 5, 6],
+                        turn: 45,
+                        record: vec![3; 64],
+                        skins: vec![],
+                        pictures: vec![7],
                     }],
                 },
             }),

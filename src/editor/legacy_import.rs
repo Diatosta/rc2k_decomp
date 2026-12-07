@@ -139,8 +139,22 @@ fn one(
             continue;
         }
         // Checked as any document is: the text the game writes must read back as the same entries.
-        let written = write_text(&schema, &spec.id, &document.name, &entries).map_err(|e| e.0)?;
-        let again = parse_text(&schema, &spec.id, &document.name, &written).map_err(|e| e.0)?;
+        let written = write_text(
+            &schema,
+            &spec.id,
+            &document.name,
+            &entries,
+            &crate::mods::assets(),
+        )
+        .map_err(|e| e.0)?;
+        let again = parse_text(
+            &schema,
+            &spec.id,
+            &document.name,
+            &written,
+            &crate::mods::assets(),
+        )
+        .map_err(|e| e.0)?;
         if again != entries {
             return Err(format!("the entries of {target} do not read back the same"));
         }
