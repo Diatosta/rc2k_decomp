@@ -719,9 +719,10 @@ fn run(o: &Owners<'static>, line: &str) {
         // The open stage editor asked: the camera put somewhere, where a place or a point is on
         // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
         (
-            "editorcam" | "editorat" | "editorray" | "editorpoint" | "editorface" | "editorfades"
-            | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
-            | "editorobject" | "editorobjects" | "editorscene",
+            "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
+            | "editorpoint" | "editorface" | "editorfades" | "editorcar" | "editorsound"
+            | "editorinfo" | "editorcheckpoint" | "editorsections" | "editorobject"
+            | "editorobjects" | "editorscene",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];

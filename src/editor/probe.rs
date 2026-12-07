@@ -8,6 +8,7 @@ use super::state::{Editor, Mode, Tool};
 use crate::owners::Owners;
 use rc2k_core::race::faces::{second_texture_of, texture_of};
 use rc2k_core::stage_edit::image::{UNIT, is_drawn};
+use rc2k_core::stage_edit::pick::Ray;
 use std::sync::Mutex;
 
 /// The texture kinds a program's fade sheets give, and the most faces `fades` lists.
@@ -15,6 +16,10 @@ const FADE_KINDS: u32 = 16000;
 const MOST_FADES_LISTED: usize = 12;
 /// The most objects `objects` lists.
 const MOST_OBJECTS_LISTED: usize = 12;
+/// The most faces `pick` lists.
+const MOST_PICKS: usize = 8;
+/// The height (metres) the ray of `below` starts at.
+const BELOW_FROM: f64 = 2000.0;
 
 /// What is asked.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +37,14 @@ pub enum Request {
     /// The view's ray through a place of the window (its pixels): where it starts and which way it
     /// goes (metres), for a measuring tool that casts it against a course.
     Ray([f64; 2]),
+    /// The faces the view's ray through a place of the window (its pixels) meets, nearest first:
+    /// each one's number, class, type byte, switches and the place it is met at (metres).
+    Pick([f64; 2]),
+    /// The drawn faces with a corner within a radius of a place (x and z, radius, metres): how
+    /// many, and the first few with their class and height range.
+    Near([f64; 3]),
+    /// The faces a ray straight down meets at a place (x and z, metres), as `Pick` lists them.
+    Below([f64; 2]),
     /// A face's corners: each point's number, place (metres) and place on the window.
     Face(u32),
     /// The faces of a texture fade of a built course: those with a fade sheet's texture (a kind
@@ -54,7 +67,7 @@ pub enum Request {
     Object(u32),
     /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
     /// on the window; the nearest to the camera first, of one kind when it is given.
-    Objects(Option<u32>),
+    Objects(Option<u32>, usize),
     /// The scene's faces against the editor's: how many show another look (type, textures, switches,
     /// lights, opacities) or other corners than the editor's image has, and the first few.
     Scene,
@@ -115,6 +128,18 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             let n = numbers(1, 2)?;
             Ok(Request::Ray([n[0], n[1]]))
         }
+        Some("pick") => {
+            let n = numbers(1, 2)?;
+            Ok(Request::Pick([n[0], n[1]]))
+        }
+        Some("near") => {
+            let n = numbers(1, 3)?;
+            Ok(Request::Near([n[0], n[1], n[2]]))
+        }
+        Some("below") => {
+            let n = numbers(1, 2)?;
+            Ok(Request::Below([n[0], n[1]]))
+        }
         Some("point") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -140,16 +165,21 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Object)
             .ok_or_else(|| "an object kind expected".to_owned()),
-        Some("objects") => match words.get(1) {
-            None => Ok(Request::Objects(None)),
-            Some(w) => w
-                .parse()
-                .map(|k| Request::Objects(Some(k)))
-                .map_err(|_| "an object kind expected".to_owned()),
-        },
+        Some("objects") => {
+            // `objects [KIND|all [HOW-MANY]]`
+            let only = match words.get(1).copied() {
+                None | Some("all") => None,
+                Some(w) => Some(w.parse().map_err(|_| "an object kind expected".to_owned())?),
+            };
+            let most = match words.get(2) {
+                None => MOST_OBJECTS_LISTED,
+                Some(w) => w.parse().map_err(|_| "a count expected".to_owned())?,
+            };
+            Ok(Request::Objects(only, most))
+        }
         Some("scene") => Ok(Request::Scene),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND] | scene | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | scene | info"
                 .to_owned(),
         ),
     }
@@ -169,6 +199,84 @@ fn pixels(screen: &Screen, place: [i32; 3]) -> String {
         || "not in view".to_owned(),
         |p| format!("{:.0} {:.0}", p[0], p[1]),
     )
+}
+
+/// The faces a ray meets, nearest first (the first `MOST_PICKS`).
+fn pick_answer(o: &Owners<'static>, editor: &Editor, ray: &Ray) -> String {
+    let hits = rc2k_core::stage_edit::pick::pick(&editor.image, ray, |f| {
+        !editor.session.is_removed(f) && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+    });
+    let lines: Vec<String> = hits
+        .into_iter()
+        .take(MOST_PICKS)
+        .filter_map(|hit| {
+            let face = editor.image.faces.get(hit.face as usize)?;
+            let class = rc2k_core::stage_edit::describe::classify(
+                &editor.image,
+                face,
+                super::run::first_surface(o.race, face),
+            );
+            let m: [f64; 3] =
+                std::array::from_fn(|k| ray.origin[k] + ray.direction[k] * hit.distance);
+            Some(format!(
+                "face {} {} type {:#x} switches {:#06x} at {:.2} {:.2} {:.2}",
+                hit.face,
+                class.word(),
+                face[0],
+                rc2k_core::stage_edit::image::switches(face),
+                m[0],
+                m[1],
+                m[2]
+            ))
+        })
+        .collect();
+    lines.join(" | ")
+}
+
+/// The drawn faces with a corner within `at[2]` metres of (`at[0]`, `at[1]`) in x and z.
+fn near_answer(o: &Owners<'static>, editor: &Editor, at: [f64; 3]) -> String {
+    let unit = f64::from(UNIT);
+    let found: Vec<u32> = (0..editor.image.faces.len() as u32)
+        .filter(|&n| {
+            let face = &editor.image.faces[n as usize];
+            is_drawn(face)
+                && !editor.session.is_removed(n)
+                && editor.image.corners(face).iter().any(|p| {
+                    let (dx, dz) = (
+                        f64::from(p[0]) / unit - at[0],
+                        f64::from(p[2]) / unit - at[1],
+                    );
+                    dx * dx + dz * dz <= at[2] * at[2]
+                })
+        })
+        .collect();
+    let lines: Vec<String> = found
+        .iter()
+        .take(MOST_PICKS * 3)
+        .map(|&n| {
+            let face = &editor.image.faces[n as usize];
+            let class = rc2k_core::stage_edit::describe::classify(
+                &editor.image,
+                face,
+                super::run::first_surface(o.race, face),
+            );
+            let ys: Vec<f64> = editor
+                .image
+                .corners(face)
+                .iter()
+                .map(|p| f64::from(p[1]) / unit)
+                .collect();
+            let (low, high) = ys
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(l, h), &y| (l.min(y), h.max(y)));
+            format!(
+                "{n} {} type {:#x} y {low:.1}..{high:.1}",
+                class.word(),
+                face[0]
+            )
+        })
+        .collect();
+    format!("{} faces: {}", found.len(), lines.join(" | "))
 }
 
 fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut Editor) -> String {
@@ -201,6 +309,22 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                     )
                 },
             ),
+        Request::Pick(at) => match screen.projection.ray([
+            at[0] / f64::from(screen.scale[0]),
+            at[1] / f64::from(screen.scale[1]),
+        ]) {
+            Some(ray) => pick_answer(o, editor, &ray),
+            None => "no ray".to_owned(),
+        },
+        Request::Near(at) => near_answer(o, editor, *at),
+        Request::Below(at) => pick_answer(
+            o,
+            editor,
+            &Ray {
+                origin: [at[0], BELOW_FROM, at[1]],
+                direction: [0.0, -1.0, 0.0],
+            },
+        ),
         Request::Point(n) => editor
             .shown(*n)
             .map_or_else(|| "no such point".to_owned(), |at| pixels(screen, at)),
@@ -244,7 +368,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             editor.objects.kind = Some(*kind);
             format!("object {kind} chosen")
         }
-        Request::Objects(only) => {
+        Request::Objects(only, most) => {
             let prefs = super::objects::stage_prefs(editor);
             let eye = editor.camera.place;
             let mut found: Vec<(f64, String)> = editor
@@ -278,11 +402,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 })
                 .collect();
             found.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let lines: Vec<String> = found
-                .into_iter()
-                .take(MOST_OBJECTS_LISTED)
-                .map(|(_, l)| l)
-                .collect();
+            let lines: Vec<String> = found.into_iter().take(*most).map(|(_, l)| l).collect();
             lines.join(" | ")
         }
         Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),

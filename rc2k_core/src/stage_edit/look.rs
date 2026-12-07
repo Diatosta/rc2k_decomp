@@ -185,6 +185,16 @@ pub fn object_yaw(record: &FaceBytes) -> u8 {
     record[OBJECT_YAW]
 }
 
+/// The ground face an object's record says it stands on.
+pub fn object_ground(record: &FaceBytes) -> u32 {
+    u32::from_le_bytes([
+        record[OBJECT_GROUND],
+        record[OBJECT_GROUND + 1],
+        record[OBJECT_GROUND + 2],
+        record[OBJECT_GROUND + 3],
+    ])
+}
+
 /// The record of an object turned to `yaw`.
 pub fn turned_object(record: &FaceBytes, yaw: u8) -> FaceBytes {
     let mut turned = *record;

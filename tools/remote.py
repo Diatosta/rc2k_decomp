@@ -46,13 +46,16 @@
                                          (the text of the Tools panel's "Copy view" is these five numbers: `editorcam "X Y Z YAW PITCH"` goes back to it)
     remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course, once the editor has drawn a frame
     remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
+    remote.py editorpick X Y                   the faces under a pixel of the window, nearest first: number, class, type byte, switches, place (metres)
+    remote.py editorbelow X Z                  the faces a ray straight down meets at a place (metres), as editorpick lists them
+    remote.py editornear X Z R                 the drawn faces with a corner within R metres of a place (x, z): how many, the first few with class and heights
     remote.py editorface N / editorsound   a face's textures, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)
     remote.py editorfades                how many faces have a fade sheet's texture or a second picture blended along the face, and where some are (metres)
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
-    remote.py editorobjects [KIND]       the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
+    remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorscene                the scene's faces against the editor's image: how many show another look or corners, and the first few
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines
@@ -575,7 +578,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

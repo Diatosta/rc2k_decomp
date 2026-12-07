@@ -2,10 +2,12 @@
 //! falloff curve, as proportional editing does. The rules are whole-number maths (16.16 places, 0..=1
 //! weights in 16 bits), so that the same stroke gives the same points on every machine.
 //!
-//! Which points may move (`eligible`): those of the ground, and of the objects standing on it, but
-//! not the ones a wall, a fence or (unless asked) the road shares. Which of them lie in the circle is
-//! found through an `Index` of the eligible points by place; their weights come from the falloff
-//! curve; `raised` and `flattened` give the new height.
+//! Which points may move (`eligible`): those of the ground, and of the scenery ground beyond the
+//! course (the faces the car does not drive on), but not the ones a wall, a fence or (unless asked)
+//! the road shares. Which of them lie in the circle is found through an `Index` of the eligible points
+//! by place; their weights come from the falloff curve; `raised` and `flattened` give the new height.
+//! An object has a point of its own and no weight: it rises and falls with the ground face it stands
+//! on (`follow_ground`), and stays where that face does not move.
 
 use super::describe::Class;
 use super::image::{CourseImage, Point, PointUsers, UNIT, is_drawn};
@@ -76,18 +78,33 @@ impl Falloff {
     }
 }
 
-/// What may move besides the ground.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What may move besides the course's own ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reach {
     /// The faces of the road move too.
     pub road: bool,
     /// The points of walls and fences move too.
     pub walls: bool,
+    /// The scenery ground (the faces the car does not drive on: the hills and banks beyond the
+    /// course's edge) moves too. Off, its points stay.
+    pub scenery: bool,
+}
+
+impl Default for Reach {
+    /// The ground, the scenery ground and what stands on it; not the road, the walls or the fences.
+    fn default() -> Self {
+        Self {
+            road: false,
+            walls: false,
+            scenery: true,
+        }
+    }
 }
 
 /// Which of the course's points a stroke may move: a point is eligible when a face that moves uses
-/// it (ground, an object standing on it, and with `reach` the road or the walls) and none that must
-/// stay (the road and the walls, unless `reach` lets them move) does. `classes` has the class of each
+/// it (ground, and with `reach` the scenery ground, the road or the walls) and none that must stay
+/// (the road, the walls and the scenery, unless `reach` lets them move) does. An object's point is
+/// never eligible by the object: it follows its ground face instead. `classes` has the class of each
 /// face; `gone` says which faces are taken away (they count for nothing).
 pub fn eligible(
     image: &CourseImage,
@@ -104,7 +121,9 @@ pub fn eligible(
                     continue;
                 }
                 match classes.get(face as usize) {
-                    Some(Class::Ground | Class::Object(_)) => moves = true,
+                    Some(Class::Ground) => moves = true,
+                    Some(Class::Scenery) if reach.scenery => moves = true,
+                    Some(Class::Scenery) => return false,
                     Some(Class::Road) if reach.road => moves = true,
                     Some(Class::Road) => return false,
                     Some(Class::Wall | Class::Fence) if reach.walls => moves = true,
@@ -182,6 +201,50 @@ pub fn weighted(found: &[Near], falloff: Falloff, radius: i32) -> Vec<(u32, u32)
             (w > 0).then_some((n.point, w))
         })
         .collect()
+}
+
+/// The height (16.16) of the surface a face's corners make at the place `at` (x and z, 16.16): the
+/// face is the triangle of its first three corners and, for a quad, the triangle of the last three
+/// over the second diagonal, as the game and the editor's ground take it. `None` where the face
+/// does not reach.
+pub fn height_on(corners: &[Point], at: [i32; 2]) -> Option<i32> {
+    let triangles: &[[usize; 3]] = match corners.len() {
+        3 => &[[0, 1, 2]],
+        4 => &[[0, 1, 2], [3, 2, 1]],
+        _ => return None,
+    };
+    triangles
+        .iter()
+        .find_map(|&[a, b, c]| height_in_triangle(corners[a], corners[b], corners[c], at))
+}
+
+fn height_in_triangle(a: Point, b: Point, c: Point, at: [i32; 2]) -> Option<i32> {
+    let (ax, az) = (i128::from(a[0]), i128::from(a[2]));
+    let (e1x, e1z) = (i128::from(b[0]) - ax, i128::from(b[2]) - az);
+    let (e2x, e2z) = (i128::from(c[0]) - ax, i128::from(c[2]) - az);
+    let (px, pz) = (i128::from(at[0]) - ax, i128::from(at[1]) - az);
+    let det = e1x * e2z - e2x * e1z;
+    if det == 0 {
+        return None;
+    }
+    // The shares of the second and third corner, times `det`.
+    let (u, v) = (px * e2z - e2x * pz, e1x * pz - px * e1z);
+    let (u, v, det) = if det < 0 { (-u, -v, -det) } else { (u, v, det) };
+    if u < 0 || v < 0 || u + v > det {
+        return None;
+    }
+    let rise =
+        u * (i128::from(b[1]) - i128::from(a[1])) + v * (i128::from(c[1]) - i128::from(a[1]));
+    Some(clamp(i128::from(a[1]) + rise.div_euclid(det)))
+}
+
+/// The height (16.16) an object standing at `at` (its place, 16.16) takes when the ground face it
+/// stands on has moved from the corners `before` to `after`: where it stood, by as much as the
+/// surface moved under it. `None` where the face does not reach the object's place (it stays).
+pub fn follow_ground(before: &[Point], after: &[Point], at: Point) -> Option<i32> {
+    let place = [at[0], at[2]];
+    let (was, is) = (height_on(before, place)?, height_on(after, place)?);
+    Some(clamp(i128::from(at[1]) + i128::from(is) - i128::from(was)))
 }
 
 /// A height `amount` (16.16 units, up positive) higher at weight `weight`.
@@ -392,6 +455,7 @@ mod tests {
             Reach {
                 road: true,
                 walls: false,
+                scenery: true,
             },
         );
         for &p in &shared {
@@ -402,6 +466,97 @@ mod tests {
         for &p in &shared {
             assert!(gone[p as usize], "the road is away, {p} moves");
         }
+    }
+
+    #[test]
+    fn scenery_ground_moves_unless_told_to_stay() {
+        let (image, _, users) = two_faces();
+        let classes = vec![Class::Scenery, Class::Ground];
+        let none = |_| false;
+        let moves = eligible(&image, &classes, &users, none, Reach::default());
+        assert!(image.points.iter().enumerate().all(|(p, _)| {
+            // Every point of the two quads is the scenery's or the ground's: all move.
+            moves[p] || users.of(p as u32).is_empty()
+        }));
+        let stays = eligible(
+            &image,
+            &classes,
+            &users,
+            none,
+            Reach {
+                scenery: false,
+                ..Reach::default()
+            },
+        );
+        for &p in &image.face_points(&image.faces[0]) {
+            assert!(!stays[p as usize], "scenery point {p} stays");
+        }
+        let only_ground: Vec<u32> = image
+            .face_points(&image.faces[1])
+            .into_iter()
+            .filter(|p| !image.face_points(&image.faces[0]).contains(p))
+            .collect();
+        assert!(only_ground.iter().all(|&p| stays[p as usize]));
+    }
+
+    #[test]
+    fn an_object_alone_is_not_eligible() {
+        let (image, _, users) = two_faces();
+        let classes = vec![Class::Object(5), Class::Object(5)];
+        let none = |_| false;
+        let moves = eligible(&image, &classes, &users, none, Reach::default());
+        assert!(moves.iter().all(|&m| !m));
+    }
+
+    #[test]
+    fn the_height_on_a_face_follows_its_two_triangles() {
+        // A quad 10 m square: a high corner at (10, 10), a ramp along x on the first triangle.
+        let corners: Vec<Point> = vec![
+            [0, 0, 0],
+            [10 * M, 4 * M, 0],
+            [0, 0, 10 * M],
+            [10 * M, 8 * M, 10 * M],
+        ];
+        // First triangle (0, 1, 2): height 4 m at x = 10, 0 at x = 0, nothing along z.
+        assert_eq!(height_on(&corners, [5 * M, 2 * M]), Some(2 * M));
+        // Second triangle (3, 2, 1): the corner (10, 10) is 8 m.
+        assert_eq!(height_on(&corners, [10 * M, 10 * M]), Some(8 * M));
+        let at_7 = height_on(&corners, [7 * M, 7 * M]).unwrap();
+        assert!((at_7 - fixed(4.4)).abs() <= 1, "{at_7}");
+        assert_eq!(height_on(&corners, [11 * M, 5 * M]), None);
+        assert_eq!(height_on(&corners, [-M, 5 * M]), None);
+        // Winding does not matter.
+        let flipped = [corners[0], corners[2], corners[1], corners[3]];
+        assert!(height_on(&flipped, [5 * M, 2 * M]).is_some());
+    }
+
+    #[test]
+    fn an_object_follows_the_surface_under_it() {
+        let before: Vec<Point> = vec![
+            [0, 0, 0],
+            [10 * M, 0, 0],
+            [0, 0, 10 * M],
+            [10 * M, 0, 10 * M],
+        ];
+        let mut after = before.clone();
+        for p in &mut after {
+            p[1] += 3 * M;
+        }
+        // On a face that rose 3 m, 1 m above it: 4 m.
+        let tree = [2 * M, M, 2 * M];
+        assert_eq!(follow_ground(&before, &after, tree), Some(4 * M));
+        // A face that did not move leaves it: the same height.
+        assert_eq!(follow_ground(&before, &before, tree), Some(M));
+        // Half-way up on one side: the object takes the surface's rise at its place.
+        let mut tilted = before.clone();
+        tilted[1][1] += 4 * M;
+        tilted[3][1] += 4 * M;
+        assert_eq!(
+            follow_ground(&before, &tilted, [5 * M, 0, 2 * M]),
+            Some(2 * M)
+        );
+        // Off the face, it stays.
+        assert_eq!(follow_ground(&before, &after, [20 * M, 0, 2 * M]), None);
     }
 
     #[test]
@@ -418,6 +573,7 @@ mod tests {
             Reach {
                 road: false,
                 walls: true,
+                scenery: true,
             },
         );
         let wall_points = image.face_points(&image.faces[1]);

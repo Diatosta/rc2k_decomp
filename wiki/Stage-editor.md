@@ -467,9 +467,11 @@ Apply). The Item panel's Tool section sets how:
   move the camera along the view as in the other tools.
 - **Curve.** How much of a stroke a point takes by its distance from the middle: *Smooth* (a rounded hill with a gentle foot), *Sphere* (a
   dome), *Sharp* (a peak) or *Linear* (a cone). The curves are whole-number maths, so the same stroke gives the same points on every machine.
-- **What moves.** The points of the ground, and of the objects standing on it (they follow it). The road, and the walls and fences,
-  keep their points, and so does a point that ground shares with them (the edge of a verge stays level with the road); the switches
-  *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
+- **What moves.** The points of the ground, and of the ground beyond the course's edge (the hills and banks the car does not drive on;
+  the switch *Include the ground beyond the course* is on at first). An object (a tree, a sign) has no weight of its own: it rises and
+  falls with the ground face it stands on, by as much as that face moved under it, and stays where that face did not move. The road, and
+  the walls and fences, keep their points, and so does a point that ground shares with them (the edge of a verge stays level with the
+  road); the switches *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
   one the car drives over: the scene's collision follows the moved points as for any moved face).
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
   The right button or Escape gives up a stroke while it is held. A course a mod's program builds is changed by the mode's own entries and is not sculpted.
