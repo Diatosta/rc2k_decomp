@@ -111,7 +111,7 @@ const TOPICS: [Topic; 16] = [
         name: "Sculpt the ground",
         blocks: &[
             Block::Text(
-                "The Sculpt tool (key 6, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does. It works on the ground of any stage: the points of the ground move, and so do the objects standing on it. The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
+                "The Sculpt tool (key 6, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does. It works on the ground of any stage: the points of the ground move (the hills and banks beyond the course's edge too, unless \"Include the ground beyond the course\" is off), and the objects standing on it rise and fall with the ground face they stand on. The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
             ),
             Block::Bullets(&[
                 "A ring on the ground under the mouse shows the radius; the white dots are the points that will move, the bigger the more. The wheel sets the radius, Shift and the wheel in finer steps; Ctrl and the wheel moves the camera as usual.",

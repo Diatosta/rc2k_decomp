@@ -15,8 +15,9 @@ use rc2k_core::math::portable;
 use rc2k_core::race::faces::texture_of;
 use rc2k_core::stage_edit::describe::{classify, flatness};
 use rc2k_core::stage_edit::handle::{self, Axis};
-use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::image::{CourseImage, Point, UNIT, dword, is_drawn};
 use rc2k_core::stage_edit::lines::Ground;
+use rc2k_core::stage_edit::look::{is_object, object_ground};
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::sculpt::{self, FULL, Falloff, Index, Reach};
 use std::collections::HashMap;
@@ -76,6 +77,16 @@ struct Cache {
     ground: Ground,
     /// How many points can move.
     eligible: usize,
+    /// The objects standing on the course: the point each stands at and the ground face it stands on.
+    objects: Vec<StandingObject>,
+}
+
+/// An object and the face under it.
+struct StandingObject {
+    point: u32,
+    ground: u32,
+    /// Its point is one of the ground's too (the stroke moves it as it moves the ground).
+    on_ground_point: bool,
 }
 
 /// A stroke in progress: nothing is in the session until it ends.
@@ -207,12 +218,32 @@ pub(super) fn prepare(o: &Owners<'static>, editor: &mut Editor) {
     let ground = Ground::new(&editor.image, |f| {
         !editor.session.is_removed(f) && !editor.view_hidden.contains(&f)
     });
+    let objects = editor
+        .image
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(n, face)| is_object(face) && !editor.session.is_removed(*n as u32))
+        .filter_map(|(_, face)| {
+            let point = dword(face, 4);
+            let ground = object_ground(face);
+            let under = editor.image.faces.get(ground as usize)?;
+            (is_drawn(under) && (point as usize) < editor.image.points.len()).then(|| {
+                StandingObject {
+                    point,
+                    ground,
+                    on_ground_point: eligible[point as usize],
+                }
+            })
+        })
+        .collect();
     editor.sculpt.cache = Some(Cache {
         revision: editor.course_revision,
         reach,
         index: Index::new(&editor.image.points, &eligible),
         ground,
         eligible: eligible.iter().filter(|&&e| e).count(),
+        objects,
     });
 }
 
@@ -287,7 +318,7 @@ fn begin(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let weights = sculpt::weighted(&found, editor.sculpt.falloff, radius);
     if weights.is_empty() {
         editor.refuse(format!(
-            "not sculpted: no point of the ground to move within {:.1} m ({} may move in the stage; Include the road or the walls lets more)",
+            "not sculpted: no point of the ground to move within {:.1} m ({} may move in the stage; Include the ground beyond the course, the road or the walls lets more)",
             editor.sculpt.radius,
             cache.eligible
         ));
@@ -389,8 +420,46 @@ pub(super) fn follow(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             }
         }
     }
+    if let Some(cache) = editor.sculpt.cache.as_ref() {
+        stand_objects(&editor.image, cache, stroke);
+    }
     editor.points_stale = true;
     editor.course_changed();
+}
+
+/// The objects stand on the ground as it is now: each whose ground face has a point the stroke moved
+/// rises or falls with that face (an object whose face did not move stays, and so does one whose own
+/// point the stroke moved with the ground).
+fn stand_objects(image: &CourseImage, cache: &Cache, stroke: &mut Stroke) {
+    let place = |stroke: &Stroke, point: u32| {
+        stroke
+            .now
+            .get(&point)
+            .copied()
+            .unwrap_or(image.points[point as usize])
+    };
+    for object in &cache.objects {
+        if object.on_ground_point {
+            continue;
+        }
+        let face = &image.faces[object.ground as usize];
+        let corners = image.corner_numbers(face);
+        if !corners.iter().any(|c| stroke.now.contains_key(c)) {
+            continue;
+        }
+        let before: Vec<Point> = corners.iter().map(|&c| image.points[c as usize]).collect();
+        let after: Vec<Point> = corners.iter().map(|&c| place(stroke, c)).collect();
+        let base = image.points[object.point as usize];
+        let Some(y) = sculpt::follow_ground(&before, &after, base) else {
+            continue;
+        };
+        if y != base[1] {
+            let mut to = base;
+            to[1] = y;
+            stroke.base.insert(object.point, base);
+            stroke.now.insert(object.point, to);
+        }
+    }
 }
 
 /// The button is let go: the stroke is one step of the session.
@@ -537,6 +606,10 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         *STRENGTH.start(),
         *STRENGTH.end(),
         &mut tool.strength,
+    );
+    ui.checkbox(
+        "Include the ground beyond the course##sculpt",
+        &mut tool.reach.scenery,
     );
     ui.checkbox("Include the road##sculpt", &mut tool.reach.road);
     ui.checkbox("Include walls and fences##sculpt", &mut tool.reach.walls);
