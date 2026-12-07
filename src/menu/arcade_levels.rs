@@ -86,8 +86,9 @@ pub(crate) fn arcade_group(o: Owners<'static>) -> u32 {
     1 ^ u32::from(cheat)
 }
 
-/// Before a mod level's race: the course its rally's program builds, when it names one (the race
-/// then asks the program for it, as a single rally's does).
+/// Before a mod level's race: the stage of the mod the race is driven on, when the level's stage
+/// is one a mod adds (`mods::stage_redirect`), and the course its rally's program builds, when it
+/// names one (the race then asks the program for it, as a single rally's does).
 pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
     let (level, stage) = o.menus.play.arcade.position();
     if rc2k_core::menu::arcade::mod_level_of(level).is_none() {
@@ -95,6 +96,7 @@ pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
     }
     let stages = &*o.system.records().stage_tables();
     let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
+    crate::mods::stage_redirect::select(stages.mod_stage_of(record).as_ref());
     crate::race::program_course::choose(stages.mod_course_of(record, arcade_group(o))?);
     Ok(())
 }
