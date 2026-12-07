@@ -18,6 +18,8 @@ mod help;
 #[cfg(debug_ui)]
 mod item_panel;
 #[cfg(debug_ui)]
+mod kind_props;
+#[cfg(debug_ui)]
 mod layout;
 #[cfg(debug_ui)]
 mod legacy_import;

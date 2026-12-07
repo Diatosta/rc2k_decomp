@@ -265,7 +265,7 @@ pub fn revert(editor: &mut Editor) -> Result<String, String> {
 
 /// `text` written to `path`: the file there kept as `.bak`, the new one written beside it and moved
 /// into its place.
-fn write_file(path: &std::path::Path, text: &str) -> Result<(), String> {
+pub(super) fn write_file(path: &std::path::Path, text: &str) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let parent = path.parent().ok_or("the document has no folder")?;
     std::fs::create_dir_all(parent).map_err(fail)?;

@@ -473,6 +473,8 @@ pub struct Editor {
     pub program: Option<super::program::ProgramCourse>,
     /// The stage's sections (the Sections window, the preview and what is saved).
     pub sections: super::sections_ui::State,
+    /// The record properties of the object kinds (the Item panel's section) and their changes.
+    pub kind_props: super::kind_props::State,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be

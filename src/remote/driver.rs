@@ -394,6 +394,44 @@ fn set_driven_stage_time(race: &Race, course: &Course, value: u32) {
     }
 }
 
+/// The course faces the car has touched (the lit list), one per `;`: the face (and how often it is
+/// listed), its object slot,
+/// the object's kind and that kind's contact kind, the moving bytes (turn 9, 0x11 count, 0x12 way,
+/// 0x13 tilt) and the offset the face has been moved by (x, z, whole units); for the checks of what
+/// a touch does to each kind of object.
+fn lit_faces(o: &Owners<'static>, course: &Course) -> String {
+    use crate::race::course_places::face_field;
+    let race = o.race;
+    let count = race.physics.lit_faces.borrow().count.min(0x100);
+    let listed: Vec<u32> = race.physics.lit_faces.borrow().faces[..count as usize].to_vec();
+    let mut lines = Vec::new();
+    // A face a car stays in is listed again every step: each is told once, with how often.
+    let mut told: Vec<u32> = Vec::new();
+    for &face in &listed {
+        if told.contains(&face) {
+            continue;
+        }
+        told.push(face);
+        let times = listed.iter().filter(|&&f| f == face).count();
+        let byte = |at: u32| face_field::<u8>(course.reads(), face, at).unwrap_or(0xFF);
+        let word = |at: u32| face_field::<u32>(course.reads(), face, at).unwrap_or(0) as i32;
+        let slot = u32::from(byte(1));
+        let kind: u32 = o.scene.objects.tables.borrow().object_kind(slot);
+        let contact = crate::scene::polygon::material_run_byte(race.polygon_tables(), kind, 0x1C)
+            .unwrap_or(0xFF);
+        lines.push(format!(
+            "face {face} x{times} slot {slot} kind {kind} contact {contact} turn {} count {} way {} tilt {} moved {:.2},{:.2}",
+            byte(9),
+            byte(0x11),
+            byte(0x12),
+            byte(0x13),
+            f64::from(word(0x30)) / 65536.0,
+            f64::from(word(0x38)) / 65536.0,
+        ));
+    }
+    format!("lit={count} {}", lines.join("; "))
+}
+
 fn state(o: &Owners<'static>, course: &Course) -> String {
     let race = o.race;
     let screens = &o.menus.screens;
@@ -630,6 +668,7 @@ fn run(o: &Owners<'static>, line: &str) {
             return;
         }
         ("state", []) => Some(state(o, course)),
+        ("lit", []) => Some(lit_faces(o, course)),
         // Each race car's checkpoint and place (x, z), for the network bots' checks.
         ("cars", []) => Some(
             race_cars(o.race)
