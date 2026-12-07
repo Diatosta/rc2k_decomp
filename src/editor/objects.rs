@@ -234,9 +234,17 @@ impl Catalogue {
                     .copied()
                     .collect(),
             }),
-            Err(why) => self
-                .unreadable
-                .push(format!("stage {stage}'s course: {}", why.0)),
+            Err(why) => {
+                // The game's short test stages are in its files but in none of its rallies.
+                let unlisted = if rc2k_core::mods::rally::COURSES.contains(&stage) {
+                    ""
+                } else {
+                    " (a test stage the game does not list)"
+                };
+                let line = format!("stage {stage}{unlisted}: its course is damaged: {}", why.0);
+                crate::program_log::log(&format!("editor: the object list: {line}"));
+                self.unreadable.push(line);
+            }
         }
     }
 
@@ -318,6 +326,9 @@ pub struct ObjectTool {
     pub only_here: bool,
     /// The turn the slider of the selected objects is dragged to, kept until it is let go.
     pub slide: Option<i32>,
+    /// The kind and the face of the object the list's "show one" flew to last (the next click shows
+    /// the next of the kind).
+    pub shown: Option<(u32, u32)>,
 }
 
 /// A turn in degrees as an object's record has it (a full turn is 256).

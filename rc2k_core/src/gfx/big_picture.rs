@@ -21,6 +21,18 @@ pub struct BigPicture {
     pub pixels: Vec<u32>,
 }
 
+impl BigPicture {
+    /// A picture of `side` squared pixels, all opaque white: what the game's texture holds when
+    /// the picture file it asks for cannot be read (the texture's pixels start as white).
+    pub fn white(side: u32) -> Self {
+        Self {
+            width: side,
+            height: side,
+            pixels: vec![0xFFFF_FFFF; side as usize * side as usize],
+        }
+    }
+}
+
 /// What the head of a file says it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -692,6 +704,14 @@ fn taps(at: usize, to: usize, from: usize) -> (usize, usize, u32) {
 mod tests {
     use super::*;
     use miniz_oxide::deflate::compress_to_vec_zlib;
+
+    #[test]
+    fn a_white_picture_is_opaque_white_all_over() {
+        let white = BigPicture::white(4);
+        assert_eq!((white.width, white.height), (4, 4));
+        assert_eq!(white.pixels.len(), 16);
+        assert!(white.pixels.iter().all(|&p| p == 0xFFFF_FFFF));
+    }
 
     fn chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut c = (body.len() as u32).to_be_bytes().to_vec();
