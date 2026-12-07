@@ -104,6 +104,35 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
     }
     ui.same_line();
     ui.checkbox("Solid", &mut editor.wall_solid);
+    ui.set_next_item_width(ui.current_font_size() * 6.0);
+    if ui.input_float("Thickness (units)", &mut editor.wall_thickness) {
+        editor.wall_thickness = editor.wall_thickness.max(0.0);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "0 makes one two-sided face. Above 0 the wall is a block centred on the path: two upright sides the thickness \
+             apart, a top and two ends, mitred where the path bends. The car meets the wall at the path's own edge.",
+        );
+    }
+    if editor.wall_thickness > 0.0 {
+        top_texture_ui(ui, editor);
+    }
+    ui.checkbox("Snap to the ground's corners", &mut editor.wall_snap);
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Each click goes to the nearest corner of the ground within the reach, and between two clicks the \
+             wall runs along the ground's edges (the way the Lines tool's fences do), so that it cuts no face and \
+             stands on the ground's corners, following the road's heights. Off: the nearest corner of the face clicked.",
+        );
+    }
+    if editor.wall_snap
+        && let Some(mm) = super::lines::metres_field(ui, "Reach (m)##wallreach", editor.wall_reach)
+    {
+        editor.wall_reach = mm.clamp(
+            rc2k_core::stage_edit::lines_follow::LEAST_REACH,
+            rc2k_core::stage_edit::lines_follow::MOST_REACH,
+        );
+    }
     let run: Vec<String> = editor.wall_run.iter().map(u32::to_string).collect();
     ui.text(if run.is_empty() {
         "No points picked yet".to_owned()
@@ -421,4 +450,26 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
         ui.same_line();
     }
     ui.text("nudge");
+}
+
+/// The texture of a thick wall's top: the wall's own, or the one chosen in the Textures list.
+pub(super) fn top_texture_ui(ui: &Ui, editor: &mut Editor) {
+    ui.text(if editor.wall_top == 0 {
+        "Top: the wall's own texture".to_owned()
+    } else {
+        format!("Top: texture {}", editor.wall_top)
+    });
+    let chosen = editor.chosen_texture;
+    let _off = ui.begin_disabled_with_cond(chosen.is_none());
+    if ui.button("Use the chosen texture for the top")
+        && let Some(t) = chosen
+    {
+        editor.wall_top = t;
+    }
+    drop(_off);
+    ui.same_line();
+    let _off = ui.begin_disabled_with_cond(editor.wall_top == 0);
+    if ui.button("Top like the wall") {
+        editor.wall_top = 0;
+    }
 }

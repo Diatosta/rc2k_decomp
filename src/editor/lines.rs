@@ -174,6 +174,62 @@ fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     graph
 }
 
+/// The ground's corners and edges for a one-off wall: the drawn faces not taken away (the same
+/// graph slot as a line's, found again when the course or the user changes).
+fn wall_graph(editor: &mut Editor) -> Arc<CornerGraph> {
+    if let Some((revision, id, graph)) = &editor.lines.graph
+        && *revision == editor.course_revision
+        && *id == NO_LINE
+    {
+        return graph.clone();
+    }
+    let graph = Arc::new(CornerGraph::new(
+        &editor.image,
+        &editor.image.point_users(),
+        &|f| {
+            !editor.session.is_removed(f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        },
+    ));
+    editor.lines.graph = Some((editor.course_revision, NO_LINE, graph.clone()));
+    graph
+}
+
+/// The graph slot's number for a one-off wall (the lines' own numbers start at 1).
+const NO_LINE: u32 = 0;
+
+/// The points a click for the New wall tool adds to the wall run, with `snap` on: the ground's
+/// corner nearest to `at` (units) within `reach` (millimetres), and before it the corners of the
+/// edge path from the run's last point (Lines' fences follow the ground the same way). The text is
+/// a note on what could not be followed, when something could not.
+pub(super) fn wall_points(
+    editor: &mut Editor,
+    at: [f64; 2],
+    reach: i32,
+    last: Option<u32>,
+) -> Result<(Vec<u32>, Option<&'static str>), String> {
+    let graph = wall_graph(editor);
+    let (corner, _) = graph.corner_near(at, f64::from(reach) / 1000.0).ok_or_else(|| {
+        "no corner of the ground within the reach of the click: click nearer the ground's corners or raise the reach (or switch the snapping off)"
+            .to_owned()
+    })?;
+    let Some(last) = last else {
+        return Ok((vec![corner], None));
+    };
+    if last == corner {
+        return Err(format!(
+            "point {corner} is the wall's last point already, click another place"
+        ));
+    }
+    Ok(match graph.route(last, corner) {
+        Some(way) => (way[1..].to_vec(), None),
+        None => (
+            vec![corner],
+            Some("no ground edges join the last two points: the wall runs straight there"),
+        ),
+    })
+}
+
 /// Line `line`'s fence settings when it is a fence that snaps to the ground's corners.
 fn snapping(line: &Line) -> Option<Fence> {
     match line.spec {
@@ -1248,7 +1304,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
 }
 
 /// A number of metres typed in place, taken when the field is left; `Some` when it was.
-fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
+pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
     let mut typed = f64::from(millimetres) / 1000.0;
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     if let Ok(field) = ui.input_double_config(label).try_display_format("%.3f") {
@@ -1338,6 +1394,49 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
                 ..fence
             });
         });
+    }
+    if let Some(mm) = metres_field(ui, "Thickness (m)##fencet", fence.thickness) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence {
+                thickness: mm.max(0),
+                ..fence
+            });
+        });
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "0: upright two-sided faces. Above 0 the fence is a block centred on the line (two sides, a top and \
+             two ends, mitred at the bends); the car meets it at the line's own edge.",
+        );
+    }
+    if fence.thickness > 0 {
+        let mut top = fence.top_texture;
+        ui.text(if top == 0 {
+            "Top: the fence's own texture".to_owned()
+        } else {
+            format!("Top: texture {top}")
+        });
+        let chosen = editor.chosen_texture;
+        {
+            let _off = ui.begin_disabled_with_cond(chosen.is_none());
+            if ui.button("Use the chosen texture for the top")
+                && let Some(t) = chosen
+            {
+                top = t;
+            }
+        }
+        ui.same_line();
+        if ui.button("Top like the fence") {
+            top = 0;
+        }
+        if top != fence.top_texture {
+            edit(editor, |l, _| {
+                l.spec = Spec::Fence(Fence {
+                    top_texture: top,
+                    ..fence
+                });
+            });
+        }
     }
     let mut solid = fence.solid;
     if ui.checkbox("Solid: the car meets a wall", &mut solid) {
