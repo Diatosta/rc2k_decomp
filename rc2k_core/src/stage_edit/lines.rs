@@ -16,6 +16,7 @@ use super::EditError;
 use super::build::TWO_SIDED;
 use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
+use super::road_line::Road;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -130,13 +131,17 @@ impl Default for Poles {
 pub enum Spec {
     Fence(Fence),
     Poles(Poles),
+    /// The road of a stage made by the editor (`road_line`): the line is the road's centre.
+    Road(Road),
 }
 
 impl Spec {
-    pub fn spacing(&self) -> i32 {
+    /// The spacing of posts or poles, for the lines that have one.
+    pub fn spacing(&self) -> Option<i32> {
         match self {
-            Spec::Fence(f) => f.spacing,
-            Spec::Poles(p) => p.spacing,
+            Spec::Fence(f) => Some(f.spacing),
+            Spec::Poles(p) => Some(p.spacing),
+            Spec::Road(_) => None,
         }
     }
 
@@ -144,6 +149,7 @@ impl Spec {
         match self {
             Spec::Fence(_) => "Fence",
             Spec::Poles(_) => "Poles",
+            Spec::Road(_) => "Road",
         }
     }
 }
@@ -232,6 +238,19 @@ impl Line {
                 h.int(i64::from(p.turn));
                 h.int(i64::from(p.across));
             }
+            Spec::Road(r) => {
+                h.int(3);
+                for look in [r.road, r.verge, r.ground] {
+                    h.int(i64::from(look.kind));
+                    h.int(i64::from(look.texture));
+                    h.int(i64::from(look.switches));
+                    h.int(i64::from(look.second_kind));
+                    h.int(i64::from(look.second_texture));
+                }
+                h.int(i64::from(r.half_width));
+                h.int(i64::from(r.verge_width));
+                h.int(i64::from(r.split_every));
+            }
         }
         h.0
     }
@@ -256,8 +275,9 @@ impl Line {
                 self.label()
             ));
         }
-        let spacing = self.spec.spacing();
-        if !(LEAST_SPACING..=MOST_SPACING).contains(&spacing) {
+        if let Some(spacing) = self.spec.spacing()
+            && !(LEAST_SPACING..=MOST_SPACING).contains(&spacing)
+        {
             return Some(format!(
                 "{}: the spacing is {spacing} mm, it must be {LEAST_SPACING} to {MOST_SPACING}",
                 self.label()
@@ -288,6 +308,11 @@ impl Line {
                         "{}: the offset is over {MOST_OFFSET} mm",
                         self.label()
                     ));
+                }
+            }
+            Spec::Road(r) => {
+                if let Some(why) = r.problem(&self.label()) {
+                    return Some(why);
                 }
             }
         }
@@ -531,6 +556,8 @@ struct Tri {
 pub struct Ground {
     tris: Vec<Tri>,
     grid: HashMap<(i32, i32), Vec<u32>>,
+    /// The height, in metres, a line is taken to stand at where there is no ground under it.
+    floor: f64,
 }
 
 fn cell_of(v: f64) -> i32 {
@@ -538,11 +565,23 @@ fn cell_of(v: f64) -> i32 {
 }
 
 impl Ground {
+    /// The ground with `floor` metres as the height of a place that has no ground.
+    pub fn with_floor(mut self, floor: f64) -> Self {
+        self.floor = floor;
+        self
+    }
+
+    /// The height of a place that has no ground, in metres.
+    pub fn floor(&self) -> f64 {
+        self.floor
+    }
+
     /// The ground of `image`, of the drawn faces `wanted` is true of.
     pub fn new(image: &CourseImage, wanted: impl Fn(u32) -> bool) -> Self {
         let mut ground = Ground {
             tris: Vec::new(),
             grid: HashMap::new(),
+            floor: 0.0,
         };
         let unit = f64::from(UNIT);
         for (n, face) in image.faces.iter().enumerate() {
