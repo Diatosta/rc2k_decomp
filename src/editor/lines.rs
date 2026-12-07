@@ -761,12 +761,25 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         );
         return;
     }
-    let built = match road_line::build(line, &road) {
+    let mut built = match road_line::build(line, &road) {
         Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {}", why.0));
             return;
         }
+    };
+    // The ground sculpted since the stage was made is laid over the new ground (the faces of the
+    // road's ground look are the ground; a road with the ground's look for its road itself cannot be
+    // told apart from it, and is made flat).
+    let sculpted = if road.ground == road.road {
+        0
+    } else {
+        rc2k_core::stage_edit::sculpt::carry_heights(
+            &editor.image,
+            &mut built.image,
+            &road.ground,
+            rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
+        )
     };
     let made = || -> Result<_, String> {
         let extras = editor.extras_to_save()?;
@@ -814,8 +827,13 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             };
             editor.reapply_lines = others;
             editor.refusal = None;
+            let carried = if sculpted == 0 {
+                String::new()
+            } else {
+                format!("; {sculpted} point(s) of the sculpted ground carried over")
+            };
             editor.message = format!(
-                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}; Save keeps it (this step has no Ctrl+Z)",
+                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{carried}; Save keeps it (this step has no Ctrl+Z)",
                 line.label(),
                 built.length,
                 built.span,

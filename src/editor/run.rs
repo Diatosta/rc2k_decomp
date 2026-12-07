@@ -97,6 +97,7 @@ pub(super) mod key {
     pub const THREE: usize = 0x04;
     pub const FOUR: usize = 0x05;
     pub const FIVE: usize = 0x06;
+    pub const SIX: usize = 0x07;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -773,6 +774,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_height: FIRST_WALL_HEIGHT,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
+        sculpt: super::sculpt::SculptTool::default(),
         prefs_bytes: prefs_bytes(race),
         wall_solid: true,
         new_look: Look::default(),
@@ -1297,6 +1299,7 @@ fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
     if let Some(settling) = &editor.settling {
         dragging.extend(settling.points.iter().map(|(p, _)| *p));
     }
+    dragging.extend(editor.sculpt.moving());
     now.extend(dragging.iter().copied());
     let course = race.course.reads();
     for &point in now.union(&editor.written) {
@@ -1503,6 +1506,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.selected.clear();
     editor.drop_picks();
     editor.drag = None;
+    editor.sculpt.reset();
     editor.new_corners.clear();
     editor.wall_run.clear();
     editor.reload = false;
@@ -1642,6 +1646,8 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 editor.modes.requests.push(super::mode::Request::GameClick {
                     at: [w / 2.0, h / 2.0],
                 });
+            } else if editor.tool == Tool::Sculpt {
+                editor.message = "the Sculpt tool is used with the mouse".to_owned();
             } else if editor.tool != Tool::Move {
                 super::panel::add_corner(editor, &projection, centre);
             } else if corner {
@@ -1791,6 +1797,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::lines::escape(editor);
         } else if editor.placing {
             super::place_car::toggle(editor);
+        } else if editor.sculpt.is_stroking() {
+            super::sculpt::cancel(editor);
         } else if editor.drag.is_some() {
             super::panel::cancel_drag(editor);
         } else if editor.grab.is_some() {
@@ -1924,6 +1932,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 (key::THREE, Tool::Wall),
                 (key::FOUR, Tool::Object),
                 (key::FIVE, Tool::Line),
+                (key::SIX, Tool::Sculpt),
             ] {
                 if pressed(code) {
                     editor.tool = tool;

@@ -265,6 +265,7 @@ pub(super) fn snapshot(
         Tool::Wall => "wall".to_owned(),
         Tool::Object => "object".to_owned(),
         Tool::Line => "lines".to_owned(),
+        Tool::Sculpt => "sculpt".to_owned(),
         Tool::Mod => editor
             .modes
             .open

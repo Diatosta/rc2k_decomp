@@ -79,6 +79,7 @@ fn tool_section(ui: &Ui, editor: &mut Editor) {
         Tool::Wall => "Tool: New wall".to_owned(),
         Tool::Object => "Tool: New object".to_owned(),
         Tool::Line => "Tool: Lines".to_owned(),
+        Tool::Sculpt => "Tool: Sculpt".to_owned(),
         Tool::Mod => super::mod_ui::tool_name(editor),
     };
     if ui.collapsing_header(format!("{tool}###tool"), TreeNodeFlags::DEFAULT_OPEN) {

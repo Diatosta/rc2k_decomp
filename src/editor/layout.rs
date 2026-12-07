@@ -119,6 +119,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         #[cfg(feature = "remote")]
         super::probe::serve(o, &screen, editor);
         blender_keys(ui, &screen, editor);
+        super::sculpt::prepare(o, editor);
         mouse(ui, &screen, editor);
         super::mod_ui::process(o, &screen, editor);
         super::reference_images::draw(ui, &screen, editor);
@@ -127,6 +128,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         overlay(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
         super::ghost::draw(ui, &screen, editor);
+        super::sculpt::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
     }
@@ -193,6 +195,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 (Tool::Wall, "New wall", "3"),
                 (Tool::Object, "New object", "4"),
                 (Tool::Line, "Lines", "5"),
+                (Tool::Sculpt, "Sculpt", "6"),
             ] {
                 if ui
                     .selectable_config(format!("{name}  ({key})"))
@@ -559,6 +562,9 @@ fn tool_keys(editor: &Editor) -> String {
         }
         Tool::Line => {
             "Click the ground: a point of the line | click the curve: a point into it | drag a point | box chooses points | Delete | Enter applies | Esc lets go | Ctrl+Z undo | F1 help"
+        }
+        Tool::Sculpt => {
+            "Drag (or hold) on the ground | wheel sets the radius, Shift+wheel finer | Ctrl+wheel moves the camera | Ctrl+left lowers (brush) | right button cancels the stroke | Ctrl+Z undo | F1 help"
         }
         Tool::Object => {
             "Click the ground to put the object there | R then the mouse turns it (type degrees, Enter keeps, Esc gives back) | Shift+wheel turns 15 degrees | Ctrl+Z undo | F1 help"
