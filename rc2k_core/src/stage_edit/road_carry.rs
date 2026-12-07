@@ -304,6 +304,78 @@ fn name(p: [f64; 2]) -> String {
     format!("{:.0} m, {:.0} m", p[0], p[1])
 }
 
+/// Which faces of the old stage are the reference's, and which are the player's.
+struct Matching {
+    old_shapes: Vec<Shape>,
+    reference_index: Index,
+    /// Which faces of the reference an old face was found for.
+    used: Vec<bool>,
+    /// The old faces (by place in `old_shapes`) with the reference face (by place in the index) they are.
+    pairs: Vec<(usize, usize)>,
+    /// The old faces with none: the player's.
+    made: Vec<usize>,
+}
+
+impl Matching {
+    fn of(old: &CourseImage, skip: &dyn Fn(u32) -> bool, reference: &CourseImage) -> Self {
+        let old_shapes = shapes(old, |n| !skip(n));
+        let reference_index = Index::new(shapes(reference, |_| true));
+        let look_of = |image: &CourseImage, s: &Shape| Look::of(&image.faces[s.face as usize]);
+        let mut used = vec![false; reference_index.shapes.len()];
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut made: Vec<usize> = Vec::new();
+        for (at, s) in old_shapes.iter().enumerate() {
+            let look = look_of(old, s);
+            let pick = reference_index
+                .with_key(&s.key)
+                .iter()
+                .copied()
+                .filter(|&r| !used[r])
+                .min_by_key(|&r| look_of(reference, &reference_index.shapes[r]) != look);
+            match pick {
+                Some(r) => {
+                    used[r] = true;
+                    pairs.push((at, r));
+                }
+                None => made.push(at),
+            }
+        }
+        Self {
+            old_shapes,
+            reference_index,
+            used,
+            pairs,
+            made,
+        }
+    }
+}
+
+/// The faces of the old stage that are the road line's own ground: those the reference has a face of
+/// the look `ground` for, whatever look the player has given them since (a hill's ground stays the
+/// ground when it is re-textured). Empty for a stage the reference does not fit.
+pub fn ground_faces(
+    old: &CourseImage,
+    skip: &dyn Fn(u32) -> bool,
+    reference: &CourseImage,
+    ground: Look,
+) -> HashSet<u32> {
+    let matching = Matching::of(old, skip, reference);
+    if matching.old_shapes.len() > LEAST_FACES
+        && matching.made.len() * 100 > matching.old_shapes.len() * MOST_UNKNOWN_PERCENT
+    {
+        return HashSet::new();
+    }
+    matching
+        .pairs
+        .iter()
+        .filter(|&&(_, r)| {
+            let face = matching.reference_index.shapes[r].face;
+            Look::of(&reference.faces[face as usize]) == ground
+        })
+        .map(|&(o, _)| matching.old_shapes[o].face)
+        .collect()
+}
+
 /// What the old stage's player did by hand, laid on `new` (the stage the road line has just made
 /// again, its ground already carrying the old ground's height).
 ///
@@ -320,30 +392,14 @@ pub fn carry_work(
     new: &mut CourseImage,
 ) -> Carried {
     let mut carried = Carried::default();
-    let old_shapes = shapes(old, |n| !skip(n));
-    let reference_index = Index::new(shapes(reference, |_| true));
+    let Matching {
+        old_shapes,
+        reference_index,
+        used,
+        pairs,
+        made,
+    } = Matching::of(old, skip, reference);
     let look_of = |image: &CourseImage, s: &Shape| Look::of(&image.faces[s.face as usize]);
-
-    // Which old faces are the reference's, and which are the player's.
-    let mut used = vec![false; reference_index.shapes.len()];
-    let mut pairs: Vec<(usize, usize)> = Vec::new();
-    let mut made: Vec<usize> = Vec::new();
-    for (at, s) in old_shapes.iter().enumerate() {
-        let look = look_of(old, s);
-        let pick = reference_index
-            .with_key(&s.key)
-            .iter()
-            .copied()
-            .filter(|&r| !used[r])
-            .min_by_key(|&r| look_of(reference, &reference_index.shapes[r]) != look);
-        match pick {
-            Some(r) => {
-                used[r] = true;
-                pairs.push((at, r));
-            }
-            None => made.push(at),
-        }
-    }
     if old_shapes.len() > LEAST_FACES && made.len() * 100 > old_shapes.len() * MOST_UNKNOWN_PERCENT
     {
         carried.unfit = true;
@@ -949,5 +1005,31 @@ mod tests {
         }
         assert_eq!(carried.unplaced.len(), MOST_LISTED + 1);
         assert!(carried.summary().contains("could not be placed"));
+    }
+
+    #[test]
+    fn a_retextured_ground_face_is_still_the_road_lines_ground() {
+        let reference = field(7, 10.0);
+        let mut old = reference.clone();
+        Dress {
+            look: GRAVEL,
+            ..Dress::of(&old.faces[tile(1, 1)])
+        }
+        .put(&mut old.faces[tile(1, 1)]);
+        // A face the player made over the ground, in the ground's look.
+        let base = old.points.len() as u32;
+        old.points.extend([
+            at(0.0, 10.0, 0.0),
+            at(8.0, 10.0, 0.0),
+            at(0.0, 10.0, 1.0),
+            at(8.0, 10.0, 1.0),
+        ]);
+        old.faces
+            .push(AddedFace::new(GROUND, [base, base + 1, base + 2, base + 3], None).to_bytes());
+        let faces = ground_faces(&old, &nothing_skipped, &reference, GROUND);
+        assert!(faces.contains(&(tile(1, 1) as u32)));
+        assert!(faces.contains(&(tile(2, 1) as u32)));
+        assert!(!faces.contains(&(tile(1, 7) as u32)), "that is the road's");
+        assert!(!faces.contains(&((old.faces.len() - 1) as u32)));
     }
 }

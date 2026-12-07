@@ -453,9 +453,24 @@ width plus its verge (about 10 m for the defaults)**, when it **comes within abo
 about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
 map's 19 km, or when the course would hold more faces than the game does. A stage has one road line. Road lines are only for stages made with New
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
-The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). **Applying has no undo**: the
-stage is made again and the history starts anew; the line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are to be applied
-again. Save keeps the line with the stage (`stage_lines`) and writes `map.sq` beside the course.
+The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
+step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The
+line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
+(`stage_lines`) and writes `map.sq` beside the course.
+
+**Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road line made last time (face by face, by the place of its
+corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage:
+
+- **Objects** put with New object stand at the same x and z on the new ground, keeping their turn and their height above it.
+- **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
+- **Looks**: a face's picture, the picture over it, its opacity and its light, changed by hand, are given to the new face with the same corners, else to the new faces of the same
+  look whose middle is inside it, else to the one under its middle. Faces taken away (or hidden by being taken away) are taken away from the new stage in the same way.
+- Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried as before (see Sculpt).
+
+What cannot be placed is **listed in red under the road line's settings** and in the message, never dropped silently: a change of look or a removal where the new road
+now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The heights of
+the road and verge themselves are the new line's. A stage whose hand work cannot be told from what the road line made (a stage saved by an older editor and changed a
+great deal) gets the new stage with none of it, and the message says so: Ctrl+Z takes the Apply back.
 
 **Lines and "Save the stage".** A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
 (the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of
