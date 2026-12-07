@@ -18,7 +18,7 @@
 
 use super::image::{CourseImage, Point, UNIT, dword};
 use super::lines::Made;
-use super::lines_snap::{EdgeSeg, snap};
+use super::lines_snap::{EdgeSeg, snap, split};
 use super::look::{AddedFace, Look, WALL_A, WALL_B};
 use super::over::WAY_BITS;
 use std::collections::HashMap;
@@ -308,11 +308,13 @@ const EDGE_REACH: f64 = 1.0e-4;
 /// Makes the line `path` a wall over the ground faces `candidates` (numbers of faces of `image`
 /// that may be changed): along the edges the faces already have, where the line runs along them
 /// (`lines_snap`), the faces beside the edge are made again with the wall bits; the rest of the line
-/// cuts the faces it crosses. `made` gets the new faces and the faces replaced in `replaces`. The
+/// cuts the faces it crosses. `route`, when the line has been made to follow the ground's edges
+/// (`lines_follow`), is its places, used in place of finding the edges along `path`. `made` gets the new faces and the faces replaced in `replaces`. The
 /// pieces' new points are numbered from `first_point`. `named` holds the faces the markers of the
 /// course name.
 pub fn cut_ground(
     path: &[[f64; 2]],
+    route: Option<&[(Option<u32>, [f64; 2])]>,
     candidates: &[u32],
     image: &CourseImage,
     named: &std::collections::HashSet<u32>,
@@ -321,7 +323,11 @@ pub fn cut_ground(
 ) -> Cut {
     let users = image.point_users();
     let usable: std::collections::HashSet<u32> = candidates.iter().copied().collect();
-    let snapped = snap(path, image, &users, &|f| usable.contains(&f));
+    let on = |f: u32| usable.contains(&f);
+    let snapped = match route {
+        Some(places) => split(places, image, &users, &on),
+        None => snap(path, image, &users, &on),
+    };
     let runs: Vec<Slabs> = snapped.runs.iter().filter_map(|r| Slabs::of(r)).collect();
     if runs.is_empty() && snapped.edges.is_empty() {
         return Cut::default();
@@ -548,6 +554,7 @@ mod tests {
         let mut made = Made::default();
         let cut = cut_ground(
             path,
+            None,
             &candidates,
             image,
             &std::collections::HashSet::new(),
@@ -555,6 +562,31 @@ mod tests {
             &mut made,
         );
         (made, cut)
+    }
+
+    #[test]
+    fn a_line_made_to_follow_the_edges_cuts_nothing_from_clicks_off_the_corners() {
+        use super::super::lines_follow::CornerGraph;
+        let image = grid(3, 3);
+        let users = image.point_users();
+        let graph = CornerGraph::new(&image, &users, &|_| true);
+        // Two clicks 1.5 m and 2 m off the corners, too far for the plain snap's 0.3 m.
+        let followed = graph.follow(&[[11.5, 0.8], [8.0, 29.0]], 3.0);
+        let candidates: Vec<u32> = (0..image.faces.len() as u32).collect();
+        let mut made = Made::default();
+        let path: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
+        let cut = cut_ground(
+            &path,
+            Some(&followed.places),
+            &candidates,
+            &image,
+            &std::collections::HashSet::new(),
+            image.points.len() as u32,
+            &mut made,
+        );
+        assert_eq!(cut.faces, 6);
+        assert!(made.points.is_empty(), "{:?}", made.points);
+        assert!(made.faces.iter().all(|f| f.corners() == 4));
     }
 
     #[test]

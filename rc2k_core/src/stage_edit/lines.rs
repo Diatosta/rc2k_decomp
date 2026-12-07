@@ -15,6 +15,7 @@
 use super::EditError;
 use super::build::TWO_SIDED;
 use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
+use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
 use super::road_line::Road;
 use crate::math::portable;
@@ -85,6 +86,17 @@ pub struct Fence {
     /// The length of a piece between posts, in millimetres.
     pub spacing: i32,
     pub solid: bool,
+    /// Whether the line's points are taken to the ground's corners and the line follows the
+    /// ground's edges between them (`lines_follow`), so that the wall divides no face.
+    #[serde(default)]
+    pub snap: bool,
+    /// How far, in millimetres, a point is taken to a corner.
+    #[serde(default = "default_reach")]
+    pub reach: i32,
+}
+
+fn default_reach() -> i32 {
+    super::lines_follow::DEFAULT_REACH
 }
 
 impl Default for Fence {
@@ -94,6 +106,8 @@ impl Default for Fence {
             height: 1500,
             spacing: 4000,
             solid: true,
+            snap: true,
+            reach: default_reach(),
         }
     }
 }
@@ -229,6 +243,9 @@ impl Line {
                 h.int(i64::from(f.height));
                 h.int(i64::from(f.spacing));
                 h.int(i64::from(f.solid));
+                if f.snap {
+                    h.int(i64::from(f.reach));
+                }
             }
             Spec::Poles(p) => {
                 h.int(2);
@@ -289,6 +306,13 @@ impl Line {
                     return Some(format!(
                         "{}: choose the fence's picture first",
                         self.label()
+                    ));
+                }
+                if f.snap && !(LEAST_REACH..=MOST_REACH).contains(&f.reach) {
+                    return Some(format!(
+                        "{}: the snap reach is {} mm, it must be {LEAST_REACH} to {MOST_REACH}",
+                        self.label(),
+                        f.reach
                     ));
                 }
                 if !(1..=MOST_HEIGHT).contains(&f.height) {
@@ -780,6 +804,25 @@ fn sample_heights(
     Ok(out)
 }
 
+/// The fence line `line` with its points taken to the ground's corners and the ways along the
+/// ground's edges between them (`graph` is the ground's, found with the faces the fence may cut).
+pub fn fence_follow(
+    line: &Line,
+    fence: &Fence,
+    graph: &CornerGraph,
+) -> super::lines_follow::Followed {
+    let points: Vec<[f64; 2]> = line.points.iter().map(LinePoint::metres).collect();
+    graph.follow(&points, f64::from(fence.reach) / MM)
+}
+
+/// The posts of a followed line: its bends (those that are not within a few millimetres of a
+/// straight run) and a post every `spacing` metres between them.
+pub fn follow_posts(followed: &super::lines_follow::Followed, spacing: f64) -> Vec<[f64; 2]> {
+    let places: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
+    let bends = super::lines_snap::simplified(&places);
+    resample_keeping(&bends, spacing, &vec![true; bends.len()])
+}
+
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
 /// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
 /// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
@@ -796,7 +839,17 @@ pub fn build_fence(
     if let Some(why) = line.problem() {
         return Err(EditError::new(why));
     }
-    let path = line.path(f64::from(fence.spacing) / MM);
+    let followed = fence.snap.then(|| {
+        fence_follow(
+            line,
+            fence,
+            &CornerGraph::new(image, &image.point_users(), cuttable),
+        )
+    });
+    let path = match &followed {
+        Some(f) => follow_posts(f, f64::from(fence.spacing) / MM),
+        None => line.path(f64::from(fence.spacing) / MM),
+    };
     if path.len() < 2 || path.len() > MOST_SAMPLES {
         return Err(EditError::new(format!(
             "{} makes {} posts, it may make 2 to {MOST_SAMPLES}",
@@ -841,7 +894,13 @@ pub fn build_fence(
         });
     }
     if fence.solid {
-        let cut_path = line.path(CUT_STEP);
+        let cut_path = match &followed {
+            Some(f) => {
+                let places: Vec<[f64; 2]> = f.places.iter().map(|p| p.1).collect();
+                resample_keeping(&places, CUT_STEP, &vec![true; places.len()])
+            }
+            None => line.path(CUT_STEP),
+        };
         let mut candidates: Vec<u32> = cut_path
             .iter()
             .flat_map(|p| ground.near(p[0], p[1]))
@@ -849,8 +908,23 @@ pub fn build_fence(
             .collect();
         candidates.sort_unstable();
         candidates.dedup();
-        let cut =
-            super::lines_cut::cut_ground(&cut_path, &candidates, image, named, first, &mut made);
+        let cut = super::lines_cut::cut_ground(
+            &cut_path,
+            followed.as_ref().map(|f| f.places.as_slice()),
+            &candidates,
+            image,
+            named,
+            first,
+            &mut made,
+        );
+        if let Some(f) = followed.as_ref().filter(|f| f.loose > 0) {
+            made.notes.push(format!(
+                "{}: {} point(s) have no corner of the ground within {:.1} m or no edges to the next, the fence cuts the ground there",
+                line.label(),
+                f.loose,
+                f64::from(fence.reach) / MM
+            ));
+        }
         if cut.faces == 0 {
             made.notes.push(format!(
                 "{} crosses no ground face it may cut, so it is not solid",

@@ -393,7 +393,11 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   the stretch between them that edge), nothing is cut: the two faces beside the edge are made again just as they were, with the wall bits
   (the one on the line's left has one, the one on its right the other), so the road and the verge show exactly their pictures. A
   fence along the edge of the road, or across it on one of its cross edges, is solid this way; the solid part is then at most 0.3 m from
-  the drawn fence. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
+  the drawn fence. **Snap to the ground's corners** (a toggle of the fence, on for a new fence, with a reach in metres, 3 to start with):
+  each point you click or drag goes to the nearest corner of the ground within the reach, and between two points the fence follows the
+  ground's edges (the shortest way along them, the ones in the direction of the line costing least), so a fence along the side of a road needs
+  only two rough clicks near its corners and divides nothing: the line and its points show in blue before Apply, and the drawn fence
+  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
   meets a face with the other bit across an edge the line is not on): the line is cut instead. **Elsewhere the line cuts the ground faces it
   crosses** (each taken apart into its two triangles, the ones the line crosses cut into pieces along it: the pieces on one side of the
   line carry one wall bit, those on the other side the other; a straight stretch is one cut, a curve is followed to within 3 cm) and the
