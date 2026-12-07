@@ -24,6 +24,9 @@ pub struct Selected {
     base_course: String,
     /// The same for the settings the stage lays over the base's, when it has them.
     base_prefs: Option<String>,
+    /// The key the game reads the base stage's map by (`files/maps/map41.sq`), when the stage has
+    /// a route map of its own.
+    own_map: Option<String>,
     /// Whether the stage is cut into sections (`sections.toml`).
     has_sections: bool,
     /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
@@ -64,6 +67,9 @@ impl Selected {
             base_prefs: stage
                 .has_prefs
                 .then(|| base_key(stage.def.base_course, stage::PREFS)),
+            own_map: stage
+                .has_map
+                .then(|| format!("files/maps/map{:02}.sq", stage.def.base_course)),
             has_sections: stage.has_sections,
             folder: format!(
                 "{home}{}\\{}\\",
@@ -111,6 +117,9 @@ impl Selected {
                 .find(|(name, _)| *name == file)
                 .map_or(self.folder.as_str(), |(_, folder)| folder.as_str());
             return Some([folder.as_bytes(), file.as_bytes()].concat());
+        }
+        if self.own_map.as_deref() == Some(asked.as_str()) {
+            return Some([self.folder.as_bytes(), stage::MAP.as_bytes()].concat());
         }
         let file = if asked == self.base_course {
             stage::COURSE
@@ -169,6 +178,7 @@ mod tests {
             fingerprint: Fingerprint(1),
             archive,
             has_prefs,
+            has_map: false,
             has_sections: false,
             pictures: Vec::new(),
         }
@@ -185,6 +195,23 @@ mod tests {
         assert_eq!(s.replaced(b"srclvls\\level42\\cdat00c"), None);
         assert_eq!(s.replaced(b"files\\levels\\level41\\cdat00c.sq"), None);
         assert_eq!(s.replaced(b"srclvls\\level41\\localdat"), None);
+    }
+
+    #[test]
+    fn a_stage_with_its_own_map_reads_it_in_place_of_the_base_stages() {
+        let mut stage = flat(false, false);
+        // Without a map of its own the base stage's is read.
+        assert_eq!(
+            Selected::of(&stage).replaced(b"files\\maps\\map41.sq"),
+            None
+        );
+        stage.has_map = true;
+        let s = Selected::of(&stage);
+        assert_eq!(
+            s.replaced(b"files\\maps\\MAP41.SQ").unwrap(),
+            b"mods\\flats\\stages\\flat\\map.sq"
+        );
+        assert_eq!(s.replaced(b"files\\maps\\map42.sq"), None);
     }
 
     #[test]

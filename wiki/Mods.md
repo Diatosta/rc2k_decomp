@@ -321,6 +321,14 @@ of sections, each with its own sky, light, fog and weather (changing from one pl
 the progress bar. The file and the looks are part of the stage's fingerprint, as its course is. The format is on
 [Course sections](Course-sections); the [stage editor](Stage-editor#sections-look-and-weather-along-a-stage) makes them.
 
+### A stage's own route map
+
+A stage's folder may hold `map.sq`, the route map of the race in the game's packed map format (`SQSM`: a table of 128 x 128 tiles of 16 x 16 pixels,
+only the tiles the route is near kept, then each kept tile's pixels as blue, green, red). While the stage is selected the game reads it as
+`files/maps/map<NN>.sq` of its base stage, in place of the base stage's map (the in-race map is drawn from it; where the car is on it comes from the places the
+course's route markers carry, so a map is right only for the course it was made for). The [stage editor](Stage-editor#the-road-line) writes one for a stage made around a road line;
+the file is part of the stage's fingerprint like the course.
+
 ### A stage's own pictures
 
 A stage's folder may hold pictures of its own: `tx0902.pcx`, `tx0904.pcx` ... `tx0988.pcx` (even numbers 902 to 988, the

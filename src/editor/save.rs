@@ -141,6 +141,13 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     ))
 }
 
+/// What a stage is saved with besides its course: the lines it was made with, its route map.
+#[derive(Clone, Copy, Default)]
+pub struct Beside<'a> {
+    pub lines: Option<&'a Sidecar>,
+    pub map: Option<&'a [u8]>,
+}
+
 /// A whole stage written into the mod `mod_id`: `stages/<name>/cdat00c` is `course`, and the
 /// manifest `stages/<name>/stage.toml` is made when the stage is not there (`display` and `base`
 /// are for it). With `new` the stage must not be there yet. Refused, with the reason, a course the
@@ -152,8 +159,9 @@ pub fn save_stage(
     base: u32,
     course: &[u8],
     new: bool,
-    lines: Option<&Sidecar>,
+    beside: Beside,
 ) -> Result<String, String> {
+    let Beside { lines, map } = beside;
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     // Checked before anything is written: the manifest as the game will read it, the course as the
     // game will run it.
@@ -178,6 +186,11 @@ pub fn save_stage(
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
     }
     write_lines(&folder.join(LINES_FOLDER).join(name), lines)?;
+    if let Some(map) = map {
+        // The stage's own route map (a stage with none is shown the base stage's).
+        let file = stage_folder.join(stage::MAP);
+        std::fs::write(&file, map).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
         "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}{}",
@@ -185,6 +198,9 @@ pub fn save_stage(
         lines.map_or_else(String::new, |l| format!(
             ", with its lines kept ({} bytes beside it)",
             l.base.len() + l.list.len()
+        )) + &map.map_or_else(String::new, |m| format!(
+            ", and its route map ({} bytes)",
+            m.len()
         )),
         seen_note(made)
     ))

@@ -1296,7 +1296,7 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
                 .map_err(|e| e.0)?
                 .to_file(&editor.extras_to_save()?)
                 .map_err(|e| e.0)?;
-            super::panel::put_stage(editor, &form.name, &form.display, course, true, None)
+            super::panel::put_stage(editor, &form.name, &form.display, course, true, None, None)
         }
     }
 }
@@ -1353,8 +1353,15 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;
+    let tool = (editor.lines.current, editor.lines.poles, editor.lines.road);
     editor.lines = super::lines::LineTool::default();
     if lines.is_some() {
+        // The line being edited stays the one (the road line's Apply rebuilds the stage under it).
+        (editor.lines.current, editor.lines.poles, editor.lines.road) = tool;
+        editor.lines.current = editor
+            .lines
+            .current
+            .filter(|&id| editor.session.line(id).is_some());
         // The scene is made from the course the editor holds, whose faces the lines' are among.
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
