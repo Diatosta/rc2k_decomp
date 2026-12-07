@@ -10,9 +10,11 @@ use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
+use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{MARKER, Point, UNIT, dword, is_drawn};
 use rc2k_core::stage_edit::lines::{
-    Fence, Ground, Line, LinePoint, Made, Poles, Spec, build_fence, build_poles, nearest_segment,
+    Fence, Ground, Line, LinePoint, Made, Poles, RoadMade, Spec, build_fence, build_poles,
+    nearest_segment,
 };
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
@@ -51,6 +53,20 @@ pub struct PointDrag {
     pub offset: [i32; 2],
     /// The mouse has moved far enough to be a drag.
     pub moving: bool,
+    /// A drag with Alt or Ctrl held moves the points up and down instead (their heights).
+    pub vertical: Option<Vertical>,
+}
+
+/// A drag of the chosen points' heights.
+#[derive(Clone, Debug)]
+pub struct Vertical {
+    /// The points moved with the height each is shown at (millimetres) when the press began.
+    pub heights: Vec<(usize, i32)>,
+    /// The place the up axis goes through, and where along it the mouse was when it began (metres).
+    pub origin: [f64; 3],
+    pub start: f64,
+    /// How far the mouse has taken them (metres).
+    pub lift: f64,
 }
 
 /// The tool's state.
@@ -213,8 +229,22 @@ fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
                 p.z = z.saturating_add(drag.offset[1]);
             }
         }
+        if let Some(up) = &drag.vertical {
+            for &(k, mm) in &up.heights {
+                if let Some(p) = points.get_mut(k) {
+                    p.height = Some(lifted(mm, up.lift));
+                }
+            }
+        }
     }
     points
+}
+
+/// A height in millimetres lifted by `lift` metres.
+fn lifted(mm: i32, lift: f64) -> i32 {
+    (f64::from(mm) + lift * 1000.0)
+        .round()
+        .clamp(f64::from(i32::MIN / 2), f64::from(i32::MAX / 2)) as i32
 }
 
 /// The ground and the drawing, once a frame while the tool is up.
@@ -273,6 +303,20 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .filled(chosen)
                 .thickness(2.0)
                 .build();
+            // A point that fixes its height stands on a stem from the ground, with the height named.
+            if let Some(h) = p.height {
+                let below = world(&ground, &LinePoint { height: None, ..*p }, 0.15);
+                if let Some(foot) = screen.on_window(below) {
+                    list.add_line(foot, at, tone).thickness(scale).build();
+                }
+                if mine {
+                    list.add_text(
+                        [at[0] + r * 1.4, at[1] - r * 3.6],
+                        tone,
+                        format!("{:.1} m", f64::from(h) / 1000.0),
+                    );
+                }
+            }
             if mine {
                 list.add_text(
                     [at[0] + r * 1.4, at[1] - r * 2.0],
@@ -317,6 +361,7 @@ pub(super) fn press(
     at: [f32; 2],
     font: f32,
     shift: bool,
+    up: bool,
 ) -> bool {
     let ground = ground_of(editor);
     let Some(line) = current(editor).cloned() else {
@@ -344,6 +389,9 @@ pub(super) fn press(
         editor.lines.selected = BTreeSet::from([k]);
     }
     let start = ground_click(editor, screen, at).unwrap_or([line.points[k].x, line.points[k].z]);
+    let vertical = up
+        .then(|| vertical_start(editor, screen, &ground, &line, at))
+        .flatten();
     editor.lines.drag = Some(PointDrag {
         points: editor
             .lines
@@ -355,8 +403,41 @@ pub(super) fn press(
         from: at,
         offset: [0, 0],
         moving: false,
+        vertical,
     });
     true
+}
+
+/// The heights the chosen points are shown at, and where along the up axis through them the mouse
+/// is: the start of a drag of their heights. `None` where the line of sight runs along the axis.
+fn vertical_start(
+    editor: &Editor,
+    screen: &Screen,
+    ground: &Ground,
+    line: &Line,
+    at: [f32; 2],
+) -> Option<Vertical> {
+    let unit = f64::from(UNIT);
+    let heights: Vec<(usize, i32)> = editor
+        .lines
+        .selected
+        .iter()
+        .filter_map(|&k| {
+            let y = world(ground, line.points.get(k)?, 0.0)[1];
+            Some((k, (f64::from(y) / unit * 1000.0).round() as i32))
+        })
+        .collect();
+    let first = line.points.get(*editor.lines.selected.iter().next()?)?;
+    let [x, y, z] = world(ground, first, 0.0).map(|v| f64::from(v) / unit);
+    let origin = [x, y, z];
+    let ray = screen.projection.ray(game_place(screen, at))?;
+    let start = handle::along_axis(&ray, origin, Axis::Y)?;
+    Some(Vertical {
+        heights,
+        origin,
+        start,
+        lift: 0.0,
+    })
 }
 
 /// The mouse moved with a press on a point: the chosen points follow it.
@@ -371,6 +452,16 @@ pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         drag.moving = true;
     }
     if drag.moving
+        && let Some(up) = drag.vertical.as_mut()
+    {
+        if let Some(now) = screen
+            .projection
+            .ray(game_place(screen, at))
+            .and_then(|ray| handle::along_axis(&ray, up.origin, Axis::Y))
+        {
+            up.lift = now - up.start;
+        }
+    } else if drag.moving
         && let Some(now) = ground_click(editor, screen, at)
     {
         drag.offset = [now[0] - drag.start[0], now[1] - drag.start[1]];
@@ -384,6 +475,35 @@ pub(super) fn release(editor: &mut Editor) {
     let Some(drag) = editor.lines.drag.take() else {
         return;
     };
+    if let Some(up) = drag.vertical.as_ref().filter(|_| drag.moving) {
+        let mm = (up.lift * 1000.0).round();
+        if mm == 0.0 {
+            return;
+        }
+        let count = up.heights.len();
+        let road = road_mode(editor);
+        edit(editor, |line, _| {
+            for &(k, from) in &up.heights {
+                if let Some(p) = line.points.get_mut(k) {
+                    let mut now = lifted(from, up.lift);
+                    if road {
+                        now = now.clamp(*road_line::HEIGHTS.start(), *road_line::HEIGHTS.end());
+                    }
+                    p.height = Some(now);
+                }
+            }
+        });
+        editor.message = format!(
+            "{count} point(s) {} {:.2} m (Apply builds the line again)",
+            if up.lift > 0.0 {
+                "raised by"
+            } else {
+                "lowered by"
+            },
+            up.lift.abs()
+        );
+        return;
+    }
     if !drag.moving || drag.offset == [0, 0] {
         return;
     }
@@ -771,11 +891,19 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
     // The ground sculpted since the stage was made is laid over the new ground (the faces of the
     // road's ground look are the ground; a road with the ground's look for its road itself cannot be
     // told apart from it, and is made flat).
+    // What the road line made last time is the zero of that sculpt, so that the road's own heights
+    // (its hills) are not carried over as if they were sculpted.
     let sculpted = if road.ground == road.road {
         0
     } else {
+        let before = line.built_from.as_ref().and_then(|was| {
+            let mut old = line.clone();
+            old.points.clone_from(&was.points);
+            road_line::build(&old, &was.road).ok().map(|b| b.image)
+        });
         rc2k_core::stage_edit::sculpt::carry_heights(
             &editor.image,
+            before.as_ref(),
             &mut built.image,
             &road.ground,
             rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
@@ -804,6 +932,10 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             l.made_for = None;
             if l.id == line.id {
                 l.made_for = Some(l.fingerprint());
+                l.built_from = Some(RoadMade {
+                    points: line.points.clone(),
+                    road,
+                });
             }
         }
         let mut list = rc2k_core::stage_edit::edits::EditList::new(editor.stage);
@@ -1268,7 +1400,12 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         });
     }
     ui.same_line();
-    if ui.button("Follow the ground") {
+    let road = matches!(line.spec, Spec::Road(_));
+    if ui.button(if road {
+        "Free height"
+    } else {
+        "Follow the ground"
+    }) {
         edit(editor, |l, s| {
             for &k in s.iter() {
                 if let Some(p) = l.points.get_mut(k) {
@@ -1303,4 +1440,14 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if ui.is_mouse_clicked(MouseButton::Right) && ui.is_item_hovered() {
         editor.lines.height = 0.0;
     }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(if road {
+        "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
+         along). A point with a height fixes the road's height there (metres, the stage's flat \
+         ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
+         at each. The first and last point are at the flat ground unless fixed; a point with no \
+         height follows the ones around it."
+    } else {
+        "Alt+drag or Ctrl+drag a chosen point raises or lowers it."
+    });
 }

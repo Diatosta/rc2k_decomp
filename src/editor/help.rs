@@ -314,7 +314,7 @@ const TOPICS: [Topic; 16] = [
             ]),
             Block::Heading("Lines (key 5)"),
             Block::Text(
-                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map (no undo; Save keeps it).",
+                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map (no undo; Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%.",
             ),
             Block::Keys(&[
                 (

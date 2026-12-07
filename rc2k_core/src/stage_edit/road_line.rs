@@ -13,7 +13,15 @@
 //! The ground each side is as wide as a bend and the rest of the road leave room for: on the inside of
 //! a bend it cannot be wider than the bend's radius, and it is not laid where another part of the
 //! road passes near. A line that bends so sharply, or comes so near itself, that not even the verge
-//! has room is refused, with the place named. Everything is worked out with the four basic
+//! has room is refused, with the place named.
+//!
+//! The road's height follows the line's points that fix one (`LinePoint::height`, metres above
+//! nothing: the same measure as the stage's flat ground, `HEIGHT`). Between them the height is a
+//! monotone cubic through the points (level at the ends and at every crest and dip, so no overshoot
+//! and no kink), the road is level across, and the verge keeps the road's height. The ground each
+//! side eases from the verge's edge down (or up) to the stage's flat height at the skirt's edge,
+//! no steeper than a bank (`MOST_BANK`). A road steeper than `MOST_GRADE` anywhere is refused, with
+//! the place named. A line with no height fixed is flat, as it always was. Everything is worked out with the four basic
 //! operations and square roots, which every machine does alike, so the same line makes the same
 //! course bytes everywhere.
 
@@ -37,6 +45,8 @@ const CHECKPOINT_STEP: f64 = TILE as f64;
 /// The fewest and the most a road's half width, a verge and a split spacing are, in millimetres.
 pub const HALF_WIDTHS: std::ops::RangeInclusive<i32> = 2000..=10_000;
 pub const VERGES: std::ops::RangeInclusive<i32> = 500..=10_000;
+/// The heights a point of a road line may fix, in millimetres.
+pub const HEIGHTS: std::ops::RangeInclusive<i32> = -50_000..=300_000;
 pub const LEAST_SPLIT: i32 = 100_000;
 /// The ground's width beyond the verge at the most, in metres, and at the least.
 const SKIRT: f64 = 32.0;
@@ -62,6 +72,14 @@ const OVERLAP: f64 = 0.5;
 const SQUARE: f64 = 32.0;
 /// The checkpoints between two places on the map the markers give, about.
 const MAP_ANCHOR_EVERY: usize = 16;
+/// The steepest grade the road may have (a rise over the way along it: 0.20 is 20%).
+pub const MOST_GRADE: f64 = 0.20;
+/// The steepest the ground each side of the verge may fall or rise to the skirt's edge (rise over run).
+const MOST_BANK: f64 = 1.0;
+/// Of the way from the verge's height to the skirt's edge's, the share the ground's middle point has.
+const BANK_MIDDLE: f64 = 0.35;
+/// The most the road may leave a straight chord between two cuts at a crest or a dip, in metres.
+const MOST_SAG: f64 = 0.05;
 /// The cross-section's points a cut has, and its bands (the faces between the points).
 const POINTS: usize = 8;
 const BANDS: usize = POINTS - 1;
@@ -251,17 +269,138 @@ impl Centre {
     }
 }
 
+/// The road's height as a function of the way along it: a monotone cubic through the knots (the
+/// places the line's points fix), level before the first and after the last.
+struct Profile {
+    /// The knots: the way along, the height in metres. Strictly ascending along.
+    knots: Vec<(f64, f64)>,
+    /// The slope at each knot.
+    slopes: Vec<f64>,
+}
+
+impl Profile {
+    fn new(knots: Vec<(f64, f64)>) -> Self {
+        let n = knots.len();
+        let secant = |k: usize| (knots[k + 1].1 - knots[k].1) / (knots[k + 1].0 - knots[k].0);
+        let mut slopes = vec![0.0; n];
+        // A crest or a dip (the secants either side differ in sign, or one is level) is level; else the
+        // weighted harmonic mean of the two, which never overshoots.
+        for k in 1..n.saturating_sub(1) {
+            let (before, after) = (secant(k - 1), secant(k));
+            if before * after > 0.0 {
+                let (hb, ha) = (knots[k].0 - knots[k - 1].0, knots[k + 1].0 - knots[k].0);
+                let (w1, w2) = (2.0 * ha + hb, ha + 2.0 * hb);
+                slopes[k] = (w1 + w2) / (w1 / before + w2 / after);
+            }
+        }
+        Self { knots, slopes }
+    }
+
+    /// The segment `s` is in, as the knot before it (none before the first knot or after the last).
+    fn segment(&self, s: f64) -> Option<usize> {
+        let n = self.knots.len();
+        if n < 2 || s <= self.knots[0].0 || s >= self.knots[n - 1].0 {
+            return None;
+        }
+        Some(self.knots.partition_point(|k| k.0 <= s) - 1)
+    }
+
+    fn at(&self, s: f64) -> f64 {
+        let Some(k) = self.segment(s) else {
+            return match (self.knots.first(), self.knots.last()) {
+                (Some(first), _) if s <= first.0 => first.1,
+                (_, Some(last)) => last.1,
+                _ => 0.0,
+            };
+        };
+        let (a, b) = (self.knots[k], self.knots[k + 1]);
+        let h = b.0 - a.0;
+        let t = (s - a.0) / h;
+        let (t2, t3) = (t * t, t * t * t);
+        (2.0 * t3 - 3.0 * t2 + 1.0) * a.1
+            + (t3 - 2.0 * t2 + t) * h * self.slopes[k]
+            + (-2.0 * t3 + 3.0 * t2) * b.1
+            + (t3 - t2) * h * self.slopes[k + 1]
+    }
+
+    /// The grade at `s` (rise over the way along).
+    fn slope(&self, s: f64) -> f64 {
+        let Some(k) = self.segment(s) else {
+            return 0.0;
+        };
+        let (a, b) = (self.knots[k], self.knots[k + 1]);
+        let h = b.0 - a.0;
+        let t = (s - a.0) / h;
+        let t2 = t * t;
+        ((6.0 * t2 - 6.0 * t) * a.1
+            + (3.0 * t2 - 4.0 * t + 1.0) * h * self.slopes[k]
+            + (-6.0 * t2 + 6.0 * t) * b.1
+            + (3.0 * t2 - 2.0 * t) * h * self.slopes[k + 1])
+            / h
+    }
+
+    /// How fast the grade changes at `s`, a metre either side.
+    fn curvature(&self, s: f64) -> f64 {
+        (self.slope(s + 1.0) - self.slope(s - 1.0)) / 2.0
+    }
+}
+
+/// The road's height profile: the line's points that fix a height are its knots, and the first and
+/// last point are at the stage's flat height unless they fix one. A line with none fixed is flat.
+/// Points that fix a height at one place (the same way along) keep the last.
+fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
+    let base = f64::from(HEIGHT);
+    let mut knots: Vec<(f64, f64)> = Vec::new();
+    if points.iter().any(|p| p.height.is_some()) {
+        let mut vertex = 0;
+        let last = points.len() - 1;
+        for (n, p) in points.iter().enumerate() {
+            let place = p.metres();
+            while vertex < centre.poly.len() && centre.poly[vertex] != place {
+                vertex += 1;
+            }
+            let Some(&way) = centre.along.get(vertex) else {
+                break;
+            };
+            let height = match p.height {
+                Some(mm) => f64::from(mm) / MM,
+                None if n == 0 || n == last => base,
+                None => continue,
+            };
+            match knots.last_mut() {
+                Some(k) if way - k.0 < 1.0e-6 => k.1 = height,
+                _ => knots.push((way, height)),
+            }
+        }
+    }
+    if knots.is_empty() {
+        knots.push((0.0, base));
+    }
+    Profile::new(knots)
+}
+
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
-fn cuts(centre: &Centre, from: f64, to: f64, step: f64) -> Result<Vec<f64>, EditError> {
+fn cuts(
+    centre: &Centre,
+    profile: &Profile,
+    from: f64,
+    to: f64,
+    step: f64,
+) -> Result<Vec<f64>, EditError> {
     let mut out = vec![from];
     while out[out.len() - 1] < to - 1.0e-9 {
         let s = out[out.len() - 1];
         let k = centre.bend(s).abs();
-        let reach = if k > 0.0 {
+        let mut reach = if k > 0.0 {
             (MOST_TURN / k).min(step)
         } else {
             step
         };
+        // A crest or a dip is cut finely enough that a chord leaves it by `MOST_SAG` at the most.
+        let sag = profile.curvature(s).abs();
+        if sag > 0.0 {
+            reach = reach.min((8.0 * MOST_SAG / sag).sqrt());
+        }
         let mut next = s + reach.max(LEAST_CUT);
         if next > to - LEAST_CUT * 0.5 {
             next = to;
@@ -370,14 +509,11 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     let points: Vec<LinePoint> = line
         .points
         .iter()
-        .map(|p| LinePoint {
-            smooth: true,
-            height: None,
-            ..*p
-        })
+        .map(|p| LinePoint { smooth: true, ..*p })
         .collect();
     let centre = Centre::new(curve(&points))
         .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
+    let profile = profile_of(&points, &centre);
     let length = centre.total;
     let span = (length / CHECKPOINT_STEP).round() as usize;
     if !(LEAST_SPAN..=MOST_SPAN).contains(&span) {
@@ -391,8 +527,28 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     let count = RUN_UP + span + RUN_OUT + 1;
     let from = -(RUN_UP as f64) * step;
     let to = length + RUN_OUT as f64 * step;
-    let along = cuts(&centre, from, to, step)?;
+    let along = cuts(&centre, &profile, from, to, step)?;
     let n = along.len();
+    // The road's height at each cut, and the grade: the steepest place is refused, named.
+    let rise: Vec<f64> = along.iter().map(|&s| profile.at(s)).collect();
+    let mut steepest = (0.0f64, 0.0f64);
+    for (i, &s) in along.iter().enumerate() {
+        let mut grade = profile.slope(s).abs();
+        if let Some(&next) = along.get(i + 1) {
+            grade = grade.max(((rise[i + 1] - rise[i]) / (next - s)).abs());
+        }
+        if grade > steepest.0 {
+            steepest = (grade, s);
+        }
+    }
+    if steepest.0 > MOST_GRADE {
+        return Err(EditError::new(format!(
+            "{label} climbs or falls at {:.0}%, {:.0} m along it: the most is {:.0}%; space the points that fix its heights further apart or fix them nearer each other in height",
+            steepest.0 * 100.0,
+            steepest.1.clamp(0.0, length),
+            MOST_GRADE * 100.0
+        )));
+    }
     let places: Vec<V2> = along.iter().map(|&s| centre.at(s)).collect();
     let ways: Vec<V2> = along.iter().map(|&s| centre.tangent(s)).collect();
     // The room the ground has each side of each cut: the bends and the other parts of the road.
@@ -498,10 +654,28 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
             inner + gp / 2.0,
             inner + gp,
         ];
-        for o in offsets {
+        // The road and its verge are level across; the ground eases from the verge's height to the
+        // stage's flat height at the skirt's edge, by no more than a bank.
+        let level = rise[i] - f64::from(HEIGHT);
+        let bank = |width: f64| {
+            let most = MOST_BANK * width;
+            -(level.clamp(-most, most))
+        };
+        let (out_n, out_p) = (bank(gn), bank(gp));
+        let ups = [
+            level + out_n,
+            level + out_n * BANK_MIDDLE,
+            level,
+            level,
+            level,
+            level,
+            level + out_p * BANK_MIDDLE,
+            level + out_p,
+        ];
+        for (o, up) in offsets.into_iter().zip(ups) {
             image.points.push(fixed(
                 [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
-                0.0,
+                up,
             ));
         }
     }
@@ -562,7 +736,10 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
         let base = image.faces.len();
         for (r, &k) in order.iter().enumerate() {
             let place = chain_places[k];
-            image.points.push(fixed(place, 0.0));
+            image.points.push(fixed(
+                place,
+                profile.at(checkpoint_way(k)) - f64::from(HEIGHT),
+            ));
             let point = (image.points.len() - 1) as u32;
             let mut face = marker(kind, point, road_face_under(checkpoint_way(k)));
             face[BEND] = STRAIGHT;
@@ -600,7 +777,8 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
             let side = if m == 0 { CAMERA_SIDE } else { -CAMERA_SIDE };
             let side = f64::from(side);
             let at = [place[0] + a[0] * side, place[1] + a[1] * side];
-            image.points.push(fixed(at, f64::from(CAMERA_HEIGHT)));
+            let up = profile.at(s) - f64::from(HEIGHT) + f64::from(CAMERA_HEIGHT);
+            image.points.push(fixed(at, up));
             let point = (image.points.len() - 1) as u32;
             image.faces.push(marker(kind, point, road_face_under(s)));
         }
@@ -1101,5 +1279,234 @@ mod tests {
         assert!(((mb[0] - ma[0]) - (pb[0] - pa[0]) * route_map::SCALE).abs() < 0.3);
         assert!(((mb[1] - ma[1]) + (pb[2] - pa[2]) * route_map::SCALE).abs() < 0.3);
         assert_eq!(&made.map[..4], b"SQSM");
+    }
+
+    /// A road with a 15 m climb, a dip and a smaller rise again: the heights are of the points
+    /// along a gentle curve, in metres.
+    fn hills() -> Line {
+        let mut l = line(&[
+            (0, 0),
+            (100, 0),
+            (175, 20),
+            (250, 30),
+            (325, 20),
+            (400, 0),
+            (475, -20),
+            (550, -30),
+            (625, -20),
+            (700, 0),
+        ]);
+        for (n, height) in [(1, 10.0), (3, 25.0), (5, 17.0), (7, 22.0)] {
+            l.points[n].height = Some((height * 1000.0) as i32);
+        }
+        l
+    }
+
+    /// The road's two edge points of each cut: (the way along the cut, the height of each, metres).
+    fn cut_count(image: &CourseImage) -> usize {
+        image.faces.iter().filter(|f| f[0] != MARKER).count() / BANDS + 1
+    }
+
+    fn road_heights(image: &CourseImage) -> Vec<[f64; 3]> {
+        let mut out = Vec::new();
+        for cut in 0..cut_count(image) {
+            let (a, b) = (
+                metres(image, (cut * POINTS + 3) as u32),
+                metres(image, (cut * POINTS + 4) as u32),
+            );
+            out.push([(a[0] + b[0]) / 2.0, a[1], b[1]]);
+        }
+        out
+    }
+
+    #[test]
+    fn a_profile_goes_through_its_knots_and_never_overshoots_them() {
+        let p = Profile::new(vec![
+            (0.0, 10.0),
+            (100.0, 10.0),
+            (250.0, 25.0),
+            (400.0, 17.0),
+        ]);
+        for (way, height) in [(0.0, 10.0), (100.0, 10.0), (250.0, 25.0), (400.0, 17.0)] {
+            assert!((p.at(way) - height).abs() < 1e-9, "{way}");
+        }
+        // Level at the crest, at the dip's end and before and after the knots.
+        assert_eq!(p.slope(250.0), 0.0);
+        assert_eq!(p.slope(-30.0), 0.0);
+        assert_eq!(p.at(-30.0), 10.0);
+        assert_eq!(p.at(900.0), 17.0);
+        let mut last = p.at(100.0);
+        for k in 1..=150 {
+            let h = p.at(100.0 + f64::from(k));
+            assert!(h >= last - 1e-12 && h <= 25.0 + 1e-12, "{k}: {h}");
+            last = h;
+        }
+        // The grade is the derivative: a metre's rise is the slope within a little.
+        let rise = p.at(176.0) - p.at(175.0);
+        assert!((rise - p.slope(175.5)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_road_with_heights_climbs_dips_and_is_level_across() {
+        let made = built(&hills());
+        let heights = road_heights(&made.image);
+        assert!(heights.len() > 100);
+        let top = heights.iter().map(|h| h[1]).fold(f64::MIN, f64::max);
+        let bottom = heights.iter().map(|h| h[1]).fold(f64::MAX, f64::min);
+        assert!((top - 25.0).abs() < 0.05, "{top}");
+        assert!((bottom - 10.0).abs() < 0.05, "{bottom}");
+        // The road is level across, and between two cuts it climbs by no more than the grade.
+        for h in &heights {
+            assert!((h[1] - h[2]).abs() < 1e-3);
+        }
+        for pair in heights.windows(2) {
+            let run = ((pair[1][0] - pair[0][0]).powi(2)).max(1e-9).sqrt();
+            assert!(
+                (pair[1][1] - pair[0][1]).abs() <= MOST_GRADE * (run + 12.0) + 0.01,
+                "{pair:?}"
+            );
+        }
+        // The dip is lower than the climb before it and the rise after it.
+        let at = |x: f64| {
+            heights
+                .iter()
+                .min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs()))
+                .map(|h| h[1])
+                .unwrap_or(0.0)
+        };
+        assert!(at(250.0) > at(400.0) + 5.0 && at(550.0) > at(400.0) + 3.0);
+    }
+
+    #[test]
+    fn the_verge_keeps_the_roads_height_and_the_ground_eases_to_the_flat_skirt() {
+        let made = built(&hills());
+        let base = f64::from(HEIGHT);
+        let mut eased = 0;
+        for cut in 0..cut_count(&made.image) {
+            let at = |k: usize| metres(&made.image, (cut * POINTS + k) as u32);
+            // The verge's two edges are the road's height.
+            for k in [2, 5] {
+                assert!((at(k)[1] - at(3)[1]).abs() < 1e-3);
+            }
+            // Each ground point is between the road's height and the flat height, going out.
+            let road = at(3)[1];
+            for (middle, outer) in [(1, 0), (6, 7)] {
+                let (m, o) = (at(middle)[1], at(outer)[1]);
+                let (low, high) = (road.min(base) - 1e-3, road.max(base) + 1e-3);
+                assert!((low..=high).contains(&m) && (low..=high).contains(&o));
+                assert!((o - base).abs() <= (m - base).abs() + 1e-3 || (road - base).abs() < 1e-3);
+                // No steeper than a bank.
+                let wide = ((at(outer)[0] - at(middle)[0]).powi(2)
+                    + (at(outer)[2] - at(middle)[2]).powi(2))
+                .sqrt();
+                assert!(
+                    (o - at(2 + (outer == 7) as usize * 3)[1]).abs()
+                        <= MOST_BANK * 2.0 * wide + 1e-3
+                );
+                if (o - road).abs() > 1.0 {
+                    eased += 1;
+                }
+            }
+        }
+        assert!(eased > 100);
+    }
+
+    #[test]
+    fn the_route_and_the_cameras_follow_the_roads_height() {
+        let made = built(&hills());
+        let image = &made.image;
+        let chain = route(image, CHAIN);
+        let height = |n: u32| metres(image, dword(&image.faces[n as usize], 4))[1];
+        let ys: Vec<f64> = chain.iter().map(|&n| height(n)).collect();
+        // The stage's start and end are on the flat height, the middle climbs.
+        assert!((ys[0] - f64::from(HEIGHT)).abs() < 0.01);
+        assert!((ys[ys.len() - 1] - f64::from(HEIGHT)).abs() < 0.01);
+        assert!(ys.iter().copied().fold(f64::MIN, f64::max) > 24.0);
+        // A checkpoint is on the road's surface: within a face's rise of the road face beneath it.
+        let heights = road_heights(image);
+        for &n in &chain {
+            let [x, y, z] = metres(image, dword(&image.faces[n as usize], 4));
+            let near = heights
+                .iter()
+                .map(|h| (h[0] - x).abs() + h[1] - h[1])
+                .fold(f64::MAX, f64::min);
+            assert!(near < 40.0 && y > 5.0 && z.abs() < 80.0);
+        }
+        for face in image.faces.iter().filter(|f| f[0] == MARKER) {
+            let [_, y, _] = metres(image, dword(face, 4));
+            assert!(y > 5.0 && y < 40.0);
+        }
+        assert_eq!(course_problem(&image.pack()), None);
+    }
+
+    #[test]
+    fn a_climb_too_steep_is_refused_naming_the_place() {
+        let mut l = line(&[(0, 0), (100, 0), (140, 0), (240, 0), (340, 0)]);
+        l.points[1].height = Some(10_000);
+        l.points[2].height = Some(25_000);
+        let why = build(&l, &settings()).unwrap_err().0;
+        assert!(why.contains("%") && why.contains("m along it"), "{why}");
+        assert!(why.contains("Road line 1"), "{why}");
+        // The same climb spread over more road is built.
+        l.points[2].height = Some(14_000);
+        assert!(build(&l, &settings()).is_ok());
+    }
+
+    #[test]
+    fn heights_out_of_range_are_a_problem_of_the_line() {
+        let mut l = hills();
+        l.points[2].height = Some(400_000);
+        assert!(l.problem().unwrap().contains("point 3"));
+        l.points[2].height = Some(20_000);
+        assert!(l.problem().is_none());
+    }
+
+    #[test]
+    fn a_line_without_heights_is_flat_as_it_was() {
+        let mut l = s_bend();
+        // Fixing every point at the flat height changes nothing at all.
+        let flat = built(&l).image.pack();
+        for p in &mut l.points {
+            p.height = Some(10_000);
+        }
+        assert_eq!(built(&l).image.pack(), flat);
+    }
+
+    #[test]
+    fn the_same_line_with_heights_makes_the_same_bytes() {
+        let a = built(&hills()).image.pack();
+        assert_eq!(a, built(&hills()).image.pack());
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in &a {
+            h = (h ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        assert_eq!((a.len(), h), GOLDEN_HILLS, "the hills' course changed");
+    }
+
+    /// The length and the check number of the hills' packed course.
+    const GOLDEN_HILLS: (usize, u64) = (76120, 17_501_290_035_978_268_834);
+
+    #[test]
+    fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
+        let mut l = hills();
+        l.made_for = Some(l.fingerprint());
+        let Spec::Road(road) = l.spec else {
+            unreachable!()
+        };
+        l.built_from = Some(super::super::lines::RoadMade {
+            points: l.points.clone(),
+            road,
+        });
+        let text = toml::to_string(&super::super::lines::LineText::of(&l)).unwrap();
+        assert!(text.contains("built_from"), "{text}");
+        let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..0).unwrap(), l);
+        // A list written before heights existed has none, and still opens.
+        let mut old = l.clone();
+        old.built_from = None;
+        let text = toml::to_string(&super::super::lines::LineText::of(&old)).unwrap();
+        assert!(!text.contains("built_from"));
+        let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..0).unwrap(), old);
     }
 }

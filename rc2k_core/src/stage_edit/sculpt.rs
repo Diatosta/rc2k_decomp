@@ -208,11 +208,19 @@ pub fn fixed(metres: f64) -> i32 {
         .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
-/// The ground of a stage that a road line made flat at height `flat` (16.16), sculpted since, laid
-/// over `new`, the stage the road line has made again: each point that only faces of the look `ground`
-/// use rises by the height the old ground had over `flat` at the same place (a place the old ground
-/// did not reach stays flat). Returns how many points were raised or lowered.
-pub fn carry_heights(old: &CourseImage, new: &mut CourseImage, ground: &Look, flat: i32) -> usize {
+/// The ground of a stage that a road line made, sculpted since, laid over `new`, the stage the road
+/// line has made again: each point that only faces of the look `ground` use rises by the height the
+/// old ground had over what the road line made there, at the same place. What it made is the
+/// `reference` (the stage as the road line last made it) where there is one and the ground reaches
+/// the place, else flat ground at height `flat` (16.16). A place the old ground did not reach is
+/// left as `new` has it. Returns how many points were raised or lowered.
+pub fn carry_heights(
+    old: &CourseImage,
+    reference: Option<&CourseImage>,
+    new: &mut CourseImage,
+    ground: &Look,
+    flat: i32,
+) -> usize {
     let is_ground = |image: &CourseImage, face: u32| {
         image
             .faces
@@ -220,6 +228,7 @@ pub fn carry_heights(old: &CourseImage, new: &mut CourseImage, ground: &Look, fl
             .is_some_and(|f| is_drawn(f) && Look::of(f) == *ground)
     };
     let before = Ground::new(old, |f| is_ground(old, f));
+    let made = reference.map(|r| Ground::new(r, |f| is_ground(r, f)));
     let users = new.point_users();
     let unit = f64::from(UNIT);
     let mut changed = 0;
@@ -232,7 +241,11 @@ pub fn carry_heights(old: &CourseImage, new: &mut CourseImage, ground: &Look, fl
         let Some((height, _)) = before.at(f64::from(at[0]) / unit, f64::from(at[2]) / unit) else {
             continue;
         };
-        let by = fixed(height) - flat;
+        let was = made
+            .as_ref()
+            .and_then(|g| g.at(f64::from(at[0]) / unit, f64::from(at[2]) / unit))
+            .map_or(flat, |(h, _)| fixed(h));
+        let by = fixed(height) - was;
         if by != 0 {
             new.points[point][1] = clamp(i128::from(at[1]) + i128::from(by));
             changed += 1;
@@ -455,10 +468,48 @@ mod tests {
         let mut new = build(flat);
         // The third point of the first quad is a road's: it stays.
         road.put(&mut new.faces[0]);
-        let moved = carry_heights(&old, &mut new, &ground, flat);
+        let moved = carry_heights(&old, None, &mut new, &ground, flat);
         // Quad 1 (points 4..8) is all ground in the new stage: it is 3 m up. Quad 0 is a road.
         assert_eq!(moved, 4);
         assert!(new.points[4..8].iter().all(|p| p[1] == flat + 3 * M));
         assert!(new.points[..4].iter().all(|p| p[1] == flat));
+    }
+
+    #[test]
+    fn what_the_road_made_is_not_carried_as_sculpting() {
+        let ground = Look {
+            texture: 7,
+            ..Look::default()
+        };
+        let build = |height: i32| {
+            let mut image = super::super::image::tests::straight(2, 0, 0);
+            image.faces.truncate(2);
+            for face in image.faces.iter_mut() {
+                ground.put(face);
+            }
+            for p in &mut image.points[..8] {
+                p[1] = height;
+            }
+            image
+        };
+        let flat = 10 * M;
+        // The road made the ground 5 m high; a sculpt raised the second quad 2 m more.
+        let reference = build(flat + 5 * M);
+        let mut old = build(flat + 5 * M);
+        for p in &mut old.points[4..8] {
+            p[1] += 2 * M;
+        }
+        // Made again 8 m high: only the 2 m of sculpting come along.
+        let mut new = build(flat + 8 * M);
+        // The first quad is a road's in the new stage, as in the test above.
+        Look {
+            texture: 9,
+            ..Look::default()
+        }
+        .put(&mut new.faces[0]);
+        let moved = carry_heights(&old, Some(&reference), &mut new, &ground, flat);
+        assert_eq!(moved, 4);
+        assert!(new.points[4..8].iter().all(|p| p[1] == flat + 10 * M));
+        assert!(new.points[..4].iter().all(|p| p[1] == flat + 8 * M));
     }
 }

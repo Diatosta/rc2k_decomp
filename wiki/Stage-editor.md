@@ -432,6 +432,17 @@ edge and its verge's along the line. **Apply makes the whole stage again around 
   the start, splits and finish marked, saved with the stage as `map.sq` and read in place of the base stage's map while the stage is selected; the
   markers carry its places).
 
+**Heights.** A road line is flat unless its points fix heights. Choose a point (or several) and type a **Fixed height (m)** in the Item panel
+(the stage's flat ground is 10 m; a road's heights are -50 to 300 m), or hold **Alt** or **Ctrl** and drag the point up or down (a drag without the key
+moves it along the ground); the tool shows a stem from the ground to the point with its height. The road then climbs and falls through the points that fix a
+height: between two of them the height is a smooth curve that is **level at every crest and dip** and never overshoots, so a 15 m climb followed by a dip
+is a hill and a valley without kinks. The first and last point are at the flat ground unless they fix a height; a point with no height of its own follows the
+points around it ("Free height" lets go of a fixed one); before the first and after the last the road is level (the run-up and run-out). The road and its verge
+are level across; the ground beyond eases from the verge's height to the stage's flat height at its outer edge (no steeper than 45 degrees where the ground is
+narrow), and the route (checkpoints, start, finish), the replay cameras and the map follow. Applying is refused, naming the line and the place along it, when
+the road would be **steeper than 20%** anywhere: fix the heights further apart or nearer each other in height. Two parts of the road that come near each other
+at different heights have their grounds meet at one height each, so a road passing over another is not meant. A line with no heights is flat as before.
+
 Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
 point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
 width plus its verge (about 10 m for the defaults)**, when it **comes within about twice that of another part of itself** (a hairpin's two arms need
