@@ -103,13 +103,13 @@ pub fn ring_edges(numbers: &[u32]) -> Vec<(u32, u32)> {
     }
 }
 
-fn place(image: &CourseImage, n: u32) -> [f64; 2] {
+pub(super) fn place(image: &CourseImage, n: u32) -> [f64; 2] {
     let p = image.points[n as usize];
     let unit = f64::from(super::image::UNIT);
     [f64::from(p[0]) / unit, f64::from(p[2]) / unit]
 }
 
-fn is_ground(image: &CourseImage, bytes: &FaceBytes) -> bool {
+pub(super) fn is_ground(image: &CourseImage, bytes: &FaceBytes) -> bool {
     is_drawn(bytes)
         && super::describe::flatness(image, bytes).is_some_and(|share| share > FLAT_ABOVE)
 }
@@ -125,7 +125,7 @@ fn centre(image: &CourseImage, face: u32) -> [f64; 2] {
 
 /// The two ground faces that have the edge between points `u` and `w` as one of their edges, when
 /// `usable` holds of both and there are no others.
-fn faces_of_edge(
+pub(super) fn faces_of_edge(
     image: &CourseImage,
     users: &PointUsers,
     usable: &dyn Fn(u32) -> bool,
@@ -228,6 +228,23 @@ pub fn snap(
         (Some(x), Some(y)) => x == y,
         _ => distance(a.1, b.1) < 1.0e-9,
     });
+    split(&places, image, users, usable)
+}
+
+/// The places of a line (each a corner's point number when it is on a corner, with its place in
+/// metres) split into the stretches between two corners that an edge joins, which stand on that edge,
+/// and the runs between the others, which are cut. A line that is nowhere on an edge, or whose edges
+/// would give a wall elsewhere too, is one run.
+pub fn split(
+    places: &[(Option<u32>, [f64; 2])],
+    image: &CourseImage,
+    users: &PointUsers,
+    usable: &dyn Fn(u32) -> bool,
+) -> Snapped {
+    let whole = || Snapped {
+        runs: vec![places.iter().map(|p| p.1).collect()],
+        edges: Vec::new(),
+    };
     let mut out = Snapped::default();
     let mut run: Vec<[f64; 2]> = Vec::new();
     for pair in places.windows(2) {
