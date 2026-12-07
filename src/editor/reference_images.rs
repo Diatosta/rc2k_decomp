@@ -4,9 +4,10 @@
 //! list's file beside the edits it belongs to.
 //!
 //! A picture is read between frames (`feed`), as the texture browser's thumbnails are, and kept as a
-//! texture of the debug UI; a picture of more than 4096 pixels on a side is shrunk first. The
-//! drawing is over the scene (the stage's own faces hide what is behind them, which a picture
-//! behind the scene would never show on a course whose ground is made of faces), under the windows.
+//! texture of the debug UI and as pixels to lay behind the scene; a picture of more than 4096
+//! pixels on a side is shrunk first. A picture is drawn over the scene (under the windows) or, when
+//! the player chose that, behind the stage's faces: then it is laid under the frame (`gfx::backdrop`)
+//! and seen where no face is.
 
 use super::state::{Editor, Target};
 use super::views::Views;
@@ -16,7 +17,7 @@ use crate::platform::ffi::imgui::ui::{
 use rc2k_core::gfx::big_picture::{self, BigPicture};
 use rc2k_core::stage_edit::ortho::Side;
 use rc2k_core::stage_edit::reference_picture::{MOST_SIDE, fitted};
-use rc2k_core::stage_edit::references::{LEAST_WIDTH, MOST_PATH, References};
+use rc2k_core::stage_edit::references::{LEAST_WIDTH, MOST_PATH, Reference, References};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -346,14 +347,19 @@ fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{path} is not a file (tried as given and inside the mod's folder)"))
 }
 
-/// The plane coordinates of what the orthographic view looks at, for a side.
-fn plane_of(views: &Views, side: Side) -> [f64; 2] {
+/// The plane coordinates of what the orthographic view looks at, for a side, and how far along the
+/// view's axis it is (where the picture's plane is put).
+fn plane_of(views: &Views, side: Side) -> ([f64; 2], f64) {
     let Some(ortho) = views.ortho else {
-        return [0.0; 2];
+        return ([0.0; 2], 0.0);
     };
     let (right, up) = side.plane();
+    let normal = Reference::new(side, [0.0; 2]).normal();
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    [dot(ortho.target, right), dot(ortho.target, up)]
+    (
+        [dot(ortho.target, right), dot(ortho.target, up)],
+        dot(ortho.target, normal),
+    )
 }
 
 /// The panel's section: the picture of the side the view is on.
@@ -409,7 +415,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(PROBLEM, &editor.refs.note);
     }
-    let here = plane_of(&editor.views, side);
+    let (here, here_depth) = plane_of(&editor.views, side);
     let Some(entry) = editor.refs.list.get(side).cloned() else {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
@@ -433,6 +439,18 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     let mut changed = entry.clone();
     ui.checkbox("Shown", &mut changed.visible);
+    if ui.radio_button_bool("In front of the scene", !changed.behind) {
+        changed.behind = false;
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text("Drawn over the scene, under the windows.");
+    }
+    super::greyed::unless(ui, Some(LATER), || {
+        ui.radio_button_bool("Behind the faces", changed.behind)
+    });
+    super::greyed::unless(ui, Some(LATER), || {
+        ui.checkbox("Also in perspective", &mut changed.perspective)
+    });
     ui.set_next_item_width(width * 0.5);
     let mut opacity = changed.opacity as f32;
     if let Ok(slider) = ui
@@ -450,8 +468,16 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     ui.input_double("Middle: right (m)", &mut changed.centre[0]);
     ui.set_next_item_width(width * 0.5);
     ui.input_double("Middle: up (m)", &mut changed.centre[1]);
+    ui.set_next_item_width(width * 0.5);
+    ui.input_double("Plane at (m)", &mut changed.depth);
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "How far along the view's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
+        );
+    }
     if ui.button("Middle at the view's") {
         changed.centre = here;
+        changed.depth = here_depth;
     }
     changed.held();
     if changed != entry {
@@ -487,24 +513,33 @@ fn load_picture(editor: &mut Editor, side: Side) {
         }
     };
     forget(&file);
-    let here = plane_of(&editor.views, side);
-    editor.refs.list.entry(side, here).path = path.clone();
+    let (here, depth) = plane_of(&editor.views, side);
+    let entry = editor.refs.list.entry(side, here);
+    entry.path = path.clone();
+    entry.depth = depth;
     editor.refs.path_text = path;
     editor.refs.dirty = true;
 }
 
-/// The picture of the side the view is on, drawn over the scene (under the windows): its corners
-/// are where the view puts them, so it moves and zooms with the view.
+/// Why the picture cannot go behind the faces or into the perspective views yet.
+const LATER: &str = "drawn in the 3D scene in a later version";
+
+/// The picture the view shows: the side's own, in an orthographic view of that side.
+fn shown(editor: &Editor) -> Option<&Reference> {
+    let side = editor.views.side(&editor.camera)?;
+    editor
+        .refs
+        .list
+        .get(side)
+        .filter(|r| r.visible && !r.path.is_empty())
+}
+
+/// The picture drawn over the scene (under the windows): its corners are where the view puts them,
+/// so it moves and zooms with the view.
 pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
-    let Some(side) = editor.views.side(&editor.camera) else {
+    let (Some(entry), Some(ortho)) = (shown(editor), editor.views.ortho) else {
         return;
     };
-    let (Some(entry), Some(ortho)) = (editor.refs.list.get(side), editor.views.ortho) else {
-        return;
-    };
-    if !entry.visible || entry.path.is_empty() {
-        return;
-    }
     let Ok(file) = resolve(editor, &entry.path) else {
         return;
     };

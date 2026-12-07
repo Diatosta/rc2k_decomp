@@ -1165,13 +1165,15 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
     ui.set_next_item_width(ui.current_font_size() * 14.0);
     ui.input_text("Picture file", &mut editor.picture_path)
         .build();
-    {
-        let _off = ui.begin_disabled_with_cond(
-            editor.chosen_texture.is_none() || !matches!(editor.target, Target::Stage(_)),
-        );
-        if ui.button("Add it as a texture") {
-            editor.add_picture = Some(editor.picture_path.clone());
-        }
+    let add_off = if !matches!(editor.target, Target::Stage(_)) {
+        Some("only a stage of a mod can have pictures of its own: make a new stage first")
+    } else if editor.chosen_texture.is_none() {
+        Some("choose the texture in the list that the new one is to be like first")
+    } else {
+        None
+    };
+    if super::greyed::unless(ui, add_off, || ui.button("Add it as a texture")) {
+        editor.add_picture = Some(editor.picture_path.clone());
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(

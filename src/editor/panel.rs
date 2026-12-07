@@ -226,6 +226,21 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
     worked
 }
 
+/// Why the edits cannot be saved now, when they cannot (the Save button is greyed out with it).
+pub(super) fn save_unavailable(editor: &Editor) -> Option<&'static str> {
+    if editor.program.is_some() {
+        return None;
+    }
+    if editor.modes.document_dirty() && !editor.session.changed() {
+        return Some(
+            "the mode's document cannot be written to a file yet; its entries stay in this session",
+        );
+    }
+    editor
+        .blank
+        .then_some("this is a new stage: name it and create it in the Item panel's form first")
+}
+
 fn save_edits_and_document(editor: &mut Editor) -> bool {
     if editor.program.is_some() {
         // The course is the program's: what is saved is the mode's document.

@@ -16,6 +16,9 @@
 //! rotation = 12.5         # degrees, counter-clockwise in the view
 //! opacity = 0.6
 //! visible = true
+//! behind = false          # drawn behind the stage's faces, not over the scene
+//! perspective = false     # also laid in the world in perspective views
+//! depth = 0.0             # metres along the view's axis: where the plane is in the world
 //! ```
 
 use super::EditError;
@@ -55,6 +58,13 @@ pub struct Reference {
     pub rotation: f64,
     pub opacity: f64,
     pub visible: bool,
+    /// Drawn behind the stage's faces (seen where no face is), not over the scene.
+    pub behind: bool,
+    /// Also shown in perspective views, laid on its plane in the world.
+    pub perspective: bool,
+    /// Where the plane is along the view's axis, in metres (the picture's place in the world in a
+    /// perspective view; an orthographic view of its own side does not depend on it).
+    pub depth: f64,
 }
 
 impl Reference {
@@ -68,7 +78,66 @@ impl Reference {
             rotation: 0.0,
             opacity: FIRST_OPACITY,
             visible: true,
+            behind: false,
+            perspective: false,
+            depth: 0.0,
         }
+    }
+
+    /// The direction the plane's depth is measured along: the way the view looks, or its opposite.
+    pub fn normal(&self) -> [f64; 3] {
+        let (right, up) = self.side.plane();
+        [
+            right[1] * up[2] - right[2] * up[1],
+            right[2] * up[0] - right[0] * up[2],
+            right[0] * up[1] - right[1] * up[0],
+        ]
+    }
+
+    /// The place in the world (metres) of a place on the picture's plane.
+    pub fn world_point(&self, [u, v]: [f64; 2]) -> [f64; 3] {
+        let (right, up) = self.side.plane();
+        let normal = self.normal();
+        std::array::from_fn(|k| right[k] * u + up[k] * v + normal[k] * self.depth)
+    }
+
+    /// The place on the plane where the line of sight from `origin` along `direction` (metres)
+    /// meets it, ahead of `origin`; none for a line along the plane.
+    pub fn plane_hit(&self, origin: [f64; 3], direction: [f64; 3]) -> Option<[f64; 2]> {
+        let normal = self.normal();
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let along = dot(direction, normal);
+        if along.abs() < 1e-12 {
+            return None;
+        }
+        let t = (self.depth - dot(origin, normal)) / along;
+        if t < 0.0 {
+            return None;
+        }
+        let hit: [f64; 3] = std::array::from_fn(|k| origin[k] + direction[k] * t);
+        let (right, up) = self.side.plane();
+        Some([dot(hit, right), dot(hit, up)])
+    }
+
+    /// The place on the plane of a place on the picture (shares of its width and height from the
+    /// top left): the turn put back. The opposite of `picture_place`.
+    pub fn plane_place(&self, [s, t]: [f64; 2], aspect: f64) -> [f64; 2] {
+        let (sin, cos) = crate::math::portable::sin_cos(self.rotation.to_radians());
+        let (a, b) = ((s - 0.5) * self.width, (0.5 - t) * self.width * aspect);
+        [
+            self.centre[0] + a * cos - b * sin,
+            self.centre[1] + a * sin + b * cos,
+        ]
+    }
+
+    /// Where a place on the plane is on the picture, as shares of its width and height from the
+    /// top left (inside the picture: 0 to 1), undoing the turn (`aspect`: its height over its
+    /// width).
+    pub fn picture_place(&self, [u, v]: [f64; 2], aspect: f64) -> [f64; 2] {
+        let (sin, cos) = crate::math::portable::sin_cos(self.rotation.to_radians());
+        let (du, dv) = (u - self.centre[0], v - self.centre[1]);
+        let (a, b) = (du * cos + dv * sin, -du * sin + dv * cos);
+        [a / self.width + 0.5, 0.5 - b / (self.width * aspect)]
     }
 
     /// The figures held to what the file allows (the panel's fields may hold anything typed).
@@ -80,6 +149,7 @@ impl Reference {
         self.width = finite(self.width, FIRST_WIDTH).clamp(LEAST_WIDTH, MOST_WIDTH);
         self.rotation = finite(self.rotation, 0.0).rem_euclid(360.0);
         self.opacity = finite(self.opacity, FIRST_OPACITY).clamp(0.0, 1.0);
+        self.depth = finite(self.depth, 0.0).clamp(-MOST_DISTANCE, MOST_DISTANCE);
     }
 
     /// The four corners of the picture on the view's plane, from the top left, as the view shows
@@ -185,6 +255,7 @@ impl References {
                 raw.width,
                 raw.rotation,
                 raw.opacity,
+                raw.depth,
             ];
             if numbers.iter().any(|n| !n.is_finite()) {
                 return Err(EditError::new(
@@ -199,6 +270,9 @@ impl References {
                 rotation: raw.rotation,
                 opacity: raw.opacity,
                 visible: raw.visible,
+                behind: raw.behind,
+                perspective: raw.perspective,
+                depth: raw.depth,
             };
             item.held();
             items.push(item);
@@ -221,6 +295,9 @@ impl References {
                     rotation: r.rotation,
                     opacity: r.opacity,
                     visible: r.visible,
+                    behind: r.behind,
+                    perspective: r.perspective,
+                    depth: r.depth,
                 })
                 .collect(),
         };
@@ -249,6 +326,20 @@ struct RawReference {
     opacity: f64,
     #[serde(default = "yes")]
     visible: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    behind: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    perspective: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    depth: f64,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn full() -> f64 {
@@ -339,6 +430,45 @@ mod tests {
         f.width = 10.0;
         let c = f.screen_corners([0.0, 30.0, 500.0], 1.0, [100.0, 100.0], 1.0);
         assert!(near(c[0], [95.0, 95.0]));
+    }
+
+    #[test]
+    fn the_new_settings_are_kept_and_old_files_read_as_before() {
+        let old = "format = 1\n[[reference]]\nside = \"top\"\npath = \"a.png\"\ncentre = [0.0, 0.0]\nwidth = 10.0\n";
+        let read = References::parse(old).unwrap();
+        let top = read.get(Side::Top).unwrap();
+        assert!(!top.behind && !top.perspective && top.depth == 0.0);
+        assert!(!read.to_text().contains("behind"));
+        let mut list = References::default();
+        let r = list.entry(Side::Right, [3.0, 4.0]);
+        r.path = "a.png".to_owned();
+        (r.behind, r.perspective, r.depth) = (true, true, -12.5);
+        assert_eq!(References::parse(&list.to_text()), Ok(list));
+    }
+
+    #[test]
+    fn a_ray_meets_the_plane_where_the_picture_is_and_back_again() {
+        let mut r = Reference::new(Side::Top, [10.0, 20.0]);
+        r.width = 8.0;
+        r.depth = 5.0;
+        // The top view's right is x and its up is z; the depth is along the normal (-y).
+        let corner = r.world_point(r.plane_corners(0.5)[0]);
+        assert!((corner[1] + 5.0).abs() < 1e-9, "{corner:?}");
+        let hit = r
+            .plane_hit([corner[0], 100.0, corner[2]], [0.0, -1.0, 0.0])
+            .or_else(|| r.plane_hit([corner[0], -100.0, corner[2]], [0.0, 1.0, 0.0]))
+            .expect("one of the two lines looks at the plane");
+        assert!(near(hit, r.plane_corners(0.5)[0]), "{hit:?}");
+        let at = r.picture_place(hit, 0.5);
+        assert!(near(at, [0.0, 0.0]), "{at:?}");
+        assert!(near(r.picture_place([14.0, 18.0], 0.5), [1.0, 1.0]));
+        assert!(near(r.plane_place([0.0, 0.0], 0.5), [6.0, 22.0]));
+        // Turned: the same corner is found again.
+        r.rotation = 30.0;
+        assert!(near(
+            r.picture_place(r.plane_corners(0.5)[2], 0.5),
+            [1.0, 1.0]
+        ));
     }
 
     #[test]

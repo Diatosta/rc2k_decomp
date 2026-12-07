@@ -214,10 +214,26 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
             },
             c.holder.id
         );
-        if ui.selectable_config(line).selected(edited).build() {
+        let off = if edited {
+            None
+        } else if c.holder.archive {
+            Some(format!(
+                "{} is an archive: its files cannot be changed, only a folder can be edited",
+                c.holder.name
+            ))
+        } else if editor.sections.unsaved() {
+            Some(
+                "save or undo the changes first: the other mod's sections replace these".to_owned(),
+            )
+        } else {
+            None
+        };
+        if super::greyed::unless(ui, off.as_deref(), || {
+            ui.selectable_config(line).selected(edited).build()
+        }) {
             picked = Some(c.holder.id.clone());
         }
-        if ui.is_item_hovered() {
+        if off.is_none() && ui.is_item_hovered() {
             ui.tooltip_text(match &c.count {
                 Err(why) => format!("{}; its file: {why}", c.holder.why),
                 Ok(_) => c.holder.why.clone(),
@@ -245,18 +261,31 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
     ui.input_text("##new_mod_name", &mut editor.sections.new_mod_name)
         .hint("name of the new mod")
         .build();
-    if ui.button("Start from the stage's own (a new mod)") {
+    let name_problem = new_mod_id(&editor.sections.new_mod_name).err();
+    let start_off = if editor.sections.unsaved() {
+        Some("save or undo the changes first: a new start replaces these".to_owned())
+    } else {
+        name_problem.clone()
+    };
+    if super::greyed::unless(ui, start_off.as_deref(), || {
+        ui.button("Start from the stage's own (a new mod)")
+    }) {
         start_new(editor);
     }
-    if ui.is_item_hovered() {
+    if start_off.is_none() && ui.is_item_hovered() {
         ui.tooltip_text(
             "Drops the sections shown and opens one plain section in the stage's own look; Ctrl+S saves what you add into the new mod.",
         );
     }
-    if ui.button("Copy into a new mod") {
+    let copy_off = if editor.sections.doc.is_plain() {
+        Some("there is nothing to copy: the stage's own look is the only section".to_owned())
+    } else {
+        name_problem
+    };
+    if super::greyed::unless(ui, copy_off.as_deref(), || ui.button("Copy into a new mod")) {
         copy_into_new(editor);
     }
-    if ui.is_item_hovered() {
+    if copy_off.is_none() && ui.is_item_hovered() {
         ui.tooltip_text(
             "The sections being edited, put into the new mod as they are; the mod they came from keeps its own.",
         );
