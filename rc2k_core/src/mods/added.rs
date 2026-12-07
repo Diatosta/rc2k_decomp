@@ -9,6 +9,11 @@
 //! pictures = ["stripes", "other/bark"]   # optional: the pictures its faces name, see below
 //! behaves_like = 3                    # optional: the game's object kind whose record (what a car hits)
 //!                                     # the model takes; none: a car passes through it
+//! hit = "shakes"                      # optional, over the record: "none", "solid", "shakes", "falls",
+//!                                     # "rises", "touches" or "flashes" (wiki: Object files)
+//! reach = "outline"                   # optional: "centre" (the place it stands on) or "outline" (its points)
+//! sound = 4                           # optional: the sound of a touch, 0 to 11
+//! fades_at = 120                      # optional: the distance past which it is not drawn, 0 for never
 //!
 //! [[picture]]
 //! name = "bark"                       # `<mod id>/bark`
@@ -29,6 +34,7 @@
 //! named as the game's models do, by its number, and passes unchanged.
 
 use super::id::{BadName, ModId, check_name};
+use crate::scene::kind_props::{Hit, Overrides, Props, Reach, SOUNDS};
 use serde::Deserialize;
 use std::ops::RangeInclusive;
 
@@ -52,6 +58,14 @@ pub const LOCAL_FLAG: u32 = 0x8000;
 const MODEL_FACES_AT: usize = 0x2C;
 /// The game's folder of the files of added models and pictures.
 const GAME_FOLDER: &str = "files/s/extr/";
+
+/// What a model with no `behaves_like` starts from: nothing hit, its outline tried once it is.
+pub const PLAIN: Props = Props {
+    hit: Hit::None,
+    reach: Reach::Outline,
+    sound: 0,
+    fades_at: 0,
+};
 
 /// The folders of a mod's added models and pictures.
 pub const MODELS_FOLDER: &str = "models/";
@@ -100,6 +114,10 @@ struct ModelText {
     #[serde(default)]
     pictures: Vec<String>,
     behaves_like: Option<u32>,
+    hit: Option<Hit>,
+    reach: Option<Reach>,
+    sound: Option<u32>,
+    fades_at: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +139,8 @@ pub struct AddedModel {
     pub pictures: Vec<String>,
     /// The game's object kind whose record it takes.
     pub behaves_like: Option<u32>,
+    /// The record's named properties it sets over that record.
+    pub props: Overrides,
 }
 
 /// A picture a mod adds.
@@ -225,7 +245,40 @@ impl Added {
                     MODEL_KINDS.start()
                 )));
             }
+            let props = Overrides {
+                hit: m.hit,
+                reach: m.reach,
+                sound: m
+                    .sound
+                    .map(|v| {
+                        u8::try_from(v).ok().filter(|&n| n < SOUNDS).ok_or_else(|| {
+                            fail(format!(
+                                "the model {}: sound {v} is past the game's sounds (0 to {})",
+                                m.name,
+                                SOUNDS - 1
+                            ))
+                        })
+                    })
+                    .transpose()?,
+                fades_at: m
+                    .fades_at
+                    .map(|v| {
+                        u16::try_from(v).map_err(|_| {
+                            fail(format!(
+                                "the model {}: fades_at {v} is past {}",
+                                m.name,
+                                u16::MAX
+                            ))
+                        })
+                    })
+                    .transpose()?,
+            };
+            // What is named alone (a reach the response lacks) is known before any record is.
+            props
+                .apply(PLAIN)
+                .map_err(|e| fail(format!("the model {}: {e}", m.name)))?;
             added.models.push(AddedModel {
+                props,
                 behaves_like: m.behaves_like,
                 title: m.title.unwrap_or_else(|| m.name.clone()),
                 name: m.name,
@@ -235,6 +288,49 @@ impl Added {
         }
         Ok(added)
     }
+}
+
+/// The named properties written into the text of a mod's `assets.toml` for the model `name`: each
+/// is set when named and taken away when not; everything else in the file stays (its comments
+/// do not: the file is read and written as a table).
+pub fn set_model_props(text: &str, name: &str, wanted: &Overrides) -> Result<String, String> {
+    let mut file: toml::Table = toml::from_str(text).map_err(|e| format!("{FILE}: {e}"))?;
+    let models = file
+        .get_mut("model")
+        .and_then(toml::Value::as_array_mut)
+        .ok_or_else(|| format!("{FILE} lists no models"))?;
+    let entry = models
+        .iter_mut()
+        .filter_map(toml::Value::as_table_mut)
+        .find(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))
+        .ok_or_else(|| format!("{FILE} has no model {name}"))?;
+    let mut set = |key: &str, value: Option<toml::Value>| match value {
+        Some(v) => {
+            entry.insert(key.to_owned(), v);
+        }
+        None => {
+            entry.remove(key);
+        }
+    };
+    set(
+        "hit",
+        wanted.hit.map(|h| toml::Value::String(h.name().to_owned())),
+    );
+    set(
+        "reach",
+        wanted
+            .reach
+            .map(|r| toml::Value::String(r.name().to_owned())),
+    );
+    set(
+        "sound",
+        wanted.sound.map(|v| toml::Value::Integer(v.into())),
+    );
+    set(
+        "fades_at",
+        wanted.fades_at.map(|v| toml::Value::Integer(v.into())),
+    );
+    toml::to_string(&file).map_err(|e| format!("{FILE}: {e}"))
 }
 
 /// A model in force, with its number.
@@ -250,6 +346,26 @@ pub struct ModelAsset {
     pub pictures: Vec<u32>,
     /// The game's object kind whose record it takes.
     pub behaves_like: Option<u32>,
+    /// The record's named properties it sets over that record.
+    pub props: Overrides,
+}
+
+impl ModelAsset {
+    /// `record` (its kind's, after the record `behaves_like` names was copied in) with the named
+    /// properties laid over it. Nothing changes when none is named.
+    pub fn lay_over(&self, record: &mut [u8]) -> Result<(), String> {
+        if self.props.is_empty() {
+            return Ok(());
+        }
+        let mut base = Props::of(record).map_err(|e| e.0.to_owned())?.0;
+        if self.behaves_like.is_none() {
+            base.reach = PLAIN.reach;
+        }
+        self.props
+            .apply(base)?
+            .put(record)
+            .map_err(|e| e.0.to_owned())
+    }
 }
 
 /// A picture in force, with its number.
@@ -338,6 +454,7 @@ impl Assets {
                     file: m.file.clone(),
                     pictures: Vec::new(),
                     behaves_like: m.behaves_like,
+                    props: m.props,
                 });
             }
         }
@@ -518,6 +635,78 @@ mod tests {
         let m = id(mod_id);
         let a = Added::parse(&m, text, keys).unwrap();
         (m, a)
+    }
+
+    #[test]
+    fn named_properties_are_read_checked_and_laid_over_a_record() {
+        let m = id("zed");
+        let with = |extra: &str| {
+            Added::parse(&m, &format!("[[model]]\nname = \"post\"\n{extra}\n"), &KEYS)
+        };
+        let a = with("hit = \"shakes\"\nsound = 4\nfades_at = 120").unwrap();
+        let p = a.models[0].props;
+        assert_eq!(
+            (p.hit, p.reach, p.sound, p.fades_at),
+            (Some(Hit::Shakes), None, Some(4), Some(120))
+        );
+        for bad in [
+            "hit = \"explodes\"",
+            "sound = 12",
+            "fades_at = 70000",
+            "hit = \"falls\"\nreach = \"outline\"",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        let asset = |behaves_like, text: &str| {
+            let a = with(text).unwrap();
+            ModelAsset {
+                id: "zed/post".into(),
+                mod_id: m.clone(),
+                title: String::new(),
+                kind: 800,
+                file: a.models[0].file.clone(),
+                pictures: Vec::new(),
+                behaves_like,
+                props: a.models[0].props,
+            }
+        };
+        // From a plain default a response takes the outline.
+        let mut record = [0u8; 0x80];
+        asset(None, "hit = \"solid\"")
+            .lay_over(&mut record)
+            .unwrap();
+        assert_eq!(record[0x1C], 5);
+        // From a kind's record the reach it had stays when the new response has it.
+        let mut record = [0u8; 0x80];
+        record[0x1C] = 10;
+        record[0x24] = 0x10;
+        asset(Some(1), "hit = \"shakes\"\nsound = 2")
+            .lay_over(&mut record)
+            .unwrap();
+        assert_eq!((record[0x1C], record[0x24]), (3, 0x12));
+        // Nothing named: nothing changes.
+        let mut record = [7u8; 0x80];
+        asset(Some(1), "").lay_over(&mut record).unwrap();
+        assert_eq!(record, [7u8; 0x80]);
+    }
+
+    #[test]
+    fn the_named_properties_are_set_and_taken_away_in_the_models_table_only() {
+        let text = "[[model]]\nname = \"a\"\nhit = \"solid\"\nsound = 3\n[[model]]\nname = \"b\"\n";
+        let wanted = Overrides {
+            hit: Some(Hit::Shakes),
+            fades_at: Some(90),
+            ..Default::default()
+        };
+        let out = set_model_props(text, "a", &wanted).unwrap();
+        let back: toml::Table = toml::from_str(&out).unwrap();
+        let models = back["model"].as_array().unwrap();
+        assert_eq!(models[0]["hit"].as_str(), Some("shakes"));
+        assert_eq!(models[0]["fades_at"].as_integer(), Some(90));
+        // `sound` was not named now: it is gone; the other model is as it was.
+        assert!(models[0].as_table().unwrap().get("sound").is_none());
+        assert_eq!(models[1].as_table().unwrap().len(), 1);
+        assert!(set_model_props(text, "c", &wanted).is_err());
     }
 
     const KEYS: [&str; 4] = [

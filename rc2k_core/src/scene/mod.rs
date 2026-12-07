@@ -6,6 +6,7 @@ pub mod distance;
 pub mod face_drop_rules;
 pub mod face_order;
 pub mod fog;
+pub mod kind_props;
 pub mod kind_records;
 pub mod kinds;
 pub mod lamps;

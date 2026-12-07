@@ -25,6 +25,41 @@ only the `.RO3` is read. A mod that replaces a car's or a piece of scenery's `.R
 All numbers are little-endian. "u32" is an unsigned 32-bit number, "i32" a signed one,
 "f32" a 32-bit float. File names are matched without regard to case.
 
+## What a kind's record does
+
+The record of an object's kind ([Object and texture tables](Object-and-texture-tables)) holds what the game reads
+about a roadside object beside its shape. Only these fields count; the rest of the record is not read for scenery,
+and **no field says "damage", "shadow" or "solid" on its own**: a car is hurt by how fast it meets a solid object.
+
+| Byte | Name in a mod's `assets.toml` | What it does |
+| --- | --- | --- |
+| `0x1C` | `hit` and `reach` | The contact kind, below. |
+| `0x24`, low four bits | `sound` | The sound of a touch, 0 .. 11. |
+| `0x22`, u16 | `fades_at` | The distance, in the game's units (a unit is what the editor shows as one), beyond which the object is not drawn; 0 for always. |
+| `0x1D`, `0x1F`, `0x20` | (not named) | The simpler kind drawn from afar, the lighting, and how the object is turned when drawn. |
+
+The contact kind makes two choices. **Reach**: *centre* kinds try only the place the object stands on against the
+car's body, so the object reacts only when that one point is under the car (a small object is driven alongside
+without a touch); *outline* kinds try every point of the object's model. **Response**, when the car touches:
+
+| `hit` | Kind with `reach` centre / outline | What happens |
+| --- | --- | --- |
+| `none` | 0 | Nothing: the car passes through, unheard. |
+| `solid` | 10 / 5 (and 6) | A wall: the car is put back and stopped, hurt by its speed; the sound is made. |
+| `shakes` | 3 / 8 | The car passes; the object turns about and settles for a moment (it is listed as touched). |
+| `falls` | 4 / - | The car passes; the object is knocked away along the ground, as far as the car's speed says, in the car's heading. |
+| `rises` | 2 / - | The car passes; the object tilts up for a moment. |
+| `touches` | 7 / - | The car passes; only the sound is made. |
+| `flashes` | 1 / 9 | A wall that also blinks when the car is fast. |
+
+So a model that `shakes` with reach *centre* shakes only when the car drives over its standing place: a crate and a
+cone that are given the same kind need not behave alike, because what the car covers differs. Use *outline* to react to
+the whole model. A response that has only one reach (`falls`, `rises`, `touches`) refuses the other by name. The record is
+one table for the whole game, read each time a stage is set up: it is not kept per stage, so a stage cannot give an
+object a different record from another stage's. (A mod could be made to name an override per stage; that is not built.)
+The game's own kinds are read-only in the stage editor; a model a mod adds names these properties in `assets.toml` or in
+the editor's Item panel ([Adding models and pictures](Adding-models-and-pictures)).
+
 ## Overall layout
 
 | Part | Offset | Size |

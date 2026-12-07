@@ -16,7 +16,13 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIDE = 256
-BEHAVES_LIKE = 3
+# What a car's touch does with each model (the add-on's `rc2k_hit` and `rc2k_reach`): the crate shakes where
+# any point of it is under the car, the cone is knocked away when the car is over its foot, the sign is a wall.
+RECORDS = {
+    "crate": {"rc2k_hit": "shakes", "rc2k_reach": "outline", "rc2k_sound": 4},
+    "cone": {"rc2k_hit": "falls", "rc2k_reach": "centre", "rc2k_sound": 2},
+    "sign": {"rc2k_hit": "solid", "rc2k_reach": "outline", "rc2k_sound": 1},
+}
 
 MOD_TOML = """id = "rc2k_test_pack"
 name = "Test asset pack"
@@ -166,7 +172,8 @@ def main():
     mats = {n: material(n, i) for n, i in images.items()}
     objects = [make_crate(mats["checker"]), make_cone(mats["stripes"]), make_sign(mats["stripes"], mats["arrow"])]
     for obj in objects:
-        obj["rc2k_behaves_like"] = BEHAVES_LIKE
+        for key, value in RECORDS[obj.name].items():
+            obj[key] = value
         unwrap(obj)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:

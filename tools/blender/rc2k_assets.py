@@ -15,6 +15,11 @@ How a mesh becomes a model:
 - Normals are the faces' (flat shading), which is how the game lights its scenery.
 - What a car hits is the model's points. The object's custom property `rc2k_behaves_like` (a number of one of
   the game's object kinds, below 800) says which kind's record the model takes; without it a car passes through.
+  Over that record the properties `rc2k_hit` ("none", "solid", "shakes", "falls", "rises", "touches" or
+  "flashes"), `rc2k_reach` ("centre": only the place the object stands on is tried against the car, "outline":
+  every point of the model), `rc2k_sound` (0 to 11) and `rc2k_fades_at` (the distance it is drawn to, 0 for
+  always) set what a car's touch does by name. A response needs its reach: `shakes` and `solid` have both,
+  `falls`, `rises` and `touches` only the centre.
   `rc2k_title` is the name the editor lists it by.
 """
 
@@ -83,14 +88,21 @@ def pcx_bytes(width, height, rgb):
 
 
 def assets_toml(models, pictures):
-    """`assets.toml`: `models` are (name, title, picture names, behaves_like), `pictures` are names."""
+    """`assets.toml`: `models` are (name, title, picture names, behaves_like, record properties), the
+    properties a dict of `hit`, `reach`, `sound`, `fades_at` (each present when set); `pictures` are names."""
     text = ""
-    for name, title, used, like in models:
+    for name, title, used, like, props in models:
         text += '[[model]]\nname = "%s"\ntitle = "%s"\n' % (name, title.replace('"', "'"))
         if used:
             text += "pictures = [%s]\n" % ", ".join('"%s"' % u for u in used)
         if like is not None:
             text += "behaves_like = %d\n" % like
+        for key in ("hit", "reach"):
+            if props.get(key):
+                text += '%s = "%s"\n' % (key, props[key])
+        for key in ("sound", "fades_at"):
+            if props.get(key) is not None:
+                text += "%s = %d\n" % (key, props[key])
         text += "\n"
     for name in pictures:
         text += '[[picture]]\nname = "%s"\ntitle = "%s"\n\n' % (name, name)
@@ -211,6 +223,12 @@ if bpy:
                     obj.get("rc2k_title", obj.name),
                     [clean_name(os.path.splitext(k)[0]) for k in order],
                     obj.get("rc2k_behaves_like"),
+                    {
+                        "hit": obj.get("rc2k_hit"),
+                        "reach": obj.get("rc2k_reach"),
+                        "sound": obj.get("rc2k_sound"),
+                        "fades_at": obj.get("rc2k_fades_at"),
+                    },
                 ))
             for name, image in written.items():
                 with open(os.path.join(folder, "pictures", name + ".pcx"), "wb") as f:
