@@ -445,20 +445,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         ui.tooltip_text("Drawn over the scene, under the windows.");
     }
-    if ui.radio_button_bool("Behind the faces", changed.behind) {
-        changed.behind = true;
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Drawn only where no face of the stage is; with the wireframe (Z) on it is seen over everything, with the edges over it.",
-        );
-    }
-    ui.checkbox("Also in perspective", &mut changed.perspective);
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Also shown in perspective views, laid on its plane in the world (the plane is where \"Plane at\" puts it along the view's axis).",
-        );
-    }
+    super::greyed::unless(ui, Some(LATER), || {
+        ui.radio_button_bool("Behind the faces", changed.behind)
+    });
+    super::greyed::unless(ui, Some(LATER), || {
+        ui.checkbox("Also in perspective", &mut changed.perspective)
+    });
     ui.set_next_item_width(width * 0.5);
     let mut opacity = changed.opacity as f32;
     if let Ok(slider) = ui
@@ -529,301 +521,53 @@ fn load_picture(editor: &mut Editor, side: Side) {
     editor.refs.dirty = true;
 }
 
-/// The cells a picture in perspective is cut into on a side, so that each is drawn as the flat
-/// quad it nearly is.
-const CELLS: usize = 24;
+/// Why the picture cannot go behind the faces or into the perspective views yet.
+const LATER: &str = "drawn in the 3D scene in a later version";
 
-/// Which picture the view shows and how: the side's own picture in an orthographic view of that
-/// side; in a perspective view every picture that asks for it (the last of them wins when more
-/// than one is drawn behind the scene: one backdrop only).
-fn shown(editor: &Editor) -> Vec<&Reference> {
-    if let Some(side) = editor.views.side(&editor.camera) {
-        return editor
-            .refs
-            .list
-            .get(side)
-            .into_iter()
-            .filter(|r| r.visible && !r.path.is_empty())
-            .collect();
-    }
-    if editor.views.is_ortho() {
-        return Vec::new();
-    }
+/// The picture the view shows: the side's own, in an orthographic view of that side.
+fn shown(editor: &Editor) -> Option<&Reference> {
+    let side = editor.views.side(&editor.camera)?;
     editor
         .refs
         .list
-        .items
-        .iter()
-        .filter(|r| r.visible && r.perspective && !r.path.is_empty())
-        .collect()
+        .get(side)
+        .filter(|r| r.visible && !r.path.is_empty())
 }
 
-/// The picture (made) of a reference: its texture and its size in pixels.
-fn made(editor: &Editor, entry: &Reference) -> Option<(ManagedTextureId, u32, u32)> {
-    let file = resolve(editor, &entry.path).ok()?;
-    match look(&file) {
-        Look::Ready {
-            texture,
-            width,
-            height,
-        } => Some((texture, width, height)),
-        _ => None,
-    }
-}
-
-/// How wide a cell of the coverage grid is, in the window's pixels.
-const COVER_CELL: f32 = 8.0;
-
-/// Which cells of the window have a face of the stage drawn on them: a picture behind the faces is
-/// seen only in the others.
-struct Cover {
-    columns: usize,
-    rows: usize,
-    cells: Vec<bool>,
-}
-
-impl Cover {
-    fn new(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) -> Self {
-        let [w, h] = ui.io().display_size();
-        let (columns, rows) = (
-            (w / COVER_CELL).ceil() as usize + 1,
-            (h / COVER_CELL).ceil() as usize + 1,
-        );
-        let mut cover = Self {
-            columns,
-            rows,
-            cells: vec![false; columns * rows],
-        };
-        for (n, bytes) in editor.image.faces.iter().enumerate().take(MOST_COVER) {
-            let n = n as u32;
-            if !rc2k_core::stage_edit::image::is_drawn(bytes)
-                || editor.session.is_removed(n)
-                || editor.view_hidden.contains(&n)
-            {
-                continue;
-            }
-            let mut corners: Vec<[f64; 3]> = editor
-                .shown_corners(bytes)
-                .iter()
-                .map(|p| p.map(f64::from))
-                .collect();
-            // A quad's corners run 0, 1, 3, 2 round its edge.
-            if corners.len() == 4 {
-                corners.swap(2, 3);
-            }
-            let polygon: Vec<[f32; 2]> = screen
-                .projection
-                .project_polygon_units(&corners)
-                .iter()
-                .map(|p| [p[0] as f32 * screen.scale[0], p[1] as f32 * screen.scale[1]])
-                .collect();
-            cover.fill(&polygon);
-        }
-        cover
-    }
-
-    /// The cells whose middle is inside the convex `polygon` covered.
-    fn fill(&mut self, polygon: &[[f32; 2]]) {
-        if polygon.len() < 3 {
-            return;
-        }
-        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for p in polygon {
-            for k in 0..2 {
-                low[k] = low[k].min(p[k]);
-                high[k] = high[k].max(p[k]);
-            }
-        }
-        let range = |lo: f32, hi: f32, count: usize| {
-            let first = ((lo / COVER_CELL).floor().max(0.0)) as usize;
-            let last = ((hi / COVER_CELL).ceil().max(0.0) as usize).min(count);
-            first..last
-        };
-        for row in range(low[1], high[1], self.rows) {
-            for column in range(low[0], high[0], self.columns) {
-                let middle = [
-                    (column as f32 + 0.5) * COVER_CELL,
-                    (row as f32 + 0.5) * COVER_CELL,
-                ];
-                if inside(polygon, middle) {
-                    self.cells[row * self.columns + column] = true;
-                }
-            }
-        }
-    }
-
-    fn covered(&self, at: [f32; 2]) -> bool {
-        let (column, row) = (
-            (at[0] / COVER_CELL).max(0.0) as usize,
-            (at[1] / COVER_CELL).max(0.0) as usize,
-        );
-        column < self.columns && row < self.rows && self.cells[row * self.columns + column]
-    }
-}
-
-/// The most faces whose cover is worked out in a frame.
-const MOST_COVER: usize = 120_000;
-
-/// Whether `p` is inside the convex polygon (either winding).
-fn inside(polygon: &[[f32; 2]], p: [f32; 2]) -> bool {
-    let (mut positive, mut negative) = (false, false);
-    for k in 0..polygon.len() {
-        let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
-        let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-        positive |= cross > 0.0;
-        negative |= cross < 0.0;
-        if positive && negative {
-            return false;
-        }
-    }
-    true
-}
-
-/// The pictures drawn over the scene (under the windows): in an orthographic view of the side its
-/// corners are where the view puts them, so it moves and zooms with the view; in a perspective
-/// view it is laid on its plane in the world. A picture set behind the faces is drawn only where no
-/// face of the stage is (as a modeller's background image is seen), or over everything, at its
-/// opacity, while the wireframe is on (the faces are then seen through it).
+/// The picture drawn over the scene (under the windows): its corners are where the view puts them,
+/// so it moves and zooms with the view.
 pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
-    let pictures = shown(editor);
-    let cover = (!editor.wireframe && pictures.iter().any(|r| r.behind))
-        .then(|| Cover::new(ui, screen, editor));
-    for entry in pictures {
-        let Some((texture, width, height)) = made(editor, entry) else {
-            continue;
-        };
-        let aspect = f64::from(height) / f64::from(width);
-        let alpha = entry.opacity.clamp(0.0, 1.0) as f32;
-        let tint = [1.0, 1.0, 1.0, alpha];
-        let list = ui.get_background_draw_list();
-        let hidden = |at: [f32; 2]| entry.behind && cover.as_ref().is_some_and(|c| c.covered(at));
-        if let Some(ortho) = editor.views.ortho {
-            let (_, _, middle) = screen.projection.parts();
-            let corners =
-                entry.screen_corners(ortho.target, ortho.scale, middle.map(f64::from), aspect);
-            let at = corners.map(|[x, y]| [x as f32 * screen.scale[0], y as f32 * screen.scale[1]]);
-            if cover.is_none() {
-                list.add_image_quad(
-                    texture,
-                    at[0],
-                    at[1],
-                    at[2],
-                    at[3],
-                    [0.0, 0.0],
-                    [1.0, 0.0],
-                    [1.0, 1.0],
-                    [0.0, 1.0],
-                    tint,
-                );
-                continue;
-            }
-            // Cells of the window, each its own piece of the picture, left out where a face is.
-            let (across, down) = (
-                [at[1][0] - at[0][0], at[1][1] - at[0][1]],
-                [at[3][0] - at[0][0], at[3][1] - at[0][1]],
-            );
-            let det = across[0] * down[1] - across[1] * down[0];
-            if det.abs() < 1e-6 {
-                continue;
-            }
-            let uv = |p: [f32; 2]| {
-                let d = [p[0] - at[0][0], p[1] - at[0][1]];
-                [
-                    (d[0] * down[1] - d[1] * down[0]) / det,
-                    (across[0] * d[1] - across[1] * d[0]) / det,
-                ]
-            };
-            let [w, h] = ui.io().display_size();
-            let (low, high) = (
-                at.iter()
-                    .fold([f32::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]),
-                at.iter()
-                    .fold([f32::MIN; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])]),
-            );
-            let rows = ((low[1].max(0.0) / COVER_CELL) as usize)
-                ..((high[1].min(h) / COVER_CELL).ceil() as usize);
-            for row in rows {
-                let (top, bottom) = (row as f32 * COVER_CELL, (row + 1) as f32 * COVER_CELL);
-                let mut run: Option<usize> = None;
-                let columns = ((low[0].max(0.0) / COVER_CELL) as usize)
-                    ..=((high[0].min(w) / COVER_CELL).ceil() as usize);
-                for column in columns {
-                    let middle = [(column as f32 + 0.5) * COVER_CELL, (top + bottom) / 2.0];
-                    let [s, t] = uv(middle);
-                    let shown =
-                        (0.0..1.0).contains(&s) && (0.0..1.0).contains(&t) && !hidden(middle);
-                    match (shown, run) {
-                        (true, None) => run = Some(column),
-                        (false, Some(first)) => {
-                            run = None;
-                            let (left, right) =
-                                (first as f32 * COVER_CELL, column as f32 * COVER_CELL);
-                            list.add_image_quad(
-                                texture,
-                                [left, top],
-                                [right, top],
-                                [right, bottom],
-                                [left, bottom],
-                                uv([left, top]),
-                                uv([right, top]),
-                                uv([right, bottom]),
-                                uv([left, bottom]),
-                                tint,
-                            );
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            continue;
-        }
-        // In perspective: a grid of cells, each a flat quad between the places the plane's corners
-        // of the cell have on the window (a cell with a corner behind the eye is left out).
-        let unit = f64::from(rc2k_core::stage_edit::image::UNIT);
-        let grid: Vec<Option<[f32; 2]>> = (0..=CELLS)
-            .flat_map(|j| (0..=CELLS).map(move |i| (i, j)))
-            .map(|(i, j)| {
-                let on =
-                    entry.plane_place([i as f64 / CELLS as f64, j as f64 / CELLS as f64], aspect);
-                let world = entry.world_point(on).map(|m| m * unit);
-                let at = screen.projection.project_units(world)?;
-                Some([
-                    at[0] as f32 * screen.scale[0],
-                    at[1] as f32 * screen.scale[1],
-                ])
-            })
-            .collect();
-        let share = |k: usize| k as f32 / CELLS as f32;
-        for j in 0..CELLS {
-            for i in 0..CELLS {
-                let corner = |di: usize, dj: usize| grid[(j + dj) * (CELLS + 1) + i + di];
-                let (Some(a), Some(b), Some(c), Some(d)) =
-                    (corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1))
-                else {
-                    continue;
-                };
-                let middle = [
-                    (a[0] + b[0] + c[0] + d[0]) / 4.0,
-                    (a[1] + b[1] + c[1] + d[1]) / 4.0,
-                ];
-                if hidden(middle) {
-                    continue;
-                }
-                list.add_image_quad(
-                    texture,
-                    a,
-                    b,
-                    c,
-                    d,
-                    [share(i), share(j)],
-                    [share(i + 1), share(j)],
-                    [share(i + 1), share(j + 1)],
-                    [share(i), share(j + 1)],
-                    tint,
-                );
-            }
-        }
-    }
+    let (Some(entry), Some(ortho)) = (shown(editor), editor.views.ortho) else {
+        return;
+    };
+    let Ok(file) = resolve(editor, &entry.path) else {
+        return;
+    };
+    let Look::Ready {
+        texture,
+        width,
+        height,
+    } = look(&file)
+    else {
+        return;
+    };
+    let (_, _, middle) = screen.projection.parts();
+    let aspect = f64::from(height) / f64::from(width);
+    let corners = entry.screen_corners(ortho.target, ortho.scale, middle.map(f64::from), aspect);
+    let at = corners.map(|[x, y]| [x as f32 * screen.scale[0], y as f32 * screen.scale[1]]);
+    let alpha = entry.opacity.clamp(0.0, 1.0) as f32;
+    ui.get_background_draw_list().add_image_quad(
+        texture,
+        at[0],
+        at[1],
+        at[2],
+        at[3],
+        [0.0, 0.0],
+        [1.0, 0.0],
+        [1.0, 1.0],
+        [0.0, 1.0],
+        [1.0, 1.0, 1.0, alpha],
+    );
 }
 
 #[cfg(test)]

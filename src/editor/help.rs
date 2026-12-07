@@ -55,8 +55,7 @@ const TOPICS: [Topic; 16] = [
             Block::Bullets(&[
                 "In the view of one side (front, back, right, left, top or bottom) the shelf's \"Reference picture\" section takes a picture file (PNG, JPEG or PCX; a large one is shrunk to 4096 pixels): a map or a photograph to trace a road from.",
                 "The picture lies on that view's plane and stays where it is in the course: its middle, its width in metres and its turn are set in the section, and it moves and zooms with the view. Its opacity and \"Shown\" are the section's too. Each side has its own picture.",
-                "A picture is drawn in front of the scene (over it, under the editor's windows) or behind the stage's faces (the section's two buttons): behind, it is left out where a face of the stage is drawn (any face hides it) and is seen over everything, at its opacity, while the wireframe (Z) is on; the opacity works in both.",
-                "\"Also in perspective\" shows the picture in the perspective views too, laid on its plane in the world; \"Plane at\" says how far along the view's axis that plane is.",
+                "A picture is drawn in front of the scene (over it, under the editor's windows). \"Behind the faces\" and \"Also in perspective\" are greyed out for now: they come with a later version that draws the picture in the 3D scene.",
                 "The pictures are saved with the edits (Ctrl+S): a file beside the stage's edit list, or the mod's own document of the mode. The picture files are not copied: a path inside the mod's folder is kept relative to it.",
             ]),
         ],
