@@ -86,6 +86,7 @@ pub fn draw_view_scene(
     )?;
     camera_view(reads, &view.matrices, view)?;
     draw_sky(&ctx)?;
+    crate::editor::draw_pictures_behind(&ctx);
     view_light(&ctx)?;
     reset_lamps(&ctx)?;
     // `view_lamps` is not set to 0 here: nothing reads it.

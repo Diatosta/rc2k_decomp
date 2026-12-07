@@ -43,6 +43,39 @@ pub const OVERLAY: [Setting; 5] = [
     set(FOG_ENABLE, 0),
 ];
 
+/// How a picture laid in the scene meets the depth buffer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PictureDepth {
+    /// Over what is drawn so far whatever its depth, and the depth buffer written with the picture's
+    /// (a picture laid behind what is drawn next).
+    Writes,
+    /// Only where nothing nearer is drawn, and no depth written.
+    Tested,
+    /// Over everything whatever its depth, no depth written.
+    Over,
+}
+
+/// What a picture laid in the scene (the stage editor's reference pictures) is drawn with: the
+/// texel times the colour, alpha too, blended by its alpha, no fog, no alpha test, both faces, the
+/// edges clamped and the picture smoothed; its way with the depth buffer as given.
+pub fn scene_picture(depth: PictureDepth) -> [Setting; 13] {
+    [
+        set(TEXTURE_ADDRESS, 3),
+        set(Z_ENABLE, (depth == PictureDepth::Tested) as u32),
+        set(Z_WRITE_ENABLE, (depth == PictureDepth::Writes) as u32),
+        set(ALPHA_TEST_ENABLE, 0),
+        set(TEXTURE_MAG, 2),
+        set(TEXTURE_MIN, 6),
+        set(SRC_BLEND, 5),
+        set(DEST_BLEND, 6),
+        set(TEXTURE_MAP_BLEND, 4),
+        set(CULL_MODE, 1),
+        set(Z_FUNC, 4),
+        set(ALPHA_BLEND_ENABLE, 1),
+        set(FOG_ENABLE, 0),
+    ]
+}
+
 /// The textures' filters by the setting: made larger 2; made smaller 2 with the setting 0,
 /// else 6; then 0x31 1.
 pub fn filters(setting: u32) -> [Setting; 3] {
@@ -76,5 +109,19 @@ mod tests {
         );
         assert_eq!(GLOW[2], set(0x17, 8));
         assert_eq!(OVERLAY[4], set(0x1C, 0));
+        // A picture in the scene tests the depth only when asked, and writes it only when laid
+        // behind what is drawn next.
+        let value = |depth, state| {
+            scene_picture(depth)
+                .iter()
+                .find(|s| s.state == state)
+                .map(|s| s.value)
+        };
+        assert_eq!(value(PictureDepth::Tested, Z_ENABLE), Some(1));
+        assert_eq!(value(PictureDepth::Writes, Z_ENABLE), Some(0));
+        assert_eq!(value(PictureDepth::Over, Z_ENABLE), Some(0));
+        assert_eq!(value(PictureDepth::Writes, Z_WRITE_ENABLE), Some(1));
+        assert_eq!(value(PictureDepth::Tested, Z_WRITE_ENABLE), Some(0));
+        assert_eq!(value(PictureDepth::Over, Z_WRITE_ENABLE), Some(0));
     }
 }

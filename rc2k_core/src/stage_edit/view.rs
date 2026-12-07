@@ -121,6 +121,42 @@ impl Projection {
         clipped.into_iter().map(|e| self.flatten(e)).collect()
     }
 
+    /// The polygon with these corners (16.16 numbers, each with a picture place) on the screen, cut
+    /// at the near plane as `project_polygon_units` cuts it: each corner with its place on the
+    /// screen, how far ahead of the eye it is (whole 16.16 numbers) and its picture place (the
+    /// ones of the corners cut at the plane worked out along the edge, as the polygon is flat).
+    /// Empty when less than a triangle is left.
+    pub fn project_textured(&self, corners: &[([f64; 3], [f64; 2])]) -> Vec<Seen> {
+        let eye: Vec<([f64; 3], [f64; 2])> =
+            corners.iter().map(|&(c, uv)| (self.eye(c), uv)).collect();
+        let mut clipped: Vec<([f64; 3], [f64; 2])> = Vec::with_capacity(eye.len() + 1);
+        for (k, &here) in eye.iter().enumerate() {
+            let before = eye[(k + eye.len() - 1) % eye.len()];
+            let (here_in, before_in) = (here.0[2] >= NEAREST, before.0[2] >= NEAREST);
+            if here_in != before_in {
+                clipped.push(if here_in {
+                    meet_plane_with(here, before)
+                } else {
+                    meet_plane_with(before, here)
+                });
+            }
+            if here_in {
+                clipped.push(here);
+            }
+        }
+        if clipped.len() < 3 {
+            return Vec::new();
+        }
+        clipped
+            .into_iter()
+            .map(|(e, uv)| Seen {
+                at: self.flatten(e),
+                depth: e[2],
+                uv,
+            })
+            .collect()
+    }
+
     /// An eye-space place (ahead of the plane) on the screen.
     fn flatten(&self, e: [f64; 3]) -> [f64; 2] {
         let s = self.pixels_per_unit(e[2]);
@@ -190,6 +226,29 @@ impl Projection {
             direction: direction.map(|v| v / units),
         })
     }
+}
+
+/// A corner of a polygon as the screen shows it (`Projection::project_textured`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// Its place on the screen, in the screen's pixels.
+    pub at: [f64; 2],
+    /// How far ahead of the eye it is, in whole 16.16 numbers.
+    pub depth: f64,
+    /// Its place on the picture: shares of the width and the height from the top left.
+    pub uv: [f64; 2],
+}
+
+/// `meet_plane` for a corner with its picture place.
+fn meet_plane_with(
+    inside: ([f64; 3], [f64; 2]),
+    outside: ([f64; 3], [f64; 2]),
+) -> ([f64; 3], [f64; 2]) {
+    let t = (NEAREST - inside.0[2]) / (outside.0[2] - inside.0[2]);
+    (
+        std::array::from_fn(|k| inside.0[k] + (outside.0[k] - inside.0[k]) * t),
+        std::array::from_fn(|k| inside.1[k] + (outside.1[k] - inside.1[k]) * t),
+    )
 }
 
 /// The place on the segment from `inside` (ahead of the near plane) to `outside` (behind it) where
@@ -299,6 +358,39 @@ mod tests {
         ];
         assert!(view.project_polygon_units(&behind).is_empty());
         assert!(view.project_polygon_units(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_textured_polygon_keeps_its_picture_places_where_it_is_cut() {
+        let mut m = [0f32; 16];
+        (m[0], m[5], m[10]) = (1.0, 1.0, 1.0);
+        let view = Projection::new(m, 100.0, [50.0, 40.0]);
+        let z = |units: f64| units * 65536.0;
+        // A quad, the left edge ahead at 8 units and the right edge at 8 units behind the eye.
+        let quad = [
+            ([0.0, z(1.0), z(8.0)], [0.0, 0.0]),
+            ([z(16.0), z(1.0), z(-8.0)], [1.0, 0.0]),
+            ([z(16.0), z(-1.0), z(-8.0)], [1.0, 1.0]),
+            ([0.0, z(-1.0), z(8.0)], [0.0, 1.0]),
+        ];
+        let seen = view.project_textured(&quad);
+        assert_eq!(seen.len(), 4);
+        // The cut edges end where the plane is: a little under half way along the picture.
+        let cut = seen.iter().filter(|s| (s.depth - NEAREST).abs() < 1e-6);
+        assert_eq!(cut.clone().count(), 2);
+        assert!(
+            cut.clone().all(|s| s.uv[0] > 0.4 && s.uv[0] < 0.5),
+            "{seen:?}"
+        );
+        // The corners kept are as they were.
+        assert_eq!(seen[0].at, view.project_units(quad[0].0).unwrap());
+        assert_eq!(seen[0].uv, [0.0, 0.0]);
+        // Wholly behind: nothing.
+        let behind = quad.map(|(mut c, uv)| {
+            c[2] = z(-1.0);
+            (c, uv)
+        });
+        assert!(view.project_textured(&behind).is_empty());
     }
 
     #[test]
