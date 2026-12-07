@@ -513,11 +513,15 @@ fn sections_of(
         },
         Target::Program => None,
     };
-    super::sections_ui::State::new(own, read)
+    let mut state = super::sections_ui::State::new(own, read);
+    if matches!(target, Target::Edits) {
+        state.choices = super::sections_ui::choices_for(stage);
+    }
+    state
 }
 
 /// The sections `id`'s file gives (`read` gives it and its looks), laid over the stage's own `own`.
-fn read_sections(
+pub(super) fn read_sections(
     id: &str,
     own: &[u8],
     mut read: impl FnMut(&str) -> Result<Vec<u8>, String>,
@@ -2138,6 +2142,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if put
                 && added
                 && let Some(texture) = editor.chosen_texture
+                && !super::lines::put_texture_on_fence(editor, texture)
             {
                 super::panel::retexture_selected(editor, texture);
             }

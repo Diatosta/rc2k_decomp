@@ -651,6 +651,27 @@ pub(super) fn apply(editor: &mut Editor, id: u32) {
     }
 }
 
+/// Whether the Lines tool is up with a fence as the line being edited.
+pub(super) fn fence_is_edited(editor: &Editor) -> bool {
+    editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Fence(_)))
+}
+
+/// A texture clicked in the browser while the Lines tool is up and a fence is the line being edited:
+/// it becomes the fence's picture (as it would for faces). False when no fence is being edited, so the
+/// click goes where it goes otherwise.
+pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
+    if editor.tool != Tool::Line {
+        return false;
+    }
+    let Some(Spec::Fence(fence)) = current(editor).map(|l| l.spec) else {
+        return false;
+    };
+    edit(editor, |l, _| {
+        l.spec = Spec::Fence(Fence { texture, ..fence });
+    });
+    true
+}
+
 /// The tool's part of the Item panel.
 pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     {
@@ -757,6 +778,10 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
         } else {
             format!("Picture: texture {}", fence.texture)
         });
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text_disabled("Click a texture of the Textures list below to choose it.");
+        }
         let chosen = editor
             .chosen_texture
             .filter(|&t| t != 0)

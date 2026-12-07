@@ -41,14 +41,146 @@ const OWN_LOOK: &str = "The stage's own look";
 /// A change of the selected section's look, made once the frame has drawn every widget.
 type Change = Box<dyn FnOnce(&mut [u8])>;
 
+/// How to read the files of the sections `holder` keeps for the game's stage `stage`.
+fn reader(
+    holder: &crate::mods::SectionsHolder,
+    stage: u32,
+) -> impl FnMut(&str) -> Result<Vec<u8>, String> + '_ {
+    move |file| {
+        if holder.race_uses {
+            crate::race::sections::read_edit_file(stage, file)
+        } else {
+            super::save::read_kept_sections_file(&holder.id, stage, file)
+                .unwrap_or_else(|| Err(format!("{file} is not in mods/{}", holder.id)))
+        }
+    }
+}
+
+/// The mods that hold sections for the game's stage `stage`, with the number of sections each has.
+pub(super) fn choices_for(stage: u32) -> Vec<Choice> {
+    crate::mods::edit_sections_holders(stage)
+        .into_iter()
+        .map(|holder| {
+            let count = reader(&holder, stage)(rc2k_core::mods::sections::FILE)
+                .and_then(|bytes| {
+                    String::from_utf8(bytes).map_err(|_| "sections.toml is not text".to_owned())
+                })
+                .and_then(|text| rc2k_core::mods::sections::SectionsDef::parse(&holder.id, &text))
+                .map(|def| def.sections.len());
+            Choice { holder, count }
+        })
+        .collect()
+}
+
+/// The sections of the mod `id` loaded for editing, and the mod the save goes into made that mod.
+fn choose(editor: &mut Editor, id: &str) {
+    if editor.mod_id == id {
+        return;
+    }
+    if editor.sections.unsaved() {
+        editor.refuse(
+            "sections: save or undo the changes first: the other mod's sections replace these",
+        );
+        return;
+    }
+    let Some(holder) = editor
+        .sections
+        .choices
+        .iter()
+        .find(|c| c.holder.id == id)
+        .map(|c| c.holder.clone())
+    else {
+        return;
+    };
+    if holder.archive {
+        editor.refuse(format!(
+            "sections: {} is an archive: its files cannot be changed, only a folder can be edited",
+            holder.name
+        ));
+        return;
+    }
+    let stage = editor.stage;
+    let own = editor.sections.own.clone();
+    match super::run::read_sections(&format!("stage {stage}"), &own, reader(&holder, stage)) {
+        Ok(doc) => {
+            let s = &mut editor.sections;
+            s.open = true;
+            s.doc = doc;
+            s.unread = None;
+            s.selected = 0;
+            s.stale = true;
+            editor.mod_id = holder.id.clone();
+            editor.message = format!(
+                "sections: those of {} are loaded; Ctrl+S saves into it",
+                holder.name
+            );
+        }
+        Err(why) => editor.refuse(format!("sections: {}: {why}", holder.name)),
+    }
+}
+
+/// The list of mods that hold sections for the stage, when there are several: which one is edited
+/// and which one the race uses.
+fn chooser(ui: &Ui, editor: &mut Editor) {
+    if editor.sections.choices.len() < 2 {
+        return;
+    }
+    ui.separator_with_text("Mods with sections for this stage");
+    let mut picked = None;
+    for c in &editor.sections.choices {
+        let count = match &c.count {
+            Ok(1) => "1 section".to_owned(),
+            Ok(n) => format!("{n} sections"),
+            Err(_) => "unreadable".to_owned(),
+        };
+        let edited = editor.mod_id == c.holder.id;
+        let line = format!(
+            "{} ({}): {count}{}##holder{}",
+            c.holder.name,
+            c.holder.id,
+            if c.holder.race_uses {
+                ", used by the race"
+            } else {
+                ""
+            },
+            c.holder.id
+        );
+        if ui.selectable_config(line).selected(edited).build() {
+            picked = Some(c.holder.id.clone());
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(match &c.count {
+                Err(why) => format!("{}; its file: {why}", c.holder.why),
+                Ok(_) => c.holder.why.clone(),
+            });
+        }
+    }
+    ui.text_disabled(
+    "Click a mod to load its sections for editing; Ctrl+S saves into the mod chosen. The race reads \
+     the first mod in force that has them (the mods page says which is left out).",
+);
+    if let Some(id) = picked {
+        choose(editor, &id);
+    }
+}
+
 /// A look the player may take for a section: a label and a stage's preferences.
 struct Source {
     label: String,
     prefs: Vec<u8>,
 }
 
+/// A mod that holds sections for the stage, with how many.
+pub struct Choice {
+    pub holder: crate::mods::SectionsHolder,
+    /// How many sections the mod's file has, or why it cannot be read.
+    pub count: Result<usize, String>,
+}
+
 /// The sections window's state.
 pub struct State {
+    /// The mods that hold sections for the game's stage the edits are of (a stage of the game only).
+    pub choices: Vec<Choice>,
     pub doc: SectionsDoc,
     /// The stage's own preferences: a section with no look of its own has these.
     own: Vec<u8>,
@@ -100,6 +232,7 @@ impl State {
             }
         };
         Self {
+            choices: Vec::new(),
             open: !doc.is_plain(),
             doc,
             own,
@@ -273,6 +406,12 @@ pub(super) fn plan(editor: &Editor) -> Result<Plan, String> {
         && !matches!(plan, Plan::Nothing)
         && let Some(holder) = crate::mods::edit_sections_holder(editor.stage)
             .filter(|holder| *holder != editor.mod_id)
+        // A mod that has sections for the stage already is edited in place, which clashes with nothing.
+        && !editor
+            .sections
+            .choices
+            .iter()
+            .any(|c| c.holder.id == editor.mod_id)
     {
         return Err(format!(
             "the mod {holder} gives stage {} its sections: a stage has one set of sections, so save into {holder}",
@@ -524,6 +663,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
             undo_sections(editor, true);
         }
     }
+    chooser(ui, editor);
     ui.separator_with_text("Sections");
     list(ui, editor);
     add_form(ui, editor);

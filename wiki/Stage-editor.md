@@ -20,7 +20,7 @@ the 32-bit Windows build.
 
 ## How to
 
-The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that is installed) and the text of the one chosen on the right, in short points, with the keys in tables.
+The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables.
 
 ## Placing the car
 
@@ -55,6 +55,9 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line.
+- **A mod's modes are offered only on that mod's courses**: the shelf's "Mod modes" and the help's mode topics list a mode (the
+  connected rally's join editor) on a course its mod's program built, or on a stage of its own mod, and nowhere else; on any other
+  stage the button and every mention are gone.
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
 - **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
@@ -378,8 +381,8 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
 - **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
-- **A fence** has a picture (a texture of the stage: type its number, or click one in the texture list and "Use the chosen
-  texture"), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
+- **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
+  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence **cuts the ground
   faces it crosses along the line** (each taken apart into its two triangles, the ones the line crosses cut into pieces every 2 metres
   of the line: the pieces on one side of the line carry one wall bit, those on the other side the other) and the pieces take the faces' place:
@@ -410,7 +413,9 @@ if the stage's course is not the file the pair was made for (another tool change
 
 ## The texture browser
 
-The "Textures" section of the Item panel has three parts.
+The "Textures" section of the Item panel has three parts. It, the "Light" section and the picture over a face are parts for faces:
+they are hidden while the New object tool is up and while only objects are selected (the Lines tool keeps the Textures list, which
+chooses a fence's picture).
 
 - **The picked face's textures.** The picture of the face's texture (and of the second one over it, if it has one), with the
   texture's number in the stage's table, its picture and place on the sheet, its kind and its surfaces.
@@ -598,6 +603,11 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
 - **The preview**: "Show the look at the camera" makes the scene wear the look in force at the checkpoint nearest the
   camera (the same look the race puts on at a car's place), and the sky of the section; off, the stage's own look.
 - **Undo and Redo** buttons of the window (Ctrl+Z and Ctrl+Y while the window is the one in use) take back steps; dragging a slider is one step.
+- **Several mods with sections for a game stage**: when more than one mod, in force or only installed, keeps sections for the stage,
+  the window lists them ("Mods with sections for this stage": the mod's name, its number of sections, and which one the race uses;
+  hover for why). Clicking one loads its sections for editing (after the open ones are saved or undone) and makes it the mod
+  Ctrl+S saves into. The race's rule does not change: it reads the first mod in force that has sections and leaves a later one out
+  (the mods page says so); a mod only installed is not read by the race at all.
 - **Saving** (Ctrl+S) writes `sections.toml` and the look files (`<name>.look`, a copy of the stage's own settings
   with the look's fields) into the stage's folder, which the race reads as it reads a hand-written file; a stage with no
   sections (one section with the stage's own look) has neither file. A stage of the game is edited as an

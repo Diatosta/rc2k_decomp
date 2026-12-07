@@ -297,6 +297,31 @@ pub(super) fn snapshot(
     }
 }
 
+/// Whether the mode works on the course the editor has: a mode is a mod's, and the mod's courses are
+/// the ones its program built (the mode of that program) and the stages of the mod itself.
+pub(super) fn applies(editor: &Editor, available: &Available) -> bool {
+    match &editor.target {
+        super::state::Target::Program => editor
+            .program
+            .as_ref()
+            .is_some_and(|p| p.mod_id == available.mod_id),
+        super::state::Target::Stage(_) => editor.mod_id == available.mod_id,
+        super::state::Target::Edits => false,
+    }
+}
+
+/// The modes offered on the course now, by their place in `editor.modes.available`.
+pub(super) fn offered(editor: &Editor) -> Vec<usize> {
+    editor
+        .modes
+        .available
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| applies(editor, a))
+        .map(|(n, _)| n)
+        .collect()
+}
+
 /// The modes the mods offer, read again when the mods' programs were put again. A mode that was
 /// open and is the same is kept (and asked to open again, the document staying); one that is gone
 /// or changed is closed with a word.
@@ -779,6 +804,13 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
     let Some(available) = editor.modes.available.get(n).cloned() else {
         return;
     };
+    if !applies(editor, &available) {
+        editor.refuse(format!(
+            "{}: {} works on courses of its mod only",
+            available.mod_name, available.spec.label
+        ));
+        return;
+    }
     if let Some(open) = &editor.modes.open {
         if open.spec.id == available.spec.id {
             return;
@@ -950,14 +982,16 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
 
 /// The shelf's part: the modes to open, and for the open one its tools and commands.
 pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
-    if editor.modes.available.is_empty() {
+    let offered = offered(editor);
+    if offered.is_empty() {
         return;
     }
     ui.separator();
     ui.text("Mod modes");
     let open_id = editor.modes.open.as_ref().map(|m| m.spec.id.clone());
     let mut asks = Vec::new();
-    for (n, a) in editor.modes.available.iter().enumerate() {
+    for n in offered {
+        let a = &editor.modes.available[n];
         let label = format!("{}##mode{n}", a.spec.label);
         if ui
             .selectable_config(label)
