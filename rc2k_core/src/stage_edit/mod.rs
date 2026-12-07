@@ -48,6 +48,7 @@ pub mod selection;
 pub mod session;
 pub mod texture_catalogue;
 pub mod texture_sets;
+pub mod thick_wall;
 pub mod thumbnail;
 pub mod timeline;
 pub mod view;

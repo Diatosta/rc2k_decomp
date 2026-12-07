@@ -93,6 +93,13 @@ pub struct Fence {
     /// How far, in millimetres, a point is taken to a corner.
     #[serde(default = "default_reach")]
     pub reach: i32,
+    /// The thickness, in millimetres: 0 makes upright two-sided faces, above 0 a block along the
+    /// line (`thick_wall`), centred on it.
+    #[serde(default)]
+    pub thickness: i32,
+    /// The texture of a block's top; 0 is the fence's own.
+    #[serde(default)]
+    pub top_texture: u16,
 }
 
 fn default_reach() -> i32 {
@@ -108,6 +115,8 @@ impl Default for Fence {
             solid: true,
             snap: true,
             reach: default_reach(),
+            thickness: 0,
+            top_texture: 0,
         }
     }
 }
@@ -892,30 +901,60 @@ pub fn build_fence(
         first + made.points.len() as u32 - 1
     };
     let top_of = f64::from(fence.height) / MM;
-    let tops: Vec<u32> = path
-        .iter()
-        .zip(&heights)
-        .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0 + top_of), fixed(p[1])]))
-        .collect();
-    let feet: Vec<u32> = path
-        .iter()
-        .zip(&heights)
-        .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0), fixed(p[1])]))
-        .collect();
     let look = Look {
         kind: TWO_SIDED,
         texture: fence.texture,
         switches: NOT_DRIVEN_ON,
         ..Look::default()
     };
-    for k in 0..path.len() - 1 {
-        made.faces.push(AddedFace {
-            lights: [NO_LIGHT; 4],
-            back_lights: [NO_LIGHT; 4],
-            fog: [0; 4],
-            back_fog: [0; 4],
-            ..AddedFace::new(look, [tops[k], tops[k + 1], feet[k], feet[k + 1]], None)
-        });
+    let unlit = |look: Look, points: [u32; 4]| AddedFace {
+        lights: [NO_LIGHT; 4],
+        back_lights: [NO_LIGHT; 4],
+        fog: [0; 4],
+        back_fog: [0; 4],
+        ..AddedFace::new(look, points, None)
+    };
+    if fence.thickness > 0 {
+        let feet: Vec<Point> = path
+            .iter()
+            .zip(&heights)
+            .map(|(p, h)| [fixed(p[0]), fixed(h.0), fixed(p[1])])
+            .collect();
+        let block = super::thick_wall::block(&feet, fixed(top_of), f64::from(fence.thickness) / MM)
+            .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+        made.points.extend_from_slice(&block.points);
+        let top_look = Look {
+            texture: if fence.top_texture == 0 {
+                fence.texture
+            } else {
+                fence.top_texture
+            },
+            ..look
+        };
+        for (corners, part) in &block.faces {
+            let n = corners.map(|c| first + c as u32);
+            let look = if *part == super::thick_wall::Part::Top {
+                top_look
+            } else {
+                look
+            };
+            made.faces.push(unlit(look, n));
+        }
+    } else {
+        let tops: Vec<u32> = path
+            .iter()
+            .zip(&heights)
+            .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0 + top_of), fixed(p[1])]))
+            .collect();
+        let feet: Vec<u32> = path
+            .iter()
+            .zip(&heights)
+            .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0), fixed(p[1])]))
+            .collect();
+        for k in 0..path.len() - 1 {
+            made.faces
+                .push(unlit(look, [tops[k], tops[k + 1], feet[k], feet[k + 1]]));
+        }
     }
     if fence.solid {
         let cut_path = match &followed {

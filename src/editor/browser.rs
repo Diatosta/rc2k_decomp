@@ -996,14 +996,8 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
         );
         return;
     }
-    // A game texture the table lacks can be added for a fence too: no face is needed to put it on.
-    let for_fence = matches!(id, TextureId::Game(_)) && super::lines::fence_is_edited(editor);
-    if faces.is_empty() && !for_fence {
-        editor.message = "select the faces first: a texture the stage's table lacks is added to \
-                          it when it is put on faces (or choose a fence's picture with the Lines tool)"
-            .to_owned();
-        return;
-    }
+    // With no face selected the texture is still added: it becomes the one new faces and walls get.
+    let template = template_texture(editor, faces.first().copied());
     match id {
         TextureId::Game(_) => {
             let Some(place) = entry.and_then(|e| e.places.first()) else {
@@ -1017,27 +1011,37 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
             mod_id,
             stage,
             picture,
-        } => match faces.first() {
-            Some(&face) => add_mod_picture(editor, mod_id, stage, *picture, face),
-            None => {
-                editor.message =
-                    "select a face first: the picture is made like its texture".to_owned();
-            }
+        } => match template {
+            Some(template) => add_mod_picture(editor, mod_id, stage, *picture, template),
+            None => editor.message = NO_TEMPLATE.to_owned(),
         },
-        TextureId::Added(added) => match faces.first() {
-            Some(&face) => add_added_picture(editor, added, face),
-            None => {
-                editor.message =
-                    "select a face first: the picture is made like its texture".to_owned();
-            }
+        TextureId::Added(added) => match template {
+            Some(template) => add_added_picture(editor, added, template),
+            None => editor.message = NO_TEMPLATE.to_owned(),
         },
     }
+    // What is put on after the add: the selected faces, or the fence being edited.
+    editor.put_after_add &= !faces.is_empty() || super::lines::fence_is_edited(editor);
+}
+
+/// Said when a picture has no texture to be made like.
+const NO_TEMPLATE: &str =
+    "choose a texture of the list first, or select a face: the picture is made like it";
+
+/// The texture a new picture is made like (its surface and look): the first selected face's, else
+/// the one chosen for new faces, else the one clicked last.
+fn template_texture(editor: &Editor, face: Option<u32>) -> Option<u16> {
+    face.and_then(|f| editor.image.faces.get(f as usize))
+        .map(texture_of)
+        .filter(|&t| t != 0)
+        .or((editor.new_look.texture != 0).then_some(editor.new_look.texture))
+        .or(editor.chosen_texture)
 }
 
 /// The picture a mod adds (`mods::added`) copied into this stage of a mod as a texture, like the first
 /// selected face's texture, then put on the selected faces. A game stage's edits cannot add textures:
 /// there the picture is used as an object's skin instead (the objects of the mod's models carry it).
-fn add_added_picture(editor: &mut Editor, id: &str, face: u32) {
+fn add_added_picture(editor: &mut Editor, id: &str, template: u16) {
     if !matches!(editor.target, Target::Stage(_)) {
         editor.message =
             "a game stage's edits cannot add a texture: put this picture on a stage of a \
@@ -1063,24 +1067,14 @@ fn add_added_picture(editor: &mut Editor, id: &str, face: u32) {
         .file
         .split('/')
         .fold(root.join(asset.mod_id.as_str()), |p, part| p.join(part));
-    let texture = editor
-        .image
-        .faces
-        .get(face as usize)
-        .map(texture_of)
-        .filter(|&t| t != 0);
-    let Some(texture) = texture else {
-        editor.message = "the selected face has no texture to be like".to_owned();
-        return;
-    };
-    editor.chosen_texture = Some(texture);
+    editor.chosen_texture = Some(template);
     editor.add_picture = Some(path.to_string_lossy().into_owned());
     editor.put_after_add = true;
 }
 
 /// The picture of a stage of another mod copied into this stage of a mod as a texture, like the first
 /// selected face's texture, then put on the selected faces.
-fn add_mod_picture(editor: &mut Editor, mod_id: &str, stage: &str, picture: u32, face: u32) {
+fn add_mod_picture(editor: &mut Editor, mod_id: &str, stage: &str, picture: u32, template: u16) {
     let Some(found) = thumbs::mod_stage(mod_id, stage) else {
         editor.message = format!("the stage {stage} of mod {mod_id} is not in force");
         return;
@@ -1103,17 +1097,7 @@ fn add_mod_picture(editor: &mut Editor, mod_id: &str, stage: &str, picture: u32,
     path.push(stage);
     path.push(rc2k_core::mods::stage::picture_file(picture));
     // The new texture is made like the face's own (its surface and look).
-    let texture = editor
-        .image
-        .faces
-        .get(face as usize)
-        .map(texture_of)
-        .filter(|&t| t != 0);
-    let Some(texture) = texture else {
-        editor.message = "the selected face has no texture to be like".to_owned();
-        return;
-    };
-    editor.chosen_texture = Some(texture);
+    editor.chosen_texture = Some(template);
     editor.add_picture = Some(path.to_string_lossy().into_owned());
     editor.put_after_add = true;
 }

@@ -138,8 +138,8 @@ const TOPICS: [Topic; 16] = [
             Block::Bullets(&[
                 "1. Pick the New wall tool (3).",
                 "2. Choose a texture and a height.",
-                "3. Click the ground along the wall, point after point.",
-                "4. Press Enter or Make the wall.",
+                "3. Click the ground along the wall, point after point (with Snap to the ground's corners, on at first, it runs along the ground's edges between clicks, standing on the corners).",
+                "4. Press Enter or Make the wall. A Thickness above 0 makes it a block with a top of its own.",
             ]),
             Block::Heading("Good to know"),
             Block::Bullets(&[

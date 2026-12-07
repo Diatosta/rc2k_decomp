@@ -320,6 +320,18 @@ away is not picked), and show what is picked in green.
   ground faces on the two sides of each edge get the game's wall bits (one face the one bit, the other the
   other), because that is what a wall of the game is (see "Collision follows ..." below); an edge that does not
   have a ground face on each side is left a fence, and the panel says so.
+  **Snap to the ground's corners** (on at first, with a reach in metres) works as it does for the Lines tool's fences: a click
+  goes to the nearest corner of the ground within the reach (not only a corner of the face clicked), and between two clicks the wall
+  runs along the ground's edges (the shortest way, as the Lines tool's snapped fences go), so that its feet stand on the ground's
+  corners at their heights, a wall clicked along a road's edge follows the edge over hills, and no face is cut. Where no edges join two
+  clicks the wall runs straight and the status line says so; a click with no corner within the reach is refused with the reason.
+  Off, the click takes the nearest corner of the face clicked and the wall runs straight between the clicks.
+  **Thickness** (units, 0 at first) above 0 makes the wall a block centred on the path instead of a single face: two upright sides the
+  thickness apart, a top and two ends, mitred where the path bends (a bend too sharp for the thickness, or a path that turns back on itself, is refused
+  with the reason). The top has the wall's texture unless "Use the chosen texture for the top" picks another. The car meets a solid thick
+  wall at the path's own edge, the middle of the block. The Lines tool's fences have the same "Thickness" and top texture.
+  A texture clicked in the list while a new tool is up is always the one new faces and walls get, also when the stage's table lacks it
+  (it is added to the table; select no face first).
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
 with, which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the light of the
@@ -392,7 +404,7 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
 - **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
-  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
+  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** above 0 (metres) makes the fence a block along the line (two sides, a top, two ends, mitred at the bends; the top has its own texture if one is chosen with "Use the chosen texture for the top").
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
   those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
   faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make
