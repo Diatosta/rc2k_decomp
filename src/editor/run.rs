@@ -2131,7 +2131,9 @@ fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<Strin
     // The scene is made again with the table: the texture's record is made when the stage loads,
     // and its picture is listed with the stage's.
     editor.reload = true;
+    // An added texture is chosen as a clicked one is: new faces are made with it too.
     editor.chosen_texture = Some(number as u16);
+    editor.new_look.texture = number as u16;
     Ok(format!(
         "texture {number} added: the kind of stage {from}'s texture {texture}{} (the scene is made again; its picture is loaded \
          with the stage)",
@@ -2199,7 +2201,9 @@ fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<Strin
     });
     let new_number = editor.extras.textures.len() + BYTE_TEXTURES - 1;
     editor.reload = true;
+    // An added picture is chosen as a clicked texture is: new faces are made with it too.
     editor.chosen_texture = Some(new_number as u16);
+    editor.new_look.texture = new_number as u16;
     Ok(format!(
         "texture {new_number} added: your picture (a {width} x {height} PCX in the stage's folder, picture {number}), \
          like texture {chosen} (the scene is made again)"

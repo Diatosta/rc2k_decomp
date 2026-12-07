@@ -678,6 +678,8 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     let side = b.side * scale;
     let cell = side + GAP * scale;
     none_button(ui, editor);
+    // Above the grid, where it is seen: the texture new faces are made with.
+    chosen_buttons(ui, editor);
     let chosen = editor
         .chosen_texture
         .and_then(|t| id_of_texture(editor, table, t));
@@ -758,7 +760,6 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
         "Click a texture to put it on the selected faces (a texture the stage's table lacks is added \
          to it). The star makes a favourite; right-click for the collections.",
     );
-    chosen_buttons(ui, editor);
     by_number(ui, editor);
 }
 
@@ -1121,8 +1122,11 @@ fn add_mod_picture(editor: &mut Editor, mod_id: &str, stage: &str, picture: u32,
 fn chosen_buttons(ui: &Ui, editor: &mut Editor) {
     let chosen = editor.chosen_texture;
     ui.text(match chosen {
+        Some(t) if t == editor.new_look.texture => {
+            format!("Chosen texture: {t} (new faces get it)")
+        }
         Some(t) => format!("Chosen texture: {t}"),
-        None => "No texture chosen yet".to_owned(),
+        None => "No texture chosen yet: click one for new faces".to_owned(),
     });
     let _off = ui.begin_disabled_with_cond(chosen.is_none());
     if ui.button("Use for new faces")
