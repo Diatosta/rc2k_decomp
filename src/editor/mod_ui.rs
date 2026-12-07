@@ -92,13 +92,15 @@ pub fn keys_to_requests(
     asks
 }
 
-/// The corner places picked, in the order they were picked, each once.
+/// The corner places picked, in the order they were picked, each once. They are the course's places,
+/// not the ones shown (a move waiting for its course shows its points moved: the program looks for
+/// corners where the course has them).
 fn picked_places(editor: &Editor) -> Vec<[i32; 3]> {
     let mut places: Vec<[i32; 3]> = Vec::new();
     for place in editor
         .merge_picks
         .iter()
-        .filter_map(|c| editor.shown(c.point))
+        .filter_map(|c| editor.image.points.get(c.point as usize).copied())
     {
         if !places.contains(&place) {
             places.push(place);
@@ -228,8 +230,16 @@ pub(super) fn snapshot(
 ) -> EditorSnapshot {
     let units = |m: f64| (m * f64::from(UNIT)).round() as i32;
     let (width, height) = crate::shell::frame::screen_size(o.system);
+    // A mode that takes the objects' edits is told the faces picked without them (the objects go the
+    // way of objects).
+    let objects = editor.mode_takes(rc2k_program::editor::mode::HostEdits::OBJECTS);
     let picked: Vec<u32> = match editor.mode {
-        Mode::Faces => editor.selected.iter().copied().collect(),
+        Mode::Faces => editor
+            .selected
+            .iter()
+            .copied()
+            .filter(|&f| !(objects && super::host_edits::is_object_face(editor, f)))
+            .collect(),
         Mode::Corner => editor.picked_face().into_iter().collect(),
     };
     let places = match editor.mode {

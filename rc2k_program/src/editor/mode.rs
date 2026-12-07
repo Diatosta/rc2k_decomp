@@ -198,8 +198,11 @@ impl HostEdits {
     /// Taking faces away (Del).
     pub const HIDE: u8 = 2;
     pub const TEXTURE: u8 = 4;
-    pub const ADD_FACE: u8 = 8;
-    pub const ADD_WALL: u8 = 16;
+    /// The faces the editor's tools lay (New face, New wall, a mod's tool that builds lines and
+    /// walls), with the switches those tools change on the faces beside them.
+    pub const ADD_FACES: u8 = 8;
+    /// Objects: put, moved, turned and taken away.
+    pub const OBJECTS: u8 = 16;
     /// The switches of faces (solid wall, no driving, wet surface).
     pub const SWITCHES: u8 = 32;
     /// The light of corners (the Item panel's Set, Darken and Lighten).

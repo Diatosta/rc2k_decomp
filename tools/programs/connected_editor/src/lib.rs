@@ -20,9 +20,10 @@ use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
-    MergeText,
+    FacesSwitchesText, FacesTextureText, LayText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
+    MergeText, OBJECT_KIND,
 };
+use rc2k_joined::joins::ObjectText;
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
@@ -566,6 +567,10 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::Hide { faces } => hide(faces),
         HostEditIn::Merge { place } => merge(u32::from(*place)),
         HostEditIn::Move { by } => move_places(*by),
+        HostEditIn::Laid { faces, switches } => laid(faces, switches),
+        HostEditIn::PutObject(object) => put_object(object),
+        HostEditIn::ObjectsAway { at } => objects_away(at),
+        HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
@@ -591,6 +596,145 @@ fn faces_entries(
             ops,
         },
         status(format!("{n} face(s): {label}"), false),
+    ])
+}
+
+/// How an object is named in the document: by where it stands (to the millimetre, as the document
+/// keeps places), whoever made it: a stage, the builder or an entry.
+fn object_name(at: [i32; 3]) -> FaceRef {
+    object_name_at(at.map(|v| (f64::from(v) / UNITS * 1000.0).round() / 1000.0))
+}
+
+/// The name of the object standing at `at` metres.
+fn object_name_at(at: [f64; 3]) -> FaceRef {
+    FaceRef {
+        centre: Some(at),
+        kind: OBJECT_KIND,
+        ..FaceRef::default()
+    }
+}
+
+/// An object put on the course: its record, its pictures and where it stands, as an entry.
+fn put_object(object: &rc2k_program::editor::calls::PutObject) -> Result<Vec<Op>, String> {
+    let record: String = object.record.iter().map(|b| format!("{b:02x}")).collect();
+    let entry = Entry::Object(ObjectText {
+        kind: object.kind,
+        at: object
+            .at
+            .map(|v| (f64::from(v) / UNITS * 1000.0).round() / 1000.0),
+        turn: f64::from(object.turn),
+        record: Some(record),
+        skins: object.skins.clone(),
+        pictures: object.pictures.clone(),
+    });
+    Ok(vec![
+        Op::Group {
+            label: "put an object".into(),
+            ops: vec![entry_op(entry, &[])?],
+        },
+        status(format!("object {} put", object.kind), false),
+    ])
+}
+
+/// The objects standing at `at` taken away.
+fn objects_away(at: &[[i32; 3]]) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for &place in at {
+        ops.push(entry_op(Entry::Hide(object_name(place)), &[])?);
+    }
+    let n = ops.len();
+    Ok(vec![
+        Op::Group {
+            label: "delete objects".into(),
+            ops,
+        },
+        status(format!("{n} object(s) deleted from the joins"), false),
+    ])
+}
+
+/// The objects standing at `at` moved by `by` (course units) and turned to `turn` degrees.
+fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for &place in at {
+        ops.push(entry_op(
+            Entry::Corner(CornerText {
+                face: object_name(place),
+                corner: 0,
+                by: by.map(|v| f64::from(v) / UNITS),
+                turn: turn.map(f64::from),
+            }),
+            &[],
+        )?);
+    }
+    let n = ops.len();
+    Ok(vec![
+        Op::Group {
+            label: "move objects".into(),
+            ops,
+        },
+        status(format!("{n} object(s) moved"), false),
+    ])
+}
+
+/// What a tool made: its faces laid by entries (each with its record and corners), and the
+/// switches it changed on the faces beside them.
+fn laid(
+    faces: &[rc2k_program::editor::calls::LaidFace],
+    switches: &[rc2k_program::editor::calls::SwitchChange],
+) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for face in faces {
+        let record: String = face.record.iter().map(|b| format!("{b:02x}")).collect();
+        let entry = Entry::Lay(LayText {
+            corner: face
+                .corners
+                .iter()
+                .map(|c| c.map(|v| f64::from(v) / UNITS))
+                .collect(),
+            record,
+            texture: face.texture,
+            over: face.over,
+        });
+        ops.push(entry_op(entry, &[])?);
+    }
+    let mut changed = 0;
+    for change in switches {
+        let made = faces_entries(
+            &change.faces,
+            |names| {
+                Entry::FacesSwitches(FacesSwitchesText {
+                    faces: names,
+                    set: change.set,
+                    clear: change.clear,
+                })
+            },
+            "switches of faces".to_owned(),
+        )?;
+        // The group's own ops join this one's.
+        for op in made {
+            if let Op::Group { ops: inner, .. } = op {
+                changed += inner.len();
+                ops.extend(inner);
+            }
+        }
+    }
+    let n = faces.len();
+    Ok(vec![
+        Op::Group {
+            label: "lay faces".into(),
+            ops,
+        },
+        status(
+            format!(
+                "{n} face(s) laid{}",
+                if changed > 0 {
+                    " and the faces beside them changed"
+                } else {
+                    ""
+                }
+            ),
+            false,
+        ),
     ])
 }
 
@@ -780,6 +924,7 @@ fn move_places(units: [i32; 3]) -> Result<Vec<Op>, String> {
                     face: name.clone(),
                     corner: *corner,
                     by,
+                    turn: None,
                 }),
                 &[&name],
             )?);
@@ -1059,6 +1204,21 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
             .iter()
             .map(|c| ("laid on", c.face.clone(), BLUE))
             .collect(),
+        Entry::Object(o) => vec![("object", object_name_at(o.at), BLUE)],
+        Entry::Lay(l) => {
+            let n = l.corner.len().max(1) as f64;
+            let middle: [f64; 3] =
+                std::array::from_fn(|k| l.corner.iter().map(|c| c[k]).sum::<f64>() / n);
+            vec![(
+                "laid",
+                FaceRef {
+                    centre: Some(middle),
+                    kind: 0,
+                    ..FaceRef::default()
+                },
+                BLUE,
+            )]
+        }
         _ => Vec::new(),
     }
 }
@@ -1080,7 +1240,7 @@ const MOST_READ: usize = 2048;
 const MOST_NEW_READS: usize = 6;
 const MOST_NEW_FACES: usize = 3;
 /// The most entries of the document a drawing marks, the newest of them.
-const MOST_ENTRIES_MARKED: usize = 160;
+const MOST_ENTRIES_MARKED: usize = 64;
 
 /// What the overlay keeps of an entry: the marks its text gives, and the records that draw them
 /// (made again when more centres are known).
@@ -1208,15 +1368,26 @@ fn marks_block(marks: &Marks) -> Result<Vec<u8>, String> {
 fn drawing() -> Result<Vec<u8>, String> {
     // With no document to name faces from (the mode is not open) there is nothing to draw: the
     // overlay is empty, not an error that stops the program.
-    let Ok(bytes) = ask(&EditorQuery::Document {
-        name: doc_entries::DOCUMENT.into(),
-        start: 0,
-        count: 512,
-    }) else {
+    let document = |start: u32, count: u32| {
+        ask(&EditorQuery::Document {
+            name: doc_entries::DOCUMENT.into(),
+            start,
+            count,
+        })
+    };
+    let Ok(bytes) = document(0, 1) else {
         return overlay_reply(&[]).map_err(|e| format!("the drawing does not fit: {e:?}"));
     };
+    let (header, _) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
+        .ok_or("the document does not read")?;
+    // Only the newest entries are read and marked (the call may run only so many instructions: a
+    // handler that runs past them too often is switched off, the editor's own keys with it).
+    let first = header.total.saturating_sub(MOST_ENTRIES_MARKED as u32);
+    let bytes =
+        document(first, MOST_ENTRIES_MARKED as u32).map_err(|e| format!("the document: {e}"))?;
     let (_, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
         .ok_or("the document does not read")?;
+    let first = first as usize;
     let course = info()?;
     // The centres are of the stages the course has now: a face is the same one however the
     // document changes the course (its entries move a corner by a few metres at most), but other
@@ -1235,17 +1406,16 @@ fn drawing() -> Result<Vec<u8>, String> {
         }
     });
     // The newest entries first: they are what the player has just made.
-    let first = records.len().saturating_sub(MOST_ENTRIES_MARKED);
     let mut reads = 0;
     let mut read: Vec<Option<Rc<RefCell<Read>>>> = records
         .iter()
-        .skip(first)
         .rev()
         .map(|r| read_of(r.kind, &r.payload, &mut reads))
         .collect();
     let mut wanted: Vec<(u32, u32)> = Vec::new();
     for entry in read.iter().flatten() {
-        for (_, name, _) in &entry.borrow().marks {
+        let marks = entry.borrow().marks.clone();
+        for (_, name, _) in &marks {
             if let Some(key) = to_ask(name)
                 && !wanted.contains(&key)
                 && CENTRES.with(|c| !c.borrow().contains_key(&key))
@@ -1267,12 +1437,20 @@ fn drawing() -> Result<Vec<u8>, String> {
             unmarked += 1;
             continue;
         };
-        let mut entry = entry.borrow_mut();
-        if entry.drawn.as_ref().is_none_or(|(g, _)| *g != generation) {
-            let marked = marks_block(&entry.marks)?;
-            entry.drawn = Some((generation, marked));
+        // No borrow is held while the records are made: a call that runs out of instructions there
+        // is ended where it is, and a borrow held then would be held for good (the program lives on
+        // for the next call, which would find the entry borrowed).
+        let stale = entry
+            .borrow()
+            .drawn
+            .as_ref()
+            .is_none_or(|(g, _)| *g != generation);
+        if stale {
+            let marks = entry.borrow().marks.clone();
+            let marked = marks_block(&marks)?;
+            entry.borrow_mut().drawn = Some((generation, marked));
         }
-        if let Some((_, marked)) = &entry.drawn {
+        if let Some((_, marked)) = &entry.borrow().drawn {
             block
                 .append_block(marked)
                 .map_err(|e| format!("the drawing does not fit: {e:?}"))?;
@@ -1289,9 +1467,7 @@ fn drawing() -> Result<Vec<u8>, String> {
             .unwrap_or_default();
         let note = overlay_reply(&[Overlay3Cmd::Label {
             at: [anchor[0], anchor[1] + 3.0, anchor[2]],
-            text: format!(
-                "{unmarked} older entries not marked yet (edit the document to mark more)"
-            ),
+            text: editor_mode::unmarked_note(u32::try_from(unmarked).unwrap_or(u32::MAX)),
             rgba: [255, 160, 60, 255],
         }])
         .map_err(|e| format!("the drawing does not fit: {e:?}"))?;

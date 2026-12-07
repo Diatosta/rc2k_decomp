@@ -211,6 +211,7 @@ fn after_entries(
             face: pieces[1].clone(),
             corner: 1,
             by: [0.25, 0.5, -0.125],
+            turn: None,
         })),
         e(Entry::Texture(TextureText {
             face: centres[2].clone(),
@@ -355,7 +356,10 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
             let (pre_image, _) = program::course_of(&mut native, &pre, &request).unwrap();
             before_list.push(object_entry(&pre_image, places[0]));
         }
-        let before_text = doc_entries::joins_text(&before_list, backward, |_| true);
+        // The first phase is built with the entries that shape the build alone: the object is put by
+        // the second phase, as the other entries of the finished course are.
+        let before_text =
+            doc_entries::joins_text(&before_list, backward, |k| !doc_entries::is_after_build(k));
         let first =
             program::output(&program::build(&mut native, &request, &before_text).unwrap()).unwrap();
         let (image, frame) = program::course_of(&mut native, &first, &request).unwrap();
@@ -381,6 +385,39 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
             &table_kinds(&first),
             &mut resolves,
         ));
+        // The object put by the document is then moved and turned by an entry that names it where it
+        // stands, and a face a tool laid is added.
+        let object_at = all.iter().find_map(|d| match &d.entry {
+            Entry::Object(o) => Some(o.at),
+            _ => None,
+        });
+        if let Some(at) = object_at {
+            all.push(DocEntry {
+                join: places[0],
+                entry: Entry::Corner(CornerText {
+                    face: FaceRef {
+                        centre: Some(at),
+                        kind: rc2k_joined::join_edit::OBJECT_KIND,
+                        ..FaceRef::default()
+                    },
+                    corner: 0,
+                    by: [1.0, 0.0, 0.5],
+                    turn: Some(45.0),
+                }),
+            });
+        }
+        let table = table_kinds(&first);
+        let mut record = format!("00{}", "00".repeat(63));
+        record.replace_range(2..6, "8000");
+        all.push(DocEntry {
+            join: places[0],
+            entry: Entry::Lay(rc2k_joined::join_edit::LayText {
+                corner: vec![[10.0, 80.0, 10.0], [14.0, 80.0, 10.0], [14.0, 80.0, 14.0]],
+                record,
+                texture: table.get(1).copied().unwrap_or(0),
+                over: 0,
+            }),
+        });
         // The document's way: the file is the game's text, the builder reads it.
         let text = doc_entries::document_text(&all).unwrap();
         assert_eq!(doc_entries::parse_document(&text).unwrap(), all);
@@ -538,7 +575,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 15);
+    assert_eq!(mode.kinds.len(), 16);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the

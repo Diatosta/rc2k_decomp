@@ -11,7 +11,7 @@ use crate::doc_entries::{self, DocEntry};
 use crate::game::{self, PREFS_SIZE};
 use crate::join_edit::{self, Hiding};
 use crate::join_frame::{RouteFrame, StageSpan};
-use crate::{BuildError, Built, Direction, ModelReaches, Role, StageFiles, joins};
+use crate::{BuildError, Built, Direction, ModelReaches, Role, StageFiles, joins, put_objects};
 use rc2k_program::block::{Block, BlockWriter, Fields};
 use rc2k_program::built::{
     self, ExtraPicture, Map, MapPlace, Origins, Parts, TextureEntry, TimedPlace,
@@ -576,6 +576,15 @@ impl Pictures<'_> {
     }
 }
 
+/// The tables of a course objects were put on changed: its preferences (the slots of the stage table
+/// and the pictures of the first stage's lists), the slots beyond them and the pictures loaded
+/// beyond the lists.
+struct Tables {
+    prefs: Vec<u8>,
+    slots: Vec<(u32, u32)>,
+    pictures: Vec<ExtraPicture>,
+}
+
 /// The first phase's course opened for the second phase.
 struct Opened {
     image: CourseImage,
@@ -722,18 +731,21 @@ fn report_after(
 /// The entries of the document the edits that were left out are, by number, for the result: at most
 /// `MOST_SKIPPED`, each with a reason that is one printable line of at most
 /// `MOST_SKIPPED_REASON_BYTES` bytes. An edit that no entry's table holds (the text was not made from
-/// entries) is only in the report.
-fn skipped_of(done: &join_edit::Applied, after: &doc_entries::NumberedText) -> Vec<built::Skipped> {
+/// entries) is only in the report. `left_out` are the lines of the entries that were left out and
+/// the reasons.
+fn skipped_of<'a>(
+    left_out: impl Iterator<Item = (usize, &'a str)>,
+    after: &doc_entries::NumberedText,
+) -> Vec<built::Skipped> {
     let mut out: Vec<built::Skipped> = Vec::new();
-    for s in &done.skipped {
-        let Some(entry) = after.entry_at(s.line) else {
+    for (line, why) in left_out {
+        let Some(entry) = after.entry_at(line) else {
             continue;
         };
         if out.len() >= built::MOST_SKIPPED || out.iter().any(|o| o.entry == entry) {
             continue;
         }
-        let mut reason: String = s
-            .reason
+        let mut reason: String = why
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
@@ -794,9 +806,63 @@ pub fn second_numbered(
         Finish::Pack => Hiding::Remove,
         Finish::Keep => Hiding::Mark(HIDDEN),
     };
+    // The objects put on the course come first (an entry that follows may name one). They take
+    // slots, pictures and places of the picture lists as the first phase left them: the tables
+    // they end with are the course's.
+    let parts = Parts::read(&block).map_err(|e| format!("the first phase's parts: {e}"))?;
+    let mut put = put_objects::Put::default();
+    let mut tables: Option<Tables> = None;
+    if !plan.objects.is_empty() {
+        let prefs = parts
+            .prefs
+            .clone()
+            .ok_or("the first phase's output has no preferences to put objects by")?;
+        let pictures = parts
+            .pictures
+            .iter()
+            .map(|p| crate::prefs::ExtraPicture {
+                picture: p.picture,
+                list: match p.list {
+                    0 => crate::prefs::PictureList::Objects,
+                    1 => crate::prefs::PictureList::Faces,
+                    _ => crate::prefs::PictureList::Sky,
+                },
+            })
+            .collect();
+        let mut objects = crate::prefs::Plan::reopened(prefs, parts.slots.clone(), pictures);
+        put = put_objects::put(&mut image, &mut objects, &plan.objects);
+        tables = Some(Tables {
+            prefs: objects.base,
+            slots: objects.extra_slots,
+            pictures: objects
+                .extra_pictures
+                .iter()
+                .map(|p| ExtraPicture {
+                    picture: p.picture,
+                    list: match p.list {
+                        crate::prefs::PictureList::Objects => 0,
+                        crate::prefs::PictureList::Faces => 1,
+                        crate::prefs::PictureList::Sky => 2,
+                    },
+                })
+                .collect(),
+        });
+    }
     let done = join_edit::apply_hiding(&mut image, &plan.edits, &frame, &kinds, hiding);
-    let edits = done.applied;
-    let skipped = skipped_of(&done, after);
+    let edits = done.applied + put.placed;
+    let skipped = skipped_of(
+        done.skipped
+            .iter()
+            .map(|s| (s.line, s.reason.as_str()))
+            .chain(
+                put.failed
+                    .iter()
+                    .filter_map(|(n, why)| Some((*plan.object_lines.get(*n)?, why.as_str()))),
+            ),
+        after,
+    );
+    let mut notes = done.notes_lines();
+    notes.extend(put.notes.iter().cloned());
     let records = {
         let at = crate::course::HEADER;
         let count = crate::course::dword(course, 4) as usize;
@@ -840,8 +906,32 @@ pub fn second_numbered(
         .required(tag::OUT_ORIGINS)
         .map_err(|e| format!("the origins: {e}"))?;
     let (faces, points) = (image.faces.len(), image.points.len());
+    // The tables the objects put changed: their records (the slots beyond the stage table's and the
+    // pictures beyond the lists, when there are any) go where a block has them, in the order of the
+    // tags.
+    let mut changed: Vec<(u16, Vec<u8>)> = Vec::new();
+    if let Some(tables) = &tables {
+        let mut written = BlockWriter::new();
+        Parts {
+            slots: tables.slots.clone(),
+            pictures: tables.pictures.clone(),
+            ..Parts::default()
+        }
+        .write(&mut written)
+        .map_err(too_long)?;
+        let written = written.finish();
+        let written = Block::parse(&written).map_err(|e| format!("the object tables: {e}"))?;
+        changed = written
+            .records()
+            .map(|r| (r.tag, r.data.to_vec()))
+            .collect();
+        changed.reverse();
+    }
     let mut out = BlockWriter::new();
     for record in block.records() {
+        while let Some((tag, data)) = changed.pop_if(|(tag, _)| *tag < record.tag) {
+            out.record(tag, &data).map_err(too_long)?;
+        }
         let data: Vec<u8> = match record.tag {
             tag::OUT_COURSE => file.clone(),
             tag::OUT_ORIGINS => origin_record.to_vec(),
@@ -851,14 +941,22 @@ pub fn second_numbered(
                 points,
                 cells,
                 edits,
-                &done.notes_lines(),
+                &notes,
             )
             .into_bytes(),
             // The base's own list (a base the editor gave back) is not this phase's.
             tag::OUT_SKIPPED => continue,
+            // The lists the objects put changed are written in their place, from the tables.
+            tag::OUT_SLOTS | tag::OUT_PICTURES if tables.is_some() => continue,
+            tag::OUT_PREFS if tables.is_some() => {
+                tables.as_ref().map_or_else(Vec::new, |t| t.prefs.clone())
+            }
             _ => record.data.to_vec(),
         };
         out.record(record.tag, &data).map_err(too_long)?;
+    }
+    while let Some((tag, data)) = changed.pop() {
+        out.record(tag, &data).map_err(too_long)?;
     }
     if let Some(list) = origin_block
         .optional(tag::OUT_SKIPPED)

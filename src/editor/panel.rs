@@ -132,15 +132,23 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
 pub(super) fn toggle_removed(editor: &mut Editor) {
     let faces = faces_to_act_on(editor);
     if editor.mode_takes(HostEdits::HIDE) && !faces.is_empty() {
-        // The mode deletes the faces from the built course (an entry; deleting the entry puts them back).
-        editor.ask_mode(HostEditIn::Hide { faces });
-        return;
-    }
-    if editor.host_edits_refused() {
+        // The mode deletes the faces from the built course (an entry; deleting the entry puts them
+        // back); the objects among them go the way of objects.
+        let mut drawn = faces.clone();
+        if super::host_edits::takes_objects(editor) {
+            super::host_edits::take_away_objects(editor, &faces);
+            drawn.retain(|&f| !super::host_edits::is_object_face(editor, f));
+        }
+        if !drawn.is_empty() {
+            editor.ask_mode(HostEditIn::Hide { faces: drawn });
+        }
         return;
     }
     if faces.is_empty() {
         editor.message = "no face picked".to_owned();
+        return;
+    }
+    if editor.host_edits_refused() {
         return;
     }
     let all_away = faces.iter().all(|&f| editor.session.is_removed(f));
@@ -361,7 +369,18 @@ pub(super) fn nudge(editor: &mut Editor, direction: [i32; 3], coarse: bool) {
 pub(super) fn move_by(editor: &mut Editor, points: &[u32], delta: Point) {
     if editor.mode_takes(HostEdits::MOVE_CORNERS) {
         editor.settle_move(points, delta);
-        editor.ask_mode(HostEditIn::Move { by: delta });
+        // The objects among the picked faces are moved as objects, the rest as places.
+        let objects = editor.mode == Mode::Faces
+            && super::host_edits::takes_objects(editor)
+            && super::host_edits::move_objects(editor, delta, None);
+        let others = editor.mode == Mode::Corner
+            || editor
+                .selected
+                .iter()
+                .any(|&f| !super::host_edits::is_object_face(editor, f));
+        if !objects || others {
+            editor.ask_mode(HostEditIn::Move { by: delta });
+        }
         return;
     }
     match editor.session.translate(&mut editor.image, points, delta) {
@@ -1605,6 +1624,11 @@ fn put_object(editor: &mut Editor, at: Point, ground: u32) {
         editor.refuse("not put: choose an object in the tool's list first");
         return;
     };
+    if super::host_edits::takes_objects(editor) {
+        let degrees = editor.objects.degrees;
+        super::host_edits::put_object(editor, &entry, at, f64::from(degrees));
+        return;
+    }
     if editor.host_edits_refused() {
         return;
     }
@@ -1667,6 +1691,12 @@ fn new_look(editor: &mut Editor) -> Option<Look> {
 
 /// A plan added to the course as one step; what it made is selected.
 fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
+    if super::host_edits::takes_faces(editor) {
+        // A mode that takes the faces the tools add lays them from the document: any tool that ends
+        // here is covered.
+        super::host_edits::laid(editor, plan, what);
+        return;
+    }
     if editor.host_edits_refused() {
         return;
     }

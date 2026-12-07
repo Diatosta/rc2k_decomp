@@ -16,6 +16,8 @@ mod ghost;
 #[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
+mod host_edits;
+#[cfg(debug_ui)]
 mod item_panel;
 #[cfg(debug_ui)]
 mod layout;

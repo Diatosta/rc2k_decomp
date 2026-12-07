@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::BuildError;
 use super::join_edit::{
     AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
-    FacesTextureText, MergeAt, MergeText, QuadText, TextureText,
+    FacesTextureText, LayText, MergeAt, MergeText, QuadText, TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -42,6 +42,7 @@ pub enum Entry {
     TreeWall(TreeWallText),
     Light(LightText),
     Object(ObjectText),
+    Lay(LayText),
 }
 
 impl Entry {
@@ -178,6 +179,17 @@ impl Entry {
                 "object {} at {:.1}, {:.1}, {:.1} m, turned {:.0} degrees",
                 o.kind, o.at[0], o.at[1], o.at[2], o.turn
             ),
+            Entry::Lay(l) => format!(
+                "{} laid by a tool at {:.1}, {:.1}, {:.1} m",
+                if l.corner.len() == 3 {
+                    "triangle"
+                } else {
+                    "face"
+                },
+                l.corner[0][0],
+                l.corner[0][1],
+                l.corner[0][2]
+            ),
             Entry::Light(l) => format!(
                 "light {}, stage {} end, {}, {:.1} to {:.1} m",
                 l.value,
@@ -200,10 +212,12 @@ impl Entry {
         match self {
             Entry::Hide(f) => format!("[[join.hide]]\n{}", body(f)),
             Entry::Corner(c) => format!(
-                "[[join.corner]]\n{}corner = {}\nby = {}\n",
+                "[[join.corner]]\n{}corner = {}\nby = {}\n{}",
                 body(&c.face),
                 c.corner,
-                array(c.by)
+                array(c.by),
+                c.turn
+                    .map_or_else(String::new, |t| format!("turn = {t:?}\n"))
             ),
             Entry::Quad(q) => {
                 let mut out = String::from("[[join.quad]]\n");
@@ -306,6 +320,7 @@ impl Entry {
             Entry::TreeWall(w) => format!("[[join.tree_wall]]\n{}", body(w)),
             Entry::Light(l) => format!("[[join.light]]\n{}", body(l)),
             Entry::Object(o) => format!("[[join.object]]\n{}", body(o)),
+            Entry::Lay(l) => format!("[[join.lay]]\n{}", body(l)),
         }
     }
 }
@@ -634,6 +649,7 @@ mod tests {
                 face: key(5),
                 corner: 2,
                 by: [0.0, -1.5, 0.25],
+                turn: None,
             }),
             Entry::Quad(QuadText {
                 like: key(1),
@@ -824,6 +840,7 @@ mod tests {
             }),
             corner,
             by: [0.0, y, 0.0],
+            turn: None,
         };
         let mut doc = Document::new("").unwrap();
         doc.put_corners([41, 42], false, vec![corner(1, 0, 1.0), corner(1, 1, 1.0)]);
