@@ -1584,11 +1584,21 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     ui.same_line();
     let road = matches!(line.spec, Spec::Road(_));
-    if ui.button(if road {
-        "Free height"
-    } else {
-        "Follow the ground"
-    }) {
+    let none_fixed = chosen
+        .iter()
+        .all(|&k| line.points.get(k).is_none_or(|p| p.height.is_none()));
+    let release = super::greyed::unless(
+        ui,
+        none_fixed.then_some("no chosen point has a height fixed"),
+        || {
+            ui.button(if road {
+                "Clear height"
+            } else {
+                "Follow the ground"
+            })
+        },
+    );
+    if release {
         edit(editor, |l, s| {
             for &k in s.iter() {
                 if let Some(p) = l.points.get_mut(k) {
