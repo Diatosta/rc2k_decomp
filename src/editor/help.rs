@@ -295,7 +295,7 @@ const TOPICS: [Topic; 15] = [
             ]),
             Block::Heading("Lines (key 5)"),
             Block::Text(
-                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence cuts the ground faces it crosses so that the car meets a wall.",
+                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence cuts the ground faces it crosses so that the car meets a wall. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way).",
             ),
             Block::Keys(&[
                 (
@@ -349,6 +349,10 @@ const TOPICS: [Topic; 15] = [
             Block::Heading("On the route"),
             Block::Text(
                 "While the window is open the route is drawn in the scene: each section in a colour, a blend thick and passing from the colour before to its own. Show the look at the camera makes the scene wear the look in force where the camera is (the same the race uses); switch it off to see the stage's own.",
+            ),
+            Block::Heading("Several mods"),
+            Block::Text(
+                "When more than one mod, in force or only installed, keeps sections for a stage of the game, the window lists them with their number of sections and the one the race uses (the first in force; a later one is left out, as the mods page says). Click one to load its sections for editing; Ctrl+S saves into that mod.",
             ),
             Block::Heading("Saving"),
             Block::Text(
@@ -462,8 +466,8 @@ fn mode_ui(ui: &Ui, a: &super::mode::Available) {
 
 /// The list of topics (the editor's, then a mod's mode each) and the text of the one chosen.
 fn topics_ui(ui: &Ui, editor: &mut Editor) {
-    let modes = editor.modes.available.len();
-    let count = TOPICS.len() + modes;
+    let offered = super::mod_ui::offered(editor);
+    let count = TOPICS.len() + offered.len();
     editor.panels.help_topic = editor.panels.help_topic.min(count - 1);
     let chosen = editor.panels.help_topic;
     let width = ui.current_font_size() * LIST_EMS;
@@ -481,7 +485,8 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
                     pick = Some(n);
                 }
             }
-            for (n, a) in editor.modes.available.iter().enumerate() {
+            for (n, &at) in offered.iter().enumerate() {
+                let a = &editor.modes.available[at];
                 if n == 0 {
                     ui.separator();
                 }
@@ -505,7 +510,10 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
                     SPEEDS[editor.speed]
                 ));
             }
-        } else if let Some(a) = editor.modes.available.get(chosen - TOPICS.len()) {
+        } else if let Some(a) = offered
+            .get(chosen - TOPICS.len())
+            .and_then(|&at| editor.modes.available.get(at))
+        {
             mode_ui(ui, a);
         }
     });

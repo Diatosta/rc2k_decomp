@@ -397,6 +397,65 @@ pub fn edit_sections_holder(stage: u32) -> Option<String> {
     })
 }
 
+/// A mod that holds sections for a stage of the game.
+#[cfg(debug_ui)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionsHolder {
+    pub id: String,
+    pub name: String,
+    /// The mod is an archive: its files cannot be edited in place.
+    pub archive: bool,
+    /// The race reads this mod's sections of the stage (the first mod in force that has them).
+    pub race_uses: bool,
+    /// Why the race uses them or not.
+    pub why: String,
+}
+
+/// Every mod, in force or only installed, that holds sections for the game's stage `stage`, in the
+/// order the mods are in force and then the others.
+#[cfg(debug_ui)]
+pub fn edit_sections_holders(stage: u32) -> Vec<SectionsHolder> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let mut first_in_force = true;
+    let mut made = Vec::new();
+    let order = s
+        .in_force
+        .iter()
+        .filter_map(|id| s.folders.iter().find(|f| f.id == *id))
+        .chain(s.folders.iter().filter(|f| !s.in_force.contains(&f.id)));
+    for folder in order {
+        let Some(accepted) = folder
+            .result
+            .as_ref()
+            .ok()
+            .filter(|m| edit_sections_stages(m).contains(&stage))
+        else {
+            continue;
+        };
+        let in_force = s.in_force.contains(&folder.id);
+        let race_uses = in_force && first_in_force;
+        first_in_force &= !in_force;
+        let why = if race_uses {
+            "the race uses it: this mod is in force".to_owned()
+        } else if let Some((_, why)) = s.left_out.iter().find(|(id, _)| *id == folder.id) {
+            format!("the race leaves this mod out: {why}")
+        } else {
+            "the race does not read it: this mod is not switched on".to_owned()
+        };
+        made.push(SectionsHolder {
+            id: folder.id.clone(),
+            name: accepted.manifest.name.clone(),
+            archive: accepted.archive,
+            race_uses,
+            why,
+        });
+    }
+    made
+}
+
 /// The files of the mod's variants that its settings' values switch in: the key each stands for
 /// and the folder it is in.
 fn variant_files_in<'a>(accepted: &'a Accepted, values: &Values) -> Vec<(String, &'a str)> {
