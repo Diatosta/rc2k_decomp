@@ -5,8 +5,6 @@
 //! (`owner.rs`).
 
 pub(crate) mod allocate_picture_buffer;
-#[cfg(debug_ui)]
-pub(crate) mod backdrop;
 pub(crate) mod blend_palette;
 pub(crate) mod blit_bar;
 pub(crate) mod blit_bar_marker;

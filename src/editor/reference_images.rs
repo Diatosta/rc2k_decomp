@@ -15,14 +15,12 @@ use crate::platform::ffi::imgui::ui::{
     Context, ManagedTextureId, OwnedTextureData, TextureFormat, Ui,
 };
 use rc2k_core::gfx::big_picture::{self, BigPicture};
-use rc2k_core::stage_edit::backdrop::Mips;
 use rc2k_core::stage_edit::ortho::Side;
 use rc2k_core::stage_edit::reference_picture::{MOST_SIDE, fitted};
 use rc2k_core::stage_edit::references::{LEAST_WIDTH, MOST_PATH, Reference, References};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The longest a frame's picture-making takes before the rest is left for the next frames.
@@ -45,9 +43,6 @@ pub enum Look {
         texture: ManagedTextureId,
         width: u32,
         height: u32,
-        /// The pixels, to lay behind the scene, and their number (another for another picture).
-        mips: Arc<Mips>,
-        id: u64,
     },
     /// Asked for, to be made by a coming frame.
     Pending,
@@ -60,8 +55,6 @@ enum Slot {
         texture: ManagedTextureId,
         width: u32,
         height: u32,
-        mips: Arc<Mips>,
-        id: u64,
     },
     Failed(String),
 }
@@ -92,14 +85,10 @@ fn look(file: &Path) -> Look {
             texture,
             width,
             height,
-            mips,
-            id,
         }) => Look::Ready {
             texture: *texture,
             width: *width,
             height: *height,
-            mips: Arc::clone(mips),
-            id: *id,
         },
         Some(Slot::Failed(why)) => Look::Failed(why.clone()),
         None => {
@@ -175,13 +164,10 @@ fn make(context: &mut Context, file: &Path) -> Result<Slot, String> {
         &ready.bytes,
     )
     .map_err(|e| format!("the picture cannot be a texture: {e}"))?;
-    static PICTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     Ok(Slot::Ready {
         texture: context.register_texture(texture),
         width: picture.width,
         height: picture.height,
-        mips: Arc::new(Mips::new(&ready)),
-        id: PICTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
     })
 }
 
@@ -464,7 +450,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Drawn behind the stage's faces (the sky is not drawn then): seen where no face is, or through faces made see-through.",
+            "Drawn only where no face of the stage is; with the wireframe (Z) on it is seen over everything, with the edges over it.",
         );
     }
     ui.checkbox("Also in perspective", &mut changed.perspective);
@@ -572,73 +558,223 @@ fn shown(editor: &Editor) -> Vec<&Reference> {
         .collect()
 }
 
-/// The picture (made) of a reference.
-fn made(
-    editor: &Editor,
-    entry: &Reference,
-) -> Option<(ManagedTextureId, u32, u32, Arc<Mips>, u64)> {
+/// The picture (made) of a reference: its texture and its size in pixels.
+fn made(editor: &Editor, entry: &Reference) -> Option<(ManagedTextureId, u32, u32)> {
     let file = resolve(editor, &entry.path).ok()?;
     match look(&file) {
         Look::Ready {
             texture,
             width,
             height,
-            mips,
-            id,
-        } => Some((texture, width, height, mips, id)),
+        } => Some((texture, width, height)),
         _ => None,
     }
 }
 
-/// The picture to lie behind the scene, if one is: the frame puts it under what it draws.
-pub(super) fn backdrop(editor: &Editor) {
-    let behind = shown(editor)
-        .into_iter()
-        .rev()
-        .find(|r| r.behind && made(editor, r).is_some());
-    let request = behind.and_then(|entry| {
-        let (_, _, _, mips, picture) = made(editor, entry)?;
-        Some(crate::gfx::backdrop::Request {
-            reference: entry.clone(),
-            mips,
-            picture,
-        })
-    });
-    crate::gfx::backdrop::ask(request);
+/// How wide a cell of the coverage grid is, in the window's pixels.
+const COVER_CELL: f32 = 8.0;
+
+/// Which cells of the window have a face of the stage drawn on them: a picture behind the faces is
+/// seen only in the others.
+struct Cover {
+    columns: usize,
+    rows: usize,
+    cells: Vec<bool>,
+}
+
+impl Cover {
+    fn new(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) -> Self {
+        let [w, h] = ui.io().display_size();
+        let (columns, rows) = (
+            (w / COVER_CELL).ceil() as usize + 1,
+            (h / COVER_CELL).ceil() as usize + 1,
+        );
+        let mut cover = Self {
+            columns,
+            rows,
+            cells: vec![false; columns * rows],
+        };
+        for (n, bytes) in editor.image.faces.iter().enumerate().take(MOST_COVER) {
+            let n = n as u32;
+            if !rc2k_core::stage_edit::image::is_drawn(bytes)
+                || editor.session.is_removed(n)
+                || editor.view_hidden.contains(&n)
+            {
+                continue;
+            }
+            let mut corners: Vec<[f64; 3]> = editor
+                .shown_corners(bytes)
+                .iter()
+                .map(|p| p.map(f64::from))
+                .collect();
+            // A quad's corners run 0, 1, 3, 2 round its edge.
+            if corners.len() == 4 {
+                corners.swap(2, 3);
+            }
+            let polygon: Vec<[f32; 2]> = screen
+                .projection
+                .project_polygon_units(&corners)
+                .iter()
+                .map(|p| [p[0] as f32 * screen.scale[0], p[1] as f32 * screen.scale[1]])
+                .collect();
+            cover.fill(&polygon);
+        }
+        cover
+    }
+
+    /// The cells whose middle is inside the convex `polygon` covered.
+    fn fill(&mut self, polygon: &[[f32; 2]]) {
+        if polygon.len() < 3 {
+            return;
+        }
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for p in polygon {
+            for k in 0..2 {
+                low[k] = low[k].min(p[k]);
+                high[k] = high[k].max(p[k]);
+            }
+        }
+        let range = |lo: f32, hi: f32, count: usize| {
+            let first = ((lo / COVER_CELL).floor().max(0.0)) as usize;
+            let last = ((hi / COVER_CELL).ceil().max(0.0) as usize).min(count);
+            first..last
+        };
+        for row in range(low[1], high[1], self.rows) {
+            for column in range(low[0], high[0], self.columns) {
+                let middle = [
+                    (column as f32 + 0.5) * COVER_CELL,
+                    (row as f32 + 0.5) * COVER_CELL,
+                ];
+                if inside(polygon, middle) {
+                    self.cells[row * self.columns + column] = true;
+                }
+            }
+        }
+    }
+
+    fn covered(&self, at: [f32; 2]) -> bool {
+        let (column, row) = (
+            (at[0] / COVER_CELL).max(0.0) as usize,
+            (at[1] / COVER_CELL).max(0.0) as usize,
+        );
+        column < self.columns && row < self.rows && self.cells[row * self.columns + column]
+    }
+}
+
+/// The most faces whose cover is worked out in a frame.
+const MOST_COVER: usize = 120_000;
+
+/// Whether `p` is inside the convex polygon (either winding).
+fn inside(polygon: &[[f32; 2]], p: [f32; 2]) -> bool {
+    let (mut positive, mut negative) = (false, false);
+    for k in 0..polygon.len() {
+        let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
+        let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        positive |= cross > 0.0;
+        negative |= cross < 0.0;
+        if positive && negative {
+            return false;
+        }
+    }
+    true
 }
 
 /// The pictures drawn over the scene (under the windows): in an orthographic view of the side its
 /// corners are where the view puts them, so it moves and zooms with the view; in a perspective
-/// view it is laid on its plane in the world.
+/// view it is laid on its plane in the world. A picture set behind the faces is drawn only where no
+/// face of the stage is (as a modeller's background image is seen), or over everything, at its
+/// opacity, while the wireframe is on (the faces are then seen through it).
 pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
-    for entry in shown(editor) {
-        if entry.behind {
-            continue;
-        }
-        let Some((texture, width, height, _, _)) = made(editor, entry) else {
+    let pictures = shown(editor);
+    let cover = (!editor.wireframe && pictures.iter().any(|r| r.behind))
+        .then(|| Cover::new(ui, screen, editor));
+    for entry in pictures {
+        let Some((texture, width, height)) = made(editor, entry) else {
             continue;
         };
         let aspect = f64::from(height) / f64::from(width);
         let alpha = entry.opacity.clamp(0.0, 1.0) as f32;
         let tint = [1.0, 1.0, 1.0, alpha];
         let list = ui.get_background_draw_list();
+        let hidden = |at: [f32; 2]| entry.behind && cover.as_ref().is_some_and(|c| c.covered(at));
         if let Some(ortho) = editor.views.ortho {
             let (_, _, middle) = screen.projection.parts();
             let corners =
                 entry.screen_corners(ortho.target, ortho.scale, middle.map(f64::from), aspect);
             let at = corners.map(|[x, y]| [x as f32 * screen.scale[0], y as f32 * screen.scale[1]]);
-            list.add_image_quad(
-                texture,
-                at[0],
-                at[1],
-                at[2],
-                at[3],
-                [0.0, 0.0],
-                [1.0, 0.0],
-                [1.0, 1.0],
-                [0.0, 1.0],
-                tint,
+            if cover.is_none() {
+                list.add_image_quad(
+                    texture,
+                    at[0],
+                    at[1],
+                    at[2],
+                    at[3],
+                    [0.0, 0.0],
+                    [1.0, 0.0],
+                    [1.0, 1.0],
+                    [0.0, 1.0],
+                    tint,
+                );
+                continue;
+            }
+            // Cells of the window, each its own piece of the picture, left out where a face is.
+            let (across, down) = (
+                [at[1][0] - at[0][0], at[1][1] - at[0][1]],
+                [at[3][0] - at[0][0], at[3][1] - at[0][1]],
             );
+            let det = across[0] * down[1] - across[1] * down[0];
+            if det.abs() < 1e-6 {
+                continue;
+            }
+            let uv = |p: [f32; 2]| {
+                let d = [p[0] - at[0][0], p[1] - at[0][1]];
+                [
+                    (d[0] * down[1] - d[1] * down[0]) / det,
+                    (across[0] * d[1] - across[1] * d[0]) / det,
+                ]
+            };
+            let [w, h] = ui.io().display_size();
+            let (low, high) = (
+                at.iter()
+                    .fold([f32::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]),
+                at.iter()
+                    .fold([f32::MIN; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])]),
+            );
+            let rows = ((low[1].max(0.0) / COVER_CELL) as usize)
+                ..((high[1].min(h) / COVER_CELL).ceil() as usize);
+            for row in rows {
+                let (top, bottom) = (row as f32 * COVER_CELL, (row + 1) as f32 * COVER_CELL);
+                let mut run: Option<usize> = None;
+                let columns = ((low[0].max(0.0) / COVER_CELL) as usize)
+                    ..=((high[0].min(w) / COVER_CELL).ceil() as usize);
+                for column in columns {
+                    let middle = [(column as f32 + 0.5) * COVER_CELL, (top + bottom) / 2.0];
+                    let [s, t] = uv(middle);
+                    let shown =
+                        (0.0..1.0).contains(&s) && (0.0..1.0).contains(&t) && !hidden(middle);
+                    match (shown, run) {
+                        (true, None) => run = Some(column),
+                        (false, Some(first)) => {
+                            run = None;
+                            let (left, right) =
+                                (first as f32 * COVER_CELL, column as f32 * COVER_CELL);
+                            list.add_image_quad(
+                                texture,
+                                [left, top],
+                                [right, top],
+                                [right, bottom],
+                                [left, bottom],
+                                uv([left, top]),
+                                uv([right, top]),
+                                uv([right, bottom]),
+                                uv([left, bottom]),
+                                tint,
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
             continue;
         }
         // In perspective: a grid of cells, each a flat quad between the places the plane's corners
@@ -666,6 +802,13 @@ pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
                 else {
                     continue;
                 };
+                let middle = [
+                    (a[0] + b[0] + c[0] + d[0]) / 4.0,
+                    (a[1] + b[1] + c[1] + d[1]) / 4.0,
+                ];
+                if hidden(middle) {
+                    continue;
+                }
                 list.add_image_quad(
                     texture,
                     a,

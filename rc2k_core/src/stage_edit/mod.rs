@@ -5,7 +5,6 @@
 //! a mod's editor document, kept by the game (`document`). The program (`rc2k_decomp::editor`) shows the
 //! stage and reads and writes the files.
 
-pub mod backdrop;
 pub mod build;
 pub mod camera_view;
 pub mod check;

@@ -155,11 +155,6 @@ fn view_rest(
     // The debug UI's probe points need this view.
     if car == 0 {
         crate::debug::imgui_sdl::view_drawn(&o.race.frame, o.scene);
-        // The stage editor's picture behind the faces, for the view just drawn.
-        #[cfg(debug_ui)]
-        if let Some(projection) = crate::debug::ui::projection() {
-            crate::gfx::backdrop::show(gfx, o.system, projection)?;
-        }
     }
     if blit {
         crate::draw_calls::texture_store::copy_screen_to_texture::copy_screen_to_texture(

@@ -1016,12 +1016,10 @@ pub fn active() -> bool {
 }
 
 pub(super) fn open(editor: Editor) {
-    crate::gfx::backdrop::ask(None);
     *lock() = Some(editor);
 }
 
 pub(super) fn close() {
-    crate::gfx::backdrop::ask(None);
     *lock() = None;
 }
 
