@@ -119,14 +119,83 @@ fn choose(editor: &mut Editor, id: &str) {
     }
 }
 
-/// The list of mods that hold sections for the stage, when there are several: which one is edited
-/// and which one the race uses.
+/// The mod the sections are to be started in, `name` as typed: its id, refused (the reason) when
+/// the name is not a mod's or a mod of that name is installed already.
+fn new_mod_id(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("type the new mod's name first".to_owned());
+    }
+    let id = rc2k_core::mods::id::ModId::new(name)
+        .map_err(|e| format!("the mod's name: {e}"))?
+        .to_string();
+    let root = super::save::mods_root()?;
+    if root.join(&id).exists() || root.join(format!("{id}.zip")).exists() {
+        return Err(format!(
+            "a mod named {id} is installed already: pick it in the list to edit it, or type another name"
+        ));
+    }
+    Ok(id)
+}
+
+/// The sections window made to edit a mod `id` that is not there yet, with `doc`: Ctrl+S makes the
+/// mod and saves the sections into it.
+fn begin_new_mod(editor: &mut Editor, id: String, doc: SectionsDoc, said: &str) {
+    let s = &mut editor.sections;
+    s.open = true;
+    s.doc = doc;
+    s.unread = None;
+    s.selected = 0;
+    s.stale = true;
+    s.started = Some(id.clone());
+    editor.message = format!("sections: {said}; Ctrl+S makes the mod {id} and saves them into it");
+    editor.mod_id = id;
+}
+
+/// Starts new sections in a new mod, from the stage's own look: one plain section to add to.
+fn start_new(editor: &mut Editor) {
+    if editor.sections.unsaved() {
+        editor.refuse("sections: save or undo the changes first: a new start replaces these");
+        return;
+    }
+    match new_mod_id(&editor.sections.new_mod_name) {
+        Ok(id) => begin_new_mod(
+            editor,
+            id,
+            SectionsDoc::new(),
+            "started from the stage's own look",
+        ),
+        Err(why) => editor.refuse(format!("sections: {why}")),
+    }
+}
+
+/// Puts the sections being edited into a new mod, which then holds them (the mod they came from
+/// is not changed).
+fn copy_into_new(editor: &mut Editor) {
+    let id = match new_mod_id(&editor.sections.new_mod_name) {
+        Ok(id) => id,
+        Err(why) => return editor.refuse(format!("sections: {why}")),
+    };
+    if editor.sections.doc.is_plain() {
+        editor
+            .refuse("sections: there is nothing to copy: the stage's own look is the only section");
+        return;
+    }
+    let doc = editor.sections.doc.copied();
+    begin_new_mod(editor, id, doc, "copied");
+}
+
+/// The list of mods that hold sections for the stage: which one is edited and which one the race
+/// uses; and the way to start new sections in a mod of their own.
 fn chooser(ui: &Ui, editor: &mut Editor) {
-    if editor.sections.choices.len() < 2 {
+    if !matches!(editor.target, Target::Edits) {
         return;
     }
     ui.separator_with_text("Mods with sections for this stage");
     let mut picked = None;
+    if editor.sections.choices.is_empty() {
+        ui.text_disabled("No mod has sections for this stage yet.");
+    }
     for c in &editor.sections.choices {
         let count = match &c.count {
             Ok(1) => "1 section".to_owned(),
@@ -156,9 +225,42 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
         }
     }
     ui.text_disabled(
-    "Click a mod to load its sections for editing; Ctrl+S saves into the mod chosen. The race reads \
-     the first mod in force that has them (the mods page says which is left out).",
-);
+        "Click a mod to load its sections for editing; Ctrl+S saves into the mod chosen. The race reads \
+         the first mod in force that has them (the mods page says which is left out).",
+    );
+    if let Some(started) = editor.sections.started.clone()
+        && editor.mod_id == started
+        && !editor
+            .sections
+            .choices
+            .iter()
+            .any(|c| c.holder.id == started)
+    {
+        ui.text_wrapped(format!(
+            "Editing the new mod {started}: it is made when you save (Ctrl+S)."
+        ));
+    }
+    ui.separator_with_text("A new mod");
+    ui.set_next_item_width(-1.0);
+    ui.input_text("##new_mod_name", &mut editor.sections.new_mod_name)
+        .hint("name of the new mod")
+        .build();
+    if ui.button("Start from the stage's own (a new mod)") {
+        start_new(editor);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Drops the sections shown and opens one plain section in the stage's own look; Ctrl+S saves what you add into the new mod.",
+        );
+    }
+    if ui.button("Copy into a new mod") {
+        copy_into_new(editor);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "The sections being edited, put into the new mod as they are; the mod they came from keeps its own.",
+        );
+    }
     if let Some(id) = picked {
         choose(editor, &id);
     }
@@ -214,6 +316,10 @@ pub struct State {
     sources: Vec<Source>,
     /// What the stage had when it was opened could not be read (the reason).
     pub unread: Option<String>,
+    /// The name typed for a new mod.
+    new_mod_name: String,
+    /// The new mod the window started (not on disk until the first save).
+    started: Option<String>,
 }
 
 impl State {
@@ -253,6 +359,8 @@ impl State {
             blend_over: FIRST_BLEND as i32,
             sources: Vec::new(),
             unread,
+            new_mod_name: String::new(),
+            started: None,
         }
     }
 
@@ -406,7 +514,9 @@ pub(super) fn plan(editor: &Editor) -> Result<Plan, String> {
         && !matches!(plan, Plan::Nothing)
         && let Some(holder) = crate::mods::edit_sections_holder(editor.stage)
             .filter(|holder| *holder != editor.mod_id)
-        // A mod that has sections for the stage already is edited in place, which clashes with nothing.
+        // A mod that has sections for the stage already is edited in place, which clashes with nothing;
+        // nor does one the window started (the race leaves out whichever comes later).
+        && editor.sections.started.as_deref() != Some(editor.mod_id.as_str())
         && !editor
             .sections
             .choices
@@ -447,11 +557,35 @@ pub(super) fn commit(
         Plan::Write(files) => super::save::save_sections(&editor.mod_id, at, Some(files), &held)?,
     };
     match plan {
-        Plan::Write(files) => editor.sections.doc.mark_saved(&files),
+        Plan::Write(files) => {
+            editor.sections.doc.mark_saved(&files);
+            list_saved_mod(editor);
+        }
         _ => editor.sections.doc = SectionsDoc::new(),
     }
     editor.sections.stale = true;
     Ok(Some(done))
+}
+
+/// The mod the sections were just saved into is in the list of mods that hold them, with their
+/// number (a mod made now is not known to the game before the editor closes).
+fn list_saved_mod(editor: &mut Editor) {
+    let count = Ok(editor.sections.doc.items().len());
+    let id = editor.mod_id.clone();
+    let s = &mut editor.sections;
+    match s.choices.iter_mut().find(|c| c.holder.id == id) {
+        Some(c) => c.count = count,
+        None => s.choices.push(Choice {
+            holder: crate::mods::SectionsHolder {
+                name: id.clone(),
+                id,
+                archive: false,
+                race_uses: false,
+                why: "the race does not read it yet: switch the mod on in the advanced options (the game sees it when the editor is closed)".to_owned(),
+            },
+            count,
+        }),
+    }
 }
 
 /// The click that picks a checkpoint from the route, while the window asks for one. True: it was

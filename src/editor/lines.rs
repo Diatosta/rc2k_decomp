@@ -12,8 +12,10 @@ use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::image::{MARKER, Point, UNIT, dword, is_drawn};
 use rc2k_core::stage_edit::lines::{
-    Fence, Ground, Line, LinePoint, Made, Poles, Spec, build_fence, build_poles, nearest_segment,
+    Fence, Ground, Line, LinePoint, Made, Poles, Spec, build_fence, build_poles, fence_follow,
+    nearest_segment, resample,
 };
+use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
@@ -33,6 +35,8 @@ const OTHER: [f32; 4] = [0.75, 0.75, 0.75, 0.6];
 const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// A fence line that snaps to the ground's corners: its points and the way along the ground's edges.
+const SNAPPED: [f32; 4] = [0.25, 0.9, 1.0, 1.0];
 /// How far apart the curve is drawn, in metres.
 const DRAWN_STEP: f64 = 1.0;
 /// The most samples of one line drawn.
@@ -67,6 +71,9 @@ pub struct LineTool {
     pub road: bool,
     /// The ground, as the course was when it was found.
     ground: Option<(u32, Arc<Ground>)>,
+    /// The ground's corners and edges for a line that snaps to them: the course's revision and the
+    /// line's number it was found for.
+    graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
 }
@@ -121,6 +128,53 @@ fn level_of(editor: &Editor) -> f64 {
 /// The line being edited.
 fn current(editor: &Editor) -> Option<&Line> {
     editor.session.line(editor.lines.current?)
+}
+
+/// Whether a face of the course may be cut by line `line` (and so carry a wall bit for it): a face of
+/// the stage's file that is drawn and not taken away, or taken away by the line itself.
+fn cuttable<'a>(editor: &'a Editor, line: &Line) -> impl Fn(u32) -> bool + 'a {
+    let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
+    let base = editor.session.base().faces;
+    move |face: u32| {
+        face < base
+            && editor.image.faces.get(face as usize).is_some_and(is_drawn)
+            && (!editor.session.is_removed(face) || replaced.contains(&face))
+    }
+}
+
+/// The corners and edges of the ground line `line` may snap to, found again after an edit.
+fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
+    if let Some((revision, id, graph)) = &editor.lines.graph
+        && *revision == editor.course_revision
+        && *id == line.id
+    {
+        return graph.clone();
+    }
+    let graph = Arc::new(CornerGraph::new(
+        &editor.image,
+        &editor.image.point_users(),
+        &cuttable(editor, line),
+    ));
+    editor.lines.graph = Some((editor.course_revision, line.id, graph.clone()));
+    graph
+}
+
+/// Line `line`'s fence settings when it is a fence that snaps to the ground's corners.
+fn snapping(line: &Line) -> Option<Fence> {
+    match line.spec {
+        Spec::Fence(f) if f.snap => Some(f),
+        _ => None,
+    }
+}
+
+/// The place (millimetres) of the corner of the ground nearest to `at` within the fence's reach.
+fn corner_of(graph: &CornerGraph, fence: &Fence, at: [i32; 2]) -> Option<[i32; 2]> {
+    let metres = [f64::from(at[0]) / 1000.0, f64::from(at[1]) / 1000.0];
+    let (_, c) = graph.corner_near(metres, f64::from(fence.reach) / 1000.0)?;
+    Some([
+        (c[0] * 1000.0).round() as i32,
+        (c[1] * 1000.0).round() as i32,
+    ])
 }
 
 /// Makes the lines `after` (one step).
@@ -234,6 +288,17 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             outline(ui, screen, editor, bytes, FLAGGED);
         }
     }
+    // The line being edited, when it snaps to the ground's corners: where its points go and the way
+    // it follows the ground's edges, as Apply would build it.
+    let followed = current(editor).cloned().and_then(|l| {
+        let fence = snapping(&l)?;
+        let shown = Line {
+            points: shown_points(editor, &l),
+            ..l.clone()
+        };
+        let graph = graph_of(editor, &l);
+        Some(fence_follow(&shown, &fence, &graph))
+    });
     let list = ui.get_background_draw_list();
     let scale = ui.current_font_size() / 13.0;
     for line in editor.session.lines() {
@@ -243,7 +308,32 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             points: shown_points(editor, line),
             ..line.clone()
         };
-        let path = shown.path(DRAWN_STEP.max(shown.path_length() / MOST_DRAWN as f64));
+        let follow = followed.as_ref().filter(|_| mine);
+        if let Some(follow) = follow {
+            for pair in follow.places.windows(2) {
+                // Along an edge between two corners: the snapped colour; elsewhere the line's own.
+                let tone = if pair[0].0.is_some() && pair[1].0.is_some() {
+                    SNAPPED
+                } else {
+                    colour
+                };
+                let mut last: Option<Point> = None;
+                for p in resample(&[pair[0].1, pair[1].1], DRAWN_STEP) {
+                    let here = draped(&ground, p);
+                    if let Some(before) = last
+                        && let Some((a, b)) = screen.segment(before, here)
+                    {
+                        list.add_line(a, b, tone).thickness(2.0 * scale).build();
+                    }
+                    last = Some(here);
+                }
+            }
+        }
+        let path = if follow.is_some() {
+            Vec::new()
+        } else {
+            shown.path(DRAWN_STEP.max(shown.path_length() / MOST_DRAWN as f64))
+        };
         let mut last: Option<Point> = None;
         for p in &path {
             let y = ground.at(p[0], p[1]).map_or_else(
@@ -264,11 +354,26 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         let r = ui.current_font_size() * 0.35;
         for (k, p) in shown.points.iter().enumerate() {
-            let Some(at) = screen.on_window(world(&ground, p, 0.15)) else {
+            let spot = match follow.and_then(|f| f.points.get(k).copied().flatten()) {
+                Some([x, z]) => LinePoint {
+                    x: (x * 1000.0).round() as i32,
+                    z: (z * 1000.0).round() as i32,
+                    ..*p
+                },
+                None => *p,
+            };
+            let Some(at) = screen.on_window(world(&ground, &spot, 0.15)) else {
                 continue;
             };
             let chosen = mine && editor.lines.selected.contains(&k);
-            let tone = if chosen { CHOSEN } else { colour };
+            let on_corner = follow.is_some_and(|f| f.points.get(k).is_some_and(Option::is_some));
+            let tone = if chosen {
+                CHOSEN
+            } else if on_corner {
+                SNAPPED
+            } else {
+                colour
+            };
             list.add_rect([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], tone)
                 .filled(chosen)
                 .thickness(2.0)
@@ -301,6 +406,19 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             list.add_text([at[0] + r * 1.4, at[1] + r], colour, line.label());
         }
     }
+}
+
+/// The place `p` (metres) on the ground, a little above it, for drawing.
+fn draped(ground: &Ground, p: [f64; 2]) -> Point {
+    let y = ground.at(p[0], p[1]).map_or_else(
+        || (ground.floor() * f64::from(UNIT)).round() as i32,
+        |g| (g.0 * f64::from(UNIT)).round() as i32,
+    );
+    [
+        (p[0] * f64::from(UNIT)).round() as i32,
+        y.saturating_add(fixed_point(150)),
+        (p[1] * f64::from(UNIT)).round() as i32,
+    ]
 }
 
 /// The window's pixels the mouse must be within to take a point or a curve.
@@ -388,11 +506,20 @@ pub(super) fn release(editor: &mut Editor) {
         return;
     }
     let count = drag.points.len();
+    let snap = current(editor)
+        .cloned()
+        .and_then(|l| snapping(&l).map(|f| (graph_of(editor, &l), f)));
     edit(editor, |line, _| {
         for &(k, [x, z]) in &drag.points {
             if let Some(p) = line.points.get_mut(k) {
                 p.x = x.saturating_add(drag.offset[0]);
                 p.z = z.saturating_add(drag.offset[1]);
+                if let Some((graph, fence)) = &snap
+                    && let Some([x, z]) = corner_of(graph, fence, [p.x, p.z])
+                {
+                    p.x = x;
+                    p.z = z;
+                }
             }
         }
     });
@@ -414,7 +541,13 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         return;
     };
     let metres = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
-    let point = LinePoint::new(place[0], place[1]);
+    let mut point = LinePoint::new(place[0], place[1]);
+    if let Some(line) = current(editor).cloned()
+        && let Some(fence) = snapping(&line)
+        && let Some([x, z]) = corner_of(&graph_of(editor, &line), &fence, place)
+    {
+        point = LinePoint::new(x, z);
+    }
     if let Some(line) = current(editor) {
         // Near the curve: the point goes into it, there.
         let wide = screen
@@ -467,6 +600,12 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         })
     };
     let mut line = Line::new(id, spec);
+    if let Some(fence) = snapping(&line) {
+        let graph = graph_of(editor, &line);
+        if let Some([x, z]) = corner_of(&graph, &fence, place) {
+            point = LinePoint::new(x, z);
+        }
+    }
     line.points.push(point);
     let mut lines = editor.session.lines().to_vec();
     lines.push(line);
@@ -665,13 +804,7 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
     let ground = ground_for(editor, &line);
     let (made, tables, mut notes) = match line.spec {
         Spec::Fence(f) => {
-            let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
-            let base = editor.session.base().faces;
-            let cuttable = |face: u32| {
-                face < base
-                    && editor.image.faces.get(face as usize).is_some_and(is_drawn)
-                    && (!editor.session.is_removed(face) || replaced.contains(&face))
-            };
+            let cuttable = cuttable(editor, &line);
             let named: HashSet<u32> = editor
                 .image
                 .faces
@@ -777,12 +910,25 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         );
         return;
     }
-    let built = match road_line::build(line, &road) {
+    let mut built = match road_line::build(line, &road) {
         Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {}", why.0));
             return;
         }
+    };
+    // The ground sculpted since the stage was made is laid over the new ground (the faces of the
+    // road's ground look are the ground; a road with the ground's look for its road itself cannot be
+    // told apart from it, and is made flat).
+    let sculpted = if road.ground == road.road {
+        0
+    } else {
+        rc2k_core::stage_edit::sculpt::carry_heights(
+            &editor.image,
+            &mut built.image,
+            &road.ground,
+            rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
+        )
     };
     let made = || -> Result<_, String> {
         let extras = editor.extras_to_save()?;
@@ -830,8 +976,13 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             };
             editor.reapply_lines = others;
             editor.refusal = None;
+            let carried = if sculpted == 0 {
+                String::new()
+            } else {
+                format!("; {sculpted} point(s) of the sculpted ground carried over")
+            };
             editor.message = format!(
-                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}; Save keeps it (this step has no Ctrl+Z)",
+                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{carried}; Save keeps it (this step has no Ctrl+Z)",
                 line.label(),
                 built.length,
                 built.span,
@@ -1049,6 +1200,29 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
     if ui.checkbox("Solid: the car meets a wall", &mut solid) {
         edit(editor, |l, _| {
             l.spec = Spec::Fence(Fence { solid, ..fence });
+        });
+    }
+    let mut snap = fence.snap;
+    if ui.checkbox("Snap to the ground's corners", &mut snap) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence { snap, ..fence });
+        });
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Each point goes to the nearest corner of the ground within the reach, and between two \
+             points the fence follows the ground's edges, so that it cuts no face. Shown in blue \
+             before Apply.",
+        );
+    }
+    if fence.snap
+        && let Some(mm) = metres_field(ui, "Reach (m)##fencer", fence.reach)
+    {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence {
+                reach: mm.clamp(LEAST_REACH, MOST_REACH),
+                ..fence
+            });
         });
     }
     let _ = line;

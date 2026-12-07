@@ -1,21 +1,24 @@
 //! The wall a solid fence makes: the game finds a wall where a probe of the car passes between two
-//! ground faces that carry the two wall bits between them, so a fence line over the ground is made
-//! solid by cutting the ground faces it crosses along it. Each face is taken apart into its two
-//! triangles, the triangles the line crosses are cut into pieces along the line (the pieces on its
-//! left carry one wall bit and those on its right the other, and the others none), and the pieces
-//! take the place of the face.
+//! ground faces that carry the two wall bits between them. Where the fence line runs along edges the
+//! ground faces already have (`lines_snap`), the faces beside those edges are made again as they were
+//! with the bits: nothing of the ground is cut. The rest of the line cuts the ground faces it crosses:
+//! each face is taken apart into its two triangles, the triangles the line crosses are cut into pieces
+//! along the line (the pieces on its left carry one wall bit and those on its right the other, and the
+//! others none), and the pieces take the place of the face.
 //!
-//! The line is a polyline. Each of its segments owns a slab of the ground: the strip between the
-//! planes through its two ends that bisect the turns there. A triangle is cut by the slabs one
-//! after the other, and the part of a slab on each side of the segment is a piece. Where a bend is
+//! A run of the line to cut is a polyline. Each of its segments owns a slab of the ground: the strip
+//! between the planes through its two ends that bisect the turns there. A triangle is cut by the slabs
+//! one after the other, and the part of a slab on each side of the segment is a piece. Where a bend is
 //! so sharp that slabs overlap (the inner side of a corner) the part in both belongs to the first,
-//! so a wall may have a gap there: gentle curves are what it is for.
+//! so a wall may have a gap there: gentle curves are what it is for. A straight stretch is one
+//! segment (the line is simplified first), so a face is cut once by it, not once for every few metres.
 //!
 //! A piece's picture is its face's, drawn over the piece's three corners, so the picture of a cut
 //! triangle is squeezed to fit its pieces.
 
 use super::image::{CourseImage, Point, UNIT, dword};
 use super::lines::Made;
+use super::lines_snap::{EdgeSeg, snap, split};
 use super::look::{AddedFace, Look, WALL_A, WALL_B};
 use super::over::WAY_BITS;
 use std::collections::HashMap;
@@ -170,12 +173,27 @@ impl Slabs {
         self.at.len() - 1
     }
 
-    /// The pieces of a triangle cut along the line, each with the wall bit it carries; `None` when
-    /// the line does not cross the triangle.
-    fn cut(&self, tri: &Triangle) -> Option<Pieces> {
-        let start: Vec<Vertex> = (0..3)
-            .map(|k| vertex(tri, std::array::from_fn(|j| f64::from(u8::from(j == k)))))
-            .collect();
+    /// The pieces of the triangle's `pieces` (convex parts of it with the bits they carry) cut
+    /// along the line: a piece the line crosses is replaced by its two sides, the others stay.
+    /// `None` when the line crosses none.
+    fn cut_pieces(&self, tri: &Triangle, pieces: Pieces) -> Option<Pieces> {
+        let mut out: Pieces = Vec::new();
+        let mut crossed = false;
+        for (poly, carried) in pieces {
+            let (parts, was) = self.cut_polygon(tri, poly);
+            crossed |= was;
+            out.extend(
+                parts
+                    .into_iter()
+                    .map(|(p, bit)| (p, if bit == Bit::None { carried } else { bit })),
+            );
+        }
+        crossed.then_some(out)
+    }
+
+    /// The parts of one convex polygon of the triangle cut by the slabs, and whether the line
+    /// crosses it.
+    fn cut_polygon(&self, tri: &Triangle, start: Vec<Vertex>) -> (Pieces, bool) {
         let mut remaining = vec![start];
         let mut pieces: Pieces = Vec::new();
         let mut crossed = false;
@@ -213,7 +231,7 @@ impl Slabs {
             remaining = next;
         }
         pieces.extend(remaining.into_iter().map(|q| (q, Bit::None)));
-        crossed.then_some(pieces)
+        (pieces, crossed)
     }
 }
 
@@ -242,20 +260,79 @@ pub struct Cut {
     pub named: usize,
 }
 
-/// Cuts the ground faces `candidates` (numbers of faces of `image` that may be cut) that the path
-/// crosses: `made` gets the pieces as faces and the faces cut in `replaces`. The pieces' new points
-/// are numbered from `first_point`. `named` holds the faces the markers of the course name.
+/// The whole of a triangle as the one piece of it, with no wall bit.
+fn whole(tri: &Triangle) -> Pieces {
+    let corners = (0..3)
+        .map(|k| vertex(tri, std::array::from_fn(|j| f64::from(u8::from(j == k)))))
+        .collect();
+    vec![(corners, Bit::None)]
+}
+
+/// The triangle cut along every run of the line, one after the other; `None` when none crosses it.
+fn cut_by_runs(runs: &[Slabs], tri: &Triangle) -> Option<Pieces> {
+    let mut pieces: Option<Pieces> = None;
+    for slabs in runs {
+        let start = pieces.clone().unwrap_or_else(|| whole(tri));
+        if let Some(cut) = slabs.cut_pieces(tri, start) {
+            pieces = Some(cut);
+        }
+    }
+    pieces
+}
+
+/// The wall bits a piece of `face` takes from the stretches of the line that are edges of the
+/// ground: a piece with two corners on such an edge is beside the line, on the side its face is.
+fn edge_bits(edges: &[EdgeSeg], face: u32, corners: [&Vertex; 3]) -> u16 {
+    let on = |e: &EdgeSeg, v: &Vertex| -> bool {
+        let d = [e.to[0] - e.from[0], e.to[1] - e.from[1]];
+        let length = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        if length < 1.0e-12 {
+            return false;
+        }
+        let off = ((v.x - e.from[0]) * d[1] - (v.z - e.from[1]) * d[0]).abs() / length;
+        let t = ((v.x - e.from[0]) * d[0] + (v.z - e.from[1]) * d[1]) / (length * length);
+        off < EDGE_REACH && (-EDGE_REACH..=1.0 + EDGE_REACH).contains(&t)
+    };
+    let mut bits = 0;
+    for e in edges.iter().filter(|e| e.left == face || e.right == face) {
+        if corners.iter().filter(|v| on(e, v)).count() >= 2 {
+            bits |= if e.left == face { WALL_A } else { WALL_B };
+        }
+    }
+    bits
+}
+
+/// How near, in metres, a piece's corner is to an edge for the corner to be on it.
+const EDGE_REACH: f64 = 1.0e-4;
+
+/// Makes the line `path` a wall over the ground faces `candidates` (numbers of faces of `image`
+/// that may be changed): along the edges the faces already have, where the line runs along them
+/// (`lines_snap`), the faces beside the edge are made again with the wall bits; the rest of the line
+/// cuts the faces it crosses. `route`, when the line has been made to follow the ground's edges
+/// (`lines_follow`), is its places, used in place of finding the edges along `path`. `made` gets the new faces and the faces replaced in `replaces`. The
+/// pieces' new points are numbered from `first_point`. `named` holds the faces the markers of the
+/// course name.
 pub fn cut_ground(
     path: &[[f64; 2]],
+    route: Option<&[(Option<u32>, [f64; 2])]>,
     candidates: &[u32],
     image: &CourseImage,
     named: &std::collections::HashSet<u32>,
     first_point: u32,
     made: &mut Made,
 ) -> Cut {
-    let Some(slabs) = Slabs::of(path) else {
-        return Cut::default();
+    let users = image.point_users();
+    let usable: std::collections::HashSet<u32> = candidates.iter().copied().collect();
+    let on = |f: u32| usable.contains(&f);
+    let snapped = match route {
+        Some(places) => split(places, image, &users, &on),
+        None => snap(path, image, &users, &on),
     };
+    let runs: Vec<Slabs> = snapped.runs.iter().filter_map(|r| Slabs::of(r)).collect();
+    if runs.is_empty() && snapped.edges.is_empty() {
+        return Cut::default();
+    }
+    let along_edges = snapped.bits();
     let mut done = Cut::default();
     // New points by place, so that pieces that meet share a point.
     let mut places: HashMap<Point, u32> = made
@@ -288,10 +365,21 @@ pub fn cut_ground(
                     let m = metres(corners[h[j]]);
                     [m[0], m[2]]
                 });
-                slabs.cut(&tri)
+                cut_by_runs(&runs, &tri)
             })
             .collect();
         if cuts.iter().all(Option::is_none) {
+            // Not crossed: a face beside an edge of the line is made again as it was with its bit.
+            if let Some(&bits) = along_edges.get(&number) {
+                let mut face = AddedFace::of(bytes);
+                face.look.switches |= bits;
+                made.faces.push(face);
+                made.replaces.push(number);
+                done.faces += 1;
+                if named.contains(&number) {
+                    done.named += 1;
+                }
+            }
             continue;
         }
         done.faces += 1;
@@ -370,12 +458,13 @@ pub fn cut_ground(
                         }
                     })
                 };
-                let switches = (half_look.switches & !(WALL_A | WALL_B))
+                let switches = ((half_look.switches & !(WALL_A | WALL_B))
                     | match bit {
                         Bit::None => half_look.switches & (WALL_A | WALL_B),
                         Bit::Left => WALL_A,
                         Bit::Right => WALL_B,
-                    };
+                    })
+                    | edge_bits(&snapped.edges, number, vs);
                 let mut face = AddedFace::new(
                     Look {
                         kind: (half_look.kind & !7) | order as u8,
@@ -422,4 +511,117 @@ pub fn cut_ground(
     }
     made.replaces.sort_unstable();
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::{FACE, HEADER, UNIT, set_dword};
+    use super::*;
+
+    /// A flat course of `nx` by `nz` quads of 10 metres from the origin, with the corners shared.
+    fn grid(nx: u32, nz: u32) -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        for j in 0..=nz {
+            for i in 0..=nx {
+                image
+                    .points
+                    .push([i as i32 * 10 * UNIT, 50 * UNIT, j as i32 * 10 * UNIT]);
+            }
+        }
+        let at = |i: u32, j: u32| j * (nx + 1) + i;
+        for j in 0..nz {
+            for i in 0..nx {
+                let mut quad = [0u8; FACE];
+                quad[1] = 3;
+                for (k, p) in [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    set_dword(&mut quad, 4 + 4 * k, p);
+                }
+                image.faces.push(quad);
+            }
+        }
+        image
+    }
+
+    fn run(image: &CourseImage, path: &[[f64; 2]]) -> (Made, Cut) {
+        let candidates: Vec<u32> = (0..image.faces.len() as u32).collect();
+        let mut made = Made::default();
+        let cut = cut_ground(
+            path,
+            None,
+            &candidates,
+            image,
+            &std::collections::HashSet::new(),
+            image.points.len() as u32,
+            &mut made,
+        );
+        (made, cut)
+    }
+
+    #[test]
+    fn a_line_made_to_follow_the_edges_cuts_nothing_from_clicks_off_the_corners() {
+        use super::super::lines_follow::CornerGraph;
+        let image = grid(3, 3);
+        let users = image.point_users();
+        let graph = CornerGraph::new(&image, &users, &|_| true);
+        // Two clicks 1.5 m and 2 m off the corners, too far for the plain snap's 0.3 m.
+        let followed = graph.follow(&[[11.5, 0.8], [8.0, 29.0]], 3.0);
+        let candidates: Vec<u32> = (0..image.faces.len() as u32).collect();
+        let mut made = Made::default();
+        let path: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
+        let cut = cut_ground(
+            &path,
+            Some(&followed.places),
+            &candidates,
+            &image,
+            &std::collections::HashSet::new(),
+            image.points.len() as u32,
+            &mut made,
+        );
+        assert_eq!(cut.faces, 6);
+        assert!(made.points.is_empty(), "{:?}", made.points);
+        assert!(made.faces.iter().all(|f| f.corners() == 4));
+    }
+
+    #[test]
+    fn a_line_along_edges_changes_only_the_bits_of_the_faces_beside_it() {
+        let image = grid(3, 3);
+        let (made, cut) = run(&image, &[[10.0, 0.0], [10.0, 30.0]]);
+        assert_eq!(cut.faces, 6);
+        assert_eq!(made.replaces, vec![0, 1, 3, 4, 6, 7]);
+        assert!(made.points.is_empty(), "no point is made");
+        for (face, n) in made.faces.iter().zip(&made.replaces) {
+            let old = AddedFace::of(&image.faces[*n as usize]);
+            assert_eq!(face.points, old.points);
+            let bit = if n % 3 == 0 { WALL_A } else { WALL_B };
+            assert_eq!(face.look.switches, bit);
+            assert_eq!(face.look.texture, old.look.texture);
+            assert_eq!(face.lights, old.lights);
+        }
+    }
+
+    #[test]
+    fn a_straight_line_across_a_face_cuts_it_in_few_pieces() {
+        let image = grid(3, 3);
+        // Along z 5, from x 1 to x 29: sampled every 2 metres, as the editor does.
+        let path: Vec<[f64; 2]> = (0..=14).map(|k| [1.0 + 2.0 * f64::from(k), 5.0]).collect();
+        let (made, cut) = run(&image, &path);
+        assert_eq!(cut.faces, 3);
+        // A quad is two triangles; the line splits each into two or three parts, and its two ends cut the
+        // faces they are in once more (the old way cut a slab for every two metres of the line).
+        assert!(made.faces.len() <= 26, "{} pieces", made.faces.len());
+        let bits = |b: u16| {
+            made.faces
+                .iter()
+                .filter(|f| f.look.switches & (WALL_A | WALL_B) == b)
+                .count()
+        };
+        assert!(bits(WALL_A) > 0 && bits(WALL_B) > 0);
+    }
 }

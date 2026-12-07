@@ -1,0 +1,288 @@
+//! A fence line that snaps to the ground's corners: each point of the line goes to the nearest
+//! corner of the ground within a reach, and between two such corners the line follows the ground's
+//! own edges (the shortest way along them, preferring the way the line goes), so that the wall
+//! stands on edges the faces already have and divides nothing (`lines_snap`).
+
+use super::image::{CourseImage, PointUsers};
+use super::lines_snap::{faces_of_edge, is_ground, place, ring_edges};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+/// The default reach, in millimetres, within which a point of a line is taken to a corner.
+pub const DEFAULT_REACH: i32 = 3000;
+/// The least and the most reach, in millimetres.
+pub const LEAST_REACH: i32 = 100;
+pub const MOST_REACH: i32 = 20_000;
+/// The cell of the corner index, in metres.
+const CELL: f64 = 8.0;
+/// How much dearer a way along the ground's edges may be than the straight line between its ends
+/// (a factor), and the slack added to that, in metres, before the search gives up.
+const DETOUR: f64 = 4.0;
+const SLACK: f64 = 30.0;
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+}
+
+/// The corners of the ground that edges join, with the edges: an edge counts where exactly two
+/// faces that may carry a wall bit have it between them (the edges a wall can stand on).
+pub struct CornerGraph {
+    at: HashMap<u32, [f64; 2]>,
+    next: HashMap<u32, Vec<u32>>,
+    index: HashMap<(i32, i32), Vec<u32>>,
+}
+
+/// A line made to follow the ground.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Followed {
+    /// The line's places in order: a corner's point number where it is on one, and its place in
+    /// metres. Two corners next to each other are joined by an edge, except where `loose` counts.
+    pub places: Vec<(Option<u32>, [f64; 2])>,
+    /// Where each of the line's own points went: to a corner, or nowhere (`None`).
+    pub points: Vec<Option<[f64; 2]>>,
+    /// The points that no corner was within reach of, and the stretches between two corners that
+    /// no edges join (the fence cuts the ground there).
+    pub loose: usize,
+}
+
+impl CornerGraph {
+    /// The graph of the ground of `image`; `usable` says which faces may carry a wall bit.
+    pub fn new(image: &CourseImage, users: &PointUsers, usable: &dyn Fn(u32) -> bool) -> Self {
+        let mut graph = CornerGraph {
+            at: HashMap::new(),
+            next: HashMap::new(),
+            index: HashMap::new(),
+        };
+        let mut seen: HashSet<(u32, u32)> = HashSet::new();
+        for f in 0..image.faces.len() as u32 {
+            let bytes = &image.faces[f as usize];
+            if !usable(f) || !is_ground(image, bytes) {
+                continue;
+            }
+            for (u, w) in ring_edges(&image.corner_numbers(bytes)) {
+                if u == w
+                    || !seen.insert((u.min(w), u.max(w)))
+                    || faces_of_edge(image, users, usable, (u, w)).is_none()
+                {
+                    continue;
+                }
+                for (a, b) in [(u, w), (w, u)] {
+                    graph.next.entry(a).or_default().push(b);
+                    graph.at.entry(a).or_insert_with(|| place(image, a));
+                }
+            }
+        }
+        let mut cells: Vec<(u32, [f64; 2])> = graph.at.iter().map(|(&k, &v)| (k, v)).collect();
+        cells.sort_by_key(|c| c.0);
+        for (k, p) in cells {
+            graph.index.entry(cell(p)).or_default().push(k);
+        }
+        graph
+    }
+
+    /// The nearest corner within `reach` metres of `from`.
+    pub fn corner_near(&self, from: [f64; 2], reach: f64) -> Option<(u32, [f64; 2])> {
+        let span = (reach / CELL).ceil() as i32;
+        let (cx, cz) = cell(from);
+        let mut best: Option<(f64, u32)> = None;
+        for i in cx - span..=cx + span {
+            for j in cz - span..=cz + span {
+                for &k in self.index.get(&(i, j)).into_iter().flatten() {
+                    let d = distance(self.at[&k], from);
+                    if d <= reach && best.is_none_or(|b| d < b.0 || (d == b.0 && k < b.1)) {
+                        best = Some((d, k));
+                    }
+                }
+            }
+        }
+        best.map(|(_, k)| (k, self.at[&k]))
+    }
+
+    /// The corners along the cheapest way over edges from corner `from` to corner `to`, both
+    /// ends included: a step costs its length, more the more it turns away from the way from
+    /// `from` to `to`. `None` when no way is not far longer than the straight line.
+    pub fn route(&self, from: u32, to: u32) -> Option<Vec<u32>> {
+        let (a, b) = (*self.at.get(&from)?, *self.at.get(&to)?);
+        let chord = distance(a, b);
+        if chord < 1.0e-9 {
+            return None;
+        }
+        let way = [(b[0] - a[0]) / chord, (b[1] - a[1]) / chord];
+        let limit = chord * DETOUR + SLACK;
+        let mut best: HashMap<u32, f64> = HashMap::from([(from, 0.0)]);
+        let mut came: HashMap<u32, u32> = HashMap::new();
+        // Costs are not negative, so their bit patterns order like the numbers.
+        let mut open: BinaryHeap<Reverse<(u64, u32)>> = BinaryHeap::new();
+        open.push(Reverse((0.0f64.to_bits(), from)));
+        while let Some(Reverse((bits, k))) = open.pop() {
+            let cost = f64::from_bits(bits);
+            if k == to {
+                let mut path = vec![to];
+                while let Some(&before) = came.get(&path[path.len() - 1]) {
+                    path.push(before);
+                }
+                path.reverse();
+                return Some(path);
+            }
+            if cost > best.get(&k).copied().unwrap_or(f64::MAX) || cost > limit {
+                continue;
+            }
+            let here = self.at[&k];
+            for &n in self.next.get(&k).into_iter().flatten() {
+                let there = self.at[&n];
+                let length = distance(here, there);
+                if length < 1.0e-12 {
+                    continue;
+                }
+                let toward =
+                    ((there[0] - here[0]) * way[0] + (there[1] - here[1]) * way[1]) / length;
+                let total = cost + length * (2.0 - toward);
+                if total < best.get(&n).copied().unwrap_or(f64::MAX) {
+                    best.insert(n, total);
+                    came.insert(n, k);
+                    open.push(Reverse((total.to_bits(), n)));
+                }
+            }
+        }
+        None
+    }
+
+    /// The line through `points` (places in metres) made to follow the ground: each point taken to
+    /// the nearest corner within `reach` metres, and the corners of two such points joined by the
+    /// way along the edges.
+    pub fn follow(&self, points: &[[f64; 2]], reach: f64) -> Followed {
+        let nodes: Vec<Option<(u32, [f64; 2])>> =
+            points.iter().map(|&p| self.corner_near(p, reach)).collect();
+        let mut out = Followed {
+            points: nodes.iter().map(|n| n.map(|n| n.1)).collect(),
+            ..Followed::default()
+        };
+        let push = |out: &mut Followed, id: Option<u32>, at: [f64; 2]| {
+            let same = out.places.last().is_some_and(|l| match (l.0, id) {
+                (Some(a), Some(b)) => a == b,
+                _ => distance(l.1, at) < 1.0e-9,
+            });
+            if !same {
+                out.places.push((id, at));
+            }
+        };
+        for (k, node) in nodes.iter().enumerate() {
+            let (id, at) = match node {
+                Some((id, at)) => (Some(*id), *at),
+                None => {
+                    out.loose += 1;
+                    (None, points[k])
+                }
+            };
+            if let (Some(Some((before, _))), Some(now)) = (k.checked_sub(1).map(|j| nodes[j]), id)
+                && before != now
+            {
+                match self.route(before, now) {
+                    Some(way) => {
+                        for &c in &way[1..way.len() - 1] {
+                            push(&mut out, Some(c), self.at[&c]);
+                        }
+                    }
+                    None => out.loose += 1,
+                }
+            }
+            push(&mut out, id, at);
+        }
+        out
+    }
+}
+
+fn cell(p: [f64; 2]) -> (i32, i32) {
+    ((p[0] / CELL).floor() as i32, (p[1] / CELL).floor() as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::{FACE, HEADER, UNIT, set_dword};
+    use super::*;
+
+    /// A flat course of `nx` by `nz` quads of 10 metres from the origin, with the corners shared.
+    fn grid(nx: u32, nz: u32) -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        for j in 0..=nz {
+            for i in 0..=nx {
+                image
+                    .points
+                    .push([i as i32 * 10 * UNIT, 50 * UNIT, j as i32 * 10 * UNIT]);
+            }
+        }
+        let at = |i: u32, j: u32| j * (nx + 1) + i;
+        for j in 0..nz {
+            for i in 0..nx {
+                let mut quad = [0u8; FACE];
+                quad[1] = 3;
+                for (k, p) in [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    set_dword(&mut quad, 4 + 4 * k, p);
+                }
+                image.faces.push(quad);
+            }
+        }
+        image
+    }
+
+    fn graph(image: &CourseImage) -> CornerGraph {
+        CornerGraph::new(image, &image.point_users(), &|_| true)
+    }
+
+    #[test]
+    fn a_point_goes_to_the_nearest_corner_within_reach_only() {
+        let image = grid(3, 3);
+        let g = graph(&image);
+        assert_eq!(
+            g.corner_near([10.4, 0.3], 3.0).map(|c| c.1),
+            Some([10.0, 0.0])
+        );
+        assert_eq!(g.corner_near([15.0, 15.0], 3.0), None);
+    }
+
+    #[test]
+    fn two_points_near_corners_are_joined_by_edges_that_make_the_line_all_edges() {
+        let image = grid(3, 3);
+        let users = image.point_users();
+        let g = graph(&image);
+        // Two clicks a metre or two off the corners of a straight edge run, 30 m apart.
+        let followed = g.follow(&[[11.5, 0.8], [8.9, 29.0]], 3.0);
+        assert_eq!(followed.loose, 0);
+        let positions: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
+        // The straight way is 4 edges along x 10 (x 10, z 0..30), not a staircase.
+        assert!(
+            positions.iter().all(|p| p[0] == 10.0 || p[0] == 0.0),
+            "{positions:?}"
+        );
+        let split = super::super::lines_snap::split(&followed.places, &image, &users, &|_| true);
+        assert!(split.runs.is_empty(), "{split:?}");
+        assert_eq!(split.edges.len(), followed.places.len() - 1);
+    }
+
+    #[test]
+    fn a_point_far_from_every_corner_stays_and_is_counted() {
+        let image = grid(3, 3);
+        let g = graph(&image);
+        let followed = g.follow(&[[10.0, 0.0], [15.0, 15.0]], 3.0);
+        assert_eq!(followed.loose, 1);
+        assert_eq!(followed.places.last(), Some(&(None, [15.0, 15.0])));
+    }
+
+    #[test]
+    fn the_way_turns_where_the_line_does() {
+        let image = grid(3, 3);
+        let g = graph(&image);
+        let followed = g.follow(&[[10.0, 10.0], [20.0, 20.0]], 1.0);
+        let n = followed.places.len();
+        // Corner to corner over the grid's edges: 2 steps, 3 places (the border's edges, which one face
+        // has, are not walls' places).
+        assert_eq!(n, 3, "{:?}", followed.places);
+    }
+}
