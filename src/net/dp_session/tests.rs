@@ -133,11 +133,11 @@ fn wire_host() -> (Arc<Session>, u16) {
 
 /// The host's next frame with its pings and its word on its mods left out: the test hosts ping
 /// every 20 ms (`Pace::quick`), so a ping may come between any two frames a test reads, and the
-/// mods' offer follows the welcome.
+/// mods' offer and the stage's word follow the welcome.
 fn host_frame(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
     loop {
         let frame = read_frame(stream)?;
-        if frame.first() != Some(&PING) && frame.first() != Some(&MODS) {
+        if !matches!(frame.first(), Some(&PING | &MODS | &STAGE)) {
             return Ok(frame);
         }
     }
@@ -852,5 +852,61 @@ fn a_machine_cannot_have_a_mod_sent_that_is_not_offered_or_ask_for_too_many() {
         })
     });
     assert!(ended);
+    host.close();
+}
+
+#[test]
+fn the_hosts_stage_is_told_when_a_machine_joins_and_when_it_changes() {
+    let (host, port) = wire_host();
+    host.set_stage("mine:ridge");
+    let early = joined_guest(port);
+    wait_until(|| early.stage() == "mine:ridge");
+    // A change reaches the machines that are there, and a machine that joins after is told it.
+    host.set_stage("");
+    wait_until(|| early.stage().is_empty());
+    host.set_stage("mine:flat");
+    let late = joined_guest(port);
+    wait_until(|| late.stage() == "mine:flat" && early.stage() == "mine:flat");
+    // Only the host chooses, and too long a text is not taken.
+    late.set_stage("other:thing");
+    host.set_stage(&"x".repeat(STAGE_TEXT_MOST + 1));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        (host.stage().as_str(), late.stage().as_str()),
+        ("mine:flat", "mine:flat")
+    );
+    early.close();
+    late.close();
+    host.close();
+}
+
+#[test]
+fn a_machine_of_the_old_protocol_is_refused_with_its_reason() {
+    let (host, port) = wire_host();
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], b"RC2KNET7".to_vec()].concat()).unwrap();
+    let answer = host_frame(&mut peer).unwrap();
+    assert_eq!(answer.first(), Some(&REFUSE));
+    host.close();
+}
+
+/// Guards the frame that tells a machine the stage: the kind and the text.
+#[test]
+fn the_stage_frame_is_frozen() {
+    let (host, port) = wire_host();
+    host.set_stage("mine:ridge");
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
+    assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
+    let frame = loop {
+        let frame = read_frame(&mut peer).unwrap();
+        if frame.first() == Some(&STAGE) {
+            break frame;
+        }
+    };
+    assert_eq!(
+        frame,
+        [vec![STAGE], le(&[10]), b"mine:ridge".to_vec()].concat()
+    );
     host.close();
 }

@@ -15,7 +15,18 @@ pub fn choose_stage(o: Owners<'static>, vars: &NetShared) -> Result<(), Refused>
     let draw_work = &o.menus.screens.draw_work;
     draw_work.write().escape_pressed = false;
     { run_screen(ScreenId::SelectStage, &Entry::new(o)) }?;
-    if !draw_work.read().escape_pressed {
+    let escaped = draw_work.read().escape_pressed;
+    // The stage panel selects the stage it shows; leaving with Escape keeps the one the session
+    // had, and a stage chosen is told to the session.
+    let session = o.net.link.transport().and_then(|t| t.open_session());
+    if let Some(session) = &session {
+        if escaped {
+            crate::net::mods_online::select_session_stage(o)?;
+        } else {
+            crate::net::mods_online::tell_stage(session);
+        }
+    }
+    if !escaped {
         let stage = race.shared.state.data().settings.stage as u8;
         vars.own.update(|r| r.set_byte(record::STAGE, stage));
         // The direction is bit 0 of the byte; the bots' setting in the others stays.

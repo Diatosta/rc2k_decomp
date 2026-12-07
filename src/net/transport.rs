@@ -371,7 +371,10 @@ fn host_tcp(desc: &Desc, port: u16, password: &[u8]) -> Result<Arc<Session>, Net
         ..desc.clone()
     };
     Session::host_locked(desc, port, password)
-        .inspect(|session| session.set_mods_host(crate::net::mods_online::host()))
+        .inspect(|session| {
+            session.set_mods_host(crate::net::mods_online::host());
+            crate::net::mods_online::tell_stage(session);
+        })
         .map_err(|e| {
         // The usual cause is another program (often a second copy of this game) already
         // listening on the port.
@@ -410,6 +413,7 @@ fn open_steam(how: Open, desc: &Desc, password: &[u8]) -> Result<Arc<Session>, N
             };
             let session = Session::host_over(desc.clone(), 0, password);
             session.set_mods_host(crate::net::mods_online::host());
+            crate::net::mods_online::tell_stage(&session);
             crate::net::steam::host(&session, &desc, !password.is_empty()).map_err(|e| {
                 crate::program_log::log(&format!(
                     "net: the Steam session could not be hosted: {e}"

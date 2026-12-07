@@ -63,14 +63,14 @@ player typed or, with no address, to the network's broadcast address and to its 
 
 | Offset | Size | Content |
 | --- | --- | --- |
-| 0 | 8 | The text `RC2KNET6`. |
+| 0 | 8 | The text `RC2KNET8`. |
 | 8 | 16 | The application's GUID. |
 
 A host with a session of that application answers the sender with:
 
 | Size | Content |
 | --- | --- |
-| 8 | `RC2KNET6`. |
+| 8 | `RC2KNET8`. |
 | 4 | u32: the TCP port to connect to. |
 | varies | The session's description. |
 
@@ -90,7 +90,7 @@ first byte of a frame says what it is.
 
 | First byte | Name | Direction | Rest of the frame |
 | --- | --- | --- | --- |
-| `01` | join | machine → host | `RC2KNET6`. Must be the first frame. The last character of the text is the protocol's version (`6`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
+| `01` | join | machine → host | `RC2KNET8`. Must be the first frame. The last character of the text is the protocol's version (`8`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
 | `02` | welcome | host → machine | u32 your machine number; description; u32 count and that many (u32 id, player); u32 count and that many (u32 id, group). |
 | `03` | refuse | host → machine | u32 reason (a DirectPlay error number). Sent in place of the welcome when joining is off. |
 | `04` | request | machine → host | u32 request number; one operation (below). |
@@ -104,6 +104,8 @@ first byte of a frame says what it is.
 | `0D` | ping | host → machine | u32 the host's clock in ms. Sent to each machine every second. |
 | `0E` | pong | machine → host | u32 the same stamp, given back. |
 | `0F` | pings | host → every machine | u32 count, then that many (u32 machine number, u32 round trip in ms): the host's moving average for each machine. |
+| `10` to `13` | mods | both | The host's play set of mods and the sending of the ones a machine lacks: [Network internals](Network-internals). |
+| `14` | stage | host → machine | u32 length and the text of the stage of a mod the session races on (`modid:name`), empty when the stage is one of the game's (then it is the number in the host's record). Sent right after the host's mods when a machine joins, and again each time the host's choice changes, so that every machine races the course the host chose. |
 | `0A` | kicked | host → machine | Nothing. The host has put this machine out; the host ends its connection after it, and the machine's players go as when a machine leaves. |
 
 A **locked session** is joined in two more steps. After the join the host sends a challenge; the

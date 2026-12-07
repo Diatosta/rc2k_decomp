@@ -214,6 +214,7 @@ impl Session {
                     .bytes(&rc2k_core::net::mod_sync::Offer::default().encode())
                     .0
             }));
+            link.send(&self.stage_frame());
             links.insert(machine, Arc::new(link));
         }
         while let Ok(frame) = read_frame(&mut stream) {

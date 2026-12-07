@@ -58,6 +58,8 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         }
     };
     crate::race::race_end::tidy_everything(race, o)?;
+    // The race's course is not the next one's: the menus choose their own.
+    crate::mods::stage_redirect::clear();
     crate::sound::stop_music::stop_music(o);
     crate::shell::screen::set_menu_mode_now(o.gfx, o.system);
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
