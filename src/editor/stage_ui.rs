@@ -23,8 +23,26 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "Makes a stage in the mod named below (its field is further down), with this stage's texts, map, pictures and \
-             settings. It is raced from a rally of the mod (rallies/<name>.toml) once the editor is closed.",
+            "Makes a stage in the mod named below (its field is further down), with its base stage's (the stage it looks \
+             from) texts, map, pictures and settings. It is raced from a rally of the mod (rallies/<name>.toml) once the editor is closed.",
+        );
+    }
+    if !editor.form.looks.is_empty() {
+        // The scene shown is the preview: the stage's textures, sky, light and weather are what the
+        // new stage has.
+        let labels: Vec<&str> = editor.form.looks.iter().map(|(_, l)| l.as_str()).collect();
+        let shown = editor
+            .form
+            .looks
+            .iter()
+            .position(|&(course, _)| course == editor.stage)
+            .unwrap_or(0);
+        let mut pick = shown;
+        if ui.combo_simple_string("Look from", &mut pick, &labels) && pick != shown {
+            editor.form.look_change = editor.form.looks.get(pick).map(|&(course, _)| course);
+        }
+        ui.text_disabled(
+            "The textures, sky, light and weather of that stage (the scene shows them); its name, map and pictures are the base's too.",
         );
     }
     let mut kind = usize::from(editor.form.kind == NewKind::Copy);

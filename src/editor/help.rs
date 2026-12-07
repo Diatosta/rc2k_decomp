@@ -161,8 +161,9 @@ const TOPICS: [Topic; 15] = [
         name: "New stage",
         blocks: &[Block::Bullets(&[
             "On the advanced page open the list of stages and choose \"new stage\".",
-            "Name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from.",
-            "It is saved in the mod at once.",
+            "The editor opens on blank flat ground, in the look (textures, sky, light, weather) of a game stage; the Item panel's form has \"Look from\" to choose that stage (the scene is the preview).",
+            "Name it in the form, and create it: flat ground with a straight road, or a copy of the blank stage as it is now.",
+            "It is saved in the mod at once. The Tools window's \"Stage details\" sets what its page shows (description, length, road surfaces, temperature) and the time of day it starts at.",
         ])],
     },
     Topic {

@@ -95,8 +95,8 @@ stages the mods in force have (`Flat (sample)`: the stage and its mod), then "ne
 pad's stick and the mouse move the highlight; the page between the arrows (`2/3`: the page and how many
 there are, and no more pages than the stages need) turns with the left and right keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
 leaves the list without opening it. The list opens on the page of the stage chosen last. The stage loads as for a
-race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on the last course of the game
-opened from the list with the panel's new stage form already open (see [New stages](#new-stages)).
+race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on a blank flat stage, in the look of the last course of the game
+opened from the list, with the panel's new stage form already open (see [New stages](#new-stages)).
 
 Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
 stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
@@ -562,8 +562,7 @@ lists the stages of the mods after the game's courses, `mod:name (41)`). The fil
 files, so they belong to its fingerprint: a replay or a saved game made on the stage is played back only with the
 same stage, and a replay made on one says so (the replay checker names the stage).
 
-**Making one.** Open any stage of the game, open the panel's "New stage of a mod from this one", say what it is
-made of (or choose "new stage" in the list the advanced page's stage row shows, which opens the editor with this form open), give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
+**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that asks for the form. The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
@@ -582,6 +581,18 @@ stage"), with every edit in it (faces taken away left out), and undo starts agai
 both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a chain of at least two and at most
 24576 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
 is refused whole at start, naming the file, when its stage is not.
+
+### Stage details
+
+The Tools window's **Stage details** button (under "Extras") opens a window with what a stage of a mod sets itself over its base stage's, kept in its `stage.toml` ([Mods](Mods#a-stages-manifest)):
+
+- **Description**: the stage page's text (up to 400 characters, shown in at most five lines); left empty, the base stage's.
+- **Length** in metres (100 to 500000; the page shows it in the player's units), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
+- **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100.
+- A blank field is the base stage's (the fields show "base's" as their hint). A refusal under the fields says which figure is not right and why.
+- "Save the details" writes the manifest of a stage already in the mod; for a new stage the details are written when it is created, and with every later save of the stage.
+
+The name, the map picture, the wind and the weather's words of the page, the computer drivers' times (made for the championship's events only, which a stage of a mod is not part of) and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
 
 ## Sections: look and weather along a stage
 

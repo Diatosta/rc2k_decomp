@@ -321,6 +321,24 @@ of sections, each with its own sky, light, fog and weather (changing from one pl
 the progress bar. The file and the looks are part of the stage's fingerprint, as its course is. The format is on
 [Course sections](Course-sections); the [stage editor](Stage-editor#sections-look-and-weather-along-a-stage) makes them.
 
+### A stage's manifest
+
+`stages/<name>/stage.toml` names the stage and what it is driven as; the rest is optional and, left out, is the base stage's:
+
+```toml
+name = "Flat Test"                 # at most 28 plain ASCII characters
+base = 41                          # one of the game's 36 stages
+description = "A flat test road."  # the stage page's text: up to 400 characters, five lines of the page
+length_m = 960                     # the page's length, in metres
+surfaces = [100, 0, 0, 0]          # the page's road surface in per cent: tarmac, gravel, mud, snow (adding up to 100)
+temperature = 12                   # the page's temperature, degrees Celsius
+start = "16:20"                    # the time of day the stage starts at
+```
+
+`length_m` is from 100 to 500000, `temperature` from -40 to 60; a value outside, surfaces that do not add up to 100 or
+a `start` that is not a time of day refuses the stage, naming the key. The stage page shows these in place of its
+base stage's (its start and finish times follow `start`). The [stage editor](Stage-editor#stage-details) writes the file.
+
 ### A stage's own pictures
 
 A stage's folder may hold pictures of its own: `tx0902.pcx`, `tx0904.pcx` ... `tx0988.pcx` (even numbers 902 to 988, the
@@ -355,7 +373,7 @@ direction = "forward"
 ```
 
 A stage has either `course` or `stage`. A stage of a mod is driven as its base stage (`base` in its `stage.toml`):
-its name, description, map, weather and pictures are the base's, its course is the mod's (a course with more than 256 textures is in the [extended course format](Course-files#the-extended-course-format), the same file name). A mod whose rally names a
+its name, map, weather and pictures are the base's (its description, length, road surfaces, temperature and start time are too, unless its [manifest](#a-stages-manifest) sets them), its course is the mod's (a course with more than 256 textures is in the [extended course format](Course-files#the-extended-course-format), the same file name). A mod whose rally names a
 stage no mod in force has is refused whole, with the reason; the best times of a rally's stage are the rally's own,
 as for the game's stages. A stage of a mod is part of the mod's fingerprint, and a replay made on one keeps its
 content id (`mod:name`) in its own format's `STGE` section, with the file marked as modded so that a program that
