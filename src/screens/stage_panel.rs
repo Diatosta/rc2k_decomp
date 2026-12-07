@@ -142,6 +142,17 @@ pub(super) fn draw_stage_body_in(
     // The one drive of a mod's rally says what the whole drive is (its figures, its description),
     // not what its first stage is.
     let drive = drive_page(o, record, group)?;
+    // A stage of a mod shows what its manifest sets in place of its base stage's.
+    let own = o
+        .system
+        .records()
+        .stage_tables()
+        .mod_stage_of(record)
+        .map(|made| made.def.details)
+        .unwrap_or_default();
+    let own_description = own.description.as_deref().map(|text| {
+        rc2k_core::mods::drive_figures::description_text(&rc2k_core::files::ansi::ansi_bytes(text))
+    });
     let entry = || -> Result<Entry, Refused> {
         // By name: past the pack's 36 entries the number reads on into what follows it
         // (`trakpak_entry::Track::get`), and every field here may be reached so.
@@ -169,7 +180,7 @@ pub(super) fn draw_stage_body_in(
             number_label_one: f(TrackField::NumberLabelOne) == 1,
         };
         fault.check()?;
-        Ok(match &drive {
+        let made = match &drive {
             Some(drive) => Entry {
                 duration: drive.figures.duration,
                 length: drive.figures.length,
@@ -177,6 +188,14 @@ pub(super) fn draw_stage_body_in(
                 ..made
             },
             None => made,
+        };
+        Ok(Entry {
+            length: own
+                .length_m
+                .map_or(made.length, |m| hundredths_of_a_mile(f64::from(m))),
+            surfaces: own.surfaces.unwrap_or(made.surfaces),
+            temperature: own.temperature.unwrap_or(made.temperature),
+            ..made
         })
     };
     let heading = if heading_font == HEADING_FONT {
@@ -192,7 +211,9 @@ pub(super) fn draw_stage_body_in(
         units(o.strings),
         heading,
         keep_entry_34,
-        drive.as_ref().map(|drive| drive.description.as_slice()),
+        own_description
+            .as_deref()
+            .or(drive.as_ref().map(|drive| drive.description.as_slice())),
     )
 }
 

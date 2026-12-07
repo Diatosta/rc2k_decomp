@@ -8,6 +8,9 @@
 //! stages/<id>/<name>.look  (optional) a section's look, in the settings' format
 //! ```
 //!
+//! `description`, `length_m`, `surfaces`, `temperature` and `start` are optional: what the stage's page
+//! shows and the time of day it starts; a stage without them has its base stage's.
+//!
 //! `base` is one of the game's 36 stages: the new stage is driven with that stage's number, so its
 //! texts, map, pictures, co-driver, settings (`localdat`: textures, objects, light, fog and sky)
 //! and class times are the base stage's, and only the course (and, when the mod has one, the
@@ -16,7 +19,7 @@
 //! the same stage.
 
 use super::id::{ContentId, ModId};
-use super::rally::{MOST_NAME_LEN, track_of_course};
+use super::rally::{MOST_NAME_LEN, checked_description, track_of_course};
 use serde::Deserialize;
 
 /// The folder, in a mod, whose folders are stages.
@@ -67,6 +70,54 @@ pub struct StageDef {
     pub base_course: u32,
     /// That stage's place in the game's stage table.
     pub base_track: u32,
+    /// What the stage sets itself, over its base stage's.
+    pub details: StageDetails,
+}
+
+/// What a stage's manifest may set over its base stage's: what the stage's page shows and the time
+/// of day it starts. A detail left out is the base's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StageDetails {
+    /// The stage page's description (up to `MOST_DESCRIPTION_LEN` characters, lines joined by `\n`).
+    pub description: Option<String>,
+    /// The stage's length in metres.
+    pub length_m: Option<u32>,
+    /// The shares of the road's surfaces, in per cent: tarmac, gravel, mud and snow (they add up
+    /// to 100).
+    pub surfaces: Option<[u32; 4]>,
+    /// The temperature the page shows, in degrees Celsius.
+    pub temperature: Option<i32>,
+    /// The time of day the stage starts at, as hours * 100 + minutes.
+    pub start: Option<u32>,
+}
+
+/// The shortest and the longest length a stage may have, in metres.
+pub const LENGTH_M: std::ops::RangeInclusive<u32> = 100..=500_000;
+/// The coldest and the hottest temperature the page may show, in degrees Celsius.
+pub const TEMPERATURE: std::ops::RangeInclusive<i32> = -40..=60;
+/// The names of the four surfaces, in the order of `StageDetails::surfaces`.
+pub const SURFACES: [&str; 4] = ["Tarmac", "Gravel", "Mud", "Snow"];
+
+/// A time of day as the editor shows it (`16:20`), from hours * 100 + minutes.
+pub fn start_text(hhmm: u32) -> String {
+    format!("{}:{:02}", hhmm / 100, hhmm % 100)
+}
+
+/// A time of day typed as `16:20` (or `9:05`), as hours * 100 + minutes; the reason it is not one.
+pub fn parse_start(text: &str) -> Result<u32, String> {
+    let text = text.trim();
+    let bad = || format!("\"{text}\" is not a time of day (hours:minutes, like 16:20)");
+    let (hours, minutes) = text.split_once(':').ok_or_else(bad)?;
+    let digits = |t: &str, most: u32| {
+        (!t.is_empty() && t.len() <= 2 && t.chars().all(|c| c.is_ascii_digit()))
+            .then(|| t.parse::<u32>().ok().filter(|&n| n <= most))
+            .flatten()
+    };
+    let (hours, minutes) = (
+        digits(hours, 23).ok_or_else(bad)?,
+        digits(minutes, 59).ok_or_else(bad)?,
+    );
+    Ok(hours * 100 + minutes)
 }
 
 #[derive(Deserialize)]
@@ -74,6 +125,54 @@ pub struct StageDef {
 struct Raw {
     name: String,
     base: u32,
+    description: Option<String>,
+    length_m: Option<u32>,
+    surfaces: Option<[u32; 4]>,
+    temperature: Option<i32>,
+    start: Option<String>,
+}
+
+/// The details a manifest's `raw` sets, checked; the reason one is not right.
+fn details_of(raw: &Raw) -> Result<StageDetails, String> {
+    let description = checked_description(raw.description.as_deref(), "")?;
+    if let Some(length) = raw.length_m
+        && !LENGTH_M.contains(&length)
+    {
+        return Err(format!(
+            "`length_m` is {length}: a stage is between {} and {} metres long",
+            LENGTH_M.start(),
+            LENGTH_M.end()
+        ));
+    }
+    if let Some(shares) = raw.surfaces {
+        let total: u32 = shares.iter().sum();
+        if shares.iter().any(|&n| n > 100) || total != 100 {
+            return Err(format!(
+                "`surfaces` (tarmac, gravel, mud, snow, per cent) add up to {total}, not 100"
+            ));
+        }
+    }
+    if let Some(degrees) = raw.temperature
+        && !TEMPERATURE.contains(&degrees)
+    {
+        return Err(format!(
+            "`temperature` is {degrees}: between {} and {} degrees Celsius",
+            TEMPERATURE.start(),
+            TEMPERATURE.end()
+        ));
+    }
+    let start = raw
+        .start
+        .as_deref()
+        .map(|text| parse_start(text).map_err(|e| format!("`start`: {e}")))
+        .transpose()?;
+    Ok(StageDetails {
+        description,
+        length_m: raw.length_m,
+        surfaces: raw.surfaces,
+        temperature: raw.temperature,
+        start,
+    })
 }
 
 /// The key of a stage's file `file` (`stages/<id>/<file>`).
@@ -172,17 +271,42 @@ impl StageDef {
                 raw.base
             ))
         })?;
+        let details = details_of(&raw).map_err(fail)?;
         Ok(StageDef {
             id: id.to_owned(),
             name,
             base_course: raw.base,
             base_track,
+            details,
         })
     }
 
     /// The text of the manifest of a stage called `name` made from the game's stage `base`.
     pub fn manifest_text(name: &str, base: u32) -> String {
         format!("name = \"{name}\"\nbase = {base}\n")
+    }
+
+    /// The text of the manifest of a stage called `name` made from the game's stage `base`, with
+    /// the `details` it sets itself.
+    pub fn manifest_with(name: &str, base: u32, details: &StageDetails) -> String {
+        let quoted = |text: &str| toml::Value::String(text.to_owned()).to_string();
+        let mut text = format!("name = {}\nbase = {base}\n", quoted(name));
+        if let Some(description) = &details.description {
+            text.push_str(&format!("description = {}\n", quoted(description)));
+        }
+        if let Some(length) = details.length_m {
+            text.push_str(&format!("length_m = {length}\n"));
+        }
+        if let Some([a, b, c, d]) = details.surfaces {
+            text.push_str(&format!("surfaces = [{a}, {b}, {c}, {d}]\n"));
+        }
+        if let Some(degrees) = details.temperature {
+            text.push_str(&format!("temperature = {degrees}\n"));
+        }
+        if let Some(start) = details.start {
+            text.push_str(&format!("start = \"{}\"\n", start_text(start)));
+        }
+        text
     }
 
     /// The stage's content id.
@@ -230,6 +354,60 @@ mod tests {
         assert_eq!(s.content_id(&modid()).to_string(), "flats:flat");
         let made = StageDef::manifest_text("Flat Test", 41);
         assert_eq!(StageDef::parse(&modid(), "flat", &made).unwrap(), s);
+    }
+
+    #[test]
+    fn a_stage_sets_its_own_details() {
+        let details = StageDetails {
+            description: Some("A flat test.\nTwo \"lines\".".to_owned()),
+            length_m: Some(960),
+            surfaces: Some([90, 10, 0, 0]),
+            temperature: Some(-3),
+            start: Some(905),
+        };
+        let made = StageDef::manifest_with("Flat Test", 41, &details);
+        let s = StageDef::parse(&modid(), "flat", &made).unwrap();
+        assert_eq!(s.details, details);
+        // What is left out is the base's.
+        let some = "name = \"x\"\nbase = 41\ntemperature = 20\n";
+        let s = StageDef::parse(&modid(), "flat", some).unwrap();
+        assert_eq!(s.details.temperature, Some(20));
+        assert_eq!(s.details.description, None);
+        let plain = StageDef::manifest_with("x", 41, &StageDetails::default());
+        assert_eq!(plain, StageDef::manifest_text("x", 41));
+    }
+
+    #[test]
+    fn times_of_day_are_typed_and_shown() {
+        assert_eq!(parse_start("16:20"), Ok(1620));
+        assert_eq!(parse_start(" 9:05 "), Ok(905));
+        assert_eq!(start_text(905), "9:05");
+        assert_eq!(parse_start(&start_text(1620)), Ok(1620));
+        for bad in [
+            "", "16", "24:00", "12:60", "a:b", "1:2:3", "123:00", "-1:00",
+        ] {
+            assert!(parse_start(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn bad_details_are_refused_with_the_reason() {
+        let cases = [
+            ("length_m = 5", "length_m"),
+            ("surfaces = [50, 40, 0, 0]", "90"),
+            ("surfaces = [1, 2, 3]", "length 4"),
+            ("temperature = 99", "temperature"),
+            ("start = \"25:00\"", "start"),
+            ("description = \"\"", "empty"),
+        ];
+        for (extra, want) in cases {
+            let text = format!("name = \"x\"\nbase = 41\n{extra}\n");
+            let e = StageDef::parse(&modid(), "flat", &text).unwrap_err();
+            assert!(
+                e.contains(want) && e.contains("stages/flat/stage.toml"),
+                "{e}"
+            );
+        }
     }
 
     #[test]
