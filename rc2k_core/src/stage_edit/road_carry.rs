@@ -108,6 +108,10 @@ impl Carried {
     }
 
     fn note(&mut self, line: String) {
+        // A wall of several faces at one place is told once.
+        if self.unplaced.last() == Some(&line) {
+            return;
+        }
         match self.unplaced.len().cmp(&MOST_LISTED) {
             std::cmp::Ordering::Less => self.unplaced.push(line),
             std::cmp::Ordering::Equal => self.unplaced.push("and more, not listed".to_owned()),
