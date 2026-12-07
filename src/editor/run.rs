@@ -1426,6 +1426,14 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
     let form = editor.form.clone();
     match form.kind {
         NewKind::Copy => super::panel::save_stage(editor, &form.name, &form.display, true),
+        // A stage a road line was applied to is made as it is now (its lines and map with it).
+        NewKind::Flat
+            if editor.session.lines().iter().any(|l| {
+                matches!(l.spec, rc2k_core::stage_edit::lines::Spec::Road(_)) && l.is_built()
+            }) =>
+        {
+            super::panel::save_stage(editor, &form.name, &form.display, true)
+        }
         NewKind::Flat => {
             let course = flat_course(&editor.image, &editor.extras_to_save()?, form.span)?;
             super::panel::put_stage(editor, &form.name, &form.display, course, true, None, None)
