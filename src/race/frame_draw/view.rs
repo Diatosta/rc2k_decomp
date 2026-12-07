@@ -612,7 +612,13 @@ fn draw_one_sky(
     ctx.view.face.borrow_mut().no_far_clip = 1;
     crate::scene::glow_render_states::glow_render_states(ctx.part);
     ctx.view.light.borrow_mut().light_kind = LightKind::Off;
-    ctx.view.object.borrow_mut().all_see_through = amount.unwrap_or(0);
+    // A picture behind the scene (the stage editor's reference picture) takes the sky's place: the
+    // sky is drawn as ever, wholly see-through.
+    #[cfg(debug_ui)]
+    let behind = crate::gfx::backdrop::wanted();
+    #[cfg(not(debug_ui))]
+    let behind = false;
+    ctx.view.object.borrow_mut().all_see_through = if behind { 1 } else { amount.unwrap_or(0) };
     // The sky is seen from the eye, in perspective, even in an orthographic view (the stage editors'):
     // it is the background behind the stage's faces.
     let ortho = std::mem::take(&mut ctx.view.polygon.window.borrow_mut().ortho_divisor);

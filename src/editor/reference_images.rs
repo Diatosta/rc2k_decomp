@@ -4,9 +4,10 @@
 //! list's file beside the edits it belongs to.
 //!
 //! A picture is read between frames (`feed`), as the texture browser's thumbnails are, and kept as a
-//! texture of the debug UI; a picture of more than 4096 pixels on a side is shrunk first. The
-//! drawing is over the scene (the stage's own faces hide what is behind them, which a picture
-//! behind the scene would never show on a course whose ground is made of faces), under the windows.
+//! texture of the debug UI and as pixels to lay behind the scene; a picture of more than 4096
+//! pixels on a side is shrunk first. A picture is drawn over the scene (under the windows) or, when
+//! the player chose that, behind the stage's faces: then it is laid under the frame (`gfx::backdrop`)
+//! and seen where no face is.
 
 use super::state::{Editor, Target};
 use super::views::Views;
@@ -14,12 +15,14 @@ use crate::platform::ffi::imgui::ui::{
     Context, ManagedTextureId, OwnedTextureData, TextureFormat, Ui,
 };
 use rc2k_core::gfx::big_picture::{self, BigPicture};
+use rc2k_core::stage_edit::backdrop::Mips;
 use rc2k_core::stage_edit::ortho::Side;
 use rc2k_core::stage_edit::reference_picture::{MOST_SIDE, fitted};
-use rc2k_core::stage_edit::references::{LEAST_WIDTH, MOST_PATH, References};
+use rc2k_core::stage_edit::references::{LEAST_WIDTH, MOST_PATH, Reference, References};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The longest a frame's picture-making takes before the rest is left for the next frames.
@@ -42,6 +45,9 @@ pub enum Look {
         texture: ManagedTextureId,
         width: u32,
         height: u32,
+        /// The pixels, to lay behind the scene, and their number (another for another picture).
+        mips: Arc<Mips>,
+        id: u64,
     },
     /// Asked for, to be made by a coming frame.
     Pending,
@@ -54,6 +60,8 @@ enum Slot {
         texture: ManagedTextureId,
         width: u32,
         height: u32,
+        mips: Arc<Mips>,
+        id: u64,
     },
     Failed(String),
 }
@@ -84,10 +92,14 @@ fn look(file: &Path) -> Look {
             texture,
             width,
             height,
+            mips,
+            id,
         }) => Look::Ready {
             texture: *texture,
             width: *width,
             height: *height,
+            mips: Arc::clone(mips),
+            id: *id,
         },
         Some(Slot::Failed(why)) => Look::Failed(why.clone()),
         None => {
@@ -163,10 +175,13 @@ fn make(context: &mut Context, file: &Path) -> Result<Slot, String> {
         &ready.bytes,
     )
     .map_err(|e| format!("the picture cannot be a texture: {e}"))?;
+    static PICTURES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     Ok(Slot::Ready {
         texture: context.register_texture(texture),
         width: picture.width,
         height: picture.height,
+        mips: Arc::new(Mips::new(&ready)),
+        id: PICTURES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
     })
 }
 
@@ -346,14 +361,19 @@ fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{path} is not a file (tried as given and inside the mod's folder)"))
 }
 
-/// The plane coordinates of what the orthographic view looks at, for a side.
-fn plane_of(views: &Views, side: Side) -> [f64; 2] {
+/// The plane coordinates of what the orthographic view looks at, for a side, and how far along the
+/// view's axis it is (where the picture's plane is put).
+fn plane_of(views: &Views, side: Side) -> ([f64; 2], f64) {
     let Some(ortho) = views.ortho else {
-        return [0.0; 2];
+        return ([0.0; 2], 0.0);
     };
     let (right, up) = side.plane();
+    let normal = Reference::new(side, [0.0; 2]).normal();
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    [dot(ortho.target, right), dot(ortho.target, up)]
+    (
+        [dot(ortho.target, right), dot(ortho.target, up)],
+        dot(ortho.target, normal),
+    )
 }
 
 /// The panel's section: the picture of the side the view is on.
@@ -409,7 +429,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(PROBLEM, &editor.refs.note);
     }
-    let here = plane_of(&editor.views, side);
+    let (here, here_depth) = plane_of(&editor.views, side);
     let Some(entry) = editor.refs.list.get(side).cloned() else {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
@@ -433,6 +453,26 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     let mut changed = entry.clone();
     ui.checkbox("Shown", &mut changed.visible);
+    if ui.radio_button_bool("In front of the scene", !changed.behind) {
+        changed.behind = false;
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text("Drawn over the scene, under the windows.");
+    }
+    if ui.radio_button_bool("Behind the faces", changed.behind) {
+        changed.behind = true;
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Drawn behind the stage's faces (the sky is not drawn then): seen where no face is, or through faces made see-through.",
+        );
+    }
+    ui.checkbox("Also in perspective", &mut changed.perspective);
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Also shown in perspective views, laid on its plane in the world (the plane is where \"Plane at\" puts it along the view's axis).",
+        );
+    }
     ui.set_next_item_width(width * 0.5);
     let mut opacity = changed.opacity as f32;
     if let Ok(slider) = ui
@@ -450,8 +490,16 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     ui.input_double("Middle: right (m)", &mut changed.centre[0]);
     ui.set_next_item_width(width * 0.5);
     ui.input_double("Middle: up (m)", &mut changed.centre[1]);
+    ui.set_next_item_width(width * 0.5);
+    ui.input_double("Plane at (m)", &mut changed.depth);
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "How far along the view's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
+        );
+    }
     if ui.button("Middle at the view's") {
         changed.centre = here;
+        changed.depth = here_depth;
     }
     changed.held();
     if changed != entry {
@@ -487,52 +535,152 @@ fn load_picture(editor: &mut Editor, side: Side) {
         }
     };
     forget(&file);
-    let here = plane_of(&editor.views, side);
-    editor.refs.list.entry(side, here).path = path.clone();
+    let (here, depth) = plane_of(&editor.views, side);
+    let entry = editor.refs.list.entry(side, here);
+    entry.path = path.clone();
+    entry.depth = depth;
     editor.refs.path_text = path;
     editor.refs.dirty = true;
 }
 
-/// The picture of the side the view is on, drawn over the scene (under the windows): its corners
-/// are where the view puts them, so it moves and zooms with the view.
-pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
-    let Some(side) = editor.views.side(&editor.camera) else {
-        return;
-    };
-    let (Some(entry), Some(ortho)) = (editor.refs.list.get(side), editor.views.ortho) else {
-        return;
-    };
-    if !entry.visible || entry.path.is_empty() {
-        return;
+/// The cells a picture in perspective is cut into on a side, so that each is drawn as the flat
+/// quad it nearly is.
+const CELLS: usize = 24;
+
+/// Which picture the view shows and how: the side's own picture in an orthographic view of that
+/// side; in a perspective view every picture that asks for it (the last of them wins when more
+/// than one is drawn behind the scene: one backdrop only).
+fn shown(editor: &Editor) -> Vec<&Reference> {
+    if let Some(side) = editor.views.side(&editor.camera) {
+        return editor
+            .refs
+            .list
+            .get(side)
+            .into_iter()
+            .filter(|r| r.visible && !r.path.is_empty())
+            .collect();
     }
-    let Ok(file) = resolve(editor, &entry.path) else {
-        return;
-    };
-    let Look::Ready {
-        texture,
-        width,
-        height,
-    } = look(&file)
-    else {
-        return;
-    };
-    let (_, _, middle) = screen.projection.parts();
-    let aspect = f64::from(height) / f64::from(width);
-    let corners = entry.screen_corners(ortho.target, ortho.scale, middle.map(f64::from), aspect);
-    let at = corners.map(|[x, y]| [x as f32 * screen.scale[0], y as f32 * screen.scale[1]]);
-    let alpha = entry.opacity.clamp(0.0, 1.0) as f32;
-    ui.get_background_draw_list().add_image_quad(
-        texture,
-        at[0],
-        at[1],
-        at[2],
-        at[3],
-        [0.0, 0.0],
-        [1.0, 0.0],
-        [1.0, 1.0],
-        [0.0, 1.0],
-        [1.0, 1.0, 1.0, alpha],
-    );
+    if editor.views.is_ortho() {
+        return Vec::new();
+    }
+    editor
+        .refs
+        .list
+        .items
+        .iter()
+        .filter(|r| r.visible && r.perspective && !r.path.is_empty())
+        .collect()
+}
+
+/// The picture (made) of a reference.
+fn made(
+    editor: &Editor,
+    entry: &Reference,
+) -> Option<(ManagedTextureId, u32, u32, Arc<Mips>, u64)> {
+    let file = resolve(editor, &entry.path).ok()?;
+    match look(&file) {
+        Look::Ready {
+            texture,
+            width,
+            height,
+            mips,
+            id,
+        } => Some((texture, width, height, mips, id)),
+        _ => None,
+    }
+}
+
+/// The picture to lie behind the scene, if one is: the frame puts it under what it draws.
+pub(super) fn backdrop(editor: &Editor) {
+    let behind = shown(editor)
+        .into_iter()
+        .rev()
+        .find(|r| r.behind && made(editor, r).is_some());
+    let request = behind.and_then(|entry| {
+        let (_, _, _, mips, picture) = made(editor, entry)?;
+        Some(crate::gfx::backdrop::Request {
+            reference: entry.clone(),
+            mips,
+            picture,
+        })
+    });
+    crate::gfx::backdrop::ask(request);
+}
+
+/// The pictures drawn over the scene (under the windows): in an orthographic view of the side its
+/// corners are where the view puts them, so it moves and zooms with the view; in a perspective
+/// view it is laid on its plane in the world.
+pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
+    for entry in shown(editor) {
+        if entry.behind {
+            continue;
+        }
+        let Some((texture, width, height, _, _)) = made(editor, entry) else {
+            continue;
+        };
+        let aspect = f64::from(height) / f64::from(width);
+        let alpha = entry.opacity.clamp(0.0, 1.0) as f32;
+        let tint = [1.0, 1.0, 1.0, alpha];
+        let list = ui.get_background_draw_list();
+        if let Some(ortho) = editor.views.ortho {
+            let (_, _, middle) = screen.projection.parts();
+            let corners =
+                entry.screen_corners(ortho.target, ortho.scale, middle.map(f64::from), aspect);
+            let at = corners.map(|[x, y]| [x as f32 * screen.scale[0], y as f32 * screen.scale[1]]);
+            list.add_image_quad(
+                texture,
+                at[0],
+                at[1],
+                at[2],
+                at[3],
+                [0.0, 0.0],
+                [1.0, 0.0],
+                [1.0, 1.0],
+                [0.0, 1.0],
+                tint,
+            );
+            continue;
+        }
+        // In perspective: a grid of cells, each a flat quad between the places the plane's corners
+        // of the cell have on the window (a cell with a corner behind the eye is left out).
+        let unit = f64::from(rc2k_core::stage_edit::image::UNIT);
+        let grid: Vec<Option<[f32; 2]>> = (0..=CELLS)
+            .flat_map(|j| (0..=CELLS).map(move |i| (i, j)))
+            .map(|(i, j)| {
+                let on =
+                    entry.plane_place([i as f64 / CELLS as f64, j as f64 / CELLS as f64], aspect);
+                let world = entry.world_point(on).map(|m| m * unit);
+                let at = screen.projection.project_units(world)?;
+                Some([
+                    at[0] as f32 * screen.scale[0],
+                    at[1] as f32 * screen.scale[1],
+                ])
+            })
+            .collect();
+        let share = |k: usize| k as f32 / CELLS as f32;
+        for j in 0..CELLS {
+            for i in 0..CELLS {
+                let corner = |di: usize, dj: usize| grid[(j + dj) * (CELLS + 1) + i + di];
+                let (Some(a), Some(b), Some(c), Some(d)) =
+                    (corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1))
+                else {
+                    continue;
+                };
+                list.add_image_quad(
+                    texture,
+                    a,
+                    b,
+                    c,
+                    d,
+                    [share(i), share(j)],
+                    [share(i + 1), share(j)],
+                    [share(i + 1), share(j + 1)],
+                    [share(i), share(j + 1)],
+                    tint,
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

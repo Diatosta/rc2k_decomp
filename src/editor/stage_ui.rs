@@ -65,7 +65,13 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
     if editor.form.kind == NewKind::Flat {
         ui.input_int("Checkpoints of road", &mut editor.form.span);
     }
-    if ui.button("Create the stage in the mod") {
+    let create_off = editor
+        .form
+        .name
+        .trim()
+        .is_empty()
+        .then_some("name the stage first (Stage name)");
+    if super::greyed::unless(ui, create_off, || ui.button("Create the stage in the mod")) {
         editor.form.create = true;
     }
 }

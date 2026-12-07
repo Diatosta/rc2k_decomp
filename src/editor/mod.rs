@@ -16,6 +16,8 @@ mod float;
 #[cfg(debug_ui)]
 mod ghost;
 #[cfg(debug_ui)]
+mod greyed;
+#[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
 mod host_edits;
