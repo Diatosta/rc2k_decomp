@@ -60,7 +60,7 @@ pub(crate) mod draw_service_stage_info;
 mod draw_service_time;
 pub(crate) mod draw_sound_settings;
 mod draw_spaced_number;
-mod draw_stage_heading;
+pub(crate) mod draw_stage_heading;
 pub(crate) mod draw_stage_info;
 pub(crate) mod draw_stage_records;
 pub(crate) mod draw_stage_times;

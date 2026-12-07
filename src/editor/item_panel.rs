@@ -25,8 +25,11 @@ const MOST_LISTED: usize = 12;
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     summary(ui, editor);
     ui.separator();
-    // The Lines tool's own section comes first: it is what is worked with, and the long sections
+    // The Lines and Sculpt tools' own section comes first: it is what is worked with, and the long sections
     // below would push it out of the window.
+    if editor.tool == Tool::Sculpt {
+        tool_section(ui, editor);
+    }
     if editor.tool == Tool::Line {
         tool_section(ui, editor);
         // The list that chooses a fence's picture follows the fence's options, where it is seen.
@@ -54,7 +57,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     {
         browser::section(ui, editor);
     }
-    if editor.tool != Tool::Line {
+    if !matches!(editor.tool, Tool::Line | Tool::Sculpt) {
         tool_section(ui, editor);
     }
     ui.separator();
@@ -62,9 +65,9 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
 }
 
 /// Whether the parts that act on a face's look (light, textures, the picture over a face) can apply:
-/// not while the New object tool is up, nor while the selection is only objects.
+/// not while the New object or Sculpt tool is up, nor while the selection is only objects.
 fn face_parts_apply(editor: &Editor) -> bool {
-    if editor.tool == Tool::Object {
+    if matches!(editor.tool, Tool::Object | Tool::Sculpt) {
         return false;
     }
     let objects = selected_objects(editor).len();

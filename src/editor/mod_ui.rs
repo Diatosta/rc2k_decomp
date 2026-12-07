@@ -326,6 +326,36 @@ pub(super) fn applies(editor: &Editor, available: &Available) -> bool {
     }
 }
 
+/// Why the mode `available` cannot be opened now, when it cannot (the shelf greys it out with it).
+fn open_blocked(editor: &Editor, available: &Available) -> Option<String> {
+    if !applies(editor, available) {
+        return Some(format!(
+            "{}: {} works on courses of its mod only",
+            available.mod_name, available.spec.label
+        ));
+    }
+    let open = editor.modes.open.as_ref()?;
+    if open.spec.id == available.spec.id {
+        return None;
+    }
+    if editor.program.is_some() {
+        return Some("this course is the open mode's: close the editor to leave it".to_owned());
+    }
+    editor.modes.document_dirty().then(|| {
+        "the open mode's document has entries that are not saved: undo them first".to_owned()
+    })
+}
+
+/// Why the open mode cannot be closed now, when it cannot.
+fn close_blocked(editor: &Editor) -> Option<&'static str> {
+    if editor.program.is_some() {
+        return Some("this course is the mode's: close the editor to leave it");
+    }
+    editor.modes.document_dirty().then_some(
+        "the mode's document has entries that are not saved: undo them, or close the editor and choose Don't save",
+    )
+}
+
 /// The modes offered on the course now, by their place in `editor.modes.available`.
 pub(super) fn offered(editor: &Editor) -> Vec<usize> {
     editor
@@ -1020,30 +1050,33 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
 
 /// The shelf's part: the modes to open, and for the open one its tools and commands.
 pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
-    let offered = offered(editor);
-    if offered.is_empty() {
+    if editor.modes.available.is_empty() {
         return;
     }
     ui.separator();
     ui.text("Mod modes");
     let open_id = editor.modes.open.as_ref().map(|m| m.spec.id.clone());
     let mut asks = Vec::new();
-    for n in offered {
+    for n in 0..editor.modes.available.len() {
         let a = &editor.modes.available[n];
         let label = format!("{}##mode{n}", a.spec.label);
-        if ui
-            .selectable_config(label)
-            .selected(open_id.as_deref() == Some(a.spec.id.as_str()))
-            .build()
-        {
+        let is_open = open_id.as_deref() == Some(a.spec.id.as_str());
+        let off = open_blocked(editor, a);
+        let chosen = super::greyed::unless(ui, off.as_deref(), || {
+            ui.selectable_config(label).selected(is_open).build()
+        });
+        if chosen {
             asks.push(Request::Open(n));
         }
-        if ui.is_item_hovered() {
+        if off.is_none() && ui.is_item_hovered() {
             ui.tooltip_text(format!("{} ({})", a.mod_name, a.spec.id));
         }
     }
     if let Some(open) = &editor.modes.open {
-        if ui.button_with_size("Close the mode", [wide, 0.0]) {
+        let off = close_blocked(editor);
+        if super::greyed::unless(ui, off, || {
+            ui.button_with_size("Close the mode", [wide, 0.0])
+        }) {
             asks.push(Request::Close);
         }
         if !open.spec.tools.is_empty() {

@@ -55,7 +55,7 @@ const TOPICS: [Topic; 16] = [
             Block::Bullets(&[
                 "In the view of one side (front, back, right, left, top or bottom) the shelf's \"Reference picture\" section takes a picture file (PNG, JPEG or PCX; a large one is shrunk to 4096 pixels): a map or a photograph to trace a road from.",
                 "The picture lies on that view's plane and stays where it is in the course: its middle, its width in metres and its turn are set in the section, and it moves and zooms with the view. Its opacity and \"Shown\" are the section's too. Each side has its own picture.",
-                "It is drawn over the 3D scene and under the editor's windows (the stage's faces would hide a picture behind them).",
+                "A picture is drawn in front of the scene (over it, under the editor's windows). \"Behind the faces\" and \"Also in perspective\" are greyed out for now: they come with a later version that draws the picture in the 3D scene.",
                 "The pictures are saved with the edits (Ctrl+S): a file beside the stage's edit list, or the mod's own document of the mode. The picture files are not copied: a path inside the mod's folder is kept relative to it.",
             ]),
         ],
@@ -180,7 +180,7 @@ const TOPICS: [Topic; 16] = [
             "On the advanced page open the list of stages and choose \"new stage\".",
             "The editor opens on blank flat ground, in the look (textures, sky, light, weather) of a game stage; the Item panel's form has \"Look from\" to choose that stage (the scene is the preview).",
             "Name it in the form, and create it: flat ground with a straight road, or a copy of the blank stage as it is now.",
-            "It is saved in the mod at once. The Tools window's \"Stage details\" sets what its page shows (description, length, road surfaces, temperature) and the time of day it starts at.",
+            "It is saved in the mod at once. The Tools window's \"Stage details\" shows what its page shows (description, length, road surfaces, temperature) and the time of day it starts at, from the stage itself or its base stage, and the figures that differ from the base's are set.",
         ])],
     },
     Topic {

@@ -734,15 +734,13 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     "a new line started: click the ground for its next points".clone_into(&mut editor.message);
 }
 
-/// The settings a new road line starts with: the looks of the stage's road, its verge and its
-/// ground. Refused, with the reason: a stage the editor did not make from nothing (the road line
-/// rebuilds the whole stage), a stage that has its road line already.
-fn road_spec(editor: &Editor) -> Result<Spec, String> {
+/// Why a road line cannot be started on this stage, when it cannot (the road kind is greyed out
+/// with it).
+fn road_unavailable(editor: &Editor) -> Option<&'static str> {
     if !new_stage::made_here(&editor.image) {
-        return Err(
-            "not started: road lines are for a stage made with New stage, which they rebuild whole; \
-             this stage is the game's or a copy of one, so lay fences and poles on it, or make a new stage"
-                .to_owned(),
+        return Some(
+            "road lines are for a stage made with New stage, which they rebuild whole; \
+             this stage is the game's or a copy of one, so lay fences and poles on it, or make a new stage",
         );
     }
     if editor
@@ -751,10 +749,19 @@ fn road_spec(editor: &Editor) -> Result<Spec, String> {
         .iter()
         .any(|l| matches!(l.spec, Spec::Road(_)))
     {
-        return Err(
-            "not started: the stage has its road line already (choose it in the list, or take it away first)"
-                .to_owned(),
+        return Some(
+            "the stage has its road line already (choose it in the list, or take it away first)",
         );
+    }
+    None
+}
+
+/// The settings a new road line starts with: the looks of the stage's road, its verge and its
+/// ground. Refused, with the reason: a stage the editor did not make from nothing (the road line
+/// rebuilds the whole stage), a stage that has its road line already.
+fn road_spec(editor: &Editor) -> Result<Spec, String> {
+    if let Some(why) = road_unavailable(editor) {
+        return Err(format!("not started: {why}"));
     }
     let mut road = Road::default();
     if let Some((r, v, g)) = new_stage::looks_of_three(&editor.image) {
@@ -1156,6 +1163,11 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
              built until Apply (Enter): it replaces what the line made before.",
         );
     }
+    let road_off = road_unavailable(editor);
+    if road_off.is_some() {
+        // A kind that cannot be started is not the one the next click starts.
+        editor.lines.road = false;
+    }
     ui.text("New lines are:");
     ui.same_line();
     if ui.radio_button_bool("fences", !editor.lines.poles && !editor.lines.road) {
@@ -1168,11 +1180,11 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         editor.lines.road = false;
     }
     ui.same_line();
-    if ui.radio_button_bool("the road", editor.lines.road) {
+    let chose = super::greyed::unless(ui, road_off, || {
+        ui.radio_button_bool("the road", editor.lines.road)
+    });
+    if chose {
         editor.lines.road = true;
-        if let Err(why) = road_spec(editor) {
-            editor.refuse(why);
-        }
     }
     let ids: Vec<(u32, String, bool)> = editor
         .session

@@ -55,9 +55,15 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line.
-- **A mod's modes are offered only on that mod's courses**: the shelf's "Mod modes" and the help's mode topics list a mode (the
-  connected rally's join editor) on a course its mod's program built, or on a stage of its own mod, and nowhere else; on any other
-  stage the button and every mention are gone.
+- **A mod's modes work only on that mod's courses**: the shelf's "Mod modes" lists every mode the mods in force have, and
+  a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
+  any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
+- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Lines tool's "the road" on a
+  stage not made with New stage (or one that has its road line already), the Sculpt tool on a course a mod's program builds, Save
+  on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
+  mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
+  with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
+  that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
 - **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
@@ -139,9 +145,9 @@ The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Lef
 
 ## Reference pictures
 
-An orthographic view of a side (front, back, right, left, top, bottom) can show a picture to trace a road or a building from: the shelf's "Reference picture" section, with the view of that side up, takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path, as given or inside the mod's folder. The picture is laid on the plane of that view: its middle (metres to the right and up of the view), its width in metres, its turn in degrees and its opacity are set in the section, "Middle at the view's" puts its middle at what the view looks at, and it stays where it is in the course: it moves and zooms with the view and is not shown in perspective or in another side's view. Each side has a picture of its own. "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
+An orthographic view of a side (front, back, right, left, top, bottom) can show a picture to trace a road or a building from: the shelf's "Reference picture" section, with the view of that side up, takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path, as given or inside the mod's folder. The picture is laid on the plane of that view: its middle (metres to the right and up of the view), its width in metres, its turn in degrees and its opacity are set in the section, "Middle at the view's" puts its middle at what the view looks at, and it stays where it is in the course: it moves and zooms with the view and is not shown in another side's view (or in perspective, unless the switch below asks). Each side has a picture of its own. "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
 
-The picture is drawn over the 3D scene and under the editor's windows, since the stage's own faces would hide a picture put behind them. The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
+A picture is drawn **in front of** the scene (over the 3D scene and under the editor's windows). The section also has "Behind the faces" and "Also in perspective" (with "Plane at", the plane's place along the view's axis), greyed out for now ("drawn in the 3D scene in a later version"): their settings are kept in the file already, but only the in-front picture in the orthographic view of its side is shown. The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
 
 ## The whole stage
 
@@ -495,7 +501,7 @@ Points of the road and verge, and anything sculpted with *Include the road*, are
 ## The texture browser
 
 The "Textures" section of the Item panel has three parts. It, the "Light" section and the picture over a face are parts for faces:
-they are hidden while the New object tool is up and while only objects are selected (the Lines tool keeps the Textures list, which
+they are hidden while the New object or Sculpt tool is up (the Sculpt section comes first then) and while only objects are selected (the Lines tool keeps the Textures list, which
 chooses a fence's picture).
 
 - **The picked face's textures.** The picture of the face's texture (and of the second one over it, if it has one), with the
@@ -668,7 +674,7 @@ The Tools window's **Stage details** button (under "Extras") opens a window with
 - **Description**: the stage page's text (up to 400 characters, shown in at most five lines); left empty, the base stage's.
 - **Length** in metres (100 to 500000; the page shows it in the player's units), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
 - **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100.
-- A blank field is the base stage's (the fields show "base's" as their hint). A refusal under the fields says which figure is not right and why.
+- The fields are never empty: they show what the stage page shows. A stage of a mod shows its own figures where its `stage.toml` has them and the base stage's from the game's stage tables where it has not; a stage of the game, or the look a new stage takes from another stage, shows the game's own description, length, surfaces, temperature and start time. A figure that is not the base's is drawn in colour and the label says what the base's is. A figure left as the base's (or emptied) is not a setting and is not written; when the stage looked from changes, the figures that were the old base's follow the new one. A refusal under the fields says which figure is not right and why.
 - "Save the details" writes the manifest of a stage already in the mod; for a new stage the details are written when it is created, and with every later save of the stage.
 
 The name, the map picture (a road line's stage has its own route map, `map.sq`), the wind and the weather's words of the page, the computer drivers' times (made for the championship's events only, which a stage of a mod is not part of) and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.

@@ -102,6 +102,32 @@ pub const TEMPERATURE: std::ops::RangeInclusive<i32> = -40..=60;
 /// The names of the four surfaces, in the order of `StageDetails::surfaces`.
 pub const SURFACES: [&str; 4] = ["Tarmac", "Gravel", "Mud", "Snow"];
 
+/// A stage's length in metres from the hundredths of a mile the game's stage table keeps it in.
+pub fn metres_of_hundredths_of_a_mile(hundredths: u32) -> u32 {
+    const METRES_PER_MILE: f64 = 1609.344;
+    (f64::from(hundredths) * METRES_PER_MILE / 100.0).round() as u32
+}
+
+/// The stage page's description as the editor edits it: the game's text on one line (runs of
+/// white space and control characters are one space), cut at `MOST_DESCRIPTION_LEN` characters.
+pub fn editable_description(text: &str) -> String {
+    let mut out = String::new();
+    for word in text.split(|c: char| c.is_whitespace() || c.is_control()) {
+        if word.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    let cut: String = out
+        .chars()
+        .take(super::rally::MOST_DESCRIPTION_LEN)
+        .collect();
+    cut.trim_end().to_owned()
+}
+
 /// A time of day as the editor shows it (`16:20`), from hours * 100 + minutes.
 pub fn start_text(hhmm: u32) -> String {
     format!("{}:{:02}", hhmm / 100, hhmm % 100)
@@ -325,6 +351,24 @@ mod tests {
 
     fn modid() -> ModId {
         ModId::new("flats").unwrap()
+    }
+
+    #[test]
+    fn a_length_goes_to_metres_and_back_to_the_same_hundredths() {
+        for hundredths in [0, 1, 250, 1234, 31_000] {
+            let metres = metres_of_hundredths_of_a_mile(hundredths);
+            let back = (f64::from(metres) / 1609.344 * 100.0).round() as u32;
+            assert_eq!(back, hundredths);
+        }
+    }
+
+    #[test]
+    fn a_description_is_edited_on_one_line() {
+        assert_eq!(editable_description("a  b\n\tc \r\n"), "a b c");
+        let long = "x ".repeat(500);
+        let cut = editable_description(&long);
+        assert!(cut.chars().count() <= super::super::rally::MOST_DESCRIPTION_LEN);
+        assert!(cut.ends_with('x'));
     }
 
     #[test]

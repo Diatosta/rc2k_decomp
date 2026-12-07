@@ -132,6 +132,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
     }
+    super::details_ui::refresh_base(o, editor);
     windows(ui, editor);
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
@@ -197,11 +198,15 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 (Tool::Line, "Lines", "5"),
                 (Tool::Sculpt, "Sculpt", "6"),
             ] {
-                if ui
-                    .selectable_config(format!("{name}  ({key})"))
-                    .selected(editor.tool == tool)
-                    .build()
-                {
+                let off = (tool == Tool::Sculpt && editor.program.is_some()).then_some(
+                    "a course a mod's program builds is changed by the mode's own entries, not by moving its points",
+                );
+                let chosen = super::greyed::unless(ui, off, || {
+                    ui.selectable_config(format!("{name}  ({key})"))
+                        .selected(editor.tool == tool)
+                        .build()
+                });
+                if chosen {
                     editor.tool = tool;
                 }
             }
@@ -376,14 +381,15 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 Target::Stage(_) => "Save stage",
                 Target::Program => "Save the document",
             };
-            if ui.button_with_size(
-                if editor.unsaved() {
-                    format!("{what} (Ctrl+S) *")
-                } else {
-                    format!("{what} (Ctrl+S)")
-                },
-                [wide, 0.0],
-            ) {
+            let save_off = super::panel::save_unavailable(editor);
+            let save_label = if editor.unsaved() {
+                format!("{what} (Ctrl+S) *")
+            } else {
+                format!("{what} (Ctrl+S)")
+            };
+            if super::greyed::unless(ui, save_off, || {
+                ui.button_with_size(save_label, [wide, 0.0])
+            }) {
                 save_now(editor);
             }
             if ui.button_with_size("Close (Esc)", [wide, 0.0]) {
