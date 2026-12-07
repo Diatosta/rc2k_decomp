@@ -3,11 +3,11 @@
 //! stages have none of the kind), has its pictures put in the places of the first stage's picture
 //! lists that are empty, and stands as a marker on the ground face under it.
 //!
-//! An object is left out, with a note, when no ground lies under its place or the table has no slot
+//! An object is left out, with a note, when no face lies under its place or the table has no slot
 //! left; the build goes on.
 
 use crate::course::{CourseImage, FACE, FaceBytes, MARKER, UNIT, is_object, set_dword};
-use crate::inspect::ground_under;
+use crate::inspect::{face_under, ground_under};
 use crate::joins::ObjectText;
 use crate::prefs::Plan;
 
@@ -23,6 +23,8 @@ pub struct Put {
     pub placed: usize,
     /// Why the others do not, a line each.
     pub notes: Vec<String>,
+    /// The objects that were not put, by their number in the list given, with the reason.
+    pub failed: Vec<(usize, String)>,
 }
 
 /// The objects put on `course`, whose table of objects and picture lists are `plan`'s.
@@ -31,17 +33,22 @@ pub fn put(course: &mut CourseImage, plan: &mut Plan, objects: &[ObjectText]) ->
     for (n, object) in objects.iter().enumerate() {
         let name = format!("object {} (entry {})", object.kind, n + 1);
         let Some(slot) = plan.slot_for_kind(object.kind) else {
-            out.notes.push(format!(
-                "{name}: the course's table of objects has no slot left for its kind: not put"
-            ));
+            let why = "the course's table of objects has no slot left for its kind: not put";
+            out.notes.push(format!("{name}: {why}"));
+            out.failed.push((n, why.to_owned()));
             continue;
         };
         let among: Vec<usize> = (0..course.faces.len()).collect();
-        let Some((_, ground)) = ground_under(course, &among, object.at, None) else {
-            out.notes.push(format!(
-                "{name}: no ground under {:.1}, {:.1}, {:.1}: not put",
+        // The ground the car drives on; where there is none the face the object was put on.
+        let Some((_, ground)) = ground_under(course, &among, object.at, None)
+            .or_else(|| face_under(course, &among, object.at))
+        else {
+            let why = format!(
+                "no face under {:.1}, {:.1}, {:.1} to stand on: not put",
                 object.at[0], object.at[1], object.at[2]
-            ));
+            );
+            out.notes.push(format!("{name}: {why}"));
+            out.failed.push((n, why));
             continue;
         };
         for &[kind, picture] in &object.skins {
@@ -70,6 +77,10 @@ pub fn put(course: &mut CourseImage, plan: &mut Plan, objects: &[ObjectText]) ->
         record[YAW_AT] = object.yaw();
         set_dword(&mut record, GROUND_AT, ground as u32);
         course.faces.push(record);
+        // A face the builder made has no origin: the list of origins, when the course has one, goes on.
+        if course.origin.len() + 1 == course.faces.len() {
+            course.origin.push(None);
+        }
         out.placed += 1;
     }
     out
@@ -138,7 +149,7 @@ mod tests {
         let faces = course.faces.len();
         let put = put(&mut course, &mut plan, &[object([5000.0, 0.0, 5000.0])]);
         assert_eq!(put.placed, 0);
-        assert!(put.notes[0].contains("no ground"), "{:?}", put.notes);
+        assert!(put.notes[0].contains("no face under"), "{:?}", put.notes);
         assert_eq!(course.faces.len(), faces);
     }
 

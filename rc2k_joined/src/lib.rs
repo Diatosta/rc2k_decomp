@@ -1164,13 +1164,22 @@ pub fn build_rally(
     }
     // The faces the builder made are numbered as they stand, which names them to the join editor.
     combined.tag_made();
-    // The joins file's edits of the finished course's faces come last of all, applied to the course
-    // as it is packed for the loader (the faces in their cells' order): what the editor's second
-    // phase is given, so that a build with the edits and a build followed by them are one course.
-    if !by_hand.edits.is_empty() {
+    // The joins file's objects and edits of the finished course's faces come last of all, applied to
+    // the course as it is packed for the loader (the faces in their cells' order): what the editor's
+    // second phase is given, so that a build with the edits and a build followed by them are one
+    // course. The objects are put first: an entry may name one.
+    let mut put = put_objects::Put::default();
+    if !by_hand.edits.is_empty() || !by_hand.objects.is_empty() {
         let first = combined.pack();
         combined = CourseImage::parse(&first.file())?;
         combined.origin = first.origins;
+        // The objects the joins file puts on the finished course: their slots, pictures and ground
+        // are the course's as it stands.
+        if !by_hand.objects.is_empty() {
+            put = put_objects::put(&mut combined, &mut plan, &by_hand.objects);
+        }
+    }
+    if !by_hand.edits.is_empty() {
         let route = combined
             .chain()?
             .iter()
@@ -1202,13 +1211,8 @@ pub fn build_rally(
             .collect();
         bow_tie::unfold(&mut combined, |face| made[face]);
     }
-    // The objects the joins file puts on the finished course: their slots, pictures and ground are
-    // the course's as it stands.
-    if !by_hand.objects.is_empty() {
-        let put = put_objects::put(&mut combined, &mut plan, &by_hand.objects);
-        report.edits += put.placed;
-        report.edit_notes.extend(put.notes);
-    }
+    report.edits += put.placed;
+    report.edit_notes.extend(put.notes);
     let packed = combined.pack();
     report.checkpoints = chain.len();
     report.faces = combined.faces.len();

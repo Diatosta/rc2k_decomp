@@ -20,10 +20,11 @@ use std::hash::{BuildHasherDefault, Hasher};
 use serde::{Deserialize, Serialize};
 
 use super::course::{
-    CourseImage, FaceBytes, MADE_STAGE, Origin, UNIT, WAY_BITS, dword, is_geometry,
-    second_texture_of, set_dword, set_second_opacity, set_textures, switches, texture_of,
+    CourseImage, FACE, FaceBytes, MADE_STAGE, Origin, UNIT, WAY_BITS, dword, is_geometry,
+    is_object, second_texture_of, set_dword, set_second_opacity, set_textures, switches,
+    texture_of,
 };
-use super::inspect::face_corners;
+use super::inspect::{face_corners, ground_under};
 use super::join_frame::RouteFrame;
 
 /// The farthest a made face's centre may lie from where its name says, in metres.
@@ -38,6 +39,18 @@ pub const CORNER_WITHIN: f64 = 0.3;
 /// check that the file is the one the name was made for is the namer's to do without).
 pub const ANY_KIND: u16 = u16::MAX;
 
+/// The `kind` of a name that is of an object standing on the course (a marker) by its place: the
+/// object whose point is nearest the name's `centre`, within `OBJECT_WITHIN`. A stage's own object
+/// may also be named by its stage and number, as any face of a stage is.
+pub const OBJECT_KIND: u16 = u16::MAX - 1;
+
+/// The farthest an object's place may lie from the one its name says, in metres (a document keeps
+/// places in whole millimetres).
+pub const OBJECT_WITHIN: f64 = 0.01;
+
+/// Where an object's record keeps its turn (a turn is 256) and the ground face it stands on.
+const OBJECT_YAW: usize = 8;
+const OBJECT_GROUND: usize = 0x3C;
 /// Where the four corner lights of a face's record begin.
 const LIGHTS_AT: usize = 0x14;
 /// Where a face keeps the opacity of its second picture at its four corners.
@@ -183,6 +196,9 @@ pub enum Edit {
         face: FaceKey,
         corner: usize,
         by: [f64; 3],
+        /// For an object (its name is of `OBJECT_KIND`, or of a stage's object): the way it
+        /// turns to afterwards, in degrees.
+        turn: Option<f64>,
     },
     /// A face laid between corners, listed round its outline (three make a triangle), in the picture
     /// and light of `like`. `flip` turns it over; `shape` replaces the shape byte (how the picture
@@ -234,6 +250,16 @@ pub enum Edit {
         corners: Vec<CornerKey>,
         opacity: LightBy,
     },
+    /// A face the editor's tools made, laid where it was drawn: `record` is its record (its light,
+    /// switches and the way its picture lies; the pictures and corners are put here), `corners`
+    /// its corners in the engine's order (a triangle has three) in metres, `texture` and `over`
+    /// the kinds of the pictures of the course's table it is given (0 none).
+    Lay {
+        corners: Vec<[f64; 3]>,
+        record: FaceBytes,
+        texture: u32,
+        over: u32,
+    },
 }
 
 impl Edit {
@@ -241,6 +267,7 @@ impl Edit {
     pub fn faces(&self) -> Vec<&FaceKey> {
         match self {
             Edit::Hide(face) | Edit::Corner { face, .. } => vec![face],
+            Edit::Lay { .. } => Vec::new(),
             Edit::Quad { like, corners, .. } => std::iter::once(like)
                 .chain(corners.iter().map(|a| &a.face))
                 .collect(),
@@ -252,6 +279,20 @@ impl Edit {
             | Edit::FacesSwitches { faces, .. }
             | Edit::FacesOver { faces, .. } => faces.iter().collect(),
         }
+    }
+
+    /// Whether the edit names an object by its place: such an edit is applied where the entries
+    /// that came before it have put or moved the object, so the entries go in their order.
+    pub fn names_object(&self) -> bool {
+        self.faces().into_iter().any(|key| {
+            matches!(
+                key,
+                FaceKey::Centre {
+                    kind: OBJECT_KIND,
+                    ..
+                }
+            )
+        })
     }
 
     /// The stages whose faces the edit names by their own picture (not as any picture): the
@@ -341,6 +382,9 @@ pub struct CornerText {
     pub face: FaceRef,
     pub corner: usize,
     pub by: [f64; 3],
+    /// For an object: the way it turns to, in degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<f64>,
 }
 
 /// A corner of a `quad` entry: a face's name, its corner and the move in metres from it.
@@ -605,9 +649,67 @@ impl CornerText {
             face: self.face.key()?,
             corner: self.corner,
             by: self.by,
+            turn: self.turn.filter(|t| t.is_finite()),
         })
     }
 }
+
+/// A `lay` entry: a face an editor's tool made, its corners in the engine's order (metres), the
+/// record it is made from in hexadecimal (128 digits) and the kinds of its pictures.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayText {
+    pub corner: Vec<[f64; 3]>,
+    pub record: String,
+    #[serde(default)]
+    pub texture: u32,
+    #[serde(default)]
+    pub over: u32,
+}
+
+impl LayText {
+    /// The record's bytes, if it is well made.
+    pub fn record_bytes(&self) -> Option<FaceBytes> {
+        let text = self.record.as_str();
+        if text.len() != 2 * FACE || !text.is_ascii() {
+            return None;
+        }
+        let mut bytes = [0u8; FACE];
+        for (k, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16).ok()?;
+        }
+        Some(bytes)
+    }
+
+    pub fn edit(&self) -> Result<Edit, String> {
+        if !(3..=4).contains(&self.corner.len()) {
+            return Err("a face laid has three or four corners".to_owned());
+        }
+        if self
+            .corner
+            .iter()
+            .flatten()
+            .any(|v| !v.is_finite() || v.abs() > MOST_PLACE)
+        {
+            return Err("a corner of a face laid is no place in the course".to_owned());
+        }
+        let record = self
+            .record_bytes()
+            .ok_or("a face laid has a record of 128 hexadecimal digits")?;
+        if record[0] >= 0x10 {
+            return Err("the record of a face laid is a drawn face's".to_owned());
+        }
+        Ok(Edit::Lay {
+            corners: self.corner.clone(),
+            record,
+            texture: self.texture,
+            over: self.over,
+        })
+    }
+}
+
+/// How far from the origin a face laid may be, in metres (a point is 16.16 fixed point).
+pub const MOST_PLACE: f64 = 30_000.0;
 
 impl QuadText {
     pub fn edit(&self) -> Result<Edit, String> {
@@ -811,6 +913,9 @@ struct Finder<'a> {
     frame: &'a RouteFrame,
     by_origin: OnceCell<ByOrigin>,
     made: OnceCell<MadeCells>,
+    /// The objects of the course (the markers), by face number, and those taken away since.
+    objects: OnceCell<Vec<usize>>,
+    gone: Vec<usize>,
 }
 
 impl<'a> Finder<'a> {
@@ -819,6 +924,46 @@ impl<'a> Finder<'a> {
             frame,
             by_origin: OnceCell::new(),
             made: OnceCell::new(),
+            objects: OnceCell::new(),
+            gone: Vec::new(),
+        }
+    }
+
+    /// The object whose place is nearest `at` (metres), within `OBJECT_WITHIN`, not one taken away.
+    fn object_near(&self, image: &CourseImage, at: [f64; 3]) -> Option<usize> {
+        let objects = self.objects.get_or_init(|| {
+            (0..image.faces.len())
+                .filter(|&n| is_object(&image.faces[n]))
+                .collect()
+        });
+        let mut best: Option<(f64, usize)> = None;
+        for &n in objects {
+            if self.gone.contains(&n) || !is_object(&image.faces[n]) {
+                continue;
+            }
+            let Some(p) = image.points.get(dword(&image.faces[n], 4) as usize) else {
+                continue;
+            };
+            let d = (0..3)
+                .map(|k| (metres(p[k]) - at[k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            if d <= OBJECT_WITHIN && best.is_none_or(|b| d < b.0) {
+                best = Some((d, n));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Object `n` is taken away (or put elsewhere as a copy): it is not found again.
+    fn took_away(&mut self, n: usize) {
+        self.gone.push(n);
+    }
+
+    /// An object put on the course after the finder began: it is found from now on.
+    fn added_object(&mut self, n: usize) {
+        if let Some(objects) = self.objects.get_mut() {
+            objects.push(n);
         }
     }
 
@@ -927,6 +1072,15 @@ impl<'a> Finder<'a> {
                     )
                 })
             }
+            FaceKey::Centre {
+                at,
+                kind: OBJECT_KIND,
+            } => self.object_near(image, at).ok_or_else(|| {
+                format!(
+                    "no object standing at ({}, {}, {}) m (within {OBJECT_WITHIN} m)",
+                    at[0], at[1], at[2]
+                )
+            }),
             FaceKey::Centre { at, kind } => self.nearest(image, at, kind).ok_or_else(|| {
                 format!(
                     "no face of picture {kind} made by the builder with its centre at ({}, {}, {}) m (within {FIND_WITHIN} m)",
@@ -1197,16 +1351,72 @@ fn apply_one(
             units(p[2] + by[2]),
         ])
     };
+    // A name that is of an object (a marker) finds it; every other edit is of drawn faces.
+    let find_or_object = |image: &CourseImage,
+                          finder: &Finder,
+                          key: &FaceKey|
+     -> Result<usize, String> {
+        let n = finder.find(image, key, e.road)?;
+        if is_object(&image.faces[n]) {
+            if finder.gone.contains(&n) {
+                return Err("the object is gone: an entry before this one took it away".to_owned());
+            }
+        } else if !is_geometry(&image.faces[n]) {
+            return Err("the face named is not a drawn face".to_owned());
+        }
+        Ok(n)
+    };
     match &e.edit {
-        Edit::Hide(key) => hidden.push(find(image, finder, key)?),
+        Edit::Hide(key) => {
+            let n = find_or_object(image, finder, key)?;
+            if is_object(&image.faces[n]) {
+                finder.took_away(n);
+            }
+            hidden.push(n);
+        }
         Edit::Corner {
             face,
             corner: k,
             by,
+            turn,
         } => {
-            let n = find(image, finder, face)?;
-            let to = corner(image, n, *k, *by)?;
-            move_corner(image, finder, n, *k, to);
+            let n = find_or_object(image, finder, face)?;
+            if is_object(&image.faces[n]) {
+                move_object(image, finder, hidden, n, *by, *turn)?;
+            } else {
+                if turn.is_some() {
+                    return Err("only an object turns".to_owned());
+                }
+                let to = corner(image, n, *k, *by)?;
+                move_corner(image, finder, n, *k, to);
+            }
+        }
+        Edit::Lay {
+            corners,
+            record,
+            texture,
+            over,
+        } => {
+            let slot = |kind: u32| -> Result<u16, String> {
+                if kind == 0 {
+                    return Ok(0);
+                }
+                let at = textures
+                    .iter()
+                    .skip(1)
+                    .position(|k| *k == kind)
+                    .map(|at| at + 1)
+                    .ok_or_else(|| format!("the course's textures have none of kind {kind}"))?;
+                u16::try_from(at).map_err(|_| "texture entry out of range".to_owned())
+            };
+            let mut template = *record;
+            set_textures(&mut template, slot(*texture)?, slot(*over)?);
+            let places: Vec<[i32; 3]> = corners.iter().map(|c| c.map(units)).collect();
+            let made = laid_face(image, template, &places);
+            image.origin.resize(image.faces.len(), None);
+            image.faces.push(made);
+            image.origin.push(None);
+            finder.add(image, image.faces.len() - 1);
         }
         Edit::Merge { corners, place } => {
             let mut found: Vec<Option<(usize, usize)>> = Vec::with_capacity(corners.len());
@@ -1431,6 +1641,70 @@ fn apply_one(
             finder.add(image, image.faces.len() - 1);
         }
     }
+    Ok(())
+}
+
+/// A face of `template`'s record over `places` (the engine's corner order; a triangle has three),
+/// each corner a new point.
+fn laid_face(image: &mut CourseImage, template: FaceBytes, places: &[[i32; 3]]) -> FaceBytes {
+    let mut face = template;
+    let mut last = 0u32;
+    for k in 0..4 {
+        let n = match places.get(k) {
+            Some(p) => {
+                let n = image.points.len() as u32;
+                image.points.push(*p);
+                n
+            }
+            None => last,
+        };
+        last = n;
+        set_dword(&mut face, 4 + 4 * k, n);
+    }
+    face
+}
+
+/// The object `n` moved by `by` metres and turned to `turn` degrees: the object is taken away and a
+/// copy of its record put at the end of the course, on a point of its own, standing on the ground
+/// under its new place (the ground it stood on when there is none).
+fn move_object(
+    image: &mut CourseImage,
+    finder: &mut Finder,
+    hidden: &mut Vec<usize>,
+    n: usize,
+    by: [f64; 3],
+    turn: Option<f64>,
+) -> Result<(), String> {
+    if by.iter().any(|v| !v.is_finite() || v.abs() > MOST_MOVE) {
+        return Err(format!("a move of more than {MOST_MOVE} m"));
+    }
+    let mut record = image.faces[n];
+    let now = *image
+        .points
+        .get(dword(&record, 4) as usize)
+        .ok_or("the object has no place")?;
+    let to = [
+        units(metres(now[0]) + by[0]),
+        units(metres(now[1]) + by[1]),
+        units(metres(now[2]) + by[2]),
+    ];
+    let point = image.points.len() as u32;
+    image.points.push(to);
+    set_dword(&mut record, 4, point);
+    if let Some(degrees) = turn {
+        record[OBJECT_YAW] = ((degrees / 360.0 * 256.0).round() as i64).rem_euclid(256) as u8;
+    }
+    let above = to.map(metres);
+    let among: Vec<usize> = (0..image.faces.len()).collect();
+    if let Some((_, ground)) = ground_under(image, &among, above, None) {
+        set_dword(&mut record, OBJECT_GROUND, ground as u32);
+    }
+    finder.took_away(n);
+    hidden.push(n);
+    image.origin.resize(image.faces.len(), None);
+    image.faces.push(record);
+    image.origin.push(None);
+    finder.added_object(image.faces.len() - 1);
     Ok(())
 }
 
@@ -1660,6 +1934,7 @@ mod tests {
             face: stage_face(3),
             corner: 0,
             by: [0.0, 1.5, 0.0],
+            turn: None,
         };
         applied(&mut image, &[edit(moved)], &frame);
         let three = image.faces[image.face_from(41, 3).unwrap()];
@@ -1860,6 +2135,7 @@ mod tests {
             face: moved_two,
             corner: 0,
             by: [0.0, 2.0, 0.0],
+            turn: None,
         };
         let before = face_corners(&merged, &merged.faces[2])[0][1];
         applied(&mut image, &[edit(merge), edit(lift)], &frame);
@@ -2356,6 +2632,7 @@ mod tests {
                 face: stage_face(1),
                 corner: 4,
                 by: [0.0; 3],
+                turn: None,
             }),
             &frame,
         );
@@ -2366,6 +2643,7 @@ mod tests {
                 face: stage_face(1),
                 corner: 0,
                 by: [0.0, 500.0, 0.0],
+                turn: None,
             }),
             &frame,
         );
@@ -2501,5 +2779,190 @@ mod tests {
             .key()
             .is_err()
         );
+    }
+
+    /// An object of slot 5 standing at `at` metres on a tagged course: its face number.
+    fn stand(image: &mut CourseImage, at: [f64; 3]) -> usize {
+        use crate::course::{FACE, MARKER};
+        let point = image.points.len() as u32;
+        image.points.push(at.map(units));
+        let mut record = [0u8; FACE];
+        record[0] = MARKER;
+        record[1] = 5;
+        set_dword(&mut record, 4, point);
+        record[OBJECT_YAW] = 64;
+        image.faces.push(record);
+        image.origin.resize(image.faces.len(), None);
+        image.faces.len() - 1
+    }
+
+    fn object_at(at: [f64; 3]) -> FaceKey {
+        FaceKey::Centre {
+            at,
+            kind: OBJECT_KIND,
+        }
+    }
+
+    #[test]
+    fn an_object_is_taken_away_by_the_place_it_stands_at() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let (near, far) = (
+            stand(&mut image, [3.0, 50.0, 1.0]),
+            stand(&mut image, [9.0, 50.0, 1.0]),
+        );
+        let n = applied(
+            &mut image,
+            &[edit(Edit::Hide(object_at([3.0, 50.0, 1.0])))],
+            &frame,
+        );
+        assert_eq!(n, 1);
+        // Only the object there is gone; the others are numbered on.
+        let (here, there) = (image.faces.len() - 1, image.faces.len());
+        assert_eq!(there, far);
+        assert_eq!(here, near);
+        assert_eq!(
+            image.points[dword(&image.faces[here], 4) as usize],
+            [9.0, 50.0, 1.0].map(units)
+        );
+        // No object stands where the name says: the edit is left out, with the reason.
+        let (why, _) = refused(
+            &mut image,
+            edit(Edit::Hide(object_at([30.0, 50.0, 1.0]))),
+            &frame,
+        );
+        assert!(why.contains("no object standing"), "{why}");
+    }
+
+    #[test]
+    fn an_object_is_moved_and_turned_as_a_copy_and_found_again_where_it_stands_now() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let first = stand(&mut image, [3.0, 50.0, 1.0]);
+        let faces = image.faces.len();
+        let move_it = |by: [f64; 3], turn: Option<f64>, from: [f64; 3]| {
+            edit(Edit::Corner {
+                face: object_at(from),
+                corner: 0,
+                by,
+                turn,
+            })
+        };
+        let done = apply_hiding(
+            &mut image,
+            &[
+                move_it([2.0, 0.0, 0.5], Some(90.0), [3.0, 50.0, 1.0]),
+                // A second move names the object where the first left it.
+                move_it([0.0, 0.0, 1.0], None, [5.0, 50.0, 1.5]),
+            ],
+            &frame,
+            &TABLE,
+            Hiding::Mark(0x80),
+        );
+        assert_eq!(done.skipped, []);
+        // The original is hidden (it keeps its number); two copies stand at the end, the first of
+        // them hidden in its turn.
+        assert_eq!(image.faces[first][0], 0x80);
+        assert_eq!(image.faces.len(), faces + 2);
+        let last = image.faces[faces + 1];
+        assert_eq!(last[0], crate::course::MARKER);
+        assert_eq!(
+            image.points[dword(&last, 4) as usize],
+            [5.0, 50.0, 2.5].map(units)
+        );
+        // The turn is the first move's: 90 degrees is a quarter of 256, and the second move keeps it.
+        assert_eq!(last[OBJECT_YAW], 64);
+        assert_eq!(image.faces[faces][0], 0x80);
+        // Hidden objects are left out when the faces are removed instead.
+        let mut removed = tagged(8);
+        stand(&mut removed, [3.0, 50.0, 1.0]);
+        let before = removed.faces.len();
+        let done = apply(
+            &mut removed,
+            &[move_it([2.0, 0.0, 0.5], None, [3.0, 50.0, 1.0])],
+            &frame,
+            &TABLE,
+        );
+        assert_eq!(done.skipped, []);
+        assert_eq!(removed.faces.len(), before);
+    }
+
+    #[test]
+    fn a_face_laid_has_its_corners_and_the_pictures_of_its_kinds() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let (faces, points) = (image.faces.len(), image.points.len());
+        let mut record = [0u8; crate::course::FACE];
+        record[0] = 3;
+        record[2] = 0x80;
+        record[0x14..0x18].fill(0xFF);
+        let lay = |corners: Vec<[f64; 3]>| {
+            edit(Edit::Lay {
+                corners,
+                record,
+                texture: 200,
+                over: 32193,
+            })
+        };
+        let quad = vec![
+            [0.0, 1.0, 0.0],
+            [4.0, 1.0, 0.0],
+            [0.0, 1.0, 4.0],
+            [4.0, 1.0, 4.0],
+        ];
+        let triangle = vec![[0.0, 2.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 4.0]];
+        applied(&mut image, &[lay(quad), lay(triangle)], &frame);
+        assert_eq!(
+            (image.faces.len(), image.points.len()),
+            (faces + 2, points + 4 + 3)
+        );
+        let made = image.faces[faces];
+        // The kinds 200 and 32193 are the table's entries 2 and 3.
+        assert_eq!((texture_of(&made), second_texture_of(&made)), (2, 3));
+        assert_eq!(made[2], 0x80);
+        assert_eq!(&made[0x14..0x18], [0xFF; 4]);
+        assert_eq!(
+            image.points[dword(&made, 4 + 4 * 3) as usize],
+            [4.0, 1.0, 4.0].map(units)
+        );
+        // A triangle's fourth corner is its third.
+        let tri = image.faces[faces + 1];
+        assert_eq!(dword(&tri, 16), dword(&tri, 12));
+        assert_eq!(image.origin.len(), image.faces.len());
+        // A picture the course's table has no kind of refuses the face.
+        let (why, _) = refused(
+            &mut image,
+            edit(Edit::Lay {
+                corners: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+                record,
+                texture: 777,
+                over: 0,
+            }),
+            &frame,
+        );
+        assert!(why.contains("none of kind 777"), "{why}");
+    }
+
+    #[test]
+    fn edits_that_name_an_object_or_lay_a_face_are_applied_in_their_order() {
+        let move_it = join_edit_test_edit();
+        assert!(move_it.names_object());
+        assert!(
+            !Edit::Hide(FaceKey::Stage {
+                stage: 41,
+                face: 1,
+                kind: 3
+            })
+            .names_object()
+        );
+    }
+
+    fn join_edit_test_edit() -> Edit {
+        Edit::Corner {
+            face: object_at([1.0, 2.0, 3.0]),
+            corner: 0,
+            by: [0.0; 3],
+            turn: None,
+        }
     }
 }

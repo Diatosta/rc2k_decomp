@@ -38,8 +38,9 @@ pub fn mode() -> ModeSpec {
         }],
         kinds: doc_entries::kinds(),
         tools: Vec::new(),
-        // The editor's own keys and buttons (Del, Ctrl+J, Ctrl+T, the move and light fields) do the
-        // work, as entries (`host_edits`): the mode has no commands of its own.
+        // The editor's own tools, keys and buttons (New face, New wall, New object, Del, Ctrl+J, Ctrl+T,
+        // the move and light fields) do the work, as entries (`host_edits`): the mode has no commands
+        // of its own.
         commands: Vec::new(),
         panels: vec![PanelSpec {
             id: SECTION.into(),
@@ -59,7 +60,31 @@ pub fn mode() -> ModeSpec {
                 | HostEdits::LIGHT
                 | HostEdits::OVER
                 | HostEdits::HIDE
-                | HostEdits::MOVE_CORNERS,
+                | HostEdits::MOVE_CORNERS
+                | HostEdits::ADD_FACES
+                | HostEdits::OBJECTS,
         ),
+    }
+}
+
+/// What the overlay says of the entries it did not mark: a label, which may have
+/// `MAX_OVERLAY_LABEL_CHARS` characters at most (a longer one fails the whole drawing).
+pub fn unmarked_note(count: u32) -> String {
+    format!("{count} older entries not marked (edit the document to mark)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_note_of_the_entries_not_marked_fits_a_label_whatever_their_number() {
+        for count in [1, 99, 100, 2048, 1_000_000, u32::MAX] {
+            let note = unmarked_note(count);
+            assert!(
+                note.chars().count() <= rc2k_program::limits::MAX_OVERLAY_LABEL_CHARS,
+                "{note}"
+            );
+        }
     }
 }
