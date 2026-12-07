@@ -163,9 +163,11 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
                 .iter()
                 .any(|&p| p as usize >= total_points)
         {
+            let hex: String = face.iter().take(16).map(|b| format!("{b:02x}")).collect();
             return Err(EditError::new(format!(
-                "the second phase added face {} that is not a drawn face or an object the editor can hold",
-                base.faces.len() + n
+                "the second phase added face {} that is not a drawn face or an object the editor can hold (its record begins {hex}; {} points)",
+                base.faces.len() + n,
+                total_points
             )));
         }
         list.added_faces.push(added);
@@ -432,7 +434,10 @@ mod tests {
         gone.faces[there][8] = 64;
         gone.faces[there][0] = 0x80;
         let rebuilt = rebuild_between(&base, &gone).unwrap();
-        assert_eq!(rebuilt.list.removed.keys().copied().collect::<Vec<_>>(), [there as u32]);
+        assert_eq!(
+            rebuilt.list.removed.keys().copied().collect::<Vec<_>>(),
+            [there as u32]
+        );
         assert!(rebuilt.objects.is_empty());
     }
 }

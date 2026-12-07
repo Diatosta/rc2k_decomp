@@ -296,7 +296,7 @@ pub fn parse_text(
         for field in &kind.fields {
             match table.get(&field.key) {
                 Some(v) => {
-                    values.push((field.tag, value_of(field, v, assets).map_err(|e| at(e.0))?))
+                    values.push((field.tag, value_of(field, v, assets).map_err(|e| at(e.0))?));
                 }
                 None if field.required => {
                     return Err(at(format!("has no {}", field.key)));

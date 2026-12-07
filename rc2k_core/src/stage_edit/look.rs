@@ -192,9 +192,22 @@ pub fn turned_object(record: &FaceBytes, yaw: u8) -> FaceBytes {
     turned
 }
 
+/// The object slots after the stage table's own (the course's table gets kinds of models there: an
+/// object a mod's program puts for a model no stage has takes one).
+const EXTRA_SLOTS: [std::ops::RangeInclusive<u8>; 6] = [
+    0x41..=0x4F,
+    0xAB..=0xAB,
+    0xBF..=0xBF,
+    0xD3..=0xD3,
+    0xE7..=0xE7,
+    0xFB..=0xFB,
+];
+
 /// Whether a record is an object standing on the course.
 pub fn is_object(face: &FaceBytes) -> bool {
-    face[0] == MARKER && (FIRST_OBJECT..=LAST_OBJECT).contains(&face[1])
+    face[0] == MARKER
+        && ((FIRST_OBJECT..=LAST_OBJECT).contains(&face[1])
+            || EXTRA_SLOTS.iter().any(|slots| slots.contains(&face[1])))
 }
 
 impl AddedFace {

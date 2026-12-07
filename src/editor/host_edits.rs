@@ -489,7 +489,7 @@ fn lay_line(editor: &mut Editor) {
             let label = editor
                 .session
                 .line(id)
-                .map_or_else(String::new, |l| l.label());
+                .map_or_else(String::new, rc2k_core::stage_edit::lines::Line::label);
             editor.message = format!(
                 "{label} built: {} face(s), {} replaced{notes} (Ctrl+Z takes it back)",
                 made.faces.len(),
