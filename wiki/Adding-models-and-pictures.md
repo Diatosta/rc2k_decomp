@@ -110,3 +110,13 @@ A model file is the game's own `.ro3`: a header, the points (16.16 fixed point),
 texture word, the face's normal number, then for each corner its point, its place in the picture in 16.16 pixels and its
 normal number) and the normals (three floats each). Other converters (glTF, OBJ) need a writer for this format that also
 sets the texture words as above; the add-on's `build_ro3` is the reference.
+
+## A test pack to try it with
+
+The sample mod `rc2k_test_pack` (in the repository's `mods/`, and in a built game's `mods` folder) is a small pack: a
+crate, a traffic cone and a sign board on a post, which a car hits (`behaves_like = 3`), and three pictures, a checker,
+stripes and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. It is made
+from nothing but a script, `tools/test_assets/make_pack.py` (run it with Blender:
+`blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`), which is an example of making a pack
+by script.
+

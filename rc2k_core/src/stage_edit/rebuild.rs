@@ -9,7 +9,7 @@
 use super::EditError;
 use super::edits::{Base, EditList, LookChange, PointMove, removal_key};
 use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, dword, is_drawn, set_dword};
-use super::look::{AddedFace, Look};
+use super::look::{AddedFace, Look, is_object};
 
 /// What the second phase did to the first phase's course, as an edit list and the faces it pointed
 /// at other points.
@@ -113,16 +113,21 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
     }
     let total_points = edited.points.len();
     for (n, face) in edited.faces[base.faces.len()..].iter().enumerate() {
+        // A face the second phase added and took away again (an object moved twice leaves its first
+        // copy so) is nothing to add: the editor's own course has no such face.
+        if face[0] >= DRAWN_BELOW && face[0] != MARKER {
+            continue;
+        }
         let added = AddedFace::of(face);
-        let corners = if added.is_triangle() { 3 } else { 4 };
-        if !is_drawn(face)
+        let corners = added.corners();
+        if !(is_drawn(face) || is_object(face))
             || &added.to_bytes() != face
             || added.points[..corners]
                 .iter()
                 .any(|&p| p as usize >= total_points)
         {
             return Err(EditError::new(format!(
-                "the second phase added face {} that is not a drawn face the editor can hold",
+                "the second phase added face {} that is not a drawn face or an object the editor can hold",
                 base.faces.len() + n
             )));
         }
@@ -137,12 +142,12 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
 /// Where a drawn face's four corner points are in its bytes.
 const CORNERS_AT: usize = 4;
 
-/// Whether `to` is `from` taken away: the same face with a type byte nothing draws and no marker
-/// uses (the editor's own scene hides faces so).
+/// Whether `to` is `from` taken away: the same face (or object) with a type byte nothing draws and
+/// no marker uses (the editor's own scene hides faces so).
 fn is_hidden_copy(from: &FaceBytes, to: &FaceBytes) -> bool {
     let mut hidden = *from;
     hidden[0] = to[0];
-    is_drawn(from) && to[0] >= DRAWN_BELOW && to[0] != MARKER && *to == hidden
+    (is_drawn(from) || is_object(from)) && to[0] >= DRAWN_BELOW && to[0] != MARKER && *to == hidden
 }
 
 /// The look change that turns `from` into `to`, when the look is all that differs.
@@ -289,5 +294,71 @@ mod tests {
             let why = edits_between(&base, &edited).unwrap_err().0;
             assert!(why.contains(what), "{what}: {why}");
         }
+    }
+
+    /// An object of slot 5 on a point of its own, added to `image`.
+    fn put_object(image: &mut CourseImage) -> usize {
+        let point = image.points.len() as u32;
+        image.points.push([0, 40 * UNIT, 0]);
+        let mut record = [0u8; super::super::image::FACE];
+        record[0] = MARKER;
+        record[1] = 5;
+        set_dword(&mut record, 4, point);
+        image.faces.push(record);
+        image.faces.len() - 1
+    }
+
+    #[test]
+    fn an_object_taken_away_and_one_put_are_edits_of_the_first_phases_numbers() {
+        let mut base = course();
+        let there = put_object(&mut base);
+        // The second phase moves the object: the original is hidden, a copy stands at the end.
+        let mut edited = base.clone();
+        edited.faces[there][0] = 0x80;
+        let copy = put_object(&mut edited);
+        let list = edits_between(&base, &edited).unwrap();
+        assert_eq!(
+            list.removed.keys().copied().collect::<Vec<_>>(),
+            [there as u32]
+        );
+        assert_eq!(
+            list.removed[&(there as u32)],
+            removal_key(&base.faces[there])
+        );
+        assert_eq!(list.added_faces.len(), 1);
+        assert_eq!(list.added_faces[0].marker, Some(edited.faces[copy]));
+        let mut applied = base.clone();
+        list.apply_keeping_removed(&mut applied).unwrap();
+        assert_eq!(applied.faces.len(), edited.faces.len());
+        assert_eq!(applied.points, edited.points);
+        // A marker whose record changes in anything else is no edit.
+        let mut turned = base.clone();
+        turned.faces[there][8] = 9;
+        assert!(edits_between(&base, &turned).is_err());
+    }
+
+    #[test]
+    fn an_object_moved_twice_leaves_its_first_copy_out_of_the_list() {
+        let mut base = course();
+        let there = put_object(&mut base);
+        let mut edited = base.clone();
+        edited.faces[there][0] = 0x80;
+        let first = put_object(&mut edited);
+        edited.faces[first][0] = 0x80;
+        let second = put_object(&mut edited);
+        let list = edits_between(&base, &edited).unwrap();
+        // The original is taken away and the last copy is added; the copy taken away again is not.
+        assert_eq!(
+            list.removed.keys().copied().collect::<Vec<_>>(),
+            [there as u32]
+        );
+        assert_eq!(list.added_faces.len(), 1);
+        assert_eq!(list.added_faces[0].marker, Some(edited.faces[second]));
+        let mut applied = base.clone();
+        list.apply_keeping_removed(&mut applied).unwrap();
+        assert_eq!(applied.faces.len(), edited.faces.len() - 1);
+        assert_eq!(applied.faces.last(), edited.faces.last());
+        // The list is a file's text and reads back.
+        assert_eq!(&EditList::parse(&list.to_text()).unwrap(), &list);
     }
 }

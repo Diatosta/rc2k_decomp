@@ -975,6 +975,9 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
         // A texture clicked is the one new faces are made with, too.
         editor.chosen_texture = Some(texture);
         editor.new_look.texture = texture;
+        if super::lines::put_texture_on_fence(editor, texture) {
+            return;
+        }
         if faces.is_empty() {
             editor.message = format!(
                 "texture {texture} chosen (new faces get it): select faces to put it on them"
@@ -992,9 +995,11 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
         );
         return;
     }
-    if faces.is_empty() {
+    // A game texture the table lacks can be added for a fence too: no face is needed to put it on.
+    let for_fence = matches!(id, TextureId::Game(_)) && super::lines::fence_is_edited(editor);
+    if faces.is_empty() && !for_fence {
         editor.message = "select the faces first: a texture the stage's table lacks is added to \
-                          it when it is put on faces"
+                          it when it is put on faces (or choose a fence's picture with the Lines tool)"
             .to_owned();
         return;
     }
@@ -1011,8 +1016,20 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
             mod_id,
             stage,
             picture,
-        } => add_mod_picture(editor, mod_id, stage, *picture, faces[0]),
-        TextureId::Added(added) => add_added_picture(editor, added, faces[0]),
+        } => match faces.first() {
+            Some(&face) => add_mod_picture(editor, mod_id, stage, *picture, face),
+            None => {
+                editor.message =
+                    "select a face first: the picture is made like its texture".to_owned();
+            }
+        },
+        TextureId::Added(added) => match faces.first() {
+            Some(&face) => add_added_picture(editor, added, face),
+            None => {
+                editor.message =
+                    "select a face first: the picture is made like its texture".to_owned();
+            }
+        },
     }
 }
 

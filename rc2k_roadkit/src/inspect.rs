@@ -278,6 +278,28 @@ pub fn ground_under(
     best
 }
 
+/// The face of any kind that a drawn face's plane lies highest under `p` (not above it by more than
+/// a hand's breadth), with the height: what a person who put an object on a face they clicked
+/// stands it on, when no face the car drives on lies there (`ground_under`).
+pub fn face_under(image: &CourseImage, among: &[usize], p: Metres) -> Option<(f64, usize)> {
+    const ABOVE: f64 = 0.05;
+    let mut best: Option<(f64, usize)> = None;
+    for &n in among {
+        let Some(face) = image.faces.get(n).filter(|f| is_geometry(f)) else {
+            continue;
+        };
+        for t in triangles(&face_corners(image, face)) {
+            if let Some(y) = height_at(&t, p[0], p[2])
+                && y <= p[1] + ABOVE
+                && best.is_none_or(|b| y > b.0)
+            {
+                best = Some((y, n));
+            }
+        }
+    }
+    best
+}
+
 /// The height of a triangle's plane over a place of the plan, when the place is inside it.
 fn height_at(t: &[Metres; 3], x: f64, z: f64) -> Option<f64> {
     let (a, b, c) = (t[0], t[1], t[2]);

@@ -1042,6 +1042,33 @@ mod tests {
     }
 
     #[test]
+    fn a_fence_line_can_be_built_again_on_the_ground_of_the_new_road() {
+        use super::super::lines::{Fence, Ground, build_fence};
+        let made = built(&s_bend());
+        // A fence along the road's verge edge, laid where the stage had no ground before the road.
+        let mut fence = Line::new(
+            2,
+            Spec::Fence(Fence {
+                texture: 0x50,
+                solid: false,
+                ..Fence::default()
+            }),
+        );
+        fence.points = vec![
+            LinePoint::new(80_000, 50_000),
+            LinePoint::new(120_000, 58_000),
+        ];
+        let ground = Ground::new(&made.image, |_| true);
+        let Spec::Fence(f) = fence.spec else {
+            unreachable!()
+        };
+        let none = std::collections::HashSet::new();
+        let again = build_fence(&fence, &f, &ground, &made.image, &|_| false, &none)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(!again.faces.is_empty());
+    }
+
+    #[test]
     fn the_markers_carry_places_on_the_map_that_match_the_picture() {
         let made = built(&s_bend());
         let again = CourseImage::parse(&made.image.pack()).unwrap();

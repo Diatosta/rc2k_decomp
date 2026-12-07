@@ -733,11 +733,27 @@ pub(super) fn apply(editor: &mut Editor, id: u32) {
     }
 }
 
+/// The lines the road line's Apply left to build again, now that the new course is the editor's:
+/// each is applied as the player's Apply would, and what is told is the last one's say plus the count.
+pub(super) fn reapply(editor: &mut Editor) {
+    if editor.rebase.is_some() || editor.reapply_lines.is_empty() {
+        return;
+    }
+    let ids = std::mem::take(&mut editor.reapply_lines);
+    let before = editor.message.clone();
+    for &id in &ids {
+        apply(editor, id);
+    }
+    if editor.refusal.is_none() {
+        editor.message = format!("{before} ({} line(s) built again)", ids.len());
+    }
+}
+
 /// Apply of the road line: the stage is made again from the line (the road, verges and ground, the
 /// route, the cameras; the map picture is written with the stage when it is saved). The editor goes
 /// on from the new course with the lines kept, and the history of edits starts again (a rebuilt stage
-/// has no step to undo to). The other lines stood on the ground it replaces, so they are to be
-/// applied again.
+/// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
+/// on the new ground once the editor holds the new course (`reapply`).
 fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
     if !new_stage::made_here(&editor.image) {
         editor.refuse(
@@ -764,7 +780,11 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             ));
         }
         let mut lines = editor.session.lines().to_vec();
-        let unbuilt = lines.len() - 1;
+        let others: Vec<u32> = lines
+            .iter()
+            .map(|l| l.id)
+            .filter(|&id| id != line.id)
+            .collect();
         for l in &mut lines {
             l.owned.clear();
             l.replaced.clear();
@@ -777,20 +797,22 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         list.lines = lines;
         let side = rc2k_core::stage_edit::line_sidecar::make(&built.image, &list, &extras, &file)
             .map_err(|e| e.0)?;
-        Ok((file, side, unbuilt))
+        Ok((file, side, others))
     };
     match made() {
         Ok((file, side, others)) => {
             editor.rebase = Some(file);
             editor.rebase_lines = side;
             editor.keep_message = true;
-            let note = if others > 0 {
-                format!(
-                    "; the stage's other {others} line(s) stood on the old ground: apply them again"
-                )
-            } else {
+            let note = if others.is_empty() {
                 String::new()
+            } else {
+                format!(
+                    "; the stage's other {} line(s) are applied again on the new ground",
+                    others.len()
+                )
             };
+            editor.reapply_lines = others;
             editor.refusal = None;
             editor.message = format!(
                 "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}; Save keeps it (this step has no Ctrl+Z)",
@@ -802,6 +824,27 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         }
         Err(why) => editor.refuse(format!("not applied: {why}")),
     }
+}
+
+/// Whether the Lines tool is up with a fence as the line being edited.
+pub(super) fn fence_is_edited(editor: &Editor) -> bool {
+    editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Fence(_)))
+}
+
+/// A texture clicked in the browser while the Lines tool is up and a fence is the line being edited:
+/// it becomes the fence's picture (as it would for faces). False when no fence is being edited, so the
+/// click goes where it goes otherwise.
+pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
+    if editor.tool != Tool::Line {
+        return false;
+    }
+    let Some(Spec::Fence(fence)) = current(editor).map(|l| l.spec) else {
+        return false;
+    };
+    edit(editor, |l, _| {
+        l.spec = Spec::Fence(Fence { texture, ..fence });
+    });
+    true
 }
 
 /// The tool's part of the Item panel.
@@ -930,6 +973,10 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
         } else {
             format!("Picture: texture {}", fence.texture)
         });
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text_disabled("Click a texture of the Textures list below to choose it.");
+        }
         let chosen = editor
             .chosen_texture
             .filter(|&t| t != 0)

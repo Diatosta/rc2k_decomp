@@ -147,6 +147,64 @@ pub enum HostEditIn {
     Merge { place: u8 },
     /// The picked corner places moved by `by`, in the course's units.
     Move { by: [i32; 3] },
+    /// What a tool that adds faces made (New face, New wall, a tool of a mod's that builds lines
+    /// and walls): faces laid, and switches put on or taken off faces of the course (the ground
+    /// made solid beside a wall). All of it is one step.
+    Laid {
+        faces: Vec<LaidFace>,
+        switches: Vec<SwitchChange>,
+    },
+    /// An object put on the course.
+    PutObject(PutObject),
+    /// The objects standing at these places (course units) taken away.
+    ObjectsAway { at: Vec<[i32; 3]> },
+    /// The objects standing at these places moved by `by` (course units), and turned to `turn`
+    /// degrees when it is given.
+    ObjectsMoved {
+        at: Vec<[i32; 3]>,
+        by: [i32; 3],
+        turn: Option<i32>,
+    },
+}
+
+/// The most faces, and the most objects, one host edit holds (a call may make
+/// `limits::MAX_ENTRIES_PER_CALL` entries).
+pub const MOST_LAID: usize = 64;
+pub const MOST_OBJECTS: usize = 64;
+/// The most corners of a face and the bytes of a record.
+const LAID_CORNERS: usize = 4;
+const RECORD_BYTES: usize = 64;
+
+/// A face laid in the course by a tool: its corners in the engine's order (three for a triangle) in
+/// course units, its record (the pictures' numbers put as kinds in the two fields below) and the
+/// kinds of its two pictures (0 none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LaidFace {
+    pub corners: Vec<[i32; 3]>,
+    pub record: Vec<u8>,
+    pub texture: u32,
+    pub over: u32,
+}
+
+/// Switch bits put on (`set`) and taken off (`clear`) faces of the course.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwitchChange {
+    pub set: u16,
+    pub clear: u16,
+    pub faces: Vec<u32>,
+}
+
+/// An object put on the course: its kind (which model), its place in course units, the way it is
+/// turned (degrees), the record of an object of its kind (64 bytes), the pictures it is drawn with as
+/// (texture kind, picture) and the pictures its model names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PutObject {
+    pub kind: u32,
+    pub at: [i32; 3],
+    pub turn: i32,
+    pub record: Vec<u8>,
+    pub skins: Vec<[u32; 2]>,
+    pub pictures: Vec<u32>,
 }
 
 /// `editor.translate`: an edit of the editor's own is to be turned into ops.
@@ -204,6 +262,44 @@ impl TranslateIn {
             HostEditIn::Move { by } => {
                 out.u8(10).i32(by[0]).i32(by[1]).i32(by[2]);
             }
+            HostEditIn::Laid { faces, switches } => {
+                out.u8(11).count(faces.len());
+                for face in faces {
+                    out.u8(face.corners.len() as u8);
+                    for c in &face.corners {
+                        out.i32(c[0]).i32(c[1]).i32(c[2]);
+                    }
+                    out.blob(&face.record).u32(face.texture).u32(face.over);
+                }
+                out.count(switches.len());
+                for change in switches {
+                    out.u16(change.set).u16(change.clear);
+                    write_ids(out, &change.faces);
+                }
+            }
+            HostEditIn::PutObject(o) => {
+                out.u8(12)
+                    .u32(o.kind)
+                    .i32(o.at[0])
+                    .i32(o.at[1])
+                    .i32(o.at[2])
+                    .i32(o.turn)
+                    .blob(&o.record)
+                    .count(o.skins.len());
+                for [kind, picture] in &o.skins {
+                    out.u32(*kind).u32(*picture);
+                }
+                write_ids(out, &o.pictures);
+            }
+            HostEditIn::ObjectsAway { at } => {
+                out.u8(13);
+                write_places(out, at);
+            }
+            HostEditIn::ObjectsMoved { at, by, turn } => {
+                out.u8(14).i32(by[0]).i32(by[1]).i32(by[2]);
+                out.bool(turn.is_some()).i32(turn.unwrap_or(0));
+                write_places(out, at);
+            }
         }
     }
 
@@ -238,6 +334,82 @@ impl TranslateIn {
             10 => HostEditIn::Move {
                 by: [f.i32()?, f.i32()?, f.i32()?],
             },
+            11 => {
+                let n = usize::from(f.u16()?);
+                if n > MOST_LAID {
+                    return None;
+                }
+                let mut faces = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let corners = usize::from(f.u8()?);
+                    if !(3..=LAID_CORNERS).contains(&corners) {
+                        return None;
+                    }
+                    let corners: Vec<[i32; 3]> = (0..corners)
+                        .map(|_| Some([f.i32()?, f.i32()?, f.i32()?]))
+                        .collect::<Option<_>>()?;
+                    let record = f.blob()?.to_vec();
+                    if record.len() != RECORD_BYTES {
+                        return None;
+                    }
+                    faces.push(LaidFace {
+                        corners,
+                        record,
+                        texture: f.u32()?,
+                        over: f.u32()?,
+                    });
+                }
+                let n = usize::from(f.u16()?);
+                if n > MOST_LAID {
+                    return None;
+                }
+                let mut switches = Vec::with_capacity(n);
+                for _ in 0..n {
+                    switches.push(SwitchChange {
+                        set: f.u16()?,
+                        clear: f.u16()?,
+                        faces: read_ids(f)?,
+                    });
+                }
+                HostEditIn::Laid { faces, switches }
+            }
+            12 => {
+                let kind = f.u32()?;
+                let at = [f.i32()?, f.i32()?, f.i32()?];
+                let turn = f.i32()?;
+                let record = f.blob()?.to_vec();
+                if record.len() != RECORD_BYTES {
+                    return None;
+                }
+                let n = usize::from(f.u16()?);
+                if n * 8 > f.left() {
+                    return None;
+                }
+                let skins = (0..n)
+                    .map(|_| Some([f.u32()?, f.u32()?]))
+                    .collect::<Option<_>>()?;
+                HostEditIn::PutObject(PutObject {
+                    kind,
+                    at,
+                    turn,
+                    record,
+                    skins,
+                    pictures: read_ids(f)?,
+                })
+            }
+            13 => HostEditIn::ObjectsAway {
+                at: read_places(f)?,
+            },
+            14 => {
+                let by = [f.i32()?, f.i32()?, f.i32()?];
+                let turned = f.bool()?;
+                let turn = f.i32()?;
+                HostEditIn::ObjectsMoved {
+                    by,
+                    turn: turned.then_some(turn),
+                    at: read_places(f)?,
+                }
+            }
             _ => return None,
         };
         Some(TranslateIn { edit })
@@ -293,6 +465,23 @@ fn read_ids(f: &mut Fields<'_>) -> Option<Vec<u32>> {
         return None;
     }
     (0..n).map(|_| f.u32()).collect()
+}
+
+fn write_places(out: &mut Out, places: &[[i32; 3]]) {
+    out.count(places.len());
+    for p in places {
+        out.i32(p[0]).i32(p[1]).i32(p[2]);
+    }
+}
+
+fn read_places(f: &mut Fields<'_>) -> Option<Vec<[i32; 3]>> {
+    let n = usize::from(f.u16()?);
+    if n > MOST_OBJECTS || n * 12 > f.left() {
+        return None;
+    }
+    (0..n)
+        .map(|_| Some([f.i32()?, f.i32()?, f.i32()?]))
+        .collect()
 }
 
 fn write_option_place(out: &mut Out, place: Option<[i32; 3]>) {
@@ -584,6 +773,51 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Move { by: [10, -20, 30] },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Laid {
+                    faces: vec![
+                        LaidFace {
+                            corners: vec![[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11]],
+                            record: vec![7; 64],
+                            texture: 40,
+                            over: 0,
+                        },
+                        LaidFace {
+                            corners: vec![[0, 1, 2], [3, 4, 5], [6, 7, 8]],
+                            record: vec![1; 64],
+                            texture: 41,
+                            over: 42,
+                        },
+                    ],
+                    switches: vec![SwitchChange {
+                        set: 0xC00,
+                        clear: 0,
+                        faces: vec![5, 6],
+                    }],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::PutObject(PutObject {
+                    kind: 88,
+                    at: [1, 2, 3],
+                    turn: 90,
+                    record: vec![9; 64],
+                    skins: vec![[18, 311]],
+                    pictures: vec![129, 130],
+                }),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::ObjectsAway {
+                    at: vec![[1, 2, 3], [4, 5, 6]],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::ObjectsMoved {
+                    at: vec![[1, 2, 3]],
+                    by: [7, 8, 9],
+                    turn: Some(-30),
+                },
             }),
             EditorCallIn::Overlay(OverlayIn {
                 id: "pins".into(),

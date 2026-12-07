@@ -410,7 +410,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} camera={:.2},{:.2},{:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -470,6 +470,13 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         f64::from(CAR.position.bits_at(0) as i32) / 65536.0,
         f64::from(CAR.position.bits_at(1) as i32) / 65536.0,
         f64::from(CAR.position.bits_at(2) as i32) / 65536.0,
+        // The camera's place (metres), heading and pitch (degrees): what a test puts the editor's
+        // camera at to compare the race's view with the editor's.
+        f64::from(CAR.camera_position[0].to_bits() as i32) / 65536.0,
+        f64::from(CAR.camera_position[1].to_bits() as i32) / 65536.0,
+        f64::from(CAR.camera_position[2].to_bits() as i32) / 65536.0,
+        f64::from(CAR.camera_heading) / 4_294_967_296.0 * 360.0,
+        f64::from(CAR.camera_pitch) / 4_294_967_296.0 * 360.0,
         CAR.velocity[0],
         CAR.velocity[1],
         CAR.velocity[2],
@@ -675,7 +682,7 @@ fn run(o: &Owners<'static>, line: &str) {
         (
             "editorcam" | "editorat" | "editorray" | "editorpoint" | "editorface" | "editorfades"
             | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
-            | "editorobject" | "editorobjects",
+            | "editorobject" | "editorobjects" | "editorscene",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];

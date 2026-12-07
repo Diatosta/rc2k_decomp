@@ -20,7 +20,7 @@ the 32-bit Windows build.
 
 ## How to
 
-The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that is installed) and the text of the one chosen on the right, in short points, with the keys in tables.
+The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables.
 
 ## Placing the car
 
@@ -55,6 +55,9 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line.
+- **A mod's modes are offered only on that mod's courses**: the shelf's "Mod modes" and the help's mode topics list a mode (the
+  connected rally's join editor) on a course its mod's program built, or on a stage of its own mod, and nowhere else; on any other
+  stage the button and every mention are gone.
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
 - **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
@@ -92,8 +95,8 @@ stages the mods in force have (`Flat (sample)`: the stage and its mod), then "ne
 pad's stick and the mouse move the highlight; the page between the arrows (`2/3`: the page and how many
 there are, and no more pages than the stages need) turns with the left and right keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
 leaves the list without opening it. The list opens on the page of the stage chosen last. The stage loads as for a
-race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on the last course of the game
-opened from the list with the panel's new stage form already open (see [New stages](#new-stages)).
+race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on a blank flat stage, in the look of the last course of the game
+opened from the list, with the panel's new stage form already open (see [New stages](#new-stages)).
 
 Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
 stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
@@ -322,6 +325,8 @@ are saved in the edit list as `[[light]]` tables, one for each face (`face`, `fr
 gets), checked against the file as a look is; a list without any is read as before. In a mod's mode that builds the course the mode has its own
 entry kind (see [Mod programs](Mod-programs#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
+**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, New wall, and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Mod-programs#the-connected-rallys-join-editor) has the entries.
+
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
 faces" under it, sets the texture. The panel names the texture's surface. A face or wall cannot be made before a
@@ -337,7 +342,7 @@ models, a few every frame ("Reading the game's stages: 12 of 70"), and then each
 its model** (drawn as the game draws it, from the pictures of a stage that has it; it may take a few moments for all the pictures to appear)
 and its name, **Object *n***, where *n* is the object's kind (the number of its model's file, [Object files](Object-files)): the game's
 data has no names for them. Hovering a cell says how large the model is, which stages have it, which of the stage's own objects it is
-(with right-click: the camera flies to one the stage has) and the stage whose pictures draw it. "Only this stage's objects" narrows the
+(with right-click: the camera flies to one the stage has, a little way from it, about its size away, looking a little down; each click shows the next one of the kind) and the stage whose pictures draw it. An object whose picture the game does not have (object 487 asks for a picture no file holds) is drawn white, as the game draws it. "Only this stage's objects" narrows the
 list to the kinds the stage being edited has.
 
 Choose an object, set the turn and click the ground: the object stands where the click met the face (the face under the click is the
@@ -378,8 +383,8 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
 - **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
-- **A fence** has a picture (a texture of the stage: type its number, or click one in the texture list and "Use the chosen
-  texture"), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
+- **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
+  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence **cuts the ground
   faces it crosses along the line** (each taken apart into its two triangles, the ones the line crosses cut into pieces every 2 metres
   of the line: the pieces on one side of the line carry one wall bit, those on the other side the other) and the pieces take the faces' place:
@@ -436,7 +441,9 @@ if the stage's course is not the file the pair was made for (another tool change
 
 ## The texture browser
 
-The "Textures" section of the Item panel has three parts.
+The "Textures" section of the Item panel has three parts. It, the "Light" section and the picture over a face are parts for faces:
+they are hidden while the New object tool is up and while only objects are selected (the Lines tool keeps the Textures list, which
+chooses a fence's picture).
 
 - **The picked face's textures.** The picture of the face's texture (and of the second one over it, if it has one), with the
   texture's number in the stage's table, its picture and place on the sheet, its kind and its surfaces.
@@ -573,7 +580,7 @@ A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod hold
 | `cdat00c` | The course, unpacked, in the game's own file format ([Course files](Course-files)). |
 | `localdat` | (Optional.) Settings laid over the base stage's, as `srclvls/levelNN/localdat` is. |
 
-The new stage is driven **as its base stage**: its texts, map, pictures, co-driver, class times, light, fog,
+The new stage is driven **as its base stage**: its texts, map (unless the stage has its own `map.sq`, as a road line's stage does), pictures, co-driver, class times, light, fog,
 sky, textures and objects (`localdat`) are the base stage's, and only the course is the mod's. A
 stage of a mod is raced from a [rally of the mod](Mods#rallies-made-of-the-games-stages) that names it
 (`stage = "name"`, or `stage = "mod:name"` for another mod's), or opened again in the editor (the stage choice
@@ -581,8 +588,7 @@ lists the stages of the mods after the game's courses, `mod:name (41)`). The fil
 files, so they belong to its fingerprint: a replay or a saved game made on the stage is played back only with the
 same stage, and a replay made on one says so (the replay checker names the stage).
 
-**Making one.** Open any stage of the game, open the panel's "New stage of a mod from this one", say what it is
-made of (or choose "new stage" in the list the advanced page's stage row shows, which opens the editor with this form open), give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
+**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that asks for the form. The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
@@ -601,6 +607,18 @@ stage"), with every edit in it (faces taken away left out), and undo starts agai
 both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a chain of at least two and at most
 24576 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
 is refused whole at start, naming the file, when its stage is not.
+
+### Stage details
+
+The Tools window's **Stage details** button (under "Extras") opens a window with what a stage of a mod sets itself over its base stage's, kept in its `stage.toml` ([Mods](Mods#a-stages-manifest)):
+
+- **Description**: the stage page's text (up to 400 characters, shown in at most five lines); left empty, the base stage's.
+- **Length** in metres (100 to 500000; the page shows it in the player's units), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
+- **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100.
+- A blank field is the base stage's (the fields show "base's" as their hint). A refusal under the fields says which figure is not right and why.
+- "Save the details" writes the manifest of a stage already in the mod; for a new stage the details are written when it is created, and with every later save of the stage.
+
+The name, the map picture (a road line's stage has its own route map, `map.sq`), the wind and the weather's words of the page, the computer drivers' times (made for the championship's events only, which a stage of a mod is not part of) and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
 
 ## Sections: look and weather along a stage
 
@@ -624,6 +642,11 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
 - **The preview**: "Show the look at the camera" makes the scene wear the look in force at the checkpoint nearest the
   camera (the same look the race puts on at a car's place), and the sky of the section; off, the stage's own look.
 - **Undo and Redo** buttons of the window (Ctrl+Z and Ctrl+Y while the window is the one in use) take back steps; dragging a slider is one step.
+- **Several mods with sections for a game stage**: when more than one mod, in force or only installed, keeps sections for the stage,
+  the window lists them ("Mods with sections for this stage": the mod's name, its number of sections, and which one the race uses;
+  hover for why). Clicking one loads its sections for editing (after the open ones are saved or undone) and makes it the mod
+  Ctrl+S saves into. The race's rule does not change: it reads the first mod in force that has sections and leaves a later one out
+  (the mods page says so); a mod only installed is not read by the race at all.
 - **Saving** (Ctrl+S) writes `sections.toml` and the look files (`<name>.look`, a copy of the stage's own settings
   with the look's fields) into the stage's folder, which the race reads as it reads a hand-written file; a stage with no
   sections (one section with the stage's own look) has neither file. A stage of the game is edited as an

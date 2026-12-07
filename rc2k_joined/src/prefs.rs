@@ -337,6 +337,56 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The plan of a race as a finished build states it: its preferences `base` (which hold the
+    /// slots of the stage table and the pictures of the first stage's lists), the slots beyond that
+    /// table and the pictures loaded beyond the lists. What the objects put on a finished course
+    /// need of it (`slot_for_kind`, `add_picture`, `put_skin`) is all it holds; the stages' own
+    /// counts (`used`, the skies, the report) are not known any more.
+    pub fn reopened(
+        base: Vec<u8>,
+        extra_slots: Vec<(u32, u32)>,
+        extra_pictures: Vec<ExtraPicture>,
+    ) -> Plan {
+        let table = Table { bytes: &base };
+        let mut slot_of: HashMap<u32, usize> = HashMap::new();
+        let mut free_slots: Vec<usize> = Vec::new();
+        // The sky's slot is the sky's, whatever it holds.
+        let sky = table.slot_kind(SKY_SLOT);
+        if sky != 0 {
+            slot_of.insert(sky, SKY_SLOT);
+        }
+        for slot in usize::from(FIRST_OBJECT)..TABLE_SLOTS {
+            match table.slot_kind(slot) {
+                0 => free_slots.push(slot),
+                kind => {
+                    slot_of.entry(kind).or_insert(slot);
+                }
+            }
+        }
+        for &(slot, kind) in &extra_slots {
+            slot_of.entry(kind).or_insert(slot as usize);
+        }
+        free_slots.extend(
+            beyond_slots().filter(|slot| !extra_slots.iter().any(|&(s, _)| s as usize == *slot)),
+        );
+        let mut pictures: HashSet<u32> = (0..PICTURE_ENTRIES)
+            .map(|e| table.picture_entry(e))
+            .filter(|&p| p != 0 && p != u32::MAX)
+            .collect();
+        pictures.extend(extra_pictures.iter().map(|e| e.picture));
+        Plan {
+            base,
+            extra_slots,
+            sky_slots: Vec::new(),
+            extra_pictures,
+            used: Vec::new(),
+            pictures,
+            report: MergeReport::default(),
+            slot_of,
+            free_slots,
+        }
+    }
+
     /// The slot that holds object kind `kind`: the one it has, or a free one it is put in. `None`
     /// when every slot of the table and beyond it is a kind's.
     pub fn slot_for_kind(&mut self, kind: u32) -> Option<u8> {
@@ -765,5 +815,30 @@ mod tests {
         assert_eq!(entry_at(0), PICTURES_AT);
         assert_eq!(entry_at(52), PICTURES_AT + 0x100);
         assert_eq!(entry_at(100), PICTURES_AT + 0x200);
+    }
+
+    #[test]
+    fn a_reopened_plan_holds_the_slots_and_pictures_of_the_race_it_was_made_from() {
+        let (a, pa) = stage(3, 200, 6, 0);
+        let (b, pb) = stage(3, 300, 7, 0);
+        let mut images = [a, b];
+        let mut made = plan(&mut images, &[pa, pb], &[41, 42]).unwrap();
+        let mut again = Plan::reopened(
+            made.base.clone(),
+            made.extra_slots.clone(),
+            made.extra_pictures.clone(),
+        );
+        // The kinds the stages have keep their slots; a kind none has takes the same free slot in
+        // both, and the pictures loaded are the same.
+        for kind in [6, 7] {
+            assert_eq!(again.slot_for_kind(kind), made.slot_for_kind(kind));
+        }
+        assert_eq!(again.slot_for_kind(88), made.slot_for_kind(88));
+        assert_eq!(again.base, made.base);
+        assert_eq!(again.pictures, made.pictures);
+        assert!(again.add_picture(1300), "a picture the race loads already");
+        assert_eq!(again.extra_pictures.len(), made.extra_pictures.len());
+        assert!(again.add_picture(4000));
+        assert_eq!(again.extra_pictures.len(), made.extra_pictures.len() + 1);
     }
 }

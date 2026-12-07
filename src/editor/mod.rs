@@ -8,6 +8,8 @@ mod boxsel;
 #[cfg(debug_ui)]
 mod browser;
 #[cfg(debug_ui)]
+mod details_ui;
+#[cfg(debug_ui)]
 mod document_file;
 #[cfg(debug_ui)]
 mod float;
@@ -15,6 +17,8 @@ mod float;
 mod ghost;
 #[cfg(debug_ui)]
 mod help;
+#[cfg(debug_ui)]
+mod host_edits;
 #[cfg(debug_ui)]
 mod item_panel;
 #[cfg(debug_ui)]

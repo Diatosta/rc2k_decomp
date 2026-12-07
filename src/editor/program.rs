@@ -59,6 +59,30 @@ pub struct ProgramCourse {
     /// The after-build entries the course opened already has applied (the build did it): the
     /// document the mode opens is the one shown if its entries are these.
     applied_at_opening: Option<Vec<EntryInput>>,
+    /// The tables of the course the scene is made from (its preferences, the slots beyond the
+    /// stage's table and the pictures loaded beyond the lists): a second phase that puts objects
+    /// changes them, and the scene is then made from the course it made.
+    tables: Tables,
+}
+
+/// What of a course's parts the scene is made from besides its faces: the preferences (the object
+/// slots of the stage's table and the pictures of the first stage's lists), the object slots beyond
+/// that table and the pictures loaded beyond the lists.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tables {
+    pub prefs: Option<Vec<u8>>,
+    pub slots: Vec<(u32, u32)>,
+    pub pictures: Vec<rc2k_program::built::ExtraPicture>,
+}
+
+impl Tables {
+    pub fn of(parts: &rc2k_program::built::Parts) -> Self {
+        Self {
+            prefs: parts.prefs.clone(),
+            slots: parts.slots.clone(),
+            pictures: parts.pictures.clone(),
+        }
+    }
 }
 
 struct Running {
@@ -103,7 +127,14 @@ impl ProgramCourse {
             first_for: 0,
             told_first: false,
             applied_at_opening: None,
+            tables: Tables::default(),
         }
+    }
+
+    /// The course the scene was made from has these tables.
+    pub fn with_tables(mut self, tables: Tables) -> Self {
+        self.tables = tables;
+        self
     }
 
     /// The course the editor opened has the document's after-build entries applied, and its scene
@@ -215,6 +246,12 @@ pub(super) fn poll(editor: &mut Editor) {
             run.building.cancel();
         }
         program.due = None;
+        // A move shown while its build ran (`settle_move`) was undone before the course showed it
+        // (or has no build to wait for): the points are where the course has them.
+        if editor.settling.take().is_some() {
+            editor.points_stale = true;
+            editor.course_changed();
+        }
         return;
     }
     if program
@@ -360,6 +397,7 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
 fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     let Built { result, .. } = built;
     let origins = result.parts.origins.clone();
+    let tables = Tables::of(&result.parts);
     let prepared = Prepared::new(result)
         .map_err(|e| format!("returned a course the game cannot hold: {e}"))?;
     let (image, extras) = CourseImage::parse_file(&prepared.file)
@@ -375,16 +413,38 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     } else {
         Err("the second phase changed the course's textures past the first 256".to_owned())
     };
+    // Objects put took slots and pictures: the scene is made from the course the second phase made,
+    // whose tables these are (the same again when the objects are taken back).
+    let tables_changed = editor
+        .program
+        .as_ref()
+        .is_some_and(|program| program.tables != tables);
+    if tables_changed {
+        if let Some(prefs) = &tables.prefs {
+            editor.prefs_bytes.clone_from(prefs);
+        }
+        if let Some(program) = editor.program.as_mut() {
+            program.tables = tables;
+        }
+        crate::race::program_course::replace_built(prepared.clone());
+    }
     match listed {
         Ok(rebuilt) => {
             show_list(editor, rebuilt)?;
-            Ok(match super::run::reload_reason(editor) {
-                Some(why) => {
-                    crate::program_log::log(&format!("editor: the scene is made again: {why}"));
-                    "scene made again"
-                }
-                None => "in place",
-            })
+            if tables_changed {
+                editor.stale = true;
+            }
+            Ok(
+                match super::run::reload_reason(editor).or_else(|| {
+                    tables_changed.then(|| "objects changed the course's tables".to_owned())
+                }) {
+                    Some(why) => {
+                        crate::program_log::log(&format!("editor: the scene is made again: {why}"));
+                        "scene made again"
+                    }
+                    None => "in place",
+                },
+            )
         }
         Err(why) => {
             crate::program_log::log(&format!(
@@ -447,6 +507,7 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
     editor.session = Session::new(list, Base::of(&base));
     editor.users = image.point_users();
     editor.image = image;
+    super::host_edits::pick_followed(editor);
     // What was shown moved meanwhile is what the course shows now.
     editor.settling = None;
     changed_course(editor);

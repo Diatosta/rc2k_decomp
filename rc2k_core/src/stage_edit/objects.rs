@@ -31,6 +31,9 @@ const MOST_CORNERS: usize = 64;
 /// The kinds of the cars (the files of another folder): they are modelled lying along another axis
 /// and turned when the game loads them.
 const TURNED_KINDS: std::ops::Range<u32> = 0x190..0x258;
+/// How far the game lowers the points of a turned kind (the cars' kinds), in fixed-point units: the
+/// car's models are modelled with their middle where the car's place is, above the ground.
+const TURNED_DROP: f32 = 0xB333 as f32;
 /// A model's points are in 16.16 fixed point: this many to a metre.
 const UNIT: f32 = 65536.0;
 /// A face's variants that are drawn in a picture of the model (0 the ordinary look, 1 another that
@@ -248,8 +251,13 @@ impl Model {
                 get(1).ok_or_else(|| bad("cut short in its points"))?,
                 get(2).ok_or_else(|| bad("cut short in its points"))?,
             );
-            // The cars' kinds are modelled lying along another axis.
-            points.push(if turned { [z, y, -x] } else { [x, y, z] });
+            // The cars' kinds are modelled lying along another axis and standing higher: the game
+            // turns them a quarter and sets them down by the car's drop.
+            points.push(if turned {
+                [z, y - TURNED_DROP / UNIT, -x]
+            } else {
+                [x, y, z]
+            });
         }
         let mut at = 0x2C + 12 * count;
         let mut out = Vec::new();
@@ -730,7 +738,14 @@ mod tests {
                 .is_empty()
         );
         let turned = Model::parse(&quad_file(0x7D, 0), 0x190).unwrap();
-        assert_eq!(turned.points[1], [0.0, 0.0, -1.0]);
+        // ... and set down by the car's drop, as the game's loader does (0.7 m).
+        let [x, y, z] = turned.points[1];
+        assert_eq!((x, z), (0.0, -1.0));
+        assert!((y + 0.7).abs() < 1e-4, "{y}");
+        assert_eq!(
+            model.points[1][1], 0.0,
+            "a model that is not turned stays up"
+        );
     }
 
     #[test]

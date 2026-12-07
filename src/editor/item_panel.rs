@@ -29,6 +29,10 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     // below would push it out of the window.
     if editor.tool == Tool::Line {
         tool_section(ui, editor);
+        // The list that chooses a fence's picture follows the fence's options, where it is seen.
+        if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
+            browser::section(ui, editor);
+        }
     }
     if ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN) {
         selection(ui, editor);
@@ -37,12 +41,16 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }
-    if ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
+    let faces_apply = face_parts_apply(editor);
+    if faces_apply && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
         light(ui, editor);
     }
     // A mod's sections come before the long texture list, where they are seen.
     super::mod_panel::sections(ui, editor);
-    if ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN) {
+    if faces_apply
+        && editor.tool != Tool::Line
+        && ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN)
+    {
         browser::section(ui, editor);
     }
     if editor.tool != Tool::Line {
@@ -50,6 +58,16 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     }
     ui.separator();
     stage_ui::stage_ui(ui, editor);
+}
+
+/// Whether the parts that act on a face's look (light, textures, the picture over a face) can apply:
+/// not while the New object tool is up, nor while the selection is only objects.
+fn face_parts_apply(editor: &Editor) -> bool {
+    if editor.tool == Tool::Object {
+        return false;
+    }
+    let objects = selected_objects(editor).len();
+    !(objects > 0 && objects == editor.selected.len())
 }
 
 /// The section of the tool that is up.

@@ -164,6 +164,16 @@ pub fn spare_points() -> usize {
     state().spare_points
 }
 
+/// The course the editor shows replaced by what its second phase made, when that changed the tables
+/// the scene is made from (objects put took slots and pictures): the scene made again reads them.
+#[cfg(debug_ui)]
+pub fn replace_built(prepared: Prepared) {
+    let mut kept = state();
+    if kept.chosen.is_some() {
+        kept.built = Some(Arc::new(prepared));
+    }
+}
+
 /// The built course, when it is built.
 pub fn built() -> Option<Arc<Prepared>> {
     if !is_active() {

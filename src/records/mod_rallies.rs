@@ -114,6 +114,9 @@ pub struct ModRallyTable {
 /// The record word that holds the stage's number in its rally (the heading's "1/6").
 const NUMBER_WORD: usize = 16;
 
+/// The record word that holds the time of day the stage starts at (hours * 100 + minutes).
+const START_WORD: usize = 4;
+
 /// The record words that belong to a stage's two record holders (`HOLDER_WORDS`) are the
 /// rally's own; the rest are the original stage's.
 fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u32; Record::WORDS] {
@@ -124,6 +127,14 @@ fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u
     let original = &stages.events[event].records[1 + stage.track as usize % STAGES];
     let mut words = original.to_words();
     words[15] = slot;
+    // The time of day a stage that sets its own starts at.
+    if let Some(start) = stage
+        .mod_stage
+        .as_ref()
+        .and_then(|made| made.def.details.start)
+    {
+        words[START_WORD] = start;
+    }
     for k in rc2k_core::mods::rally_records::HOLDER_WORDS {
         words[k] = 0;
     }
@@ -670,6 +681,38 @@ mod tests {
             );
         }
         assert_eq!(t.events.end, u32::MAX);
+    }
+
+    /// A stage of a mod that sets its own start time has it in its record; the others keep the
+    /// original stage's.
+    #[test]
+    fn a_stage_of_a_mod_starts_when_its_manifest_says() {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        let mod_id = ModId::new("m").unwrap();
+        let def = rc2k_core::mods::stage::StageDef::parse(
+            &mod_id,
+            "s",
+            "name = \"s\"\nbase = 21\nstart = \"9:05\"\n",
+        )
+        .unwrap();
+        let mut rally = table([Direction::Forward; STAGES]).rally;
+        rally.stages[0].mod_stage = Some(ModStage {
+            content_id: def.content_id(&mod_id),
+            def,
+            fingerprint: Fingerprint(1),
+            archive: false,
+            under: String::new(),
+            has_prefs: false,
+            has_map: false,
+            has_sections: false,
+            pictures: Vec::new(),
+        });
+        let stages = StageTables::new();
+        let t = build(&stages, 2, rally);
+        assert_eq!(t.events.records[1].hhmm(), 905);
+        let original = &stages.events[6].records[2];
+        assert_eq!(t.events.records[2].hhmm(), original.hhmm());
     }
 
     /// The core's course list is the game's stage table: every course is a track's stage number,

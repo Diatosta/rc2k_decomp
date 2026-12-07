@@ -555,7 +555,10 @@ fn checked_name(text: &str, what: &str) -> Result<String, String> {
 }
 
 /// A description of a drive, checked and trimmed (none when there is none).
-fn checked_description(text: Option<&str>, scope: &str) -> Result<Option<String>, String> {
+pub(super) fn checked_description(
+    text: Option<&str>,
+    scope: &str,
+) -> Result<Option<String>, String> {
     match text.map(str::trim) {
         None => Ok(None),
         Some("") => Err(format!("{scope}`description` is empty")),

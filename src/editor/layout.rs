@@ -155,6 +155,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.sections.open {
         sections(ui, editor, &frame, refit);
     }
+    if editor.details.open {
+        details(ui, editor, &frame, refit);
+    }
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }
@@ -350,6 +353,16 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 ) {
                     editor.sections.open = !editor.sections.open;
                 }
+                if ui.button_with_size(
+                    if editor.details.open {
+                        "Close the stage details"
+                    } else {
+                        "Stage details"
+                    },
+                    [wide, 0.0],
+                ) {
+                    editor.details.open = !editor.details.open;
+                }
             }
             ui.separator();
             ui.text("Mod");
@@ -444,6 +457,37 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     if !open {
         editor.sections.cancel_picking();
     }
+}
+
+/// The Stage details window (an extra of the shelf): what the stage sets over its base stage's.
+fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let width = frame.item_width() * 1.2;
+    let first = [(frame.width - width) / 2.0, frame.top];
+    let (at, put) = frame.place(&editor.panels.details_at, ui, first, when);
+    let (size, grown) = frame.sized(
+        &editor.panels.details_at,
+        [width, frame.panel_height() * 0.7],
+        when,
+    );
+    let mut open = true;
+    let drawn = ui
+        .window("Stage details##edit_details")
+        .opened(&mut open)
+        .flags(editor.panels.details_at.flags())
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            editor.panels.details_at.track(ui);
+            super::details_ui::body(ui, editor);
+        });
+    editor.panels.details_at.collapsed = drawn.is_none();
+    editor.details.open = open;
 }
 
 /// The views along an axis, as buttons (the keypad's 1, 3, 7, 5 and 9 do the same): for a keyboard

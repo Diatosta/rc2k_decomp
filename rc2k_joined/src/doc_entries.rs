@@ -11,7 +11,7 @@ use crate::Direction;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, MOST_FACES, MergeAt, MergeText, QuadText, Side,
+    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText, Side,
     TextureText,
 };
 use crate::joins::{
@@ -43,6 +43,7 @@ pub const KIND_FACES_SWITCHES: u16 = 12;
 pub const KIND_FACES_OVER: u16 = 13;
 pub const KIND_CORNER_OPACITY: u16 = 14;
 pub const KIND_OBJECT: u16 = 15;
+pub const KIND_LAY: u16 = 16;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -95,6 +96,8 @@ pub const F_RECORD: u16 = 47;
 pub const F_SKINS: u16 = 48;
 /// The pictures it names outright (picture numbers).
 pub const F_PICTURES: u16 = 49;
+/// The kind of the picture over a face laid's own.
+pub const F_OVER_KIND: u16 = 50;
 /// How far from the origin an object may stand, in thousandths of a metre.
 const MOST_PLACE_MM: i32 = 30_000_000;
 /// The longest record text and pictures text.
@@ -281,6 +284,17 @@ fn build_kinds() -> Vec<EntryKind> {
         ),
     ];
     corner.extend(by(F_DX, F_DY, F_DZ));
+    // An object is moved by the same kind of entry, and may turn.
+    corner.push(field(
+        F_TURN,
+        "turn",
+        "An object turns to (degrees)",
+        FieldType::Int {
+            min: -360,
+            max: 360,
+        },
+        false,
+    ));
     let mut ground = stretch();
     ground.push(field(
         F_WIDEN,
@@ -480,7 +494,45 @@ fn build_kinds() -> Vec<EntryKind> {
         kind(KIND_GROUND, "Road's land", before, 0, ground),
         kind(KIND_TREE_WALL, "Wall of trees", before, 0, tree_wall),
         kind(KIND_LIGHT, "Light of the land", before, 0, light),
-        kind(KIND_OBJECT, "Object put on the course", before, 0, object),
+        kind(KIND_OBJECT, "Object put on the course", after, 0, object),
+        kind(
+            KIND_LAY,
+            "Face laid by a tool",
+            after,
+            0,
+            [
+                field(
+                    F_RECORD,
+                    "record",
+                    "The face's record (hexadecimal)",
+                    text(RECORD_CHARS),
+                    true,
+                ),
+                field(
+                    F_TEXTURE_KIND,
+                    "texture",
+                    "Its picture's kind (0 none)",
+                    FieldType::Int {
+                        min: 0,
+                        max: MOST_TEXTURE_KIND,
+                    },
+                    false,
+                ),
+                field(
+                    F_OVER_KIND,
+                    "over",
+                    "The picture over it (kind, 0 none)",
+                    FieldType::Int {
+                        min: 0,
+                        max: MOST_TEXTURE_KIND,
+                    },
+                    false,
+                ),
+            ]
+            .into_iter()
+            .chain(corner_fields(MOST_QUAD_CORNERS, 3))
+            .collect(),
+        ),
         kind(
             KIND_CORNER_LIGHT,
             "Light of corners",
@@ -642,6 +694,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::FacesOver(_) => KIND_FACES_OVER,
         Entry::CornerOpacity(_) => KIND_CORNER_OPACITY,
         Entry::Object(_) => KIND_OBJECT,
+        Entry::Lay(_) => KIND_LAY,
     }
 }
 
@@ -659,6 +712,8 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_FACES_SWITCHES
             | KIND_FACES_OVER
             | KIND_CORNER_OPACITY
+            | KIND_OBJECT
+            | KIND_LAY
     )
 }
 
@@ -916,6 +971,9 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             v.push(m(F_DX, c.by[0])?);
             v.push(m(F_DY, c.by[1])?);
             v.push(m(F_DZ, c.by[2])?);
+            if let Some(turn) = c.turn {
+                v.push((F_TURN, Value::Int(turn.round() as i32)));
+            }
         }
         Entry::Quad(q) => {
             v.push((F_LIKE, Value::Text(face_text(&q.like)?)));
@@ -1074,6 +1132,27 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((F_PICTURES, Value::Text(words.join(" "))));
             }
         }
+        Entry::Lay(l) => {
+            v.push((F_RECORD, Value::Text(l.record.clone())));
+            if l.texture != 0 {
+                v.push((
+                    F_TEXTURE_KIND,
+                    Value::Int(i32::try_from(l.texture).map_err(|_| "the texture's kind")?),
+                ));
+            }
+            if l.over != 0 {
+                v.push((
+                    F_OVER_KIND,
+                    Value::Int(i32::try_from(l.over).map_err(|_| "the texture's kind")?),
+                ));
+            }
+            if l.corner.len() > MOST_QUAD_CORNERS {
+                return Err("a face laid has three or four corners".to_owned());
+            }
+            for (tag, c) in F_CORNERS.iter().zip(&l.corner) {
+                v.push((*tag, Value::Text(format!("{} {} {}", c[0], c[1], c[2]))));
+            }
+        }
     }
     Ok(v)
 }
@@ -1157,6 +1236,10 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                 len_of(v, F_DY, "the move up")?,
                 len_of(v, F_DZ, "the move in z")?,
             ],
+            turn: match get(v, F_TURN) {
+                Some(Value::Int(n)) => Some(f64::from(*n)),
+                _ => None,
+            },
         }),
         KIND_QUAD => {
             let corner = corner_texts(v, MOST_QUAD_CORNERS)
@@ -1357,6 +1440,29 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             };
             object.check()?;
             Entry::Object(object)
+        }
+        KIND_LAY => {
+            let corner = corner_texts(v, MOST_QUAD_CORNERS)
+                .into_iter()
+                .map(|text| {
+                    let mut w = Words::new(text);
+                    let at = [w.float("x")?, w.float("y")?, w.float("z")?];
+                    w.done()?;
+                    Ok(at)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let kind_of_picture = |tag: u16| match get(v, tag) {
+                Some(Value::Int(n)) => u32::try_from(*n).map_err(|_| "a texture's kind"),
+                _ => Ok(0),
+            };
+            let lay = LayText {
+                corner,
+                record: text_of(v, F_RECORD, "the record")?.to_owned(),
+                texture: kind_of_picture(F_TEXTURE_KIND)?,
+                over: kind_of_picture(F_OVER_KIND)?,
+            };
+            lay.edit()?;
+            Entry::Lay(lay)
         }
         other => return Err(format!("no kind {other}")),
     };
@@ -1632,6 +1738,7 @@ pub fn document_text(entries: &[DocEntry]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::join_edit::OBJECT_KIND;
 
     fn stage_face(stage: u32, face: u32, kind: u16) -> FaceRef {
         FaceRef {
@@ -1663,6 +1770,7 @@ mod tests {
                 face: b.clone(),
                 corner: 2,
                 by: [0.5, -1.25, 0.0],
+                turn: None,
             })),
             e(Entry::Quad(QuadText {
                 like: a.clone(),
@@ -1759,6 +1867,38 @@ mod tests {
                 }],
                 to: Some(120),
                 step: None,
+            })),
+            e(Entry::Corner(CornerText {
+                face: FaceRef {
+                    centre: Some([100.5, 3.0, -20.25]),
+                    kind: OBJECT_KIND,
+                    ..FaceRef::default()
+                },
+                corner: 0,
+                by: [1.0, 0.0, -2.5],
+                turn: Some(90.0),
+            })),
+            e(Entry::Hide(FaceRef {
+                centre: Some([100.5, 3.0, -20.25]),
+                kind: OBJECT_KIND,
+                ..FaceRef::default()
+            })),
+            e(Entry::Lay(LayText {
+                corner: vec![
+                    [0.0, 1.0, 2.0],
+                    [3.0, 1.0, 2.0],
+                    [3.0, 1.0, 5.5],
+                    [0.0, 1.0, 5.5],
+                ],
+                record: "00".repeat(64),
+                texture: 32193,
+                over: 6976,
+            })),
+            e(Entry::Lay(LayText {
+                corner: vec![[0.0, 1.0, 2.0], [3.0, 1.0, 2.0], [3.0, 1.0, 5.5]],
+                record: format!("03{}", "ff".repeat(63)),
+                texture: 0,
+                over: 0,
             })),
             e(Entry::Run(RunText {
                 stage: 41,
@@ -1879,9 +2019,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_fifteen_with_unique_numbers_and_tags() {
+    fn the_kinds_are_sixteen_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 15);
+        assert_eq!(kinds.len(), 16);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -1891,7 +2031,7 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 15);
+        assert_eq!(ids.len(), 16);
     }
 
     #[test]
