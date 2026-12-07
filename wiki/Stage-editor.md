@@ -337,7 +337,7 @@ models, a few every frame ("Reading the game's stages: 12 of 70"), and then each
 its model** (drawn as the game draws it, from the pictures of a stage that has it; it may take a few moments for all the pictures to appear)
 and its name, **Object *n***, where *n* is the object's kind (the number of its model's file, [Object files](Object-files)): the game's
 data has no names for them. Hovering a cell says how large the model is, which stages have it, which of the stage's own objects it is
-(with right-click: the camera flies to one the stage has) and the stage whose pictures draw it. "Only this stage's objects" narrows the
+(with right-click: the camera flies to one the stage has, a little way from it, about its size away, looking a little down; each click shows the next one of the kind) and the stage whose pictures draw it. An object whose picture the game does not have (object 487 asks for a picture no file holds) is drawn white, as the game draws it. "Only this stage's objects" narrows the
 list to the kinds the stage being edited has.
 
 Choose an object, set the turn and click the ground: the object stands where the click met the face (the face under the click is the

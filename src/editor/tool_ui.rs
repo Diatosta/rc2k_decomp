@@ -305,15 +305,19 @@ pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
     if let Some(kind) = fly_to {
         look_at_kind(editor, kind);
     }
-    if !editor.objects.catalogue.unreadable.is_empty() {
+    let unreadable = &editor.objects.catalogue.unreadable;
+    if !unreadable.is_empty() {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
             format!(
-                "{} object(s) of the game could not be read (see rc2k.log)",
-                editor.objects.catalogue.unreadable.len()
+                "{} object(s) of the game could not be read (see rc2k.log):",
+                unreadable.len()
             ),
         );
+        for line in unreadable {
+            ui.text_disabled(line);
+        }
     }
 }
 
@@ -322,11 +326,31 @@ fn look_at_kind(editor: &mut Editor, kind: u32) {
     let Some(prefs) = super::objects::stage_prefs(editor) else {
         return;
     };
-    let found = editor.image.faces.iter().position(|f| {
-        rc2k_core::stage_edit::look::is_object(f) && prefs.slot_kind(f[1]) == Some(kind)
-    });
-    match found {
-        Some(face) => editor.look_at = Some(face as u32),
+    let standing: Vec<u32> = editor
+        .image
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|&(n, f)| {
+            rc2k_core::stage_edit::look::is_object(f)
+                && prefs.slot_kind(f[1]) == Some(kind)
+                && !editor.session.is_removed(n as u32)
+        })
+        .map(|(n, _)| n as u32)
+        .collect();
+    // Each right-click shows the next of the kind there is, round and round.
+    let next = editor
+        .objects
+        .shown
+        .filter(|&(of, _)| of == kind)
+        .and_then(|(_, last)| standing.iter().find(|&&n| n > last))
+        .or(standing.first())
+        .copied();
+    match next {
+        Some(face) => {
+            editor.objects.shown = Some((kind, face));
+            editor.look_at = Some(face);
+        }
         None => editor.message = format!("this stage has no object {kind} to show"),
     }
 }
