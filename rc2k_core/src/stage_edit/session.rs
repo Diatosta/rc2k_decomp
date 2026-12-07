@@ -874,6 +874,21 @@ impl Session {
         Some(self.push(image, Step::Lines { before, after }))
     }
 
+    /// The lines a course built from a document had when it was saved, put back with no step of
+    /// undo (what they made is in the document, not in the lines).
+    pub fn restore_lines(&mut self, lines: Vec<Line>) {
+        self.list.lines = lines;
+    }
+
+    /// Line `id` is noted as built from its present points and settings, with no step of undo: a
+    /// course built from a document (a mod's program) holds what a line made in the document, not in
+    /// the line.
+    pub fn mark_line_built(&mut self, id: u32) {
+        if let Some(line) = self.list.lines.iter_mut().find(|l| l.id == id) {
+            line.made_for = Some(line.fingerprint());
+        }
+    }
+
     /// The faces of a line that were edited by hand since it made them (or were kept so before):
     /// their record is no longer the one it made.
     pub fn edited_by_hand(&self, image: &CourseImage, line: &Line) -> Vec<u32> {

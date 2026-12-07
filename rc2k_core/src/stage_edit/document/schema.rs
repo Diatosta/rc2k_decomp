@@ -125,6 +125,9 @@ impl Schema {
                 Value::Text(text) => {
                     let max = match field.ty {
                         FieldType::Text { max_chars } => usize::from(max_chars),
+                        FieldType::Pictures => {
+                            usize::from(rc2k_program::editor::entry::MOST_PICTURES_CHARS)
+                        }
                         _ => 0,
                     };
                     check_text(&field.key, text, max, false, true).map_err(|e| bad(e.0))?;

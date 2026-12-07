@@ -21,6 +21,7 @@ pub mod light;
 pub mod line_sidecar;
 pub mod lines;
 pub mod lines_cut;
+pub mod lines_file;
 pub mod lines_follow;
 pub mod lines_snap;
 pub mod list;

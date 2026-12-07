@@ -567,7 +567,12 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::Hide { faces } => hide(faces),
         HostEditIn::Merge { place } => merge(u32::from(*place)),
         HostEditIn::Move { by } => move_places(*by),
-        HostEditIn::Laid { faces, switches } => laid(faces, switches),
+        HostEditIn::Laid {
+            faces,
+            switches,
+            hides,
+            objects,
+        } => laid(faces, switches, hides, objects),
         HostEditIn::PutObject(object) => put_object(object),
         HostEditIn::ObjectsAway { at } => objects_away(at),
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
@@ -614,10 +619,10 @@ fn object_name_at(at: [f64; 3]) -> FaceRef {
     }
 }
 
-/// An object put on the course: its record, its pictures and where it stands, as an entry.
-fn put_object(object: &rc2k_program::editor::calls::PutObject) -> Result<Vec<Op>, String> {
+/// The entry of an object put on the course: its record, its pictures and where it stands.
+fn object_entry(object: &rc2k_program::editor::calls::PutObject) -> Entry {
     let record: String = object.record.iter().map(|b| format!("{b:02x}")).collect();
-    let entry = Entry::Object(ObjectText {
+    Entry::Object(ObjectText {
         kind: object.kind,
         at: object
             .at
@@ -626,11 +631,15 @@ fn put_object(object: &rc2k_program::editor::calls::PutObject) -> Result<Vec<Op>
         record: Some(record),
         skins: object.skins.clone(),
         pictures: object.pictures.clone(),
-    });
+    })
+}
+
+/// An object put on the course.
+fn put_object(object: &rc2k_program::editor::calls::PutObject) -> Result<Vec<Op>, String> {
     Ok(vec![
         Op::Group {
             label: "put an object".into(),
-            ops: vec![entry_op(entry, &[])?],
+            ops: vec![entry_op(object_entry(object), &[])?],
         },
         status(format!("object {} put", object.kind), false),
     ])
@@ -676,11 +685,13 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
     ])
 }
 
-/// What a tool made: its faces laid by entries (each with its record and corners), and the
-/// switches it changed on the faces beside them.
+/// What a tool made: its faces laid by entries (each with its record and corners), the faces of the
+/// course it took away, the objects it put, and the switches it changed on the faces beside them.
 fn laid(
     faces: &[rc2k_program::editor::calls::LaidFace],
     switches: &[rc2k_program::editor::calls::SwitchChange],
+    hides: &[u32],
+    objects: &[rc2k_program::editor::calls::PutObject],
 ) -> Result<Vec<Op>, String> {
     let mut ops = Vec::new();
     for face in faces {
@@ -696,6 +707,9 @@ fn laid(
             over: face.over,
         });
         ops.push(entry_op(entry, &[])?);
+    }
+    for object in objects {
+        ops.push(entry_op(object_entry(object), &[])?);
     }
     let mut changed = 0;
     for change in switches {
@@ -718,7 +732,14 @@ fn laid(
             }
         }
     }
+    if !hides.is_empty()
+        && let Op::Group { ops: inner, .. } = hide(hides)?.remove(0)
+    {
+        changed += inner.len();
+        ops.extend(inner);
+    }
     let n = faces.len();
+    let objects = objects.len();
     Ok(vec![
         Op::Group {
             label: "lay faces".into(),
@@ -726,7 +747,7 @@ fn laid(
         },
         status(
             format!(
-                "{n} face(s) laid{}",
+                "{n} face(s) and {objects} object(s) laid{}",
                 if changed > 0 {
                     " and the faces beside them changed"
                 } else {

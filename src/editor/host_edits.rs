@@ -9,16 +9,39 @@
 use super::state::Editor;
 use rc2k_core::stage_edit::build::Plan;
 use rc2k_core::stage_edit::image::{Point, UNIT, dword};
-use rc2k_core::stage_edit::look::{AddedFace, Look, is_object};
+use rc2k_core::stage_edit::lines::{Made, Spec};
+use rc2k_core::stage_edit::look::{AddedFace, Look, is_object, object_yaw};
+use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_program::editor::calls::{
     HostEditIn, LaidFace, MOST_LAID, MOST_OBJECTS, PutObject, SwitchChange,
 };
 use rc2k_program::editor::mode::HostEdits;
+use rc2k_program::editor::ops::Op;
 use std::collections::BTreeMap;
 
 /// The places (course units) of the objects among `faces`: what names an object to a mode, whose
-/// document holds no face numbers.
+/// document holds no face numbers. An object moved by a step the course does not show yet is named
+/// where that step puts it: the document's entries apply one after the other.
 pub(super) fn object_places(editor: &Editor, faces: &[u32]) -> Vec<Point> {
+    faces
+        .iter()
+        .filter_map(|&n| {
+            let face = editor.image.faces.get(n as usize)?;
+            is_object(face).then_some(())?;
+            let shown = editor.image.points.get(dword(face, 4) as usize).copied()?;
+            Some(
+                editor
+                    .moving
+                    .iter()
+                    .find(|(from, _)| *from == shown)
+                    .map_or(shown, |&(_, now)| now),
+            )
+        })
+        .collect()
+}
+
+/// The places the shown course has the objects among `faces` at.
+fn object_shown_places(editor: &Editor, faces: &[u32]) -> Vec<Point> {
     faces
         .iter()
         .filter_map(|&n| {
@@ -65,12 +88,67 @@ pub(super) fn move_objects(editor: &mut Editor, by: Point, turn: Option<i32>) ->
         ));
         return true;
     }
-    editor.follow_objects = at
+    let to: Vec<Point> = at
         .iter()
         .map(|p| std::array::from_fn(|k| p[k].saturating_add(by[k])))
         .collect();
+    // The objects stand where the course shows them until it shows this step: the places the shown
+    // course has them at lead to where they are going.
+    for (&shown, &was) in object_shown_places(editor, &faces).iter().zip(&at) {
+        match editor.moving.iter_mut().find(|(from, _)| *from == shown) {
+            Some(entry) => entry.1 = std::array::from_fn(|k| was[k].saturating_add(by[k])),
+            None => editor
+                .moving
+                .push((shown, std::array::from_fn(|k| was[k].saturating_add(by[k])))),
+        }
+    }
+    editor.follow_objects = to;
     editor.ask_mode(HostEditIn::ObjectsMoved { at, by, turn });
     true
+}
+
+/// The objects (by face) turned to the yaws given, the turn each is to: told to the mode as one
+/// step (objects that already face that way are left out).
+pub(super) fn turn_objects(editor: &mut Editor, turns: &[(u32, u8)]) {
+    if editor.laying.is_some() {
+        editor.refuse("not turned: a line is being laid, wait for the course to show it");
+        return;
+    }
+    let mut by_yaw: BTreeMap<u8, Vec<u32>> = BTreeMap::new();
+    for &(face, yaw) in turns {
+        let Some(bytes) = editor.image.faces.get(face as usize) else {
+            continue;
+        };
+        if is_object(bytes) && object_yaw(bytes) != yaw {
+            by_yaw.entry(yaw).or_default().push(face);
+        }
+    }
+    if by_yaw.is_empty() {
+        editor.refuse("no object to turn (or they face that way)");
+        return;
+    }
+    let count: usize = by_yaw.values().map(Vec::len).sum();
+    if count > MOST_OBJECTS {
+        editor.refuse(format!(
+            "not turned: {MOST_OBJECTS} objects at most in one step"
+        ));
+        return;
+    }
+    begin(editor, None, "turn objects");
+    for (yaw, faces) in by_yaw {
+        let at = object_places(editor, &faces);
+        editor.ask_mode(HostEditIn::ObjectsMoved {
+            at,
+            by: [0; 3],
+            turn: Some((f64::from(yaw) * 360.0 / 256.0).round() as i32),
+        });
+    }
+    editor.modes.requests.push(super::mode::Request::LaidDone);
+    editor.follow_objects = object_places(
+        editor,
+        &turns.iter().map(|&(face, _)| face).collect::<Vec<_>>(),
+    );
+    editor.message = format!("{count} object(s) turned (Ctrl+Z takes it back)");
 }
 
 /// How far, in course units, an object's place may be from the one a step named for it to be the one
@@ -80,6 +158,7 @@ const FOLLOW_WITHIN: i64 = 1 << 11;
 /// The objects standing where the last step put or moved them are picked: the faces they were
 /// (taken away now) are not.
 pub(super) fn pick_followed(editor: &mut Editor) {
+    editor.moving.clear();
     let places = std::mem::take(&mut editor.follow_objects);
     if places.is_empty() {
         return;
@@ -119,12 +198,6 @@ pub(super) fn put_object(
     at: Point,
     degrees: f64,
 ) {
-    if entry.from_mod.is_some() {
-        editor.refuse(
-            "not put: a model a mod adds cannot be put in a course a mod's program builds yet",
-        );
-        return;
-    }
     let turn = (degrees.round() as i32).rem_euclid(360);
     editor.ask_mode(HostEditIn::PutObject(PutObject {
         kind: entry.choice.kind,
@@ -148,13 +221,37 @@ pub(super) fn put_object(
     );
 }
 
+/// What the Lines tool or a tool that adds faces makes in a mode, told in as many calls as it
+/// takes (a call holds `MOST_LAID` of each part) and joined into one step of undo.
+#[derive(Debug)]
+pub struct Job {
+    /// The line it is for (its earlier entries are taken away first).
+    line: Option<u32>,
+    /// What undo says of it.
+    label: String,
+    /// The document's serial before the first step of the job.
+    mark: u64,
+    /// The entries the job has made.
+    pub entries: Vec<u32>,
+    /// A call or an op was refused: what was done is undone.
+    pub failed: bool,
+    /// The line's earlier entries are taken away: the course is waited for, then the line is built.
+    waiting: bool,
+}
+
 /// What a tool's plan made (faces, and the looks it changes on faces of the course), said to the
-/// mode as one edit. Refused, with the reason: a plan the mode cannot lay (too many faces, a look
-/// changed in more than its switches, a picture the course's table has no kind for).
+/// mode as edits of one step. Refused, with the reason: a plan the mode cannot lay (a look changed
+/// in more than its switches, a picture the course's table has no kind for).
 pub(super) fn laid(editor: &mut Editor, plan: &Plan, what: &str) {
-    match laid_edit(editor, plan) {
+    if editor.laying.is_some() {
+        editor.refuse("not made: a line is being laid, wait for the course to show it");
+        return;
+    }
+    match laid_edit(editor, plan, &[]) {
         Ok(edit) => {
-            editor.ask_mode(edit);
+            let label = what.to_owned();
+            begin(editor, None, &label);
+            send(editor, edit);
             editor.message = format!("{what} (Ctrl+Z takes it back)");
             editor.refusal = None;
         }
@@ -162,14 +259,314 @@ pub(super) fn laid(editor: &mut Editor, plan: &Plan, what: &str) {
     }
 }
 
-/// The host edit a plan is, or why it is none.
-fn laid_edit(editor: &Editor, plan: &Plan) -> Result<HostEditIn, String> {
-    if plan.faces.len() > MOST_LAID {
-        return Err(format!(
-            "a mod's course takes {MOST_LAID} faces at most in one step: this makes {}",
-            plan.faces.len()
-        ));
+/// A job begun: the document's steps from now on are its own.
+fn begin(editor: &mut Editor, line: Option<u32>, label: &str) {
+    let mark = editor
+        .modes
+        .open
+        .as_ref()
+        .map_or(0, |open| open.document.next_serial());
+    editor.laying = Some(Job {
+        line,
+        label: label.to_owned(),
+        mark,
+        entries: Vec::new(),
+        failed: false,
+        waiting: false,
+    });
+}
+
+/// An edit that lays faces asked of the mode in calls of `MOST_LAID` of each part, then the job
+/// is told to be done.
+fn send(editor: &mut Editor, edit: HostEditIn) {
+    for call in split_laid(edit) {
+        if let HostEditIn::Laid {
+            faces,
+            switches,
+            hides,
+            objects,
+        } = &call
+        {
+            crate::program_log::log(&format!(
+                "editor: a tool's edit is told to the mode: {} face(s), {} object(s), {} switch change(s), {} face(s) taken away",
+                faces.len(),
+                objects.len(),
+                switches.len(),
+                hides.len()
+            ));
+        }
+        editor.ask_mode(call);
     }
+    editor.modes.requests.push(super::mode::Request::LaidDone);
+}
+
+/// A `Laid` edit told in calls that hold `MOST_LAID` faces, objects, faces whose switches change
+/// or faces taken away at most: the faces first, then the objects, the switches and the faces taken
+/// away. Any other edit is one call.
+fn split_laid(edit: HostEditIn) -> Vec<HostEditIn> {
+    let HostEditIn::Laid {
+        faces,
+        switches,
+        hides,
+        objects,
+    } = edit
+    else {
+        return vec![edit];
+    };
+    let only = |faces: &[LaidFace], objects: &[PutObject], hides: &[u32]| HostEditIn::Laid {
+        faces: faces.to_vec(),
+        switches: Vec::new(),
+        hides: hides.to_vec(),
+        objects: objects.to_vec(),
+    };
+    let mut calls = Vec::new();
+    calls.extend(faces.chunks(MOST_LAID).map(|c| only(c, &[], &[])));
+    calls.extend(objects.chunks(MOST_LAID).map(|c| only(&[], c, &[])));
+    for change in switches {
+        calls.extend(
+            change
+                .faces
+                .chunks(MOST_LAID)
+                .map(|chunk| HostEditIn::Laid {
+                    faces: Vec::new(),
+                    switches: vec![SwitchChange {
+                        set: change.set,
+                        clear: change.clear,
+                        faces: chunk.to_vec(),
+                    }],
+                    hides: Vec::new(),
+                    objects: Vec::new(),
+                }),
+        );
+    }
+    calls.extend(hides.chunks(MOST_LAID).map(|c| only(&[], &[], c)));
+    calls
+}
+
+/// The job's calls are all done: its steps are one step of undo, and what a line made is kept by the
+/// line. A job that failed is taken back.
+pub(super) fn done(editor: &mut Editor) {
+    let Some(job) = editor.laying.take() else {
+        return;
+    };
+    let Some(open) = editor.modes.open.as_mut() else {
+        return;
+    };
+    let joined = open.document.join_since(job.mark, &job.label);
+    editor.modes.timeline.joined(Owner::Document, joined);
+    if job.failed {
+        if joined > 0 {
+            if let Some(open) = editor.modes.open.as_mut() {
+                open.document.undo();
+            }
+            editor.modes.timeline.undo();
+        }
+        editor.drop_picks();
+        return;
+    }
+    if let Some(line) = job.line {
+        editor
+            .line_entries
+            .entry(line)
+            .or_default()
+            .extend(job.entries);
+        mark_built(editor, line);
+    }
+}
+
+/// Line `id` is the line as it was last built (the panel stops asking for an Apply).
+fn mark_built(editor: &mut Editor, id: u32) {
+    editor.session.mark_line_built(id);
+}
+
+/// The entries of line `id` the document still holds.
+fn entries_of_line(editor: &Editor, id: u32) -> Vec<u32> {
+    let (Some(open), Some(ids)) = (editor.modes.open.as_ref(), editor.line_entries.get(&id)) else {
+        return Vec::new();
+    };
+    ids.iter()
+        .copied()
+        .filter(|&entry| open.document.entry(entry).is_some())
+        .collect()
+}
+
+/// Apply of line `id` in a mode that takes faces: what the line made before is taken away (the
+/// course is then built again from the document), and the line is built on what is left and laid as
+/// entries.
+pub(super) fn apply_line(editor: &mut Editor, id: u32) {
+    if editor.laying.is_some() {
+        editor.refuse("not applied: a line is being laid, wait for the course to show it");
+        return;
+    }
+    let Some(line) = editor.session.line(id).cloned() else {
+        return;
+    };
+    if matches!(line.spec, Spec::Road(_)) {
+        editor.refuse(
+            "not applied: a road line builds a new stage, and this course is built by a mod's program",
+        );
+        return;
+    }
+    let label = format!("{} laid", line.label());
+    begin(editor, Some(id), &label);
+    let earlier = entries_of_line(editor, id);
+    if earlier.is_empty() {
+        lay_line(editor);
+        return;
+    }
+    for chunk in earlier.chunks(AWAY_PER_CALL) {
+        let ops = chunk.iter().map(|&id| Op::Remove { id }).collect();
+        super::mod_ui::carry_out(
+            editor,
+            vec![Op::Group {
+                label: "take a line's entries away".into(),
+                ops,
+            }],
+        );
+    }
+    if let Some(job) = editor.laying.as_mut() {
+        job.waiting = true;
+    }
+    editor.message = format!(
+        "{}: its earlier {} entr(ies) are taken away, the line is built on the course without them",
+        line.label(),
+        earlier.len()
+    );
+}
+
+/// The most entries taken away in one call (a call holds `MAX_EDITOR_OPS` ops).
+const AWAY_PER_CALL: usize = 200;
+
+/// Every frame: a line whose earlier entries were taken away is built once the course shows the
+/// document without them.
+pub(super) fn resume_line(editor: &mut Editor) {
+    if editor.laying.as_ref().is_none_or(|job| !job.waiting) {
+        return;
+    }
+    if editor.laying.as_ref().is_some_and(|job| job.failed) {
+        editor.modes.requests.push(super::mode::Request::LaidDone);
+        if let Some(job) = editor.laying.as_mut() {
+            job.waiting = false;
+        }
+        return;
+    }
+    if !super::program::course_is_current(editor) {
+        return;
+    }
+    if let Some(job) = editor.laying.as_mut() {
+        job.waiting = false;
+    }
+    lay_line(editor);
+}
+
+/// The line of the job built on the course as it is, and told to the mode.
+fn lay_line(editor: &mut Editor) {
+    let Some(id) = editor.laying.as_ref().and_then(|job| job.line) else {
+        return;
+    };
+    let built = super::lines::build_made(editor, id).and_then(|(made, _, notes)| {
+        let object = match editor.session.line(id).map(|l| &l.spec) {
+            Some(Spec::Poles(poles)) => Some(
+                editor
+                    .objects
+                    .catalogue
+                    .entry(poles.kind)
+                    .cloned()
+                    .ok_or_else(|| format!("object {} is not known", poles.kind))?,
+            ),
+            _ => None,
+        };
+        let edit = made_edit(editor, &made, object.as_ref())?;
+        Ok((edit, made, notes))
+    });
+    match built {
+        Ok((edit, made, notes)) => {
+            let notes = if notes.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", notes.join("; "))
+            };
+            let label = editor
+                .session
+                .line(id)
+                .map_or_else(String::new, rc2k_core::stage_edit::lines::Line::label);
+            editor.message = format!(
+                "{label} built: {} face(s), {} replaced{notes} (Ctrl+Z takes it back)",
+                made.faces.len(),
+                made.replaces.len()
+            );
+            editor.refusal = None;
+            send(editor, edit);
+        }
+        Err(why) => {
+            if let Some(job) = editor.laying.as_mut() {
+                job.failed = true;
+            }
+            editor.modes.requests.push(super::mode::Request::LaidDone);
+            editor.refuse(format!("not applied: {why}"));
+        }
+    }
+}
+
+/// What a line made (new faces, the ground it cut, the objects it stands) as the edit to tell the mode.
+fn made_edit(
+    editor: &Editor,
+    made: &Made,
+    object: Option<&super::objects::Entry>,
+) -> Result<HostEditIn, String> {
+    let plan = Plan {
+        points: made.points.clone(),
+        faces: made
+            .faces
+            .iter()
+            .filter(|f| f.marker.is_none())
+            .cloned()
+            .collect(),
+        looks: Vec::new(),
+        notes: Vec::new(),
+    };
+    let HostEditIn::Laid {
+        faces,
+        switches,
+        hides,
+        ..
+    } = laid_edit(editor, &plan, &made.replaces)?
+    else {
+        return Err("the line's edit is not one that lays faces".to_owned());
+    };
+    let have = editor.image.points.len();
+    let mut objects = Vec::new();
+    for face in made.faces.iter().filter(|f| f.marker.is_some()) {
+        let entry = object.ok_or("an object made by a line that is not a line of poles")?;
+        let record = face.marker.ok_or("an object has no record")?;
+        let at = face.points[0]
+            .checked_sub(have as u32)
+            .and_then(|new| made.points.get(new as usize).copied())
+            .or_else(|| editor.image.points.get(face.points[0] as usize).copied())
+            .ok_or("an object stands at a point that is not there")?;
+        objects.push(PutObject {
+            kind: entry.choice.kind,
+            at,
+            turn: (f64::from(object_yaw(&record)) * 360.0 / 256.0).round() as i32,
+            record: record.to_vec(),
+            skins: entry
+                .skins
+                .iter()
+                .map(|&(kind, picture)| [u32::from(kind), picture])
+                .collect(),
+            pictures: entry.places.clone(),
+        });
+    }
+    Ok(HostEditIn::Laid {
+        faces,
+        switches,
+        hides,
+        objects,
+    })
+}
+
+/// The host edit a plan is (and the faces of the course taken away, `hides`), or why it is none.
+fn laid_edit(editor: &Editor, plan: &Plan, hides: &[u32]) -> Result<HostEditIn, String> {
     let table = editor.texture_table();
     let kind_of = |texture: u16| -> Result<u32, String> {
         if texture == 0 {
@@ -222,7 +619,12 @@ fn laid_edit(editor: &Editor, plan: &Plan) -> Result<HostEditIn, String> {
         .into_iter()
         .map(|((set, clear), faces)| SwitchChange { set, clear, faces })
         .collect();
-    Ok(HostEditIn::Laid { faces, switches })
+    Ok(HostEditIn::Laid {
+        faces,
+        switches,
+        hides: hides.to_vec(),
+        objects: Vec::new(),
+    })
 }
 
 /// One face of a plan as the mode takes it: its corners' places, its record and the kinds of its
@@ -279,6 +681,49 @@ mod tests {
             points,
             None,
         )
+    }
+
+    #[test]
+    fn a_long_plan_is_told_in_calls_of_the_most_one_call_holds() {
+        let laid = LaidFace {
+            corners: vec![[0; 3]; 4],
+            record: vec![0; 64],
+            texture: 1,
+            over: 0,
+        };
+        let edit = HostEditIn::Laid {
+            faces: vec![laid; MOST_LAID * 2 + 1],
+            switches: vec![SwitchChange {
+                set: 1,
+                clear: 0,
+                faces: (0..MOST_LAID as u32 + 1).collect(),
+            }],
+            hides: (0..MOST_LAID as u32 * 3).collect(),
+            objects: Vec::new(),
+        };
+        let calls = split_laid(edit);
+        // Three of faces, two of switches, three of faces taken away.
+        assert_eq!(calls.len(), 3 + 2 + 3);
+        let mut faces = 0;
+        let mut hides = 0;
+        for call in &calls {
+            let HostEditIn::Laid {
+                faces: f,
+                switches,
+                hides: h,
+                ..
+            } = call
+            else {
+                panic!("not a Laid");
+            };
+            assert!(f.len() <= MOST_LAID && h.len() <= MOST_LAID);
+            assert!(switches.iter().all(|s| s.faces.len() <= MOST_LAID));
+            faces += f.len();
+            hides += h.len();
+        }
+        assert_eq!((faces, hides), (MOST_LAID * 2 + 1, MOST_LAID * 3));
+        // Another edit is one call.
+        assert_eq!(split_laid(HostEditIn::OverFade), [HostEditIn::OverFade]);
     }
 
     #[test]

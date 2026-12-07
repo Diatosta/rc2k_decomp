@@ -102,7 +102,6 @@ pub const F_OVER_KIND: u16 = 50;
 const MOST_PLACE_MM: i32 = 30_000_000;
 /// The longest record text and pictures text.
 const RECORD_CHARS: u16 = 128;
-const SKINS_CHARS: u16 = 250;
 /// The most a texture's kind is (the game's texture numbers are far below it).
 const MOST_TEXTURE_KIND: i32 = 1 << 24;
 
@@ -371,7 +370,7 @@ fn build_kinds() -> Vec<EntryKind> {
             F_OBJECT_KIND,
             "object",
             "Object kind",
-            FieldType::Int { min: 1, max: 9999 },
+            FieldType::Model,
             true,
         ),
         field(
@@ -416,14 +415,14 @@ fn build_kinds() -> Vec<EntryKind> {
             F_SKINS,
             "skins",
             "Pictures (texture kind:picture ...)",
-            text(SKINS_CHARS),
+            FieldType::Pictures,
             false,
         ),
         field(
             F_PICTURES,
             "pictures",
             "Pictures it names (numbers)",
-            text(SKINS_CHARS),
+            FieldType::Pictures,
             false,
         ),
     ];
@@ -1521,12 +1520,12 @@ fn value_of(field: &Field, v: &toml::Value) -> Result<Value, String> {
     };
     Ok(match &field.ty {
         FieldType::Metres { .. } => Value::Milli(int(v)?),
-        FieldType::Int { .. } => Value::Int(int(v)?),
+        FieldType::Int { .. } | FieldType::Model => Value::Int(int(v)?),
         FieldType::Bool => Value::Bool(
             v.as_bool()
                 .ok_or_else(|| format!("{what} is not true or false"))?,
         ),
-        FieldType::Text { .. } => Value::Text(
+        FieldType::Text { .. } | FieldType::Pictures => Value::Text(
             v.as_str()
                 .ok_or_else(|| format!("{what} is not text"))?
                 .to_owned(),

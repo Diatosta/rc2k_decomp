@@ -103,11 +103,15 @@ impl EditorEvent {
             _ => MAX_EDITOR_OUTPUT_BYTES,
         };
         match self {
-            EditorEvent::DocParse | EditorEvent::DocWrite => EditorLimits {
-                fuel: EDITOR_FUEL_CODEC,
-                millis: EDITOR_MILLIS_CODEC,
-                output_bytes,
-            },
+            // A tool's edit made entries (a long fence is hundreds of faces' records and corners
+            // written as text) takes what a document's text does.
+            EditorEvent::DocParse | EditorEvent::DocWrite | EditorEvent::Translate => {
+                EditorLimits {
+                    fuel: EDITOR_FUEL_CODEC,
+                    millis: EDITOR_MILLIS_CODEC,
+                    output_bytes,
+                }
+            }
             EditorEvent::Overlay => EditorLimits {
                 fuel: EDITOR_FUEL_OVERLAY,
                 millis: EDITOR_MILLIS_OVERLAY,

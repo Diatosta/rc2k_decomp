@@ -396,10 +396,17 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
     let applied = match open.document.apply_ops(&ops, &faces) {
         Ok(applied) => applied,
         Err(why) => {
+            if let Some(job) = editor.laying.as_mut() {
+                job.failed = true;
+            }
+            crate::program_log::log(&format!("editor: {who}: the ops were refused: {}", why.0));
             editor.refuse(format!("{who}: refused, {}", why.0));
             return;
         }
     };
+    if let Some(job) = editor.laying.as_mut() {
+        job.entries.extend(&applied.added);
+    }
     editor
         .modes
         .timeline
@@ -449,7 +456,11 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             Op::FocusCamera(place) => focus(editor, place),
             Op::Status { text, refused } => {
                 said = true;
+                if refused && let Some(job) = editor.laying.as_mut() {
+                    job.failed = true;
+                }
                 if refused {
+                    crate::program_log::log(&format!("editor: {who}: refused: {text}"));
                     // What was shown moved is not moved: the program made no entry of it.
                     editor.settling = None;
                     editor.points_stale = true;
@@ -516,6 +527,7 @@ fn call_for_ops(
             true
         }
         EditorCall::Refused(why) | EditorCall::Skipped(why) => {
+            crate::program_log::log(&format!("editor: {who}: its {} {why}", event.name()));
             editor.refuse(format!("{who}: its {} {why}", event.name()));
             false
         }
@@ -766,14 +778,18 @@ fn handle(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, request: Re
             );
         }
         Request::HostEdit(edit) => {
-            call_for_ops(
+            let answered = call_for_ops(
                 o,
                 screen,
                 editor,
                 EditorEvent::Translate,
                 EditorCallIn::Translate(TranslateIn { edit }),
             );
+            if !answered && let Some(job) = editor.laying.as_mut() {
+                job.failed = true;
+            }
         }
+        Request::LaidDone => super::host_edits::done(editor),
         Request::Panel {
             section,
             token,
@@ -860,6 +876,12 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
                         "{}: the document's files are not read, it starts empty: {why}",
                         available.mod_name
                     )),
+                }
+                if let Err(why) = super::document_file::load_lines(editor) {
+                    editor.refuse(format!(
+                        "{}: the lines are not read, there are none: {why}",
+                        available.mod_name
+                    ));
                 }
             }
             if let (Some(program), Some(open)) =

@@ -17,9 +17,13 @@
 //! at = [65536, 3276800, 131072]
 //! ```
 //!
-//! Lengths are thousandths of a metre, places are course units, a choice is its option's name.
+//! Lengths are thousandths of a metre, places are course units, a choice is its option's name. A model
+//! or a picture a mod adds (a `Model` or `Pictures` field) is written as its id, the number it has
+//! being the game's own while those mods are in force: `model = "pack/crate"`,
+//! `pictures = "18:@pack/checker"`.
 
 use super::schema::Schema;
+use crate::mods::added::{Assets, Kind, PICTURE_NUMBERS};
 use crate::stage_edit::EditError;
 use rc2k_program::editor::entry::{
     EntryKind, Field, FieldType, Value, decode_payload, encode_payload,
@@ -35,12 +39,66 @@ fn field_of(kind: &EntryKind, tag: u16) -> Result<&Field, EditError> {
         .ok_or_else(|| EditError::new(format!("{} has no field {tag}", kind.name)))
 }
 
+/// The words of a `Pictures` text with the numbers of added pictures written as `@id`.
+fn pictures_named(text: &str, assets: &Assets) -> Result<String, EditError> {
+    let mut words = Vec::new();
+    for word in text.split_whitespace() {
+        let mut parts = Vec::new();
+        for part in word.split(':') {
+            parts.push(match part.parse::<u32>() {
+                Ok(n) if PICTURE_NUMBERS.contains(&n) => {
+                    let id = assets
+                        .id_of(Kind::Picture, n)
+                        .map_err(EditError::new)?
+                        .ok_or_else(|| {
+                            EditError::new(format!("picture {n} is held by no mod in force"))
+                        })?;
+                    format!("@{id}")
+                }
+                _ => part.to_owned(),
+            });
+        }
+        words.push(parts.join(":"));
+    }
+    Ok(words.join(" "))
+}
+
+/// The numbers a `Pictures` text names by `@id`, turned into the numbers the mods in force give.
+fn pictures_numbered(text: &str, assets: &Assets) -> Result<String, EditError> {
+    let mut words = Vec::new();
+    for word in text.split_whitespace() {
+        let mut parts = Vec::new();
+        for part in word.split(':') {
+            parts.push(match part.strip_prefix('@') {
+                Some(id) => assets
+                    .number_of(Kind::Picture, id)
+                    .map_err(EditError::new)?
+                    .to_string(),
+                None => part.to_owned(),
+            });
+        }
+        words.push(parts.join(":"));
+    }
+    Ok(words.join(" "))
+}
+
 /// A value as TOML text.
-fn value_text(field: &Field, value: &Value) -> Result<String, EditError> {
+fn value_text(field: &Field, value: &Value, assets: &Assets) -> Result<String, EditError> {
     let text = |v: toml::Value| v.to_string();
     Ok(match value {
+        Value::Int(n) if field.ty == FieldType::Model => {
+            let added = u32::try_from(*n).ok().map(|n| assets.id_of(Kind::Model, n));
+            match added {
+                Some(Ok(Some(id))) => text(toml::Value::String(id.to_owned())),
+                Some(Err(why)) => return Err(EditError::new(why)),
+                _ => n.to_string(),
+            }
+        }
         Value::Milli(n) | Value::Int(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
+        Value::Text(s) if field.ty == FieldType::Pictures => {
+            text(toml::Value::String(pictures_named(s, assets)?))
+        }
         Value::Text(s) => text(toml::Value::String(s.clone())),
         Value::Choice(n) => {
             let FieldType::Enum { options } = &field.ty else {
@@ -63,6 +121,7 @@ pub fn write_text(
     mode: &str,
     document: &str,
     entries: &[ParsedEntry],
+    assets: &Assets,
 ) -> Result<String, EditError> {
     let mut out = String::new();
     let _ = write!(
@@ -88,7 +147,7 @@ pub fn write_text(
         );
         for (tag, value) in &values {
             let field = field_of(kind, *tag)?;
-            let _ = writeln!(out, "{} = {}", field.key, value_text(field, value)?);
+            let _ = writeln!(out, "{} = {}", field.key, value_text(field, value, assets)?);
         }
     }
     Ok(out)
@@ -100,9 +159,22 @@ fn int(v: &toml::Value, what: &str) -> Result<i32, EditError> {
         .ok_or_else(|| EditError::new(format!("{what} is not a whole number that fits")))
 }
 
-fn value_of(field: &Field, v: &toml::Value) -> Result<Value, EditError> {
+fn value_of(field: &Field, v: &toml::Value, assets: &Assets) -> Result<Value, EditError> {
     let what = format!("the field {}", field.key);
     Ok(match &field.ty {
+        FieldType::Model => match v.as_str() {
+            Some(id) => Value::Int(
+                i32::try_from(assets.number_of(Kind::Model, id).map_err(EditError::new)?).map_err(
+                    |_| EditError::new(format!("{what} names a model past the numbers")),
+                )?,
+            ),
+            None => Value::Int(int(v, &what)?),
+        },
+        FieldType::Pictures => Value::Text(pictures_numbered(
+            v.as_str()
+                .ok_or_else(|| EditError::new(format!("{what} is not text")))?,
+            assets,
+        )?),
         FieldType::Metres { .. } => Value::Milli(int(v, &what)?),
         FieldType::Int { .. } => Value::Int(int(v, &what)?),
         FieldType::Bool => Value::Bool(
@@ -170,6 +242,7 @@ pub fn parse_text(
     mode: &str,
     document: &str,
     text: &str,
+    assets: &Assets,
 ) -> Result<Vec<ParsedEntry>, EditError> {
     let table: toml::Table = text
         .parse()
@@ -222,7 +295,9 @@ pub fn parse_text(
         let mut values = Vec::new();
         for field in &kind.fields {
             match table.get(&field.key) {
-                Some(v) => values.push((field.tag, value_of(field, v).map_err(|e| at(e.0))?)),
+                Some(v) => {
+                    values.push((field.tag, value_of(field, v, assets).map_err(|e| at(e.0))?));
+                }
                 None if field.required => {
                     return Err(at(format!("has no {}", field.key)));
                 }
@@ -314,10 +389,13 @@ mod tests {
     fn every_field_type_is_written_and_read_back() {
         let schema = every_type();
         let entries = vec![everything(), everything()];
-        let text = write_text(&schema, "t:m", "a", &entries).unwrap();
+        let text = write_text(&schema, "t:m", "a", &entries, &Assets::default()).unwrap();
         assert!(text.contains("kind = 5"), "{text}");
         assert!(text.contains("colour = \"blue\""), "{text}");
-        assert_eq!(parse_text(&schema, "t:m", "a", &text).unwrap(), entries);
+        assert_eq!(
+            parse_text(&schema, "t:m", "a", &text, &Assets::default()).unwrap(),
+            entries
+        );
     }
 
     #[test]
@@ -339,13 +417,13 @@ mod tests {
         let text = doc
             .checked_text(
                 "a",
-                |entries| write_text(&schema, "t:m", "a", entries),
-                |text| parse_text(&schema, "t:m", "a", text),
+                |entries| write_text(&schema, "t:m", "a", entries, &Assets::default()),
+                |text| parse_text(&schema, "t:m", "a", text, &Assets::default()),
                 &50u32,
             )
             .unwrap();
         let mut fresh = Document::new(schema.clone(), Home::ModFolder);
-        let parsed = parse_text(&schema, "t:m", "a", &text).unwrap();
+        let parsed = parse_text(&schema, "t:m", "a", &text, &Assets::default()).unwrap();
         fresh.load_document("a", &parsed, &50u32).unwrap();
         assert_eq!(fresh.len(), 2);
         assert!(!fresh.is_dirty("a"));
@@ -354,8 +432,8 @@ mod tests {
     #[test]
     fn text_that_is_not_the_documents_is_refused_with_the_reason() {
         let schema = every_type();
-        let good = write_text(&schema, "t:m", "a", &[everything()]).unwrap();
-        assert!(parse_text(&schema, "t:m", "a", &good).is_ok());
+        let good = write_text(&schema, "t:m", "a", &[everything()], &Assets::default()).unwrap();
+        assert!(parse_text(&schema, "t:m", "a", &good, &Assets::default()).is_ok());
         for (text, what) in [
             ("= =".to_owned(), "not TOML"),
             (
@@ -384,7 +462,9 @@ mod tests {
             (good.replace("at = [", "at = [1, "), "[x, y, z]"),
             (good.replace("on = true", "on = true\nstray = 1"), "stray"),
         ] {
-            let why = parse_text(&schema, "t:m", "a", &text).unwrap_err().0;
+            let why = parse_text(&schema, "t:m", "a", &text, &Assets::default())
+                .unwrap_err()
+                .0;
             assert!(why.contains(what), "{what}: {why}");
         }
     }

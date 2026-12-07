@@ -16,8 +16,10 @@ use rc2k_core::programs::prepared::Prepared;
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::edits::Base;
 use rc2k_core::stage_edit::image::CourseImage;
+use rc2k_core::stage_edit::look::is_object;
 use rc2k_core::stage_edit::rebuild::{Rebuilt, rebuild_between};
 use rc2k_core::stage_edit::session::Session;
+use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_program::built::{Origins, Skipped};
 use rc2k_program::editor::entry::Phase;
 use std::time::{Duration, Instant};
@@ -193,6 +195,16 @@ fn same_entries(a: &[EntryInput], b: &[EntryInput]) -> bool {
         && a.iter()
             .zip(b)
             .all(|(x, y)| x.kind == y.kind && x.payload == y.payload)
+}
+
+/// Whether the course shown is the one made from the document as it is now: no build runs or waits
+/// for it.
+pub(super) fn course_is_current(editor: &Editor) -> bool {
+    let (Some(open), Some(program)) = (&editor.modes.open, &editor.program) else {
+        return false;
+    };
+    let revision = open.document.phase_revision(Phase::AfterBuild);
+    revision == program.shown && program.running.is_none() && program.due.is_none()
 }
 
 /// One frame of the builds: a finished second phase is shown, a changed document is asked for, a
@@ -484,9 +496,18 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
                 })
             })
         };
+        let room = base.faces.len().min(image.faces.len());
+        let marker = |image: &CourseImage, n: usize| image.faces.get(n).is_some_and(is_object);
         editor.corners_dirty.extend(
-            (0..base.faces.len().min(image.faces.len()))
-                .filter(|&n| corners_of(shown, n) != corners_of(&image, n))
+            (0..room)
+                .filter(|&n| !marker(&image, n) && corners_of(shown, n) != corners_of(&image, n))
+                .map(|n| n as u32),
+        );
+        // An object that stands elsewhere or turns otherwise (a marker's point and turn are not
+        // corners): written into the scene's record of it.
+        editor.objects_dirty.extend(
+            (0..room)
+                .filter(|&n| marker(&image, n) && shown.faces.get(n) != image.faces.get(n))
                 .map(|n| n as u32),
         );
         editor
@@ -504,7 +525,13 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
         editor.touched.extend(0..base.points.len() as u32);
         editor.looks_dirty.extend(0..base.faces.len() as u32);
     }
+    // The lines are the editor's own (the document holds what they made): they stay, and the steps
+    // of the session that held their edits are gone with its history.
+    let mut list = list;
+    list.lines.clone_from(&old.lines);
     editor.session = Session::new(list, Base::of(&base));
+    editor.modes.timeline.forget(Owner::Stage);
+    editor.modes.stage_steps = 0;
     editor.users = image.point_users();
     editor.image = image;
     super::host_edits::pick_followed(editor);

@@ -303,6 +303,14 @@ pub struct Editor {
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
+    /// Objects a step moved that the course does not show moved yet: (where the course shows it,
+    /// where the steps asked so far put it).
+    pub moving: Vec<([i32; 3], [i32; 3])>,
+    /// A tool's edit being told to a mode in several calls (`host_edits::Job`).
+    pub laying: Option<super::host_edits::Job>,
+    /// The document's entries each line made in a course a mod's program builds, by the line (this
+    /// session's lines only: a line is not kept in the document).
+    pub line_entries: std::collections::BTreeMap<u32, BTreeSet<u32>>,
     /// The line the panel ends with is to stay through the next load of the scene.
     pub keep_message: bool,
     /// The kinds of `localdat`'s 256 textures (0 for none).
@@ -397,6 +405,8 @@ pub struct Editor {
     pub looks_dirty: BTreeSet<u32>,
     /// The faces whose corners (the points they use) the scene is to be made to show.
     pub corners_dirty: BTreeSet<u32>,
+    /// The objects whose place or turn the scene is to be made to show.
+    pub objects_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.
     pub new_corners: Vec<Corner>,
     /// The points picked for a new wall.

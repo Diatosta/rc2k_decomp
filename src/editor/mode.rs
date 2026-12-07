@@ -125,6 +125,8 @@ pub enum Request {
     /// One of the editor's own edits of faces, which the open mode takes over: its program turns it
     /// into entries.
     HostEdit(HostEditIn),
+    /// The calls of the edit being laid (`host_edits::Job`) are all asked: its steps are joined.
+    LaidDone,
     /// A widget of the section of this number changed.
     Panel {
         section: usize,

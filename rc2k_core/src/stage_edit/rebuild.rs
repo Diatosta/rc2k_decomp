@@ -9,7 +9,7 @@
 use super::EditError;
 use super::edits::{Base, EditList, LookChange, PointMove, removal_key};
 use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, dword, is_drawn, set_dword};
-use super::look::{AddedFace, Look, is_object};
+use super::look::{AddedFace, Look, OBJECT_GROUND, OBJECT_YAW, is_object};
 
 /// What the second phase did to the first phase's course, as an edit list and the faces it pointed
 /// at other points.
@@ -21,6 +21,10 @@ pub struct Rebuilt {
     /// the faces that shared it is a new point of its own), each with the numbers of its four
     /// corner points as the second phase has them.
     pub repointed: Vec<(u32, [u32; 4])>,
+    /// The objects of the first phase that stand elsewhere or turn otherwise now (the second phase
+    /// moved the object on a point of its own, or turned it): each with its record as the second
+    /// phase has it.
+    pub objects: Vec<(u32, FaceBytes)>,
 }
 
 impl Rebuilt {
@@ -33,6 +37,11 @@ impl Rebuilt {
                 }
             }
         }
+        for &(n, record) in &self.objects {
+            if let Some(face) = image.faces.get_mut(n as usize) {
+                *face = record;
+            }
+        }
     }
 }
 
@@ -41,8 +50,16 @@ impl Rebuilt {
 /// phase in more than its look (or its being hidden), or added a face the list cannot hold, or
 /// pointed a face at other points.
 pub fn edits_between(base: &CourseImage, edited: &CourseImage) -> Result<EditList, EditError> {
-    let Rebuilt { list, repointed } = rebuild_between(base, edited)?;
-    if let Some(&(n, _)) = repointed.first() {
+    let Rebuilt {
+        list,
+        repointed,
+        objects,
+    } = rebuild_between(base, edited)?;
+    if let Some(n) = repointed
+        .first()
+        .map(|&(n, _)| n)
+        .or_else(|| objects.first().map(|&(n, _)| n))
+    {
         return Err(EditError::new(format!(
             "the second phase changed face {n} in more than its look or its being hidden"
         )));
@@ -76,6 +93,7 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
     }
     list.added_points = edited.points[base.points.len()..].to_vec();
     let mut repointed = Vec::new();
+    let mut objects = Vec::new();
     for (n, (from, to)) in base.faces.iter().zip(&edited.faces).enumerate() {
         if from == to {
             continue;
@@ -100,6 +118,25 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
         let from = &from;
         if from == to {
             continue;
+        }
+        if is_object(from) {
+            // An object moved or turned: its point, its turn and the ground it stands on are all
+            // that differ (an object moved and then taken away is taken away).
+            let mut same = *from;
+            set_dword(&mut same, CORNERS_AT, dword(to, CORNERS_AT));
+            same[OBJECT_YAW] = to[OBJECT_YAW];
+            set_dword(&mut same, OBJECT_GROUND, dword(to, OBJECT_GROUND));
+            if is_object(to)
+                && same == *to
+                && (dword(to, CORNERS_AT) as usize) < edited.points.len()
+            {
+                objects.push((n, *to));
+                continue;
+            }
+            if is_hidden_copy(&same, to) {
+                list.removed.insert(n, removal_key(from));
+                continue;
+            }
         }
         if is_hidden_copy(from, to) {
             list.removed.insert(n, removal_key(from));
@@ -126,9 +163,11 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
                 .iter()
                 .any(|&p| p as usize >= total_points)
         {
+            let hex: String = face.iter().take(16).map(|b| format!("{b:02x}")).collect();
             return Err(EditError::new(format!(
-                "the second phase added face {} that is not a drawn face or an object the editor can hold",
-                base.faces.len() + n
+                "the second phase added face {} that is not a drawn face or an object the editor can hold (its record begins {hex}; {} points)",
+                base.faces.len() + n,
+                total_points
             )));
         }
         list.added_faces.push(added);
@@ -136,7 +175,11 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
     if list.adds() {
         list.base = Some(Base::of(base));
     }
-    Ok(Rebuilt { list, repointed })
+    Ok(Rebuilt {
+        list,
+        repointed,
+        objects,
+    })
 }
 
 /// Where a drawn face's four corner points are in its bytes.
@@ -360,5 +403,41 @@ mod tests {
         assert_eq!(applied.faces.last(), edited.faces.last());
         // The list is a file's text and reads back.
         assert_eq!(&EditList::parse(&list.to_text()).unwrap(), &list);
+    }
+
+    #[test]
+    fn an_object_moved_or_turned_in_place_is_listed_apart_from_the_edits() {
+        let mut base = course();
+        let there = put_object(&mut base);
+        let mut edited = base.clone();
+        let point = edited.points.len() as u32;
+        edited.points.push([UNIT, 40 * UNIT, 2 * UNIT]);
+        set_dword(&mut edited.faces[there], 4, point);
+        edited.faces[there][8] = 64;
+        set_dword(&mut edited.faces[there], 0x3C, 3);
+        let rebuilt = rebuild_between(&base, &edited).unwrap();
+        assert_eq!(rebuilt.objects, [(there as u32, edited.faces[there])]);
+        assert!(rebuilt.list.removed.is_empty() && rebuilt.list.added_faces.is_empty());
+        assert_eq!(rebuilt.list.added_points, [[UNIT, 40 * UNIT, 2 * UNIT]]);
+        let mut shown = base.clone();
+        rebuilt.list.apply_keeping_removed(&mut shown).unwrap();
+        rebuilt.put_corners(&mut shown);
+        assert_eq!(shown.faces, edited.faces);
+        // The plain edit list holds no such change.
+        assert!(edits_between(&base, &edited).is_err());
+        // A record changed in anything else is none of this.
+        let mut other = base.clone();
+        other.faces[there][1] = 9;
+        assert!(rebuild_between(&base, &other).is_err());
+        // An object turned and then taken away is taken away.
+        let mut gone = base.clone();
+        gone.faces[there][8] = 64;
+        gone.faces[there][0] = 0x80;
+        let rebuilt = rebuild_between(&base, &gone).unwrap();
+        assert_eq!(
+            rebuilt.list.removed.keys().copied().collect::<Vec<_>>(),
+            [there as u32]
+        );
+        assert!(rebuilt.objects.is_empty());
     }
 }
