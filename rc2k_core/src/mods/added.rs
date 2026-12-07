@@ -290,47 +290,129 @@ impl Added {
     }
 }
 
-/// The named properties written into the text of a mod's `assets.toml` for the model `name`: each
-/// is set when named and taken away when not; everything else in the file stays (its comments
-/// do not: the file is read and written as a table).
+/// The key a line sets (`key = ...`), if it is such a line.
+fn key_of(line: &str) -> Option<&str> {
+    let (key, _) = line.split_once('=')?;
+    let key = key.trim();
+    (!key.is_empty() && !key.starts_with('#') && !key.starts_with('[')).then_some(key)
+}
+
+/// The part of a line from its comment on (with the blanks before it), if it has one: a `#` outside
+/// a string.
+fn comment_of(line: &str) -> &str {
+    let mut quoted = false;
+    for (at, c) in line.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '#' if !quoted => return &line[line[..at].trim_end().len()..],
+            _ => {}
+        }
+    }
+    ""
+}
+
+/// The text of a mod's `assets.toml` with the named properties of the model `name` set (the ones
+/// `wanted` names) and taken away (the ones it does not): only those lines of that model change, in
+/// place; a new key goes after the model's last line. Everything else, comments and order
+/// included, stays as written. Refused: a file that is not a list, a model it does not have.
 pub fn set_model_props(text: &str, name: &str, wanted: &Overrides) -> Result<String, String> {
-    let mut file: toml::Table = toml::from_str(text).map_err(|e| format!("{FILE}: {e}"))?;
-    let models = file
-        .get_mut("model")
-        .and_then(toml::Value::as_array_mut)
-        .ok_or_else(|| format!("{FILE} lists no models"))?;
-    let entry = models
-        .iter_mut()
-        .filter_map(toml::Value::as_table_mut)
-        .find(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))
-        .ok_or_else(|| format!("{FILE} has no model {name}"))?;
-    let mut set = |key: &str, value: Option<toml::Value>| match value {
-        Some(v) => {
-            entry.insert(key.to_owned(), v);
+    let fail = |why: String| format!("{FILE}: {why}");
+    let parsed: FileText = toml::from_str(text).map_err(|e| fail(e.to_string()))?;
+    if !parsed.model.iter().any(|m| m.name == name) {
+        return Err(fail(format!("there is no model {name}")));
+    }
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+    // The model's block: from its header to the next table header.
+    let is_header = |l: &str| l.trim_start().starts_with('[');
+    let mut found = None;
+    let mut at = 0;
+    while at < lines.len() {
+        if lines[at].trim_start().starts_with("[[model]]") {
+            let end = (at + 1..lines.len())
+                .find(|&k| is_header(&lines[k]))
+                .unwrap_or(lines.len());
+            let named = lines[at + 1..end].iter().any(|l| {
+                key_of(l) == Some("name")
+                    && toml::from_str::<toml::Table>(l)
+                        .is_ok_and(|t| t.get("name").and_then(toml::Value::as_str) == Some(name))
+            });
+            if named {
+                found = Some((at, end));
+                break;
+            }
+            at = end;
+        } else {
+            at += 1;
         }
-        None => {
-            entry.remove(key);
+    }
+    let (start, mut end) =
+        found.ok_or_else(|| fail(format!("model {name} is not written as a [[model]] table")))?;
+    let values: [(&str, Option<String>); 4] = [
+        ("hit", wanted.hit.map(|h| format!("\"{}\"", h.name()))),
+        ("reach", wanted.reach.map(|r| format!("\"{}\"", r.name()))),
+        ("sound", wanted.sound.map(|v| v.to_string())),
+        ("fades_at", wanted.fades_at.map(|v| v.to_string())),
+    ];
+    let mut added: Vec<(&str, String)> = Vec::new();
+    for (key, value) in values {
+        let place = (start + 1..end).find(|&k| key_of(&lines[k]) == Some(key));
+        match (place, value) {
+            (Some(k), Some(v)) => {
+                let line = &lines[k];
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let eol = &line[line.trim_end_matches(['\r', '\n']).len()..];
+                let body = line.trim_end_matches(['\r', '\n']);
+                let comment = comment_of(body);
+                lines[k] = format!("{indent}{key} = {v}{comment}{eol}");
+            }
+            (Some(k), None) => {
+                lines.remove(k);
+                end -= 1;
+            }
+            (None, Some(v)) => added.push((key, v)),
+            (None, None) => {}
         }
-    };
-    set(
-        "hit",
-        wanted.hit.map(|h| toml::Value::String(h.name().to_owned())),
-    );
-    set(
-        "reach",
-        wanted
-            .reach
-            .map(|r| toml::Value::String(r.name().to_owned())),
-    );
-    set(
-        "sound",
-        wanted.sound.map(|v| toml::Value::Integer(v.into())),
-    );
-    set(
-        "fades_at",
-        wanted.fades_at.map(|v| toml::Value::Integer(v.into())),
-    );
-    toml::to_string(&file).map_err(|e| format!("{FILE}: {e}"))
+    }
+    if !added.is_empty() {
+        // After the model's last line that is not blank or a comment.
+        let last = (start..end)
+            .rev()
+            .find(|&k| {
+                let t = lines[k].trim();
+                !t.is_empty() && !t.starts_with('#')
+            })
+            .unwrap_or(start);
+        let eol = if lines[last].ends_with("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        if !lines[last].ends_with('\n') {
+            lines[last].push_str(eol);
+        }
+        for (n, (key, v)) in added.into_iter().enumerate() {
+            lines.insert(last + 1 + n, format!("{key} = {v}{eol}"));
+        }
+    }
+    let out = lines.concat();
+    // What was written must read back as the model with exactly these properties.
+    let back: FileText =
+        toml::from_str(&out).map_err(|e| fail(format!("the edit made it unreadable: {e}")))?;
+    let model = back
+        .model
+        .iter()
+        .find(|m| m.name == name)
+        .ok_or_else(|| fail("the edit lost the model".to_owned()))?;
+    let same = model.hit == wanted.hit
+        && model.reach == wanted.reach
+        && model.sound == wanted.sound.map(u32::from)
+        && model.fades_at == wanted.fades_at.map(u32::from);
+    if !same {
+        return Err(fail(format!(
+            "the edit did not give the model {name} the properties asked"
+        )));
+    }
+    Ok(out)
 }
 
 /// A model in force, with its number.
@@ -691,22 +773,32 @@ mod tests {
     }
 
     #[test]
-    fn the_named_properties_are_set_and_taken_away_in_the_models_table_only() {
-        let text = "[[model]]\nname = \"a\"\nhit = \"solid\"\nsound = 3\n[[model]]\nname = \"b\"\n";
+    fn the_named_properties_change_only_the_models_own_lines() {
+        let text = "# my pack\n\n[[model]]  # first\nname = \"a\"\n# how it is hit\nhit = \"solid\"  # a wall\nsound = 3\npictures = [\n  \"x\", # the skin\n]\n\n# the second\n[[model]]\nname = \"b\"\nhit = \"none\"\n";
         let wanted = Overrides {
             hit: Some(Hit::Shakes),
             fades_at: Some(90),
             ..Default::default()
         };
         let out = set_model_props(text, "a", &wanted).unwrap();
-        let back: toml::Table = toml::from_str(&out).unwrap();
-        let models = back["model"].as_array().unwrap();
-        assert_eq!(models[0]["hit"].as_str(), Some("shakes"));
-        assert_eq!(models[0]["fades_at"].as_integer(), Some(90));
-        // `sound` was not named now: it is gone; the other model is as it was.
-        assert!(models[0].as_table().unwrap().get("sound").is_none());
-        assert_eq!(models[1].as_table().unwrap().len(), 1);
+        let expected = "# my pack\n\n[[model]]  # first\nname = \"a\"\n# how it is hit\nhit = \"shakes\"  # a wall\npictures = [\n  \"x\", # the skin\n]\nfades_at = 90\n\n# the second\n[[model]]\nname = \"b\"\nhit = \"none\"\n";
+        assert_eq!(out, expected);
+        // The other model is edited as well, and the first stays.
+        let b = Overrides {
+            hit: Some(Hit::Solid),
+            sound: Some(2),
+            ..Default::default()
+        };
+        let both = set_model_props(&out, "b", &b).unwrap();
+        assert!(both.starts_with(&expected[..expected.len() - "hit = \"none\"\n".len()]));
+        assert!(both.ends_with("hit = \"solid\"\nsound = 2\n"));
         assert!(set_model_props(text, "c", &wanted).is_err());
+        // A file with no final newline gets one only where a line is added.
+        let bare = set_model_props("[[model]]\nname = \"a\"", "a", &wanted).unwrap();
+        assert_eq!(
+            bare,
+            "[[model]]\nname = \"a\"\nhit = \"shakes\"\nfades_at = 90\n"
+        );
     }
 
     const KEYS: [&str; 4] = [
