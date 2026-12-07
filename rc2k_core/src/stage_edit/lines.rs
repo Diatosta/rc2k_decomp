@@ -1261,6 +1261,36 @@ mod tests {
     }
 
     #[test]
+    fn a_thick_fence_is_a_block_with_its_own_top() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let l = line(&[(10_000, 100), (30_000, 100)]);
+        let Spec::Fence(f) = l.spec else {
+            unreachable!()
+        };
+        let none = std::collections::HashSet::new();
+        let thin = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        let thick = Fence {
+            thickness: 2_000,
+            top_texture: 9,
+            ..f
+        };
+        let made = build_fence(&l, &thick, &ground, &image, &all, &none).unwrap();
+        let fence_faces = |m: &Made, texture: u16| {
+            m.faces
+                .iter()
+                .filter(|f| f.look.texture == texture && f.look.kind & TWO_SIDED != 0)
+                .count()
+        };
+        let pieces = fence_faces(&thin, 3);
+        assert!(pieces > 0);
+        // Per piece two sides and a top (the top's own texture), and two ends.
+        assert_eq!(fence_faces(&made, 9), pieces);
+        assert_eq!(fence_faces(&made, 3), 2 * pieces + 2);
+        assert_eq!(made.replaces.len(), thin.replaces.len());
+    }
+
+    #[test]
     fn a_fence_makes_a_face_a_piece_and_cuts_the_ground_it_crosses() {
         let image = straight(8, 0, 0);
         let ground = Ground::new(&image, |_| true);
