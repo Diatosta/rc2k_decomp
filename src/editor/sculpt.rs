@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 /// The radius the circle starts with, and the least and the most it has, in metres.
-const FIRST_RADIUS: f32 = 15.0;
+const FIRST_RADIUS: f32 = 30.0;
 pub const RADIUS: std::ops::RangeInclusive<f32> = 1.0..=300.0;
 /// How much a wheel notch changes the radius (a share), and with Shift.
 const NOTCH: f32 = 1.15;
@@ -222,12 +222,17 @@ fn ground_under(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<[f64; 
     let hit = pick(&editor.image, &ray, |f| {
         !editor.session.is_removed(f)
             && !editor.view_hidden.contains(&f)
-            && editor.image.faces.get(f as usize).is_some_and(|face| {
-                is_drawn(face) && flatness(&editor.image, face).is_some_and(|s| s > FLAT_ENOUGH)
-            })
+            && editor.image.faces.get(f as usize).is_some_and(is_drawn)
     })
     .into_iter()
-    .next()?;
+    .find(|hit| {
+        editor
+            .image
+            .faces
+            .get(hit.face as usize)
+            .and_then(|face| flatness(&editor.image, face))
+            .is_some_and(|share| share > FLAT_ENOUGH)
+    })?;
     Some(std::array::from_fn(|k| {
         ray.origin[k] + ray.direction[k] * hit.distance
     }))
