@@ -17,7 +17,7 @@ use super::build::TWO_SIDED;
 use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
-use super::road_line::Road;
+use super::road_line::{self, Road};
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -177,6 +177,14 @@ pub struct Owned {
     pub kept: bool,
 }
 
+/// What a road line's stage was last made from: the points and the settings. Kept so that the
+/// ground sculpted since can be told from the heights the road itself gave it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoadMade {
+    pub points: Vec<LinePoint>,
+    pub road: Road,
+}
+
 /// A line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -189,6 +197,8 @@ pub struct Line {
     pub made_for: Option<u32>,
     /// The faces of the course it took away (cut into pieces), by number, ascending.
     pub replaced: Vec<u32>,
+    /// For a road line: what its stage was last made from.
+    pub built_from: Option<RoadMade>,
 }
 
 /// The check number of a stream of numbers (FNV-1a).
@@ -219,6 +229,7 @@ impl Line {
             owned: Vec::new(),
             made_for: None,
             replaced: Vec::new(),
+            built_from: None,
         }
     }
 
@@ -337,6 +348,19 @@ impl Line {
             Spec::Road(r) => {
                 if let Some(why) = r.problem(&self.label()) {
                     return Some(why);
+                }
+                if let Some((n, h)) = self.points.iter().enumerate().find_map(|(n, p)| {
+                    p.height
+                        .filter(|h| !road_line::HEIGHTS.contains(h))
+                        .map(|h| (n, h))
+                }) {
+                    return Some(format!(
+                        "{}: point {} is {h} mm high, a road's heights are {} to {} mm",
+                        self.label(),
+                        n + 1,
+                        road_line::HEIGHTS.start(),
+                        road_line::HEIGHTS.end()
+                    ));
                 }
             }
         }
@@ -1026,6 +1050,9 @@ pub struct LineText {
     /// The faces of the course it cut and took away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<u32>,
+    /// For a road line: what its stage was last made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_from: Option<RoadMade>,
 }
 
 impl LineText {
@@ -1055,6 +1082,7 @@ impl LineText {
                 .collect(),
             made_for: line.made_for,
             replaced: line.replaced.clone(),
+            built_from: line.built_from.clone(),
         }
     }
 
@@ -1115,6 +1143,7 @@ impl LineText {
             owned,
             made_for: self.made_for,
             replaced: self.replaced,
+            built_from: self.built_from,
         })
     }
 }

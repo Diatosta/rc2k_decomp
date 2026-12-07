@@ -1398,6 +1398,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 at,
                 ui.current_font_size(),
                 ui.io().key_shift(),
+                ui.io().key_alt() || ui.io().key_ctrl(),
             )
         {
             return;
