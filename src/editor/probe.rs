@@ -68,6 +68,8 @@ pub enum Request {
     /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
     /// on the window; the nearest to the camera first, of one kind when it is given.
     Objects(Option<u32>, usize),
+    /// The scene's object slot: the kind loaded into it and how many faces its model has.
+    Slot(u32),
     /// The scene's faces against the editor's: how many show another look (type, textures, switches,
     /// lights, opacities) or other corners than the editor's image has, and the first few.
     Scene,
@@ -177,9 +179,14 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             };
             Ok(Request::Objects(only, most))
         }
+        Some("slot") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Slot)
+            .ok_or_else(|| "an object slot's number expected".to_owned()),
         Some("scene") => Ok(Request::Scene),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | scene | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | info"
                 .to_owned(),
         ),
     }
@@ -407,6 +414,15 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         }
         Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),
         Request::Sections => super::sections_ui::describe(editor),
+        Request::Slot(slot) => {
+            let slot = *slot as usize;
+            let kinds = o.scene.objects.tables.borrow().object_kinds;
+            let faces = o.scene.objects.slots.borrow().face_counts;
+            match (kinds.get(slot), faces.get(slot)) {
+                (Some(kind), Some(faces)) => format!("slot {slot}: kind {kind}, {faces} faces"),
+                _ => format!("slot {slot} is past the scene's 256"),
+            }
+        }
         Request::Scene => scene_against_image(o, editor),
         Request::Fades => {
             let table = editor.texture_table();

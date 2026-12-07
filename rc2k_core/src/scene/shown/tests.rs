@@ -105,3 +105,18 @@ fn sets_and_ways() {
     assert_eq!(way(1, 2), Some(Way::Described));
     assert_eq!(way(1, 3), None);
 }
+
+#[test]
+fn an_object_in_a_borrowed_slot_has_the_plain_texture_set_in_a_race_without_its_car() {
+    // Slot 0xAB is in car 4's block, which the race does not hold: no block, no other set.
+    assert_eq!(texture_set(0xAB, true, |_| 0, |_| None), Ok(0));
+    assert_eq!(
+        texture_set(0xAB, false, |_| OTHER_WAY_KIND, |_| None),
+        Ok(0)
+    );
+    // A car's own slot without its block is still refused.
+    assert_eq!(
+        texture_set(0xAC, true, |_| 0, |_| None),
+        Err(SetError::NoBlock)
+    );
+}
