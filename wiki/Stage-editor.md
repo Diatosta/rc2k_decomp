@@ -387,11 +387,18 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   points' edits one by one as well.
 - **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
   collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid".
-  The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence **cuts the ground
-  faces it crosses along the line** (each taken apart into its two triangles, the ones the line crosses cut into pieces every 2 metres
-  of the line: the pieces on one side of the line carry one wall bit, those on the other side the other) and the pieces take the faces' place:
-  the faces cut are taken away, the pieces are the line's. A corner point is a place of the wall and of the fence's posts, so the
-  wall goes right up to the corner on both its sides. **The picture of a cut face.** A face has no texture coordinates of its own: it
+  The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
+  those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
+  faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make
+  the stretch between them that edge), nothing is cut: the two faces beside the edge are made again just as they were, with the wall bits
+  (the one on the line's left has one, the one on its right the other), so the road and the verge show exactly their pictures. A
+  fence along the edge of the road, or across it on one of its cross edges, is solid this way; the solid part is then at most 0.3 m from
+  the drawn fence. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
+  meets a face with the other bit across an edge the line is not on): the line is cut instead. **Elsewhere the line cuts the ground faces it
+  crosses** (each taken apart into its two triangles, the ones the line crosses cut into pieces along it: the pieces on one side of the
+  line carry one wall bit, those on the other side the other; a straight stretch is one cut, a curve is followed to within 3 cm) and the
+  pieces take the faces' place: the faces cut are taken away, the pieces are the line's. A corner point is a place of the wall and of the
+  fence's posts, so the wall goes right up to the corner on both its sides. **The picture of a cut face.** A face has no texture coordinates of its own: it
   lays its picture on its four corners by one of eight orders (the low three bits of its type byte), so a piece cannot show the part of the
   picture it covered. A picture the game maps from the world's x and z (a setting of the texture) shows exactly as before on the
   pieces; any other is laid on each piece in the order that runs it the way it ran on the face, squeezed to fit the piece, so a face of such a
