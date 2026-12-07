@@ -649,6 +649,13 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   hover for why). Clicking one loads its sections for editing (after the open ones are saved or undone) and makes it the mod
   Ctrl+S saves into. The race's rule does not change: it reads the first mod in force that has sections and leaves a later one out
   (the mods page says so); a mod only installed is not read by the race at all.
+- **A new mod's sections**: on a stage of the game the list is always shown, with a name field and two buttons under it.
+  "Start from the stage's own (a new mod)" drops the sections shown (after the open ones are saved or undone) and opens one plain
+  section in the stage's own look to add sections to; "Copy into a new mod" puts the sections being edited, looks and all, into the
+  new mod and leaves the mod they came from as it is. The name follows the rules of the tool shelf's mod name and is refused with the
+  reason when it is not a mod's or an installed mod (folder or archive) has it. Ctrl+S makes the mod (as the shelf's mod is made) and saves
+  the sections into it, and the mod then appears in the list. Saving into a new mod is allowed while another mod in force gives the stage
+  sections: the race reads the first in force and leaves the later one out until the other is switched off.
 - **Saving** (Ctrl+S) writes `sections.toml` and the look files (`<name>.look`, a copy of the stage's own settings
   with the look's fields) into the stage's folder, which the race reads as it reads a hand-written file; a stage with no
   sections (one section with the stage's own look) has neither file. A stage of the game is edited as an

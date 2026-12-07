@@ -265,6 +265,19 @@ impl SectionsDoc {
         })
     }
 
+    /// These sections as a document of a mod that has no files of the stage yet: the same
+    /// sections and looks, nothing held in a folder, all of it unsaved, no steps to undo.
+    pub fn copied(&self) -> Self {
+        Self {
+            items: self.items.clone(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved: Vec::new(),
+            files: Vec::new(),
+            gesture: None,
+        }
+    }
+
     pub fn items(&self) -> &[SectionEdit] {
         &self.items
     }
@@ -682,6 +695,23 @@ mod tests {
         let doc = SectionsDoc::new();
         assert!(doc.is_plain() && !doc.is_changed());
         assert_eq!(doc.items()[0].shown_name(0), "Section 1");
+    }
+
+    #[test]
+    fn a_copy_for_a_new_mod_holds_the_sections_and_all_of_them_unsaved() {
+        let mut doc = SectionsDoc::new();
+        doc.add(FINISH, 100, "Night", Some(night()), 0).unwrap();
+        let saved = doc.to_files(FINISH, &own()).unwrap();
+        doc.mark_saved(&saved);
+        assert!(!doc.is_changed() && !doc.files_held().is_empty());
+        let copy = doc.copied();
+        assert_eq!(copy.items(), doc.items());
+        assert!(copy.is_changed() && copy.files_held().is_empty());
+        assert!(!copy.can_undo() && !copy.can_redo());
+        // Saving it writes every look file, and takes none away.
+        let again = copy.to_files(FINISH, &own()).unwrap();
+        assert_eq!(again.looks, saved.looks);
+        assert!(again.gone.is_empty());
     }
 
     #[test]
