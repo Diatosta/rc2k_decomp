@@ -23,7 +23,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 15] = [
+const TOPICS: [Topic; 16] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -106,6 +106,23 @@ const TOPICS: [Topic; 15] = [
             "Or type a coordinate in the Item panel.",
             "The move tool's mode picks faces or one corner.",
         ])],
+    },
+    Topic {
+        name: "Sculpt the ground",
+        blocks: &[
+            Block::Text(
+                "The Sculpt tool (key 6, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does. It works on the ground of any stage: the points of the ground move, and so do the objects standing on it. The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
+            ),
+            Block::Bullets(&[
+                "A ring on the ground under the mouse shows the radius; the white dots are the points that will move, the bigger the more. The wheel sets the radius, Shift and the wheel in finer steps; Ctrl and the wheel moves the camera as usual.",
+                "Drag up / down: press on the ground and drag the mouse up to raise the ground in the circle, down to lower it. The height reached is shown beside the ring.",
+                "Brush: hold the left button over the ground to raise it, Ctrl and the left button to lower it; move the mouse to sweep the circle along.",
+                "Flatten: hold the left button and sweep: the ground is levelled to the height first clicked, or to a height typed in the panel.",
+                "The curve says how much of the stroke a point takes by its distance from the middle: Smooth (a rounded hill), Sphere (a dome), Sharp (a peak) or Linear (a cone). Strength scales the stroke.",
+                "A stroke is one step: Ctrl+Z takes it back, Ctrl+Y puts it back. The right button or Escape gives a stroke up while it is held.",
+                "The points are saved with the stage's edits like any moved point. In a stage made with a road line, sculpt after Apply: a later Apply of the road line lays the new ground over what was sculpted, carrying the ground's height with it.",
+            ]),
+        ],
     },
     Topic {
         name: "Add a face or a wall",
@@ -219,6 +236,7 @@ const TOPICS: [Topic; 15] = [
                 ("T", "the tool shelf"),
                 ("F1", "this help"),
                 ("1 / 2 / 3", "Move / New face / New wall"),
+                ("6", "Sculpt the ground"),
                 ("Enter", "makes the new face or wall"),
                 ("Ctrl+Z", "undo (new faces and walls are taken away whole)"),
                 ("Ctrl+S", "save"),

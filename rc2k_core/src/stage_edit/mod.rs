@@ -39,6 +39,7 @@ pub mod reference_picture;
 pub mod references;
 pub mod road_line;
 pub mod route_map;
+pub mod sculpt;
 pub mod sections;
 pub mod selection;
 pub mod session;

@@ -51,7 +51,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   "Light" (below), "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
-  3 New wall, 4 New object, 5 Lines), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
+  3 New wall, 4 New object, 5 Lines, 6 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line.
@@ -276,7 +276,7 @@ The same words and keys as the join editor's.
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
-| 1, 2, 3, 4, 5 | The Move, New face, New wall, New object and Lines tools; Enter makes the new face or wall (with the Lines tool it applies the line) |
+| 1, 2, 3, 4, 5, 6 | The Move, New face, New wall, New object, Lines and Sculpt tools; Enter makes the new face or wall (with the Lines tool it applies the line) |
 | R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
@@ -440,6 +440,34 @@ again. Save keeps the line with the stage (`stage_lines`) and writes `map.sq` be
 the stage's course file, then the edit list over `lines.base` that adds what the lines made, takes away what they cut and holds the lines).
 Opening the stage applies the list to `lines.base`, which is the state the editor was in, so the lines can be edited and applied again;
 if the stage's course is not the file the pair was made for (another tool changed it), the lines are not opened and the Item panel says so.
+
+## Sculpting the ground
+
+The **Sculpt** tool (key 6) raises and lowers the ground within a circle, as Blender's proportional editing does, in any stage's
+ground: a stage of the game (the edits are saved in a mod's edit list), a stage of a mod, and a stage made with a road line (sculpt after
+Apply). The Item panel's Tool section sets how:
+
+- **Stroke.** *Drag up / down*: press on the ground and drag the mouse up to raise the ground in the circle, down to lower it; the ground
+  follows the mouse's height (Strength scales it) and the height reached is written beside the circle. *Brush*: hold the left button to
+  raise the ground under the circle, Ctrl and the left button to lower it, and sweep the circle along. *Flatten*: hold the left button and
+  sweep: the ground is levelled to the height of the place first clicked, or to a height typed in the panel.
+- **The circle.** A ring on the ground under the mouse shows the radius, and white dots the points that will move (the bigger the dot the
+  more of the stroke the point takes). The wheel sets the radius (1 to 300 m), Shift and the wheel in finer steps; Ctrl and the wheel
+  move the camera along the view as in the other tools.
+- **Curve.** How much of a stroke a point takes by its distance from the middle: *Smooth* (a rounded hill with a gentle foot), *Sphere* (a
+  dome), *Sharp* (a peak) or *Linear* (a cone). The curves are whole-number maths, so the same stroke gives the same points on every machine.
+- **What moves.** The points of the ground, and of the objects standing on it (they follow it). The road, and the walls and fences,
+  keep their points, and so does a point that ground shares with them (the edge of a verge stays level with the road); the switches
+  *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
+  one the car drives over: the scene's collision follows the moved points as for any moved face).
+- **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
+  The right button or Escape gives up a stroke while it is held. A course a mod's program builds is changed by the mode's own entries and is not sculpted.
+
+**Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
+new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the
+Item panel says how many points were carried over; the stage's other lines are then applied on that ground, so fences and poles follow it.
+Points of the road and verge, and anything sculpted with *Include the road*, are made flat again. A road line whose ground, verge and
+road share one look cannot be told apart and gives flat ground.
 
 ## The texture browser
 

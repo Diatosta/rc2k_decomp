@@ -175,6 +175,7 @@ pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
 
 /// Undo: the step made last, of the stage's edits or of an open mode's document.
 pub(super) fn undo(editor: &mut Editor) {
+    editor.sculpt.give_up();
     if super::kind_props::undo_props(editor, false) {
         return;
     }
@@ -190,6 +191,7 @@ pub(super) fn undo(editor: &mut Editor) {
 }
 
 pub(super) fn redo(editor: &mut Editor) {
+    editor.sculpt.give_up();
     if super::kind_props::undo_props(editor, true) {
         return;
     }
@@ -1235,6 +1237,16 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if editor.sculpt.is_stroking() {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::sculpt::cancel(editor);
+        } else if ui.is_mouse_down(MouseButton::Left) {
+            super::sculpt::follow(ui, screen, editor);
+        } else {
+            super::sculpt::release(editor);
+        }
+        return;
+    }
     if editor.lines.drag.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {
             super::lines::cancel(editor);
@@ -1318,8 +1330,17 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if super::sections_ui::pick_click(ui, screen, editor) {
         return;
     }
-    // The wheel moves the camera along the view, a step a notch (a notch comes over several frames).
-    let notches = rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
+    let sculpting = editor.tool == Tool::Sculpt;
+    if sculpting && super::sculpt::mouse(ui, screen, editor) {
+        return;
+    }
+    // The wheel moves the camera along the view, a step a notch (a notch comes over several frames);
+    // the Sculpt tool's wheel sets its radius, and Ctrl and the wheel move the camera.
+    let notches = if sculpting && !ui.io().key_ctrl() {
+        0
+    } else {
+        rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel())
+    };
     let shift = ui.io().key_shift()
         || crate::input::held_keys::is_down(super::run::key::SHIFT)
         || crate::input::held_keys::is_down(super::run::key::RIGHT_SHIFT);
@@ -1786,6 +1807,9 @@ pub(super) fn make_new(editor: &mut Editor) {
         }
         Tool::Line => {
             editor.refuse("nothing made: Apply builds the line being edited");
+        }
+        Tool::Sculpt => {
+            editor.refuse("nothing made: drag over the ground to sculpt it");
         }
         Tool::Face => {
             let count = editor.new_corners.len();

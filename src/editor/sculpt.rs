@@ -1,0 +1,560 @@
+//! The Sculpt tool: raise and lower the ground within a circle under the mouse, as Blender's
+//! proportional edit does. The wheel sets the circle's radius (Shift: finer); how much of a stroke
+//! a point takes follows a falloff curve by its distance from the centre. Three ways to stroke:
+//! drag up or down (the ground follows the mouse's height), brush (hold the left button to raise,
+//! Ctrl and the left button to lower) and flatten (hold to level the ground to the height first
+//! clicked, or to a typed one). The points move in the scene as the stroke goes and are one step of
+//! the session when the button is let go. The rules (curves, which points may move, which lie in
+//! the circle) are `rc2k_core::stage_edit::sculpt`.
+
+use super::panel::{Screen, game_place};
+use super::state::{Editor, Tool};
+use crate::owners::Owners;
+use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use rc2k_core::math::portable;
+use rc2k_core::race::faces::texture_of;
+use rc2k_core::stage_edit::describe::{classify, flatness};
+use rc2k_core::stage_edit::handle::{self, Axis};
+use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::lines::Ground;
+use rc2k_core::stage_edit::pick::pick;
+use rc2k_core::stage_edit::sculpt::{self, FULL, Falloff, Index, Reach};
+use std::collections::HashMap;
+use std::time::Instant;
+
+/// The radius the circle starts with, and the least and the most it has, in metres.
+const FIRST_RADIUS: f32 = 15.0;
+pub const RADIUS: std::ops::RangeInclusive<f32> = 1.0..=300.0;
+/// How much a wheel notch changes the radius (a share), and with Shift.
+const NOTCH: f32 = 1.15;
+const FINE_NOTCH: f32 = 1.03;
+/// The strength's range, and where it starts.
+pub const STRENGTH: std::ops::RangeInclusive<f32> = 0.1..=3.0;
+/// The brush's rise in metres a second at strength 1, and the flattening's share of the way to the
+/// height a second.
+const BRUSH_RATE: f64 = 3.0;
+const FLATTEN_RATE: f64 = 3.0;
+/// The longest a frame counts for the brush, in seconds.
+const MOST_FRAME: f64 = 0.1;
+/// A face stands flat enough to be what the circle is put on when this share of its normal is up.
+const FLAT_ENOUGH: f64 = 0.3;
+/// The ring's segments.
+const RING: usize = 96;
+const RING_COLOUR: [f32; 4] = [0.4, 0.9, 1.0, 0.95];
+const STROKE_COLOUR: [f32; 4] = [1.0, 0.85, 0.2, 0.95];
+const DOT_COLOUR: [f32; 3] = [1.0, 1.0, 1.0];
+
+/// How a stroke works.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Drag up or down: the ground follows the mouse's height.
+    #[default]
+    Drag,
+    /// Hold to raise, Ctrl to lower.
+    Brush,
+    /// Hold to level the ground.
+    Flatten,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::Drag, Mode::Brush, Mode::Flatten];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Drag => "Drag up / down",
+            Mode::Brush => "Brush",
+            Mode::Flatten => "Flatten",
+        }
+    }
+}
+
+/// What the points a stroke may move are made from: it is made again when the course changes.
+struct Cache {
+    revision: u32,
+    reach: Reach,
+    index: Index,
+    ground: Ground,
+    /// How many points can move.
+    eligible: usize,
+}
+
+/// A stroke in progress: nothing is in the session until it ends.
+struct Stroke {
+    mode: Mode,
+    lowering: bool,
+    /// The middle of the circle (16.16); for a drag it stays, for a brush its x and z follow the mouse.
+    centre: [i32; 3],
+    /// The points of the circle with their weights (a drag's; fixed when it began).
+    weights: Vec<(u32, u32)>,
+    /// Where each point touched was, and where it is now.
+    base: HashMap<u32, Point>,
+    now: HashMap<u32, Point>,
+    /// A drag: where along the vertical the mouse was when it began, and how far it has gone.
+    start: f64,
+    amount: f64,
+    /// The height flattened to (16.16).
+    target: i32,
+    last_frame: Instant,
+}
+
+/// The Sculpt tool's settings and what it holds while it is up.
+pub struct SculptTool {
+    pub mode: Mode,
+    pub falloff: Falloff,
+    pub radius: f32,
+    pub strength: f32,
+    pub reach: Reach,
+    /// Flatten to this height (metres) instead of the height first clicked.
+    pub typed_height: Option<f32>,
+    cache: Option<Cache>,
+    stroke: Option<Stroke>,
+    /// The ground under the mouse (metres), while the mouse is over the picture.
+    hover: Option<[f64; 3]>,
+}
+
+impl Default for SculptTool {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Drag,
+            falloff: Falloff::Smooth,
+            radius: FIRST_RADIUS,
+            strength: 1.0,
+            reach: Reach::default(),
+            typed_height: None,
+            cache: None,
+            stroke: None,
+            hover: None,
+        }
+    }
+}
+
+impl SculptTool {
+    /// The point `point` as the stroke in progress has it, if it moves.
+    pub fn shown(&self, point: u32) -> Option<Point> {
+        self.stroke.as_ref()?.now.get(&point).copied()
+    }
+
+    /// The points the stroke in progress moves.
+    pub fn moving(&self) -> impl Iterator<Item = u32> + '_ {
+        self.stroke.iter().flat_map(|s| s.now.keys().copied())
+    }
+
+    /// Whether a stroke is going on.
+    pub fn is_stroking(&self) -> bool {
+        self.stroke.is_some()
+    }
+
+    /// A stroke given up (an undo, a redo or another tool came): the points go back where they were.
+    pub fn give_up(&mut self) -> bool {
+        self.stroke.take().is_some()
+    }
+
+    /// A new course is the editor's: nothing is known of the old one.
+    pub fn reset(&mut self) {
+        self.stroke = None;
+        self.cache = None;
+        self.hover = None;
+    }
+
+    /// How many points the course has that a stroke may move, once the tool has looked.
+    pub fn eligible(&self) -> Option<usize> {
+        self.cache.as_ref().map(|c| c.eligible)
+    }
+
+    fn radius_fixed(&self) -> i32 {
+        sculpt::fixed(f64::from(self.radius))
+    }
+}
+
+/// The tool's lookup of the points that may move, made again when the course changed (the faces'
+/// classes need the race's tables). Called every frame while the tool is up.
+pub(super) fn prepare(o: &Owners<'static>, editor: &mut Editor) {
+    if editor.tool != Tool::Sculpt || editor.sculpt.stroke.is_some() {
+        return;
+    }
+    let reach = editor.sculpt.reach;
+    if editor
+        .sculpt
+        .cache
+        .as_ref()
+        .is_some_and(|c| c.revision == editor.course_revision && c.reach == reach)
+    {
+        return;
+    }
+    let mut surfaces: HashMap<(u8, u16), Option<u8>> = HashMap::new();
+    let classes: Vec<_> = editor
+        .image
+        .faces
+        .iter()
+        .map(|face| {
+            let surface = if is_drawn(face) {
+                *surfaces
+                    .entry((face[0], texture_of(face)))
+                    .or_insert_with(|| super::run::first_surface(o.race, face))
+            } else {
+                None
+            };
+            classify(&editor.image, face, surface)
+        })
+        .collect();
+    let eligible = sculpt::eligible(
+        &editor.image,
+        &classes,
+        &editor.users,
+        |f| editor.session.is_removed(f),
+        reach,
+    );
+    let ground = Ground::new(&editor.image, |f| {
+        !editor.session.is_removed(f) && !editor.view_hidden.contains(&f)
+    });
+    editor.sculpt.cache = Some(Cache {
+        revision: editor.course_revision,
+        reach,
+        index: Index::new(&editor.image.points, &eligible),
+        ground,
+        eligible: eligible.iter().filter(|&&e| e).count(),
+    });
+}
+
+/// The ground under a place of the window, in metres: the nearest face that lies flat enough.
+fn ground_under(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<[f64; 3]> {
+    let ray = screen.projection.ray(game_place(screen, at))?;
+    let hit = pick(&editor.image, &ray, |f| {
+        !editor.session.is_removed(f)
+            && !editor.view_hidden.contains(&f)
+            && editor.image.faces.get(f as usize).is_some_and(|face| {
+                is_drawn(face) && flatness(&editor.image, face).is_some_and(|s| s > FLAT_ENOUGH)
+            })
+    })
+    .into_iter()
+    .next()?;
+    Some(std::array::from_fn(|k| {
+        ray.origin[k] + ray.direction[k] * hit.distance
+    }))
+}
+
+/// The mouse's work while the tool is up, before the generic picking: the wheel sets the radius, the
+/// left button begins a stroke. True when the press was taken.
+pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
+    let at = ui.mouse_pos();
+    editor.sculpt.hover = ground_under(editor, screen, at);
+    if !ui.io().key_ctrl() {
+        let notches =
+            rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
+        if notches != 0 {
+            let fine = ui.io().key_shift()
+                || crate::input::held_keys::is_down(super::run::key::SHIFT)
+                || crate::input::held_keys::is_down(super::run::key::RIGHT_SHIFT);
+            let step = if fine { FINE_NOTCH } else { NOTCH };
+            let radius = editor.sculpt.radius * step.powi(notches);
+            editor.sculpt.radius = radius.clamp(*RADIUS.start(), *RADIUS.end());
+            editor.message = format!("sculpt radius {:.1} m", editor.sculpt.radius);
+        }
+    }
+    if !ui.is_mouse_clicked(MouseButton::Left) {
+        return false;
+    }
+    begin(ui, screen, editor);
+    true
+}
+
+/// A stroke begun at the mouse.
+fn begin(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+    if editor.program.is_some() {
+        editor.refuse(
+            "not sculpted: a course a mod's program builds is changed by the mode's own entries, not by moving its points",
+        );
+        return;
+    }
+    let Some(cache) = editor.sculpt.cache.as_ref() else {
+        editor.refuse("not sculpted: the ground is still being looked at, try again");
+        return;
+    };
+    let Some(at) = editor.sculpt.hover else {
+        editor.refuse("not sculpted: click the ground");
+        return;
+    };
+    let centre = at.map(sculpt::fixed);
+    let radius = editor.sculpt.radius_fixed();
+    let found = cache
+        .index
+        .within(&editor.image.points, [centre[0], centre[2]], radius);
+    let weights = sculpt::weighted(&found, editor.sculpt.falloff, radius);
+    if weights.is_empty() {
+        editor.refuse(format!(
+            "not sculpted: no point of the ground to move within {:.1} m ({} may move in the stage; Include the road or the walls lets more)",
+            editor.sculpt.radius,
+            cache.eligible
+        ));
+        return;
+    }
+    let mode = editor.sculpt.mode;
+    let start = if mode == Mode::Drag {
+        let ray = screen.projection.ray(game_place(screen, ui.mouse_pos()));
+        match ray.and_then(|r| handle::along_axis(&r, at, Axis::Y)) {
+            Some(along) => along,
+            None => {
+                editor.refuse("not sculpted: the view looks straight along the vertical");
+                return;
+            }
+        }
+    } else {
+        0.0
+    };
+    let target = editor
+        .sculpt
+        .typed_height
+        .map_or(centre[1], |h| sculpt::fixed(f64::from(h)));
+    editor.sculpt.stroke = Some(Stroke {
+        mode,
+        lowering: ui.io().key_ctrl(),
+        centre,
+        weights,
+        base: HashMap::new(),
+        now: HashMap::new(),
+        start,
+        amount: 0.0,
+        target,
+        last_frame: Instant::now(),
+    });
+    editor.refusal = None;
+    follow(ui, screen, editor);
+}
+
+/// The stroke goes on to where the mouse is.
+pub(super) fn follow(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+    let strength = f64::from(editor.sculpt.strength);
+    let falloff = editor.sculpt.falloff;
+    let radius = editor.sculpt.radius_fixed();
+    let Some(stroke) = editor.sculpt.stroke.as_mut() else {
+        return;
+    };
+    let ray = screen.projection.ray(game_place(screen, ui.mouse_pos()));
+    let now = Instant::now();
+    let seconds = now
+        .duration_since(stroke.last_frame)
+        .as_secs_f64()
+        .min(MOST_FRAME);
+    stroke.last_frame = now;
+    let points = &editor.image.points;
+    match stroke.mode {
+        Mode::Drag => {
+            let origin = stroke.centre.map(|v| f64::from(v) / f64::from(UNIT));
+            if let Some(along) = ray.and_then(|r| handle::along_axis(&r, origin, Axis::Y)) {
+                stroke.amount = (along - stroke.start) * strength;
+            }
+            let by = i64::from(sculpt::fixed(stroke.amount));
+            for &(point, weight) in &stroke.weights {
+                let base = points[point as usize];
+                let mut to = base;
+                to[1] = sculpt::raised(base[1], weight, by);
+                stroke.base.insert(point, base);
+                stroke.now.insert(point, to);
+            }
+        }
+        Mode::Brush | Mode::Flatten => {
+            // The circle follows the mouse over the plane the stroke began on.
+            let plane = f64::from(stroke.centre[1]) / f64::from(UNIT);
+            if let Some(on) =
+                ray.and_then(|r| handle::on_plane(&r, [0.0, plane, 0.0], [0.0, 1.0, 0.0]))
+            {
+                stroke.centre[0] = sculpt::fixed(on[0]);
+                stroke.centre[2] = sculpt::fixed(on[2]);
+            }
+            let Some(cache) = editor.sculpt.cache.as_ref() else {
+                return;
+            };
+            let found = cache
+                .index
+                .within(points, [stroke.centre[0], stroke.centre[2]], radius);
+            let rate = sculpt::fixed(BRUSH_RATE * strength * seconds);
+            let rate = i64::from(if stroke.lowering { -rate } else { rate });
+            let share = (FLATTEN_RATE * strength * seconds * f64::from(FULL)) as u32;
+            for (point, weight) in sculpt::weighted(&found, falloff, radius) {
+                let base = points[point as usize];
+                let here = stroke.now.get(&point).copied().unwrap_or(base);
+                let mut to = here;
+                to[1] = if stroke.mode == Mode::Brush {
+                    sculpt::raised(here[1], weight, rate)
+                } else {
+                    sculpt::flattened(here[1], stroke.target, weight, share)
+                };
+                stroke.base.entry(point).or_insert(base);
+                stroke.now.insert(point, to);
+            }
+        }
+    }
+    editor.points_stale = true;
+    editor.course_changed();
+}
+
+/// The button is let go: the stroke is one step of the session.
+pub(super) fn release(editor: &mut Editor) {
+    let Some(stroke) = editor.sculpt.stroke.take() else {
+        return;
+    };
+    editor.points_stale = true;
+    editor.course_changed();
+    let mut targets: Vec<(u32, Point)> = stroke
+        .now
+        .iter()
+        .filter(|(p, at)| stroke.base.get(p) != Some(at))
+        .map(|(&p, &at)| (p, at))
+        .collect();
+    targets.sort_unstable_by_key(|&(p, _)| p);
+    if targets.is_empty() {
+        editor.message = "not sculpted: the stroke moved nothing".to_owned();
+        return;
+    }
+    let count = targets.len();
+    match editor.session.move_points(&mut editor.image, &targets) {
+        Ok(changed) => {
+            super::panel::said(editor, Some(changed), "");
+            editor.message = format!("sculpted {count} point(s) (Ctrl+Z takes the stroke back)");
+        }
+        Err(why) => editor.refuse(format!("not sculpted: {}", why.0)),
+    }
+}
+
+/// The stroke is given up with the right button: the ground goes back.
+pub(super) fn cancel(editor: &mut Editor) {
+    if editor.sculpt.stroke.take().is_some() {
+        editor.points_stale = true;
+        editor.course_changed();
+        editor.message = "stroke cancelled".to_owned();
+    }
+}
+
+/// The circle on the ground, the points it moves, and the stroke's height.
+pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
+    if editor.tool != Tool::Sculpt {
+        return;
+    }
+    let tool = &editor.sculpt;
+    let (centre, active) = match &tool.stroke {
+        Some(s) => (s.centre.map(|v| f64::from(v) / f64::from(UNIT)), true),
+        None => {
+            if ui.io().want_capture_mouse() {
+                return;
+            }
+            match tool.hover {
+                Some(h) => (h, false),
+                None => return,
+            }
+        }
+    };
+    let Some(cache) = &tool.cache else {
+        return;
+    };
+    let list = ui.get_background_draw_list();
+    let radius = f64::from(tool.radius);
+    let colour = if active { STROKE_COLOUR } else { RING_COLOUR };
+    let ring: Vec<[f32; 2]> = (0..=RING)
+        .filter_map(|k| {
+            let turn = k as f64 / RING as f64 * std::f64::consts::TAU;
+            let (sin, cos) = portable::sin_cos(turn);
+            let (x, z) = (centre[0] + radius * cos, centre[2] + radius * sin);
+            let y = cache.ground.at(x, z).map_or(centre[1], |(y, _)| y);
+            screen.on_window([x, y, z].map(sculpt::fixed))
+        })
+        .collect();
+    if ring.len() > 2 {
+        list.add_polyline(ring, colour).thickness(2.0).build();
+    }
+    // The points that move, each a dot as big as its weight, where the stroke has them.
+    let found = cache.index.within(
+        &editor.image.points,
+        [sculpt::fixed(centre[0]), sculpt::fixed(centre[2])],
+        tool.radius_fixed(),
+    );
+    for (point, weight) in sculpt::weighted(&found, tool.falloff, tool.radius_fixed()) {
+        let Some(at) = editor.shown(point).and_then(|p| screen.on_window(p)) else {
+            continue;
+        };
+        let share = weight as f32 / FULL as f32;
+        list.add_circle(
+            at,
+            1.5 + 3.5 * share,
+            [
+                DOT_COLOUR[0],
+                DOT_COLOUR[1],
+                DOT_COLOUR[2],
+                0.35 + 0.6 * share,
+            ],
+        )
+        .filled(true)
+        .build();
+    }
+    if let Some(s) = &tool.stroke {
+        // The raised (or lowered) height at the middle, next to the circle.
+        let height = match s.mode {
+            Mode::Drag => format!("{:+.2} m", s.amount),
+            _ => format!(
+                "{} m",
+                tool.typed_height
+                    .map_or(f64::from(s.target) / f64::from(UNIT), f64::from)
+            ),
+        };
+        if let Some(at) = screen.on_window(s.centre) {
+            list.add_text([at[0] + 10.0, at[1] - 22.0], STROKE_COLOUR, height);
+        }
+    }
+}
+
+/// The tool's part of the Item panel: how it strokes, the circle, the curve, what may move.
+pub(super) fn options(ui: &Ui, editor: &mut Editor) {
+    let tool = &mut editor.sculpt;
+    ui.text("Stroke");
+    for mode in Mode::ALL {
+        if ui.radio_button_bool(format!("{}##sculpt_mode", mode.name()), tool.mode == mode) {
+            tool.mode = mode;
+        }
+    }
+    let mut curve = Falloff::ALL
+        .iter()
+        .position(|&f| f == tool.falloff)
+        .unwrap_or_default();
+    if ui.combo_simple_string(
+        "Curve##sculpt",
+        &mut curve,
+        &Falloff::ALL.map(Falloff::name),
+    ) {
+        tool.falloff = Falloff::ALL[curve];
+    }
+    ui.slider(
+        "Radius (m)##sculpt",
+        *RADIUS.start(),
+        *RADIUS.end(),
+        &mut tool.radius,
+    );
+    ui.slider(
+        "Strength##sculpt",
+        *STRENGTH.start(),
+        *STRENGTH.end(),
+        &mut tool.strength,
+    );
+    ui.checkbox("Include the road##sculpt", &mut tool.reach.road);
+    ui.checkbox("Include walls and fences##sculpt", &mut tool.reach.walls);
+    if tool.mode == Mode::Flatten {
+        let mut typed = tool.typed_height.is_some();
+        if ui.checkbox("Flatten to a typed height##sculpt", &mut typed) {
+            tool.typed_height = typed.then(|| tool.hover.map_or(0.0, |h| h[1] as f32));
+        }
+        if let Some(height) = tool.typed_height.as_mut() {
+            ui.set_next_item_width(ui.current_font_size() * 6.0);
+            ui.input_float("Height (m)##sculpt", height);
+        } else {
+            ui.text_disabled("Flattens to the height of the ground first clicked.");
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(match tool.mode {
+        Mode::Drag => "Press on the ground, drag up to raise it, down to lower it: the ground in the circle follows the mouse on the curve.",
+        Mode::Brush => "Hold the left button over the ground to raise it, Ctrl and the left button to lower it.",
+        Mode::Flatten => "Hold the left button and sweep over the ground: it is levelled.",
+    });
+    match tool.eligible() {
+        Some(n) => ui.text_disabled(format!("{n} point(s) of the stage may move.")),
+        None => ui.text_disabled("Looking at the ground ..."),
+    }
+}

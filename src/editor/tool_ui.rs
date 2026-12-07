@@ -363,6 +363,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         Tool::Wall => wall_tool(ui, editor),
         Tool::Object => object_tool(ui, editor),
         Tool::Line => super::lines::options(ui, editor),
+        Tool::Sculpt => super::sculpt::options(ui, editor),
         Tool::Mod => super::mod_ui::tool_options(ui, editor),
     }
 }

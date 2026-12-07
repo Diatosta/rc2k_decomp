@@ -365,6 +365,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 Tool::Wall => "wall",
                 Tool::Object => "object",
                 Tool::Line => "lines",
+                Tool::Sculpt => "sculpt",
                 Tool::Mod => "mod",
             };
             let mode = match editor.mode {

@@ -32,6 +32,8 @@ pub enum Tool {
     Object,
     /// Click the ground to lay a line of points that a fence or a row of objects is built along.
     Line,
+    /// Drag over the ground to raise or lower it within a circle.
+    Sculpt,
     /// The tool of a mod's mode that is open: its clicks go to the mod's program.
     Mod,
 }
@@ -404,6 +406,8 @@ pub struct Editor {
     pub objects: super::objects::ObjectTool,
     /// The Lines tool: the line being edited and its chosen points.
     pub lines: super::lines::LineTool,
+    /// The Sculpt tool: its settings and the stroke in progress.
+    pub sculpt: super::sculpt::SculptTool,
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
     /// the session's own edits are laid on them.
     pub prefs_bytes: Vec<u8>,
@@ -929,6 +933,9 @@ impl Editor {
             let mut at = base;
             at[drag.axis.index()] = at[drag.axis.index()]
                 .saturating_add(rc2k_core::stage_edit::handle::to_fixed(drag.amount));
+            return Some(at);
+        }
+        if let Some(at) = self.sculpt.shown(point) {
             return Some(at);
         }
         if let Some(grab) = &self.grab
