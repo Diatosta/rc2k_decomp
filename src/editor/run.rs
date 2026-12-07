@@ -138,6 +138,14 @@ const ABOVE: f64 = 5.0;
 
 /// How far from a face "show me" puts the camera, in units.
 const LOOK_AT_DISTANCE: f64 = 14.0;
+/// How far from an object "show me" puts the camera: this many times the object's longest side,
+/// but not nearer or farther than the two bounds (units); how far up the object it looks (its
+/// middle, above the ground it stands on) and how far down it looks (radians).
+const LOOK_AT_OBJECT_SIDES: f64 = 1.3;
+const LOOK_AT_OBJECT_NEAREST: f64 = 6.0;
+const LOOK_AT_OBJECT_FARTHEST: f64 = 24.0;
+const LOOK_AT_OBJECT_HEIGHT: f64 = 1.2;
+const LOOK_AT_OBJECT_PITCH: f64 = -0.25;
 
 /// The most a frame's time counts for in the camera's flying, so that a stall does not throw
 /// the camera.
@@ -1501,12 +1509,27 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     true
 }
 
-/// The camera put in front of a face, looking the way it looks now.
+/// The camera put in front of a face, looking the way it looks now. An object's marker is put in
+/// view from a few metres, looking a little down at the place it stands on.
 fn look_at_face(editor: &mut Editor, face: u32) {
     let Some(bytes) = editor.image.faces.get(face as usize) else {
         return;
     };
-    let places = editor.shown_corners(bytes);
+    let object = rc2k_core::stage_edit::look::is_object(bytes);
+    // How far an object is seen from: by its size, when the list knows its kind.
+    let object_distance = object.then(|| {
+        let size = super::objects::stage_prefs(editor)
+            .and_then(|prefs| prefs.slot_kind(bytes[1]))
+            .and_then(|kind| editor.objects.catalogue.entry(kind))
+            .map_or(0.0, |entry| f64::from(entry.size.0.max(entry.size.1)));
+        (size * LOOK_AT_OBJECT_SIDES).clamp(LOOK_AT_OBJECT_NEAREST, LOOK_AT_OBJECT_FARTHEST)
+    });
+    // A marker has one point, its place; its record's corners are not where it stands.
+    let places = if object {
+        Vec::new()
+    } else {
+        editor.shown_corners(bytes)
+    };
     let places = if places.is_empty() {
         editor.shown_place(bytes).into_iter().collect()
     } else {
@@ -1516,17 +1539,24 @@ fn look_at_face(editor: &mut Editor, face: u32) {
         return;
     }
     let n = places.len() as f64;
-    let middle: [f64; 3] = std::array::from_fn(|k| {
+    let mut middle: [f64; 3] = std::array::from_fn(|k| {
         places.iter().map(|p| f64::from(p[k])).sum::<f64>() / n / f64::from(UNIT)
     });
+    if object {
+        middle[1] += LOOK_AT_OBJECT_HEIGHT;
+    }
     if let Some(ortho) = editor.views.ortho.as_mut() {
         // An orthographic view keeps its direction and scale and looks at the face.
         ortho.target = middle;
         return;
     }
+    if object {
+        editor.camera.pitch = LOOK_AT_OBJECT_PITCH;
+    }
+    let distance = object_distance.unwrap_or(LOOK_AT_DISTANCE);
     let ahead = forward(&editor.camera);
     for k in 0..3 {
-        editor.camera.place[k] = middle[k] - ahead[k] * LOOK_AT_DISTANCE;
+        editor.camera.place[k] = middle[k] - ahead[k] * distance;
     }
 }
 

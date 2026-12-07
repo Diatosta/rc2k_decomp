@@ -223,13 +223,12 @@ fn feed_objects(context: &mut Context, started: Instant, mut made: usize) {
         };
         made += 1;
         let pixels = STORE.with_borrow_mut(|store| store.make_object(&source));
-        let slot = match pixels {
-            Ok(pixels) => put(context, &pixels).map_or(Slot::Failed, Slot::Cell),
-            Err(why) => {
-                crate::program_log::log(&format!("editor: no thumbnail for object {kind}: {why}"));
-                Slot::Failed
-            }
-        };
+        if pixels.as_chunks::<PIXEL>().0.iter().all(|p| p[3] == 0) {
+            crate::program_log::log(&format!(
+                "editor: object {kind}: its model draws nothing (no face the picture can show)"
+            ));
+        }
+        let slot = put(context, &pixels).map_or(Slot::Failed, Slot::Cell);
         STORE.with_borrow_mut(|store| {
             store.objects.insert(kind, slot);
         });
@@ -320,30 +319,24 @@ impl Store {
     }
 
     /// The picture of an object's model: the pictures its faces name, drawn as the game draws it.
-    fn make_object(&mut self, source: &ThumbSource) -> Result<Vec<u8>, String> {
+    fn make_object(&mut self, source: &ThumbSource) -> Vec<u8> {
         let mut pictures: HashMap<u32, BigPicture> = HashMap::new();
-        let mut why = None;
         for &(word, number) in &source.pictures {
-            // A picture that cannot be read leaves its faces out of the picture of the model.
             match self.sheet(&format!("p{number}"), || picture_paths(number)) {
                 Ok(sheet) => {
                     pictures.insert(word, sheet.clone());
                 }
                 Err(e) => {
-                    why.get_or_insert(format!("picture {number} of texture kind {word}: {e}"));
+                    // The game draws a texture whose picture it cannot read white (the texture
+                    // starts as white pixels): so does the thumbnail.
+                    crate::program_log::log(&format!(
+                        "editor: picture {number} of texture kind {word} is drawn white: {e}"
+                    ));
+                    pictures.insert(word, BigPicture::white(SHEET));
                 }
             }
         }
-        // Only a model whose every picture failed is a failure: one with none to name is drawn plain.
-        if pictures.is_empty()
-            && let Some(why) = why
-        {
-            return Err(why);
-        }
-        Ok(rc2k_core::stage_edit::objects::render(
-            &source.model,
-            |word| pictures.get(&word),
-        ))
+        rc2k_core::stage_edit::objects::render(&source.model, |word| pictures.get(&word))
     }
 
     /// The thumbnail of a texture of a built course's fade sheet: the sheet is mixed from the
