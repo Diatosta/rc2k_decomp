@@ -50,6 +50,7 @@
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
+    remote.py editorscene                the scene's faces against the editor's image: how many show another look or corners, and the first few
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
@@ -571,7 +572,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

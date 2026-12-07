@@ -657,6 +657,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         refs: super::reference_images::State::new(),
         grab: None,
         settling: None,
+        follow_objects: Vec::new(),
         merge_picks: Vec::new(),
         merge_ask: false,
         merge_open: false,
@@ -681,6 +682,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         // The course the race loaded has the document's second phase applied when the build did
         // it: the changes that follow are of the first phase's course, the scene is numbered as
         // the second phase's.
+        let tables = crate::race::program_course::built()
+            .map(|built| super::program::Tables::of(&built.result.parts))
+            .unwrap_or_default();
         let program = match crate::race::program_course::first_phase() {
             Some((first, applied)) => {
                 let (base, base_extras) = CourseImage::parse_file(&first.file).map_err(|e| {
@@ -708,7 +712,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
                 origins,
             ),
         };
-        editor.program = Some(program);
+        editor.program = Some(program.with_tables(tables));
         editor.message = format!(
             "the course of {} was built by the mod's program ({} faces)",
             request.target,

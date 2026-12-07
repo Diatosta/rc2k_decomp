@@ -48,6 +48,9 @@ pub enum Request {
     Checkpoint(u32),
     /// The sections the editor holds and the checkpoint the camera is at.
     Sections,
+    /// The scene's faces against the editor's: how many show another look (type, textures, switches,
+    /// lights, opacities) or other corners than the editor's image has, and the first few.
+    Scene,
 }
 
 static ASKED: Mutex<Option<(String, Request)>> = Mutex::new(None);
@@ -125,8 +128,9 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(Request::Checkpoint)
             .ok_or_else(|| "a checkpoint's number expected".to_owned()),
         Some("sections") => Ok(Request::Sections),
+        Some("scene") => Ok(Request::Scene),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | checkpoint N | sections | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | point N | face N | fades | car | sound | checkpoint N | sections | scene | info"
                 .to_owned(),
         ),
     }
@@ -215,6 +219,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         }
         Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),
         Request::Sections => super::sections_ui::describe(editor),
+        Request::Scene => scene_against_image(o, editor),
         Request::Fades => {
             let table = editor.texture_table();
             let is_fade = |t: u16| table.get(usize::from(t)).is_some_and(|&k| k >= FADE_KINDS);
@@ -319,4 +324,99 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             )
         }
     }
+}
+
+/// The scene's faces compared with the editor's image: a face whose scene record shows another type
+/// byte (but for those taken away), texture, switches (the low byte: the high byte holds what the
+/// game's load puts there), light, opacity or corner point than the image says is one the scene was
+/// not made to show as the editor does.
+fn scene_against_image(o: &Owners<'static>, editor: &Editor) -> String {
+    use crate::race::course_places::face_field;
+    use rc2k_core::race::faces::HIGH_TEXTURES_AT;
+    let course = o.race.course.reads();
+    let mut checked = 0usize;
+    let mut wrong: Vec<String> = Vec::new();
+    let mut count = 0usize;
+    for (n, bytes) in editor.image.faces.iter().enumerate() {
+        let n = n as u32;
+        let Some(at) = editor.scene_face(n) else {
+            continue;
+        };
+        if bytes[0] >= 0x10 {
+            continue;
+        }
+        checked += 1;
+        let mut off: Vec<String> = Vec::new();
+        let mut check = |name: &str, offset: usize, scene: Option<u8>| {
+            if scene != Some(bytes[offset]) {
+                off.push(format!("{name} scene {scene:?} image {}", bytes[offset]));
+            }
+        };
+        let byte = |offset: u32| face_field::<u8>(course, at, offset).ok();
+        if !editor.hidden.contains(&n) {
+            check("type", 0, byte(0));
+        }
+        check("texture", 1, byte(1));
+        check("switches", 2, byte(2));
+        check("second kind", 0x20, byte(0x20));
+        check("second texture", 0x21, byte(0x21));
+        check(
+            "high textures",
+            HIGH_TEXTURES_AT,
+            byte(HIGH_TEXTURES_AT as u32),
+        );
+        for k in 0..4 {
+            check("light", 0x14 + k, byte(0x14 + k as u32));
+            check("opacity", 0x22 + k, byte(0x22 + k as u32));
+        }
+        for k in 0..4 {
+            let point = rc2k_core::stage_edit::image::dword(bytes, 4 + 4 * k);
+            if let (Some(scene_point), true) = (
+                editor.scene_point(point),
+                (point as usize) < editor.image.points.len(),
+            ) && face_field::<u32>(course, at, 4 + 4 * k as u32).ok() != Some(scene_point)
+            {
+                off.push(format!("corner {k} is not point {point}'s scene place"));
+            }
+        }
+        if !off.is_empty() {
+            count += 1;
+            if wrong.len() < 8 {
+                wrong.push(format!("face {n}: {}", off.join(", ")));
+            }
+        }
+    }
+    // The points the faces stand on: the scene's place of each point of the image the scene has a
+    // place for (the places a drag or a settling move shows are the editor's `shown`).
+    let mut points_wrong: Vec<String> = Vec::new();
+    let mut points_off = 0usize;
+    for p in 0..editor.image.points.len() as u32 {
+        let (Some(scene), Some(shown)) = (editor.scene_point(p), editor.shown(p)) else {
+            continue;
+        };
+        let at: Option<Vec<u32>> = (0..3)
+            .map(|k| {
+                crate::race::scene_points::point_word(
+                    course,
+                    &crate::race::scene_points::no_own(),
+                    scene,
+                    k,
+                )
+                .ok()
+            })
+            .collect();
+        if at.as_deref() != Some(&shown.map(|v| v as u32)[..]) {
+            points_off += 1;
+            if points_wrong.len() < 4 {
+                points_wrong.push(format!("point {p}: scene {at:?} editor {shown:?}"));
+            }
+        }
+    }
+    format!(
+        "scene: {checked} faces compared, {count} differ{}{}; {points_off} points differ{}{}",
+        if wrong.is_empty() { "" } else { ": " },
+        wrong.join(" | "),
+        if points_wrong.is_empty() { "" } else { ": " },
+        points_wrong.join(" | ")
+    )
 }

@@ -322,6 +322,8 @@ are saved in the edit list as `[[light]]` tables, one for each face (`face`, `fr
 gets), checked against the file as a look is; a list without any is read as before. In a mod's mode that builds the course the mode has its own
 entry kind (see [Mod programs](Mod-programs#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
+**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, New wall, and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Mod-programs#the-connected-rallys-join-editor) has the entries.
+
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
 faces" under it, sets the texture. The panel names the texture's surface. A face or wall cannot be made before a

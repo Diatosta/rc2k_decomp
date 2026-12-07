@@ -420,6 +420,9 @@ pub struct Editor {
     pub grab: Option<Grab>,
     /// A move a mod's program is still making the course of.
     pub settling: Option<Settling>,
+    /// Where the objects a mod's program is still putting or moving will stand: they are picked
+    /// once the course shows them.
+    pub follow_objects: Vec<Point>,
     /// The corners picked in `Corner` mode, one for each place and in the order picked (a click, a
     /// box and a mod's selection all pick through `pick_corner` and `corner_picks`).
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
