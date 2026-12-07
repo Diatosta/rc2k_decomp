@@ -1,7 +1,0 @@
-id = "rc2k_test_map"
-name = "Test map"
-version = "1.0.0"
-author = "rc2k"
-description = "Puts the test pack's crate, traffic cone and sign board on the road near the start of stage 4-3."
-game = ">= 0.1"
-depends = { rc2k_test_pack = ">= 1.0" }

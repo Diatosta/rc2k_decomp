@@ -1,0 +1,30 @@
+[[model]]
+name = "crate"
+title = "Test crate"
+pictures = ["checker"]
+behaves_like = 3
+
+[[model]]
+name = "cone"
+title = "Test traffic cone"
+pictures = ["stripes"]
+behaves_like = 3
+
+[[model]]
+name = "sign"
+title = "Test sign board"
+pictures = ["stripes", "arrow"]
+behaves_like = 3
+
+[[picture]]
+name = "arrow"
+title = "arrow"
+
+[[picture]]
+name = "checker"
+title = "checker"
+
+[[picture]]
+name = "stripes"
+title = "stripes"
+

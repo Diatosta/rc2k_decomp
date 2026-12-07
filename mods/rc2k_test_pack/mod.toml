@@ -1,0 +1,6 @@
+id = "rc2k_test_pack"
+name = "Test asset pack"
+version = "1.0.0"
+author = "rc2k"
+description = "Three simple models (a crate, a traffic cone, a sign board on a post) and three pictures (a checker, stripes, an arrow) to try the asset packs with."
+game = ">= 0.1"
