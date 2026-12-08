@@ -566,17 +566,28 @@ fn made_edit(
     })
 }
 
+/// The kind of picture texture `texture` of the course's `table` is, or why it has none a face can be
+/// laid with: no such slot, or a slot the table gives no picture (kind 0).
+fn texture_kind(table: &[u32], texture: u16) -> Result<u32, String> {
+    match table.get(usize::from(texture)).copied() {
+        None => Err(format!("the course has no texture {texture}")),
+        Some(0) => Err(format!(
+            "texture {texture} has no picture in the course's table, so a face laid with it would not show: choose another texture"
+        )),
+        Some(kind) => Ok(kind),
+    }
+}
+
 /// The host edit a plan is (and the faces of the course taken away, `hides`), or why it is none.
 fn laid_edit(editor: &Editor, plan: &Plan, hides: &[u32]) -> Result<HostEditIn, String> {
     let table = editor.texture_table();
-    let kind_of = |texture: u16| -> Result<u32, String> {
+    let kind_of = |texture: u16| texture_kind(&table, texture);
+    let over_of = |texture: u16| {
         if texture == 0 {
-            return Ok(0);
+            Ok(0)
+        } else {
+            texture_kind(&table, texture)
         }
-        table
-            .get(usize::from(texture))
-            .copied()
-            .ok_or_else(|| format!("the course has no texture {texture}"))
     };
     let have = editor.image.points.len();
     let place = |p: u32| -> Result<Point, String> {
@@ -589,7 +600,7 @@ fn laid_edit(editor: &Editor, plan: &Plan, hides: &[u32]) -> Result<HostEditIn, 
     };
     let mut faces = Vec::with_capacity(plan.faces.len());
     for face in &plan.faces {
-        faces.push(laid_face(face, &kind_of, &place)?);
+        faces.push(laid_face(face, &kind_of, &over_of, &place)?);
     }
     // The faces of the course whose look the tool changes: only their switches (the ground made
     // solid beside a wall) are said.
@@ -633,6 +644,7 @@ fn laid_edit(editor: &Editor, plan: &Plan, hides: &[u32]) -> Result<HostEditIn, 
 fn laid_face(
     face: &AddedFace,
     kind_of: &dyn Fn(u16) -> Result<u32, String>,
+    over_of: &dyn Fn(u16) -> Result<u32, String>,
     place: &dyn Fn(u32) -> Result<Point, String>,
 ) -> Result<LaidFace, String> {
     if face.marker.is_some() {
@@ -652,7 +664,7 @@ fn laid_face(
         corners: places,
         record: record.to_vec(),
         texture: kind_of(face.look.texture)?,
-        over: kind_of(face.look.second_texture)?,
+        over: over_of(face.look.second_texture)?,
     })
 }
 
@@ -764,16 +776,35 @@ mod tests {
         let places = [[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]];
         let place = |p: u32| places.get(p as usize).copied().ok_or("no point".to_owned());
         let kind = |t: u16| Ok(u32::from(t) * 100);
-        let laid = laid_face(&face([0, 1, 3, 2], 7), &kind, &place).unwrap();
+        let laid = laid_face(&face([0, 1, 3, 2], 7), &kind, &kind, &place).unwrap();
         assert_eq!(laid.corners, [places[0], places[1], places[3], places[2]]);
         assert_eq!((laid.texture, laid.over), (700, 0));
         assert_eq!(laid.record.len(), 64);
         // The corners' point numbers are the mode's: none stays in the record.
         assert!(laid.record[4..20].iter().all(|&b| b == 0));
         // A triangle has three corners.
-        let triangle = laid_face(&face([0, 1, 2, 2], 7), &kind, &place).unwrap();
+        let triangle = laid_face(&face([0, 1, 2, 2], 7), &kind, &kind, &place).unwrap();
         assert_eq!(triangle.corners.len(), 3);
         // A point the course and the plan do not have refuses the face.
-        assert!(laid_face(&face([0, 1, 9, 9], 7), &kind, &place).is_err());
+        assert!(laid_face(&face([0, 1, 9, 9], 7), &kind, &kind, &place).is_err());
+    }
+
+    #[test]
+    fn a_texture_the_table_cannot_draw_is_refused_with_the_reason() {
+        let table = [0, 2020, 0, 2016];
+        assert_eq!(texture_kind(&table, 1), Ok(2020));
+        // A slot with kind 0 would lay faces that do not show.
+        let why = texture_kind(&table, 2).unwrap_err();
+        assert!(
+            why.contains("texture 2") && why.contains("no picture"),
+            "{why}"
+        );
+        // Texture 0 is no texture; a number past the table is none either.
+        assert!(texture_kind(&table, 0).is_err());
+        assert!(
+            texture_kind(&table, 9)
+                .unwrap_err()
+                .contains("no texture 9")
+        );
     }
 }

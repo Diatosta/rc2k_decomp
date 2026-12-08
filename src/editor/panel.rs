@@ -1626,18 +1626,19 @@ pub(super) fn add_corner(
         return;
     }
     if editor.tool == Tool::Wall && editor.wall_snap {
-        let metres = [
-            f64::from(at[0]) / f64::from(UNIT),
-            f64::from(at[2]) / f64::from(UNIT),
-        ];
+        let metres = at.map(|v| f64::from(v) / f64::from(UNIT));
         let last = editor.wall_run.last().copied();
-        match super::lines::wall_points(editor, metres, editor.wall_reach, last) {
+        match super::lines::wall_points(editor, &ray, metres, editor.wall_reach, last) {
             Ok((points, note)) => {
                 editor.wall_run.extend(&points);
                 editor.refusal = None;
                 editor.message = format!(
-                    "{} point(s) added to the wall ({} points){}; click the next, or make the wall",
-                    points.len(),
+                    "point(s) {} added to the wall ({} points){}; click the next, or make the wall",
+                    points
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", "),
                     editor.wall_run.len(),
                     note.map(|n| format!(" ({n})")).unwrap_or_default()
                 );

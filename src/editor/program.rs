@@ -411,6 +411,15 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
     }
 }
 
+/// Whether the second phase is shown by a new scene whatever it did (set by the remote driver's
+/// `editornewscene`, to test that path).
+static FORCE_NEW_SCENE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The remote driver's switch of `FORCE_NEW_SCENE`.
+pub(super) fn force_new_scene(on: bool) {
+    FORCE_NEW_SCENE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The second phase's result shown. `Err`: the course cannot be shown (the text is the reason).
 fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     let Built { result, .. } = built;
@@ -426,7 +435,9 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     if let Some(origins) = origins {
         program.origins = Some(origins);
     }
-    let listed = if extras == program.extras {
+    let listed = if extras == program.extras
+        && !FORCE_NEW_SCENE.load(std::sync::atomic::Ordering::Relaxed)
+    {
         rebuild_between(&program.base, &image).map_err(|e| e.0)
     } else {
         Err("the second phase changed the course's textures past the first 256".to_owned())
@@ -572,6 +583,7 @@ fn changed_course(editor: &mut Editor) {
 fn begin_again(editor: &mut Editor, file: Vec<u8>) {
     editor.settling = None;
     editor.rebase = Some(file);
+    editor.rebase_unpacked = true;
     if let Some(program) = editor.program.as_mut() {
         program.exact = false;
     }

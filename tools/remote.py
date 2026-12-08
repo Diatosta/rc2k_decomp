@@ -5,7 +5,7 @@
     remote.py start [--software] [--fresh] [--profile] [-- game switches]    starts it (PC: on a copy of var and savedata; the words after -- go to the game, e.g. a launch);
                                          the GPU renderer is the default (--gpu is kept: the same),
                                          --software forces the rasteriser (RC2K_RENDERER=software)
-    remote.py key Return [ms]            a key press (SDL's scancode names)
+    remote.py key Return [ms]            a key press (SDL's scancode names); ctrl+S a chord with Ctrl held
     remote.py text Rafael Gonçalves      text typed as SDL's text input gives it (into a field being edited)
     remote.py uitext TEXT                text typed into a field of the debug window's panels (the stage editor's)
     remote.py down W / up W              a key held
@@ -45,7 +45,7 @@
     remote.py editorlist                 the stage editor's list of stages opened from any menu (a key then chooses: Return takes the one marked)
     remote.py editorcam X Y Z YAW PITCH  the open editor's camera put at a place (metres), looking along yaw / pitch (degrees; yaw 0 looks along +z)
                                          (the text of the Tools panel's "Copy view" is these five numbers: `editorcam "X Y Z YAW PITCH"` goes back to it)
-    remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course, once the editor has drawn a frame
+    remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course (and its place), once the editor has drawn a frame
     remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
     remote.py editorpick X Y                   the faces under a pixel of the window, nearest first: number, class, type byte, switches, place (metres)
     remote.py editorbelow X Z                  the faces a ray straight down meets at a place (metres), as editorpick lists them
@@ -59,6 +59,7 @@
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
+    remote.py editornewscene on|off      the next second phases of a mod's program shown by a new scene whatever they did (the fallback path), or not
     remote.py editorscene                the scene's faces against the editor's image: how many show another look or corners, and the first few
     remote.py editorput TEXTURE          the texture put on the selected faces (as a click on it in the browser)
     remote.py editoraddpicture FILE      a picture file added to the stage as a texture (like the browser's button; made like the texture chosen last)
@@ -585,7 +586,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorslot', 'editorscene', 'editorput', 'editorpicture', 'editoraddpicture', 'editorchoose', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editorpicture', 'editoraddpicture', 'editorchoose', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

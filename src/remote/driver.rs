@@ -571,6 +571,20 @@ fn run(o: &Owners<'static>, line: &str) {
             set_driven_stage_time(o.race, course, n);
             "ok".to_string()
         }),
+        // `ctrl+S`: the key with Ctrl held, as a keyboard's chord.
+        ("key", [chord, tail @ ..]) if chord.to_ascii_lowercase().starts_with("ctrl+") => {
+            let name = &chord["ctrl+".len()..];
+            scancode(name)
+                .zip(scancode("Left_Ctrl"))
+                .map(|(code, ctrl)| {
+                    key(ctrl, true);
+                    key(code, true);
+                    let due = due(tail.first());
+                    pending().releases.push((due, Release::Key(code)));
+                    pending().releases.push((due, Release::Key(ctrl)));
+                    "ok".to_string()
+                })
+        }
         ("key", [name, tail @ ..]) => scancode(name).map(|code| {
             key(code, true);
             // A real keyboard's key also gives SDL's text event, which a pushed key does not: a
@@ -737,8 +751,8 @@ fn run(o: &Owners<'static>, line: &str) {
             "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
             | "editorgaps" | "editorpoint" | "editorface" | "editorfades" | "editorcar"
             | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections" | "editorobject"
-            | "editorobjects" | "editorslot" | "editorscene" | "editorput" | "editorpicture"
-            | "editoraddpicture" | "editorchoose",
+            | "editorobjects" | "editorslot" | "editorscene" | "editornewscene" | "editorput"
+            | "editorpicture" | "editoraddpicture" | "editorchoose",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];

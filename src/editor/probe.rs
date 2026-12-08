@@ -88,6 +88,8 @@ pub enum Request {
     /// The scene's faces against the editor's: how many show another look (type, textures, switches,
     /// lights, opacities) or other corners than the editor's image has, and the first few.
     Scene,
+    /// Whether the next second phase is shown by a new scene whatever it did (a test of that path).
+    ForceNewScene(bool),
 }
 
 static ASKED: Mutex<Option<(String, Request)>> = Mutex::new(None);
@@ -222,8 +224,13 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(Request::Slot)
             .ok_or_else(|| "an object slot's number expected".to_owned()),
         Some("scene") => Ok(Request::Scene),
+        Some("newscene") => match words.get(1).copied() {
+            Some("on") => Ok(Request::ForceNewScene(true)),
+            Some("off") => Ok(Request::ForceNewScene(false)),
+            _ => Err("newscene on | off".to_owned()),
+        },
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | newscene on|off | info"
                 .to_owned(),
         ),
     }
@@ -391,9 +398,19 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 direction: [0.0, -1.0, 0.0],
             },
         ),
-        Request::Point(n) => editor
-            .shown(*n)
-            .map_or_else(|| "no such point".to_owned(), |at| pixels(screen, at)),
+        Request::Point(n) => editor.shown(*n).map_or_else(
+            || "no such point".to_owned(),
+            |at| {
+                let m = at.map(|v| f64::from(v) / f64::from(UNIT));
+                format!(
+                    "{} at {:.3} {:.3} {:.3}",
+                    pixels(screen, at),
+                    m[0],
+                    m[1],
+                    m[2]
+                )
+            },
+        ),
         Request::Face(n) => {
             let Some(bytes) = editor.image.faces.get(*n as usize) else {
                 return "no such face".to_owned();
@@ -525,6 +542,17 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             }
         }
         Request::Scene => scene_against_image(o, editor),
+        Request::ForceNewScene(on) => {
+            super::program::force_new_scene(*on);
+            format!(
+                "the next second phases are shown by {}",
+                if *on {
+                    "a new scene"
+                } else {
+                    "the scene's own way"
+                }
+            )
+        }
         Request::Fades => {
             let table = editor.texture_table();
             let is_fade = |t: u16| table.get(usize::from(t)).is_some_and(|&k| k >= FADE_KINDS);

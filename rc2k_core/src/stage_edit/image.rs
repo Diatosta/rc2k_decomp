@@ -322,6 +322,46 @@ impl CourseImage {
         map
     }
 
+    /// What a course file's cell records say of its faces: how many it has, how many no record
+    /// covers and how many a record of another cell than their first corner's covers (a face the
+    /// game draws only where its record's cell is shown).
+    pub fn cell_report(file: &[u8]) -> Option<(usize, usize, usize)> {
+        let parts = extended_course::split(file).ok()?;
+        let file = parts.course;
+        let image = CourseImage::parse(file).ok()?;
+        let count = dword(file, 4) as usize;
+        let mut met = vec![false; image.faces.len()];
+        let mut wrong = 0;
+        for r in file
+            .get(HEADER..)?
+            .as_chunks::<RECORD>()
+            .0
+            .iter()
+            .take(count)
+        {
+            let r: [u32; 8] = std::array::from_fn(|k| dword(r, 4 * k));
+            if r[0] == NONE || r[2] == NONE {
+                continue;
+            }
+            for n in r[2]..=r[3] {
+                let Some(face) = image.faces.get(n as usize) else {
+                    wrong += 1;
+                    continue;
+                };
+                met[n as usize] = true;
+                match image.corner(face, 0) {
+                    Some(p) if cell_key(p[0], p[2]) == r[0] => {}
+                    _ => wrong += 1,
+                }
+            }
+        }
+        Some((
+            image.faces.len(),
+            met.iter().filter(|&&m| !m).count(),
+            wrong,
+        ))
+    }
+
     /// The lists as a course file: faces grouped by the cell of their first corner, points by their
     /// own cell, each cell's runs in a record.
     pub fn pack(&self) -> Vec<u8> {
@@ -850,5 +890,22 @@ pub(crate) mod tests {
         let face = &image.faces[0];
         let p = image.corner(face, 0).unwrap();
         assert_eq!(face_cell(&image, face), cell_key(p[0], p[2]));
+    }
+
+    #[test]
+    fn a_face_appended_after_the_packing_is_in_no_run_until_it_is_packed_again() {
+        let file = straight(4, 0, 0).pack();
+        let image = CourseImage::parse(&file).unwrap();
+        let faces = image.faces.len();
+        assert_eq!(CourseImage::cell_report(&file), Some((faces, 0, 0)));
+        // A face put after the others, as a second phase that keeps the numbers does.
+        let at = HEADER + dword(&file, 4) as usize * RECORD + faces * FACE;
+        let mut kept = file[..at].to_vec();
+        kept.extend_from_slice(&image.faces[0]);
+        kept.extend_from_slice(&file[at..]);
+        set_dword(&mut kept, 8, faces as u32 + 1);
+        assert_eq!(CourseImage::cell_report(&kept), Some((faces + 1, 1, 0)));
+        let again = CourseImage::parse(&kept).unwrap().pack();
+        assert_eq!(CourseImage::cell_report(&again), Some((faces + 1, 0, 0)));
     }
 }

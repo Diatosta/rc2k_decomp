@@ -393,18 +393,60 @@ fn wall_graph(editor: &mut Editor) -> Arc<CornerGraph> {
 /// The graph slot's number for a one-off wall (the lines' own numbers start at 1).
 const NO_LINE: u32 = 0;
 
+/// How far short of a corner (metres) the first face a line of sight meets may be and the corner
+/// still be taken as seen.
+const SEEN_SLACK: f64 = 0.3;
+
 /// The points a click for the New wall tool adds to the wall run, with `snap` on: the ground's
-/// corner nearest to `at` (units) within `reach` (millimetres), and before it the corners of the
-/// edge path from the run's last point (Lines' fences follow the ground the same way). The text is
-/// a note on what could not be followed, when something could not.
+/// corner that the line of sight `ray` passes nearest to, within `reach` (millimetres) of it and seen
+/// from the eye (not one behind or under the ground the click met, at `hit`, in metres), and before
+/// it the corners of the edge path from the run's last point (Lines' fences follow the ground the same
+/// way). The text is a note on what could not be followed, when something could not.
 pub(super) fn wall_points(
     editor: &mut Editor,
-    at: [f64; 2],
+    ray: &rc2k_core::stage_edit::pick::Ray,
+    hit: [f64; 3],
     reach: i32,
     last: Option<u32>,
 ) -> Result<(Vec<u32>, Option<&'static str>), String> {
+    use rc2k_core::stage_edit::lines_follow::nearest_to_ray;
     let graph = wall_graph(editor);
-    let (corner, _) = graph.corner_near(at, f64::from(reach) / 1000.0).ok_or_else(|| {
+    let reach = f64::from(reach) / 1000.0;
+    let metres = |p: Point| p.map(|v| f64::from(v) / f64::from(UNIT));
+    let length = ray.direction.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if length < 1.0e-12 {
+        return Err("the click has no line of sight".to_owned());
+    }
+    let way = ray.direction.map(|v| v / length);
+    let candidates: Vec<(u32, [f64; 3])> = graph
+        .corners_along([ray.origin[0], ray.origin[2]], [hit[0], hit[2]], reach)
+        .into_iter()
+        .filter_map(|k| Some((k, metres(editor.shown(k)?))))
+        .collect();
+    let seen = |_: u32, place: [f64; 3]| {
+        let to = [
+            place[0] - ray.origin[0],
+            place[1] - ray.origin[1],
+            place[2] - ray.origin[2],
+        ];
+        let away = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
+        if away < 1.0e-9 {
+            return true;
+        }
+        let toward = rc2k_core::stage_edit::pick::Ray {
+            origin: ray.origin,
+            direction: to.map(|v| v / away),
+        };
+        // Seen unless a drawn face stands in front of it (the corner's own faces are met at its distance).
+        rc2k_core::stage_edit::pick::pick(&editor.image, &toward, |f| {
+            !editor.session.is_removed(f)
+                && !editor.view_hidden.contains(&f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        })
+        .first()
+        .is_none_or(|h| h.distance >= away - SEEN_SLACK)
+    };
+    let corner = nearest_to_ray(&candidates, ray.origin, way, reach, &seen).ok_or_else(|| {
         "no corner of the ground within the reach of the click: click nearer the ground's corners or raise the reach (or switch the snapping off)"
             .to_owned()
     })?;
@@ -2362,7 +2404,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
     use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
     use rc2k_core::stage_edit::lines::FenceBand;
     let used = fence.more_bands().len();
-    ui.text(format!("Bands above the first: {used}"));
+    ui.text(format!("Layers above the first: {used}"));
     for k in 0..used {
         let _id = ui.push_id(1000 + k as i32);
         let band = fence.more[k];
@@ -2392,7 +2434,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                 )),
             }
         }
-        if ui.button("Take this band away") {
+        if ui.button("Take this layer away") {
             edit(editor, |l, _| {
                 let mut now = fence;
                 for j in k..now.more.len() - 1 {
@@ -2406,7 +2448,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
     }
     {
         let _off = ui.begin_disabled_with_cond(used + 1 >= MOST_BANDS);
-        if ui.button("Add a band (with the chosen texture)") {
+        if ui.button("Add a layer (with the chosen texture)") {
             let texture = editor
                 .chosen_texture
                 .filter(|&t| t != 0)
@@ -2428,7 +2470,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
         .copied()
         .or_else(|| editor.picked_face());
     let _off = ui.begin_disabled_with_cond(wall.is_none());
-    if ui.button("Take the bands from the picked wall")
+    if ui.button("Take the layers from the picked wall")
         && let Some(face) = wall
     {
         match bands_of_wall(&editor.image, &editor.users, face) {
@@ -2438,6 +2480,8 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                     let mut now = fence;
                     now.height = mm(found.height).max(1);
                     now.texture = found.look.texture;
+                    // A wall of the game is a row of thin faces, never a block.
+                    now.thickness = 0;
                     now.more = [FenceBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
                     for (slot, b) in now.more.iter_mut().zip(&found.more) {
                         *slot = FenceBand {
@@ -2448,7 +2492,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                     l.spec = Spec::Fence(now);
                 });
             }
-            Err(why) => editor.refuse(format!("no bands taken: {why}")),
+            Err(why) => editor.refuse(format!("no layers taken: {why}")),
         }
     }
 }
