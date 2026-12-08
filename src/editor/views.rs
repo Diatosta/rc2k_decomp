@@ -102,6 +102,12 @@ impl Views {
 
     /// The orthographic view the camera is: its own, or the one that looks where a perspective
     /// camera looks, at the scale that keeps what is there as large as it is.
+    /// What the view looks at: the orthographic view's target, or, in perspective, the point a view
+    /// would look at if it were made orthographic from here.
+    pub fn looked_at(&self, camera: &Camera) -> [f64; 3] {
+        self.ortho_of(camera).target
+    }
+
     fn ortho_of(&self, camera: &Camera) -> Ortho {
         self.ortho.unwrap_or_else(|| {
             let (_, _, ahead) = basis(camera.yaw, camera.pitch);
