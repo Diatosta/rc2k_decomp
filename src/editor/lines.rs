@@ -702,6 +702,8 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             list.add_text([at[0] + r * 1.4, at[1] + r], colour, line.label());
         }
     }
+    // The handles take the draw list themselves.
+    drop(list);
     super::lines_tie_ui::draw(ui, screen, editor);
 }
 

@@ -578,7 +578,7 @@ mod tests {
         assert!(!meets_wall(&vanilla, (6.0, 2.0), (12.0, 2.0)));
         assert!(!meets_wall(&vanilla, (12.0, 2.0), (6.0, 2.0)));
         // A wall line along the shared edge (x 8), 3 units high and solid, applied as the Lines tool
-        // does it: one step of new points, faces and looks.
+        // does it: one step of new points and faces.
         let mut image = packed.clone();
         let mut session = Session::new(EditList::new(1), Base::of(&image));
         let mut line = Line::new(
@@ -610,7 +610,9 @@ mod tests {
         // The list as a mod would save it and the game would read it back.
         let list = EditList::parse(&session.list().to_text()).unwrap();
         assert!(!list.added_faces.is_empty());
-        assert_eq!(list.changed.len(), 2);
+        // The line cut the two ground faces along the wall: they are taken away and their pieces,
+        // which carry the wall bits, are added with the wall's own faces.
+        assert_eq!(list.removed.len(), 2);
         let walled = list.apply_to_file(&vanilla).unwrap();
         // Across the edge either way the probe meets the wall; along either side it does not.
         assert!(meets_wall(&walled, (6.0, 2.0), (12.0, 2.0)));
@@ -621,12 +623,5 @@ mod tests {
         for x in [2.0, 6.0, 10.0, 14.0] {
             assert_eq!(height_at(&walled, x, 2.0), height_at(&vanilla, x, 2.0));
         }
-        // The list's file is not the wall without the ground's bits: only the fence stops nothing.
-        let fence_only = {
-            let mut list = list.clone();
-            list.changed.clear();
-            list.apply_to_file(&vanilla).unwrap()
-        };
-        assert!(!meets_wall(&fence_only, (6.0, 2.0), (12.0, 2.0)));
     }
 }

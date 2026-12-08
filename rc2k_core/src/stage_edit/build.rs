@@ -5,9 +5,8 @@
 use super::EditError;
 use super::describe::flatness;
 use super::image::{CourseImage, FaceBytes, Point, PointUsers, UNIT, is_drawn};
-use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON, WALL_A, WALL_B};
+use super::look::{AddedFace, Look};
 use super::thick_wall;
-use std::collections::BTreeMap;
 
 /// A face's kind bit that makes it two-sided (drawn from both sides, as the game's own fences are).
 pub const TWO_SIDED: u8 = 8;
