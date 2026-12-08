@@ -160,8 +160,8 @@ pub struct Asks {
     pub lock: Option<Axis>,
     /// Enter while grabbing: keep the move.
     pub keep: bool,
-    /// Ctrl+J: the merge menu.
-    pub merge: bool,
+    /// Ctrl+J (the corners), Ctrl+Shift+J (in pairs) or the collapse button: the merge menu.
+    pub merge: Option<rc2k_core::stage_edit::weld::MergeKind>,
 }
 
 /// A grab (G) in progress: the selection follows the mouse on a plane facing the camera, or only along
@@ -473,9 +473,14 @@ pub struct Editor {
     /// The corners picked in `Corner` mode, one for each place and in the order picked (a click, a
     /// box and a mod's selection all pick through `pick_corner` and `corner_picks`).
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
-    /// The merge menu (Ctrl+J) is to be opened by the next frame, and whether it is open.
-    pub merge_ask: bool,
+    /// The merge menu (Ctrl+J, Ctrl+Shift+J, the collapse button) is to be opened by the next
+    /// frame, for what it merges, and whether it is open.
+    pub merge_ask: Option<rc2k_core::stage_edit::weld::MergeKind>,
     pub merge_open: bool,
+    /// What the open merge menu merges.
+    pub merge_kind: rc2k_core::stage_edit::weld::MergeKind,
+    /// The pairs of places a hovered merge button or menu entry would merge, drawn as lines.
+    pub preview: Vec<[Point; 2]>,
     /// What the keys asked for.
     pub asks: Asks,
     /// The faces hidden from view (H), which edits nothing: the scene does not show them.

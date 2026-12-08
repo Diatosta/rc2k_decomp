@@ -145,6 +145,13 @@ pub enum HostEditIn {
     /// The picked corner places merged: `place` is the menu's choice (0 at the first, 1 at the
     /// last, 2 at the middle).
     Merge { place: u8 },
+    /// The picked corner places (two rows of them) merged in pairs along the rows, as `Merge`'s
+    /// `place` says (0 at the row picked first, 1 at the other, 2 at the middle); the faces left
+    /// with no area are taken away.
+    MergePairs { place: u8 },
+    /// The strip of `faces` collapsed along its shorter edges, onto the top (0), the bottom (1)
+    /// or the middle (2) of each; the faces left with no area are taken away.
+    Collapse { place: u8, faces: Vec<u32> },
     /// The picked corner places moved by `by`, in the course's units.
     Move { by: [i32; 3] },
     /// What a tool that adds faces made (New face, New wall, the Lines tool): faces laid, faces of
@@ -263,6 +270,13 @@ impl TranslateIn {
             HostEditIn::Merge { place } => {
                 out.u8(9).u8(*place);
             }
+            HostEditIn::MergePairs { place } => {
+                out.u8(15).u8(*place);
+            }
+            HostEditIn::Collapse { place, faces } => {
+                out.u8(16).u8(*place);
+                write_ids(out, faces);
+            }
             HostEditIn::Move { by } => {
                 out.u8(10).i32(by[0]).i32(by[1]).i32(by[2]);
             }
@@ -335,6 +349,11 @@ impl TranslateIn {
                 faces: read_ids(f)?,
             },
             9 => HostEditIn::Merge { place: f.u8()? },
+            15 => HostEditIn::MergePairs { place: f.u8()? },
+            16 => HostEditIn::Collapse {
+                place: f.u8()?,
+                faces: read_ids(f)?,
+            },
             10 => HostEditIn::Move {
                 by: [f.i32()?, f.i32()?, f.i32()?],
             },
@@ -804,6 +823,15 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Merge { place: 2 },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::MergePairs { place: 1 },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Collapse {
+                    place: 0,
+                    faces: vec![3, 4, 5],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Move { by: [10, -20, 30] },
