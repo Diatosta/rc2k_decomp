@@ -1058,6 +1058,10 @@ fn remove_current(editor: &mut Editor) {
         return;
     };
     editor.lines.selected.clear();
+    let was_main = editor
+        .session
+        .line(id)
+        .is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main));
     let did = editor.session.remove_line(&mut editor.image, id);
     let kept = did.as_ref().map_or(0, |d| d.kept.len());
     said(editor, did.map(|d| d.changed), "");
@@ -1065,6 +1069,11 @@ fn remove_current(editor: &mut Editor) {
         editor.message = format!(
             "the line is gone with what it made, except {kept} face(s) you edited, which stay"
         );
+    }
+    // A stage whose main road line is gone has the first road line left for its main road.
+    if was_main && let Some(next) = road_lines(editor).first().map(|l| (l.id, l.label())) {
+        set_main(editor, next.0);
+        editor.message = format!("the main road is gone: {} is the main road now", next.1);
     }
 }
 
@@ -1921,10 +1930,14 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
     let metres = line.path_length();
     if line.points.len() >= 2 {
-        ui.text(format!(
-            "Between the start and the finish: {metres:.0} m, about {} checkpoints",
-            (metres / 8.0).round()
-        ));
+        if road.main {
+            ui.text(format!(
+                "Between the start and the finish: {metres:.0} m, about {} checkpoints",
+                (metres / 8.0).round()
+            ));
+        } else {
+            ui.text(format!("Length: {metres:.0} m"));
+        }
     }
     if world_mapped(editor, road.road.texture) {
         let _wrap = ui.push_text_wrap_pos(0.0);
@@ -1963,6 +1976,10 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         ("Verge width (m)##roadv", road.verge_width, 1),
         ("Splits every (m)##roads", road.split_every, 2),
     ] {
+        // A secondary road has no route, so no splits.
+        if id == 2 && !road.main {
+            continue;
+        }
         if let Some(mm) = metres_field(ui, label, mm) {
             edit(editor, |l, _| {
                 let mut now = road;

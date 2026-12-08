@@ -506,7 +506,7 @@ switch of the road line's panel turns it off; a line that cannot be built shows 
 
 **Secondary roads and junctions.** The first road line of a stage is its **main road**: the route, the timed places, the replay cameras, the map and the computer drivers'
 line are its. Every road line after it is a **secondary road**: the same road, verges and ground (and its own sections and sidewalks), laid beside the main road with **no route**.
-"Make this the main road" in a road line's panel changes which one is the main road (the stage has exactly one, and a stage with none or two is refused). Apply builds
+"Make this the main road" in a road line's panel changes which one is the main road (the stage has exactly one, and a stage with none or two is refused; taking the main road's line away makes the first road line left the main road). Apply builds
 all the stage's road lines together; a road line with no road yet (under two points) waits and is said to have been left out.
 Where a secondary road **meets or crosses** the main road (or another secondary road) a **junction** is made like the game's own: the road faces of the two roads share their corner
 points (no step, no seam), the main road's faces and its route are unchanged, and the verges and the ground of the two are put together so that no place has two roads over it
