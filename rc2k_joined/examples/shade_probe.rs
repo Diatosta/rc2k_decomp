@@ -92,6 +92,39 @@ fn main() {
             }
         }
     }
+    if let Ok(at) = std::env::var("POS") {
+        let v: Vec<f64> = at.split(',').filter_map(|t| t.parse().ok()).collect();
+        for n in 0..image.faces.len() {
+            let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
+                continue;
+            };
+            if info
+                .corners
+                .iter()
+                .any(|c| (c[0] - v[0]).hypot(c[2] - v[1]) < 12.0)
+            {
+                let lights: Vec<u8> = (0..info.corners.len())
+                    .map(|k| image.faces[n][0x14 + k])
+                    .collect();
+                println!(
+                    "face {n} kind {:02x} sw {:04x} tex {} {:?} mine {} corners {:?} light {lights:?}",
+                    image.faces[n][1],
+                    info.switches,
+                    info.texture,
+                    info.class,
+                    made(n),
+                    info.corners
+                        .iter()
+                        .map(|c| [
+                            (c[0] * 10.0).round() / 10.0,
+                            (c[1] * 10.0).round() / 10.0,
+                            (c[2] * 10.0).round() / 10.0
+                        ])
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
     let mut seen: HashSet<usize> = HashSet::new();
     let mut count: BTreeMap<(bool, bool, bool, bool), usize> = BTreeMap::new();
     let mut shown: HashMap<(bool, bool), usize> = HashMap::new();

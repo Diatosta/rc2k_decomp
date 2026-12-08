@@ -432,13 +432,15 @@ the two stages' by how far along the road the row is, eased from the stage's own
 before the wall's foot lets the shade end where the stage's does.
 
 Last of all, whatever walls the finished course has (the stages' kept ones, the road's, a second row's, those at the joins), the
-builder's land at their feet is shaded too (`rc2k_joined::shade`, `shade_feet`): a land face of its own (the ground, or the floor
-behind a wall) that is lit at a corner standing on the foot of a tall tree wall or solid wall (within 0.3 m of it on the plan and 1.5 m
-in height) is given the dark the course has at its feet there (the 35th percentile of the dark corners standing on feet within about
-200 m, the whole course's where there are none near), where it is lighter; the stages' own land is left as it is. A land face
-that a foot crosses with no corner within 3.5 m of the foot (a face too large to have a corner to hold the shade, up to 60 m on a side)
-is cut along the foot's line (at most three cuts to a face, while the course has room for the faces), and the corners the cut puts on
-the foot take the shade. The build's report says how many corners were darkened and faces cut.
+builder's land at their feet is shaded the way the stages' is, as a band (`rc2k_joined::shade`, `shade_feet`): the builder's land faces
+(the ground, or the floor behind a wall) have their corners within 4 m of the foot of a tall tree wall or solid wall (on the plan, at
+the foot's level within 1.5 m) darkened: on the foot (0.3 m) to the dark the course has at its feet there (the 35th percentile of the
+dark corners standing on feet within about 200 m, the whole course's where none are near), and in between by the distance, from that
+dark to the corner's own light at 4 m, where that is darker. The stages' own land is left as it is. A land face that has a corner on
+the foot and runs on lit beyond 5 m (a face too wide to have a corner at the fade's end) is cut along the line 4 m from the foot,
+the cut's corners given the face's open light; a face a foot crosses with no corner within 3.5 m of it is cut along the foot's line
+(faces up to 60 m on a side, at most three cuts to a face, while the course has room for the faces). The build's report says how many
+corners were darkened and faces cut.
 
 Four more rules keep the road's look close to the stages': the floor behind the road's walls takes the land's own light (the middle of
 the stage's land light at no curvature, eased from the stage's measured light beside a join), where it had the one flat light of the

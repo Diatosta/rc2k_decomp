@@ -254,12 +254,23 @@ fn foot_cells(feet: &[Foot3], reach: f64) -> HashMap<(i32, i32), Vec<usize>> {
 
 /// Whether the place stands on a foot (within `AT_FOOT` on the plan, `SAME_LEVEL` in height).
 fn on_foot(feet: &[Foot3], cells: &HashMap<(i32, i32), Vec<usize>>, p: [f64; 3]) -> bool {
-    cells.get(&(cell(p[0]), cell(p[2]))).is_some_and(|list| {
-        list.iter().any(|&n| {
+    foot_distance(feet, cells, p).is_some_and(|d| d <= AT_FOOT)
+}
+
+/// How far, on the plan, the nearest foot at the place's level is, where within the cells' reach.
+fn foot_distance(
+    feet: &[Foot3],
+    cells: &HashMap<(i32, i32), Vec<usize>>,
+    p: [f64; 3],
+) -> Option<f64> {
+    cells
+        .get(&(cell(p[0]), cell(p[2])))?
+        .iter()
+        .filter_map(|&n| {
             let (at, plan) = nearest(&feet[n], p);
-            plan <= AT_FOOT && (at[1] - p[1]).abs() <= SAME_LEVEL
+            ((at[1] - p[1]).abs() <= SAME_LEVEL).then_some(plan)
         })
-    })
+        .min_by(f64::total_cmp)
 }
 
 /// Land faces: flat faces of the ground or of the scenery (the floor behind a wall) with their
@@ -316,6 +327,11 @@ impl Samples {
 
 /// The least distance from a line, in metres, for a place to lie on one side of it.
 const ON_LINE: f64 = 0.02;
+/// How wide, in metres, the shade at a wall's foot fades out over: the stages' land is dark at the
+/// foot and as bright as the open land by about this far from it.
+const FADE_WIDTH: f64 = 4.0;
+/// The least land, in metres, a face has beyond the fade for it to be cut at the fade's line.
+const LEAST_BAND: f64 = 1.0;
 /// The most cuts a face and its pieces take (a face a few feet cross is cut a few times).
 const MOST_CUTS_OF_A_FACE: u8 = 3;
 /// The longest side, in metres on the plan, a face may have to be cut: longer ones are the stage's
@@ -387,6 +403,7 @@ fn crosses(foot: &Foot3, corners: &[[f64; 3]]) -> bool {
 fn cut_ring(
     ring: &[Vertex],
     foot: &Foot3,
+    lit: Option<u8>,
     mut new_point: impl FnMut() -> usize,
 ) -> Option<[Vec<Vertex>; 2]> {
     let sides: Vec<f64> = ring.iter().map(|v| side(foot, v.at)).collect();
@@ -419,8 +436,8 @@ fn cut_ring(
                     a.at[2] + (b.at[2] - a.at[2]) * t,
                 ],
                 point: new_point(),
-                light: mix(a.light, b.light, t),
-                second_light: mix(a.second_light, b.second_light, t),
+                light: lit.unwrap_or_else(|| mix(a.light, b.light, t)),
+                second_light: lit.unwrap_or_else(|| mix(a.second_light, b.second_light, t)),
                 opacity: mix(a.opacity, b.opacity, t),
             };
             pieces[0].push(cut);
@@ -428,6 +445,47 @@ fn cut_ring(
         }
     }
     (pieces[0].len() >= 3 && pieces[1].len() >= 3).then_some(pieces)
+}
+
+/// The line at the fade's width (`FADE_WIDTH`) from a foot, on the side a land face lies on, when
+/// the face has a corner on the foot, lies wholly to one side of it, and runs on beyond the fade
+/// (by at least `LEAST_BAND`): the face is cut along it so that the shade has a band to fade over.
+fn fade_line(foot: &Foot3, corners: &[[f64; 3]]) -> Option<Edge> {
+    let on = |c: &[f64; 3]| {
+        let (at, plan) = nearest(foot, *c);
+        plan <= AT_FOOT && (at[1] - c[1]).abs() <= SAME_LEVEL
+    };
+    if !corners.iter().any(on) {
+        return None;
+    }
+    let sides: Vec<f64> = corners.iter().map(|c| side(foot, *c)).collect();
+    // The side the land lies on is the farthest corner's; a corner across the foot's line by no
+    // more than `LEAST_BAND` (a wall that bends under the face) does not make the face straddle it.
+    let away = sides
+        .iter()
+        .copied()
+        .fold(0.0f64, |far, s| if s.abs() > far.abs() { s } else { far });
+    if sides.iter().any(|&s| s * away < -LEAST_BAND) {
+        return None;
+    }
+    if away.abs() < FADE_WIDTH + LEAST_BAND {
+        return None;
+    }
+    let [a, b] = foot.ends;
+    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+    let long = maths::hypot(dx, dz);
+    if long < 1e-9 {
+        return None;
+    }
+    // The foot's normal on the side positive `side` values lie on.
+    let shift = (
+        dz / long * FADE_WIDTH * away.signum(),
+        -dx / long * FADE_WIDTH * away.signum(),
+    );
+    Some([
+        [a[0] + shift.0, a[1], a[2] + shift.1],
+        [b[0] + shift.0, b[1], b[2] + shift.1],
+    ])
 }
 
 /// Cuts the builder's land faces that a tree wall's foot crosses, with no corner within
@@ -474,10 +532,25 @@ fn split_crossed(image: &mut CourseImage, mine: &impl Fn(usize) -> bool, feet: &
         }
         near.sort_unstable();
         near.dedup();
-        let Some(&crossing) = near.iter().find(|&&f| {
+        // The line to cut along, and the light its corners are given where they are not the
+        // interpolation: a foot that crosses the face, or the line at the fade's width from a foot
+        // the face has a corner on, where the face runs on lit beyond it.
+        let crossing = near.iter().find(|&&f| {
             crosses(&feet[f], &corners)
                 && !corners.iter().any(|c| nearest(&feet[f], *c).1 <= WALL_NEAR)
-        }) else {
+        });
+        let open = (0..corners.len())
+            .map(|k| image.faces[face_n][0x14 + k])
+            .max()
+            .unwrap_or(0xFF);
+        let job: Option<(Foot3, Option<u8>)> = if let Some(&f) = crossing {
+            Some((Foot3 { ends: feet[f].ends }, None))
+        } else {
+            near.iter().find_map(|&f| {
+                fade_line(&feet[f], &corners).map(|ends| (Foot3 { ends }, Some(open)))
+            })
+        };
+        let Some((line, lit)) = job else {
             continue;
         };
         let face = image.faces[face_n];
@@ -499,7 +572,7 @@ fn split_crossed(image: &mut CourseImage, mine: &impl Fn(usize) -> bool, feet: &
         let ring: Vec<Vertex> = order.iter().map(|&k| vertex(k)).collect();
         let mut made_points: Vec<[i32; 3]> = Vec::new();
         let first = image.points.len();
-        let Some(pieces) = cut_ring(&ring, &feet[crossing], || {
+        let Some(pieces) = cut_ring(&ring, &line, lit, || {
             made_points.push([0; 3]);
             first + made_points.len() - 1
         }) else {
@@ -551,6 +624,8 @@ fn split_crossed(image: &mut CourseImage, mine: &impl Fn(usize) -> bool, feet: &
             }
         }
         cut += 1;
+        // The first piece is looked at again (another line may cut it; `depth` ends it).
+        n = face_n;
     }
     cut
 }
@@ -563,7 +638,7 @@ fn split_crossed(image: &mut CourseImage, mine: &impl Fn(usize) -> bool, feet: &
 pub fn shade_feet(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Shaded {
     let feet = tree_feet(image);
     let split_faces = split_crossed(image, &mine, &feet);
-    let cells = foot_cells(&feet, AT_FOOT);
+    let cells = foot_cells(&feet, FADE_WIDTH);
     let mut samples = Samples {
         cells: HashMap::new(),
     };
@@ -594,18 +669,32 @@ pub fn shade_feet(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Shad
             continue;
         };
         for (k, c) in corners.iter().enumerate() {
-            if image.faces[n][0x14 + k] < SHADED_BELOW || !on_foot(&feet, &cells, *c) {
+            let Some(d) = foot_distance(&feet, &cells, *c).filter(|&d| d < FADE_WIDTH) else {
                 continue;
-            }
+            };
+            let light = image.faces[n][0x14 + k];
+            // Dark on the foot, fading to the corner's own light at the fade's width.
+            let target = |dark: u8, light: u8| -> u8 {
+                if d <= AT_FOOT {
+                    dark.min(light)
+                } else {
+                    let (dark, light) = (f64::from(dark), f64::from(light));
+                    (dark + (light - dark) * d / FADE_WIDTH).round().min(light) as u8
+                }
+            };
             let Some(dark) = samples.light_at(*c) else {
                 shaded.unmeasured += 1;
                 continue;
             };
             let face = &mut image.faces[n];
             let two_sided = face[0x28..0x2C].iter().any(|&b| b != 0);
-            face[0x14 + k] = face[0x14 + k].min(dark);
+            let now = target(dark, light);
+            if now >= light {
+                continue;
+            }
+            face[0x14 + k] = now;
             if two_sided {
-                face[0x28 + k] = face[0x28 + k].min(dark);
+                face[0x28 + k] = target(dark, face[0x28 + k]);
             }
             shaded.corners += 1;
         }
@@ -803,9 +892,9 @@ mod tests {
         let mut image = crossed();
         // (The face the cut makes is past the faces the builder had.)
         let shaded = shade_feet(&mut image, |n| n == 0 || n >= 3);
-        assert_eq!(shaded.split_faces, 1);
-        // Two quads where there was one; every corner on the foot is dark.
-        assert_eq!(image.faces.len(), 4);
+        // The cut along the foot, and the two pieces' cuts at the fade's width.
+        assert_eq!(shaded.split_faces, 3);
+        assert_eq!(image.faces.len(), 6);
         let dark = (0..image.faces.len())
             .filter(|&n| n != 1 && n != 2)
             .flat_map(|n| {
@@ -824,9 +913,59 @@ mod tests {
     }
 
     #[test]
-    fn land_with_a_corner_near_the_foot_is_not_cut() {
+    fn land_running_on_beyond_the_fade_is_cut_there_and_lit_beyond_it() {
         let mut image = walled(0xFF);
-        assert_eq!(shade_feet(&mut image, |n| n == 2).split_faces, 0);
+        let shaded = shade_feet(&mut image, |n| n >= 2);
+        assert_eq!(shaded.split_faces, 1);
+        assert_eq!(image.faces.len(), 4);
+        // Beyond the foot (z 8) the land is dark at the foot and lit 4 m on, at z 12.
+        let mut at: Vec<(f64, u8)> = Vec::new();
+        for n in [2, 3] {
+            let info = inspect::describe(&image, &[], n).unwrap();
+            for (k, c) in info.corners.iter().enumerate() {
+                at.push((c[2], image.faces[n][0x14 + k]));
+            }
+        }
+        assert!(
+            at.iter()
+                .filter(|c| (c.0 - 8.0).abs() < 1e-3)
+                .all(|c| c.1 == 0x30)
+        );
+        assert!(
+            at.iter()
+                .filter(|c| (c.0 - 12.0).abs() < 1e-3)
+                .all(|c| c.1 == 0xFF)
+        );
+    }
+
+    #[test]
+    fn land_no_wider_than_the_fade_is_not_cut() {
+        let mut image = walled(0xFF);
+        // Land over z 8 to 12 only.
+        for p in &mut image.points[8..12] {
+            p[2] = p[2].min(12 * UNIT);
+        }
+        assert_eq!(shade_feet(&mut image, |n| n >= 2).split_faces, 0);
         assert_eq!(image.faces.len(), 3);
+    }
+
+    #[test]
+    fn land_corners_within_the_fade_take_a_share_of_the_dark_by_their_distance() {
+        let mut image = walled(0xFF);
+        // The builder's land over z 9 to 13 (a metre from the foot to five).
+        quad(
+            &mut image,
+            [
+                [0.0, 1.0, 9.0],
+                [8.0, 1.0, 9.0],
+                [0.0, 1.0, 13.0],
+                [8.0, 1.0, 13.0],
+            ],
+            [0xFF; 4],
+        );
+        shade_feet(&mut image, |n| n >= 3);
+        // 0x30 + (0xFF - 0x30) / 4, rounded; the corners a fade's width away are as they were.
+        assert_eq!(&image.faces[3][0x14..0x16], &[0x30 + 52, 0x30 + 52]);
+        assert_eq!(&image.faces[3][0x16..0x18], &[0xFF, 0xFF]);
     }
 }
