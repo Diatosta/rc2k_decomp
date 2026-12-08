@@ -835,6 +835,7 @@ struct Station {
 }
 
 /// The widths at a place along the road, blended from the first end's to the second's.
+#[derive(Clone, Copy)]
 struct Widths {
     road: f64,
     /// The edge strip's outer edge, between the road's and the ground's.
@@ -1105,14 +1106,41 @@ impl<'a> Terrain<'a> {
 
     /// All stations from the rightmost to the leftmost, at `along` metres.
     fn cross_section(&self, widths: &Widths, along: f64, row: usize) -> Vec<Station> {
-        let mut right = self.side(widths, along, row, false);
+        self.cross_section_as(widths, along, row, [None; 2])
+    }
+
+    /// `cross_section` with a side's wall drawn as the fence (`Some(true)`) or as the tree wall
+    /// (`Some(false)`) wherever a fence closes on the road's wall: the faces of the row before
+    /// end on the stack of their own kind. The sides are the left's, then the right's.
+    fn cross_section_as(
+        &self,
+        widths: &Widths,
+        along: f64,
+        row: usize,
+        kinds: [Option<bool>; 2],
+    ) -> Vec<Station> {
+        let mut right = self.side_as(widths, along, row, false, kinds[1]);
         right.reverse();
-        right.extend(self.side(widths, along, row, true));
+        right.extend(self.side_as(widths, along, row, true, kinds[0]));
         right
     }
 
     /// A side's stations from the centre strip outwards, for the road's row `row`.
+    #[cfg(test)]
     fn side(&self, widths: &Widths, along: f64, row: usize, left: bool) -> Vec<Station> {
+        self.side_as(widths, along, row, left, None)
+    }
+
+    /// `side`, the wall's stack drawn as the fence's (`Some(true)`) or the tree wall's
+    /// (`Some(false)`) where a fence closes on it, whichever the place has by itself (`None`).
+    fn side_as(
+        &self,
+        widths: &Widths,
+        along: f64,
+        row: usize,
+        left: bool,
+        kind: Option<bool>,
+    ) -> Vec<Station> {
         let sign = if left { 1.0 } else { -1.0 };
         let later = self.later(along);
         // The end the road is near, and how far the stage's own ground still shows there.
@@ -1192,7 +1220,7 @@ impl<'a> Terrain<'a> {
             }
             None => wall_left,
         };
-        let wall_tall = lerp(
+        let eased_tall = lerp(
             local.map_or(LEAST_WALL, |w| {
                 if fence.is_some() {
                     w.height
@@ -1203,9 +1231,18 @@ impl<'a> Terrain<'a> {
             own_tall,
             grown,
         );
-        // The crown's rows grow behind a fence only once the fence has closed on the wall.
-        let crown_share = if fence.is_some() { grown } else { 1.0 };
-        let fenced = fence.filter(|_| metres < funnel).map(|b| b.style);
+        // A fence and the tree wall it closes on each keep their own height: the fence's stack
+        // stands up to where it closes, and the tree wall's starts there, upright at its full
+        // height (no slant between the two heights).
+        let fence_stack = fence.map(|_| kind.unwrap_or(metres < funnel));
+        let wall_tall = match (fence, fence_stack) {
+            (Some(b), Some(true)) => b.height,
+            (Some(_), Some(false)) => own_tall,
+            _ => eased_tall,
+        };
+        // The crown's rows stand only over the tree wall, not over the fence.
+        let crown_share = if fence_stack == Some(true) { 0.0 } else { 1.0 };
+        let fenced = fence.filter(|_| fence_stack == Some(true)).map(|b| b.style);
         let ripple = lerp(self.from.ripple, self.to.ripple, later);
         let wave = self.ripples[usize::from(!left)].at(along);
         // The road's own height of the land `offset` metres beyond the ground's edge, before
@@ -1365,7 +1402,7 @@ impl<'a> Terrain<'a> {
             f64::from(self.to.tree_wall()),
             later,
         );
-        let own_back_tall = (wall_tall * BACK_SCALE).max(BACK_LEAST) * trees;
+        let own_back_tall = (eased_tall * BACK_SCALE).max(BACK_LEAST) * trees;
         // The backdrop stands behind the road's end from the first metre, so that what lies beyond
         // is not seen through the stage's one layer of wall: as tall as the wall there, or as tall
         // as the least a backdrop is where a fence stands. It then grows to the road's own.
@@ -1719,6 +1756,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
     // The rows' stations as points, row by row.
     let mut grid: Vec<Vec<usize>> = Vec::with_capacity(rows + 2);
     let mut grid_sections: Vec<Vec<Station>> = Vec::with_capacity(rows + 2);
+    let mut grid_places: Vec<(CentrePoint, Widths)> = Vec::with_capacity(rows + 2);
     for r in 0..=rows + 1 {
         let c = along_line(&line, r as f64 * row_length);
         let t = (c.along / total).clamp(0.0, 1.0);
@@ -1750,12 +1788,54 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             .collect();
         grid.push(ids);
         grid_sections.push(stations);
+        grid_places.push((c, widths));
     }
     let sections_match = grid_sections.windows(2).all(|w| w[0].len() == w[1].len());
     if !sections_match {
         return Err(BuildError::new(
             "the road's cross-section changes with the road's ends",
         ));
+    }
+    // Where a fence closes on the road's wall (or the wall ends in a fence) the faces of the row
+    // before the change stand on the row's other stack: the fence's face ends at its own height
+    // and the tree wall's at its full height, the two sharing the foot. `next[r]` is the row
+    // `r + 1` as those faces have it, where it differs from the grid's.
+    let walled = |sections: &[Station], left: bool| {
+        sections
+            .iter()
+            .any(|s| s.inward == Band::Wall && (s.left > 0.0) == left && s.fence.is_some())
+    };
+    let mut next: Vec<Option<(Vec<Station>, Vec<usize>)>> = vec![None; rows + 1];
+    for (r, slot) in next.iter_mut().enumerate() {
+        let kinds: [Option<bool>; 2] = [true, false].map(|left| {
+            match (
+                walled(&grid_sections[r], left),
+                walled(&grid_sections[r + 1], left),
+            ) {
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                _ => None,
+            }
+        });
+        if kinds == [None; 2] {
+            continue;
+        }
+        let (c, widths) = &grid_places[r + 1];
+        let stations = terrain.cross_section_as(widths, c.along, r + 1, kinds);
+        let (nx, nz) = (-maths::sin(c.heading), maths::cos(c.heading));
+        let y = height_at(c.along);
+        let ids: Vec<usize> = stations
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                if s.inward == Band::Wall && (s.up - grid_sections[r + 1][k].up).abs() > 1e-9 {
+                    point(image, c.x + nx * s.left, y + s.up, c.z + nz * s.left)
+                } else {
+                    grid[r + 1][k]
+                }
+            })
+            .collect();
+        *slot = Some((stations, ids));
     }
     // Faces: for each row and band, the quad; walls get both windings. Each row's centre quad is
     // the ground under that row's checkpoint.
@@ -2074,9 +2154,9 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             // its corners lie at one place, the face is a triangle, and the picture of a face
             // laid over four corners shows on it cut and out of its shape.
             if wall {
-                let height =
-                    |row: usize| (grid_sections[row][b].up - grid_sections[row][b + 1].up).abs();
-                if height(r) < WALL_LEAST || height(r + 1) < WALL_LEAST {
+                let height = |sections: &[Station]| (sections[b].up - sections[b + 1].up).abs();
+                let after = next[r].as_ref().map_or(&grid_sections[r + 1], |n| &n.0);
+                if height(&grid_sections[r]) < WALL_LEAST || height(after) < WALL_LEAST {
                     continue;
                 }
             }
@@ -2095,10 +2175,8 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
             } else {
                 (b, b + 1)
             };
-            let mut quad = [
-                [grid[r][low], grid[r][high]],
-                [grid[r + 1][low], grid[r + 1][high]],
-            ];
+            let after = next[r].as_ref().map_or(&grid[r + 1], |n| &n.1);
+            let mut quad = [[grid[r][low], grid[r][high]], [after[low], after[high]]];
             // The row past the second stage's first checkpoint lies over the ground that stage
             // has there: the road's own ground ends where the stage's begins under it (a hair
             // further, so that no sliver is left), and none is laid where the stage's lies
@@ -2947,6 +3025,66 @@ mod tests {
             .unwrap()
             .up;
         assert!((later.last().unwrap().up - foot - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_fence_and_the_tree_wall_it_closes_on_each_keep_their_own_height() {
+        let mut from = walled(31);
+        let mut fence = from.terrain;
+        fence.texture = 99;
+        fence.template[1] = 99;
+        for side in &mut from.meeting.sides {
+            side.up = vec![Some(0.0); 161];
+            side.wall = Some(Barrier {
+                distance: 7.0,
+                height: 2.5,
+                foot: 0.0,
+                style: fence,
+                kept: 0.0,
+            });
+        }
+        let to = walled(31);
+        let (image, at) = built(&from, &to, false);
+        // The heights of a face's two upright edges, the one nearer the road's start first.
+        let edges = |f: &[[f64; 3]; 4]| -> [(f64, f64); 2] {
+            let mut by_x: Vec<[f64; 3]> = f.to_vec();
+            by_x.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let edge = |c: &[[f64; 3]]| {
+                let (low, high) = c
+                    .iter()
+                    .fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+                (c[0][0], high - low)
+            };
+            [edge(&by_x[..2]), edge(&by_x[2..])]
+        };
+        // Tree wall (not backdrop) faces on the left, near the join.
+        let walls: Vec<_> = faces_of(&image, at, 31)
+            .into_iter()
+            .filter(|f| f.iter().all(|c| c[2] > 0.0 && c[2] < 20.0 && c[0] < 700.0))
+            .collect();
+        let fences: Vec<_> = faces_of(&image, at, 99)
+            .into_iter()
+            .filter(|f| f.iter().all(|c| c[2] > 0.0 && c[0] < 700.0))
+            .collect();
+        assert!(!walls.is_empty() && !fences.is_empty());
+        // The fence never rises above its own height.
+        for f in &fences {
+            for (_, height) in edges(f) {
+                assert!(height < 3.0, "a fence {height} m tall");
+            }
+        }
+        // The tree wall starts upright at its full height, where the fence ends.
+        let first = walls
+            .iter()
+            .min_by(|a, b| edges(a)[0].0.total_cmp(&edges(b)[0].0))
+            .unwrap();
+        let [start, end] = edges(first);
+        assert!(start.1 > 7.0 && end.1 > 7.0, "{start:?} {end:?}");
+        // And no face of the wall stands between two very different heights.
+        for f in &walls {
+            let [a, b] = edges(f);
+            assert!((a.1 - b.1).abs() < 1.0, "{a:?} {b:?}");
+        }
     }
 
     #[test]
