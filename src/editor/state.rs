@@ -311,6 +311,9 @@ pub struct Editor {
     pub fresh_blank: bool,
     /// The course file the editor is to begin again from (a stage of a mod just saved or made).
     pub rebase: Option<Vec<u8>>,
+    /// `rebase` is a program's second phase that kept the first phase's numbering: its faces are
+    /// packed into cell runs for the engine, the editor keeps the numbers.
+    pub rebase_unpacked: bool,
     /// The lines of the stage just saved (kept beside the course `rebase` holds): the editor goes on
     /// with them.
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,

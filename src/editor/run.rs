@@ -721,6 +721,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         blank: false,
         fresh_blank: false,
         rebase: None,
+        rebase_unpacked: false,
         rebase_lines: None,
         reapply_lines: Vec::new(),
         apply_undo: Vec::new(),
@@ -1533,6 +1534,7 @@ fn save_details(editor: &Editor) -> Result<String, String> {
 /// the file, and the stage is loaded again from it. False (and a message) when the file does not
 /// fit the game's room for a course.
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
+    let unpacked = std::mem::take(&mut editor.rebase_unpacked);
     let lines = editor.rebase_lines.take();
     let opened = match &lines {
         Some(side) => {
@@ -1566,7 +1568,25 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         }
     };
     editor.users = image.point_users();
-    editor.pending = Some(Built::of_file(&image));
+    // A program's second phase keeps the first phase's numbers, so the faces it added are in no cell's
+    // run: the engine gets the course packed (its scene numbers follow `Packed`), and the editor
+    // keeps the numbers it has.
+    let mut engine_file = file;
+    editor.pending = if unpacked {
+        match image.pack_keeping_file_spared(|_, _| true, &extras, true, 0) {
+            Ok(packed) => {
+                let built = Built::of_packed(&image, Base::of(&image), &packed, &[]);
+                engine_file = packed.file;
+                Some(built)
+            }
+            Err(e) => {
+                editor.message = format!("the course cannot be packed for the scene: {}", e.0);
+                return false;
+            }
+        }
+    } else {
+        Some(Built::of_file(&image))
+    };
     // What the course carries beyond the game's tables (the kinds of the object slots the player's
     // objects stand as, the textures past a byte) is the editor's from here, not the session's.
     let mut extras = extras;
@@ -1603,7 +1623,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
     }
-    load::give_engine_file(Some(file));
+    load::give_engine_file(Some(engine_file));
     RELOAD.store(true, Ordering::Relaxed);
     true
 }

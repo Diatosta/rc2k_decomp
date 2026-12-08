@@ -411,6 +411,15 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
     }
 }
 
+/// Whether the second phase is shown by a new scene whatever it did (set by the remote driver's
+/// `editornewscene`, to test that path).
+static FORCE_NEW_SCENE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The remote driver's switch of `FORCE_NEW_SCENE`.
+pub(super) fn force_new_scene(on: bool) {
+    FORCE_NEW_SCENE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The second phase's result shown. `Err`: the course cannot be shown (the text is the reason).
 fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     let Built { result, .. } = built;
@@ -426,8 +435,9 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     if let Some(origins) = origins {
         program.origins = Some(origins);
     }
-    // RC2K_FORCE_NEW_SCENE (a test hook): the new-scene path taken whatever the second phase did.
-    let listed = if extras == program.extras && std::env::var_os("RC2K_FORCE_NEW_SCENE").is_none() {
+    let listed = if extras == program.extras
+        && !FORCE_NEW_SCENE.load(std::sync::atomic::Ordering::Relaxed)
+    {
         rebuild_between(&program.base, &image).map_err(|e| e.0)
     } else {
         Err("the second phase changed the course's textures past the first 256".to_owned())
@@ -469,19 +479,7 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
             crate::program_log::log(&format!(
                 "editor: the second phase's course is shown by a new scene: {why}"
             ));
-            // The second phase keeps the first phase's face numbers, so its file has the faces it
-            // added after the others, in no cell's run: packed again, they are drawn.
-            let file = match rc2k_core::stage_edit::image::CourseImage::repacked(&prepared.file) {
-                Ok(file) => file,
-                Err(why) => {
-                    crate::program_log::log(&format!(
-                        "editor: the second phase's course could not be packed again: {}",
-                        why.0
-                    ));
-                    prepared.file
-                }
-            };
-            begin_again(editor, file);
+            begin_again(editor, prepared.file);
             Ok("scene made again")
         }
     }
@@ -585,6 +583,7 @@ fn changed_course(editor: &mut Editor) {
 fn begin_again(editor: &mut Editor, file: Vec<u8>) {
     editor.settling = None;
     editor.rebase = Some(file);
+    editor.rebase_unpacked = true;
     if let Some(program) = editor.program.as_mut() {
         program.exact = false;
     }

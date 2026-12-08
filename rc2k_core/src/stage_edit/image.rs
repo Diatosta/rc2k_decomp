@@ -362,15 +362,6 @@ impl CourseImage {
         ))
     }
 
-    /// The course file `file` packed again, its faces grouped by the cell of their first corner as
-    /// the game draws them (a face appended after the packing, as a mod program's second phase
-    /// that keeps the first phase's numbers does, is in no cell's run and is never drawn). The
-    /// extras and the object slots the container carries are kept.
-    pub fn repacked(file: &[u8]) -> Result<Vec<u8>, EditError> {
-        let (image, extras) = Self::parse_file(file)?;
-        Ok(image.pack_keeping_file(|_, _| true, &extras, true)?.file)
-    }
-
     /// The lists as a course file: faces grouped by the cell of their first corner, points by their
     /// own cell, each cell's runs in a record.
     pub fn pack(&self) -> Vec<u8> {
@@ -902,7 +893,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_face_appended_after_the_packing_is_in_no_run_until_the_file_is_packed_again() {
+    fn a_face_appended_after_the_packing_is_in_no_run_until_it_is_packed_again() {
         let file = straight(4, 0, 0).pack();
         let image = CourseImage::parse(&file).unwrap();
         let faces = image.faces.len();
@@ -914,7 +905,7 @@ pub(crate) mod tests {
         kept.extend_from_slice(&file[at..]);
         set_dword(&mut kept, 8, faces as u32 + 1);
         assert_eq!(CourseImage::cell_report(&kept), Some((faces + 1, 1, 0)));
-        let again = CourseImage::repacked(&kept).unwrap();
+        let again = CourseImage::parse(&kept).unwrap().pack();
         assert_eq!(CourseImage::cell_report(&again), Some((faces + 1, 0, 0)));
     }
 }
