@@ -3,6 +3,10 @@
 
 use super::state::{Editor, NewKind, Target};
 use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
+use rc2k_core::stage_edit::new_stage::{LEAST_SPAN, MOST_SPAN};
+
+/// A checkpoint of a new stage's starting road is about this many metres from the next.
+const METRES_PER_CHECKPOINT: i32 = 8;
 
 /// The stage of a mod: what the editor saves as, and the form for a new stage from the one open.
 pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
@@ -67,7 +71,19 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
     ui.input_text("Stage name", &mut editor.form.name).build();
     ui.input_text("Shown as", &mut editor.form.display).build();
     if editor.form.kind == NewKind::Flat {
-        ui.input_int("Checkpoints of road", &mut editor.form.span);
+        let mut metres = editor.form.span.saturating_mul(METRES_PER_CHECKPOINT);
+        if ui.input_int("Length of road (m)", &mut metres) {
+            editor.form.span = ((metres + METRES_PER_CHECKPOINT / 2) / METRES_PER_CHECKPOINT)
+                .clamp(LEAST_SPAN as i32, MOST_SPAN as i32);
+        }
+        editor.form.span = editor.form.span.clamp(LEAST_SPAN as i32, MOST_SPAN as i32);
+        ui.text_disabled(format!(
+            "{} checkpoints ({LEAST_SPAN} to {MOST_SPAN}, about {METRES_PER_CHECKPOINT} m each)",
+            editor.form.span
+        ));
+        ui.text_disabled(
+            "Only the straight road the blank stage starts with: a road line laid later (the Lines tool) replaces it.",
+        );
     }
     let create_off = editor
         .form

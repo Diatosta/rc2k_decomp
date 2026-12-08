@@ -45,7 +45,7 @@ pub(crate) use rc2k_roadkit::cut::CUT_FROM;
 pub(crate) use rc2k_roadkit::maths;
 pub use rc2k_roadkit::{
     BuildError, bow_tie, camera, course, cut, foot, inspect, land, map_raster, portable, profile,
-    resample, roadside, shade, sides, stage_map, stitch, wall_ends,
+    resample, roadside, shade, sides, stage_map, stitch, twins, wall_ends,
 };
 
 use course::{CHAIN, CourseImage, Packed, UNIT, dword, set_dword};
@@ -1169,6 +1169,9 @@ pub fn build_rally(
     report.foot_shade = shade::shade_feet(&mut combined, |face| {
         made.get(face).copied().unwrap_or(true)
     });
+    // No two drawn faces of the builder's lie on each other, nor on a stage's: of two with the same
+    // corners (laid twice, or made so by welded points or by a cut) the later is taken away.
+    twins::drop_made(&mut combined);
     // The replay cameras: both sets along each road, a stage's whose view a road changed taken
     // away. The checkpoints' face numbers are no good after it.
     {
