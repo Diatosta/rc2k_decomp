@@ -2166,7 +2166,7 @@ fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
 /// has: the kind it names there is listed here, and the scene is made again to have its record.
 /// What the picture is, the stage's own pictures decide: a kind whose picture this stage does not
 /// load shows nothing.
-fn add_texture(editor: &mut Editor, from: u32, texture: u32) -> bool {
+pub(super) fn add_texture(editor: &mut Editor, from: u32, texture: u32) -> bool {
     let (message, added) = match try_add_texture(editor, from, texture) {
         Ok(done) => (done, true),
         Err(why) => (format!("not added: {why}"), false),

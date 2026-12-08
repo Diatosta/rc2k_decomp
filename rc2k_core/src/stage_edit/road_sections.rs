@@ -23,6 +23,16 @@ const MM: f64 = 1000.0;
 pub const EASE: f64 = 12.0;
 /// The cuts across the road an ease has, at least.
 const EASE_CUTS: f64 = 4.0;
+/// The pictures a new sidewalk starts with, as Port Soderick's town has them: picture 542 in the
+/// kind that is the kerb's upright face (surface 4) and in the kind of the sidewalk's top (surface 8).
+pub const KERB_KIND: u32 = 0x21e4;
+pub const SIDEWALK_KIND: u32 = 0x21e8;
+/// A game stage that has both (its table's textures 82 and 81), where they are brought from.
+pub const PICTURES_FROM: (u32, usize, usize) = (21, 82, 81);
+/// The widths the flat ground beside the verge may have, in millimetres, and what a road has unless
+/// a section says otherwise.
+pub const GROUNDS: std::ops::RangeInclusive<i32> = 0..=48_000;
+pub const DEFAULT_GROUND: i32 = 32_000;
 /// The kerb heights a sidewalk may have, and its widths, in millimetres.
 pub const KERBS: std::ops::RangeInclusive<i32> = 20..=400;
 pub const SIDEWALKS: std::ops::RangeInclusive<i32> = 500..=8000;
@@ -60,14 +70,25 @@ impl Sides {
 }
 
 /// The sidewalks of a section: where, how high the kerb is, how wide the sidewalk is (millimetres)
-/// and what it looks like (its top and the kerb's face).
+/// and what it looks like (its top, and the kerb's face if it is not the same).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sidewalks {
     pub sides: Sides,
     pub kerb: i32,
     pub width: i32,
+    /// The sidewalk's top.
     pub look: Look,
+    /// The kerb's upright face: the sidewalk's own picture until one is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kerb_look: Option<Look>,
+}
+
+impl Sidewalks {
+    /// The look of the kerb's face.
+    pub fn kerb_face(&self) -> Look {
+        self.kerb_look.unwrap_or(self.look)
+    }
 }
 
 impl Default for Sidewalks {
@@ -77,6 +98,7 @@ impl Default for Sidewalks {
             kerb: 150,
             width: 2000,
             look: Look::default(),
+            kerb_look: None,
         }
     }
 }
@@ -90,6 +112,16 @@ pub struct RoadSection {
     pub half_width: i32,
     pub verge_width: i32,
     pub sidewalks: Sidewalks,
+    /// The width in millimetres of the flat ground beyond the verge, on the driver's right and on
+    /// the left (0 is none).
+    #[serde(default = "default_ground")]
+    pub ground_right: i32,
+    #[serde(default = "default_ground")]
+    pub ground_left: i32,
+}
+
+fn default_ground() -> i32 {
+    DEFAULT_GROUND
 }
 
 impl RoadSection {
@@ -101,6 +133,8 @@ impl RoadSection {
             half_width: road.half_width,
             verge_width: road.verge_width,
             sidewalks: Sidewalks::default(),
+            ground_right: DEFAULT_GROUND,
+            ground_left: DEFAULT_GROUND,
         }
     }
 
@@ -127,10 +161,22 @@ impl RoadSection {
                 super::road_line::VERGES.end()
             ));
         }
+        for (name, width) in [("right", self.ground_right), ("left", self.ground_left)] {
+            if !GROUNDS.contains(&width) {
+                return Some(format!(
+                    "{label}: the ground on the {name} is {width} mm wide, it must be {} to {}",
+                    GROUNDS.start(),
+                    GROUNDS.end()
+                ));
+            }
+        }
         let walks = &self.sidewalks;
         if walks.sides != Sides::None {
             if walks.look.texture == 0 {
                 return Some(format!("{label}: choose the sidewalk's picture first"));
+            }
+            if walks.kerb_look.is_some_and(|k| k.texture == 0) {
+                return Some(format!("{label}: choose the kerb's picture first"));
             }
             if !KERBS.contains(&walks.kerb) {
                 return Some(format!(
@@ -160,7 +206,9 @@ pub struct SideCross {
     pub present: bool,
     pub kerb: f64,
     pub width: f64,
+    /// The sidewalk's top and the kerb's face.
     pub look: Look,
+    pub kerb_look: Look,
 }
 
 /// The road's cross-section at a place: the looks and the measures in metres. The sides are the
@@ -171,6 +219,8 @@ pub struct Cross {
     pub verge: Look,
     pub half: f64,
     pub verge_width: f64,
+    /// The width of the flat ground beyond the verge, each side.
+    pub ground: [f64; 2],
     pub sides: [SideCross; 2],
 }
 
@@ -308,6 +358,7 @@ impl Along {
                 kerb: mix(ka, kb, t),
                 width: mix(wa, wb, t),
                 look: if has_b { b.look } else { a.look },
+                kerb_look: if has_b { b.kerb_face() } else { a.kerb_face() },
             }
         };
         Cross {
@@ -323,6 +374,18 @@ impl Along {
                 f64::from(now.verge_width) / MM,
                 t,
             ),
+            ground: [
+                mix(
+                    f64::from(before.ground_right) / MM,
+                    f64::from(now.ground_right) / MM,
+                    t,
+                ),
+                mix(
+                    f64::from(before.ground_left) / MM,
+                    f64::from(now.ground_left) / MM,
+                    t,
+                ),
+            ],
             sides: [side(0), side(1)],
         }
     }
@@ -364,7 +427,10 @@ mod tests {
                 kerb: 150,
                 width: 2000,
                 look: look(12),
+                kerb_look: None,
             },
+            ground_right: DEFAULT_GROUND,
+            ground_left: DEFAULT_GROUND,
         }
     }
 
@@ -477,5 +543,34 @@ mod tests {
         s = town();
         s.sidewalks = Sidewalks::default();
         assert_eq!(s.problem("s"), None);
+    }
+
+    #[test]
+    fn the_kerb_has_the_sidewalks_picture_until_it_has_its_own() {
+        let mut section = town();
+        assert_eq!(section.sidewalks.kerb_face(), section.sidewalks.look);
+        section.sidewalks.kerb_look = Some(look(77));
+        let along = Along::new(&road(), &[(0.0, section)]);
+        let side = along.at(50.0, 50.0).sides[0];
+        assert_eq!(side.look, section.sidewalks.look);
+        assert_eq!(side.kerb_look.texture, 77);
+        section.sidewalks.kerb_look = Some(look(0));
+        assert!(section.problem("s").unwrap().contains("kerb's picture"));
+    }
+
+    #[test]
+    fn the_ground_beside_the_verge_eases_to_the_sections_widths() {
+        let mut section = town();
+        section.ground_right = 0;
+        section.ground_left = 10_000;
+        let along = Along::new(&road(), &[(100.0, section)]);
+        let before = along.at(50.0, 50.0);
+        assert_eq!(before.ground, [32.0, 32.0]);
+        let half = along.at(100.0 + EASE / 2.0, 101.0);
+        assert!(half.ground[0] < 32.0 && half.ground[0] > 0.0);
+        let after = along.at(100.0 + EASE, 100.0 + EASE + 1.0);
+        assert_eq!(after.ground, [0.0, 10.0]);
+        section.ground_left = 49_000;
+        assert!(section.problem("s").unwrap().contains("ground"));
     }
 }

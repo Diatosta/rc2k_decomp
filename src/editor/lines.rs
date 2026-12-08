@@ -27,7 +27,7 @@ use rc2k_core::stage_edit::placement::MAPPING_AT;
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_line::{self, Road};
-use rc2k_core::stage_edit::road_sections::{KERBS, RoadSection, SIDEWALKS, Sides};
+use rc2k_core::stage_edit::road_sections::{GROUNDS, KERBS, RoadSection, SIDEWALKS, Sides};
 use rc2k_core::stage_edit::selection::{Combine, Rect};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -2155,7 +2155,10 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         && let Some(why) = editor.lines.preview.problem()
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(WARNING, format!("No preview: {why}"));
+        ui.text_colored(
+            WARNING,
+            format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
+        );
     }
     if !editor.carry_notes.is_empty() {
         let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2337,6 +2340,9 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     ui.same_line();
     let road = matches!(line.spec, Spec::Road(_));
+    if let Spec::Road(settings) = line.spec {
+        bend_radius_options(ui, editor, line, &settings, &chosen);
+    }
     let none_fixed = chosen
         .iter()
         .all(|&k| line.points.get(k).is_none_or(|p| p.height.is_none()));
@@ -2400,6 +2406,64 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     } else {
         "Alt+drag or Ctrl+drag a chosen point raises or lowers it."
     });
+}
+
+/// The bend radius of the chosen points of a road line: a point with a radius is rounded by an arc of
+/// that radius that touches both straight legs; 0 is none.
+fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, chosen: &[usize]) {
+    let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
+    let least = road_line::least_radius(road);
+    let mut typed = first
+        .and_then(|p| p.radius)
+        .map_or(0.0, |r| f64::from(r) / 1000.0);
+    ui.new_line();
+    ui.set_next_item_width(ui.current_font_size() * 7.0);
+    if let Ok(field) = ui
+        .input_double_config("Bend radius (m, 0 none)##pointradius")
+        .try_display_format("%.1f")
+    {
+        field.build(&mut typed);
+    }
+    if ui.is_item_deactivated_after_edit() {
+        let mm = (typed * 1000.0).round().clamp(0.0, 1.0e9) as i32;
+        edit(editor, |l, s| {
+            for &k in s.iter() {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.radius = (mm > 0).then_some(mm);
+                }
+            }
+        });
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(format!(
+        "A road line always curves smoothly through its points, so Corners and Curves change \
+         nothing for a road. To make a street corner give the point a bend radius: the road runs \
+         straight to the bend and round an arc of that radius, then straight on. The least \
+         radius is {least:.1} m for this road (half width plus verge, and a little ground); the \
+         straight legs each side of the point need room for the arc. The ground inside a bend ends \
+         where the ground of the two legs meet."
+    ));
+}
+
+/// The pictures a new sidewalk starts with: the stage's textures of the kerb's face and the
+/// sidewalk's top (kerb first), brought in from a game stage that has them when the stage has not.
+fn default_sidewalk_pictures(editor: &mut Editor) -> Option<(u16, u16)> {
+    use rc2k_core::stage_edit::road_sections::{KERB_KIND, PICTURES_FROM, SIDEWALK_KIND};
+    let slot_of = |editor: &Editor, kind: u32| {
+        editor
+            .texture_table()
+            .iter()
+            .skip(1)
+            .position(|&k| k == kind)
+            .and_then(|p| u16::try_from(p + 1).ok())
+    };
+    let (from, kerb_from, top_from) = PICTURES_FROM;
+    for (kind, source) in [(KERB_KIND, kerb_from), (SIDEWALK_KIND, top_from)] {
+        if slot_of(editor, kind).is_none() {
+            super::run::add_texture(editor, from, source as u32);
+        }
+    }
+    Some((slot_of(editor, KERB_KIND)?, slot_of(editor, SIDEWALK_KIND)?))
 }
 
 /// The section in force at point `k` of a road line: the last one that starts at or before it, else
@@ -2475,6 +2539,29 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     if let Some(mm) = metres_field(ui, "Verge width (m)##secroadv", section.verge_width) {
         set(editor, &|s| s.verge_width = mm);
     }
+    if let Some(mm) = metres_field(
+        ui,
+        "Ground on the right (m)##secgroundr",
+        section.ground_right,
+    ) {
+        set(editor, &|s| {
+            s.ground_right = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
+        });
+    }
+    if let Some(mm) = metres_field(
+        ui,
+        "Ground on the left (m)##secgroundl",
+        section.ground_left,
+    ) {
+        set(editor, &|s| {
+            s.ground_left = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
+        });
+    }
+    ui.text_disabled(format!(
+        "The flat ground beside the verge, {} to {} m each side (as a driver sees the road; 0 is no ground there, the verge is the last of the road); it eases over the same run as the other widths.",
+        f64::from(*GROUNDS.start()) / 1000.0,
+        f64::from(*GROUNDS.end()) / 1000.0
+    ));
     ui.text("Sidewalks:");
     for sides in Sides::ALL {
         ui.same_line();
@@ -2482,11 +2569,26 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             format!("{}##secwalks{}", sides.name(), sides.name()),
             section.sidewalks.sides == sides,
         ) {
+            // The first time a sidewalk is asked for, it gets the pictures Port Soderick's town has.
+            let first = sides != Sides::None && section.sidewalks.look.texture == 0;
+            let pictures = if first {
+                default_sidewalk_pictures(editor)
+            } else {
+                None
+            };
             set(editor, &|s| {
                 s.sidewalks.sides = sides;
-                // The first time a sidewalk is asked for, its picture runs along the road.
-                if sides != Sides::None && s.sidewalks.look.texture == 0 {
+                if first {
+                    // Its picture runs along the road.
                     s.sidewalks.look.kind = 4;
+                    if let Some((kerb, top)) = pictures {
+                        s.sidewalks.look.texture = top;
+                        s.sidewalks.kerb_look = Some(Look {
+                            kind: 4,
+                            texture: kerb,
+                            ..Look::default()
+                        });
+                    }
                 }
             });
         }
@@ -2504,13 +2606,32 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             look_picker(
                 ui,
                 editor,
-                "Sidewalk",
+                "Sidewalk picture (the top)",
                 "none chosen",
                 section.sidewalks.look,
                 |editor, look| {
                     set(editor, &|s| s.sidewalks.look = look);
                 },
             );
+        }
+        {
+            let _id = ui.push_id("section kerb");
+            look_picker(
+                ui,
+                editor,
+                "Kerb picture (the side)",
+                "the sidewalk's",
+                section.sidewalks.kerb_look.unwrap_or(Look {
+                    texture: 0,
+                    ..section.sidewalks.look
+                }),
+                |editor, look| {
+                    set(editor, &|s| s.sidewalks.kerb_look = Some(look));
+                },
+            );
+            if section.sidewalks.kerb_look.is_some() && ui.button("Kerb as the sidewalk's") {
+                set(editor, &|s| s.sidewalks.kerb_look = None);
+            }
         }
         ui.text_disabled(format!(
             "The kerb is {} to {} m high, the sidewalk {} to {} m wide.",
@@ -2519,6 +2640,12 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             f64::from(*SIDEWALKS.start()) / 1000.0,
             f64::from(*SIDEWALKS.end()) / 1000.0
         ));
+    }
+    if editor.lines.preview.on
+        && let Some(why) = editor.lines.preview.problem()
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
     }
     if ui.button("Remove the section") {
         edit(editor, |l, _| {

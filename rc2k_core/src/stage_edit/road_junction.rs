@@ -1565,7 +1565,10 @@ mod tests {
                 kerb: 150,
                 width: 2000,
                 look: look(0x60),
+                kerb_look: None,
             },
+            ground_right: crate::stage_edit::road_sections::DEFAULT_GROUND,
+            ground_left: crate::stage_edit::road_sections::DEFAULT_GROUND,
         });
         l
     }

@@ -30,7 +30,7 @@ use super::EditError;
 use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
-use super::lines::{Line, LinePoint, curve};
+use super::lines::{Line, LinePoint, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
@@ -40,6 +40,7 @@ use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_junction::{self, Plan};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::route_map::{self, RouteDrawn};
+use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -53,13 +54,28 @@ pub const VERGES: std::ops::RangeInclusive<i32> = 500..=10_000;
 /// The heights a point of a road line may fix, in millimetres.
 pub const HEIGHTS: std::ops::RangeInclusive<i32> = -50_000..=300_000;
 pub const LEAST_SPLIT: i32 = 100_000;
-/// The ground's width beyond the verge at the most, in metres, and at the least.
+/// The ground's width beyond the verge a road has unless a section says otherwise, in metres, and
+/// the least of it where it is not none.
 const SKIRT: f64 = 32.0;
 const LEAST_GROUND: f64 = 1.0;
 /// The most a face spans along either axis, in metres (a cell of the game's ground search is 32).
 const MOST_FACE_SPAN: f64 = 30.0;
 /// The most turn between two cuts, in radians, and the least and the most distance between cuts.
 const MOST_TURN: f64 = 0.25;
+/// The places within a step ahead where the bend is looked at for the next cut.
+const LOOK_AHEAD: u32 = 8;
+/// The metres beyond a bend's arc where its cuts are the arc's own, not the bend measured.
+const ARC_MARGIN: f64 = 3.0;
+/// How far from the road the ground of a bend's legs reaches at the most, in metres (the widest
+/// road, verge and skirt), and the most run of leg either side of a bend whose ground meets.
+const ZONE_REACH: f64 = SKIRT + 12.0;
+const MOST_ZONE_RUN: f64 = 150.0;
+/// The least the inner edge of the road at a street corner is from the bend's centre, in metres
+/// (the road's half width plus this is the least radius there).
+pub const STREET_EDGE: f64 = 2.0;
+/// How near a side road's end must be to a bend's point to start at the bend, in metres (a point put
+/// down with the mouse is not exactly on another).
+const STREET_REACH: f64 = 1.0;
 const LEAST_CUT: f64 = 1.0;
 /// A cut laid for a junction is not laid within this of another, in metres.
 const FORCED_GAP: f64 = 0.25;
@@ -70,11 +86,16 @@ const TANGENT_REACH: f64 = 0.5;
 const BEND_REACH: f64 = 1.5;
 /// Of the radius of a bend, the share the ground's inside edge may be at the most.
 const INSIDE_SHARE: f64 = 0.95;
+/// The least radius of a bend at which a side road starts, in metres: the road's half width and
+/// `STREET_EDGE`.
+pub fn least_street_radius(road: &Road) -> f64 {
+    f64::from(road.half_width) / MM + STREET_EDGE
+}
+
+/// The most radius of a bend a point may have, in metres.
+pub const MOST_RADIUS: f64 = 1000.0;
 /// A part of the road is another road when it is nearer than this share of the way along to it.
 const OTHER_ROAD_SHARE: f64 = 0.6;
-/// The metres the ground of two parts of the road that face each other overlap by, so that no
-/// crack shows between their edges (both are the ground's picture, at one height).
-const OVERLAP: f64 = 0.5;
 /// The side of a square of the index the road's parts are looked up in, in metres.
 const SQUARE: f64 = 32.0;
 /// The checkpoints between two places on the map the markers give, about.
@@ -217,6 +238,12 @@ pub struct Built {
     pub splits: usize,
 }
 
+/// The least radius of a bend of road `road`, in metres: the road and its verge (and a metre of
+/// ground) must fit inside it.
+pub fn least_radius(road: &Road) -> f64 {
+    (f64::from(road.half_width + road.verge_width) / MM + LEAST_GROUND) / INSIDE_SHARE
+}
+
 pub(super) type V2 = [f64; 2];
 
 pub(super) fn sub(a: V2, b: V2) -> V2 {
@@ -262,9 +289,86 @@ pub(super) struct Centre {
     pub(super) total: f64,
     head: V2,
     tail: V2,
+    /// The vertex of `poly` each point of the line is at (a bend with a radius: the arc's vertex
+    /// nearest the point).
+    point_vertex: Vec<usize>,
+    /// The bends that have a radius, where each is along the road.
+    pub(super) arcs: Vec<Arc>,
+}
+
+/// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
+/// begins and ends and how far the straight legs on either side reach.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Arc {
+    pub from: f64,
+    pub to: f64,
+    pub radius: f64,
+    /// The straight run from the arc's end to the corner point (the arc's tangent length).
+    pub reach: f64,
+    /// The turn, in radians (always positive).
+    pub turn: f64,
+    /// The side the bend's inside is on (0 the positive offsets).
+    pub inside: usize,
+    /// The number of the line's point the bend is at, and whether it is a street corner (a side
+    /// road starts there).
+    pub n: usize,
+    pub street: bool,
+    /// The ways the bend's legs run over: from the start of the first to the end of the second.
+    pub zone: (f64, f64),
 }
 
 impl Centre {
+    /// The centre line of the road a line's points make.
+    fn of(points: &[LinePoint]) -> Option<Self> {
+        let (poly, tags) = curve_tagged(points);
+        let mut vertex = 0;
+        let mut point_vertex = Vec::with_capacity(points.len());
+        for (k, p) in points.iter().enumerate() {
+            let place = p.metres();
+            let exact = poly[vertex.min(poly.len().saturating_sub(1))..]
+                .iter()
+                .position(|&v| v == place)
+                .map(|i| i + vertex);
+            vertex = exact
+                .or_else(|| {
+                    // A bend with a radius is not at its point: the arc's vertex nearest it.
+                    (vertex..poly.len())
+                        .filter(|&v| tags[v] == k)
+                        .min_by(|&a, &b| dist(poly[a], place).total_cmp(&dist(poly[b], place)))
+                })
+                .unwrap_or(vertex);
+            point_vertex.push(vertex);
+        }
+        let mut centre = Self::new(poly)?;
+        centre.point_vertex = point_vertex;
+        let vertex_of = |p: V2| centre.poly.iter().position(|&v| v == p);
+        centre.arcs = bends(points)
+            .into_iter()
+            .filter_map(|b| {
+                let (from, to) = (
+                    centre.along[vertex_of(b.from)?],
+                    centre.along[vertex_of(b.to)?],
+                );
+                // The legs' ground meets along the halving line as far as the ground reaches.
+                let reach = b.radius * portable::tan(b.sweep.abs() / 2.0);
+                let run = (ZONE_REACH * portable::tan(b.sweep.abs() / 2.0) - reach)
+                    .clamp(0.0, MOST_ZONE_RUN);
+                Some(Arc {
+                    from,
+                    to,
+                    radius: b.radius,
+                    reach: (b.radius * portable::tan(b.sweep.abs() / 2.0)),
+                    turn: b.sweep.abs(),
+                    inside: usize::from(b.sweep < 0.0),
+                    n: b.n,
+                    street: false,
+                    zone: (from - run, to + run),
+                })
+            })
+            .collect();
+        Some(centre)
+    }
+
     fn new(poly: Vec<V2>) -> Option<Self> {
         let mut along = vec![0.0];
         for pair in poly.windows(2) {
@@ -280,6 +384,8 @@ impl Centre {
             total,
             head: [1.0, 0.0],
             tail: [1.0, 0.0],
+            point_vertex: Vec::new(),
+            arcs: Vec::new(),
         };
         let reach = 1.0f64.min(total / 2.0);
         centre.head = unit(sub(centre.at(reach), centre.at(0.0)));
@@ -500,7 +606,15 @@ pub(super) fn cuts(
     let mut out = vec![from];
     while out[out.len() - 1] < to - 1.0e-9 {
         let s = out[out.len() - 1];
-        let k = centre.bend(s).abs();
+        // The sharpest bend within a step ahead decides: a cut is not laid so far before a tight bend
+        // that the next lands round it (the ground's outer edge would swing far between them).
+        let k = (0..=LOOK_AHEAD)
+            .map(|j| {
+                centre
+                    .bend(s + step * f64::from(j) / f64::from(LOOK_AHEAD))
+                    .abs()
+            })
+            .fold(0.0, f64::max);
         let mut reach = if k > 0.0 {
             (MOST_TURN / k).min(step)
         } else {
@@ -617,22 +731,15 @@ fn stretch_middle(along: &[f64], i: usize) -> f64 {
     }
 }
 
-/// The way along the road of each point of the line (as many as the points; fewer if the line's
-/// curve does not pass through one, which it always does).
+/// The way along the road of each point of the line (as many as the points; a bend with a radius
+/// is at the middle of its arc).
 fn point_ways(points: &[LinePoint], centre: &Centre) -> Vec<f64> {
-    let mut out = Vec::with_capacity(points.len());
-    let mut vertex = 0;
-    for p in points {
-        let place = p.metres();
-        while vertex < centre.poly.len() && centre.poly[vertex] != place {
-            vertex += 1;
-        }
-        let Some(&way) = centre.along.get(vertex) else {
-            break;
-        };
-        out.push(way);
-    }
-    out
+    centre
+        .point_vertex
+        .iter()
+        .take(points.len())
+        .filter_map(|&v| centre.along.get(v).copied())
+        .collect()
 }
 
 /// The way along the road of each point that starts a section, with the section.
@@ -663,7 +770,7 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
         .iter()
         .map(|p| LinePoint { smooth: true, ..*p })
         .collect();
-    let centre = Centre::new(curve(&points))?;
+    let centre = Centre::of(&points)?;
     let profile = profile_of(&points, &centre);
     let way = *point_ways(&points, &centre).get(k)?;
     let sections = Along::new(road, &section_ways(&points, &centre));
@@ -752,8 +859,8 @@ fn cross_section(
         let mut points = vec![(cross.half, level, cross.road, Band::Road, true)];
         if walk.present {
             let kerb = Look {
-                kind: walk.look.kind | TWO_SIDED,
-                ..walk.look
+                kind: walk.kerb_look.kind | TWO_SIDED,
+                ..walk.kerb_look
             };
             points.push((cross.half, level + walk.kerb, kerb, Band::Kerb, true));
             points.push((
@@ -767,7 +874,11 @@ fn cross_section(
         points.push((inner[n], shoulder, cross.verge, Band::Verge, true));
         if let Some(b) = bank {
             let run = b.run[n];
-            let natural = from + out * BANK_MIDDLE * run / (ground[n] / 2.0);
+            let natural = if ground[n] > 0.0 {
+                from + out * BANK_MIDDLE * run / (ground[n] / 2.0)
+            } else {
+                from
+            };
             let top = match b.water {
                 Some((water, share)) => {
                     let lift = (water - natural).max(0.0);
@@ -974,19 +1085,81 @@ fn fords_of(
     Ok(plans)
 }
 
+/// The roads' preparations. A secondary road that starts or ends at a point of another road that
+/// has a bend radius (within `STREET_REACH` of it) starts there on the bend's arc, at its middle (a
+/// side road's mouth on the outside of a street corner), and the bend is a street corner (`STREET_EDGE`).
+fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
+    let mut lines: Vec<Line> = roads.iter().map(|(line, _)| (*line).clone()).collect();
+    let mut streets: Vec<Vec<usize>> = vec![Vec::new(); roads.len()];
+    for k in 0..roads.len() {
+        if roads[k].1.main {
+            continue;
+        }
+        for end in [0, lines[k].points.len().saturating_sub(1)] {
+            let Some(here) = lines[k].points.get(end).map(LinePoint::metres) else {
+                continue;
+            };
+            for (j, (other, _)) in roads.iter().enumerate() {
+                if j == k {
+                    continue;
+                }
+                if let Some(bend) = bends(&other.points)
+                    .into_iter()
+                    .find(|b| dist(b.at, here) <= STREET_REACH)
+                {
+                    let middle = bend.middle();
+                    lines[k].points[end].x = (middle[0] * MM).round() as i32;
+                    lines[k].points[end].z = (middle[1] * MM).round() as i32;
+                    streets[j].push(bend.n);
+                    break;
+                }
+            }
+        }
+    }
+    roads
+        .iter()
+        .enumerate()
+        .map(|(k, (_, road))| Prep::new(&lines[k], road, &streets[k]))
+        .collect()
+}
+
 impl Prep {
-    pub(super) fn new(line: &Line, road: &Road) -> Result<Self, EditError> {
+    pub(super) fn new(line: &Line, road: &Road, streets: &[usize]) -> Result<Self, EditError> {
         let label = line.label();
         if let Some(why) = line.problem() {
             return Err(EditError::new(why));
+        }
+        for (n, p) in line.points.iter().enumerate() {
+            let Some(mm) = p.radius else { continue };
+            let street = streets.contains(&n);
+            let least = if street {
+                least_street_radius(road)
+            } else {
+                least_radius(road)
+            };
+            if f64::from(mm) / MM < least - 1.0e-6 {
+                return Err(EditError::new(format!(
+                    "{label}, point {}: the bend's radius is {:.1} m, it must be at least {least:.1} m ({})",
+                    n + 1,
+                    f64::from(mm) / MM,
+                    if street {
+                        "a street corner: the road's half width and 2 m"
+                    } else {
+                        "the road's half width plus the verge and a little ground; a bend where a side road starts may be tighter"
+                    }
+                )));
+            }
         }
         let points: Vec<LinePoint> = line
             .points
             .iter()
             .map(|p| LinePoint { smooth: true, ..*p })
             .collect();
-        let centre = Centre::new(curve(&points))
+        let mut centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
+        for arc in &mut centre.arcs {
+            arc.street = streets.contains(&arc.n);
+        }
         let profile = profile_of(&points, &centre);
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
@@ -1127,10 +1300,7 @@ impl TieRoad {
 /// `build_stage` takes them): refused, with the reason, as it refuses a stage whose roads cannot be
 /// laid.
 pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
-    let mut preps = roads
-        .iter()
-        .map(|(line, road)| Prep::new(line, road))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut preps = preps_of(roads)?;
     let mut plans: Vec<Plan> = vec![Plan::default(); preps.len()];
     if preps.len() > 1 {
         let main = roads
@@ -1198,7 +1368,7 @@ pub(super) fn lay(
     let n = along.len();
     // The road at each cut: its looks and measures (the kerbs come down where roads meet), and how
     // far out each side's verge begins.
-    let cross: Vec<Cross> = (0..n)
+    let mut cross: Vec<Cross> = (0..n)
         .map(|i| {
             let mut c = sections.at(along[i], stretch_middle(&along, i));
             if let Some((_, verge)) = road.from_above
@@ -1214,7 +1384,7 @@ pub(super) fn lay(
             c
         })
         .collect();
-    let inner: Vec<[f64; 2]> = cross
+    let mut inner: Vec<[f64; 2]> = cross
         .iter()
         .map(|c| {
             std::array::from_fn(|side| {
@@ -1278,10 +1448,24 @@ pub(super) fn lay(
     let ways: Vec<V2> = along.iter().map(|&s| centre.tangent(s)).collect();
     // The room the ground has each side of each cut: the bends and the other parts of the road.
     let mut room = vec![[(f64::INFINITY, Limit::Free); 2]; n];
+    // The bend with a radius each cut is in the zone of: the ground of its legs meets along the
+    // line that halves the corner, and its arc's cuts all end at the arc's centre.
+    let zone_of: Vec<Option<usize>> = along
+        .iter()
+        .map(|&s| {
+            centre
+                .arcs
+                .iter()
+                .position(|a| s >= a.zone.0 - 1.0e-9 && s <= a.zone.1 + 1.0e-9)
+        })
+        .collect();
     for (i, &s) in along.iter().enumerate() {
         let k = centre.bend(s);
         let side = usize::from(k < 0.0);
-        if k != 0.0 {
+        let at_arc = zone_of[i].is_some_and(|a| {
+            s >= centre.arcs[a].from - ARC_MARGIN && s <= centre.arcs[a].to + ARC_MARGIN
+        });
+        if k != 0.0 && !at_arc {
             let radius = 1.0 / k.abs();
             room[i][side] = (INSIDE_SHARE * radius, Limit::Bend(radius));
         }
@@ -1297,11 +1481,60 @@ pub(super) fn lay(
             }
         }
     }
-    let reach_all = widest.iter().copied().fold(0.0, f64::max) + SKIRT;
+    for (i, &s) in along.iter().enumerate() {
+        let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
+            continue;
+        };
+        let cap = if s < a.from {
+            (a.from - s + a.reach) / portable::tan(a.turn / 2.0)
+        } else if s > a.to {
+            (s - a.to + a.reach) / portable::tan(a.turn / 2.0)
+        } else {
+            a.radius
+        };
+        if cap < room[i][a.inside].0 {
+            room[i][a.inside] = (cap, Limit::Bend(a.radius));
+        }
+    }
+    // A street corner (a bend a side road starts at) may be tighter than the verge and the ground
+    // allow: inside it the verge ends, and the ground is none, where the ground of the two legs
+    // meets, so that the road's inner edge keeps a small arc of its own.
+    for (i, &s) in along.iter().enumerate() {
+        let Some(a) = zone_of[i].map(|a| centre.arcs[a]).filter(|a| a.street) else {
+            continue;
+        };
+        let side = a.inside;
+        let (cap, _) = room[i][side];
+        if cap >= inner[i][side] + LEAST_GROUND {
+            continue;
+        }
+        let walk = if cross[i].sides[side].present {
+            cross[i].sides[side].width
+        } else {
+            0.0
+        };
+        let edge = cross[i].half + walk;
+        if cap < edge + STREET_EDGE.min(a.radius - cross[i].half) {
+            return Err(EditError::new(format!(
+                "{label} bends with a radius of {:.1} m, {:.0} m along it: a street corner needs the road's half width ({:.1} m) and its sidewalk, plus {STREET_EDGE:.0} m",
+                a.radius,
+                s.clamp(0.0, length),
+                cross[i].half
+            )));
+        }
+        inner[i][side] = inner[i][side].min(cap);
+        cross[i].ground[side] = 0.0;
+    }
+    let skirts: Vec<f64> = cross.iter().map(|c| c.ground[0].max(c.ground[1])).collect();
+    let reach_all = widest
+        .iter()
+        .zip(&skirts)
+        .map(|(w, g)| w + g)
+        .fold(0.0, f64::max);
     let squares = Squares::new(&places);
     let mid: Vec<f64> = along.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
     for i in 0..n {
-        let reach_most = widest[i] + SKIRT;
+        let reach_most = widest[i] + skirts[i];
         let least_between = 2.0 * (widest[i] + LEAST_GROUND) + 8.0;
         // The nearest other part of the road each side (the side the part lies on has the room cut).
         let a = side_of(ways[i]);
@@ -1309,6 +1542,9 @@ pub(super) fn lay(
         for j in squares.near(places[i], 2.0 * reach_all + 8.0) {
             let way = (along[i] - mid[j]).abs();
             if way < least_between {
+                continue;
+            }
+            if zone_of[i].is_some() && zone_of[i] == zone_of[j] {
                 continue;
             }
             let there = segment_nearest(places[i], places[j], places[j + 1]);
@@ -1323,9 +1559,9 @@ pub(super) fn lay(
         }
         for side in 0..2 {
             if let Some((d, at)) = nearest[side]
-                && d / 2.0 + OVERLAP < room[i][side].0
+                && d / 2.0 < room[i][side].0
             {
-                room[i][side] = (d / 2.0 + OVERLAP, Limit::Near(d, at));
+                room[i][side] = (d / 2.0, Limit::Near(d, at));
             }
         }
     }
@@ -1334,7 +1570,8 @@ pub(super) fn lay(
         for side in 0..2 {
             let (cap, why) = room[i][side];
             let inner = inner[i][side];
-            if cap < inner + LEAST_GROUND {
+            let want = cross[i].ground[side];
+            if cap < inner + LEAST_GROUND.min(want) {
                 return Err(EditError::new(match why {
                     Limit::Bend(radius) => format!(
                         "{label} bends with a radius of {radius:.1} m, {:.0} m along it: the road and its verge need a radius of {:.1} m",
@@ -1350,9 +1587,21 @@ pub(super) fn lay(
                     Limit::Free => format!("{label}: no room for the road at {:.0} m", along[i]),
                 }));
             }
-            ground[i][side] = (cap.min(inner + SKIRT) - inner).clamp(LEAST_GROUND, SKIRT);
+            ground[i][side] = (cap.min(inner + want) - inner).clamp(LEAST_GROUND.min(want), want);
         }
     }
+    clip_crossings(
+        &zone_of,
+        label,
+        length,
+        &CutLines {
+            places: &places,
+            ways: &ways,
+            along: &along,
+            inner: &inner,
+        },
+        &mut ground,
+    )?;
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
     // room for.
@@ -1456,6 +1705,123 @@ pub(super) fn lay(
         water_points,
         water_faces,
     })
+}
+
+/// Where the cuts across a road are: their places, directions, ways along and where each side's
+/// verge ends.
+#[derive(Clone, Copy)]
+struct CutLines<'a> {
+    places: &'a [V2],
+    ways: &'a [V2],
+    along: &'a [f64],
+    inner: &'a [[f64; 2]],
+}
+
+/// The ground of cuts whose lines across the road cross each other is cut short where they cross
+/// (a bend's inside, where the ground of the legs meets): each cut's ground ends at the nearest
+/// place another cut's line crosses it, so the ground of two parts of the road meets along the
+/// line between them and no place has two faces. A cut with no room left for the verge and a metre
+/// of ground is refused.
+fn clip_crossings(
+    zone_of: &[Option<usize>],
+    label: &str,
+    length: f64,
+    cuts: &CutLines,
+    ground: &mut [[f64; 2]],
+) -> Result<(), EditError> {
+    let CutLines {
+        places,
+        ways,
+        along,
+        inner,
+    } = *cuts;
+    let n = places.len();
+    // The line across each cut, from the negative side's end to the positive side's.
+    let ends: Vec<[V2; 2]> = (0..n)
+        .map(|i| {
+            let a = side_of(ways[i]);
+            let far = |side: usize| inner[i][side] + ground[i][side];
+            [
+                [places[i][0] - a[0] * far(1), places[i][1] - a[1] * far(1)],
+                [places[i][0] + a[0] * far(0), places[i][1] + a[1] * far(0)],
+            ]
+        })
+        .collect();
+    let reach: f64 = ground
+        .iter()
+        .zip(inner)
+        .map(|(g, w)| (g[0] + w[0]).max(g[1] + w[1]))
+        .fold(0.0, f64::max);
+    let squares = Squares::new(places);
+    // The least length each side of each cut allows, and what limits it.
+    let mut limit: Vec<[(f64, Option<usize>); 2]> = vec![[(f64::INFINITY, None); 2]; n];
+    for i in 0..n {
+        let a = side_of(ways[i]);
+        let mut seen: Vec<usize> = Vec::new();
+        for j in squares.near(places[i], 2.0 * reach + 8.0) {
+            for k in [j, j + 1] {
+                if k == i || seen.contains(&k) || (zone_of[i].is_some() && zone_of[i] == zone_of[k])
+                {
+                    continue;
+                }
+                seen.push(k);
+                let (p, d) = (places[i], sub(ends[i][1], ends[i][0]));
+                let (q, e) = (ends[k][0], sub(ends[k][1], ends[k][0]));
+                let denom = d[0] * e[1] - d[1] * e[0];
+                if denom.abs() < 1.0e-9 * (dist([0.0, 0.0], d) * dist([0.0, 0.0], e)) {
+                    continue;
+                }
+                let from = sub(q, ends[i][0]);
+                let t = (from[0] * e[1] - from[1] * e[0]) / denom;
+                let u = (from[0] * d[1] - from[1] * d[0]) / denom;
+                if !(0.0..=1.0).contains(&t) || !(0.0..=1.0).contains(&u) {
+                    continue;
+                }
+                let x = [ends[i][0][0] + d[0] * t, ends[i][0][1] + d[1] * t];
+                let offset = (x[0] - p[0]) * a[0] + (x[1] - p[1]) * a[1];
+                let side = usize::from(offset < 0.0);
+                // Where the other cut's line crosses mine, and on which of its sides.
+                let ak = side_of(ways[k]);
+                let theirs = (x[0] - places[k][0]) * ak[0] + (x[1] - places[k][1]) * ak[1];
+                let their_side = usize::from(theirs < 0.0);
+                let mine_in = offset.abs() < inner[i][side];
+                let theirs_in = theirs.abs() < inner[k][their_side];
+                let reach_here = match (mine_in, theirs_in) {
+                    // My ground is cut short before it enters the other cut's road and verge.
+                    (false, true) => {
+                        let slant = (unit(d)[0] * ak[0] + unit(d)[1] * ak[1]).abs();
+                        offset.abs() - (inner[k][their_side] - theirs.abs()) / slant.max(1.0e-3)
+                    }
+                    // The other cut's ground is the one cut short there.
+                    (true, false) => continue,
+                    (true, true) | (false, false) => offset.abs(),
+                };
+                if reach_here < limit[i][side].0 {
+                    limit[i][side] = (reach_here, Some(k));
+                }
+            }
+        }
+    }
+    for i in 0..n {
+        for side in 0..2 {
+            let (cap, other) = limit[i][side];
+            let Some(k) = other else { continue };
+            if cap >= inner[i][side] + ground[i][side] {
+                continue;
+            }
+            if cap < inner[i][side] + LEAST_GROUND {
+                return Err(EditError::new(format!(
+                    "{label} comes within {:.1} m of itself, {:.0} m and {:.0} m along it: two parts of the road need {:.1} m between them",
+                    dist(places[i], places[k]),
+                    along[i].clamp(0.0, length),
+                    along[k].clamp(0.0, length),
+                    2.0 * (inner[i][side] + LEAST_GROUND)
+                )));
+            }
+            ground[i][side] = cap - inner[i][side];
+        }
+    }
+    Ok(())
 }
 
 /// What the ground of cut `s` has of the road's fords (`cross_section`): none for a road with no
@@ -1590,10 +1956,7 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
             ));
         }
     };
-    let mut preps = roads
-        .iter()
-        .map(|(line, road)| Prep::new(line, road))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut preps = preps_of(roads)?;
     let label = preps[main].label.clone();
     let length = preps[main].length;
     let span = (length / CHECKPOINT_STEP).round() as usize;
@@ -2559,7 +2922,10 @@ mod tests {
                 kerb: 150,
                 width: 2000,
                 look: section_look(0x60),
+                kerb_look: None,
             },
+            ground_right: super::super::road_sections::DEFAULT_GROUND,
+            ground_left: super::super::road_sections::DEFAULT_GROUND,
         }
     }
 
@@ -2971,7 +3337,7 @@ mod tests {
             (
                 "hairpin",
                 hairpin(),
-                (0x1300_15a0_1a34_7c2a, 0xcb8d_d4b1_60ce_a2a0, 502, 392),
+                (0x01d5_bb2d_7d57_83fb, 0xcb8d_d4b1_60ce_a2a0, 530, 420),
             ),
             (
                 "hills",
@@ -3377,5 +3743,209 @@ mod tests {
                 assert!((h - level).abs() < 1.0e-3);
             }
         }
+    }
+
+    /// The faces of a road built, as the faces the overlap and gap finders are given.
+    fn road_faces(made: &Built) -> Vec<u32> {
+        (0..made.bands.len() as u32).collect()
+    }
+
+    /// The overlaps among the road's faces.
+    fn doubled(made: &Built) -> Vec<super::super::overlaps::Overlap> {
+        super::super::overlaps::overlaps(&made.image, (0.0, 0.0), 1.0e6, &road_faces(made))
+    }
+
+    /// The gaps along the road's faces that are nearer than `far` metres to its centre line (the
+    /// ground's outer edge is open by its nature).
+    fn gaps_near_the_road(made: &Built, l: &Line, far: f64) -> Vec<super::super::gaps::Gap> {
+        let centre = lines_path(l);
+        let near = |p: [f64; 3]| {
+            centre
+                .windows(2)
+                .map(|w| dist([p[0], p[2]], segment_nearest([p[0], p[2]], w[0], w[1])))
+                .fold(f64::MAX, f64::min)
+        };
+        super::super::gaps::gaps(&made.image, (0.0, 0.0), 1.0e6, &road_faces(made))
+            .into_iter()
+            .filter(|g| near(g.from) < far || near(g.to) < far)
+            .collect()
+    }
+
+    fn lines_path(l: &Line) -> Vec<V2> {
+        super::super::lines::curve(&l.points)
+    }
+
+    /// Six points: a straight run east, then a corner of `turn` degrees at the fifth and a leg on;
+    /// the corner has `radius` metres if given.
+    fn corner(turn: f64, radius: Option<f64>) -> Line {
+        let mut l = line(&[(0, 0), (40, 0), (80, 0), (120, 0), (160, 0)]);
+        let a = turn.to_radians();
+        l.points.push(LinePoint::new(
+            160_000 + (80_000.0 * portable::cos(a)).round() as i32,
+            (80_000.0 * portable::sin(a)).round() as i32,
+        ));
+        l.points[4].radius = radius.map(|r| (r * 1000.0).ceil() as i32);
+        l
+    }
+
+    #[test]
+    fn a_bend_with_a_radius_is_clean_ground_for_any_turn() {
+        for turn in [90.0, 100.0, 120.0, 150.0] {
+            let l = corner(turn, Some(10.0));
+            let made = built(&l);
+            assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
+            assert_eq!(
+                gaps_near_the_road(&made, &l, 30.0),
+                vec![],
+                "turn {turn}: gaps"
+            );
+        }
+        let l = corner(100.0, Some(30.0));
+        let made = built(&l);
+        assert_eq!(doubled(&made), vec![]);
+        assert_eq!(gaps_near_the_road(&made, &l, 30.0), vec![]);
+    }
+
+    #[test]
+    fn a_bend_of_least_radius_and_a_hairpin_have_no_doubled_faces() {
+        let least = least_radius(&settings());
+        let l = corner(100.0, Some(least));
+        assert_eq!(doubled(&built(&l)), vec![]);
+        let l = hairpin();
+        // (A hairpin made by the spline leaves a small hole in the ground at the bend's centre.)
+        assert_eq!(doubled(&built(&l)), vec![]);
+        // A bend of 170 degrees round the least radius, the legs 30 m apart at the far end.
+        let mut u = line(&[(0, 0), (150, 0), (2, 26)]);
+        u.points[1].radius = Some((least * 1000.0).ceil() as i32);
+        let made = built(&u);
+        assert_eq!(doubled(&made), vec![]);
+        assert_eq!(gaps_near_the_road(&made, &u, 30.0), vec![]);
+    }
+
+    #[test]
+    fn a_radius_below_the_least_is_refused_with_the_least_stated() {
+        let l = corner(100.0, Some(9.0));
+        let why = build(&l, &settings()).unwrap_err().0;
+        assert!(why.contains("point 5") && why.contains("9.5"), "{why}");
+    }
+
+    #[test]
+    fn legs_too_short_for_the_arc_are_refused() {
+        let l = corner(100.0, Some(60.0));
+        let why = build(&l, &settings()).unwrap_err().0;
+        assert!(why.contains("point 5") && why.contains("straight"), "{why}");
+    }
+
+    #[test]
+    fn the_arc_is_tangent_to_its_legs_and_the_point_is_on_it() {
+        let l = corner(100.0, Some(10.0));
+        let poly = lines_path(&l);
+        // The straight leg runs along z = 0 up to the arc's start (160 - 10 tan 50 degrees).
+        let reach = 10.0 * portable::tan(50.0f64.to_radians());
+        assert!(
+            poly.iter()
+                .any(|p| (p[0] - (160.0 - reach)).abs() < 1e-3 && p[1].abs() < 1e-3)
+        );
+        assert!(
+            poly.iter()
+                .all(|p| p[1].abs() < 1e-9 || p[0] > 160.0 - reach - 1e-6 || p[1] > 10.0)
+        );
+        let centre = Centre::of(&l.points).unwrap();
+        let at = centre.along[*centre.point_vertex.get(4).unwrap()];
+        let arc = centre.arcs[0];
+        assert!(arc.from < at && at < arc.to);
+        assert!((arc.to - arc.from - 10.0 * 100.0f64.to_radians()).abs() < 0.05);
+    }
+
+    /// The owner's street: the main road runs east along `corner`'s legs and turns `turn` degrees at
+    /// point 5 with `radius`; a side road starts at point 5 and goes straight on east for 60 m.
+    fn street(turn: f64, radius: f64) -> (Line, Line) {
+        let main = corner(turn, Some(radius));
+        let mut side = line(&[(160, 0), (220, 0)]);
+        side.id = 2;
+        let mut road = settings();
+        road.main = false;
+        side.spec = Spec::Road(road);
+        (main, side)
+    }
+
+    #[test]
+    fn a_side_road_at_a_street_corner_is_laid_on_the_bends_arc_without_doubled_faces() {
+        // The corner is tighter than a free bend may be (6 m for a 4 m half width): only a side road
+        // starting there allows it.
+        for (turn, radius) in [(100.0, 6.0), (120.0, 6.0), (100.0, 10.0)] {
+            let (main, side) = street(turn, radius);
+            let mut road = settings();
+            road.main = false;
+            let made = build_stage(&[(&main, settings()), (&side, road)])
+                .unwrap_or_else(|e| panic!("turn {turn} radius {radius}: {e}"));
+            assert_eq!(doubled(&made), vec![], "turn {turn} radius {radius}");
+        }
+        let main = corner(100.0, Some(6.0));
+        let why = build(&main, &settings()).unwrap_err().0;
+        assert!(
+            why.contains("point 5") && why.contains("9.5") && why.contains("side road"),
+            "{why}"
+        );
+        let (main, side) = street(100.0, 5.0);
+        let mut road = settings();
+        road.main = false;
+        let why = build_stage(&[(&main, settings()), (&side, road)])
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("6.0") && why.contains("street corner"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_side_road_too_slantwise_to_a_street_corner_is_refused_with_the_angle() {
+        // A bend of 60 degrees: the side road straight on meets the road's middle at 30 degrees.
+        let (main, side) = street(60.0, 10.0);
+        let mut road = settings();
+        road.main = false;
+        let why = build_stage(&[(&main, settings()), (&side, road)])
+            .unwrap_err()
+            .0;
+        assert!(
+            why.contains("30 degrees") || why.contains("degrees"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_section_can_narrow_the_ground_to_none_without_doubled_faces() {
+        let mut l = line(&[(0, 0), (400, 0)]);
+        let mut narrow = RoadSection::of_road(&settings());
+        narrow.ground_right = 0;
+        narrow.ground_left = 8_000;
+        l.points[0].section = None;
+        l.points.insert(1, LinePoint::new(200_000, 0));
+        l.points[1].section = Some(narrow);
+        let made = built(&l);
+        assert_eq!(doubled(&made), vec![]);
+        // Past the section's ease the ground has the width asked for: none on the right, 8 m on the left.
+        let at = |x: f64| -> Vec<[f64; 3]> {
+            (0..made.image.points.len())
+                .map(|p| metres(&made.image, p as u32))
+                .filter(|p| (p[0] - x).abs() < 1e-3)
+                .collect()
+        };
+        let cut = at(300.0);
+        let zs: Vec<f64> = cut.iter().map(|p| p[2]).collect();
+        let (lowest, highest) = (
+            zs.iter().copied().fold(f64::MAX, f64::min),
+            zs.iter().copied().fold(f64::MIN, f64::max),
+        );
+        // The verge's edge is 8 m from the middle; the ground goes on 8 m one way and none the other.
+        assert!(
+            (lowest + 16.0).abs() < 1e-3 || (highest - 16.0).abs() < 1e-3,
+            "{zs:?}"
+        );
+        assert!(
+            (lowest.abs() - 8.0).abs() < 1e-3 || (highest.abs() - 8.0).abs() < 1e-3,
+            "{zs:?}"
+        );
     }
 }
