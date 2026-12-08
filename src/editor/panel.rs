@@ -347,23 +347,28 @@ pub(super) fn save_stage(
     put_stage(editor, name, display, file, new, lines, map.as_deref())
 }
 
-/// The route map of the stage's road line, when it has one that was applied (the course on the
-/// editor is what the line made, so the map is the line's).
+/// The route map of the stage's road lines, when they were applied (the course on the editor is what
+/// they made, so the map is the main road's).
 fn road_map(editor: &Editor) -> Result<Option<Vec<u8>>, String> {
     use rc2k_core::stage_edit::lines::Spec;
-    let Some((line, Spec::Road(road))) = editor
-        .session
-        .lines()
-        .iter()
-        .find(|l| matches!(l.spec, Spec::Road(_)))
-        .map(|l| (l, l.spec))
-    else {
-        return Ok(None);
-    };
-    if !line.is_built() {
+    let roads = super::lines::road_lines(editor);
+    if roads.is_empty()
+        || roads
+            .iter()
+            .filter(|l| l.points.len() >= 2)
+            .any(|l| !l.is_built())
+    {
         return Ok(None);
     }
-    rc2k_core::stage_edit::road_line::build(line, &road)
+    let built: Vec<_> = roads
+        .iter()
+        .filter(|l| l.points.len() >= 2 && l.is_built())
+        .filter_map(|&l| match l.spec {
+            Spec::Road(r) => Some((l, r)),
+            _ => None,
+        })
+        .collect();
+    rc2k_core::stage_edit::road_line::build_stage(&built)
         .map(|built| Some(built.map))
         .map_err(|e| e.0)
 }

@@ -235,6 +235,15 @@ impl Along {
         self.starts.is_empty() && self.base.sidewalks.sides == Sides::None
     }
 
+    /// Whether the road has sidewalks anywhere.
+    pub fn has_sidewalks(&self) -> bool {
+        self.base.sidewalks.sides != Sides::None
+            || self
+                .starts
+                .iter()
+                .any(|st| st.section.sidewalks.sides != Sides::None)
+    }
+
     /// The most a cut across the road may be from the next where `s` is within a section's ease (a
     /// few cuts to a ease, so that a ramp is not a step), if it is.
     pub fn ease_step(&self, s: f64) -> Option<f64> {
@@ -339,6 +348,7 @@ mod tests {
             half_width: 4000,
             verge_width: 3000,
             split_every: 240_000,
+            main: true,
         }
     }
 

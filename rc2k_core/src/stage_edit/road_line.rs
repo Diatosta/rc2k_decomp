@@ -36,6 +36,7 @@ use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
+use super::road_junction::{self, Plan};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::route_map::{self, RouteDrawn};
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,8 @@ const MOST_FACE_SPAN: f64 = 30.0;
 /// The most turn between two cuts, in radians, and the least and the most distance between cuts.
 const MOST_TURN: f64 = 0.25;
 const LEAST_CUT: f64 = 1.0;
+/// A cut laid for a junction is not laid within this of another, in metres.
+const FORCED_GAP: f64 = 0.25;
 /// The most cuts a road has (seven faces each).
 const MOST_CUTS: usize = 40_000;
 /// The metres over which the direction is taken, and the bend measured.
@@ -99,6 +102,19 @@ pub struct Road {
     pub verge_width: i32,
     /// The spacing of the splits, in millimetres.
     pub split_every: i32,
+    /// Whether this is the stage's main road (one per stage: the route, the timed places, the
+    /// cameras, the map and the computer drivers' line are its); a road that is not is a secondary
+    /// road, laid with no route, which joins the roads it meets (`road_junction`).
+    #[serde(default = "is_main_by_default", skip_serializing_if = "is_main")]
+    pub main: bool,
+}
+
+fn is_main_by_default() -> bool {
+    true
+}
+
+fn is_main(main: &bool) -> bool {
+    *main
 }
 
 impl Default for Road {
@@ -110,6 +126,7 @@ impl Default for Road {
             half_width: 4000,
             verge_width: 4000,
             split_every: 240_000,
+            main: true,
         }
     }
 }
@@ -178,18 +195,18 @@ pub struct Built {
     pub splits: usize,
 }
 
-type V2 = [f64; 2];
+pub(super) type V2 = [f64; 2];
 
-fn sub(a: V2, b: V2) -> V2 {
+pub(super) fn sub(a: V2, b: V2) -> V2 {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn dist(a: V2, b: V2) -> f64 {
+pub(super) fn dist(a: V2, b: V2) -> f64 {
     let d = sub(a, b);
     (d[0] * d[0] + d[1] * d[1]).sqrt()
 }
 
-fn unit(v: V2) -> V2 {
+pub(super) fn unit(v: V2) -> V2 {
     let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
     if n == 0.0 {
         [1.0, 0.0]
@@ -199,7 +216,7 @@ fn unit(v: V2) -> V2 {
 }
 
 /// The side of the way the cross-section's positive offsets are on.
-fn side_of(t: V2) -> V2 {
+pub(super) fn side_of(t: V2) -> V2 {
     [-t[1], t[0]]
 }
 
@@ -216,10 +233,11 @@ fn segment_nearest(p: V2, a: V2, b: V2) -> V2 {
 }
 
 /// The road's centre line as a function of the way along it, with a straight run before and after.
-struct Centre {
+#[derive(Clone, Debug)]
+pub(super) struct Centre {
     poly: Vec<V2>,
     along: Vec<f64>,
-    total: f64,
+    pub(super) total: f64,
     head: V2,
     tail: V2,
 }
@@ -249,7 +267,7 @@ impl Centre {
 
     /// The place `s` metres along the road (before the first point and after the last it is on the
     /// straight the road starts and ends in).
-    fn at(&self, s: f64) -> V2 {
+    pub(super) fn at(&self, s: f64) -> V2 {
         if s <= 0.0 {
             let p = self.poly[0];
             return [p[0] + self.head[0] * s, p[1] + self.head[1] * s];
@@ -266,7 +284,7 @@ impl Centre {
         [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
     }
 
-    fn tangent(&self, s: f64) -> V2 {
+    pub(super) fn tangent(&self, s: f64) -> V2 {
         unit(sub(self.at(s + TANGENT_REACH), self.at(s - TANGENT_REACH)))
     }
 
@@ -286,15 +304,16 @@ impl Centre {
 
 /// The road's height as a function of the way along it: a monotone cubic through the knots (the
 /// places the line's points fix), level before the first and after the last.
-struct Profile {
+#[derive(Clone, Debug)]
+pub(super) struct Profile {
     /// The knots: the way along, the height in metres. Strictly ascending along.
-    knots: Vec<(f64, f64)>,
+    pub(super) knots: Vec<(f64, f64)>,
     /// The slope at each knot.
     slopes: Vec<f64>,
 }
 
 impl Profile {
-    fn new(knots: Vec<(f64, f64)>) -> Self {
+    pub(super) fn new(knots: Vec<(f64, f64)>) -> Self {
         let n = knots.len();
         let secant = |k: usize| (knots[k + 1].1 - knots[k].1) / (knots[k + 1].0 - knots[k].0);
         let mut slopes = vec![0.0; n];
@@ -320,7 +339,7 @@ impl Profile {
         Some(self.knots.partition_point(|k| k.0 <= s) - 1)
     }
 
-    fn at(&self, s: f64) -> f64 {
+    pub(super) fn at(&self, s: f64) -> f64 {
         let Some(k) = self.segment(s) else {
             return match (self.knots.first(), self.knots.last()) {
                 (Some(first), _) if s <= first.0 => first.1,
@@ -397,10 +416,11 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
 /// A way along the road where its sections change is cut twice (the end of the stretch before it and
 /// the start of the next, which have their own looks and layout), and a cut never lies beyond one.
-fn cuts(
+pub(super) fn cuts(
     centre: &Centre,
     profile: &Profile,
     sections: &Along,
+    plan: &Plan,
     from: f64,
     to: f64,
     step: f64,
@@ -409,6 +429,11 @@ fn cuts(
         .breaks()
         .into_iter()
         .filter(|&b| b > from && b < to)
+        .collect();
+    let forced: Vec<f64> = plan
+        .breaks()
+        .into_iter()
+        .filter(|&b| b > from + FORCED_GAP && b < to - FORCED_GAP)
         .collect();
     let mut out = vec![from];
     while out[out.len() - 1] < to - 1.0e-9 {
@@ -428,9 +453,20 @@ fn cuts(
         if let Some(fine) = sections.ease_step(s) {
             reach = reach.min(fine);
         }
+        // Where roads meet the cut is finer, and cuts are laid where their edges meet.
+        if let Some(fine) = plan.fine_step(s) {
+            reach = reach.min(fine);
+        }
         let mut next = s + reach.max(LEAST_CUT);
         if next > to - LEAST_CUT * 0.5 {
             next = to;
+        }
+        if let Some(f) = forced
+            .iter()
+            .copied()
+            .find(|&f| f > s + FORCED_GAP && f <= next + 1.0e-9)
+        {
+            next = f;
         }
         let at_break = breaks
             .iter()
@@ -689,42 +725,117 @@ fn timed_places(
     Ok(places)
 }
 
-/// The road line `line` built as a stage's course with the settings `road`. Refused, with the
-/// reason: a line or settings that cannot make a road, a road too long or too short for a stage, a
-/// bend with no room for the verge, a road that comes too near itself, one that makes more faces than
-/// the game holds.
-pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
-    let label = line.label();
-    if let Some(why) = line.problem() {
-        return Err(EditError::new(why));
+/// A face of a road laid: its corners (points of the road's own list; a triangle repeats the last),
+/// the look it is made with and what band of the cross-section it is.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LaidFace {
+    pub corners: [u32; 4],
+    pub look: Look,
+    pub band: Band,
+}
+
+/// A road laid as points and faces, before the stage is put together.
+#[derive(Clone, Debug)]
+pub(super) struct Laid {
+    pub points: Vec<Point>,
+    pub faces: Vec<LaidFace>,
+    /// The face that is the road after each cut (none after the last, or between the two cuts at
+    /// one place).
+    pub road_face: Vec<Option<usize>>,
+    /// The way along the road of each cut.
+    pub along: Vec<f64>,
+}
+
+/// A road ready to be laid: its line's curve, height profile and sections.
+#[derive(Clone, Debug)]
+pub(super) struct Prep {
+    pub label: String,
+    pub road: Road,
+    pub centre: Centre,
+    pub profile: Profile,
+    pub sections: Along,
+    pub length: f64,
+}
+
+impl Prep {
+    pub(super) fn new(line: &Line, road: &Road) -> Result<Self, EditError> {
+        let label = line.label();
+        if let Some(why) = line.problem() {
+            return Err(EditError::new(why));
+        }
+        let points: Vec<LinePoint> = line
+            .points
+            .iter()
+            .map(|p| LinePoint { smooth: true, ..*p })
+            .collect();
+        let centre = Centre::new(curve(&points))
+            .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
+        let profile = profile_of(&points, &centre);
+        let sections = Along::new(road, &section_ways(&points, &centre));
+        let length = centre.total;
+        Ok(Self {
+            label,
+            road: *road,
+            centre,
+            profile,
+            sections,
+            length,
+        })
     }
-    let points: Vec<LinePoint> = line
-        .points
-        .iter()
-        .map(|p| LinePoint { smooth: true, ..*p })
-        .collect();
-    let centre = Centre::new(curve(&points))
-        .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
-    let profile = profile_of(&points, &centre);
-    let sections = Along::new(road, &section_ways(&points, &centre));
-    let length = centre.total;
-    let span = (length / CHECKPOINT_STEP).round() as usize;
-    if !(LEAST_SPAN..=MOST_SPAN).contains(&span) {
-        return Err(EditError::new(format!(
-            "{label} is {length:.0} m long: a stage's road is {:.0} m to {:.0} m",
-            LEAST_SPAN as f64 * CHECKPOINT_STEP,
-            MOST_SPAN as f64 * CHECKPOINT_STEP
-        )));
-    }
-    let step = length / span as f64;
-    let count = RUN_UP + span + RUN_OUT + 1;
-    let from = -(RUN_UP as f64) * step;
-    let to = length + RUN_OUT as f64 * step;
-    let along = cuts(&centre, &profile, &sections, from, to, step)?;
+}
+
+/// The metres between two cross-sections of a secondary road, about (the main road's are its
+/// checkpoints').
+fn secondary_step(length: f64) -> f64 {
+    length / (length / CHECKPOINT_STEP).round().max(1.0)
+}
+
+/// A place and a height as a point of the course (the height above nothing: the stage's flat
+/// height plus `up`).
+fn fixed_point(p: V2, up: f64) -> Point {
+    let unit_fixed = f64::from(UNIT);
+    [
+        (p[0] * unit_fixed).round() as i32,
+        ((f64::from(HEIGHT) + up) * unit_fixed).round() as i32,
+        (p[1] * unit_fixed).round() as i32,
+    ]
+}
+
+/// The road `prep` laid from the way `from` to the way `to` along it, cut across about `step`
+/// metres apart, as the plan the roads it meets make asks. Refused, with the reason: a climb too steep, a
+/// bend with no room for the verge, a road that comes too near itself, a face that would be too
+/// big.
+pub(super) fn lay(
+    prep: &Prep,
+    plan: &Plan,
+    from: f64,
+    to: f64,
+    step: f64,
+) -> Result<Laid, EditError> {
+    let Prep {
+        label,
+        road,
+        centre,
+        profile,
+        sections,
+        length,
+        ..
+    } = prep;
+    let length = *length;
+    let along = cuts(centre, profile, sections, plan, from, to, step)?;
     let n = along.len();
-    // The road at each cut: its looks and measures, and how far out each side's verge begins.
+    // The road at each cut: its looks and measures (the kerbs come down where roads meet), and how
+    // far out each side's verge begins.
     let cross: Vec<Cross> = (0..n)
-        .map(|i| sections.at(along[i], stretch_middle(&along, i)))
+        .map(|i| {
+            let mut c = sections.at(along[i], stretch_middle(&along, i));
+            let fade = plan.factors(along[i]);
+            for (side, f) in c.sides.iter_mut().zip(fade) {
+                side.kerb *= f;
+                side.width *= f;
+            }
+            c
+        })
         .collect();
     let inner: Vec<[f64; 2]> = cross
         .iter()
@@ -842,19 +953,9 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
     // room for.
-    let mut image = CourseImage {
-        header: header(),
-        points: Vec::with_capacity(n * POINTS + 2 * count + 4 * count / CAMERA_EVERY),
-        faces: Vec::with_capacity((n - 1) * BANDS + 2 * count),
-    };
+    let mut points: Vec<Point> = Vec::with_capacity(n * POINTS);
+    let mut faces: Vec<LaidFace> = Vec::with_capacity((n - 1) * BANDS);
     let unit_fixed = f64::from(UNIT);
-    let fixed = |p: V2, up: f64| -> Point {
-        [
-            (p[0] * unit_fixed).round() as i32,
-            ((f64::from(HEIGHT) + up) * unit_fixed).round() as i32,
-            (p[1] * unit_fixed).round() as i32,
-        ]
-    };
     // Where each cut's points and the faces after it begin, and which of those is the road.
     let mut first_point = Vec::with_capacity(n);
     let mut layouts: Vec<Layout> = Vec::with_capacity(n);
@@ -867,19 +968,16 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
             ground[i],
             rise[i] - f64::from(HEIGHT),
         );
-        first_point.push(image.points.len());
+        first_point.push(points.len());
         for &(o, up) in &layout.points {
-            image.points.push(fixed(
+            points.push(fixed_point(
                 [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
                 up,
             ));
         }
         layouts.push(layout);
     }
-    // The face that is the road after each cut (none after the last, or between the two cuts at
-    // one place).
-    let mut road_face: Vec<Option<u32>> = vec![None; n];
-    let mut bands: Vec<Band> = Vec::with_capacity((n - 1) * BANDS);
+    let mut road_face: Vec<Option<usize>> = vec![None; n];
     for (i, &way) in along.iter().enumerate().take(n - 1) {
         if along[i + 1] == way {
             // The end of one stretch and the start of the next, at one place: no faces between.
@@ -895,7 +993,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
                 at(i, band),
                 at(i + 1, band),
             ];
-            let place = |c: u32| image.points[c as usize];
+            let place = |c: u32| points[c as usize];
             // A band with no width where a ramp starts or ends is a triangle (or nothing).
             match (
                 place(corners[0]) == place(corners[2]),
@@ -906,12 +1004,8 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
                 (false, true) => corners = [corners[0], corners[1], corners[2], corners[2]],
                 (false, false) => {}
             }
-            let face = AddedFace::new(plain(look), corners, None).to_bytes();
             let bound = |axis: usize| {
-                let xs: Vec<i32> = corners
-                    .iter()
-                    .map(|&c| image.points[c as usize][axis])
-                    .collect();
+                let xs: Vec<i32> = corners.iter().map(|&c| points[c as usize][axis]).collect();
                 let (low, high) = (xs.iter().min().copied(), xs.iter().max().copied());
                 f64::from(high.unwrap_or(0) - low.unwrap_or(0)) / unit_fixed
             };
@@ -922,12 +1016,151 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
                 )));
             }
             if band == layout.road_band {
-                road_face[i] = Some(image.faces.len() as u32);
+                road_face[i] = Some(faces.len());
             }
-            bands.push(what);
-            image.faces.push(face);
+            faces.push(LaidFace {
+                corners,
+                look,
+                band: what,
+            });
         }
     }
+    Ok(Laid {
+        points,
+        faces,
+        road_face,
+        along,
+    })
+}
+
+/// The road line `line` built as a stage's course with the settings `road`. Refused, with the
+/// reason: a line or settings that cannot make a road, a road too long or too short for a stage, a
+/// bend with no room for the verge, a road that comes too near itself, one that makes more faces than
+/// the game holds.
+pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
+    build_stage(&[(line, *road)])
+}
+
+/// A stage's roads built as its course: the main road makes the route, the timed places, the
+/// cameras and the map, and every other road is laid beside it, joined to the roads it meets
+/// (`road_junction`). Refused, with the reason, as `build` refuses, and a stage with no main road
+/// or two, a road that comes too near another, a junction that cannot be made.
+pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
+    let mains: Vec<usize> = (0..roads.len()).filter(|&k| roads[k].1.main).collect();
+    let main = match mains.as_slice() {
+        [one] => *one,
+        [] => {
+            return Err(EditError::new(
+                "the stage has no main road: choose which road line is the main road",
+            ));
+        }
+        _ => {
+            return Err(EditError::new(
+                "the stage has more than one main road: only one road line is the main road, the others are secondary roads",
+            ));
+        }
+    };
+    let mut preps = roads
+        .iter()
+        .map(|(line, road)| Prep::new(line, road))
+        .collect::<Result<Vec<_>, _>>()?;
+    let label = preps[main].label.clone();
+    let length = preps[main].length;
+    let span = (length / CHECKPOINT_STEP).round() as usize;
+    if !(LEAST_SPAN..=MOST_SPAN).contains(&span) {
+        return Err(EditError::new(format!(
+            "{label} is {length:.0} m long: a stage's road is {:.0} m to {:.0} m",
+            LEAST_SPAN as f64 * CHECKPOINT_STEP,
+            MOST_SPAN as f64 * CHECKPOINT_STEP
+        )));
+    }
+    let step = length / span as f64;
+    let count = RUN_UP + span + RUN_OUT + 1;
+    // The ways each road is laid between and the cuts across it, about, apart.
+    let mut ranges: Vec<(f64, f64, f64)> = preps
+        .iter()
+        .enumerate()
+        .map(|(k, prep)| {
+            if k == main {
+                (
+                    -(RUN_UP as f64) * step,
+                    prep.length + RUN_OUT as f64 * step,
+                    step,
+                )
+            } else {
+                (0.0, prep.length, secondary_step(prep.length))
+            }
+        })
+        .collect();
+    let junctions = if roads.len() > 1 {
+        road_junction::plan(&mut preps, main, &mut ranges)?
+    } else {
+        road_junction::Junctions::none(1)
+    };
+    let laid = (0..preps.len())
+        .map(|k| {
+            let (from, to, step) = ranges[k];
+            lay(&preps[k], &junctions.plans[k], from, to, step)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let resolved = road_junction::resolve(&laid, &junctions.hosts)?;
+    let (centre, profile, road, along) = (
+        &preps[main].centre,
+        &preps[main].profile,
+        &preps[main].road,
+        &laid[main].along,
+    );
+    let n = along.len();
+    let mut image = CourseImage {
+        header: header(),
+        points: resolved.points.clone(),
+        faces: Vec::with_capacity(resolved.faces.len() + 2 * count + 4 * count / CAMERA_EVERY),
+    };
+    image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
+    let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
+    for face in &resolved.faces {
+        image
+            .faces
+            .push(AddedFace::new(plain(face.look), face.corners, None).to_bytes());
+        bands.push(face.band);
+    }
+    // The face under each cut: a road face that was split at a corner has several, one of which is
+    // under the middle of the road.
+    let road_face: Vec<Option<u32>> = laid[main]
+        .road_face
+        .iter()
+        .enumerate()
+        .map(|(cut, face)| {
+            let f = (*face)?;
+            let derived: Vec<usize> = (0..resolved.faces.len())
+                .filter(|&k| resolved.sources[k] == (main, f))
+                .collect();
+            let middle = preps[main]
+                .centre
+                .at(0.5 * (along[cut] + along[(cut + 1).min(along.len() - 1)]));
+            let under = derived.iter().copied().find(|&k| {
+                let corners = resolved.faces[k].corners;
+                let at = |c: u32| {
+                    let p = resolved.points[c as usize];
+                    [f64::from(p[0]), f64::from(p[2])]
+                };
+                let scale = f64::from(UNIT);
+                let m = [middle[0] * scale, middle[1] * scale];
+                road_junction::covers(
+                    &[
+                        at(corners[0]),
+                        at(corners[1]),
+                        at(corners[2]),
+                        at(corners[3]),
+                    ],
+                    corners[2] == corners[3],
+                    m,
+                )
+            });
+            under.or_else(|| derived.first().copied()).map(|k| k as u32)
+        })
+        .collect();
+    let fixed = fixed_point;
     // The route: the checkpoints of both ways, at `step` metres apart along the road.
     let checkpoint_way = |k: usize| (k as f64 - RUN_UP as f64) * step;
     // The road's face under a way along (the one after the last cut at or before it).
@@ -2155,5 +2388,53 @@ mod tests {
         assert!(!text.contains("built_from"));
         let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
         assert_eq!(back.into_line(0..0).unwrap(), old);
+    }
+
+    /// The check number of some bytes (FNV-1a, 64 bits).
+    fn fnv64(bytes: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in bytes {
+            h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+
+    #[test]
+    fn roads_made_before_secondary_roads_are_made_the_same_bytes() {
+        // (course, map, faces, banded faces) of the roads as they were laid before a stage could
+        // have secondary roads.
+        type Made = (u64, u64, usize, usize);
+        let golden: [(&str, Line, Made); 4] = [
+            (
+                "s",
+                s_bend(),
+                (0xd2d3_ea52_2e39_60dc, 0x81ff_60ac_746f_296d, 1157, 889),
+            ),
+            (
+                "hairpin",
+                hairpin(),
+                (0x1300_15a0_1a34_7c2a, 0xcb8d_d4b1_60ce_a2a0, 502, 392),
+            ),
+            (
+                "hills",
+                hills(),
+                (0xf2e1_128f_d991_70a2, 0x17ab_d5c6_fd2f_c7ec, 939, 721),
+            ),
+            (
+                "town",
+                gravel_town_gravel(),
+                (0xee11_a0c4_d48e_2237, 0x1d14_de3a_24ac_4108, 981, 793),
+            ),
+        ];
+        for (name, l, want) in golden {
+            let b = built(&l);
+            let got = (
+                fnv64(&b.image.pack()),
+                fnv64(&b.map),
+                b.image.faces.len(),
+                b.bands.len(),
+            );
+            assert_eq!(got, want, "the {name} road's bytes changed");
+        }
     }
 }
