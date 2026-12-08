@@ -186,15 +186,18 @@ fn length(a: Metres) -> f64 {
     dot(a, a).sqrt()
 }
 
-/// The share of the normal of the polygon (from its first three corners) that points up; `None`
-/// for a line.
+/// A triangle whose normal (twice its area, in square metres) is shorter than this has no plane.
+const SHORTEST_NORMAL: f64 = 1e-6;
+
+/// The share of the normal of the polygon that points up, the normal taken from the first of its
+/// triangles that has a plane (a quad with two corners at one place is a triangle: its first
+/// triangle is a line); `None` for a line.
 fn flatness(corners: &[Metres]) -> Option<f64> {
-    if corners.len() < 3 {
-        return None;
-    }
-    let normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
-    let l = length(normal);
-    (l > 0.0).then(|| normal[1].abs() / l)
+    triangles(corners).into_iter().find_map(|[a, b, c]| {
+        let normal = cross(sub(b, a), sub(c, a));
+        let l = length(normal);
+        (l > SHORTEST_NORMAL).then(|| normal[1].abs() / l)
+    })
 }
 
 /// The distance from `p` to the triangle `a b c`.
@@ -541,6 +544,23 @@ mod tests {
             found
                 .iter()
                 .any(|g| g.face == 1 && g.from[0] == 16.0 && g.to[0] == 16.0)
+        );
+    }
+
+    #[test]
+    fn a_quad_with_two_corners_at_one_place_is_a_flat_triangle_that_covers_its_neighbour() {
+        // The second quad's first two corners lie at one place (the builder's fans): a triangle
+        // whose first three corners are a line. It is flat all the same and closes the shared edge.
+        let mut image = straight(2, 0, 0);
+        image.points[5] = image.points[4];
+        let corners = face_metres(&image, 1);
+        assert!(flatness(&corners).unwrap() > 0.99);
+        let found = gaps(&image, (8.0, 0.0), 40.0, &[0, 1]);
+        assert!(
+            found
+                .iter()
+                .all(|g| !(g.face == 0 && g.from[0] == 8.0 && g.to[0] == 8.0)),
+            "{found:?}"
         );
     }
 
