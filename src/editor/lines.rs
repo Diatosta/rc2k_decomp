@@ -104,6 +104,8 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
+    /// The bend radius being dragged on its slider, in metres, until the button is let go.
+    radius_drag: Option<f32>,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
     /// The info records of the road line's three textures, by texture number, read where the
@@ -2558,21 +2560,28 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         field.build(&mut typed);
     }
     changed |= ui.is_item_deactivated_after_edit();
-    let mut dragged = typed.min(SLIDER_MOST_RADIUS) as f32;
+    let mut dragged = editor
+        .lines
+        .radius_drag
+        .unwrap_or(typed.min(SLIDER_MOST_RADIUS) as f32);
     ui.set_next_item_width(ui.current_font_size() * 14.0);
-    if ui.slider(
-        "##pointradiusslider",
-        0.0,
-        SLIDER_MOST_RADIUS as f32,
-        &mut dragged,
-    ) {
+    let moved = ui
+        .slider_config("Drag##pointradiusslider", 0.0f32, SLIDER_MOST_RADIUS as f32)
+        .try_display_format("%.1f m")
+        .is_ok_and(|slider| slider.build(&mut dragged));
+    if moved {
         // Between none and the least the slider rests at the least: a smaller radius is refused.
-        typed = f64::from(dragged);
-        if typed > 0.0 && typed < least {
-            typed = least;
+        let least = least as f32;
+        if dragged > 0.0 && dragged < least {
+            dragged = least;
         }
+        editor.lines.radius_drag = Some(dragged);
     }
-    changed |= ui.is_item_deactivated_after_edit();
+    if ui.is_item_deactivated_after_edit() {
+        typed = f64::from(dragged);
+        changed = true;
+        editor.lines.radius_drag = None;
+    }
     if changed {
         let mm = (typed * 1000.0).round().clamp(0.0, 1.0e9) as i32;
         edit(editor, |l, s| {

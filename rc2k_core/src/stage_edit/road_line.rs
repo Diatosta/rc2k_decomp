@@ -1548,9 +1548,10 @@ pub(super) fn lay(
             if cap < inner + LEAST_GROUND.min(want) {
                 return Err(EditError::new(match why {
                     Limit::Bend(radius) => format!(
-                        "{label} bends with a radius of {radius:.1} m, {:.0} m along it: the road and its verge need a radius of {:.1} m",
+                        "{label} bends with a radius of {radius:.1} m, {:.0} m along it: the road and its verge need a radius of {:.1} m (to make a tight corner, give its point a bend radius of at least {:.1} m)",
                         along[i].clamp(0.0, length),
-                        (inner + LEAST_GROUND) / INSIDE_SHARE
+                        (inner + LEAST_GROUND) / INSIDE_SHARE,
+                        cross[i].half + CORNER_EDGE
                     ),
                     Limit::Near(d, at) => format!(
                         "{label} comes within {d:.1} m of itself, {:.0} m and {:.0} m along it: two parts of the road need {:.1} m between them",
