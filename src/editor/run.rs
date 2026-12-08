@@ -40,8 +40,6 @@ static RELOAD: AtomicBool = AtomicBool::new(false);
 /// How long after the last edit the scene is made again, when the edits need it, in seconds.
 const RELOAD_AFTER: f64 = 1.2;
 
-/// The wall's height the panel starts with, in units.
-
 /// The stage the list was left on last: where it opens next time.
 static LAST: std::sync::Mutex<list::Choice> =
     std::sync::Mutex::new(list::Choice::Game(FIRST_STAGE));

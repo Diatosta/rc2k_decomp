@@ -253,8 +253,8 @@ pub fn bands_of_wall(
 
 #[cfg(test)]
 mod tests {
+    use super::super::image::FACE;
     use super::super::image::tests::straight;
-    use super::super::image::{FACE, dword};
     use super::*;
 
     fn ground_look() -> Look {

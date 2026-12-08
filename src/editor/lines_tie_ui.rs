@@ -33,12 +33,15 @@ enum Handle {
     Distance,
 }
 
+/// The stage's roads worked out for tied lines: the road line's number and its road each.
+type Worked = Arc<Vec<(u32, TieRoad)>>;
+
 /// What the Lines tool keeps for the lines tied to roads.
 #[derive(Default)]
 pub struct TieTool {
     /// The stage's roads worked out, with the check number of the road lines they were worked out
     /// from (found again when a road line changes).
-    roads: Option<(u64, Result<Arc<Vec<(u32, TieRoad)>>, String>)>,
+    roads: Option<(u64, Result<Worked, String>)>,
     pub drag: Option<TieDrag>,
 }
 
@@ -68,7 +71,7 @@ fn road_set(editor: &Editor) -> Vec<(Line, Road)> {
 }
 
 /// The stage's roads worked out for tied lines, as `(road line's number, road)`.
-pub(super) fn roads(editor: &mut Editor) -> Result<Arc<Vec<(u32, TieRoad)>>, String> {
+pub(super) fn roads(editor: &mut Editor) -> Result<Worked, String> {
     let set = road_set(editor);
     let key = set.iter().fold(0u64, |h, (l, _)| {
         h.wrapping_mul(1_000_003)
@@ -189,7 +192,7 @@ fn handle_places(tie: &Tie, road: &TieRoad) -> [[f64; 2]; 3] {
 
 /// The tie of the line being edited with the road it is tied to, when it is tied and the road is
 /// there.
-fn tied_current(editor: &mut Editor) -> Option<(Line, Tie, Arc<Vec<(u32, TieRoad)>>)> {
+fn tied_current(editor: &mut Editor) -> Option<(Line, Tie, Worked)> {
     let line = current(editor)?.clone();
     let tie = line.tie?;
     let roads = roads(editor).ok()?;
