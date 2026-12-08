@@ -12,6 +12,7 @@ use super::{help, item_panel};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::camera_view;
+use rc2k_program::editor::mode::HostEdits;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
 /// for (13 pixels); they grow with the font and never take more than a share of the display.
@@ -202,7 +203,10 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 (Tool::Line, "Lines", "5"),
                 (Tool::Sculpt, "Sculpt", "6"),
             ] {
-                let off = (tool == Tool::Sculpt && editor.program.is_some()).then_some(
+                let off = (tool == Tool::Sculpt
+                    && editor.program.is_some()
+                    && !editor.mode_takes(HostEdits::MOVE_CORNERS))
+                .then_some(
                     "a course a mod's program builds is changed by the mode's own entries, not by moving its points",
                 );
                 let chosen = super::greyed::unless(ui, off, || {

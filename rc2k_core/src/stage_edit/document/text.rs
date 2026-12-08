@@ -233,6 +233,57 @@ fn value_of(field: &Field, v: &toml::Value, assets: &Assets) -> Result<Value, Ed
     })
 }
 
+/// A document's text with the models and pictures other mods add given by their numbers (what
+/// `write_text` writes as ids), for a program that reads the file itself and knows no ids. `None`:
+/// the text is no document, or names nothing of the kind.
+pub fn numbered(text: &str, assets: &Assets) -> Option<String> {
+    if !text.contains("[[entry]]") || !(text.contains('@') || text.contains('/')) {
+        return None;
+    }
+    let mut table: toml::Table = text.parse().ok()?;
+    let mut changed = false;
+    let Some(toml::Value::Array(entries)) = table.get_mut("entry") else {
+        return None;
+    };
+    for entry in entries.iter_mut().filter_map(toml::Value::as_table_mut) {
+        for (_, value) in entry.iter_mut() {
+            let toml::Value::String(words) = &*value else {
+                continue;
+            };
+            // A model's id stands alone; a picture's is a word that begins with `@`.
+            if let Ok(number) = assets.number_of(Kind::Model, words) {
+                *value = toml::Value::Integer(i64::from(number));
+                changed = true;
+            } else if words.contains('@') {
+                let mut found = false;
+                let named: Vec<String> = words
+                    .split_whitespace()
+                    .map(|word| {
+                        word.split(':')
+                            .map(|part| match part.strip_prefix('@') {
+                                Some(id) => assets.number_of(Kind::Picture, id).map_or_else(
+                                    |_| part.to_owned(),
+                                    |n| {
+                                        found = true;
+                                        n.to_string()
+                                    },
+                                ),
+                                None => part.to_owned(),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(":")
+                    })
+                    .collect();
+                if found {
+                    *value = toml::Value::String(named.join(" "));
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed.then(|| table.to_string())
+}
+
 /// The entries a text holds, as `write_text` makes it. Refused, in words: text that is not TOML, a
 /// file of another format, mode or document, a kind that is not the mode's, a field that is not the
 /// kind's or is not what its type holds. The checks of the values' ranges and of the faces named are
@@ -467,5 +518,16 @@ mod tests {
                 .0;
             assert!(why.contains(what), "{what}: {why}");
         }
+    }
+
+    #[test]
+    fn a_text_that_names_nothing_added_is_left_as_it_is() {
+        let assets = Assets::default();
+        let text = "format = 1\n[[entry]]\nkind = 15\nobject = 146\npictures = \"999\"\n";
+        assert_eq!(numbered(text, &assets), None);
+        assert_eq!(numbered("not a document @ /", &assets), None);
+        // A name no mod in force holds is not a number: the text stays.
+        let named = "[[entry]]\nobject = \"pack/crate\"\npictures = \"@pack/checker\"\n";
+        assert_eq!(numbered(named, &assets), None);
     }
 }

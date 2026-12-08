@@ -35,6 +35,7 @@ pub mod rally_map;
 pub mod reference;
 pub mod road;
 pub mod road_map;
+pub mod sculpt_edit;
 pub mod selection;
 pub mod view;
 pub mod wear;
@@ -211,6 +212,9 @@ pub struct Report {
     /// The stages' walls beyond a joined end that stood over no land and were taken away
     /// (`floating::drop_unsupported`).
     pub floating_walls: usize,
+    /// The land corners at the feet of tree walls darkened as the stages' are, and those left for
+    /// want of any dark foot in the course to read the dark from (`shade::shade_feet`).
+    pub foot_shade: shade::Shaded,
     /// The edits that did not apply and were left out, as lines for the report (the line of the
     /// edit in the joins text and the reason), and how the others found their faces.
     pub edit_notes: Vec<String>,
@@ -253,6 +257,12 @@ impl Report {
             out.push(format!(
                 "  {} faces of the stages' walls beyond the joined ends, over no land, taken away",
                 self.floating_walls
+            ));
+        }
+        if self.foot_shade.corners > 0 || self.foot_shade.unmeasured > 0 {
+            out.push(format!(
+                "  {} land corners at tree walls' feet darkened as the stages' are ({} left: the course has no shade at its feet to read), {} faces cut along them",
+                self.foot_shade.corners, self.foot_shade.unmeasured, self.foot_shade.split_faces
             ));
         }
         for s in &self.stages {
@@ -1149,6 +1159,12 @@ pub fn build_rally(
     report.welded_points = stitch::weld_near_points(&mut combined, |face| made[face]);
     // No face of the builder's is half undrawn (a quad whose two triangles face opposite ways).
     bow_tie::unfold(&mut combined, |face| made[face]);
+    // Every tree wall's foot has the shade the stages' walls have: the builder's land at the foot
+    // is darkened, the second rows' and those at joins too.
+    // (The faces it cuts are the builder's, past the end of `made`.)
+    report.foot_shade = shade::shade_feet(&mut combined, |face| {
+        made.get(face).copied().unwrap_or(true)
+    });
     // The replay cameras: both sets along each road, a stage's whose view a road changed taken
     // away. The checkpoints' face numbers are no good after it.
     {

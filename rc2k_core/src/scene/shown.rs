@@ -79,6 +79,10 @@ pub fn texture_set(
     if object >= OBJECTS {
         return Err(SetError::TooHigh);
     }
+    // A slot borrowed from a car's block holds a scenery object, whatever the block's car is.
+    if crate::stage_edit::look::is_borrowed_slot(object) {
+        return Ok(0);
+    }
     let other = if !in_race {
         kind(object) == OTHER_WAY_KIND
     } else {
