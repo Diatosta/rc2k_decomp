@@ -426,7 +426,8 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     if let Some(origins) = origins {
         program.origins = Some(origins);
     }
-    let listed = if extras == program.extras {
+    // RC2K_FORCE_NEW_SCENE (a test hook): the new-scene path taken whatever the second phase did.
+    let listed = if extras == program.extras && std::env::var_os("RC2K_FORCE_NEW_SCENE").is_none() {
         rebuild_between(&program.base, &image).map_err(|e| e.0)
     } else {
         Err("the second phase changed the course's textures past the first 256".to_owned())
@@ -468,7 +469,19 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
             crate::program_log::log(&format!(
                 "editor: the second phase's course is shown by a new scene: {why}"
             ));
-            begin_again(editor, prepared.file);
+            // The second phase keeps the first phase's face numbers, so its file has the faces it
+            // added after the others, in no cell's run: packed again, they are drawn.
+            let file = match rc2k_core::stage_edit::image::CourseImage::repacked(&prepared.file) {
+                Ok(file) => file,
+                Err(why) => {
+                    crate::program_log::log(&format!(
+                        "editor: the second phase's course could not be packed again: {}",
+                        why.0
+                    ));
+                    prepared.file
+                }
+            };
+            begin_again(editor, file);
             Ok("scene made again")
         }
     }
