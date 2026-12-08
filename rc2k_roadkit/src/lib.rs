@@ -22,6 +22,7 @@ pub mod shade;
 pub mod sides;
 pub mod stage_map;
 pub mod stitch;
+pub mod twins;
 pub mod wall_ends;
 
 /// The maths, the same on every machine (`portable`): the road's and the layout's numbers do not
