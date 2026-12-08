@@ -657,6 +657,17 @@ impl Session {
         faces: &[u32],
         change: impl Fn(Look) -> Look,
     ) -> Result<Changed, EditError> {
+        self.change_looks_each(image, faces, |_, _, look| Ok(change(look)))
+    }
+
+    /// `change_looks` where the change may depend on the face (its number and bytes) and may
+    /// refuse (the reason then refuses the whole step, nothing changed).
+    pub fn change_looks_each(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+        change: impl Fn(u32, &FaceBytes, Look) -> Result<Look, EditError>,
+    ) -> Result<Changed, EditError> {
         let mut steps = Vec::new();
         for &face in faces {
             let Some(bytes) = image.faces.get(face as usize) else {
@@ -668,7 +679,7 @@ impl Session {
                 )));
             }
             let before = Look::of(bytes);
-            let after = change(before);
+            let after = change(face, bytes, before)?;
             if after.kind >= 0x10 {
                 return Err(EditError::new("a drawn face's type byte stays below 0x10"));
             }
