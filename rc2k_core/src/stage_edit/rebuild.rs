@@ -7,9 +7,9 @@
 //! that does not keep the numbers is not an edit list: the editor then begins again from its course.
 
 use super::EditError;
-use super::edits::{Base, EditList, LookChange, PointMove, removal_key};
+use super::edits::{Base, EditList, LightChange, LookChange, PointMove, removal_key};
 use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, dword, is_drawn, set_dword};
-use super::look::{AddedFace, Look, OBJECT_GROUND, OBJECT_YAW, is_object};
+use super::look::{AddedFace, Look, OBJECT_GROUND, OBJECT_YAW, is_object, lights_of, put_lights};
 
 /// What the second phase did to the first phase's course, as an edit list and the faces it pointed
 /// at other points.
@@ -101,7 +101,11 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
         let n = n as u32;
         // The face as it is but for its corners: what is left over is a look or a hiding.
         let mut from = *from;
-        if is_drawn(&from) && is_drawn(to) {
+        // A face the second phase also took away may have been pointed at other points on the way
+        // (a corner merged, then the face deleted): its corners are folded in first, so what is left
+        // is its being hidden.
+        let hidden = to[0] >= DRAWN_BELOW && to[0] != MARKER;
+        if is_drawn(&from) && (is_drawn(to) || hidden) {
             let corners: [u32; 4] = std::array::from_fn(|k| dword(to, CORNERS_AT + 4 * k));
             if corners.iter().any(|&p| p as usize >= edited.points.len()) {
                 return Err(EditError::new(format!(
@@ -114,6 +118,18 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
                 }
                 repointed.push((n, corners));
             }
+        }
+        // The corner lights the second phase changed (a document's light entries) are a list of
+        // their own; what is left is a look or a hiding.
+        if is_drawn(&from) && is_drawn(to) && lights_of(&from) != lights_of(to) {
+            list.lit.insert(
+                n,
+                LightChange {
+                    from: lights_of(&from),
+                    to: lights_of(to),
+                },
+            );
+            put_lights(&mut from, lights_of(to));
         }
         let from = &from;
         if from == to {
@@ -143,8 +159,13 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
         } else if let Some(change) = look_change(from, to) {
             list.changed.insert(n, change);
         } else {
+            let differ: Vec<String> = (0..from.len())
+                .filter(|&k| from[k] != to[k])
+                .map(|k| format!("{k}: {:02x} to {:02x}", from[k], to[k]))
+                .collect();
             return Err(EditError::new(format!(
-                "the second phase changed face {n} in more than its look or its being hidden"
+                "the second phase changed face {n} in more than its look or its being hidden (bytes {})",
+                differ.join(", ")
             )));
         }
     }
@@ -439,5 +460,40 @@ mod tests {
             [there as u32]
         );
         assert!(rebuilt.objects.is_empty());
+    }
+
+    #[test]
+    fn a_face_merged_and_then_deleted_is_a_hidden_face_whose_corners_moved() {
+        let base = course();
+        let mut edited = base.clone();
+        let at = edited.points.len() as u32;
+        let mut moved = edited.points[1];
+        moved[1] += UNIT;
+        edited.points.push(moved);
+        set_dword(&mut edited.faces[1], 8, at);
+        edited.faces[1][0] = 0x80;
+        let rebuilt = rebuild_between(&base, &edited).unwrap();
+        assert_eq!(
+            rebuilt.list.removed.keys().copied().collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(rebuilt.repointed.len(), 1);
+    }
+
+    #[test]
+    fn corner_lights_the_second_phase_changed_are_listed_as_lights() {
+        let base = course();
+        let mut edited = base.clone();
+        let mut lights = lights_of(&edited.faces[1]);
+        lights[2] = lights[2].wrapping_add(40);
+        put_lights(&mut edited.faces[1], lights);
+        edited.faces[1][1] = 9;
+        let list = edits_between(&base, &edited).unwrap();
+        assert_eq!(list.lit.keys().copied().collect::<Vec<_>>(), [1]);
+        assert_eq!(list.lit[&1].to, lights);
+        assert_eq!(list.changed.keys().copied().collect::<Vec<_>>(), [1]);
+        let mut applied = base.clone();
+        list.apply_keeping_removed(&mut applied).unwrap();
+        assert_eq!(applied.faces[1], edited.faces[1]);
     }
 }

@@ -5,7 +5,7 @@
     remote.py start [--software] [--fresh] [--profile] [-- game switches]    starts it (PC: on a copy of var and savedata; the words after -- go to the game, e.g. a launch);
                                          the GPU renderer is the default (--gpu is kept: the same),
                                          --software forces the rasteriser (RC2K_RENDERER=software)
-    remote.py key Return [ms]            a key press (SDL's scancode names)
+    remote.py key Return [ms]            a key press (SDL's scancode names); ctrl+S a chord with Ctrl held
     remote.py text Rafael Gonçalves      text typed as SDL's text input gives it (into a field being edited)
     remote.py uitext TEXT                text typed into a field of the debug window's panels (the stage editor's)
     remote.py down W / up W              a key held
