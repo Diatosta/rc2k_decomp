@@ -835,12 +835,12 @@ fn fillet_plan(places: &[Place]) -> Vec<Result<Option<Fillet>, TooShort>> {
             [(b[0] - p[0]) / leg2, (b[1] - p[1]) / leg2],
         );
         let cross = u1[0] * u2[1] - u1[1] * u2[0];
-        let turn = cross.abs().atan2(u1[0] * u2[0] + u1[1] * u2[1]);
+        let turn = portable::atan2(cross.abs(), u1[0] * u2[0] + u1[1] * u2[1]);
         if turn < LEAST_TURN {
             used_before = 0.0;
             continue;
         }
-        let reach = radius * (turn / 2.0).tan();
+        let reach = radius * portable::tan(turn / 2.0);
         let have = (leg1 - used_before).min(leg2);
         if reach > have {
             out[i] = Err(TooShort {
@@ -881,7 +881,7 @@ fn with_fillets(places: &[Place]) -> Vec<Place> {
             out.push(*place);
             continue;
         };
-        let first = (f.from[1] - f.centre[1]).atan2(f.from[0] - f.centre[0]);
+        let first = portable::atan2(f.from[1] - f.centre[1], f.from[0] - f.centre[0]);
         let steps = ((f.radius * f.sweep.abs() / CURVE_STEP).ceil() as usize).max(2);
         for k in 0..=steps {
             let at = if k == 0 {
@@ -891,8 +891,8 @@ fn with_fillets(places: &[Place]) -> Vec<Place> {
             } else {
                 let angle = first + f.sweep * k as f64 / steps as f64;
                 [
-                    f.centre[0] + f.radius * angle.cos(),
-                    f.centre[1] + f.radius * angle.sin(),
+                    f.centre[0] + f.radius * portable::cos(angle),
+                    f.centre[1] + f.radius * portable::sin(angle),
                 ]
             };
             out.push(Place {
@@ -924,11 +924,11 @@ pub struct Bend {
 impl Bend {
     /// The middle of the arc.
     pub fn middle(&self) -> [f64; 2] {
-        let first = (self.from[1] - self.centre[1]).atan2(self.from[0] - self.centre[0]);
+        let first = portable::atan2(self.from[1] - self.centre[1], self.from[0] - self.centre[0]);
         let angle = first + self.sweep / 2.0;
         [
-            self.centre[0] + self.radius * angle.cos(),
-            self.centre[1] + self.radius * angle.sin(),
+            self.centre[0] + self.radius * portable::cos(angle),
+            self.centre[1] + self.radius * portable::sin(angle),
         ]
     }
 }

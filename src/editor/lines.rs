@@ -2545,7 +2545,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         section.ground_right,
     ) {
         set(editor, &|s| {
-            s.ground_right = mm.clamp(*GROUNDS.start(), *GROUNDS.end())
+            s.ground_right = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
         });
     }
     if let Some(mm) = metres_field(
@@ -2554,7 +2554,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         section.ground_left,
     ) {
         set(editor, &|s| {
-            s.ground_left = mm.clamp(*GROUNDS.start(), *GROUNDS.end())
+            s.ground_left = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
         });
     }
     ui.text_disabled(format!(
