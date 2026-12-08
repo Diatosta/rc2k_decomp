@@ -283,10 +283,10 @@ impl TranslateIn {
                 out.u8(9).u8(*place);
             }
             HostEditIn::MergePairs { place } => {
-                out.u8(15).u8(*place);
+                out.u8(16).u8(*place);
             }
             HostEditIn::Collapse { place, faces } => {
-                out.u8(16).u8(*place);
+                out.u8(17).u8(*place);
                 write_ids(out, faces);
             }
             HostEditIn::Move { by } => {
@@ -367,8 +367,8 @@ impl TranslateIn {
                 faces: read_ids(f)?,
             },
             9 => HostEditIn::Merge { place: f.u8()? },
-            15 => HostEditIn::MergePairs { place: f.u8()? },
-            16 => HostEditIn::Collapse {
+            16 => HostEditIn::MergePairs { place: f.u8()? },
+            17 => HostEditIn::Collapse {
                 place: f.u8()?,
                 faces: read_ids(f)?,
             },
