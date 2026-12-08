@@ -5,8 +5,7 @@ use super::browser::surface_words;
 use super::panel::{make_new, nudge, switch_mode, units_text};
 use super::state::{Editor, Mode, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
-use rc2k_core::stage_edit::build::{Corner, stands_away_from_road};
-use rc2k_core::stage_edit::default_lists::ground_of;
+use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::thick_wall::Stands;
@@ -95,111 +94,6 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
             editor.refusal = None;
             editor.message = "the corners are cleared".to_owned();
         }
-    }
-}
-
-/// The wall tool's part of the window.
-fn wall_tool(ui: &Ui, editor: &mut Editor) {
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "1. Choose a texture (below). 2. Click the ground along the wall, point by point. 3. Set the height, \
-             then press Make the wall. Solid: a car meets it.",
-        );
-    }
-    if editor.wall_thickness > 0.0 {
-        // A block's sides and top have their pickers below.
-        new_look_copy(ui, editor);
-    } else {
-        new_look_ui(ui, editor);
-    }
-    ui.set_next_item_width(ui.current_font_size() * 6.0);
-    if ui.input_float("Height (units)", &mut editor.wall_height) {
-        editor.wall_height = editor.wall_height.max(SMALLEST_STEP);
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("The height of the first layer (the whole wall when it has no more layers); more layers go above it, see Layers.");
-    }
-    ui.same_line();
-    ui.checkbox("Solid", &mut editor.wall_solid);
-    bands_ui(ui, editor);
-    ui.set_next_item_width(ui.current_font_size() * 6.0);
-    if ui.input_float("Thickness (m)", &mut editor.wall_thickness) {
-        editor.wall_thickness = editor.wall_thickness.max(0.0);
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(THICKNESS_HELP);
-    }
-    if editor.wall_thickness > 0.0 {
-        let automatic = editor.wall_stands.is_none();
-        let now = wall_stands(editor);
-        if let Some(stands) = stands_ui(ui, now, automatic) {
-            editor.wall_stands = Some(stands);
-        }
-        if !automatic && ui.button("Stands: choose by the road again") {
-            editor.wall_stands = None;
-        }
-        {
-            let _id = ui.push_id("wall sides");
-            let look = Look {
-                texture: editor.new_look.texture,
-                ..Look::default()
-            };
-            super::lines::look_picker(ui, editor, "Sides", "none chosen", look, |editor, look| {
-                editor.new_look.texture = look.texture;
-            });
-        }
-        {
-            let _id = ui.push_id("wall top");
-            let look = Look {
-                texture: editor.wall_top,
-                ..Look::default()
-            };
-            super::lines::look_picker(ui, editor, "Top", "like the sides", look, |editor, look| {
-                editor.wall_top = look.texture;
-            });
-        }
-        let _off = ui.begin_disabled_with_cond(editor.wall_top == 0);
-        if ui.button("Top like the sides") {
-            editor.wall_top = 0;
-        }
-    }
-    ui.checkbox("Snap to the ground's corners", &mut editor.wall_snap);
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Each click goes to the nearest corner of the ground within the reach, and between two clicks the \
-             wall runs along the ground's edges (the way the Lines tool's fences do), so that it cuts no face and \
-             stands on the ground's corners, following the road's heights. Off: the nearest corner of the face clicked.",
-        );
-    }
-    if editor.wall_snap
-        && let Some(mm) = super::lines::metres_field(ui, "Reach (m)##wallreach", editor.wall_reach)
-    {
-        editor.wall_reach = mm.clamp(
-            rc2k_core::stage_edit::lines_follow::LEAST_REACH,
-            rc2k_core::stage_edit::lines_follow::MOST_REACH,
-        );
-    }
-    let run: Vec<String> = editor.wall_run.iter().map(u32::to_string).collect();
-    ui.text(if run.is_empty() {
-        "No points picked yet".to_owned()
-    } else {
-        format!("Points: {}", run.join(", "))
-    });
-    let count = editor.wall_run.len();
-    if ui.button("Make the wall (Enter)") {
-        make_new(editor);
-    }
-    let _off = ui.begin_disabled_with_cond(count == 0);
-    if ui.button("Take the last point back") {
-        editor.wall_run.pop();
-        editor.refusal = None;
-        editor.message = format!("{} point(s) picked", editor.wall_run.len());
-    }
-    if ui.button("Clear the points") {
-        editor.wall_run.clear();
-        editor.refusal = None;
-        editor.message = "the points are cleared".to_owned();
     }
 }
 
@@ -436,7 +330,6 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     match editor.tool {
         Tool::Move => move_tool(ui, editor),
         Tool::Face => face_tool(ui, editor),
-        Tool::Wall => wall_tool(ui, editor),
         Tool::Object => object_tool(ui, editor),
         Tool::Line => super::lines::options(ui, editor),
         Tool::Sculpt => super::sculpt::options(ui, editor),
@@ -558,114 +451,6 @@ pub(super) fn stands_ui(ui: &Ui, now: Stands, automatic: bool) -> Option<Stands>
     chosen
 }
 
-/// The choice of a block's side now: the one picked, else the one the road gives (away from it).
-pub(super) fn wall_stands(editor: &Editor) -> Stands {
-    editor.wall_stands.unwrap_or_else(|| {
-        let class = |texture: u16| {
-            editor
-                .textures
-                .iter()
-                .find(|t| t.texture == texture)
-                .and_then(|t| ground_of(&t.surfaces))
-        };
-        stands_away_from_road(&editor.image, &editor.users, &editor.wall_run, &class)
-    })
-}
-
 /// The colours of a block's picture and of the line's arrow.
 const BLOCK: [f32; 4] = [0.55, 0.55, 0.65, 1.0];
 const ARROW: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
-
-/// The wall's bands: those above the first (height and texture each), "Add a layer" and "Take the
-/// bands from the picked wall" (a wall of the stage: its bands' heights and pictures and its flags).
-fn bands_ui(ui: &Ui, editor: &mut Editor) {
-    use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
-    use rc2k_core::stage_edit::thick_wall::Band;
-    ui.text(format!(
-        "Layers above the first: {} (piled from the ground up, like the game's tree walls)",
-        editor.wall_bands.len()
-    ));
-    let mut remove = None;
-    for k in 0..editor.wall_bands.len() {
-        let _id = ui.push_id(2000 + k as i32);
-        let mut height = editor.wall_bands[k].height as f32;
-        ui.set_next_item_width(ui.current_font_size() * 5.0);
-        if ui.input_float("high", &mut height) {
-            editor.wall_bands[k].height = f64::from(height.max(SMALLEST_STEP));
-        }
-        ui.same_line();
-        let mut texture = i32::from(editor.wall_bands[k].texture);
-        ui.set_next_item_width(ui.current_font_size() * 7.0);
-        ui.input_int("texture", &mut texture);
-        if ui.is_item_deactivated_after_edit() {
-            let table = editor.texture_table();
-            match u16::try_from(texture)
-                .ok()
-                .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&kind| kind != 0))
-            {
-                Some(t) => editor.wall_bands[k].texture = t,
-                None => editor.refuse(format!(
-                    "not changed: the stage's list has no texture {texture}"
-                )),
-            }
-        }
-        ui.same_line();
-        if ui.button("Take away") {
-            remove = Some(k);
-        }
-    }
-    if let Some(k) = remove {
-        editor.wall_bands.remove(k);
-    }
-    {
-        let _off = ui.begin_disabled_with_cond(editor.wall_bands.len() + 1 >= MOST_BANDS);
-        if ui.button("Add a layer (with the chosen texture)") {
-            let texture = editor
-                .chosen_texture
-                .filter(|&t| t != 0)
-                .unwrap_or(editor.new_look.texture);
-            editor.wall_bands.push(Band {
-                height: 1.0,
-                texture,
-            });
-        }
-    }
-    let wall = editor
-        .selected
-        .iter()
-        .next()
-        .copied()
-        .or_else(|| editor.picked_face());
-    let _off = ui.begin_disabled_with_cond(wall.is_none());
-    if ui.button("Take the layers from the picked wall") {
-        let Some(face) = wall else {
-            return;
-        };
-        match bands_of_wall(&editor.image, &editor.users, face) {
-            Ok(found) => {
-                editor.new_look = found.look;
-                editor.wall_height = found.height as f32;
-                editor.wall_bands = found.more;
-                // A wall of the game is a row of thin faces, never a block: the copy is one too.
-                editor.wall_thickness = 0.0;
-                editor.refusal = None;
-                editor.message = format!(
-                    "the layers of face {face} taken: {} layer(s) with its picture and flags{}",
-                    editor.wall_bands.len() + 1,
-                    if found.cut {
-                        " (the highest ones were left out: a wall has four layers at most)"
-                    } else {
-                        ""
-                    }
-                );
-            }
-            Err(why) => editor.refuse(format!("no layers taken: {why}")),
-        }
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Select a face of a wall (Move tool), then this: the first layer's height, picture and flags and the layers \
-             above it (faces standing on it) become this wall's. A canopy that leans over is not taken.",
-        );
-    }
-}

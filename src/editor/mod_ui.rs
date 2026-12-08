@@ -262,7 +262,6 @@ pub(super) fn snapshot(
     let tool = match editor.tool {
         Tool::Move => "move".to_owned(),
         Tool::Face => "face".to_owned(),
-        Tool::Wall => "wall".to_owned(),
         Tool::Object => "object".to_owned(),
         Tool::Line => "lines".to_owned(),
         Tool::Sculpt => "sculpt".to_owned(),

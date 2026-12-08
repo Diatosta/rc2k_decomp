@@ -992,12 +992,9 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
     let faces = looks_to_change(editor);
     if let Some(at) = number {
         let texture = (at + 1) as u16;
-        // A texture clicked is the one new faces are made with, too; not a thick wall's, whose sides
-        // and top each take it from their own button.
+        // A texture clicked is the one new faces are made with, too.
         editor.chosen_texture = Some(texture);
-        if !(editor.tool == super::state::Tool::Wall && editor.wall_thickness > 0.0) {
-            editor.new_look.texture = texture;
-        }
+        editor.new_look.texture = texture;
         if super::lines::put_texture_on_fence(editor, texture) {
             return;
         }

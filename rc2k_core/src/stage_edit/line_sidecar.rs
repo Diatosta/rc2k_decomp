@@ -140,7 +140,7 @@ pub fn open(side: &Sidecar, baked: &[u8]) -> Result<(CourseImage, Extras, EditLi
 #[cfg(test)]
 mod tests {
     use super::super::image::tests::straight;
-    use super::super::lines::{Fence, Ground, Line, LinePoint, Spec, build_fence};
+    use super::super::lines::{Ground, Line, LinePoint, Spec, Wall, build_wall};
     use super::super::session::Session;
     use super::*;
 
@@ -151,18 +151,18 @@ mod tests {
         let mut session = Session::new(EditList::new(3), base);
         let mut line = Line::new(
             1,
-            Spec::Fence(Fence {
+            Spec::Wall(Wall {
                 texture: 3,
-                ..Fence::default()
+                ..Wall::default()
             }),
         );
         line.points = vec![LinePoint::new(5_000, 100), LinePoint::new(30_000, 100)];
         session.set_lines(&mut image, vec![line.clone()]).unwrap();
         let ground = Ground::new(&image, |_| true);
-        let Spec::Fence(f) = line.spec else {
+        let Spec::Wall(f) = line.spec else {
             unreachable!()
         };
-        let made = build_fence(
+        let made = build_wall(
             &line,
             &f,
             &ground,
@@ -225,7 +225,7 @@ mod tests {
         let again = Session::new(list, Base::of(&parse_base(&side)));
         let line = again.lines()[0].clone();
         let ground = Ground::new(&opened, |f| !again.is_removed(f));
-        let made = build_fence(
+        let made = build_wall(
             &line,
             &f,
             &ground,

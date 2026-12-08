@@ -40,9 +40,6 @@ static RELOAD: AtomicBool = AtomicBool::new(false);
 /// How long after the last edit the scene is made again, when the edits need it, in seconds.
 const RELOAD_AFTER: f64 = 1.2;
 
-/// The wall's height the panel starts with, in units.
-const FIRST_WALL_HEIGHT: f32 = 4.0;
-
 /// The stage the list was left on last: where it opens next time.
 static LAST: std::sync::Mutex<list::Choice> =
     std::sync::Mutex::new(list::Choice::Game(FIRST_STAGE));
@@ -100,7 +97,6 @@ pub(super) mod key {
     pub const THREE: usize = 0x04;
     pub const FOUR: usize = 0x05;
     pub const FIVE: usize = 0x06;
-    pub const SIX: usize = 0x07;
     pub const G: usize = 0x22;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
@@ -790,20 +786,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         corners_dirty: Default::default(),
         objects_dirty: Default::default(),
         new_corners: Vec::new(),
-        wall_run: Vec::new(),
-        wall_height: FIRST_WALL_HEIGHT,
-        wall_snap: true,
-        wall_thickness: 0.0,
-        wall_top: 0,
-        wall_bands: Vec::new(),
-        wall_stands: None,
-        wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
         hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),
         prefs_bytes: prefs_bytes(race),
-        wall_solid: true,
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
         light_seen: None,
@@ -1611,8 +1598,6 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.drag = None;
     editor.sculpt.reset();
     editor.new_corners.clear();
-    editor.wall_run.clear();
-    editor.wall_stands = None;
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;
@@ -2033,16 +2018,15 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             for (code, tool) in [
                 (key::ONE, Tool::Move),
                 (key::TWO, Tool::Face),
-                (key::THREE, Tool::Wall),
-                (key::FOUR, Tool::Object),
-                (key::FIVE, Tool::Line),
-                (key::SIX, Tool::Sculpt),
+                (key::THREE, Tool::Object),
+                (key::FOUR, Tool::Line),
+                (key::FIVE, Tool::Sculpt),
             ] {
                 if pressed(code) {
                     editor.tool = tool;
                 }
             }
-            // Enter makes the new face or wall (Enter keeps a grab: that is below).
+            // Enter makes the new face (Enter keeps a grab: that is below).
             if pressed(key::ENTER) && editor.tool == Tool::Mod {
                 editor.modes.requests.push(super::mode::Request::Confirm);
             } else if pressed(key::ENTER) && editor.tool == Tool::Line {

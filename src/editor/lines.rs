@@ -10,13 +10,15 @@ use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
+use rc2k_core::stage_edit::default_lists::{DefaultList, Facts};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{MARKER, Point, UNIT, dword, is_drawn};
 use rc2k_core::stage_edit::lines::{
-    Fence, Ground, Line, LinePoint, Made, Poles, RoadMade, Spec, build_fence, build_poles,
-    fence_follow, nearest_segment, resample,
+    Ground, Line, LinePoint, MOST_POINTS, Made, Poles, RoadMade, Spec, Wall, WallPreset,
+    build_poles, build_wall, nearest_segment, resample, runs, wall_follow,
 };
 use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
+use rc2k_core::stage_edit::lines_tie::retie;
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
@@ -93,6 +95,8 @@ pub struct LineTool {
     pub poles: bool,
     /// Whether it starts the stage's road line (which wins over `poles`).
     pub road: bool,
+    /// The roads worked out for the lines tied to them, and the drag of a handle.
+    pub tie: super::lines_tie_ui::TieTool,
     /// The ground, as the course was when it was found.
     ground: Option<(u32, Arc<Ground>)>,
     /// The ground's corners and edges for a line that snaps to them: the course's revision and the
@@ -339,7 +343,7 @@ fn level_of(editor: &Editor) -> f64 {
 }
 
 /// The line being edited.
-fn current(editor: &Editor) -> Option<&Line> {
+pub(super) fn current(editor: &Editor) -> Option<&Line> {
     editor.session.line(editor.lines.current?)
 }
 
@@ -372,114 +376,16 @@ fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     graph
 }
 
-/// The ground's corners and edges for a one-off wall: the drawn faces not taken away (the same
-/// graph slot as a line's, found again when the course or the user changes).
-fn wall_graph(editor: &mut Editor) -> Arc<CornerGraph> {
-    if let Some((revision, id, graph)) = &editor.lines.graph
-        && *revision == editor.course_revision
-        && *id == NO_LINE
-    {
-        return graph.clone();
-    }
-    let graph = Arc::new(CornerGraph::with_loose_corners(
-        &editor.image,
-        &editor.image.point_users(),
-        &|f| {
-            !editor.session.is_removed(f)
-                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
-        },
-    ));
-    editor.lines.graph = Some((editor.course_revision, NO_LINE, graph.clone()));
-    graph
-}
-
-/// The graph slot's number for a one-off wall (the lines' own numbers start at 1).
-const NO_LINE: u32 = 0;
-
-/// How far short of a corner (metres) the first face a line of sight meets may be and the corner
-/// still be taken as seen.
-const SEEN_SLACK: f64 = 0.3;
-
-/// The points a click for the New wall tool adds to the wall run, with `snap` on: the ground's
-/// corner that the line of sight `ray` passes nearest to, within `reach` (millimetres) of it and seen
-/// from the eye (not one behind or under the ground the click met, at `hit`, in metres), and before
-/// it the corners of the edge path from the run's last point (Lines' fences follow the ground the same
-/// way). The text is a note on what could not be followed, when something could not.
-pub(super) fn wall_points(
-    editor: &mut Editor,
-    ray: &rc2k_core::stage_edit::pick::Ray,
-    hit: [f64; 3],
-    reach: i32,
-    last: Option<u32>,
-) -> Result<(Vec<u32>, Option<&'static str>), String> {
-    use rc2k_core::stage_edit::lines_follow::nearest_to_ray;
-    let graph = wall_graph(editor);
-    let reach = f64::from(reach) / 1000.0;
-    let metres = |p: Point| p.map(|v| f64::from(v) / f64::from(UNIT));
-    let length = ray.direction.iter().map(|v| v * v).sum::<f64>().sqrt();
-    if length < 1.0e-12 {
-        return Err("the click has no line of sight".to_owned());
-    }
-    let way = ray.direction.map(|v| v / length);
-    let candidates: Vec<(u32, [f64; 3])> = graph
-        .corners_along([ray.origin[0], ray.origin[2]], [hit[0], hit[2]], reach)
-        .into_iter()
-        .filter_map(|k| Some((k, metres(editor.shown(k)?))))
-        .collect();
-    let seen = |_: u32, place: [f64; 3]| {
-        let to = [
-            place[0] - ray.origin[0],
-            place[1] - ray.origin[1],
-            place[2] - ray.origin[2],
-        ];
-        let away = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
-        if away < 1.0e-9 {
-            return true;
-        }
-        let toward = rc2k_core::stage_edit::pick::Ray {
-            origin: ray.origin,
-            direction: to.map(|v| v / away),
-        };
-        // Seen unless a drawn face stands in front of it (the corner's own faces are met at its distance).
-        rc2k_core::stage_edit::pick::pick(&editor.image, &toward, |f| {
-            !editor.session.is_removed(f)
-                && !editor.view_hidden.contains(&f)
-                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
-        })
-        .first()
-        .is_none_or(|h| h.distance >= away - SEEN_SLACK)
-    };
-    let corner = nearest_to_ray(&candidates, ray.origin, way, reach, &seen).ok_or_else(|| {
-        "no corner of the ground within the reach of the click: click nearer the ground's corners or raise the reach (or switch the snapping off)"
-            .to_owned()
-    })?;
-    let Some(last) = last else {
-        return Ok((vec![corner], None));
-    };
-    if last == corner {
-        return Err(format!(
-            "point {corner} is the wall's last point already, click another place"
-        ));
-    }
-    Ok(match graph.route(last, corner) {
-        Some(way) => (way[1..].to_vec(), None),
-        None => (
-            vec![corner],
-            Some("no ground edges join the last two points: the wall runs straight there"),
-        ),
-    })
-}
-
 /// Line `line`'s fence settings when it is a fence that snaps to the ground's corners.
-fn snapping(line: &Line) -> Option<Fence> {
+fn snapping(line: &Line) -> Option<Wall> {
     match line.spec {
-        Spec::Fence(f) if f.snap => Some(f),
+        Spec::Wall(f) if f.snap => Some(f),
         _ => None,
     }
 }
 
 /// The place (millimetres) of the corner of the ground nearest to `at` within the fence's reach.
-fn corner_of(graph: &CornerGraph, fence: &Fence, at: [i32; 2]) -> Option<[i32; 2]> {
+fn corner_of(graph: &CornerGraph, fence: &Wall, at: [i32; 2]) -> Option<[i32; 2]> {
     let metres = [f64::from(at[0]) / 1000.0, f64::from(at[1]) / 1000.0];
     let (_, c) = graph.corner_near(metres, f64::from(fence.reach) / 1000.0)?;
     Some([
@@ -489,14 +395,14 @@ fn corner_of(graph: &CornerGraph, fence: &Fence, at: [i32; 2]) -> Option<[i32; 2
 }
 
 /// Makes the lines `after` (one step).
-fn set_lines(editor: &mut Editor, after: Vec<Line>) {
+pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) {
     let did = editor.session.set_lines(&mut editor.image, after);
     said(editor, did, "");
 }
 
 /// Changes the line being edited with `change` (one step); its points are given to `change`
 /// with the chosen ones' numbers.
-fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTreeSet<usize>)) {
+pub(super) fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTreeSet<usize>)) {
     let Some(id) = editor.lines.current else {
         return;
     };
@@ -515,7 +421,7 @@ fn fixed_point(mm: i32) -> i32 {
 }
 
 /// The ground place under a place of the game's screen, in whole millimetres.
-fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<[i32; 2]> {
+pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<[i32; 2]> {
     let ray = screen.projection.ray(game_place(screen, at))?;
     if road_mode(editor) {
         // The road's stage is flat and the road may be laid anywhere on its plane, beyond the
@@ -550,7 +456,7 @@ fn on_window(screen: &Screen, ground: &Ground, p: &LinePoint) -> Option<[f32; 2]
     screen.on_window(world(ground, p, 0.0))
 }
 
-fn world(ground: &Ground, p: &LinePoint, lift: f64) -> Point {
+pub(super) fn world(ground: &Ground, p: &LinePoint, lift: f64) -> Point {
     let [x, z] = p.metres();
     let y = p
         .height
@@ -622,7 +528,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             ..l.clone()
         };
         let graph = graph_of(editor, &l);
-        Some(fence_follow(&shown, &fence, &graph))
+        Some(wall_follow(&shown, &fence, &graph))
     });
     let list = ui.get_background_draw_list();
     let scale = ui.current_font_size() / 13.0;
@@ -654,31 +560,45 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 }
             }
         }
-        let path = if follow.is_some() {
+        // A line with gaps (a tied line is cut at the road's junctions and fords) is drawn run by run.
+        let paths: Vec<Vec<[f64; 2]>> = if follow.is_some() {
             Vec::new()
         } else {
-            shown.path(DRAWN_STEP.max(shown.path_length() / MOST_DRAWN as f64))
+            let step = DRAWN_STEP.max(shown.path_length() / MOST_DRAWN as f64);
+            runs(&shown)
+                .iter()
+                .filter(|run| run.points.len() >= 2)
+                .map(|run| run.path(step))
+                .collect()
         };
-        let mut last: Option<Point> = None;
-        for p in &path {
-            let y = ground.at(p[0], p[1]).map_or_else(
-                || (ground.floor() * f64::from(UNIT)).round() as i32,
-                |g| (g.0 * f64::from(UNIT)).round() as i32,
-            );
-            let here = [
-                (p[0] * f64::from(UNIT)).round() as i32,
-                y.saturating_add(fixed_point(150)),
-                (p[1] * f64::from(UNIT)).round() as i32,
-            ];
-            if let Some(before) = last
-                && let Some((a, b)) = screen.segment(before, here)
-            {
-                list.add_line(a, b, colour).thickness(2.0 * scale).build();
+        for path in &paths {
+            let mut last: Option<Point> = None;
+            for p in path {
+                let y = ground.at(p[0], p[1]).map_or_else(
+                    || (ground.floor() * f64::from(UNIT)).round() as i32,
+                    |g| (g.0 * f64::from(UNIT)).round() as i32,
+                );
+                let here = [
+                    (p[0] * f64::from(UNIT)).round() as i32,
+                    y.saturating_add(fixed_point(150)),
+                    (p[1] * f64::from(UNIT)).round() as i32,
+                ];
+                if let Some(before) = last
+                    && let Some((a, b)) = screen.segment(before, here)
+                {
+                    list.add_line(a, b, colour).thickness(2.0 * scale).build();
+                }
+                last = Some(here);
             }
-            last = Some(here);
         }
         let r = ui.current_font_size() * 0.35;
-        for (k, p) in shown.points.iter().enumerate() {
+        // A tied line's points are the road's: what is shown of it is its handles.
+        let points: &[LinePoint] = if line.tie.is_some() {
+            &[]
+        } else {
+            &shown.points
+        };
+        for (k, p) in points.iter().enumerate() {
             let spot = match follow.and_then(|f| f.points.get(k).copied().flatten()) {
                 Some([x, z]) => LinePoint {
                     x: (x * 1000.0).round() as i32,
@@ -782,6 +702,9 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             list.add_text([at[0] + r * 1.4, at[1] + r], colour, line.label());
         }
     }
+    // The handles take the draw list themselves.
+    drop(list);
+    super::lines_tie_ui::draw(ui, screen, editor);
 }
 
 /// The place `p` (metres) on the ground, a little above it, for drawing.
@@ -813,10 +736,17 @@ pub(super) fn press(
     shift: bool,
     up: bool,
 ) -> bool {
+    if super::lines_tie_ui::press(editor, screen, at, font) {
+        return true;
+    }
     let ground = ground_of(editor);
     let Some(line) = current(editor).cloned() else {
         return false;
     };
+    if line.tie.is_some() {
+        // A tied line's points are the road's to say: its handles are what is dragged.
+        return false;
+    }
     let near = line
         .points
         .iter()
@@ -892,6 +822,10 @@ fn vertical_start(
 
 /// The mouse moved with a press on a point: the chosen points follow it.
 pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    if editor.lines.tie.drag.is_some() {
+        super::lines_tie_ui::follow(editor, screen, at);
+        return;
+    }
     let Some(mut drag) = editor.lines.drag.take() else {
         return;
     };
@@ -922,6 +856,10 @@ pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
 /// The button was let go: the points are where the mouse took them (one step), or the press was a
 /// click that chose a point.
 pub(super) fn release(editor: &mut Editor) {
+    if editor.lines.tie.drag.is_some() {
+        super::lines_tie_ui::release(editor);
+        return;
+    }
     let Some(drag) = editor.lines.drag.take() else {
         return;
     };
@@ -980,6 +918,9 @@ pub(super) fn release(editor: &mut Editor) {
 
 /// The drag is given up.
 pub(super) fn cancel(editor: &mut Editor) {
+    if super::lines_tie_ui::cancel(editor) {
+        editor.message = "move cancelled".to_owned();
+    }
     if editor.lines.drag.take().is_some() {
         editor.message = "move cancelled".to_owned();
     }
@@ -992,6 +933,13 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         editor.refuse("not put: no face there, click the ground");
         return;
     };
+    if let Some(tie) = current(editor).and_then(|l| l.tie) {
+        editor.refuse(format!(
+            "not put: this line is tied to road line {}, its points are worked out from the road: drag its green handles, or untie it first",
+            tie.road
+        ));
+        return;
+    }
     let metres = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
     let mut point = LinePoint::new(place[0], place[1]);
     if let Some(line) = current(editor).cloned()
@@ -1046,9 +994,9 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             ..Poles::default()
         })
     } else {
-        Spec::Fence(Fence {
+        Spec::Wall(Wall {
             texture: editor.new_look.texture,
-            ..Fence::default()
+            ..Wall::default()
         })
     };
     let mut line = Line::new(id, spec);
@@ -1143,6 +1091,10 @@ pub(super) fn box_select(
 pub(super) fn delete_selected(editor: &mut Editor) {
     if editor.lines.selected.is_empty() {
         editor.message = "choose points first (click one, or drag a box over some)".to_owned();
+        return;
+    }
+    if current(editor).is_some_and(|l| l.tie.is_some()) {
+        editor.refuse("not taken away: the line is tied to a road, its points are worked out from it: untie it first");
         return;
     }
     let count = editor.lines.selected.len();
@@ -1265,7 +1217,7 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
         .ok_or_else(|| format!("line {id} is not there"))?;
     let ground = ground_for(editor, &line);
     let (made, tables, mut notes) = match line.spec {
-        Spec::Fence(f) => {
+        Spec::Wall(f) => {
             let cuttable = cuttable(editor, &line);
             let named: HashSet<u32> = editor
                 .image
@@ -1274,7 +1226,7 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
                 .filter(|b| b[0] == MARKER)
                 .map(|b| dword(b, 0x3C))
                 .collect();
-            build_fence(&line, &f, &ground, &editor.image, &cuttable, &named)
+            build_wall(&line, &f, &ground, &editor.image, &cuttable, &named)
                 .map(|m| (m, Extras::default(), Vec::new()))
                 .map_err(|e| e.0)?
         }
@@ -1535,6 +1487,22 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             .filter(|l| !matches!(l.spec, Spec::Road(_)))
             .map(|l| l.id)
             .collect();
+        // The lines tied to a road are laid along it as it is now (cut at the junctions and fords).
+        let worked = road_line::tie_roads(&for_build).map_err(|e| e.0)?;
+        let mut told: Vec<String> = Vec::new();
+        for l in &mut lines {
+            let Some(tie) = l.tie else { continue };
+            let Some(at) = now.iter().position(|(r, _)| r.id == tie.road) else {
+                told.push(format!(
+                    "{}: its road line is gone, it stays where it is",
+                    l.label()
+                ));
+                continue;
+            };
+            let tied = retie(&tie, &worked[at], &l.label()).map_err(|e| e.0)?;
+            l.points = tied.points;
+            told.extend(tied.notes);
+        }
         for l in &mut lines {
             l.owned.clear();
             l.replaced.clear();
@@ -1553,10 +1521,10 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         list.lines = lines;
         let side = rc2k_core::stage_edit::line_sidecar::make(&built.image, &list, &extras, &file)
             .map_err(|e| e.0)?;
-        Ok((file, side, others))
+        Ok((file, side, others, told))
     };
     match made() {
-        Ok((file, side, others)) => {
+        Ok((file, side, others, told)) => {
             editor.rebase = Some(file);
             editor.rebase_lines = side;
             editor.keep_message = true;
@@ -1576,6 +1544,12 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             } else {
                 note
             };
+            let tied = if told.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", told.join("; "))
+            };
+            let note = format!("{note}{tied}");
             editor.reapply_lines = others;
             editor.refusal = None;
             let sculpt = if sculpted == 0 {
@@ -1680,7 +1654,7 @@ pub(super) fn redo_apply(editor: &mut Editor) -> bool {
 
 /// Whether the Lines tool is up with a fence as the line being edited.
 pub(super) fn fence_is_edited(editor: &Editor) -> bool {
-    editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Fence(_)))
+    editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Wall(_)))
 }
 
 /// A texture clicked in the browser while the Lines tool is up and a fence is the line being edited:
@@ -1690,7 +1664,7 @@ pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
     if editor.tool != Tool::Line {
         return false;
     }
-    let Some(Spec::Fence(fence)) = current(editor).map(|l| l.spec) else {
+    let Some(Spec::Wall(fence)) = current(editor).map(|l| l.spec) else {
         return false;
     };
     if fence.thickness > 0 {
@@ -1701,7 +1675,7 @@ pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
         return true;
     }
     edit(editor, |l, _| {
-        l.spec = Spec::Fence(Fence { texture, ..fence });
+        l.spec = Spec::Wall(Wall { texture, ..fence });
     });
     true
 }
@@ -1714,7 +1688,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             "Click the ground: a point of the line being edited (the first click starts a line). Click the \
              curve: a point goes into it. Drag a point to move it, Shift+click chooses several, a drag \
              over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
-             built until Apply (Enter): it replaces what the line made before.",
+             built until Apply (Enter): it replaces what the line made before. A wall line is a fence, a \
+             wall, stands or a tree wall (the buttons below once there is a line).",
         );
     }
     let road_off = road_unavailable(editor);
@@ -1724,7 +1699,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     }
     ui.text("New lines are:");
     ui.same_line();
-    if ui.radio_button_bool("fences", !editor.lines.poles && !editor.lines.road) {
+    if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
         editor.lines.poles = false;
         editor.lines.road = false;
     }
@@ -1739,6 +1714,16 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     });
     if chose {
         editor.lines.road = true;
+    }
+    if ui.button("Wall line from the picked faces' corners") {
+        wall_from_faces(editor);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Select faces first (the Move tool: a wall's faces, or the ground's). A new wall line is made \
+             through their corners at the foot, in order from one end of them to the other; its points are \
+             then yours to move, add or take away.",
+        );
     }
     let ids: Vec<(u32, String, bool)> = editor
         .session
@@ -1770,11 +1755,16 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     let _id = ui.push_id("line");
     ui.text(format!("{}: {} point(s)", line.label(), line.points.len()));
     match line.spec {
-        Spec::Fence(f) => fence_options(ui, editor, &line, f),
+        Spec::Wall(f) => wall_options(ui, editor, &line, f),
         Spec::Poles(p) => pole_options(ui, editor, &line, p),
         Spec::Road(r) => road_options(ui, editor, &line, r),
     }
-    points_options(ui, editor, &line);
+    if !matches!(line.spec, Spec::Road(_)) {
+        super::lines_tie_ui::options(ui, editor, &line);
+    }
+    if line.tie.is_none() {
+        points_options(ui, editor, &line);
+    }
     if !matches!(line.spec, Spec::Road(_)) {
         let hand = editor.session.edited_by_hand(&editor.image, &line);
         ui.text(format!(
@@ -1826,7 +1816,21 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
         .then(|| (typed * 1000.0).round().clamp(-1.0e9, 1.0e9) as i32)
 }
 
-fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
+fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
+    ui.text("Make it:");
+    for preset in WallPreset::ALL {
+        ui.same_line();
+        if ui.button(format!("{}##preset", preset.label())) {
+            use_preset(editor, preset);
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "The size and make of the wall: Fence is thin (one face seen from both sides), Wall a block \
+             0.4 m thick, Stands a tall thick block standing to the right of the line, Tree wall layers \
+             of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
+        );
+    }
     let thick = fence.thickness > 0;
     let sides = if thick { "Sides" } else { "Picture" };
     {
@@ -1842,7 +1846,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
             },
             |editor, look| {
                 edit(editor, |l, _| {
-                    l.spec = Spec::Fence(Fence {
+                    l.spec = Spec::Wall(Wall {
                         texture: look.texture,
                         ..fence
                     });
@@ -1863,7 +1867,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
             },
             |editor, look| {
                 edit(editor, |l, _| {
-                    l.spec = Spec::Fence(Fence {
+                    l.spec = Spec::Wall(Wall {
                         top_texture: look.texture,
                         ..fence
                     });
@@ -1873,7 +1877,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
         let _off = ui.begin_disabled_with_cond(fence.top_texture == 0);
         if ui.button("Top like the sides") {
             edit(editor, |l, _| {
-                l.spec = Spec::Fence(Fence {
+                l.spec = Spec::Wall(Wall {
                     top_texture: 0,
                     ..fence
                 });
@@ -1882,7 +1886,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
     }
     if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence {
+            l.spec = Spec::Wall(Wall {
                 height: mm,
                 ..fence
             });
@@ -1891,7 +1895,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
     fence_bands(ui, editor, fence);
     if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence {
+            l.spec = Spec::Wall(Wall {
                 spacing: mm,
                 ..fence
             });
@@ -1899,7 +1903,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
     }
     if let Some(mm) = metres_field(ui, "Thickness (m)##fencet", fence.thickness) {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence {
+            l.spec = Spec::Wall(Wall {
                 thickness: mm.max(0),
                 ..fence
             });
@@ -1910,19 +1914,19 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
     }
     if thick && let Some(stands) = super::tool_ui::stands_ui(ui, fence.stands, false) {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence { stands, ..fence });
+            l.spec = Spec::Wall(Wall { stands, ..fence });
         });
     }
     let mut solid = fence.solid;
     if ui.checkbox("Solid: the car meets a wall", &mut solid) {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence { solid, ..fence });
+            l.spec = Spec::Wall(Wall { solid, ..fence });
         });
     }
     let mut snap = fence.snap;
     if ui.checkbox("Snap to the ground's corners", &mut snap) {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence { snap, ..fence });
+            l.spec = Spec::Wall(Wall { snap, ..fence });
         });
     }
     if ui.is_item_hovered() {
@@ -1936,13 +1940,123 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
         && let Some(mm) = metres_field(ui, "Reach (m)##fencer", fence.reach)
     {
         edit(editor, |l, _| {
-            l.spec = Spec::Fence(Fence {
+            l.spec = Spec::Wall(Wall {
                 reach: mm.clamp(LEAST_REACH, MOST_REACH),
                 ..fence
             });
         });
     }
     let _ = line;
+}
+
+/// The wall being edited is made as `preset` says (one step); a tree wall takes its layers from the
+/// stage's textures of the Trees list, the chosen texture first when it is one.
+fn use_preset(editor: &mut Editor, preset: WallPreset) {
+    let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
+        return;
+    };
+    let table = editor.texture_table();
+    let mut trees: Vec<u16> = table
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|&(_, &kind)| kind != 0 && DefaultList::Trees.has(kind, &Facts::default()))
+        .map(|(n, _)| n as u16)
+        .collect();
+    if let Some(chosen) = editor.chosen_texture
+        && let Some(at) = trees.iter().position(|&t| t == chosen)
+    {
+        trees.rotate_left(at);
+    }
+    match wall.with_preset(preset, &trees) {
+        Ok(now) => {
+            edit(editor, |l, _| l.spec = Spec::Wall(now));
+            editor.message = format!("the wall is made as {}", preset.label().to_lowercase());
+        }
+        Err(why) => editor.refuse(format!("not changed: {}", why.0)),
+    }
+}
+
+/// A new wall line through the corners, at the foot, of the faces selected.
+fn wall_from_faces(editor: &mut Editor) {
+    let faces: Vec<u32> = editor
+        .selected
+        .iter()
+        .copied()
+        .filter(|&f| {
+            !editor.session.is_removed(f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        })
+        .collect();
+    if faces.is_empty() {
+        editor.refuse("no line made: select faces first (a wall's faces, or the ground's)");
+        return;
+    }
+    // The lowest corner of each place on the ground is the foot.
+    let mut feet: std::collections::BTreeMap<(i32, i32), i32> = std::collections::BTreeMap::new();
+    for &f in &faces {
+        let Some(bytes) = editor.image.faces.get(f as usize) else {
+            continue;
+        };
+        for n in editor.image.face_points(bytes) {
+            if let Some([x, y, z]) = editor.shown(n) {
+                let low = feet.entry((x, z)).or_insert(y);
+                *low = (*low).min(y);
+            }
+        }
+    }
+    let unit = f64::from(UNIT);
+    let corners: Vec<[f64; 2]> = feet
+        .keys()
+        .map(|&(x, z)| [f64::from(x) / unit, f64::from(z) / unit])
+        .collect();
+    let run = rc2k_core::stage_edit::lines::run_through(&corners);
+    if run.len() < 2 {
+        editor.refuse("no line made: the faces selected have no two corners in different places");
+        return;
+    }
+    let id = editor
+        .session
+        .lines()
+        .iter()
+        .map(|l| l.id)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut line = Line::new(
+        id,
+        Spec::Wall(Wall {
+            texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
+            ..Wall::default()
+        }),
+    );
+    line.points = run
+        .iter()
+        .map(|c| {
+            LinePoint::new(
+                (c[0] * 1000.0).round() as i32,
+                (c[1] * 1000.0).round() as i32,
+            )
+        })
+        .collect();
+    if line.points.len() > MOST_POINTS {
+        editor.refuse(format!(
+            "no line made: {} corners, a line has {MOST_POINTS} points at most",
+            line.points.len()
+        ));
+        return;
+    }
+    let count = line.points.len();
+    let mut lines = editor.session.lines().to_vec();
+    lines.push(line);
+    editor.lines.current = Some(id);
+    editor.lines.selected.clear();
+    set_lines(editor, lines);
+    editor.refusal = None;
+    editor.message = format!(
+        "wall line {id} made through {count} corner(s) of {} face(s): choose its picture and Apply",
+        faces.len()
+    );
 }
 
 fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
@@ -2502,9 +2616,9 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
 
 /// A fence's bands above the first, one row each (height in metres, texture), and the button that
 /// takes them from the wall selected in the course.
-fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
+fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
     use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
-    use rc2k_core::stage_edit::lines::FenceBand;
+    use rc2k_core::stage_edit::lines::WallBand;
     let used = fence.more_bands().len();
     ui.text(format!("Layers above the first: {used}"));
     for k in 0..used {
@@ -2514,7 +2628,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
             edit(editor, |l, _| {
                 let mut now = fence;
                 now.more[k].height = mm.max(1);
-                l.spec = Spec::Fence(now);
+                l.spec = Spec::Wall(now);
             });
         }
         let mut number = i32::from(band.texture);
@@ -2529,7 +2643,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                 Some(t) => edit(editor, |l, _| {
                     let mut now = fence;
                     now.more[k].texture = t;
-                    l.spec = Spec::Fence(now);
+                    l.spec = Spec::Wall(now);
                 }),
                 None => editor.refuse(format!(
                     "not changed: the stage's list has no texture {number}"
@@ -2543,8 +2657,8 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                     now.more[j] = now.more[j + 1];
                 }
                 let last = now.more.len() - 1;
-                now.more[last] = FenceBand::default();
-                l.spec = Spec::Fence(now);
+                now.more[last] = WallBand::default();
+                l.spec = Spec::Wall(now);
             });
         }
     }
@@ -2557,11 +2671,11 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                 .unwrap_or(fence.texture);
             edit(editor, |l, _| {
                 let mut now = fence;
-                now.more[used] = FenceBand {
+                now.more[used] = WallBand {
                     height: 1000,
                     texture,
                 };
-                l.spec = Spec::Fence(now);
+                l.spec = Spec::Wall(now);
             });
         }
     }
@@ -2584,14 +2698,14 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
                     now.texture = found.look.texture;
                     // A wall of the game is a row of thin faces, never a block.
                     now.thickness = 0;
-                    now.more = [FenceBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
+                    now.more = [WallBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
                     for (slot, b) in now.more.iter_mut().zip(&found.more) {
-                        *slot = FenceBand {
+                        *slot = WallBand {
                             height: mm(b.height).max(1),
                             texture: b.texture,
                         };
                     }
-                    l.spec = Spec::Fence(now);
+                    l.spec = Spec::Wall(now);
                 });
             }
             Err(why) => editor.refuse(format!("no layers taken: {why}")),

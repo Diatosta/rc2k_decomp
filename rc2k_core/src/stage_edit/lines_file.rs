@@ -107,11 +107,11 @@ pub fn read(text: &str, assets: &Assets) -> Result<(Vec<Line>, Built), EditError
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage_edit::lines::{Fence, LinePoint, Spec};
+    use crate::stage_edit::lines::{LinePoint, Spec, Wall};
 
     #[test]
     fn lines_and_the_entries_they_made_are_written_and_read_back() {
-        let mut line = Line::new(3, Spec::Fence(Fence::default()));
+        let mut line = Line::new(3, Spec::Wall(Wall::default()));
         line.points = vec![LinePoint::new(1000, 2000), LinePoint::new(5000, 2000)];
         let built = vec![(3, vec![entry_mark(16, &[1, 2, 3])]), (9, vec!["x".into()])];
         let text = write(41, &[line.clone()], &built, &Assets::default()).unwrap();

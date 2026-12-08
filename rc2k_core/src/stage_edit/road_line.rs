@@ -1004,6 +1004,157 @@ impl Prep {
     }
 }
 
+/// The ways each road is laid between and the cuts across it, about, apart: the main road from the
+/// run-up before its first checkpoint to the run-out after its last (with cuts `step` apart), a
+/// secondary road along its length.
+fn laying_ranges(preps: &[Prep], main: usize, step: f64) -> Vec<(f64, f64, f64)> {
+    preps
+        .iter()
+        .enumerate()
+        .map(|(k, prep)| {
+            if k == main {
+                (
+                    -(RUN_UP as f64) * step,
+                    prep.length + RUN_OUT as f64 * step,
+                    step,
+                )
+            } else {
+                (0.0, prep.length, secondary_step(prep.length))
+            }
+        })
+        .collect()
+}
+
+/// A side of a road: the right of the way it is laid in (the positive offsets of its cross-section)
+/// or the left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RoadSide {
+    Right,
+    Left,
+}
+
+impl RoadSide {
+    pub fn label(self) -> &'static str {
+        match self {
+            RoadSide::Right => "right",
+            RoadSide::Left => "left",
+        }
+    }
+
+    pub fn other(self) -> Self {
+        match self {
+            RoadSide::Right => RoadSide::Left,
+            RoadSide::Left => RoadSide::Right,
+        }
+    }
+}
+
+/// A road worked out far enough for a line tied to it (`lines_tie`): where its edges are along it,
+/// and the stretches where a line may not run (a junction's mouth, a ford).
+#[derive(Clone, Debug)]
+pub struct TieRoad {
+    prep: Prep,
+    mouths: Vec<(f64, f64)>,
+}
+
+impl TieRoad {
+    /// The road's length, in metres.
+    pub fn length(&self) -> f64 {
+        self.prep.length
+    }
+
+    /// How far the road's edge is from its centre at the way `s`, on `side`: the road's half width,
+    /// and with a sidewalk on that side its width too (the outer edge of what is built for walking).
+    pub fn edge(&self, side: RoadSide, s: f64) -> f64 {
+        let cross = self.prep.sections.at(s, s);
+        let walk = cross.sides[side as usize];
+        cross.half + if walk.present { walk.width } else { 0.0 }
+    }
+
+    /// The place `distance` metres beyond the road's edge on `side` at the way `s` (before the
+    /// road's start and after its end, along the straight the road goes on in).
+    pub fn place(&self, side: RoadSide, s: f64, distance: f64) -> [f64; 2] {
+        let at = self.prep.centre.at(s);
+        let across = side_of(self.prep.centre.tangent(s));
+        let off = self.edge(side, s) + distance;
+        let off = if side == RoadSide::Right { off } else { -off };
+        [at[0] + across[0] * off, at[1] + across[1] * off]
+    }
+
+    /// The way along the road nearest to the place `at`, and how far it lies from the road's edge
+    /// (beyond it is positive) on the side it is on.
+    pub fn nearest(&self, at: [f64; 2]) -> (f64, RoadSide, f64) {
+        let centre = &self.prep.centre;
+        let mut best = (f64::INFINITY, 0.0, 0.0);
+        for (k, pair) in centre.poly.windows(2).enumerate() {
+            let q = segment_nearest(at, pair[0], pair[1]);
+            let d = dist(at, q);
+            if d < best.0 {
+                let t = dist(pair[0], q);
+                let side = side_of(unit(sub(pair[1], pair[0])));
+                let lateral = (at[0] - q[0]) * side[0] + (at[1] - q[1]) * side[1];
+                best = (d, centre.along[k] + t, lateral);
+            }
+        }
+        let (_, way, lateral) = best;
+        let side = if lateral >= 0.0 {
+            RoadSide::Right
+        } else {
+            RoadSide::Left
+        };
+        (way, side, lateral.abs() - self.edge(side, way))
+    }
+
+    /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
+    /// mouths of the roads that meet it and the fords' water, with their ramps.
+    pub fn cuts(&self) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = self.mouths.clone();
+        out.extend(self.prep.fords.iter().map(|f| f.dip.span()));
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::new();
+        for c in out {
+            match merged.last_mut() {
+                Some(last) if c.0 <= last.1 => last.1 = last.1.max(c.1),
+                _ => merged.push(c),
+            }
+        }
+        merged
+    }
+}
+
+/// The stage's roads worked out for the lines tied to them, in the order of `roads` (as
+/// `build_stage` takes them): refused, with the reason, as it refuses a stage whose roads cannot be
+/// laid.
+pub fn tie_roads(roads: &[(&Line, Road)]) -> Result<Vec<TieRoad>, EditError> {
+    let mut preps = roads
+        .iter()
+        .map(|(line, road)| Prep::new(line, road))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut plans: Vec<Plan> = vec![Plan::default(); preps.len()];
+    if preps.len() > 1 {
+        let main = roads
+            .iter()
+            .position(|r| r.1.main)
+            .ok_or_else(|| EditError::new("the stage has no main road"))?;
+        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+        let mut ranges = laying_ranges(&preps, main, step);
+        plans = road_junction::plan(&mut preps, main, &mut ranges)?.plans;
+    }
+    Ok(preps
+        .into_iter()
+        .zip(plans)
+        .map(|(prep, plan)| TieRoad {
+            prep,
+            mouths: plan
+                .mouths
+                .iter()
+                .map(|&(way, zone)| (way - zone, way + zone))
+                .collect(),
+        })
+        .collect())
+}
+
 /// The metres between two cross-sections of a secondary road, about (the main road's are its
 /// checkpoints').
 fn secondary_step(length: f64) -> f64 {
@@ -1455,22 +1606,7 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
     }
     let step = length / span as f64;
     let count = RUN_UP + span + RUN_OUT + 1;
-    // The ways each road is laid between and the cuts across it, about, apart.
-    let mut ranges: Vec<(f64, f64, f64)> = preps
-        .iter()
-        .enumerate()
-        .map(|(k, prep)| {
-            if k == main {
-                (
-                    -(RUN_UP as f64) * step,
-                    prep.length + RUN_OUT as f64 * step,
-                    step,
-                )
-            } else {
-                (0.0, prep.length, secondary_step(prep.length))
-            }
-        })
-        .collect();
+    let mut ranges = laying_ranges(&preps, main, step);
     let junctions = if roads.len() > 1 {
         road_junction::plan(&mut preps, main, &mut ranges)?
     } else {
@@ -2138,15 +2274,15 @@ mod tests {
 
     #[test]
     fn a_fence_line_can_be_built_again_on_the_ground_of_the_new_road() {
-        use super::super::lines::{Fence, Ground, build_fence};
+        use super::super::lines::{Ground, Wall, build_wall};
         let made = built(&s_bend());
         // A fence along the road's verge edge, laid where the stage had no ground before the road.
         let mut fence = Line::new(
             2,
-            Spec::Fence(Fence {
+            Spec::Wall(Wall {
                 texture: 0x50,
                 solid: false,
-                ..Fence::default()
+                ..Wall::default()
             }),
         );
         fence.points = vec![
@@ -2154,11 +2290,11 @@ mod tests {
             LinePoint::new(120_000, 58_000),
         ];
         let ground = Ground::new(&made.image, |_| true);
-        let Spec::Fence(f) = fence.spec else {
+        let Spec::Wall(f) = fence.spec else {
             unreachable!()
         };
         let none = std::collections::HashSet::new();
-        let again = build_fence(&fence, &f, &ground, &made.image, &|_| false, &none)
+        let again = build_wall(&fence, &f, &ground, &made.image, &|_| false, &none)
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(!again.faces.is_empty());
     }

@@ -16,6 +16,7 @@ use super::EditError;
 use super::build::TWO_SIDED;
 use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
+use super::lines_tie::Tie;
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
 use super::road_ford::Ford;
 use super::road_line::{self, Road};
@@ -67,6 +68,10 @@ pub struct LinePoint {
     /// For a road line: the ford the road makes at this point (centred on it; `road_ford`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ford: Option<Ford>,
+    /// Whether the line is cut before this point: it does not run from the point before it to this
+    /// one (a line tied to a road is cut at the road's junctions and fords; `lines_tie`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gap: bool,
 }
 
 impl LinePoint {
@@ -78,6 +83,7 @@ impl LinePoint {
             smooth: true,
             section: None,
             ford: None,
+            gap: false,
         }
     }
 
@@ -93,13 +99,13 @@ pub const MORE_BANDS: usize = 3;
 
 /// A band of a fence above the first: its height in millimetres (0 is no band) and its texture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FenceBand {
+pub struct WallBand {
     pub height: i32,
     pub texture: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Fence {
+pub struct Wall {
     /// The picture: a texture of the stage's table.
     pub texture: u16,
     /// The height, in millimetres.
@@ -127,10 +133,10 @@ pub struct Fence {
     /// The bands above the first (which is `height` high with `texture`), from the ground up, like
     /// the game's tree walls; the first with no height ends the list.
     #[serde(default)]
-    pub more: [FenceBand; MORE_BANDS],
+    pub more: [WallBand; MORE_BANDS],
 }
 
-impl Fence {
+impl Wall {
     /// The bands above the first, as the wall builder takes them.
     pub fn more_bands(&self) -> Vec<super::thick_wall::Band> {
         self.more
@@ -148,7 +154,7 @@ fn default_reach() -> i32 {
     super::lines_follow::DEFAULT_REACH
 }
 
-impl Default for Fence {
+impl Default for Wall {
     fn default() -> Self {
         Self {
             texture: 0,
@@ -160,8 +166,92 @@ impl Default for Fence {
             thickness: 0,
             top_texture: 0,
             stands: super::thick_wall::Stands::Centred,
-            more: [FenceBand::default(); MORE_BANDS],
+            more: [WallBand::default(); MORE_BANDS],
         }
+    }
+}
+
+/// The kinds of wall the Lines panel starts a wall line from: each sets the size and the make of
+/// the wall (what the picture is, whether the car meets it and how it snaps stay as they were).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WallPreset {
+    /// A thin fence: one face seen from both sides, 1.5 m high.
+    Fence,
+    /// A thick wall: a block 2 m high and 0.4 m thick, centred on the line.
+    Wall,
+    /// Stands: a tall block 3 m high and 4 m thick that stands all to the right of the line.
+    Stands,
+    /// A tree wall: thin, the layers piled from the ground up like the game's tree walls.
+    TreeWall,
+}
+
+/// How high each layer of a tree wall is, in millimetres, and how many layers it has most.
+pub const TREE_LAYER: i32 = 3000;
+
+impl WallPreset {
+    pub const ALL: [WallPreset; 4] = [
+        WallPreset::Fence,
+        WallPreset::Wall,
+        WallPreset::Stands,
+        WallPreset::TreeWall,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WallPreset::Fence => "Fence",
+            WallPreset::Wall => "Wall",
+            WallPreset::Stands => "Stands",
+            WallPreset::TreeWall => "Tree wall",
+        }
+    }
+}
+
+impl Wall {
+    /// The wall with the make `preset` gives; the picture, the top picture, the solidity and the
+    /// snapping are kept. A tree wall has its layers from `trees` (textures of the Trees list): the
+    /// first is the wall's picture, the others the layers above it; refused when there are none.
+    pub fn with_preset(self, preset: WallPreset, trees: &[u16]) -> Result<Self, EditError> {
+        let thin = Self {
+            height: 1500,
+            thickness: 0,
+            stands: super::thick_wall::Stands::Centred,
+            more: [WallBand::default(); MORE_BANDS],
+            ..self
+        };
+        Ok(match preset {
+            WallPreset::Fence => thin,
+            WallPreset::Wall => Self {
+                height: 2000,
+                thickness: 400,
+                ..thin
+            },
+            WallPreset::Stands => Self {
+                height: 3000,
+                thickness: 4000,
+                stands: super::thick_wall::Stands::Right,
+                ..thin
+            },
+            WallPreset::TreeWall => {
+                let Some((&first, rest)) = trees.split_first() else {
+                    return Err(EditError::new(
+                        "no texture of the Trees list is in this stage's table: add one from the browser's Trees list first",
+                    ));
+                };
+                let mut more = [WallBand::default(); MORE_BANDS];
+                for (slot, &texture) in more.iter_mut().zip(rest) {
+                    *slot = WallBand {
+                        height: TREE_LAYER,
+                        texture,
+                    };
+                }
+                Self {
+                    texture: first,
+                    height: TREE_LAYER,
+                    more,
+                    ..thin
+                }
+            }
+        })
     }
 }
 
@@ -196,7 +286,7 @@ impl Default for Poles {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Spec {
-    Fence(Fence),
+    Wall(Wall),
     Poles(Poles),
     /// The road of a stage made by the editor (`road_line`): the line is the road's centre.
     Road(Road),
@@ -206,7 +296,7 @@ impl Spec {
     /// The spacing of posts or poles, for the lines that have one.
     pub fn spacing(&self) -> Option<i32> {
         match self {
-            Spec::Fence(f) => Some(f.spacing),
+            Spec::Wall(f) => Some(f.spacing),
             Spec::Poles(p) => Some(p.spacing),
             Spec::Road(_) => None,
         }
@@ -214,7 +304,7 @@ impl Spec {
 
     pub fn name(&self) -> &'static str {
         match self {
-            Spec::Fence(_) => "Fence",
+            Spec::Wall(_) => "Wall",
             Spec::Poles(_) => "Poles",
             Spec::Road(r) if r.main => "Road",
             Spec::Road(_) => "Secondary road",
@@ -253,6 +343,9 @@ pub struct Line {
     pub replaced: Vec<u32>,
     /// For a road line: what its stage was last made from.
     pub built_from: Option<RoadMade>,
+    /// For a wall or a pole line: the road line it is tied to. Its points are what the tie works
+    /// out from the road (`lines_tie`).
+    pub tie: Option<Tie>,
 }
 
 /// The check number of a stream of numbers (FNV-1a).
@@ -284,6 +377,7 @@ impl Line {
             made_for: None,
             replaced: Vec::new(),
             built_from: None,
+            tie: None,
         }
     }
 
@@ -300,9 +394,24 @@ impl Line {
             h.int(i64::from(p.z));
             h.int(p.height.map_or(i64::MIN, i64::from));
             h.int(i64::from(p.smooth));
+            if p.gap {
+                h.int(7);
+            }
+        }
+        if let Some(t) = self.tie {
+            h.int(8);
+            for v in [
+                t.road,
+                t.side as u32,
+                t.from as u32,
+                t.to as u32,
+                t.distance as u32,
+            ] {
+                h.int(i64::from(v));
+            }
         }
         match self.spec {
-            Spec::Fence(f) => {
+            Spec::Wall(f) => {
                 h.int(1);
                 h.int(i64::from(f.texture));
                 h.int(i64::from(f.height));
@@ -310,6 +419,13 @@ impl Line {
                 h.int(i64::from(f.solid));
                 if f.snap {
                     h.int(i64::from(f.reach));
+                }
+                h.int(i64::from(f.thickness));
+                h.int(i64::from(f.top_texture));
+                h.int(f.stands as i64);
+                for band in &f.more {
+                    h.int(i64::from(band.height));
+                    h.int(i64::from(band.texture));
                 }
             }
             Spec::Poles(p) => {
@@ -407,13 +523,21 @@ impl Line {
                 self.label()
             ));
         }
+        if let Some(tie) = self.tie {
+            if matches!(self.spec, Spec::Road(_)) {
+                return Some(format!(
+                    "{}: a road line cannot be tied to a road",
+                    self.label()
+                ));
+            }
+            if let Some(why) = tie.problem(&self.label()) {
+                return Some(why);
+            }
+        }
         match self.spec {
-            Spec::Fence(f) => {
+            Spec::Wall(f) => {
                 if f.texture == 0 {
-                    return Some(format!(
-                        "{}: choose the fence's picture first",
-                        self.label()
-                    ));
+                    return Some(format!("{}: choose the wall's picture first", self.label()));
                 }
                 if f.snap && !(LEAST_REACH..=MOST_REACH).contains(&f.reach) {
                     return Some(format!(
@@ -938,9 +1062,9 @@ fn sample_heights(
 
 /// The fence line `line` with its points taken to the ground's corners and the ways along the
 /// ground's edges between them (`graph` is the ground's, found with the faces the fence may cut).
-pub fn fence_follow(
+pub fn wall_follow(
     line: &Line,
-    fence: &Fence,
+    fence: &Wall,
     graph: &CornerGraph,
 ) -> super::lines_follow::Followed {
     let points: Vec<[f64; 2]> = line.points.iter().map(LinePoint::metres).collect();
@@ -960,9 +1084,9 @@ pub fn follow_posts(followed: &super::lines_follow::Followed, spacing: f64) -> V
 /// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
 /// along it (`lines_cut`). `cuttable` says which faces of
 /// the course may be cut, `named` holds the faces the markers name as their ground.
-pub fn build_fence(
+fn build_wall_run(
     line: &Line,
-    fence: &Fence,
+    fence: &Wall,
     ground: &Ground,
     image: &CourseImage,
     cuttable: &dyn Fn(u32) -> bool,
@@ -972,7 +1096,7 @@ pub fn build_fence(
         return Err(EditError::new(why));
     }
     let followed = fence.snap.then(|| {
-        fence_follow(
+        wall_follow(
             line,
             fence,
             &CornerGraph::new(image, &image.point_users(), cuttable),
@@ -1137,7 +1261,7 @@ pub fn build_fence(
 /// The objects of a pole line: a marker at each sample, off the line by the offset, standing on the
 /// ground there, turned along the line (or across it) and by the turn. `record` is a marker record
 /// of the object with its slot set.
-pub fn build_poles(
+fn build_poles_run(
     line: &Line,
     poles: &Poles,
     ground: &Ground,
@@ -1193,6 +1317,130 @@ pub fn build_poles(
     Ok(made)
 }
 
+/// The runs of a line: its points cut before each point with a gap, each run a line of its own.
+pub fn runs(line: &Line) -> Vec<Line> {
+    let mut out: Vec<Vec<LinePoint>> = vec![Vec::new()];
+    for p in &line.points {
+        if p.gap && out.last().is_some_and(|run| !run.is_empty()) {
+            out.push(Vec::new());
+        }
+        if let Some(run) = out.last_mut() {
+            run.push(LinePoint { gap: false, ..*p });
+        }
+    }
+    out.into_iter()
+        .map(|points| Line {
+            points,
+            ..line.clone()
+        })
+        .collect()
+}
+
+/// `made` with what `next` made after it: `next`'s new points (from number `first`, the course's
+/// point count) are numbered after `made`'s.
+fn join(first: u32, made: &mut Made, mut next: Made) {
+    let shift = made.points.len() as u32;
+    for face in &mut next.faces {
+        for p in &mut face.points {
+            if *p >= first {
+                *p += shift;
+            }
+        }
+    }
+    made.points.append(&mut next.points);
+    made.faces.append(&mut next.faces);
+    made.notes.append(&mut next.notes);
+    made.replaces.append(&mut next.replaces);
+}
+
+/// The faces of a wall line (see `build_wall_run`): a line with gaps (a line tied to a road is cut at
+/// its junctions and fords) is built run by run. A ground face one run cut is not cut again by the
+/// next (the later run's wall is not solid there, and says so).
+pub fn build_wall(
+    line: &Line,
+    wall: &Wall,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if !line.points.iter().any(|p| p.gap) {
+        return build_wall_run(line, wall, ground, image, cuttable, named);
+    }
+    let first = image.points.len() as u32;
+    let mut made = Made::default();
+    for run in runs(line) {
+        let taken: std::collections::HashSet<u32> = made.replaces.iter().copied().collect();
+        let next = build_wall_run(
+            &run,
+            wall,
+            ground,
+            image,
+            &|f| cuttable(f) && !taken.contains(&f),
+            named,
+        )?;
+        join(first, &mut made, next);
+    }
+    made.replaces.sort_unstable();
+    made.replaces.dedup();
+    Ok(made)
+}
+
+/// The objects of a pole line (see `build_poles_run`), run by run when the line has gaps.
+pub fn build_poles(
+    line: &Line,
+    poles: &Poles,
+    ground: &Ground,
+    image: &CourseImage,
+    record: &FaceBytes,
+) -> Result<Made, EditError> {
+    if !line.points.iter().any(|p| p.gap) {
+        return build_poles_run(line, poles, ground, image, record);
+    }
+    let first = image.points.len() as u32;
+    let mut made = Made::default();
+    for run in runs(line) {
+        join(
+            first,
+            &mut made,
+            build_poles_run(&run, poles, ground, image, record)?,
+        );
+    }
+    Ok(made)
+}
+
+/// `corners` (places in metres) strung into one run: places within a millimetre of each other count
+/// once; the run starts at the one farthest from the middle of them all and goes on to the nearest
+/// one not taken yet, so that the corners of a row of faces come out in the order along the row.
+pub fn run_through(corners: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut left: Vec<[f64; 2]> = Vec::new();
+    for &c in corners {
+        if !left.iter().any(|&o| distance(o, c) < 1.0 / MM) {
+            left.push(c);
+        }
+    }
+    if left.is_empty() {
+        return left;
+    }
+    let n = left.len() as f64;
+    let middle = [
+        left.iter().map(|c| c[0]).sum::<f64>() / n,
+        left.iter().map(|c| c[1]).sum::<f64>() / n,
+    ];
+    let first = (0..left.len())
+        .max_by(|&a, &b| distance(left[a], middle).total_cmp(&distance(left[b], middle)))
+        .unwrap_or(0);
+    let mut run = vec![left.remove(first)];
+    while !left.is_empty() {
+        let last = run[run.len() - 1];
+        let next = (0..left.len())
+            .min_by(|&a, &b| distance(left[a], last).total_cmp(&distance(left[b], last)))
+            .unwrap_or(0);
+        run.push(left.remove(next));
+    }
+    run
+}
+
 /// The face records' size, for the check numbers of faces of an image.
 pub const RECORD: usize = FACE;
 
@@ -1223,6 +1471,9 @@ pub struct LineText {
     /// For a road line: what its stage was last made from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub built_from: Option<RoadMade>,
+    /// For a wall or a pole line: the road it is tied to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tie: Option<Tie>,
 }
 
 impl LineText {
@@ -1253,6 +1504,7 @@ impl LineText {
             made_for: line.made_for,
             replaced: line.replaced.clone(),
             built_from: line.built_from.clone(),
+            tie: line.tie,
         }
     }
 
@@ -1314,6 +1566,7 @@ impl LineText {
             made_for: self.made_for,
             replaced: self.replaced,
             built_from: self.built_from,
+            tie: self.tie,
         })
     }
 }
@@ -1327,9 +1580,9 @@ mod tests {
     fn line(points: &[(i32, i32)]) -> Line {
         let mut line = Line::new(
             1,
-            Spec::Fence(Fence {
+            Spec::Wall(Wall {
                 texture: 3,
-                ..Fence::default()
+                ..Wall::default()
             }),
         );
         line.points = points.iter().map(|&(x, z)| LinePoint::new(x, z)).collect();
@@ -1392,21 +1645,151 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_line_with_a_gap_is_built_run_by_run_with_its_points_numbered_after_each_other() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let none = std::collections::HashSet::new();
+        let mut l = line(&[(10_000, 100), (14_000, 100), (24_000, 100), (30_000, 100)]);
+        l.points[2].gap = true;
+        let Spec::Wall(f) = l.spec else {
+            unreachable!()
+        };
+        let f = Wall {
+            snap: false,
+            solid: false,
+            ..f
+        };
+        let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
+        let (a, b) = (
+            build_wall(
+                &line(&[(10_000, 100), (14_000, 100)]),
+                &f,
+                &ground,
+                &image,
+                &all,
+                &none,
+            )
+            .unwrap(),
+            build_wall(
+                &line(&[(24_000, 100), (30_000, 100)]),
+                &f,
+                &ground,
+                &image,
+                &all,
+                &none,
+            )
+            .unwrap(),
+        );
+        assert_eq!(made.faces.len(), a.faces.len() + b.faces.len());
+        assert_eq!(made.points.len(), a.points.len() + b.points.len());
+        // The second run's own points come after the first's, the course's stay as they are.
+        let first = image.points.len() as u32;
+        let own = |f: &AddedFace| f.points.iter().all(|&p| p >= first);
+        assert!(made.faces.iter().all(own));
+        let top = made.faces.iter().flat_map(|f| f.points).max().unwrap();
+        assert_eq!(top, first + made.points.len() as u32 - 1);
+        // Nothing is made across the gap (the line has no piece from x 14 to x 24).
+        let across = made.points.iter().any(|p| {
+            let x = f64::from(p[0]) / f64::from(UNIT);
+            x > 14.5 && x < 23.5
+        });
+        assert!(!across);
+    }
+
+    #[test]
+    fn the_presets_set_the_wall_and_keep_its_picture() {
+        let base = Wall {
+            texture: 7,
+            top_texture: 4,
+            solid: false,
+            ..Wall::default()
+        };
+        let fence = base.with_preset(WallPreset::Fence, &[]).unwrap();
+        assert_eq!((fence.thickness, fence.height, fence.texture), (0, 1500, 7));
+        let thick = base.with_preset(WallPreset::Wall, &[]).unwrap();
+        assert!(thick.thickness > 0 && !thick.solid && thick.top_texture == 4);
+        let stands = base.with_preset(WallPreset::Stands, &[]).unwrap();
+        assert!(stands.thickness > thick.thickness && stands.height > thick.height);
+        assert_eq!(stands.stands, super::super::thick_wall::Stands::Right);
+        // Going back to a fence drops the block's side and layers.
+        assert_eq!(
+            stands.with_preset(WallPreset::Fence, &[]).unwrap().stands,
+            Default::default()
+        );
+        let trees = base
+            .with_preset(WallPreset::TreeWall, &[20, 21, 22])
+            .unwrap();
+        assert_eq!(
+            (trees.texture, trees.thickness, trees.height),
+            (20, 0, TREE_LAYER)
+        );
+        assert_eq!(trees.more_bands().len(), 2);
+        assert_eq!(trees.more[1].texture, 22);
+        assert!(base.with_preset(WallPreset::TreeWall, &[]).is_err());
+    }
+
+    #[test]
+    fn corners_of_a_row_of_faces_are_strung_in_order_along_it() {
+        let corners = [
+            [10.0, 0.0],
+            [0.0, 0.0],
+            [5.0, 0.0],
+            [10.0, 0.0],
+            [15.0, 0.0],
+            [5.0, 0.0],
+            [20.0, 0.0],
+        ];
+        let run = run_through(&corners);
+        let xs: Vec<f64> = run.iter().map(|c| c[0]).collect();
+        let ascending = xs.windows(2).all(|w| w[0] < w[1]);
+        let descending = xs.windows(2).all(|w| w[0] > w[1]);
+        assert!(ascending || descending, "{xs:?}");
+        assert_eq!(xs.len(), 5);
+    }
+
+    #[test]
+    fn a_tie_and_a_gap_round_trip_through_the_text() {
+        let mut l = line(&[(0, 0), (10_000, 0), (20_000, 0)]);
+        l.points[1].gap = true;
+        l.tie = Some(Tie::along_all(
+            2,
+            super::super::road_line::RoadSide::Left,
+            50.0,
+            3000,
+        ));
+        let text = LineText::of(&l);
+        let back = toml::to_string(&text).unwrap();
+        assert!(back.contains("gap = true"));
+        let parsed: LineText = toml::from_str(&back).unwrap();
+        let again = parsed.into_line(0..0).unwrap();
+        assert_eq!(again.tie, l.tie);
+        assert!(again.points[1].gap && !again.points[0].gap);
+        assert_ne!(
+            again.fingerprint(),
+            Line {
+                tie: None,
+                ..again.clone()
+            }
+            .fingerprint()
+        );
+    }
+
+    #[test]
     fn a_thick_fence_is_a_block_with_its_own_top() {
         let image = straight(8, 0, 0);
         let ground = Ground::new(&image, |_| true);
         let l = line(&[(10_000, 100), (30_000, 100)]);
-        let Spec::Fence(f) = l.spec else {
+        let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
         let none = std::collections::HashSet::new();
-        let thin = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
-        let thick = Fence {
+        let thin = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
+        let thick = Wall {
             thickness: 2_000,
             top_texture: 9,
             ..f
         };
-        let made = build_fence(&l, &thick, &ground, &image, &all, &none).unwrap();
+        let made = build_wall(&l, &thick, &ground, &image, &all, &none).unwrap();
         let fence_faces = |m: &Made, texture: u16| {
             m.faces
                 .iter()
@@ -1427,16 +1810,16 @@ mod tests {
         let ground = Ground::new(&image, |_| true);
         // The ground's quads are 8 units each from x 0, z -4 .. 4: the line runs across two of them.
         let mut l = line(&[(10_000, -2_000), (10_000, 2_000)]);
-        let Spec::Fence(f) = l.spec else {
+        let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
         let none = std::collections::HashSet::new();
-        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         // The line lies inside one quad and cuts it, and no other.
         assert_eq!(made.replaces.len(), 1);
         // Along the quads: x 5 .. 30 m crosses four of them.
         l.points = vec![LinePoint::new(5_000, 100), LinePoint::new(30_000, 100)];
-        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         assert!(
             !made.replaces.is_empty(),
             "the faces the line crosses are replaced"
@@ -1487,15 +1870,15 @@ mod tests {
         // Off the ground it is refused with the place.
         let off = line(&[(900_000_000, 0), (900_008_000, 0)]);
         assert!(
-            build_fence(&off, &f, &ground, &image, &all, &none)
+            build_wall(&off, &f, &ground, &image, &all, &none)
                 .unwrap_err()
                 .0
                 .contains("no ground")
         );
         // Not solid: no cut.
-        let plain = Fence { solid: false, ..f };
-        l.spec = Spec::Fence(plain);
-        let made = build_fence(&l, &plain, &ground, &image, &all, &none).unwrap();
+        let plain = Wall { solid: false, ..f };
+        l.spec = Spec::Wall(plain);
+        let made = build_wall(&l, &plain, &ground, &image, &all, &none).unwrap();
         assert!(made.replaces.is_empty());
     }
 
@@ -1547,11 +1930,11 @@ mod tests {
         let ground = Ground::new(&image, |_| true);
         let mut l = line(&[(5_000, -2_000), (30_000, -2_000), (30_000, 3_000)]);
         l.points[1].smooth = false;
-        let Spec::Fence(f) = l.spec else {
+        let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
         let none = std::collections::HashSet::new();
-        let made = build_fence(&l, &f, &ground, &image, &all, &none).unwrap();
+        let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         // The corner is a place of the wall.
         assert!(l.path(2.0).contains(&[30.0, -2.0]));
         let both = WALL_A | WALL_B;
@@ -1592,7 +1975,7 @@ mod tests {
         assert!(l.problem().unwrap().contains("needs two"));
         l.points.push(LinePoint::new(5000, 0));
         assert_eq!(l.problem(), None);
-        l.spec = Spec::Fence(Fence::default());
+        l.spec = Spec::Wall(Wall::default());
         assert!(l.problem().unwrap().contains("picture"));
     }
 

@@ -51,7 +51,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   "Light" (below), "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
-  3 New wall, 4 New object, 5 Lines, 6 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
+  3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
@@ -85,10 +85,10 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
    first corner again to close the face (or press Enter or "Make the face"; three corners make a triangle). The status bar
    says what each click did, or why it was refused.
-   **Add a wall.** Pick the New wall tool, choose a texture and a height, click the ground along the wall point after point,
-   press Enter or "Make the wall".
-   **Put an object.** Pick the New object tool (4), choose an object from the game's in its list, set the turn, click the ground: see [New objects](#new-objects).
-   In the face and wall tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape. Undo takes either away whole.
+   **Add a wall.** Pick the Lines tool (4), click the ground along the wall point after point, choose its picture and
+   whether it is a Fence, a Wall, Stands or a Tree wall, and press Enter (Apply): see [Lines](#lines).
+   **Put an object.** Pick the New object tool (3), choose an object from the game's in its list, set the turn, click the ground: see [New objects](#new-objects).
+   In the New face tool a drag draws a box that chooses faces (the first lends its lights); only clicks add corners, as their order is the shape. Undo takes the face away whole.
 8. **Textures.** Under "Textures" click a texture in the browser to put it on the selected faces (and to use it for new faces).
 9. **Save.** Name the mod (on the tool shelf) and press Save (Ctrl+S).
     **Place the car.** P enters place mode (the status bar and the top right of the view say so; the shelf's button does the same), a click on the ground or the road puts the car there, then leaves place mode. P again or Escape leaves it without placing. See [Placing the car](#placing-the-car).
@@ -287,7 +287,7 @@ The same words and keys as the join editor's.
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
-| 1, 2, 3, 4, 5, 6 | The Move, New face, New wall, New object, Lines and Sculpt tools; Enter makes the new face or wall (with the Lines tool it applies the line) |
+| 1, 2, 3, 4, 5 | The Move, New face, New object, Lines and Sculpt tools; Enter makes the new face (with the Lines tool it applies the line) |
 | R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
@@ -310,11 +310,11 @@ together, whichever of their corners were picked. Corners that are one point are
 
 **Merging in pairs and collapsing a strip.** A leftover strip of faces between two rows of corners is taken away in one step instead of one Ctrl+J for each pair. *Merge in pairs* (Ctrl+Shift+J, or the button of the Edit section): pick the corners of both rows (a box does it; the order does not matter, the corner picked first says which row is "first") and choose "Onto the row picked first", "Onto the row picked second" or "To the middle": each corner of the first row meets the corner of the other row nearest it along the rows, and the faces left with no area are taken away, all one undo step. The rows must be of the same number of corners (an even number, four or more) and each corner's partner must be its nearest in the other row; otherwise the merge is refused with the reason. *Collapse the faces* (the button; the strip of faces picked first): each of the strip's shorter edges collapses ("Onto the top", "Onto the bottom" or "To the middle" of the edge) and the strip's faces are taken away, the faces beside it kept joined. The faces must be one strip (a face whose sides are as long as each other, or faces that do not close together, are refused). While the mouse is on the button or on a menu entry the pairs that would meet are drawn as lines in the view. In a mod's mode (the connected rally's join editor) the same buttons and keys make *Merge corners* and *Delete a face* entries of the document (as many pairs as the call's 64 queries allow (about 29 pairs)).
 
-## Adding faces and walls
+## Adding faces
 
-The tools on the shelf (keys 1, 2, 3) choose what a click in the scene does: **Move** (picking and moving, as above),
-**New face** and **New wall**. Both new tools pick on the stage's drawn faces, nearest first (a face taken
-away is not picked), and show what is picked in green.
+The tools on the shelf (keys 1, 2) choose what a click in the scene does: **Move** (picking and moving, as above)
+and **New face**, which picks on the stage's drawn faces, nearest first (a face taken
+away is not picked), and shows what is picked in green. Walls are made with the [Lines](#lines) tool.
 
 - **New face**: click for each corner in turn, round the edge: a triangle (three corners) or a quad
   (four); a click on the first corner again closes the face and makes it (a corner already in the face
@@ -322,37 +322,7 @@ away is not picked), and show what is picked in green.
   its neighbours exactly; else a new point is made at the place clicked. "Make the face" adds it. A flat face
   is turned to face up (the game's own ground faces wind that way). The first face selected lends its
   light bytes; the rest of its look is the "new faces" look below.
-- **New wall**: click near each point the wall runs along, in order (the nearest corner of the face
-  clicked is taken), two or more, then give the height in units and "Make the wall". The wall is a run of
-  **upright, two-sided faces** from the points up to the height, one new point above each point of the run
-  shared by the two faces at it. Two-sided is the type byte's bit 3, which is how the game's own fences
-  are made (drawn from both sides); their switches say "the car does not drive on it". With **Solid** on, the
-  ground faces on the two sides of each edge get the game's wall bits (one face the one bit, the other the
-  other), because that is what a wall of the game is (see "Collision follows ..." below); an edge that does not
-  have a ground face on each side is left a fence, and the panel says so.
-  **Snap to the ground's corners** (on at first, with a reach in metres) works as it does for the Lines tool's fences: a click
-  goes to the ground's corner that the click's line of sight passes nearest to, within the reach and in view (a corner behind or under the ground the click met is not taken, one standing higher or lower than the ground clicked is, when the click is on it; not only a corner of the face clicked), and between two clicks the wall
-  runs along the ground's edges (the shortest way, as the Lines tool's snapped fences go), so that its feet stand on the ground's
-  corners at their heights, a wall clicked along a road's edge follows the edge over hills, and no face is cut. Where no edges join two
-  clicks the wall runs straight and the status line says so; a click with no corner within the reach is refused with the reason.
-  Off, the click takes the nearest corner of the face clicked and the wall runs straight between the clicks.
-  **Thickness** (metres, 0 at first): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a
-  top and closed ends; at a bend the two pieces meet cleanly (a bend too sharp for the thickness, or a path that turns back on itself, is refused
-  with the reason). **Stands** says where the block is in relation to the points as they were clicked, first to last: centred on the line,
-  to its left or to its right, shown by a small picture (the arrow is the line walked, the grey block beside it). To one side, the block's
-  inner face is on the line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not
-  inside the block). At first the choice is automatic: when the points run along a road's edge (a road or gravel face on one side,
-  a verge on the other, all along) the block stands on the side away from the road, otherwise it is centred; clicking a choice keeps it
-  ("Stands: choose by the road again" gives it back). **Sides** and **Top** are two pictures, each with its thumbnail, "Use the chosen
-  texture" and a texture number field: the top is "like the sides" until one is chosen ("Top like the sides" gives it back). While a
-  thick wall is being made, a texture clicked in the list is only chosen: it goes to the sides or the top with their own buttons. The
-  Lines tool's fences have the same Thickness, Stands, Sides and Top.
-  **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and picture above it (up to four
-  layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move tool first; Thickness goes to 0, a wall of the game being thin) copies the
-  height, picture and flags of that face's layer and of the layers standing on it or under it (the game's tree walls are piled so:
-  a tall layer of trunks and a lower layer of leaves over it; a canopy that leans over is not copied). A thick wall's top is on the last layer.
-  The Lines tool's fences have the same layers.
-  A texture clicked in the list while a new tool is up is always the one new faces and walls get (except a thick wall's, see above), also when the stage's table lacks it
+  A texture clicked in the list while the New face tool is up is always the one new faces get, also when the stage's table lacks it
   (it is added to the table; select no face first).
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
@@ -365,7 +335,7 @@ are saved in the edit list as `[[light]]` tables, one for each face (`face`, `fr
 gets), checked against the file as a look is; a list without any is read as before. In a mod's mode that builds the course the mode has its own
 entry kind (see [Mod programs](Mod-programs#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
-**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, New wall, and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Mod-programs#the-connected-rallys-join-editor) has the entries.
+**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Mod-programs#the-connected-rallys-join-editor) has the entries.
 
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
@@ -376,7 +346,7 @@ stage file's own, which the edit list keeps (see "The edit list").
 
 ## New objects
 
-The **New object** tool (key 4) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The tool's panel lists **the
+The **New object** tool (key 3) puts a new object (a tree, a post, a bale, a sign ...) on the ground. The tool's panel lists **the
 objects of every stage of the game**: the first time the tool is up the editor reads the game's stages' tables of objects and the
 models, a few every frame ("Reading the game's stages: 12 of 70"), and then each kind of object has a cell with **a small picture of
 its model** (drawn as the game draws it, from the pictures of a stage that has it; it may take a few moments for all the pictures to appear)
@@ -413,10 +383,10 @@ tables in its extended course file (`OBJS` and `SKIN`: [Course files](Course-fil
 
 ## Lines
 
-The **Lines** tool (key 5, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners cuts, and so lays, only where it is not on the ground's edges) lays
-a line of points on the ground and builds a fence or a row of objects (poles) along it.
+The **Lines** tool (key 4, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners cuts, and so lays, only where it is not on the ground's edges) lays
+a line of points on the ground and builds a wall (a fence, a wall, stands or a tree wall) or a row of objects (poles) along it.
 
-- **Laying a line.** Click the ground: the first click starts a line (a fence; tick "New lines are poles" first for a row of objects),
+- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "New lines are:" first for a row of objects),
   each next click adds a point at its end. A click on the line's curve puts a point into it, there. Drag a point to move it
   (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
   **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
@@ -425,8 +395,39 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
 - **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
-- **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
-  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** (metres) of 0 makes thin two-sided faces; above 0 the fence is a solid block along the line (two sides, a top, closed ends, the pieces meeting cleanly at the bends) and shows **Stands** (centred on the line, to its left or to its right as the line is walked from its first point; beside the line, the block's inner face is on the line, where the ground's wall bits are) and two pictures, **Sides** and **Top**, each with its thumbnail, "Use the chosen texture" and number field (the top is like the sides until one is chosen). A texture clicked in the list does not change a thick fence: it is put on the sides or the top with their buttons.
+- **A wall** is made as a **Fence** (thin: one face seen from both sides, 1.5 m high), a **Wall** (a block 2 m high and 0.4 m thick,
+  centred on the line), **Stands** (a tall block, 3 m high and 4 m thick, standing all to the right of the line) or a **Tree wall** (thin,
+  three metres a layer, the layers piled up like the game's tree walls with pictures of the texture browser's Trees list that the stage has,
+  the chosen texture first when it is one of them; refused when the stage has none): the four buttons at the top of a wall's panel set the
+  height, thickness, stands and layers, and the picture, "Solid" and the snapping stay; each setting can then be changed.
+  It has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
+  collections the faces use, and the wall takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of wall between posts, the picture repeating on each) and "Solid".
+  **Thickness** (metres): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a top and closed ends;
+  at a bend the two pieces meet cleanly (a bend too sharp for the thickness, or a path that turns back on itself, is refused with the reason).
+  **Stands** says where the block is in relation to the line as it was clicked, first to last: centred on the line, to its left or to its
+  right, shown by a small picture (the arrow is the line walked, the grey block beside it); to one side, the block's inner face is on the
+  line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not inside the block).
+  **Sides** and **Top** are two pictures, each with its thumbnail, "Use the chosen texture" and a number field: the top is "like the
+  sides" until one is chosen; a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their buttons.
+  **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and
+  picture above it (up to four layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move
+  tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
+  layers standing on it or under it (a canopy that leans over is not copied).
+- **A wall line from faces.** "Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners,
+  at the foot, of the faces selected with the Move tool (a wall's, or the ground's): the corners are strung from the one farthest from
+  their middle to the nearest one not taken yet, so a row of faces comes out in order; the points are then yours to move, add or take away.
+- **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the panel's "Along the road":
+  "Tie along" the road you choose). The tie is the road, the side of it (right or left as the road is driven), the stretch of road (from and
+  to, in metres along it) and the distance from the road's edge (from the outer edge of its sidewalk where it has one). A tied line's points
+  are worked out from the road, a point every 3 m, not yours: three green circles on the road in the view drag the start, the end and the
+  distance (one undo step each), and the fields of the panel type them. When the road line is applied again the line is laid along the new
+  road in the same step (the road moved sideways or up, the wall goes with it, standing on the new ground) and built again with the other lines.
+  **The cut:** where a road that meets the tied line's road makes its junction (the stretch the junction takes of the road) and where the
+  road has a ford (its ramps and bottom), the line stops short and goes on beyond, so that no wall stands across a junction or in the
+  water; the panel and the status line say how many places it was cut at, and a piece left between two cuts shorter than a metre is left out.
+  A line tied to a road is not edited point by point (clicks and Delete are refused with the reason): **Untie** lets it go, its points staying
+  where they are as a line of its own (a cut stays a cut). Taking the road line away leaves the tied line with the message to untie it.
+  A line tied to a road is made as the road was last applied; one never applied is tied to the road line as it is.
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
   those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
   faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make
@@ -570,7 +571,7 @@ if the stage's course is not the file the pair was made for (another tool change
 
 ## Sculpting the ground
 
-The **Sculpt** tool (key 6) raises and lowers the ground within a circle, as Blender's proportional editing does, in any stage's
+The **Sculpt** tool (key 5) raises and lowers the ground within a circle, as Blender's proportional editing does, in any stage's
 ground: a stage of the game (the edits are saved in a mod's edit list), a stage of a mod, and a stage made with a road line (sculpt after
 Apply). The Item panel's Tool section sets how:
 
@@ -940,9 +941,9 @@ file); an added face must be a drawn face (type byte below 16) with corners at d
 in the course area of a mod, so it counts in the mod's fingerprint: a replay made with it is played
 back only with the same edit.
 
-A `[[line]]` (the Lines tool's) keeps a line: `id`, `kind` (`"fence"`, `"poles"` or `"road"`), the settings of the kind (a road: `road`, `verge` and `ground` (looks), `half_width`, `verge_width`, `split_every` in millimetres; a fence: `texture`, `height`
-and `spacing` in millimetres, `solid`; poles: `object` (the object kind), `spacing`, `offset`, `turn`, `across`), its `points` (`x`, `z` in whole millimetres,
-`height` in millimetres when fixed, `smooth`), the faces it made as `owned` runs (first number, count) with a `hashes` string (eight hexadecimal
+A `[[line]]` (the Lines tool's) keeps a line: `id`, `kind` (`"wall"`, `"poles"` or `"road"`), the settings of the kind (a road: `road`, `verge` and `ground` (looks), `half_width`, `verge_width`, `split_every` in millimetres; a wall: `texture`, `height`,
+`spacing`, `thickness` and `top_texture` in millimetres or texture numbers, `solid`, `snap`, `reach`, `stands` and `more` (the layers above the first); poles: `object` (the object kind), `spacing`, `offset`, `turn`, `across`), its `points` (`x`, `z` in whole millimetres,
+`height` in millimetres when fixed, `smooth`, `gap`: the line is cut before the point), `tie` (`road`, `side`, `from`, `to`, `distance` in millimetres: the road line a wall or pole line is tied to), the faces it made as `owned` runs (first number, count) with a `hashes` string (eight hexadecimal
 digits of check number a face), `kept` (faces edited by hand that were kept), `replaced` (the stage's own faces a solid fence cut and took away) and `made_for` (a number of the points and settings the faces are of).
 A game or an older program that does not know `[[line]]` refuses the file; the line's faces themselves are plain `[[add_face]]`s. The line is only data for the editor: the game builds nothing from it.
 

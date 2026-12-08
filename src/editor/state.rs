@@ -27,11 +27,9 @@ pub enum Tool {
     Move,
     /// Pick the corners of a new face.
     Face,
-    /// Pick the points a new wall runs along.
-    Wall,
     /// Click the ground to stand a new object of any of the game's kinds on it.
     Object,
-    /// Click the ground to lay a line of points that a fence or a row of objects is built along.
+    /// Click the ground to lay a line of points that a wall, a fence or a row of objects is built along.
     Line,
     /// Drag over the ground to raise or lower it within a circle.
     Sculpt,
@@ -438,22 +436,6 @@ pub struct Editor {
     pub objects_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.
     pub new_corners: Vec<Corner>,
-    /// The points picked for a new wall.
-    pub wall_run: Vec<u32>,
-    pub wall_height: f32,
-    /// Whether the New wall tool takes a click to the ground's nearest corner within `wall_reach`
-    /// (millimetres) and runs the wall along the ground's edges between two clicks.
-    pub wall_snap: bool,
-    /// The New wall tool's thickness (units; 0 is one two-sided face) and the texture of a thick
-    /// wall's top (0: the wall's own).
-    pub wall_thickness: f32,
-    pub wall_top: u16,
-    /// The bands above the New wall tool's first one, from the ground up.
-    pub wall_bands: Vec<rc2k_core::stage_edit::thick_wall::Band>,
-    /// Where a thick wall stands in relation to its points; `None` is the automatic choice (away
-    /// from the road when the points run along a road's edge, else centred).
-    pub wall_stands: Option<rc2k_core::stage_edit::thick_wall::Stands>,
-    pub wall_reach: i32,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
     /// The Lines tool: the line being edited and its chosen points.
@@ -465,7 +447,6 @@ pub struct Editor {
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
     /// the session's own edits are laid on them.
     pub prefs_bytes: Vec<u8>,
-    pub wall_solid: bool,
     /// What new faces look like (the texture is chosen from the stage's).
     pub new_look: Look,
     /// The light (0..255) the Light section sets, and the step it darkens or lightens by.
