@@ -2278,7 +2278,11 @@ fn try_add_picture(race: &Race, editor: &mut Editor, path: &str) -> Result<Strin
 
 /// The info record of texture `texture` of the stage as it is edited: its own when it has one, else
 /// the course info's record of its kind.
-fn template_record(race: &Race, editor: &Editor, texture: u16) -> Result<[u8; 0x80], String> {
+pub(super) fn template_record(
+    race: &Race,
+    editor: &Editor,
+    texture: u16,
+) -> Result<[u8; 0x80], String> {
     let texture = usize::from(texture);
     let table = editor.texture_table();
     let kind = *table
@@ -2402,6 +2406,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             {
                 return Ok(());
             }
+            super::lines::note_records(race, editor);
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
