@@ -26,6 +26,7 @@ pub mod lines_follow;
 pub mod lines_snap;
 pub mod list;
 pub mod look;
+mod look_along;
 pub mod merge;
 pub mod mod_folder;
 pub mod new_stage;

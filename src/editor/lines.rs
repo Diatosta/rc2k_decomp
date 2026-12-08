@@ -91,6 +91,90 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
+    /// The info records of the road line's three textures, by texture number, read where the
+    /// course is at hand (`note_records`).
+    records: Vec<(u16, [u8; 0x80])>,
+}
+
+/// The byte of a texture's info record that says how its picture is laid: 0 by the face's
+/// corners, above 0 from the world's x and z (the picture then does not turn with a road).
+const MAPPING_AT: usize = 0x2D;
+
+/// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
+/// race at hand, every frame (a read of three small records).
+pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor) {
+    let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+        return;
+    };
+    let wanted = [road.road.texture, road.verge.texture, road.ground.texture];
+    if wanted
+        .iter()
+        .all(|t| editor.lines.records.iter().any(|(n, _)| n == t))
+        && editor.lines.records.len() == wanted.len()
+    {
+        return;
+    }
+    let mut records = Vec::new();
+    for t in wanted {
+        if let Ok(record) = super::run::template_record(race, editor, t) {
+            records.push((t, record));
+        }
+    }
+    editor.lines.records = records;
+}
+
+/// Whether the picture of texture `texture` is laid from the world's x and z (as far as the record
+/// is known).
+fn world_mapped(editor: &Editor, texture: u16) -> bool {
+    editor
+        .lines
+        .records
+        .iter()
+        .find(|(n, _)| *n == texture)
+        .is_some_and(|(_, r)| (r[MAPPING_AT] as i8) > 0)
+}
+
+/// `road` with a road picture laid from the world's x and z (which does not turn with the road)
+/// replaced by a texture of the stage's own with the same picture laid by the face's corners, made
+/// when it is not there already. The verge and the ground keep their pictures: they tile.
+fn turned_road(editor: &mut Editor, road: Road) -> Road {
+    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
+    let texture = road.road.texture;
+    let Some((_, record)) = editor
+        .lines
+        .records
+        .iter()
+        .find(|(n, _)| *n == texture)
+        .filter(|_| world_mapped(editor, texture))
+    else {
+        return road;
+    };
+    let mut record = Box::new(*record);
+    record[MAPPING_AT] = 0;
+    let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        return road;
+    };
+    let at = editor
+        .extras
+        .textures
+        .iter()
+        .position(|t| t.kind == kind && t.record.as_deref() == Some(&*record))
+        .unwrap_or_else(|| {
+            editor.extras.textures.push(ExtraTexture {
+                kind,
+                record: Some(record),
+                traits: Traits::default(),
+            });
+            editor.extras.textures.len() - 1
+        });
+    let number = (at + rc2k_core::race::faces::BYTE_TEXTURES) as u16;
+    Road {
+        road: rc2k_core::stage_edit::look::Look {
+            texture: number,
+            ..road.road
+        },
+        ..road
+    }
 }
 
 /// The ground of the course as the editor holds it: the faces drawn that are not taken away or
@@ -1092,7 +1176,8 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         );
         return;
     }
-    let mut built = match road_line::build(line, &road) {
+    let for_build = turned_road(editor, road);
+    let mut built = match road_line::build(line, &for_build) {
         Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {}", why.0));
@@ -1110,7 +1195,8 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         let before = line.built_from.as_ref().and_then(|was| {
             let mut old = line.clone();
             old.points.clone_from(&was.points);
-            road_line::build(&old, &was.road).ok().map(|b| b.image)
+            let was_road = turned_road(editor, was.road);
+            road_line::build(&old, &was_road).ok().map(|b| b.image)
         });
         rc2k_core::stage_edit::sculpt::carry_heights(
             &editor.image,
@@ -1538,6 +1624,14 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             (metres / 8.0).round()
         ));
     }
+    if world_mapped(editor, road.road.texture) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "The road's picture is laid from the world's x and z, so it would turn with the road's \
+             direction: Apply gives the road a texture of its own with the same picture, laid along \
+             the road.",
+        );
+    }
     if ui.button("Take the looks from the stage as it is now")
         && let Some((r, v, g)) = new_stage::looks_of_three(&editor.image)
     {
@@ -1683,11 +1777,21 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     ui.same_line();
     let road = matches!(line.spec, Spec::Road(_));
-    if ui.button(if road {
-        "Free height"
-    } else {
-        "Follow the ground"
-    }) {
+    let none_fixed = chosen
+        .iter()
+        .all(|&k| line.points.get(k).is_none_or(|p| p.height.is_none()));
+    let release = super::greyed::unless(
+        ui,
+        none_fixed.then_some("no chosen point has a height fixed"),
+        || {
+            ui.button(if road {
+                "Clear height"
+            } else {
+                "Follow the ground"
+            })
+        },
+    );
+    if release {
         edit(editor, |l, s| {
             for &k in s.iter() {
                 if let Some(p) = l.points.get_mut(k) {

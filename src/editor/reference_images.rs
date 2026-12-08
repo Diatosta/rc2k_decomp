@@ -426,7 +426,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     ui.input_text("##refpath", &mut editor.refs.path_text)
         .hint("picture file (PNG, JPEG or PCX)")
         .build();
-    if ui.button("Load") {
+    let chosen = super::file_choice::button(
+        ui,
+        super::file_choice::Asker::ReferencePicture,
+        &mut editor.refs.path_text,
+    );
+    if ui.button("Load") || chosen {
         load_picture(editor, side);
     }
     let has = editor.refs.list.get(side).is_some();
