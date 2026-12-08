@@ -12,6 +12,7 @@ use super::{help, item_panel};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::camera_view;
+use rc2k_core::stage_edit::weld::MergeKind;
 use rc2k_program::editor::mode::HostEdits;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
@@ -147,6 +148,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
 
 /// All the editor's windows.
 fn windows(ui: &Ui, editor: &mut Editor) {
+    editor.preview.clear();
     let frame = Frame::of(ui);
     // A display of another size (or a window found outside it) puts the windows back at their
     // first places.
@@ -248,7 +250,31 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             {
                 let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 2);
                 if ui.button_with_size("Merge corners (Ctrl+J)", [wide, 0.0]) {
-                    editor.asks.merge = true;
+                    editor.asks.merge = Some(MergeKind::Corners);
+                }
+            }
+            {
+                let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 4);
+                if ui.button_with_size("Merge in pairs (Ctrl+Shift+J)", [wide, 0.0]) {
+                    editor.asks.merge = Some(MergeKind::Pairs);
+                }
+                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                    super::panel::show_pairs(editor, MergeKind::Pairs);
+                    ui.tooltip_text(
+                        "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
+                    );
+                }
+            }
+            {
+                let _off = ui.begin_disabled_with_cond(editor.selected.is_empty());
+                if ui.button_with_size("Collapse the faces", [wide, 0.0]) {
+                    editor.asks.merge = Some(MergeKind::Collapse);
+                }
+                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                    super::panel::show_pairs(editor, MergeKind::Collapse);
+                    ui.tooltip_text(
+                        "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
+                    );
                 }
             }
             {

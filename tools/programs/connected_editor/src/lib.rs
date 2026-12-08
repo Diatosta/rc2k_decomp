@@ -46,6 +46,7 @@ use rc2k_program::menu::{
     EntriesIn, EntriesOut, Entry as MenuEntry, Order, PickIn, Place, Visibility,
 };
 use rc2k_program::page::{Page, Widget};
+use rc2k_program::pairing;
 use rc2k_program::registration::{InitOut, Param, Registration};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -69,6 +70,9 @@ const FACE_ROOM: usize = 64;
 const POINT_ROOM: usize = 24;
 /// The most faces one command works on.
 const MOST_FACES: usize = 12;
+/// The most faces of a strip one collapse works on (its places are asked for in as many
+/// questions as the call allows).
+const MOST_STRIP_FACES: usize = 48;
 /// The most faces one of the editor's own edits (a texture from the list, the switches) is made
 /// entries of: the faces are asked for in a few questions, and each entry names a dozen of them.
 const MOST_TRANSLATED: usize = 96;
@@ -85,6 +89,9 @@ const MOST_POINT_QUESTIONS: usize = 3;
 /// The most places one command works on: each takes a question of the call's few (a merge entry
 /// holds a corner of each).
 const MOST_PLACES: usize = doc_entries::MOST_MERGED;
+/// The questions a merge of places leaves for the rest of its call: the course's counts, the
+/// points of the faces round the places, and the selection.
+const RUNG_RESERVE: usize = 5;
 /// Course units in a metre.
 const UNITS: f64 = 65536.0;
 
@@ -581,6 +588,8 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::OverFade => opacity_places(Opacity::Fade),
         HostEditIn::Hide { faces } => hide(faces),
         HostEditIn::Merge { place } => merge(u32::from(*place)),
+        HostEditIn::MergePairs { place } => merge_pairs(u32::from(*place)),
+        HostEditIn::Collapse { place, faces } => collapse(u32::from(*place), faces),
         HostEditIn::Move { by } => move_places(*by),
         HostEditIn::Laid {
             faces,
@@ -854,48 +863,32 @@ fn picked_places(points: &mut Points) -> Result<Vec<PlaceCorners>, String> {
     Ok(out)
 }
 
-/// The picked places merged at `token`'s place (0 at the first, 1 at the last, 2 at the middle).
-fn merge(token: u32) -> Result<Vec<Op>, String> {
-    let place = match token {
-        0 => MergeAt::First,
-        1 => MergeAt::Last,
-        2 => MergeAt::Middle,
-        _ => return Err("no such choice".into()),
-    };
-    let mut points = Points::default();
-    let sources = info()?.sources;
-    let places = picked_places(&mut points)?;
-    if places.len() < 2 {
-        return Err("pick two places first".into());
+/// The place `token` names (0 at the first, 1 at the last, 2 at the middle).
+fn merge_at(token: u32) -> Result<MergeAt, String> {
+    match token {
+        0 => Ok(MergeAt::First),
+        1 => Ok(MergeAt::Last),
+        2 => Ok(MergeAt::Middle),
+        _ => Err("no such choice".into()),
     }
-    let numbered: Vec<Vec<CornerAt>> = places
-        .iter()
-        .map(|(here, _)| {
-            one_of_each_face(here)
-                .iter()
-                .map(|(f, k)| (f.number as usize, *k))
-                .collect()
-        })
-        .collect();
-    let groups = merge_places(&numbered);
-    if groups.is_empty() {
-        return Err(
-            "the places hold corners of one face only: a face's own corners cannot be merged"
-                .into(),
-        );
-    }
-    let find = |number: usize| {
-        places
-            .iter()
-            .flat_map(|(here, _)| here.iter())
-            .map(|(f, _)| f)
-            .find(|f| f.number as usize == number)
-    };
-    // The faces' corners as they are while the entries are applied one after the other: an entry
-    // moves corners, so the faces a later entry names (by their centres) are named as they will
-    // then be, not as they are now.
+}
+
+/// What merging places made of the entries: some, or why it made none.
+enum Merged {
+    Entries(Vec<Op>),
+    OneFaceOnly,
+    AlreadyThere,
+}
+
+/// The faces' corners as they are while the entries are applied one after the other: an entry
+/// moves corners, so the faces a later entry names (by their centres) are named as they will
+/// then be, not as they are now.
+fn geometry_of(
+    places: &[PlaceCorners],
+    points: &Points,
+) -> Result<HashMap<usize, Vec<[i32; 3]>>, String> {
     let mut geometry: HashMap<usize, Vec<[i32; 3]>> = HashMap::new();
-    for (here, _) in &places {
+    for (here, _) in places {
         for (f, _) in here {
             if let std::collections::hash_map::Entry::Vacant(slot) =
                 geometry.entry(f.number as usize)
@@ -908,6 +901,37 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
             }
         }
     }
+    Ok(geometry)
+}
+
+/// The merge entries of `places` (each the corners of the faces that have one there) meeting at
+/// `place`; `geometry` is kept up to date for the entries that follow.
+fn merge_entries(
+    places: &[PlaceCorners],
+    place: MergeAt,
+    sources: &[String],
+    geometry: &mut HashMap<usize, Vec<[i32; 3]>>,
+) -> Result<Merged, String> {
+    let numbered: Vec<Vec<CornerAt>> = places
+        .iter()
+        .map(|(here, _)| {
+            one_of_each_face(here)
+                .iter()
+                .map(|(f, k)| (f.number as usize, *k))
+                .collect()
+        })
+        .collect();
+    let groups = merge_places(&numbered);
+    if groups.is_empty() {
+        return Ok(Merged::OneFaceOnly);
+    }
+    let find = |number: usize| {
+        places
+            .iter()
+            .flat_map(|(here, _)| here.iter())
+            .map(|(f, _)| f)
+            .find(|f| f.number as usize == number)
+    };
     let mut ops = Vec::new();
     for group in &groups {
         let mut corners = Vec::new();
@@ -922,7 +946,7 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
                 .get(corner)
                 .ok_or("a corner of a group is not there")?;
             at.push(place);
-            let name = name_at(f, &sources, current);
+            let name = name_at(f, sources, current);
             corners.push(CornerRefText {
                 face: name.clone(),
                 corner,
@@ -930,8 +954,7 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
             names.push(name);
         }
         // Where the builder will bring them, as it works it out (in metres, back to whole units).
-        let metres: Vec<[f64; 3]> = at.iter().map(|p| p.map(|v| f64::from(v) / UNITS)).collect();
-        let to = place.place(&metres).map(|m| (m * UNITS).round() as i32);
+        let to = merged_units(place, &at);
         if at.iter().all(|p| *p == to) {
             // Corners already one place: the entry would change nothing.
             continue;
@@ -944,11 +967,44 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
         let refs: Vec<&FaceRef> = names.iter().collect();
         ops.push(entry_op(Entry::Merge(MergeText { corners, place }), &refs)?);
     }
-    if ops.is_empty() {
-        return Err(
-            "the picked corners are already at one place: merging them would change nothing".into(),
-        );
+    Ok(if ops.is_empty() {
+        Merged::AlreadyThere
+    } else {
+        Merged::Entries(ops)
+    })
+}
+
+/// Where the builder brings corners at `at` (course units) that are merged as `place` says.
+fn merged_units(place: MergeAt, at: &[[i32; 3]]) -> [i32; 3] {
+    let metres: Vec<[f64; 3]> = at.iter().map(|p| p.map(|v| f64::from(v) / UNITS)).collect();
+    place.place(&metres).map(|m| (m * UNITS).round() as i32)
+}
+
+/// The picked places merged at `token`'s place (0 at the first, 1 at the last, 2 at the middle).
+fn merge(token: u32) -> Result<Vec<Op>, String> {
+    let place = merge_at(token)?;
+    let mut points = Points::default();
+    let sources = info()?.sources;
+    let places = picked_places(&mut points)?;
+    if places.len() < 2 {
+        return Err("pick two places first".into());
     }
+    let mut geometry = geometry_of(&places, &points)?;
+    let ops = match merge_entries(&places, place, &sources, &mut geometry)? {
+        Merged::Entries(ops) => ops,
+        Merged::OneFaceOnly => {
+            return Err(
+                "the places hold corners of one face only: a face's own corners cannot be merged"
+                    .into(),
+            );
+        }
+        Merged::AlreadyThere => {
+            return Err(
+                "the picked corners are already at one place: merging them would change nothing"
+                    .into(),
+            );
+        }
+    };
     let n = ops.len();
     Ok(vec![
         Op::Group {
@@ -956,6 +1012,146 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
             ops,
         },
         status(format!("{n} merge(s) of the picked places"), false),
+    ])
+}
+
+/// The picked places (two rows of them) merged in pairs along the rows.
+fn merge_pairs(token: u32) -> Result<Vec<Op>, String> {
+    let places = selection()?.places;
+    let pairs = pairing::pair_rows(&places)?;
+    let rungs: Vec<[[i32; 3]; 2]> = pairs
+        .into_iter()
+        .map(|(a, b)| [places[a], places[b]])
+        .collect();
+    merge_rungs(token, &rungs, "merge in pairs")
+}
+
+/// The strip of faces `numbers` collapsed along its shorter edges.
+fn collapse(token: u32, numbers: &[u32]) -> Result<Vec<Op>, String> {
+    if numbers.is_empty() {
+        return Err("pick a face first".into());
+    }
+    if numbers.len() > MOST_STRIP_FACES {
+        return Err(format!("pick {MOST_STRIP_FACES} faces at most"));
+    }
+    let records = faces(numbers)?;
+    let mut points = Points::default();
+    points.fetch(&records.iter().flat_map(corners_of).collect::<Vec<_>>())?;
+    let mut corners = Vec::new();
+    for (n, f) in numbers.iter().zip(&records) {
+        if f.kind >= 0x10 {
+            return Err(format!(
+                "face {n} is a marker: only drawn faces take entries"
+            ));
+        }
+        corners.push(
+            corners_of(f)
+                .iter()
+                .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+    }
+    let rungs = pairing::strip_rungs(&corners)?;
+    merge_rungs(token, &rungs, "collapse the faces")
+}
+
+/// Each pair of places of `rungs` merged at `token`'s place, the faces that have no area after
+/// it deleted from the build first (so that the merge entries name the faces beyond only). One
+/// step.
+fn merge_rungs(token: u32, rungs: &[[[i32; 3]; 2]], label: &str) -> Result<Vec<Op>, String> {
+    let place = merge_at(token)?;
+    // Each place takes a question of the few a call has, besides the course's counts and the
+    // points of the faces there.
+    let room = (questions_left().saturating_sub(RUNG_RESERVE)) / 2;
+    if rungs.len() > room {
+        return Err(format!(
+            "{} places are too many for one step: {room} pairs at most",
+            rungs.len() * 2
+        ));
+    }
+    let sources = info()?.sources;
+    let mut points = Points::default();
+    let mut near = Vec::new();
+    for rung in rungs {
+        for place in rung {
+            near.push(faces_near(*place)?);
+        }
+    }
+    let numbers: Vec<u32> = near.iter().flatten().flat_map(corners_of).collect();
+    points.fetch(&numbers)?;
+    let mut here = near.into_iter();
+    let mut found: Vec<PlaceCorners> = Vec::new();
+    for rung in rungs {
+        for place in rung {
+            let faces = here.next().unwrap_or_default();
+            found.push((corners_at(*place, faces, &points), *place));
+        }
+    }
+    // The faces that have no area once the places meet.
+    let moves: Vec<([i32; 3], [i32; 3])> = rungs
+        .iter()
+        .flat_map(|rung| {
+            let to = merged_units(place, rung);
+            [(rung[0], to), (rung[1], to)]
+        })
+        .collect();
+    let mut flat: HashMap<usize, FaceRef> = HashMap::new();
+    for (corners, _) in &found {
+        for (f, _) in corners {
+            let current: Vec<[i32; 3]> = corners_of(f)
+                .iter()
+                .map(|c| points.get(*c).ok_or("a corner's point is not known"))
+                .collect::<Result<_, _>>()?;
+            let number = f.number as usize;
+            if !flat.contains_key(&number)
+                && !pairing::flat(&current)
+                && pairing::flat(&pairing::moved(&current, &moves))
+            {
+                flat.insert(number, name_at(f, &sources, &current));
+            }
+        }
+    }
+    let mut ops = Vec::new();
+    let mut away: Vec<(usize, FaceRef)> = flat.iter().map(|(n, name)| (*n, name.clone())).collect();
+    away.sort_by_key(|(n, _)| *n);
+    for (_, name) in &away {
+        ops.push(entry_op(Entry::Hide(name.clone()), &[name])?);
+    }
+    // The faces beyond the strip, each place's corners without those that went.
+    let kept: Vec<PlaceCorners> = found
+        .into_iter()
+        .map(|(corners, at)| {
+            let corners = corners
+                .into_iter()
+                .filter(|(f, _)| !flat.contains_key(&(f.number as usize)))
+                .collect();
+            (corners, at)
+        })
+        .collect();
+    let mut geometry = geometry_of(&kept, &points)?;
+    let mut merged = 0;
+    for rung in kept.chunks(2) {
+        if rung.iter().any(|(corners, _)| corners.is_empty()) {
+            return Err("a place has no face beyond the faces that go: nothing joins there".into());
+        }
+        if let Merged::Entries(more) = merge_entries(rung, place, &sources, &mut geometry)? {
+            merged += more.len();
+            ops.extend(more);
+        }
+    }
+    if ops.is_empty() {
+        return Err("the places are at one place already: nothing changes".into());
+    }
+    let (pairs, gone) = (rungs.len(), away.len());
+    Ok(vec![
+        Op::Group {
+            label: label.to_owned(),
+            ops,
+        },
+        status(
+            format!("{pairs} place(s) merged ({merged} merge(s)), {gone} face(s) deleted"),
+            false,
+        ),
     ])
 }
 
