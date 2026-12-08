@@ -787,7 +787,7 @@ same stage, and a replay made on one says so (the replay checker names the stage
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
   checkpoints, a finish, seven after it) and a replay camera every 24 checkpoints. The road's and the ground's
-  look are the opened stage's (its road, the commonest ground beside it). The form asks for the starting road's length in
+  look are the opened stage's (its road; its ground the commonest look among the ground faces that do not touch the road, with no picture over it: the faces beside the road carry the pictures that make its edge, which on all the ground would be a stripe on every tile). The form asks for the starting road's length in
   metres (shown with its checkpoint count: 8 to 4000 checkpoints, about 8 m each); it is only the straight road the blank stage
   starts with, and a road line laid later replaces it.
 - *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data

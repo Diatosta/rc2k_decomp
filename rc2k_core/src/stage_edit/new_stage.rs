@@ -122,15 +122,30 @@ fn open_ground(look: Look, road: bool) -> Look {
 /// The looks of a stage's road and ground, found by what the stage has: the road's is the look of
 /// the faces its route runs on (the order of their corners turned to the road line's, so that the
 /// picture runs along the road), the ground's the commonest look among the other faces a car drives
-/// on (ground only: not a wall, not an upright face such as a fence's planks, which are not driven
-/// on). `None` for a stage with no route or no other ground.
+/// on that do not touch the route's faces (ground only: not a wall, not an upright face such as a
+/// fence's planks, which are not driven on). The faces beside the road carry the pictures that
+/// make its edge, which laid on all the ground would show as a stripe on every tile; a stage whose
+/// every ground face touches the road has its commonest ground face's look. `None` for a stage
+/// with no route or no other ground.
 pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
     let on_route: std::collections::HashMap<usize, [f64; 2]> =
         route_faces(image).into_iter().collect();
-    let commonest = |from_route: bool| -> Option<Look> {
+    let road_points: std::collections::HashSet<u32> = on_route
+        .keys()
+        .flat_map(|&n| super::look::corner_points(&image.faces[n]))
+        .collect();
+    let apart = |face: &FaceBytes| {
+        !super::look::corner_points(face)
+            .iter()
+            .any(|p| road_points.contains(p))
+    };
+    let commonest = |from_route: bool, apart_only: bool| -> Option<Look> {
         let mut counts: std::collections::BTreeMap<Look, usize> = std::collections::BTreeMap::new();
         for (n, face) in image.faces.iter().enumerate() {
-            if driven_ground(image, face) && on_route.contains_key(&n) == from_route {
+            if driven_ground(image, face)
+                && on_route.contains_key(&n) == from_route
+                && (!apart_only || apart(face))
+            {
                 let look = road_look(image, face, on_route.get(&n).copied());
                 *counts.entry(open_ground(look, from_route)).or_default() += 1;
             }
@@ -140,7 +155,8 @@ pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
             .max_by_key(|&(_, n)| n)
             .map(|(look, _)| look)
     };
-    Some((commonest(true)?, commonest(false)?))
+    let ground = commonest(false, true).or_else(|| commonest(false, false))?;
+    Some((commonest(true, false)?, ground))
 }
 
 /// The looks of a stage's road, of its verge (the commonest look among the driven ground faces that
@@ -525,6 +541,35 @@ mod tests {
         assert_eq!((ground.second_texture, ground.second_kind), (0, 0));
         assert_eq!((verge.second_texture, verge.second_kind), (0, 0));
         assert_eq!(road.texture, 0x44);
+    }
+
+    #[test]
+    fn the_ground_is_not_the_pictures_that_edge_the_road() {
+        let mut made = flat(spec(40)).unwrap();
+        let route_points: std::collections::HashSet<u32> = route_faces(&made)
+            .iter()
+            .flat_map(|&(n, _)| super::super::look::corner_points(&made.faces[n]))
+            .collect();
+        // The faces beside the road, more of them than any other ground look has, take an edge picture.
+        let mut beside = 0;
+        for n in 0..made.faces.len() {
+            let face = made.faces[n];
+            let touches = super::super::look::corner_points(&face)
+                .iter()
+                .any(|p| route_points.contains(p));
+            if is_drawn(&face)
+                && Look::of(&face).texture == 0x57
+                && touches
+                && !route_faces(&made).iter().any(|&(r, _)| r == n)
+            {
+                Look::of(&face).with_texture(0x60).put(&mut made.faces[n]);
+                beside += 1;
+            }
+        }
+        assert!(beside > 0);
+        let (_, verge, ground) = looks_of_three(&made).unwrap();
+        assert_eq!(ground.texture, 0x57);
+        assert_eq!(verge.texture, 0x60);
     }
 
     #[test]
