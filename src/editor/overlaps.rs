@@ -119,7 +119,6 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
         dx * dx + dz * dz <= DRAW_RADIUS * DRAW_RADIUS
     };
     let current = editor.overlap_at.and_then(|k| list.get(k));
-    let draw_list = ui.get_background_draw_list();
     for o in list.iter().filter(|o| near(o)).take(MOST_DRAWN) {
         for (face, colour) in [(o.lower, LOWER), (o.upper, UPPER)] {
             if let Some(bytes) = editor.image.faces.get(face as usize) {
@@ -131,6 +130,8 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
             let ring: Vec<_> = closed_segments(&corners)
                 .filter_map(|(a, _)| screen.on_window(a))
                 .collect();
+            // The list is taken only for the fill: `outline` takes its own.
+            let draw_list = ui.get_background_draw_list();
             for k in 1..ring.len().saturating_sub(1) {
                 draw_list
                     .add_triangle(ring[0], ring[k], ring[k + 1], UPPER_FILL)

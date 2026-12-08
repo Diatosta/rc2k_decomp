@@ -100,6 +100,11 @@ impl Triangle {
     }
 }
 
+/// A cell's number, its two coordinates side by side.
+fn cell_key(x: i32, z: i32) -> u64 {
+    (u64::from(x as u32) << 32) | u64::from(z as u32)
+}
+
 fn cell_of(x: f64, z: f64) -> (i32, i32) {
     ((x / GRID).floor() as i32, (z / GRID).floor() as i32)
 }
@@ -221,20 +226,24 @@ pub fn overlaps_with(
                 .filter_map(|t| triangle_of(face, t)),
         );
     }
-    let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    // Each triangle is entered under every cell its box reaches; sorted, a cell's triangles are
+    // one run.
+    let mut entries: Vec<(u64, u32)> = Vec::new();
     for (i, t) in all.iter().enumerate() {
         let (x0, z0) = cell_of(t.low[0] - rules.separation, t.low[2] - rules.separation);
         let (x1, z1) = cell_of(t.high[0] + rules.separation, t.high[2] + rules.separation);
         for x in x0..=x1 {
             for z in z0..=z1 {
-                grid.entry((x, z)).or_default().push(i);
+                entries.push((cell_key(x, z), i as u32));
             }
         }
     }
+    entries.sort_unstable();
     let mut pairs: HashMap<(u32, u32), (f64, Metres)> = HashMap::new();
-    for (&(cx, cz), members) in &grid {
-        for (n, &i) in members.iter().enumerate() {
-            for &j in &members[n + 1..] {
+    for run in entries.chunk_by(|a, b| a.0 == b.0) {
+        for (n, &(key, i)) in run.iter().enumerate() {
+            for &(_, j) in &run[n + 1..] {
+                let (i, j) = (i as usize, j as usize);
                 let (a, b) = (&all[i], &all[j]);
                 if a.face == b.face {
                     continue;
@@ -244,7 +253,7 @@ pub fn overlaps_with(
                     a.low[0].max(b.low[0]) - rules.separation,
                     a.low[2].max(b.low[2]) - rules.separation,
                 );
-                if first != (cx, cz) {
+                if cell_key(first.0, first.1) != key {
                     continue;
                 }
                 let apart = (0..3).any(|k| {
@@ -257,8 +266,8 @@ pub fn overlaps_with(
                 let Some((area, at)) = shared(a, b, &rules) else {
                     continue;
                 };
-                let key = (a.face.min(b.face), a.face.max(b.face));
-                let entry = pairs.entry(key).or_insert((0.0, [0.0; 3]));
+                let pair = (a.face.min(b.face), a.face.max(b.face));
+                let entry = pairs.entry(pair).or_insert((0.0, [0.0; 3]));
                 entry.1 = std::array::from_fn(|k| entry.1[k] + at[k] * area);
                 entry.0 += area;
             }
@@ -438,8 +447,13 @@ mod tests {
                     separation,
                     ..Rules::default()
                 };
+                let begun = std::time::Instant::now();
                 let found = overlaps_with(&image, (0.0, 0.0), f64::INFINITY, &all, rules);
-                line += &format!(" | {separation}: {}", found.len());
+                line += &format!(
+                    " | {separation}: {} ({} ms)",
+                    found.len(),
+                    begun.elapsed().as_millis()
+                );
                 if separation == SEPARATION {
                     total += found.len();
                     for o in found.iter().take(3) {
