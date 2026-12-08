@@ -51,6 +51,8 @@ mod objects;
 #[cfg(debug_ui)]
 mod over_ui;
 #[cfg(debug_ui)]
+mod overlaps;
+#[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
 mod panel;

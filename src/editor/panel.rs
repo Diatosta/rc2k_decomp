@@ -604,7 +604,7 @@ pub(super) fn corner_at_centre(
 }
 
 /// The outline of a drawn face's corners (a quad's run 0, 1, 3, 2), as segments.
-fn closed_segments(corners: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+pub(super) fn closed_segments(corners: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
     let order = |k: usize| {
         if corners.len() == 4 && k >= 2 {
             5 - k
@@ -749,6 +749,7 @@ fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
 pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     let picked = editor.picked_face();
     draw_nearby(ui, screen, editor);
+    super::overlaps::draw(ui, screen, editor);
     if editor.show_ghosts {
         for &face in editor.session.list().removed.keys() {
             if let Some(bytes) = editor.image.faces.get(face as usize) {

@@ -166,11 +166,11 @@ pub fn ring(corners: &[Metres]) -> Vec<Metres> {
     }
 }
 
-fn sub(a: Metres, b: Metres) -> Metres {
+pub(super) fn sub(a: Metres, b: Metres) -> Metres {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn cross(a: Metres, b: Metres) -> Metres {
+pub(super) fn cross(a: Metres, b: Metres) -> Metres {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -178,11 +178,11 @@ fn cross(a: Metres, b: Metres) -> Metres {
     ]
 }
 
-fn dot(a: Metres, b: Metres) -> f64 {
+pub(super) fn dot(a: Metres, b: Metres) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn length(a: Metres) -> f64 {
+pub(super) fn length(a: Metres) -> f64 {
     dot(a, a).sqrt()
 }
 
@@ -246,7 +246,7 @@ pub fn point_triangle_distance(p: Metres, a: Metres, b: Metres, c: Metres) -> f6
 }
 
 /// The triangles of a face (a quad's are 0, 1, 2 and 3, 2, 1).
-fn triangles(corners: &[Metres]) -> Vec<[Metres; 3]> {
+pub(super) fn triangles(corners: &[Metres]) -> Vec<[Metres; 3]> {
     let mut out = Vec::with_capacity(2);
     if corners.len() >= 3 {
         out.push([corners[0], corners[1], corners[2]]);

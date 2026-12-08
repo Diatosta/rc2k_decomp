@@ -46,6 +46,10 @@ pub enum Request {
     /// The gaps in red within a radius of a place (x and z, radius, metres), as the editor finds
     /// them: the face, and the ends of each stretch.
     Gaps([f64; 3]),
+    /// The pairs of faces lying on each other within a radius of a place (x and z, radius,
+    /// metres), or over the whole course (`None`), as the editor finds them: how many, how long
+    /// the search took, and the first few pairs.
+    Overlaps(Option<[f64; 3]>),
     /// The faces a ray straight down meets at a place (x and z, metres), as `Pick` lists them.
     Below([f64; 2]),
     /// A face's corners: each point's number, place (metres) and place on the window.
@@ -159,6 +163,13 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             let n = numbers(1, 3)?;
             Ok(Request::Gaps([n[0], n[1], n[2]]))
         }
+        Some("overlaps") => {
+            if words.get(1) == Some(&"all") {
+                return Ok(Request::Overlaps(None));
+            }
+            let n = numbers(1, 3)?;
+            Ok(Request::Overlaps(Some([n[0], n[1], n[2]])))
+        }
         Some("below") => {
             let n = numbers(1, 2)?;
             Ok(Request::Below([n[0], n[1]]))
@@ -230,7 +241,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             _ => Err("newscene on | off".to_owned()),
         },
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | newscene on|off | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | overlaps X Z R|all | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | newscene on|off | info"
                 .to_owned(),
         ),
     }
@@ -304,6 +315,45 @@ fn gaps_answer(editor: &Editor, at: [f64; 3]) -> String {
         })
         .collect();
     format!("{} gaps | {}", found.len(), lines.join(" | "))
+}
+
+/// The overlaps the editor would show within `at[2]` metres of (`at[0]`, `at[1]`), or over the
+/// whole course.
+fn overlaps_answer(editor: &Editor, at: Option<[f64; 3]>) -> String {
+    use rc2k_core::stage_edit::{gaps, overlaps};
+    let begun = std::time::Instant::now();
+    let found = match at {
+        Some(at) => {
+            let centre = (at[0], at[1]);
+            let faces = gaps::faces_near(&editor.image, centre, at[2] + 8.0, |n| {
+                !editor.session.is_removed(n)
+            });
+            overlaps::overlaps(&editor.image, centre, at[2], &faces)
+        }
+        None => {
+            let faces: Vec<u32> = (0..editor.image.faces.len() as u32)
+                .filter(|&n| !editor.session.is_removed(n))
+                .collect();
+            overlaps::overlaps(&editor.image, (0.0, 0.0), f64::INFINITY, &faces)
+        }
+    };
+    let area: f64 = found.iter().map(|o| o.area).sum();
+    let lines: Vec<String> = found
+        .iter()
+        .take(MOST_PICKS * 3)
+        .map(|o| {
+            format!(
+                "face {} on {} ({:.2} m2 at {:.2} {:.2} {:.2})",
+                o.upper, o.lower, o.area, o.at[0], o.at[1], o.at[2]
+            )
+        })
+        .collect();
+    format!(
+        "{} overlaps ({area:.1} m2, {} ms) | {}",
+        found.len(),
+        begun.elapsed().as_millis(),
+        lines.join(" | ")
+    )
 }
 
 fn near_answer(o: &Owners<'static>, editor: &Editor, at: [f64; 3]) -> String {
@@ -390,6 +440,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         },
         Request::Near(at) => near_answer(o, editor, *at),
         Request::Gaps(at) => gaps_answer(editor, *at),
+        Request::Overlaps(at) => overlaps_answer(editor, *at),
         Request::Below(at) => pick_answer(
             o,
             editor,
