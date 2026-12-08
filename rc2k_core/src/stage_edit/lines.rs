@@ -549,7 +549,10 @@ impl Line {
         match self.spec {
             Spec::Wall(f) => {
                 if f.texture == 0 {
-                    return Some(format!("{}: choose the wall's picture first", self.label()));
+                    return Some(format!(
+                        "{}: it has no picture (take the layers from a picked wall, or use a chosen texture)",
+                        self.label()
+                    ));
                 }
                 if f.snap && !(LEAST_REACH..=MOST_REACH).contains(&f.reach) {
                     return Some(format!(
@@ -1177,7 +1180,10 @@ impl Ground {
             let l1 = ((t.b[2] - t.c[2]) * (x - t.c[0]) + (t.c[0] - t.b[0]) * (z - t.c[2])) / d;
             let l2 = ((t.c[2] - t.a[2]) * (x - t.c[0]) + (t.a[0] - t.c[0]) * (z - t.c[2])) / d;
             let l3 = 1.0 - l1 - l2;
-            const EDGE: f64 = -1e-9;
+            // A place rounded to a millimetre may lie a hair outside the triangle it is a corner of (a
+            // corner on the ground's boundary): the share of the triangle's size that a millimetre is
+            // of a ten-metre face counts as inside.
+            const EDGE: f64 = -1e-4;
             if l1 < EDGE || l2 < EDGE || l3 < EDGE {
                 continue;
             }
@@ -1863,6 +1869,21 @@ mod tests {
         let x = f64::from(low) / f64::from(UNIT) + 1.0;
         assert!(ground.at(x, 0.5).is_some() || ground.at(x, 1.5).is_some());
         assert!(ground.at(1.0e6, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_corner_of_the_ground_rounded_to_a_millimetre_is_still_on_the_ground() {
+        let image = straight(2, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let unit = f64::from(UNIT);
+        let far = image.points.iter().map(|p| p[0]).max().unwrap();
+        let z = image.points[0][2];
+        // On the ground's outer edge, a millimetre out of the corner's place.
+        let x = f64::from(far) / unit + 0.0004;
+        let at = [x, f64::from(z) / unit];
+        assert!(ground.at(at[0], at[1]).is_some());
+        // A metre out is no ground.
+        assert!(ground.at(x + 1.0, at[1]).is_none());
     }
 
     fn all(_: u32) -> bool {

@@ -70,9 +70,9 @@ const ARC_MARGIN: f64 = 3.0;
 /// road, verge and skirt), and the most run of leg either side of a bend whose ground meets.
 const ZONE_REACH: f64 = SKIRT + 12.0;
 const MOST_ZONE_RUN: f64 = 150.0;
-/// The least the inner edge of the road at a street corner is from the bend's centre, in metres
-/// (the road's half width plus this is the least radius there).
-pub const STREET_EDGE: f64 = 2.0;
+/// The least the inner edge of the road at a bend is from the bend's centre, in metres (the road's
+/// half width plus this is the least radius of a bend).
+pub const CORNER_EDGE: f64 = 1.0;
 /// How near a side road's end must be to a bend's point to start at the bend, in metres (a point put
 /// down with the mouse is not exactly on another).
 const STREET_REACH: f64 = 1.0;
@@ -86,12 +86,6 @@ const TANGENT_REACH: f64 = 0.5;
 const BEND_REACH: f64 = 1.5;
 /// Of the radius of a bend, the share the ground's inside edge may be at the most.
 const INSIDE_SHARE: f64 = 0.95;
-/// The least radius of a bend at which a side road starts, in metres: the road's half width and
-/// `STREET_EDGE`.
-pub fn least_street_radius(road: &Road) -> f64 {
-    f64::from(road.half_width) / MM + STREET_EDGE
-}
-
 /// The most radius of a bend a point may have, in metres.
 pub const MOST_RADIUS: f64 = 1000.0;
 /// A part of the road is another road when it is nearer than this share of the way along to it.
@@ -238,10 +232,11 @@ pub struct Built {
     pub splits: usize,
 }
 
-/// The least radius of a bend of road `road`, in metres: the road and its verge (and a metre of
-/// ground) must fit inside it.
+/// The least radius of a bend of road `road`, in metres: the road's half width and `CORNER_EDGE`.
+/// A bend tighter than the verge and the ground need has them end where the ground of the two legs
+/// meets, as at a street corner of the game's stages.
 pub fn least_radius(road: &Road) -> f64 {
-    (f64::from(road.half_width + road.verge_width) / MM + LEAST_GROUND) / INSIDE_SHARE
+    f64::from(road.half_width) / MM + CORNER_EDGE
 }
 
 pub(super) type V2 = [f64; 2];
@@ -309,10 +304,6 @@ pub(super) struct Arc {
     pub turn: f64,
     /// The side the bend's inside is on (0 the positive offsets).
     pub inside: usize,
-    /// The number of the line's point the bend is at, and whether it is a street corner (a side
-    /// road starts there).
-    pub n: usize,
-    pub street: bool,
     /// The ways the bend's legs run over: from the start of the first to the end of the second.
     pub zone: (f64, f64),
 }
@@ -360,8 +351,6 @@ impl Centre {
                     reach: (b.radius * portable::tan(b.sweep.abs() / 2.0)),
                     turn: b.sweep.abs(),
                     inside: usize::from(b.sweep < 0.0),
-                    n: b.n,
-                    street: false,
                     zone: (from - run, to + run),
                 })
             })
@@ -1087,10 +1076,9 @@ fn fords_of(
 
 /// The roads' preparations. A secondary road that starts or ends at a point of another road that
 /// has a bend radius (within `STREET_REACH` of it) starts there on the bend's arc, at its middle (a
-/// side road's mouth on the outside of a street corner), and the bend is a street corner (`STREET_EDGE`).
+/// side road's mouth on the outside of a street corner), and the bend is a street corner (`CORNER_EDGE`).
 fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
     let mut lines: Vec<Line> = roads.iter().map(|(line, _)| (*line).clone()).collect();
-    let mut streets: Vec<Vec<usize>> = vec![Vec::new(); roads.len()];
     for k in 0..roads.len() {
         if roads[k].1.main {
             continue;
@@ -1110,7 +1098,6 @@ fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
                     let middle = bend.middle();
                     lines[k].points[end].x = (middle[0] * MM).round() as i32;
                     lines[k].points[end].z = (middle[1] * MM).round() as i32;
-                    streets[j].push(bend.n);
                     break;
                 }
             }
@@ -1119,34 +1106,24 @@ fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
     roads
         .iter()
         .enumerate()
-        .map(|(k, (_, road))| Prep::new(&lines[k], road, &streets[k]))
+        .map(|(k, (_, road))| Prep::new(&lines[k], road))
         .collect()
 }
 
 impl Prep {
-    pub(super) fn new(line: &Line, road: &Road, streets: &[usize]) -> Result<Self, EditError> {
+    pub(super) fn new(line: &Line, road: &Road) -> Result<Self, EditError> {
         let label = line.label();
         if let Some(why) = line.problem() {
             return Err(EditError::new(why));
         }
         for (n, p) in line.points.iter().enumerate() {
             let Some(mm) = p.radius else { continue };
-            let street = streets.contains(&n);
-            let least = if street {
-                least_street_radius(road)
-            } else {
-                least_radius(road)
-            };
+            let least = least_radius(road);
             if f64::from(mm) / MM < least - 1.0e-6 {
                 return Err(EditError::new(format!(
-                    "{label}, point {}: the bend's radius is {:.1} m, it must be at least {least:.1} m ({})",
+                    "{label}, point {}: the bend's radius is {:.1} m, it must be at least {least:.1} m (the road's half width and {CORNER_EDGE:.0} m)",
                     n + 1,
-                    f64::from(mm) / MM,
-                    if street {
-                        "a street corner: the road's half width and 2 m"
-                    } else {
-                        "the road's half width plus the verge and a little ground; a bend where a side road starts may be tighter"
-                    }
+                    f64::from(mm) / MM
                 )));
             }
         }
@@ -1155,11 +1132,8 @@ impl Prep {
             .iter()
             .map(|p| LinePoint { smooth: true, ..*p })
             .collect();
-        let mut centre = Centre::of(&points)
+        let centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
-        for arc in &mut centre.arcs {
-            arc.street = streets.contains(&arc.n);
-        }
         let profile = profile_of(&points, &centre);
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
@@ -1496,11 +1470,11 @@ pub(super) fn lay(
             room[i][a.inside] = (cap, Limit::Bend(a.radius));
         }
     }
-    // A street corner (a bend a side road starts at) may be tighter than the verge and the ground
-    // allow: inside it the verge ends, and the ground is none, where the ground of the two legs
-    // meets, so that the road's inner edge keeps a small arc of its own.
+    // A bend may be tighter than the verge and the ground allow: inside it the verge ends, and the
+    // ground is none, where the ground of the two legs meets, so that the road's inner edge keeps a
+    // small arc of its own.
     for (i, &s) in along.iter().enumerate() {
-        let Some(a) = zone_of[i].map(|a| centre.arcs[a]).filter(|a| a.street) else {
+        let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
         let side = a.inside;
@@ -1514,9 +1488,9 @@ pub(super) fn lay(
             0.0
         };
         let edge = cross[i].half + walk;
-        if cap < edge + STREET_EDGE.min(a.radius - cross[i].half) {
+        if cap < edge + CORNER_EDGE.min(a.radius - cross[i].half) {
             return Err(EditError::new(format!(
-                "{label} bends with a radius of {:.1} m, {:.0} m along it: a street corner needs the road's half width ({:.1} m) and its sidewalk, plus {STREET_EDGE:.0} m",
+                "{label} bends with a radius of {:.1} m, {:.0} m along it: a bend needs the road's half width ({:.1} m) and its sidewalk, plus {CORNER_EDGE:.0} m",
                 a.radius,
                 s.clamp(0.0, length),
                 cross[i].half
@@ -3811,6 +3785,8 @@ mod tests {
         let least = least_radius(&settings());
         let l = corner(100.0, Some(least));
         assert_eq!(doubled(&built(&l)), vec![]);
+        // (A hairpin has no room for the ground between its legs at the least radius: twice it.)
+        let least = 2.0 * least;
         let l = hairpin();
         // (A hairpin made by the spline leaves a small hole in the ground at the bend's centre.)
         assert_eq!(doubled(&built(&l)), vec![]);
@@ -3824,9 +3800,9 @@ mod tests {
 
     #[test]
     fn a_radius_below_the_least_is_refused_with_the_least_stated() {
-        let l = corner(100.0, Some(9.0));
+        let l = corner(100.0, Some(4.5));
         let why = build(&l, &settings()).unwrap_err().0;
-        assert!(why.contains("point 5") && why.contains("9.5"), "{why}");
+        assert!(why.contains("point 5") && why.contains("5.0"), "{why}");
     }
 
     #[test]
@@ -3871,9 +3847,7 @@ mod tests {
 
     #[test]
     fn a_side_road_at_a_street_corner_is_laid_on_the_bends_arc_without_doubled_faces() {
-        // The corner is tighter than a free bend may be (6 m for a 4 m half width): only a side road
-        // starting there allows it.
-        for (turn, radius) in [(100.0, 6.0), (120.0, 6.0), (100.0, 10.0)] {
+        for (turn, radius) in [(100.0, 6.0), (120.0, 6.0), (100.0, 10.0), (90.0, 5.0)] {
             let (main, side) = street(turn, radius);
             let mut road = settings();
             road.main = false;
@@ -3881,22 +3855,29 @@ mod tests {
                 .unwrap_or_else(|e| panic!("turn {turn} radius {radius}: {e}"));
             assert_eq!(doubled(&made), vec![], "turn {turn} radius {radius}");
         }
-        let main = corner(100.0, Some(6.0));
-        let why = build(&main, &settings()).unwrap_err().0;
-        assert!(
-            why.contains("point 5") && why.contains("9.5") && why.contains("side road"),
-            "{why}"
-        );
-        let (main, side) = street(100.0, 5.0);
+        let (main, side) = street(100.0, 4.5);
         let mut road = settings();
         road.main = false;
         let why = build_stage(&[(&main, settings()), (&side, road)])
             .unwrap_err()
             .0;
-        assert!(
-            why.contains("6.0") && why.contains("street corner"),
-            "{why}"
-        );
+        assert!(why.contains("5.0") && why.contains("half width"), "{why}");
+    }
+
+    #[test]
+    fn a_free_bend_may_be_as_tight_as_the_road_needs_for_any_turn() {
+        let least = least_radius(&settings());
+        assert!((least - 5.0).abs() < 1e-9, "{least}");
+        for turn in [90.0, 100.0, 110.0, 150.0] {
+            let l = corner(turn, Some(least));
+            let made = built(&l);
+            assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
+            assert_eq!(
+                gaps_near_the_road(&made, &l, 30.0),
+                vec![],
+                "turn {turn}: gaps"
+            );
+        }
     }
 
     #[test]

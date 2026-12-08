@@ -251,6 +251,103 @@ pub fn bands_of_wall(
     })
 }
 
+/// A millimetre's share of a metre, to tell two places of the plan apart.
+const PLAN_MM: f64 = 1000.0;
+
+/// The foot of an upright face: the places (metres, on the ground plan) of its two lowest corners.
+/// `None` for a face that is not upright, or whose corners all lie over one place.
+fn foot_of(image: &CourseImage, face: u32) -> Option<[[f64; 2]; 2]> {
+    let bytes = image.faces.get(face as usize)?;
+    if !is_drawn(bytes) || flatness(image, bytes).is_none_or(|share| share > FLAT_ABOVE) {
+        return None;
+    }
+    let mut corners = image.corner_numbers(bytes);
+    corners.sort_by_key(|&c| image.points[c as usize][1]);
+    let plan = |c: u32| {
+        let p = image.points[c as usize];
+        [
+            f64::from(p[0]) / f64::from(UNIT),
+            f64::from(p[2]) / f64::from(UNIT),
+        ]
+    };
+    let low = plan(*corners.first()?);
+    // The next lowest corner over another place: a face's foot is an edge.
+    let other = corners
+        .iter()
+        .map(|&c| plan(c))
+        .find(|q| (q[0] - low[0]).abs() > 0.5 / PLAN_MM || (q[1] - low[1]).abs() > 0.5 / PLAN_MM)?;
+    Some([low, other])
+}
+
+/// The feet of the upright `faces` strung into one line along them: where they stand, in order
+/// from one end of the wall to the other (a closed wall ends where it began). `None` when some
+/// face is not upright or the feet do not make one unbranched line (a wall that forks, or two
+/// walls apart).
+pub fn wall_foot_line(image: &CourseImage, faces: &[u32]) -> Option<Vec<[f64; 2]>> {
+    let mut edges: Vec<[[f64; 2]; 2]> = Vec::new();
+    for &f in faces {
+        edges.push(foot_of(image, f)?);
+    }
+    chain_edges(&edges)
+}
+
+/// `edges` (pairs of places in metres) strung end to end into one line, edges joined where their
+/// ends lie within a millimetre; an edge given twice counts once. `None` when they do not make a
+/// single line without forks.
+pub fn chain_edges(edges: &[[[f64; 2]; 2]]) -> Option<Vec<[f64; 2]>> {
+    let key = |p: [f64; 2]| {
+        (
+            (p[0] * PLAN_MM).round() as i64,
+            (p[1] * PLAN_MM).round() as i64,
+        )
+    };
+    let mut nodes: Vec<((i64, i64), [f64; 2])> = Vec::new();
+    let mut node_of = |p: [f64; 2]| -> usize {
+        let k = key(p);
+        nodes.iter().position(|n| n.0 == k).unwrap_or_else(|| {
+            nodes.push((k, p));
+            nodes.len() - 1
+        })
+    };
+    let mut joins: Vec<(usize, usize)> = Vec::new();
+    for e in edges {
+        let (a, b) = (node_of(e[0]), node_of(e[1]));
+        let join = (a.min(b), a.max(b));
+        if a != b && !joins.contains(&join) {
+            joins.push(join);
+        }
+    }
+    if joins.is_empty() {
+        return None;
+    }
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    for &(a, b) in &joins {
+        next[a].push(b);
+        next[b].push(a);
+    }
+    if next.iter().any(|n| n.len() > 2) {
+        return None;
+    }
+    // A line starts at an end; a closed wall has none and starts anywhere.
+    let start = next.iter().position(|n| n.len() == 1).unwrap_or(0);
+    let mut order = vec![start];
+    let mut before = usize::MAX;
+    let mut here = start;
+    while let Some(&to) = next[here].iter().find(|&&n| n != before) {
+        if to == start {
+            order.push(start);
+            break;
+        }
+        before = here;
+        here = to;
+        order.push(here);
+    }
+    // Every place reached once (the closing return to the start aside): one line, not several.
+    let closed = order.len() > 1 && order.last() == order.first();
+    let reached = order.len() - usize::from(closed);
+    (reached == nodes.len()).then(|| order.iter().map(|&n| nodes[n].1).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::image::FACE;
@@ -393,5 +490,39 @@ mod tests {
         assert!(!found.cut);
         // Ground is not a wall.
         assert!(bands_of_wall(&copy, &users, 0).is_err());
+    }
+
+    #[test]
+    fn edges_are_strung_into_one_line_in_order() {
+        let e = |a: f64, b: f64| [[a, 0.0], [b, 0.0]];
+        // Given out of order, one reversed, one twice.
+        let line = chain_edges(&[e(2.0, 3.0), e(1.0, 0.0), e(1.0, 2.0), e(2.0, 3.0)]).unwrap();
+        let xs: Vec<f64> = line.iter().map(|p| p[0]).collect();
+        assert!(
+            xs == [0.0, 1.0, 2.0, 3.0] || xs == [3.0, 2.0, 1.0, 0.0],
+            "{xs:?}"
+        );
+    }
+
+    #[test]
+    fn a_closed_wall_ends_where_it_began_and_forks_or_gaps_make_no_line() {
+        let p = |x: f64, z: f64| [x, z];
+        let triangle = [
+            [p(0.0, 0.0), p(1.0, 0.0)],
+            [p(1.0, 0.0), p(1.0, 1.0)],
+            [p(1.0, 1.0), p(0.0, 0.0)],
+        ];
+        let line = chain_edges(&triangle).unwrap();
+        assert_eq!(line.len(), 4);
+        assert_eq!(line[0], line[3]);
+        let fork = [
+            [p(0.0, 0.0), p(1.0, 0.0)],
+            [p(1.0, 0.0), p(2.0, 0.0)],
+            [p(1.0, 0.0), p(1.0, 1.0)],
+        ];
+        assert!(chain_edges(&fork).is_none());
+        let apart = [[p(0.0, 0.0), p(1.0, 0.0)], [p(5.0, 0.0), p(6.0, 0.0)]];
+        assert!(chain_edges(&apart).is_none());
+        assert!(chain_edges(&[]).is_none());
     }
 }
