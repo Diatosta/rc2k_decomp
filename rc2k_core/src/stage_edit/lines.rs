@@ -17,6 +17,7 @@ use super::build::TWO_SIDED;
 use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
+use super::road_ford::Ford;
 use super::road_line::{self, Road};
 use super::road_sections::RoadSection;
 use crate::math::portable;
@@ -63,6 +64,9 @@ pub struct LinePoint {
     /// from here on; `road_sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<RoadSection>,
+    /// For a road line: the ford the road makes at this point (centred on it; `road_ford`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ford: Option<Ford>,
 }
 
 impl LinePoint {
@@ -73,6 +77,7 @@ impl LinePoint {
             height: None,
             smooth: true,
             section: None,
+            ford: None,
         }
     }
 
@@ -351,6 +356,24 @@ impl Line {
                     h.int(i64::from(section.sidewalks.kerb));
                     h.int(i64::from(section.sidewalks.width));
                 }
+                for (n, ford) in self
+                    .points
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, p)| p.ford.map(|f| (n, f)))
+                {
+                    h.int(6);
+                    h.int(n as i64);
+                    h.int(i64::from(ford.bottom));
+                    h.int(i64::from(ford.depth));
+                    h.int(i64::from(ford.bank));
+                    let look = ford.water;
+                    h.int(i64::from(look.kind));
+                    h.int(i64::from(look.texture));
+                    h.int(i64::from(look.switches));
+                    h.int(i64::from(look.second_kind));
+                    h.int(i64::from(look.second_texture));
+                }
             }
         }
         h.0
@@ -426,6 +449,12 @@ impl Line {
                     if let Some(why) = p.section.and_then(|s| {
                         s.problem(&format!("{}, the section at point {}", self.label(), n + 1))
                     }) {
+                        return Some(why);
+                    }
+                    if let Some(why) = p
+                        .ford
+                        .and_then(|f| f.problem(&format!("{}, the ford at point {}", self.label(), n + 1)))
+                    {
                         return Some(why);
                     }
                 }

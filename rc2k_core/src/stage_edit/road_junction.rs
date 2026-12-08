@@ -140,6 +140,9 @@ impl Junctions {
     }
 }
 
+/// The metres a ford keeps clear of a junction's zone.
+const FORD_CLEAR: f64 = 2.0;
+
 /// Two roads' centre lines meeting.
 #[derive(Clone, Copy, Debug)]
 struct Meeting {
@@ -369,6 +372,25 @@ pub(super) fn plan(
 ) -> Result<Junctions, EditError> {
     let n = preps.len();
     let found = meetings(preps, main, ranges)?;
+    // A ford is not laid where roads meet: its dip and its water would run into the junction.
+    for m in &found {
+        for (road, other, way) in [(m.host, m.arm, m.way_host), (m.arm, m.host, m.way_arm)] {
+            for ford in &preps[road].fords {
+                let (first, last) = ford.dip.span();
+                if way + m.zone > first - FORD_CLEAR && way - m.zone < last + FORD_CLEAR {
+                    return Err(EditError::new(format!(
+                        "{} has a ford {:.0} m to {:.0} m along it where {} meets it {:.0} m along it: a ford is not laid on a junction, move the ford (it needs {FORD_CLEAR:.0} m clear of the junction's {:.0} m each side) or the road",
+                        preps[road].label,
+                        first.max(0.0),
+                        last,
+                        preps[other].label,
+                        way.clamp(0.0, preps[road].length),
+                        m.zone
+                    )));
+                }
+            }
+        }
+    }
     // A road that ends on another is laid on to the other's middle.
     for m in &found {
         let length = preps[m.arm].length;
@@ -457,7 +479,8 @@ pub(super) fn plan(
                 )));
             }
         }
-        preps[arm].profile = level_at(&preps[arm], &zones, base)?;
+        preps[arm].profile =
+            level_at(&preps[arm], &zones, base)?.with_dips(preps[arm].profile.dips.clone());
     }
     // The cuts and the fades.
     for m in &found {
@@ -496,6 +519,7 @@ pub(super) fn plan(
             &preps[arm].centre,
             &preps[arm].profile,
             &preps[arm].sections,
+            &preps[arm].fords,
             &out.plans[arm],
             from,
             to,
@@ -767,7 +791,7 @@ fn rank(band: Band) -> Option<u8> {
         Band::Ground => Some(0),
         Band::Verge | Band::Sidewalk => Some(1),
         Band::Road => Some(2),
-        Band::Kerb => None,
+        Band::Kerb | Band::Water => None,
     }
 }
 

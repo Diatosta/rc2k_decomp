@@ -31,11 +31,12 @@ use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
 use super::lines::{Line, LinePoint, curve};
-use super::look::{AddedFace, Look};
+use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
+use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_junction::{self, Plan};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::route_map::{self, RouteDrawn};
@@ -86,6 +87,19 @@ const MOST_BANK: f64 = 1.0;
 const BANK_MIDDLE: f64 = 0.35;
 /// The most the road may leave a straight chord between two cuts at a crest or a dip, in metres.
 const MOST_SAG: f64 = 0.05;
+/// The most the road under a ford may be off the water's level, as a share of the ford's depth.
+const MOST_OFF_LEVEL: f64 = 0.25;
+/// The metres between the checks of the road along a ford.
+const FORD_CHECK_STEP: f64 = 0.25;
+/// The metres of road two fords have between them, at least.
+const FORD_APART: f64 = 4.0;
+/// The cuts across a ford's ramp, at least.
+const FORD_CUTS: f64 = 6.0;
+/// The widest a face of a ford's water is, in metres (a wide ford has several side by side).
+const MOST_WATER_WIDTH: f64 = 24.0;
+/// The share of a ford's weight at which the bank's top has been lifted to the water's level all the
+/// way.
+const LIFT_REACHED: f64 = 0.2;
 /// The cross-section's points a cut has without sidewalks, and its bands (the faces between the
 /// points).
 const POINTS: usize = 8;
@@ -183,6 +197,8 @@ pub enum Band {
     Road,
     Sidewalk,
     Kerb,
+    /// The water of a ford (`road_ford`): a flat face laid at the water's level.
+    Water,
 }
 
 /// A road line built: the course, the map picture that goes with it, and what there is to tell.
@@ -316,6 +332,8 @@ pub(super) struct Profile {
     pub(super) knots: Vec<(f64, f64)>,
     /// The slope at each knot.
     slopes: Vec<f64>,
+    /// The dips of the road's bed below the knots' curve (fords).
+    pub(super) dips: Vec<Dip>,
 }
 
 impl Profile {
@@ -333,7 +351,17 @@ impl Profile {
                 slopes[k] = (w1 + w2) / (w1 / before + w2 / after);
             }
         }
-        Self { knots, slopes }
+        Self {
+            knots,
+            slopes,
+            dips: Vec::new(),
+        }
+    }
+
+    /// The profile with the bed dipped by `dips`.
+    pub(super) fn with_dips(mut self, dips: Vec<Dip>) -> Self {
+        self.dips = dips;
+        self
     }
 
     /// The segment `s` is in, as the knot before it (none before the first knot or after the last).
@@ -345,7 +373,13 @@ impl Profile {
         Some(self.knots.partition_point(|k| k.0 <= s) - 1)
     }
 
+    /// The road's height at `s` with the bed dipped by the fords.
     pub(super) fn at(&self, s: f64) -> f64 {
+        self.dips.iter().fold(self.base_at(s), |h, d| h - d.drop(s))
+    }
+
+    /// The road's height at `s` without the fords' dips (the water's level, in a ford).
+    pub(super) fn base_at(&self, s: f64) -> f64 {
         let Some(k) = self.segment(s) else {
             return match (self.knots.first(), self.knots.last()) {
                 (Some(first), _) if s <= first.0 => first.1,
@@ -365,6 +399,12 @@ impl Profile {
 
     /// The grade at `s` (rise over the way along).
     fn slope(&self, s: f64) -> f64 {
+        self.dips
+            .iter()
+            .fold(self.base_slope(s), |g, d| g - d.slope(s))
+    }
+
+    fn base_slope(&self, s: f64) -> f64 {
         let Some(k) = self.segment(s) else {
             return 0.0;
         };
@@ -426,6 +466,7 @@ pub(super) fn cuts(
     centre: &Centre,
     profile: &Profile,
     sections: &Along,
+    fords: &[FordPlan],
     plan: &Plan,
     from: f64,
     to: f64,
@@ -436,11 +477,27 @@ pub(super) fn cuts(
         .into_iter()
         .filter(|&b| b > from && b < to)
         .collect();
-    let forced: Vec<f64> = plan
+    let mut forced: Vec<f64> = plan
         .breaks()
         .into_iter()
         .filter(|&b| b > from + FORCED_GAP && b < to - FORCED_GAP)
         .collect();
+    // A ford is cut across where its bottom and its ramps begin and end.
+    for ford in fords {
+        let (first, last) = ford.dip.span();
+        for way in [
+            first,
+            first + ford.dip.ramp,
+            last - ford.dip.ramp,
+            last,
+        ] {
+            if way > from + FORCED_GAP && way < to - FORCED_GAP {
+                forced.push(way);
+            }
+        }
+    }
+    forced.sort_by(f64::total_cmp);
+    forced.dedup_by(|a, b| (*a - *b).abs() < FORCED_GAP);
     let mut out = vec![from];
     while out[out.len() - 1] < to - 1.0e-9 {
         let s = out[out.len() - 1];
@@ -458,6 +515,15 @@ pub(super) fn cuts(
         // A ramp is cut finely so that it is not a step.
         if let Some(fine) = sections.ease_step(s) {
             reach = reach.min(fine);
+        }
+        // A ford's ramps are cut finely so that the bed eases down and up without a step.
+        if let Some(ford) = fords.iter().find(|f| {
+            let (first, last) = f.dip.span();
+            s >= first - 1.0e-9
+                && s < last - 1.0e-9
+                && (s - f.dip.middle).abs() >= f.dip.half - 1.0e-9
+        }) {
+            reach = reach.min(ford.dip.ramp / FORD_CUTS);
         }
         // Where roads meet the cut is finer, and cuts are laid where their edges meet.
         if let Some(fine) = plan.fine_step(s) {
@@ -625,78 +691,137 @@ struct Layout {
     points: Vec<(f64, f64)>,
     looks: Vec<(Look, Band)>,
     road_band: usize,
+    /// For each band, whether a face of it is wet where the road is under water (the road, the
+    /// verge and the ground up to the bank's top).
+    wet: Vec<bool>,
+    /// For a cut of a road that has fords: how far out each side's bank's top is (the water's
+    /// edge), the negative side's first, as distances along the cross-section, and the most the
+    /// banks' tops had to be lifted to the water's level.
+    water: Option<WaterEdge>,
+}
+
+/// Where the water of a ford ends each side of a cut, and how far the banks' tops were lifted.
+#[derive(Clone, Copy, Debug)]
+struct WaterEdge {
+    negative: f64,
+    positive: f64,
+    lifted: f64,
+}
+
+/// What the ground of a cut has of a ford: the road has fords, so every cut has a point where the
+/// bank's top is.
+#[derive(Clone, Copy, Debug)]
+struct BankCut {
+    /// The width of the bank each side (positive side first), in metres.
+    run: [f64; 2],
+    /// The road's height without the ford's dip, above the stage's flat ground: the ground beside
+    /// the ford is laid from it.
+    base: f64,
+    /// The water's level above the stage's flat ground, where the cut is in a ford, and how much of
+    /// the bank's top the lift to it has reached (0 to 1).
+    water: Option<(f64, f64)>,
 }
 
 /// The cross-section at a cut: `inner` is where each side's verge ends and the ground begins,
 /// `ground` the width of each side's ground and `level` the road's height. A side with a sidewalk
 /// has the kerb's face standing on the road's edge and the sidewalk's top at the kerb's height; its
-/// verge and ground begin from that height.
+/// verge and ground begin from that height. In a road that has fords `bank` says where the bank's top
+/// is, a point more of the ground each side that is on the ground's own line (the ground is laid from
+/// the road's height without the dip) except in a ford, where it is lifted to the water.
 fn cross_section(
     cross: &Cross,
     ground_look: Look,
     inner: [f64; 2],
     ground: [f64; 2],
     level: f64,
+    bank: Option<BankCut>,
 ) -> Layout {
-    // One side from the road's edge outwards: the distance, the height, and the look of the band
-    // that ends at each point (the road's for the edge itself, where no band ends: it is not used).
-    let side = |n: usize| -> Vec<(f64, f64, Look, Band)> {
+    let mut lifted = 0.0f64;
+    // One side from the road's edge outwards: the distance, the height, the look of the band
+    // that ends at each point (the road's for the edge itself, where no band ends: it is not used)
+    // and whether a face of that band is wet in a ford.
+    let mut side = |n: usize| -> Vec<(f64, f64, Look, Band, bool)> {
         let walk = cross.sides[n];
-        let shoulder = if walk.present {
-            level + walk.kerb
-        } else {
-            level
-        };
+        let kerb = if walk.present { walk.kerb } else { 0.0 };
+        let shoulder = level + kerb;
+        // The ground is laid from the height the road has without the ford's dip.
+        let from = bank.map_or(level, |b| b.base) + kerb;
         // The ground eases from the verge's height to the stage's flat height at the skirt's edge,
         // by no more than a bank.
         let most = MOST_BANK * ground[n];
-        let out = -(shoulder.clamp(-most, most));
-        let mut points = vec![(cross.half, level, cross.road, Band::Road)];
+        let out = -(from.clamp(-most, most));
+        let mut points = vec![(cross.half, level, cross.road, Band::Road, true)];
         if walk.present {
             let kerb = Look {
                 kind: walk.look.kind | TWO_SIDED,
                 ..walk.look
             };
-            points.push((cross.half, level + walk.kerb, kerb, Band::Kerb));
-            points.push((cross.half + walk.width, shoulder, walk.look, Band::Sidewalk));
+            points.push((cross.half, level + walk.kerb, kerb, Band::Kerb, true));
+            points.push((
+                cross.half + walk.width,
+                shoulder,
+                walk.look,
+                Band::Sidewalk,
+                true,
+            ));
         }
-        points.push((inner[n], shoulder, cross.verge, Band::Verge));
+        points.push((inner[n], shoulder, cross.verge, Band::Verge, true));
+        if let Some(b) = bank {
+            let run = b.run[n];
+            let natural = from + out * BANK_MIDDLE * run / (ground[n] / 2.0);
+            let top = match b.water {
+                Some((water, share)) => {
+                    let lift = (water - natural).max(0.0);
+                    lifted = lifted.max(lift);
+                    natural + lift * share
+                }
+                None => natural,
+            };
+            points.push((inner[n] + run, top, ground_look, Band::Ground, true));
+        }
         points.push((
             inner[n] + ground[n] / 2.0,
-            shoulder + out * BANK_MIDDLE,
+            from + out * BANK_MIDDLE,
             ground_look,
             Band::Ground,
+            false,
         ));
-        points.push((
-            inner[n] + ground[n],
-            shoulder + out,
-            ground_look,
-            Band::Ground,
-        ));
+        points.push((inner[n] + ground[n], from + out, ground_look, Band::Ground, false));
         points
     };
     let (positive, negative) = (side(0), side(1));
+    let water = bank.map(|b| WaterEdge {
+        negative: -(inner[1] + b.run[1]),
+        positive: inner[0] + b.run[0],
+        lifted,
+    });
     let mut points = Vec::with_capacity(positive.len() + negative.len());
     let mut looks = Vec::with_capacity(positive.len() + negative.len() - 1);
+    let mut wet = Vec::with_capacity(positive.len() + negative.len() - 1);
     // The negative side from its outer edge in (the band at each point is the one beyond it).
     for k in (0..negative.len()).rev() {
         points.push((-negative[k].0, negative[k].1));
         if k > 0 {
             looks.push((negative[k].2, negative[k].3));
+            wet.push(negative[k].4);
         }
     }
     let road_band = looks.len();
     looks.push((cross.road, Band::Road));
-    for (k, &(distance, up, look, band)) in positive.iter().enumerate() {
+    wet.push(true);
+    for (k, &(distance, up, look, band, is_wet)) in positive.iter().enumerate() {
         points.push((distance, up));
         if k > 0 {
             looks.push((look, band));
+            wet.push(is_wet);
         }
     }
     Layout {
         points,
         looks,
         road_band,
+        wet,
+        water,
     }
 }
 
@@ -750,6 +875,10 @@ pub(super) struct Laid {
     pub road_face: Vec<Option<usize>>,
     /// The way along the road of each cut.
     pub along: Vec<f64>,
+    /// The water of the road's fords: its points and its faces (corners are numbers among these
+    /// points). It is laid over the road after the roads are put together, so no junction cuts it.
+    pub water_points: Vec<Point>,
+    pub water_faces: Vec<LaidFace>,
 }
 
 /// A road ready to be laid: its line's curve, height profile and sections.
@@ -760,7 +889,84 @@ pub(super) struct Prep {
     pub centre: Centre,
     pub profile: Profile,
     pub sections: Along,
+    /// The fords the road has (the profile's dips are theirs).
+    pub fords: Vec<FordPlan>,
     pub length: f64,
+}
+
+/// The fords the points of a road make, ready to be laid; the profile has no dips yet. Refused, with
+/// the reason: a ford that does not fit on the road, two that overlap, one where the road is not
+/// level enough to hold water.
+fn fords_of(
+    label: &str,
+    points: &[LinePoint],
+    centre: &Centre,
+    profile: &Profile,
+) -> Result<Vec<FordPlan>, EditError> {
+    let mut plans: Vec<(usize, FordPlan)> = Vec::new();
+    for (k, way) in point_ways(points, centre).into_iter().enumerate() {
+        let Some(ford) = points[k].ford else { continue };
+        let plan = FordPlan::new(&ford, way, profile.base_at(way));
+        let (first, last) = plan.dip.span();
+        if first < 0.0 || last > centre.total {
+            return Err(EditError::new(format!(
+                "{label}: the ford at point {} needs {:.0} m of road each side of the point (its bottom and two ramps) and has {:.0} m: move the ford in, make it shallower or shorter",
+                k + 1,
+                (last - first) / 2.0,
+                way.min(centre.total - way).max(0.0)
+            )));
+        }
+        // The water is flat: the road under it may not rise or fall by more than a quarter of the
+        // ford's depth over it, or the water would hang over the lower end.
+        let mut s = first;
+        while s <= last {
+            let off = (profile.base_at(s) - plan.level).abs();
+            if off > plan.dip.depth * MOST_OFF_LEVEL {
+                return Err(EditError::new(format!(
+                    "{label}: the ford at point {} is too steep or uneven for water: the road is {off:.2} m higher or lower {:.0} m along it than at the point, the most is {:.2} m (a quarter of the ford's depth): fix the heights of the points level there, or make the ford deeper",
+                    k + 1,
+                    s.clamp(0.0, centre.total),
+                    plan.dip.depth * MOST_OFF_LEVEL
+                )));
+            }
+            s += FORD_CHECK_STEP;
+        }
+        plans.push((k, plan));
+    }
+    for pair in plans.windows(2) {
+        let (a, b) = (pair[0].1.dip.span(), pair[1].1.dip.span());
+        if b.0 < a.1 + FORD_APART {
+            return Err(EditError::new(format!(
+                "{label}: the fords at points {} and {} are too near each other (their ramps and bottoms need {:.0} m and {:.0} m, and {FORD_APART:.0} m of road between): move one or make them shorter",
+                pair[0].0 + 1,
+                pair[1].0 + 1,
+                a.1 - a.0,
+                b.1 - b.0
+            )));
+        }
+    }
+    let plans: Vec<FordPlan> = plans.into_iter().map(|(_, p)| p).collect();
+    let dipped = profile
+        .clone()
+        .with_dips(plans.iter().map(|p| p.dip).collect());
+    for (n, plan) in plans.iter().enumerate() {
+        let (first, last) = plan.dip.span();
+        let mut s = first;
+        while s <= last {
+            let grade = dipped.slope(s).abs();
+            if grade > MOST_GRADE {
+                return Err(EditError::new(format!(
+                    "{label}: the ford {} is too steep: the road would fall or climb at {:.0}% {:.0} m along it, the most is {:.0}%: make the ford shallower, or fix the heights of the points level there",
+                    n + 1,
+                    grade * 100.0,
+                    s.clamp(0.0, centre.total),
+                    MOST_GRADE * 100.0
+                )));
+            }
+            s += FORD_CHECK_STEP;
+        }
+    }
+    Ok(plans)
 }
 
 impl Prep {
@@ -777,6 +983,8 @@ impl Prep {
         let centre = Centre::new(curve(&points))
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
         let profile = profile_of(&points, &centre);
+        let fords = fords_of(&label, &points, &centre, &profile)?;
+        let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
         let sections = Along::new(road, &section_ways(&points, &centre));
         let length = centre.total;
         Ok(Self {
@@ -785,6 +993,7 @@ impl Prep {
             centre,
             profile,
             sections,
+            fords,
             length,
         })
     }
@@ -824,11 +1033,12 @@ pub(super) fn lay(
         centre,
         profile,
         sections,
+        fords,
         length,
         ..
     } = prep;
     let length = *length;
-    let along = cuts(centre, profile, sections, plan, from, to, step)?;
+    let along = cuts(centre, profile, sections, fords, plan, from, to, step)?;
     let n = along.len();
     // The road at each cut: its looks and measures (the kerbs come down where roads meet), and how
     // far out each side's verge begins.
@@ -881,6 +1091,32 @@ pub(super) fn lay(
             steepest.1.clamp(0.0, length),
             MOST_GRADE * 100.0
         )));
+    }
+    // The ford each cut is in (an index of `fords`) and whether the road is under its water there.
+    let in_ford: Vec<Option<usize>> = along
+        .iter()
+        .map(|&s| {
+            fords.iter().position(|f| {
+                let (first, last) = f.dip.span();
+                s >= first - 1.0e-9 && s <= last + 1.0e-9
+            })
+        })
+        .collect();
+    let wet: Vec<bool> = (0..n)
+        .map(|i| in_ford[i].is_some_and(|f| fords[f].level - rise[i] >= WET_FROM))
+        .collect();
+    for i in 0..n {
+        if in_ford[i].is_some()
+            && cross[i]
+                .sides
+                .iter()
+                .any(|side| side.present && side.kerb > 0.0)
+        {
+            return Err(EditError::new(format!(
+                "{label}: the ford {:.0} m along it has a sidewalk beside the road: a ford is laid where the section has none (end the sidewalk before it or start it after)",
+                along[i].clamp(0.0, length)
+            )));
+        }
     }
     let places: Vec<V2> = along.iter().map(|&s| centre.at(s)).collect();
     let ways: Vec<V2> = along.iter().map(|&s| centre.tangent(s)).collect();
@@ -972,13 +1208,25 @@ pub(super) fn lay(
     let mut layouts: Vec<Layout> = Vec::with_capacity(n);
     for i in 0..n {
         let a = side_of(ways[i]);
+        let bank = bank_cut(fords, in_ford[i], along[i], profile, ground[i]);
         let layout = cross_section(
             &cross[i],
             road.from_above.map_or(road.ground, |a| a.0),
             inner[i],
             ground[i],
             rise[i] - f64::from(HEIGHT),
+            bank,
         );
+        if let (Some(f), Some(water)) = (in_ford[i], layout.water)
+            && water.lifted > MOST_LIFT
+        {
+            return Err(EditError::new(format!(
+                "{label}: the ground beside the ford {:.0} m along it falls away {:.1} m below the water's level, so the water would have no bank (a ford is laid where the road is within about {:.1} m of the flat ground, the most the bank can be lifted): lower the road there",
+                along[i].clamp(0.0, length),
+                water.lifted,
+                MOST_LIFT + fords[f].dip.depth
+            )));
+        }
         first_point.push(points.len());
         for &(o, up) in &layout.points {
             points.push(fixed_point(
@@ -1029,6 +1277,12 @@ pub(super) fn lay(
             if band == layout.road_band {
                 road_face[i] = Some(faces.len());
             }
+            // Under the water of a ford the wheels take the face as a wet surface.
+            let look = if (wet[i] || wet[i + 1]) && layout.wet[band] {
+                look.with_switches(switch::WET, 0)
+            } else {
+                look
+            };
             faces.push(LaidFace {
                 corners,
                 look,
@@ -1036,12 +1290,121 @@ pub(super) fn lay(
             });
         }
     }
+    let (water_points, water_faces) = lay_water(
+        fords, &in_ford, &wet, &layouts, &along, &places, &ways,
+    );
     Ok(Laid {
         points,
         faces,
         road_face,
         along,
+        water_points,
+        water_faces,
     })
+}
+
+/// What the ground of cut `s` has of the road's fords (`cross_section`): none for a road with no
+/// ford. `in_ford` is the ford the cut is in.
+fn bank_cut(
+    fords: &[FordPlan],
+    in_ford: Option<usize>,
+    s: f64,
+    profile: &Profile,
+    ground: [f64; 2],
+) -> Option<BankCut> {
+    // Outside a ford the bank's top lies on the ground's own line, of the width of the nearest ford's.
+    let near = in_ford.map(|f| &fords[f]).or_else(|| {
+        fords
+            .iter()
+            .min_by(|a, b| (s - a.dip.middle).abs().total_cmp(&(s - b.dip.middle).abs()))
+    })?;
+    let flat = f64::from(HEIGHT);
+    Some(BankCut {
+        run: [
+            near.bank.min(ground[0] / 4.0),
+            near.bank.min(ground[1] / 4.0),
+        ],
+        base: profile.base_at(s) - flat,
+        water: in_ford.map(|f| {
+            let share = (fords[f].dip.weight(s) / LIFT_REACHED).min(1.0);
+            (fords[f].level - flat, road_ford::smooth(share))
+        }),
+    })
+}
+
+/// The water of the road's fords laid as points and faces: a flat face at the water's level
+/// between two cuts across the road that are in a ford and wet at either, over the road and out
+/// to the banks' tops (a wide ford has several faces side by side).
+fn lay_water(
+    fords: &[FordPlan],
+    in_ford: &[Option<usize>],
+    wet: &[bool],
+    layouts: &[Layout],
+    along: &[f64],
+    places: &[V2],
+    ways: &[V2],
+) -> (Vec<Point>, Vec<LaidFace>) {
+    let mut points: Vec<Point> = Vec::new();
+    let mut faces: Vec<LaidFace> = Vec::new();
+    // How many faces side by side each ford's water has: as many as its widest cut needs.
+    let strips: Vec<usize> = (0..fords.len())
+        .map(|f| {
+            let widest = (0..along.len())
+                .filter(|&i| in_ford[i] == Some(f))
+                .filter_map(|i| layouts[i].water)
+                .map(|w| w.positive - w.negative)
+                .fold(0.0, f64::max);
+            ((widest / MOST_WATER_WIDTH).ceil() as usize).max(1)
+        })
+        .collect();
+    // The first point of the water's row across each cut, once laid.
+    let mut row: Vec<Option<usize>> = vec![None; along.len()];
+    let mut lay_row = |i: usize, f: usize, points: &mut Vec<Point>| -> Option<usize> {
+        if let Some(at) = row[i] {
+            return Some(at);
+        }
+        let water = layouts[i].water?;
+        let a = side_of(ways[i]);
+        let up = fords[f].level - f64::from(HEIGHT);
+        let first = points.len();
+        for k in 0..=strips[f] {
+            let o = water.negative + (water.positive - water.negative) * k as f64 / strips[f] as f64;
+            points.push(fixed_point(
+                [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
+                up,
+            ));
+        }
+        row[i] = Some(first);
+        Some(first)
+    };
+    for i in 0..along.len().saturating_sub(1) {
+        if along[i + 1] == along[i] || !(wet[i] || wet[i + 1]) {
+            continue;
+        }
+        let Some(f) = in_ford[i].or(in_ford[i + 1]) else {
+            continue;
+        };
+        let (Some(here), Some(next)) = (
+            lay_row(i, f, &mut points),
+            lay_row(i + 1, f, &mut points),
+        ) else {
+            continue;
+        };
+        let look = road_ford::water_look(fords[f].water);
+        for k in 0..strips[f] {
+            faces.push(LaidFace {
+                corners: [
+                    (here + k + 1) as u32,
+                    (next + k + 1) as u32,
+                    (here + k) as u32,
+                    (next + k) as u32,
+                ],
+                look,
+                band: Band::Water,
+            });
+        }
+    }
+    (points, faces)
 }
 
 /// The road line `line` built as a stage's course with the settings `road`. Refused, with the
@@ -1134,6 +1497,18 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
             .faces
             .push(AddedFace::new(plain(face.look), face.corners, None).to_bytes());
         bands.push(face.band);
+    }
+    // The water of every ford, over the roads put together.
+    for road_laid in &laid {
+        let first = image.points.len() as u32;
+        image.points.extend(road_laid.water_points.iter().copied());
+        for face in &road_laid.water_faces {
+            let corners = face.corners.map(|c| c + first);
+            let mut water = AddedFace::new(plain(face.look), corners, None);
+            water.fog = [road_ford::OPAQUE; 4];
+            image.faces.push(water.to_bytes());
+            bands.push(Band::Water);
+        }
     }
     // The face under each cut: a road face that was split at a corner has several, one of which is
     // under the middle of the road.
@@ -2477,6 +2852,318 @@ mod tests {
                 b.bands.len(),
             );
             assert_eq!(got, want, "the {name} road's bytes changed");
+        }
+    }
+
+    // ---- fords ----
+
+    const WATER: u16 = 0x70;
+
+    fn water_ford() -> super::super::road_ford::Ford {
+        super::super::road_ford::Ford {
+            water: Look {
+                kind: 4,
+                texture: WATER,
+                ..Look::default()
+            },
+            ..super::super::road_ford::Ford::default()
+        }
+    }
+
+    /// A straight level road along x with a ford at x = 300.
+    fn forded() -> Line {
+        let mut l = line(&[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)]);
+        l.points[2].ford = Some(water_ford());
+        l
+    }
+
+    fn forded_road() -> Road {
+        settings()
+    }
+
+    fn faces_of(made: &Built, band: Band) -> Vec<FaceBytes> {
+        made.bands
+            .iter()
+            .enumerate()
+            .filter(|&(_, &b)| b == band)
+            .map(|(k, _)| made.image.faces[k])
+            .collect()
+    }
+
+    fn corner_heights(image: &CourseImage, face: &FaceBytes) -> Vec<f64> {
+        image
+            .corners(face)
+            .iter()
+            .map(|p| f64::from(p[1]) / f64::from(UNIT) - f64::from(HEIGHT))
+            .collect()
+    }
+
+    #[test]
+    fn a_ford_dips_the_bed_and_lays_flat_water_at_the_level_over_the_road_and_the_banks() {
+        let made = build(&forded(), &forded_road()).unwrap_or_else(|e| panic!("{e}"));
+        let file = made.image.pack();
+        assert_eq!(course_problem(&file), None);
+        let water = faces_of(&made, Band::Water);
+        assert!(!water.is_empty());
+        for face in &water {
+            // Flat at the level of the road (0), with no picture of its own and the water's over
+            // it, shown whole, not driven on.
+            for h in corner_heights(&made.image, face) {
+                assert!(h.abs() < 1.0e-3, "{h}");
+            }
+            assert_eq!(super::super::look::Look::of(face).texture, 0);
+            assert_eq!(super::super::look::Look::of(face).second_texture, WATER);
+            assert_eq!(super::super::over::opacity_of(face)[0], 0xFF);
+            assert_eq!(face[2] as u16 & 0x80, 0x80);
+            assert_eq!(face[2] as u16 & 0x1000, 0, "the water is not a wet face");
+        }
+        // The water covers the road's width and the verge's and the bank's: 4 + 4 + 3 m each side.
+        let (low, high) = water
+            .iter()
+            .flat_map(|f| made.image.corners(f))
+            .map(|p| f64::from(p[2]) / f64::from(UNIT))
+            .fold((f64::MAX, f64::MIN), |(a, b), z| (a.min(z), b.max(z)));
+        assert!((high - 11.0).abs() < 0.05 && (low + 11.0).abs() < 0.05, "{low} {high}");
+        // And along the road: the bottom's 8 m and a ramp of 8 m each side, about.
+        let (from, to) = water
+            .iter()
+            .flat_map(|f| made.image.corners(f))
+            .map(|p| f64::from(p[0]) / f64::from(UNIT))
+            .fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        assert!(to - from > 14.0 && to - from < 25.0, "{from} {to}");
+        assert!(((from + to) / 2.0 - 300.0).abs() < 0.5);
+        // The deepest bed is 0.8 m under the water; the road away from the ford is as it was.
+        let deepest = faces_of(&made, Band::Road)
+            .iter()
+            .flat_map(|f| corner_heights(&made.image, f))
+            .fold(0.0f64, f64::min);
+        assert!((deepest + 0.8).abs() < 1.0e-3, "{deepest}");
+        let plain = build(&line(&[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)]), &settings())
+            .unwrap();
+        // Away from the ford the road's edges and the ground's far edges are the plain road's.
+        let far = |image: &CourseImage| -> Vec<[i32; 3]> {
+            let mut points: Vec<[i32; 3]> = image
+                .points
+                .iter()
+                .copied()
+                .filter(|p| {
+                    let x = f64::from(p[0]) / f64::from(UNIT);
+                    let z = (f64::from(p[2]) / f64::from(UNIT)).abs();
+                    x < 270.0 && ((3.9..4.1).contains(&z) || z > 39.0)
+                })
+                .collect();
+            points.sort_unstable();
+            points
+        };
+        assert!(far(&made.image).len() > 20);
+        assert_eq!(far(&made.image), far(&plain.image));
+    }
+
+    #[test]
+    fn the_faces_under_the_water_are_wet_and_no_others() {
+        let made = build(&forded(), &forded_road()).unwrap();
+        let wet = |f: &FaceBytes| u16::from_le_bytes([f[2], f[3]]) & 0x1000 != 0;
+        let mut under = 0;
+        for (k, band) in made.bands.iter().enumerate() {
+            let face = &made.image.faces[k];
+            let low = corner_heights(&made.image, face)
+                .into_iter()
+                .fold(f64::MAX, f64::min);
+            match band {
+                Band::Road => {
+                    assert_eq!(wet(face), low < -0.01 || wet(face), "road {k}");
+                    if low < -0.02 {
+                        assert!(wet(face), "a road face under the water is wet");
+                        under += 1;
+                    }
+                }
+                Band::Water => assert!(!wet(face)),
+                _ => {}
+            }
+        }
+        assert!(under > 4, "{under}");
+        // Far from the ford nothing is wet.
+        for (k, face) in made.image.faces.iter().enumerate().take(made.bands.len()) {
+            let x = made
+                .image
+                .corners(face)
+                .iter()
+                .map(|p| f64::from(p[0]) / f64::from(UNIT))
+                .fold(0.0f64, f64::max);
+            if x < 270.0 || x > 330.0 {
+                assert!(!wet(&made.image.faces[k]), "face {k} at {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bank_rises_from_the_verge_to_the_waters_level_and_the_ground_beyond_is_the_same() {
+        let made = build(&forded(), &forded_road()).unwrap();
+        let plain = build(&line(&[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)]), &settings())
+            .unwrap();
+        // At the middle of the ford the verge's edge is 0.8 m under the water, the bank's top 3 m
+        // beyond it is at the water's level, and the ground's far edge is the ground's own.
+        let at = |image: &CourseImage, x: f64| -> Vec<(f64, f64)> {
+            let mut v: Vec<(f64, f64)> = image
+                .points
+                .iter()
+                .map(|p| {
+                    let m = p.map(|v| f64::from(v) / f64::from(UNIT));
+                    (m[0], m[2], m[1] - f64::from(HEIGHT))
+                })
+                .filter(|m| (m.0 - x).abs() < 0.01)
+                .map(|m| (m.1, m.2))
+                .collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v.dedup();
+            v
+        };
+        let cut = at(&made.image, 296.0);
+        let verge_edge = cut.iter().find(|p| (p.0 - 8.0).abs() < 0.01).unwrap();
+        assert!((verge_edge.1 + 0.8).abs() < 1.0e-3, "{verge_edge:?}");
+        let top = cut.iter().find(|p| (p.0 - 11.0).abs() < 0.01).unwrap();
+        assert!(top.1.abs() < 1.0e-3, "{top:?}");
+        let far_edge = |cut: &[(f64, f64)]| *cut.last().unwrap();
+        assert_eq!(far_edge(&cut), far_edge(&at(&plain.image, 296.0)));
+    }
+
+    #[test]
+    fn a_ford_is_a_course_the_game_can_run_and_the_route_runs_through_the_bed() {
+        let made = build(&forded(), &forded_road()).unwrap();
+        let file = made.image.pack();
+        assert_eq!(course_problem(&file), None);
+        let again = CourseImage::parse(&file).unwrap();
+        let chain = route(&again, CHAIN);
+        let lows: Vec<f64> = chain
+            .iter()
+            .map(|&n| metres(&again, dword(&again.faces[n as usize], 4))[1] - f64::from(HEIGHT))
+            .collect();
+        let deepest = lows.iter().copied().fold(0.0f64, f64::min);
+        assert!(deepest < -0.5, "{deepest}");
+        assert!(lows[0].abs() < 1.0e-9 && lows[lows.len() - 1].abs() < 1.0e-9);
+    }
+
+    #[test]
+    fn a_ford_round_trips_through_the_edit_lists_text_and_a_line_with_no_ford_writes_none() {
+        let mut l = forded();
+        l.made_for = Some(l.fingerprint());
+        let text = toml::to_string(&super::super::lines::LineText::of(&l)).unwrap();
+        assert!(text.contains("ford"), "{text}");
+        let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..0).unwrap(), l);
+        let plain = line(&[(0, 0), (200, 0)]);
+        let text = toml::to_string(&super::super::lines::LineText::of(&plain)).unwrap();
+        assert!(!text.contains("ford"), "{text}");
+        // The line's check number tells when the ford changes.
+        let mut deeper = l.clone();
+        deeper.points[2].ford.as_mut().unwrap().depth = 900;
+        assert_ne!(l.fingerprint(), deeper.fingerprint());
+        let mut none = l.clone();
+        none.points[2].ford = None;
+        assert_ne!(l.fingerprint(), none.fingerprint());
+    }
+
+    #[test]
+    fn a_wide_ford_has_water_side_by_side_none_wider_than_a_face_may_be() {
+        let mut road = settings();
+        road.half_width = 10_000;
+        road.verge_width = 10_000;
+        let mut l = line(&[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)]);
+        l.points[2].ford = Some(water_ford());
+        if let Spec::Road(r) = &mut l.spec {
+            *r = road;
+        }
+        let made = build(&l, &road).unwrap_or_else(|e| panic!("{e}"));
+        let water = faces_of(&made, Band::Water);
+        assert!(water.len() > 2);
+        for face in &water {
+            let zs: Vec<f64> = made
+                .image
+                .corners(face)
+                .iter()
+                .map(|p| f64::from(p[2]) / f64::from(UNIT))
+                .collect();
+            let span = zs.iter().copied().fold(f64::MIN, f64::max)
+                - zs.iter().copied().fold(f64::MAX, f64::min);
+            assert!(span <= 24.0 + 1.0e-6, "{span}");
+        }
+    }
+
+    fn refusal(l: &Line) -> String {
+        match build(l, &settings()) {
+            Ok(_) => String::new(),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_ford_that_cannot_be_made_is_refused_with_its_reason() {
+        // Too near the road's end: its bottom and ramps need 12 m each side.
+        let mut near_end = forded();
+        near_end.points[2].ford = None;
+        near_end.points[1].ford = Some(water_ford());
+        near_end.points[1].x = 5_000;
+        assert!(refusal(&near_end).contains("needs"), "{}", refusal(&near_end));
+        // Too deep.
+        let mut deep = forded();
+        deep.points[2].ford.as_mut().unwrap().depth = 5000;
+        assert!(deep.problem().unwrap().contains("too deep"));
+        // No water picture.
+        let mut dry = forded();
+        dry.points[2].ford.as_mut().unwrap().water.texture = 0;
+        assert!(dry.problem().unwrap().contains("water's picture"));
+        // On a hill: the road is not level under the water.
+        let mut hill = line(&[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)]);
+        hill.points[0].height = Some(0);
+        hill.points[4].height = Some(30_000);
+        hill.points[2].ford = Some(water_ford());
+        assert!(refusal(&hill).contains("too steep or uneven"), "{}", refusal(&hill));
+        // Two fords too near each other.
+        let mut two = forded();
+        two.points[3].ford = Some(water_ford());
+        two.points[3].x = 310_000;
+        assert!(refusal(&two).contains("too near each other"), "{}", refusal(&two));
+        // With a sidewalk beside it.
+        let mut walk = forded();
+        walk.points[0].section = Some(town());
+        assert!(refusal(&walk).contains("sidewalk"), "{}", refusal(&walk));
+    }
+
+    #[test]
+    fn a_ford_on_a_junction_is_refused() {
+        let mut main = forded();
+        main.points[2].x = 300_000;
+        let mut side = line(&[(300, -150), (300, -30), (300, 0)]);
+        if let Spec::Road(r) = &mut side.spec {
+            r.main = false;
+        }
+        side.id = 2;
+        let mut secondary = settings();
+        secondary.main = false;
+        let why = match build_stage(&[(&main, settings()), (&side, secondary)]) {
+            Ok(_) => String::new(),
+            Err(e) => e.to_string(),
+        };
+        assert!(why.contains("ford") && why.contains("junction"), "{why}");
+    }
+
+    #[test]
+    fn a_ford_on_a_road_with_hills_follows_them_and_is_level_where_the_water_is() {
+        // A road that climbs a hill before the ford and falls after it, level at the ford itself.
+        let mut l = line(&[(0, 0), (100, 0), (200, 0), (300, 0), (400, 0), (500, 0), (600, 0)]);
+        for (n, h) in [(1, 6000), (2, 0), (3, 0), (4, 0), (5, 6000), (6, 0)] {
+            l.points[n].height = Some(h);
+        }
+        l.points[3].ford = Some(water_ford());
+        let made = build(&l, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        let water = faces_of(&made, Band::Water);
+        assert!(!water.is_empty());
+        let level = corner_heights(&made.image, &water[0])[0];
+        for face in &water {
+            for h in corner_heights(&made.image, face) {
+                assert!((h - level).abs() < 1.0e-3);
+            }
         }
     }
 }
