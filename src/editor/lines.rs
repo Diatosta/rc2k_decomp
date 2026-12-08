@@ -21,6 +21,7 @@ use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
+use rc2k_core::stage_edit::placement::MAPPING_AT;
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_sections::{KERBS, RoadSection, SIDEWALKS, Sides};
@@ -102,10 +103,6 @@ pub struct LineTool {
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
 }
-
-/// The byte of a texture's info record that says how its picture is laid: 0 by the face's
-/// corners, above 0 from the world's x and z (the picture then does not turn with a road).
-const MAPPING_AT: usize = 0x2D;
 
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
 /// race at hand, every frame (a read of three small records).

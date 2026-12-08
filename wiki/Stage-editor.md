@@ -61,7 +61,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **A mod's modes work only on that mod's courses**: the shelf's "Mod modes" lists every mode the mods in force have, and
   a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
-- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Lines tool's "the road" on a
+- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Sections and Stage details buttons of a course a mod's program builds (its looks and page are those of the stages it joins), the Lines tool's "the road" on a
   stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
   on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
@@ -79,7 +79,7 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
-4. **Pick.** Click a face: the Item panel says what it is. A click without Shift or Ctrl picks that one item and lets go of the others (a face, or in corner mode a corner), Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), the box (dragged any way) is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go; Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners.
+4. **Pick.** Click a face: the Item panel says what it is. A click without Shift or Ctrl picks that one item and lets go of the others (a face, or in corner mode a corner), Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), the box (dragged any way) is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go; Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners. **Ctrl+click picks a row** (as Blender's "pick shortest path"): with a face picked, Ctrl+click another face picks every face on the shortest way between the two over the edges faces share (the way is the one whose faces' centres lie nearest; faces taken away and hidden ones are not on it); with a corner picked, in corner mode, Ctrl+click another corner picks every corner on the shortest way between them along the edges of the faces. Shift+Ctrl+click adds the row to what is picked instead of replacing it. Nothing is picked, and the status line says why, when no row of shared edges joins the two (or no face or corner is under the click).
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
@@ -275,6 +275,7 @@ The same words and keys as the join editor's.
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
 | Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
+| Ctrl+click, Shift+Ctrl+click | Pick the row of faces (corners) from the one picked to the one clicked, over shared edges; Shift adds it to the picks |
 | G | Grabs the selection (the faces, or the corner) and moves it with the mouse, on a plane facing the camera |
 | X, Y, Z (while grabbing) | Lock the grab to that axis; the same key again lets it go |
 | Click or Enter (while grabbing) | Keeps the move: one step of the session, with undo |
@@ -618,6 +619,31 @@ redo cover it. "Show a face with it" (under the browser) flies the camera to a f
 second texture of its own gets the new one on both of its triangles. The look is saved as a `[[change]]`
 (the old look is kept in the list as the check).
 
+### The picture on a face
+
+A face has no texture coordinates of its own: its type byte's low three bits (the *order*) say which corner of the picture each of its
+four corners takes, and the eight orders are the eight ways of laying a square picture on a face (four turns, each mirrored or not).
+The Item panel's **Picture** section (with faces selected; one undo step, saved as the faces' looks) changes how the picture lies:
+
+| Button | What it does |
+| --- | --- |
+| Turn left, Turn right | A quarter turn of the picture on the face, counter-clockwise or clockwise as seen from above (the top view, z up) |
+| Flip along, Flip across | The picture reversed end to end along the face's longest edge, or side to side across it |
+| Lay along the longest edge | The picture's right runs along the face's longest edge (a picture laid from above is laid by the face's corners again), turned the least from how it lies; a road face turned across the road is set right with it |
+| Lay from above | The picture is laid from the world's x and z at the scale nearest to how it is now (4, 8, 16 or 32 pixels a metre), so faces with it join without a seam whichever way they lie. It suits a picture that is a whole one: most of the game's textures are a part of a bigger picture (a cell of a page), and from above shows the rest of the page too |
+| Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks |
+| Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, inside the picture |
+
+Turning, flipping and laying along only change the corner order (the faces' looks, as ever). Laying from above, repeating and
+shifting need a **texture of their own** for the faces: the same picture with another mapping or window, made like a texture added
+from another stage (it is numbered from 256, after the stage's own) and shared by every face given the same placement. A stage of a
+mod keeps it in its course (the extended format); the edit list of a stage of the game keeps it as a `[[texture]]` entry (the
+kind of the game's texture it shows and its info record in hexadecimal), in the same undo step as the faces' looks; the stage then
+loads in the extended course format. A texture holds its picture's coordinates in 8.8 pixels up to 255.99 pixels, so a 256 pixel picture
+can be zoomed into and moved inside but not repeated by Repeat x2 (that is what Lay from above is for; a smaller picture repeats up to
+256 pixels); the button then says so. The table has room for 1024 textures: when it is full the button says so. A face whose picture is laid from the world does not turn or flip (the corners decide nothing):
+Lay along the longest edge puts it back to the corners' layout first. In a course a mod's program builds (the connected rally's join editor) the Picture section makes *Texture of faces* entries of the mode's document (with `order`, `second_order` and, for a picture laid another way, a `record`) and the click on a texture of the game's list that the course's table lacks makes a *Texture added to the course's table* entry; the course built again carries them in its table past the first 256 (the course's own entries lay a kind's picture another way by a record of their own), and the texture is then chosen as on any stage (new faces and walls get it). The mode must take texture edits (the join editor does); another mode that does not refuses the section with that reason.
+
 ### More than 256 textures
 
 A face names its texture with a byte, so a stage has 256 textures. A stage of a mod may have up to 1024: a texture of the
@@ -639,7 +665,7 @@ is the whole picture, and it is listed as the next texture. The stage has to be 
 (the stage of a mod then reads on the game's own format and the added textures not used are not kept), and in the
 [extended course format](Course-files#the-extended-course-format) when a face uses one of 256 and on (the table's kinds up to
 the highest used go with it, and the frames of the animations among them, with their pictures, records and tints). The edit list
-of a game stage cannot carry such a texture: it names only the stage's own 256, and a list that uses one is refused when saved
+of a game stage carries such a texture as a `[[texture]]` entry (a kind and a record); a list that names a texture the stage's table and its own entries lack is refused when saved
 with that reason. The game reads either format from a stage's `cdat00c`; a file of the extended format that is not whole is
 refused with the reason (the mod is refused at start, as for any course that is not one the game can run).
 
@@ -852,6 +878,10 @@ kind = 205
 [[object_skin]]          # a place of the stage's picture lists, left empty by the stage, given a picture
 texture_kind = 18
 picture = 311
+
+[[texture]]              # a texture of the stage's own, numbered 256, 257 ... in the order of the entries: the game's kind 10020
+kind = 10020             # with its info record (128 bytes in hexadecimal) changed to lay the picture another way
+record = "0000ffff..."
 ```
 
 `face` is the face's number in the course file (as the game or the mod's own `cdat00c` holds it),
@@ -870,7 +900,7 @@ a copy of the record of an object of its kind that stands in a stage of the game
 ground face (the dword at byte 60) set. `[[object_slot]]` makes a slot of the stage's table of objects hold an object kind (a slot from 2 to
 55, a kind from 1 to 9999; the stage's own table is `LOCALDAT`'s), and `[[object_skin]]` puts a picture (1 to 3999) in the place of the stage's
 picture lists that texture kind has (the first list's kinds 0 to 51, the second's 64 to 111, the third's 128 to 134), when the stage leaves
-the place empty (a place with a picture keeps it). `[[object_picture]]` lists a picture the stage loads besides its own (the pictures an added object's model names outright: a face whose texture word has bit 16 set takes the picture of that number, as the trees' do; at most 60). A list that has any of these makes the stage load from an extended course file
+the place empty (a place with a picture keeps it). `[[texture]]` makes a texture of the stage's own (numbered from 256 in the entries' order, at most 768; a look may name it; its kind's picture is loaded with the stage; two lists that both have such entries overlap and the later mod is refused): the Picture section of the Item panel makes them. `[[object_picture]]` lists a picture the stage loads besides its own (the pictures an added object's model names outright: a face whose texture word has bit 16 set takes the picture of that number, as the trees' do; at most 60). A list that has any of these makes the stage load from an extended course file
 made with them; two lists that set one slot to different kinds, or one place to different pictures, overlap and the later mod is refused. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
 the list's order; a corner names the file's points or the added ones. A list that adds names the counts of the file it
 is for (`file_faces`, `file_points`) and refuses a stage whose file has other counts (a mod that replaced the stage's

@@ -17,6 +17,8 @@ use rc2k_core::stage_edit::default_lists::{DefaultList, Facts, surfaces_of};
 use rc2k_core::stage_edit::describe::surface_name;
 use rc2k_core::stage_edit::texture_catalogue::{Catalogue, Entry, Scope, rally_of};
 use rc2k_core::stage_edit::texture_sets::{TextureId, TextureSets};
+use rc2k_program::editor::calls::HostEditIn;
+use rc2k_program::editor::mode::HostEdits;
 use std::path::PathBuf;
 
 /// The file the lists are kept in, in the game's own path form.
@@ -992,10 +994,23 @@ fn apply(editor: &mut Editor, table: &[u32], id: &TextureId, entry: Option<&Entr
         return;
     }
     if editor.program.is_some() {
-        // The table is the program's: a texture it does not hold cannot be added to it.
+        // The table is the program's: a mod's mode that takes textures adds a game texture to it by an
+        // entry of its document, and the course is built again with it.
+        if let (true, TextureId::Game(kind)) = (editor.mode_takes(HostEdits::TEXTURE), id) {
+            editor.ask_mode(HostEditIn::TextureAdd {
+                kind: *kind,
+                record: None,
+            });
+            editor.choose_after_build = Some((*kind, !faces.is_empty()));
+            editor.message = format!(
+                "texture of kind {kind} added to the course's table (the course is built again; it is then chosen)"
+            );
+            return;
+        }
         editor.refuse(
             "not changed: this course's table of textures is made by a mod's program and has none \
-             of that texture (only a texture the course already uses can be put on its faces)",
+             of that texture (a mode that takes textures adds a game texture to it; this one does not, \
+             or the texture is a mod's own)",
         );
         return;
     }
@@ -1175,4 +1190,36 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
          A stage of a mod may have more than 256 textures (it is then saved in the extended course \
          format): a texture of another stage is added to the table when it is put on faces.",
     );
+}
+
+/// A texture a mod's mode was asked to add is chosen (as a click on it chooses one) once the course
+/// built again has it in its table, and put on the faces selected when they were.
+pub(super) fn choose_added(editor: &mut Editor) {
+    let Some((kind, put)) = editor.choose_after_build else {
+        return;
+    };
+    let Some(at) = editor
+        .texture_table()
+        .iter()
+        .skip(1)
+        .position(|&k| k == kind)
+    else {
+        return;
+    };
+    editor.choose_after_build = None;
+    let texture = (at + 1) as u16;
+    editor.chosen_texture = Some(texture);
+    editor.new_look.texture = texture;
+    if put && !looks_to_change(editor).is_empty() {
+        retexture_selected(editor, texture);
+    } else {
+        editor.message = format!("texture {texture} chosen: new faces and walls get it");
+    }
+}
+
+/// A texture of the game chosen by its kind as a click on it in the list does (for the test driver).
+#[cfg(feature = "remote")]
+pub(super) fn choose_game_texture(editor: &mut Editor, kind: u32) {
+    let table = editor.texture_table();
+    apply(editor, &table, &TextureId::Game(kind), None);
 }

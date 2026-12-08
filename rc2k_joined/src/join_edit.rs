@@ -231,6 +231,17 @@ pub enum Edit {
         faces: Vec<FaceKey>,
         kind: u32,
         first_only: bool,
+        /// The corner orders the faces' pictures are laid with (the type byte's low three bits) when
+        /// they are given: the first picture's and the one over it.
+        orders: [Option<u8>; 2],
+        /// The kind's record changed to lay its picture another way: the faces get the table's entry
+        /// of the kind with this record (one the course has from an earlier entry or this one makes).
+        record: Option<Box<[u8; RECORD_BYTES]>>,
+    },
+    /// A texture added to the course's table: a kind of the game's, with a record of its own or not.
+    TextureAdd {
+        kind: u32,
+        record: Option<Box<[u8; RECORD_BYTES]>>,
     },
     /// The switch bits `set` put on the faces and `clear` taken off them (a bit in both is set).
     FacesSwitches {
@@ -270,7 +281,7 @@ impl Edit {
     pub fn faces(&self) -> Vec<&FaceKey> {
         match self {
             Edit::Hide(face) | Edit::Corner { face, .. } => vec![face],
-            Edit::Lay { .. } | Edit::Sculpt { .. } => Vec::new(),
+            Edit::Lay { .. } | Edit::Sculpt { .. } | Edit::TextureAdd { .. } => Vec::new(),
             Edit::Quad { like, corners, .. } => std::iter::once(like)
                 .chain(corners.iter().map(|a| &a.face))
                 .collect(),
@@ -546,6 +557,48 @@ pub struct FacesTextureText {
     /// a second picture of its own gets the texture on both, as entries always did).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub first_only: bool,
+    /// The corner order of the faces' own picture (0 to 7), and of the picture over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_order: Option<u8>,
+    /// The record of the kind laying its picture another way, in hexadecimal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
+}
+
+/// A `texture_add` entry: a texture of the game's table put in the course's, with its own record
+/// (a picture laid another way) or not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextureAddText {
+    pub texture: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
+}
+
+/// The bytes of a texture's info record.
+pub const RECORD_BYTES: usize = 0x80;
+
+/// A record read from its hexadecimal text.
+pub fn record_of(text: &str) -> Result<Box<[u8; RECORD_BYTES]>, String> {
+    if text.len() != RECORD_BYTES * 2 || !text.is_ascii() {
+        return Err(format!(
+            "a texture's record is {} hexadecimal digits",
+            RECORD_BYTES * 2
+        ));
+    }
+    let mut record = Box::new([0u8; RECORD_BYTES]);
+    for (k, byte) in record.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16)
+            .map_err(|_| "a texture's record has a non-hexadecimal digit".to_owned())?;
+    }
+    Ok(record)
+}
+
+/// A record as hexadecimal text.
+pub fn record_text(record: &[u8; RECORD_BYTES]) -> String {
+    record.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A `faces_switches` entry: the faces and the switch bits put on (`set`) and taken off (`clear`).
@@ -583,11 +636,97 @@ fn face_keys(faces: &[FaceRef], what: &str) -> Result<Vec<FaceKey>, String> {
 
 impl FacesTextureText {
     pub fn edit(&self) -> Result<Edit, String> {
+        if self.order.is_some_and(|o| o > 7) || self.second_order.is_some_and(|o| o > 7) {
+            return Err("a corner order is 0 to 7".to_owned());
+        }
         Ok(Edit::FacesTexture {
             faces: face_keys(&self.faces, "a faces texture")?,
             kind: self.texture,
             first_only: self.first_only,
+            orders: [self.order, self.second_order],
+            record: self.record.as_deref().map(record_of).transpose()?,
         })
+    }
+}
+
+impl TextureAddText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::TextureAdd {
+            kind: self.texture,
+            record: self.record.as_deref().map(record_of).transpose()?,
+        })
+    }
+}
+
+/// The course's table of textures as the edits see it: the kinds of its entries, and the entries
+/// (past the first 256) that lay their kind's picture another way by a record of their own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TextureTable {
+    pub kinds: Vec<u32>,
+    pub owned: Vec<(usize, Box<[u8; RECORD_BYTES]>)>,
+}
+
+/// The most entries a table has.
+const MOST_ENTRIES: usize = 1024;
+/// The entries the stage's own table has: a texture added goes after them.
+const FIRST_ADDED: usize = 256;
+
+impl TextureTable {
+    pub fn of(kinds: &[u32]) -> Self {
+        Self {
+            kinds: kinds.to_vec(),
+            owned: Vec::new(),
+        }
+    }
+
+    /// The first entry of `kind` that has `record` (none: one with no record of its own).
+    pub fn find(&self, kind: u32, record: Option<&[u8; RECORD_BYTES]>) -> Option<usize> {
+        let own = |at: usize| self.owned.iter().find(|(n, _)| *n == at).map(|(_, r)| &**r);
+        self.kinds
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|&(at, &k)| k == kind && own(at) == record)
+            .map(|(at, _)| at)
+    }
+
+    /// The entry of `kind` with `record`, made after the stage's own 256 when there is none.
+    pub fn add(&mut self, kind: u32, record: Option<&[u8; RECORD_BYTES]>) -> Result<usize, String> {
+        if let Some(at) = self.find(kind, record) {
+            return Ok(at);
+        }
+        let at = self.kinds.len().max(FIRST_ADDED);
+        if at >= MOST_ENTRIES {
+            return Err(format!(
+                "the course's table has room for {MOST_ENTRIES} textures"
+            ));
+        }
+        self.kinds.resize(at, 0);
+        self.kinds.push(kind);
+        if let Some(record) = record {
+            self.owned.push((at, Box::new(*record)));
+        }
+        Ok(at)
+    }
+
+    /// The textures the entries `edits` add put in the table (those it has already change nothing).
+    /// An entry that cannot be added is left to `apply` to refuse.
+    pub fn grow_for(&mut self, edits: &[PlanEdit]) {
+        for e in edits {
+            match &e.edit {
+                Edit::TextureAdd { kind, record } => {
+                    let _ = self.add(*kind, record.as_deref());
+                }
+                Edit::FacesTexture {
+                    kind,
+                    record: Some(record),
+                    ..
+                } if *kind != 0 => {
+                    let _ = self.add(*kind, Some(record));
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -1285,12 +1424,33 @@ pub fn apply(
     apply_hiding(image, edits, frame, textures, Hiding::Remove)
 }
 
+/// `apply` with a table that has the textures the edits add (`TextureTable::grow_for`).
+pub fn apply_with(
+    image: &mut CourseImage,
+    edits: &[PlanEdit],
+    frame: &RouteFrame,
+    table: &TextureTable,
+) -> Applied {
+    apply_hiding_with(image, edits, frame, table, Hiding::Remove)
+}
+
 /// `apply`, with the way hidden faces are left said.
 pub fn apply_hiding(
     image: &mut CourseImage,
     edits: &[PlanEdit],
     frame: &RouteFrame,
     textures: &[u32],
+    hiding: Hiding,
+) -> Applied {
+    apply_hiding_with(image, edits, frame, &TextureTable::of(textures), hiding)
+}
+
+/// `apply_hiding` with a table that has the textures the edits add.
+pub fn apply_hiding_with(
+    image: &mut CourseImage,
+    edits: &[PlanEdit],
+    frame: &RouteFrame,
+    table: &TextureTable,
     hiding: Hiding,
 ) -> Applied {
     let mut done = Applied::default();
@@ -1304,7 +1464,7 @@ pub fn apply_hiding(
     let mut hidden: Vec<usize> = Vec::new();
     for (index, e) in edits.iter().enumerate() {
         let mut note = None;
-        match apply_one(image, &mut finder, &mut hidden, textures, e, &mut note) {
+        match apply_one(image, &mut finder, &mut hidden, table, e, &mut note) {
             Ok(()) => {
                 done.applied += 1;
                 if let Some(how) = note {
@@ -1357,10 +1517,11 @@ fn apply_one(
     image: &mut CourseImage,
     finder: &mut Finder,
     hidden: &mut Vec<usize>,
-    textures: &[u32],
+    table: &TextureTable,
     e: &PlanEdit,
     note: &mut Option<String>,
 ) -> Result<(), String> {
+    let textures: &[u32] = &table.kinds;
     let find = |image: &CourseImage, finder: &Finder, key: &FaceKey| -> Result<usize, String> {
         let n = finder.find(image, key, e.road)?;
         if !is_geometry(&image.faces[n]) {
@@ -1547,15 +1708,27 @@ fn apply_one(
                 }
             }
         }
+        Edit::TextureAdd { kind, record } => {
+            // Made before the edits are applied (`TextureTable::grow_for`): refused here when it is not.
+            table
+                .find(*kind, record.as_deref())
+                .ok_or_else(|| format!("the course's table has no room for kind {kind}"))?;
+        }
         Edit::FacesTexture {
             faces,
             kind,
             first_only,
+            orders,
+            record,
         } => {
             // The first entry of the table of that kind. Kind 0 is none: the faces' own picture is
             // taken off and only the picture over it is drawn, as the game's water faces are.
             let slot = if *kind == 0 {
                 0
+            } else if let Some(record) = record {
+                table
+                    .find(*kind, Some(record))
+                    .ok_or_else(|| format!("the course's table has no room for kind {kind}"))?
             } else {
                 textures
                     .iter()
@@ -1579,6 +1752,15 @@ fn apply_one(
                         slot
                     },
                 );
+                // The corner orders (the type bytes' low three bits) when the entry gives them.
+                if let Some(order) = orders[0] {
+                    let face = &mut image.faces[n];
+                    face[0] = (face[0] & !7) | order;
+                }
+                if let Some(order) = orders[1] {
+                    let face = &mut image.faces[n];
+                    face[0x20] = (face[0x20] & !7) | order;
+                }
             }
         }
         Edit::CornerOpacity { corners, opacity } => {
@@ -2380,6 +2562,8 @@ mod tests {
                 faces: faces.iter().map(|&f| stage_face(f)).collect(),
                 kind,
                 first_only: false,
+                orders: [None; 2],
+                record: None,
             })
         };
         applied(&mut image, &[give(32193, &[1, 2, 2])], &frame);
@@ -2490,6 +2674,8 @@ mod tests {
                 faces: vec![stage_face(1)],
                 kind: 0,
                 first_only: false,
+                orders: [None; 2],
+                record: None,
             })],
             &frame,
         );
@@ -2513,6 +2699,8 @@ mod tests {
                 faces: vec![stage_face(1)],
                 kind: 32193,
                 first_only,
+                orders: [None; 2],
+                record: None,
             })
         };
         applied(&mut image, &[give(true)], &frame);
@@ -3002,5 +3190,78 @@ mod tests {
             by: [0.0; 3],
             turn: None,
         }
+    }
+
+    #[test]
+    fn a_table_grows_past_the_stages_own_256_and_shares_equal_entries() {
+        let mut table = TextureTable::of(&[0, 5, 6]);
+        // A kind the table has is found, not added.
+        assert_eq!(table.add(6, None), Ok(2));
+        let first = table.add(9, None).unwrap();
+        assert_eq!(first, FIRST_ADDED);
+        assert_eq!(table.kinds.len(), FIRST_ADDED + 1);
+        assert_eq!(table.add(9, None), Ok(first));
+        // The same kind with a record of its own is another entry, shared by the same record.
+        let record = [7u8; RECORD_BYTES];
+        let own = table.add(6, Some(&record)).unwrap();
+        assert_eq!(own, first + 1);
+        assert_eq!(table.add(6, Some(&record)), Ok(own));
+        assert_eq!(table.find(6, None), Some(2));
+        assert_eq!(table.find(6, Some(&record)), Some(own));
+        let other = [8u8; RECORD_BYTES];
+        assert_ne!(table.add(6, Some(&other)).unwrap(), own);
+        table.kinds.resize(MOST_ENTRIES, 1);
+        assert!(table.add(77, None).is_err());
+    }
+
+    #[test]
+    fn the_entries_that_place_pictures_are_read_with_their_orders_and_records() {
+        let record = "ab".repeat(RECORD_BYTES);
+        let face = "[[face]]\nstage = 41\nface = 1\nkind = 3\n";
+        let text: FacesTextureText = toml::from_str(&format!(
+            "texture = 3125\nfirst_only = true\norder = 5\nsecond_order = 2\nrecord = \"{record}\"\n{face}"
+        ))
+        .unwrap();
+        let Ok(Edit::FacesTexture {
+            kind,
+            orders,
+            record: Some(own),
+            ..
+        }) = text.edit()
+        else {
+            panic!("the entry is read");
+        };
+        assert_eq!((kind, orders), (3125, [Some(5), Some(2)]));
+        assert_eq!(own[0], 0xAB);
+        let bad: FacesTextureText =
+            toml::from_str(&format!("texture = 1\norder = 8\n{face}")).unwrap();
+        assert!(bad.edit().is_err());
+        let short: FacesTextureText =
+            toml::from_str(&format!("texture = 1\nrecord = \"ab\"\n{face}")).unwrap();
+        assert!(short.edit().is_err());
+        let add: TextureAddText = toml::from_str("texture = 5808\n").unwrap();
+        assert!(matches!(
+            add.edit(),
+            Ok(Edit::TextureAdd {
+                kind: 5808,
+                record: None
+            })
+        ));
+        // The edits grow the table in their order, once for equal entries.
+        let edits = [
+            add.edit().unwrap(),
+            text.edit().unwrap(),
+            add.edit().unwrap(),
+        ]
+        .map(|edit| PlanEdit {
+            road: 0,
+            join: [0, 0],
+            line: 1,
+            edit,
+        });
+        let mut table = TextureTable::of(&[0, 1]);
+        table.grow_for(&edits);
+        assert_eq!(table.kinds.len(), FIRST_ADDED + 2);
+        assert_eq!(table.owned.len(), 1);
     }
 }

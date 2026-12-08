@@ -92,12 +92,19 @@ impl Prepared {
     /// result's own checks let through only if the two disagree.
     pub fn new(result: CourseResult) -> Result<Prepared, Refusal> {
         let table = result.parts.textures.as_deref().unwrap_or(&[]);
-        let textures = table
+        let textures: Vec<ExtraTexture> = table
             .iter()
+            .enumerate()
             .skip(BYTE_TEXTURES)
-            .map(|t| ExtraTexture {
+            .map(|(at, t)| ExtraTexture {
                 kind: t.kind,
-                record: None,
+                // An entry of the course's own that lays its kind's picture another way.
+                record: result
+                    .parts
+                    .texture_records
+                    .iter()
+                    .find(|r| r.entry as usize == at)
+                    .map(|r| Box::new(r.record)),
                 traits: Traits {
                     tint: t.tint,
                     speed: t.speed,
@@ -105,10 +112,12 @@ impl Prepared {
                 },
             })
             .collect();
-        let extras = Extras {
+        let mut extras = Extras {
             textures,
             ..Extras::default()
         };
+        // The pictures of the table's kinds past the first 256 are loaded with the stage.
+        extras.pictures = extras.pictures_of_kinds();
         // A course that is a container already has its textures (the result's check refuses one
         // that has a table in the result as well).
         let file = if extended_course::is_extended(&result.course) {
