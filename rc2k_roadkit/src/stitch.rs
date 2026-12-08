@@ -19,7 +19,8 @@ use super::course::{
 use super::inspect::{self, Class, Metres, UPRIGHT_BELOW};
 use super::land::Land;
 use super::maths;
-use std::collections::HashMap;
+use super::twins;
+use std::collections::{HashMap, HashSet};
 
 /// How far apart, on the plan, a stage's edge and the builder's edge may lie to be stitched, in
 /// metres.
@@ -354,11 +355,14 @@ fn faces_up(ring: &[Metres]) -> bool {
 pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Stitched {
     let first = image.faces.len();
     let mut total = Stitched::default();
+    // Where the faces are: a strip is never laid on a face the course already has (an upright strip
+    // covers no edge, so a later pass would meet the same open edge and lay it again).
+    let mut laid = twins::places(image);
     for pass in 0..MOST_PASSES {
         let before = image.faces.len();
         // The strips of a pass are the builder's land the next one meets the stage's against
         // where a strip's own edge leaves a wedge open.
-        let made = lay_strips(image, |n| n >= first || mine(n), pass == 0);
+        let made = lay_strips(image, |n| n >= first || mine(n), pass == 0, &mut laid);
         total.faces += made.faces;
         if image.faces.len() == before {
             break;
@@ -369,7 +373,12 @@ pub fn lay_on_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Sti
 
 /// One pass of `lay_on_land`; `lapped` lets it take edges that lie on each other's land and lay
 /// risers (the first pass only: the strips it made are not such edges).
-fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: bool) -> Stitched {
+fn lay_strips(
+    image: &mut CourseImage,
+    mine: impl Fn(usize) -> bool,
+    lapped: bool,
+    laid: &mut HashSet<Vec<[i32; 3]>>,
+) -> Stitched {
     let mut count: HashMap<(Key, Key), usize> = HashMap::new();
     let mut level: Vec<Edge> = Vec::new();
     for n in 0..image.faces.len() {
@@ -626,15 +635,22 @@ fn lay_strips(image: &mut CourseImage, mine: impl Fn(usize) -> bool, lapped: boo
                 _ => vec![(ring, strip.riser)],
             };
         for (ring, riser) in pieces {
-            made.faces += usize::from(lay_piece(image, e.face, ring, riser));
+            made.faces += usize::from(lay_piece(image, e.face, ring, riser, laid));
         }
     }
     made
 }
 
 /// Lays one face of a strip, the outline `ring` (three or four corners) made like face `template`.
-/// A `riser` stands upright and the car does not drive on it. Whether a face was laid.
-fn lay_piece(image: &mut CourseImage, template: usize, mut ring: Vec<usize>, riser: bool) -> bool {
+/// A `riser` stands upright and the car does not drive on it. A piece with the corners of a face in
+/// `laid` is not laid again; the others are added to it. Whether a face was laid.
+fn lay_piece(
+    image: &mut CourseImage,
+    template: usize,
+    mut ring: Vec<usize>,
+    riser: bool,
+    laid: &mut HashSet<Vec<[i32; 3]>>,
+) -> bool {
     if ring.len() < 3 {
         return false;
     }
@@ -662,6 +678,9 @@ fn lay_piece(image: &mut CourseImage, template: usize, mut ring: Vec<usize>, ris
     }
     face[0x18..0x20].fill(0);
     face[0x30..0x40].fill(0);
+    if !laid.insert(twins::corners_of(image, &face)) {
+        return false;
+    }
     // A strip with a triangle that stands upright is seen from the side the slit is seen from,
     // whichever that is: it is drawn from both.
     if stands {
@@ -1116,6 +1135,10 @@ mod tests {
             corners(&image, 2).iter().all(|c| c[0].abs() < 1e-3),
             "upright, on the edge"
         );
+        // The strip is laid once: laying again meets the same open edges (an upright strip covers
+        // none) and lays nothing on the strip it has, so no two faces are twins.
+        assert_eq!(lay_on_land(&mut image, |n| n == 1), Stitched::default());
+        assert!(twins::groups(&image).is_empty());
         // Edges at one place and one height are one seam: nothing to lay.
         let mut level = scene(0.0, 0.05, [0.0, 8.0]);
         assert_eq!(lay_on_land(&mut level, |n| n == 1), Stitched::default());

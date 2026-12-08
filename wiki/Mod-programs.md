@@ -393,6 +393,14 @@ point of the course (a stage's, which never moves, else the builder's of the low
 would fold on itself, and the strips' ends within 2 cm of an end of the edge they lie on are that end: the editor takes points a
 millimetre apart as two places, so points a centimetre apart were several places on one spot.
 
+No two drawn faces of the builder's lie on each other (`rc2k_roadkit::twins`): a face with the same corner places as another (in any
+order) is a twin, which the game draws on the same pixels and which a face's name (its centre) cannot tell from the other. The
+strips are never laid on a face the course already has (a strip that covers no edge, an upright one, met the same open edge in each of the
+three passes and was laid three times: 71 faces on Wales forwards, in 40 places, and as many on the other rallies' ends), and after the
+walls' shade is cut, of two faces of the builder's with the same corners (the later strip, or a face two welded points made a twin of)
+the later is taken away. A face that has collapsed to a line or a point (a merged corner) is drawn as nothing and is no twin. The stages' own twins (the
+original's doubled faces: stage 56 has 552 groups, stage 53 a few) are the stages' data and stay.
+
 The ends of the road's walls meet the stages': after the roads are made, an end of the builder's wall (a tall upright face, 4 m or more)
 that no other wall ends at, and that lies within 4.5 m on the plan and 3 m in height of an end of a stage's wall that goes on the way back
 along it, is moved onto that end (`rc2k_joined::wall_ends`: the wall's points at the end, and a land corner at its foot, go to the stage's
