@@ -28,6 +28,7 @@ pub mod process;
 pub mod sdl;
 pub mod sdl_camera;
 pub mod sdl_clipboard;
+pub mod sdl_dialog;
 #[cfg(not(handheld))]
 pub mod sdl_gpu;
 pub mod sdl_input;

@@ -145,7 +145,7 @@ The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Lef
 
 ## Reference pictures
 
-An orthographic view of a side (front, back, right, left, top, bottom) can show a picture to trace a road or a building from: the shelf's "Reference picture" section, with the view of that side up, takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path, as given or inside the mod's folder. The picture is laid on the plane of that view: its middle (metres to the right and up of the view), its width in metres, its turn in degrees and its opacity are set in the section, "Middle at the view's" puts its middle at what the view looks at, and it stays where it is in the course: it moves and zooms with the view and is not shown in another side's view (or in perspective, unless the switch below asks). Each side has a picture of its own. "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
+An orthographic view of a side (front, back, right, left, top, bottom) can show a picture to trace a road or a building from: the shelf's "Reference picture" section, with the view of that side up, takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path (as given or inside the mod's folder) or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that view: its middle (metres to the right and up of the view), its width in metres, its turn in degrees and its opacity are set in the section, "Middle at the view's" puts its middle at what the view looks at, and it stays where it is in the course: it moves and zooms with the view and is not shown in another side's view (or in perspective, unless the switch below asks). Each side has a picture of its own. "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
 
 A picture is drawn one of two ways, chosen in the section. **In front of the scene** draws it over the 3D scene and under the editor's windows (an overlay in the view of its side). **Behind the faces** draws it in the 3D scene itself, as a textured polygon at the far end of the view with the depth test: the stage's faces hide it and it is seen where no face is (where the sky would be), and with the wireframe (Z) on it is seen over the faces, between the lines. **Also in perspective** lays the picture on its plane in the world (the "Plane at" field, the plane's place along the view's axis: the height of a top view's, the distance of a front view's) in the perspective views; the faces before the plane hide it, and with the wireframe on it is seen through them. The opacity counts in all of these. Both ways work with the GPU and the software renderers, and only in the editor (a race never draws them). The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
 
@@ -453,7 +453,7 @@ edge and its verge's along the line. **Apply makes the whole stage again around 
 
 - the **road** (a face a few metres long across the whole road), a **verge** each side and **flat ground** beyond, out to 32 m past the verge, the
   looks being the road, verge and ground pictures of the line's settings (taken from the stage's own, "Take the looks from the stage as it is now",
-  or any texture of the stage's list); the ground is narrower where the inside of a bend or another part of the road leaves no more room (inside a very tight bend, a hairpin, a small gap is left in the ground at the bend's centre);
+  or any texture of the stage's list; the taken looks count only the ground a car drives on, never a fence's or a wall's faces, and a road's picture is turned to run along the road as the line lays it); the ground is narrower where the inside of a bend or another part of the road leaves no more room (inside a very tight bend, a hairpin, a small gap is left in the ground at the bend's centre);
 - the **route**: a run-up of seven checkpoints along the line's first direction, the start line at the first point, checkpoints about 8 m apart,
   splits at the spacing set (at most 14, the game's 16 timed places with the start and finish), the finish line at the last point and a run-out of seven
   checkpoints, both ways; the first car starts among the run-up's checkpoints as on any stage;
@@ -466,7 +466,7 @@ edge and its verge's along the line. **Apply makes the whole stage again around 
 moves it along the ground); the tool shows a stem from the ground to the point with its height. The road then climbs and falls through the points that fix a
 height: between two of them the height is a smooth curve that is **level at every crest and dip** and never overshoots, so a 15 m climb followed by a dip
 is a hill and a valley without kinks. The first and last point are at the flat ground unless they fix a height; a point with no height of its own follows the
-points around it ("Free height" lets go of a fixed one); before the first and after the last the road is level (the run-up and run-out). The road and its verge
+points around it ("Clear height" lets go of a fixed one; it is greyed out while no chosen point has one); before the first and after the last the road is level (the run-up and run-out). The road and its verge
 are level across; the ground beyond eases from the verge's height to the stage's flat height at its outer edge (no steeper than 45 degrees where the ground is
 narrow), and the route (checkpoints, start, finish), the replay cameras and the map follow. Applying is refused, naming the line and the place along it, when
 the road would be **steeper than 20%** anywhere: fix the heights further apart or nearer each other in height. Two parts of the road that come near each other
@@ -478,9 +478,24 @@ width plus its verge (about 10 m for the defaults)**, when it **comes within abo
 about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
 map's 19 km, or when the course would hold more faces than the game does. A stage has one road line. Road lines are only for stages made with New
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
-The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). **Applying has no undo**: the
-stage is made again and the history starts anew; the line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are to be applied
-again. Save keeps the line with the stage (`stage_lines`) and writes `map.sq` beside the course.
+The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
+step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The
+line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
+(`stage_lines`) and writes `map.sq` beside the course.
+
+**Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road line made last time (face by face, by the place of its
+corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage:
+
+- **Objects** put with New object stand at the same x and z on the new ground, keeping their turn and their height above it.
+- **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
+- **Looks**: a face's picture, the picture over it, its opacity and its light, changed by hand, are given to the new face with the same corners, else to the new faces of the same
+  look whose middle is inside it, else to the one under its middle. Faces taken away (or hidden by being taken away) are taken away from the new stage in the same way.
+- Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried as before (see Sculpt).
+
+What cannot be placed is **listed in red under the road line's settings** and in the message, never dropped silently: a change of look or a removal where the new road
+now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The heights of
+the road and verge themselves are the new line's. A stage whose hand work cannot be told from what the road line made (a stage saved by an older editor and changed a
+great deal) gets the new stage with none of it, and the message says so: Ctrl+Z takes the Apply back.
 
 **Lines and "Save the stage".** A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
 (the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of
@@ -584,7 +599,7 @@ in its stage (water, say) is added with its animation and brings the textures it
 used as they are); its tint comes with it.
 
 **Your own picture.** In a stage of a mod, choose a texture in the browser (the new one is to be like it: its surface), open "By number, or
-from a file", type the name of a PCX or PNG file in "Picture file" (a path, or a file inside the mod's folder, at most 256 x 256 pixels) and press "Add it as a texture".
+from a file", type the name of a PCX or PNG file in "Picture file" (a path, or a file inside the mod's folder, at most 256 x 256 pixels; the **Choose...** button under the box picks it with the system's file picker) and press "Add it as a texture".
 The picture is made a PCX in the stage's folder (`stages/<name>/tx0902.pcx`, 0904 ... up to 0988: [a stage's own pictures](Mods)), the texture
 is the whole picture, and it is listed as the next texture. The stage has to be saved in the mod first (a new stage is, as it is made).
 
@@ -690,7 +705,7 @@ is refused whole at start, naming the file, when its stage is not.
 
 The Tools window's **Stage details** button (under "Extras") opens a window with what a stage of a mod sets itself over its base stage's, kept in its `stage.toml` ([Mods](Mods#a-stages-manifest)):
 
-- **Description**: the stage page's text (up to 400 characters, shown in at most five lines); left empty, the base stage's.
+- **Description**: the stage page's text (up to 400 characters, shown on the page in at most five lines; the box wraps its lines and is as tall as those five); left empty, the base stage's.
 - **Length** in metres (100 to 500000; the page shows it in the player's units), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
 - **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100.
 - The fields are never empty: they show what the stage page shows. A stage of a mod shows its own figures where its `stage.toml` has them and the base stage's from the game's stage tables where it has not; a stage of the game, or the look a new stage takes from another stage, shows the game's own description, length, surfaces, temperature and start time. A figure that is not the base's is drawn in colour and the label says what the base's is. A figure left as the base's (or emptied) is not a setting and is not written; when the stage looked from changes, the figures that were the old base's follow the new one. A refusal under the fields says which figure is not right and why.

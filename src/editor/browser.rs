@@ -1151,7 +1151,13 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
     }
     ui.set_next_item_width(ui.current_font_size() * 14.0);
     ui.input_text("Picture file", &mut editor.picture_path)
+        .hint("picture file (PNG, JPEG or PCX)")
         .build();
+    super::file_choice::button(
+        ui,
+        super::file_choice::Asker::TexturePicture,
+        &mut editor.picture_path,
+    );
     let add_off = if !matches!(editor.target, Target::Stage(_)) {
         Some("only a stage of a mod can have pictures of its own: make a new stage first")
     } else if editor.chosen_texture.is_none() {

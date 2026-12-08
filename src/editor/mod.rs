@@ -12,6 +12,8 @@ mod details_ui;
 #[cfg(debug_ui)]
 mod document_file;
 #[cfg(debug_ui)]
+mod file_choice;
+#[cfg(debug_ui)]
 mod float;
 #[cfg(debug_ui)]
 mod ghost;

@@ -129,6 +129,50 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
     None
 }
 
+/// Whether the game's pace notes can be made for the course (its route's checkpoints and the faces
+/// they stand on): the walk the game makes when a stage loads, over the course as the editor made it.
+#[cfg(test)]
+pub(crate) fn pace_notes_work(image: &CourseImage) -> Result<(), String> {
+    use crate::race::pace_notes::{Course, IMAGE_LEN, Notes, Stage};
+    struct OnCourse<'a> {
+        image: &'a CourseImage,
+        faces: Vec<u32>,
+    }
+    impl Stage for OnCourse<'_> {
+        fn checkpoint_face(&self, k: u32) -> u32 {
+            self.faces.get(k as usize).copied().unwrap_or(0)
+        }
+        fn distance(&self, k: u32) -> u32 {
+            k << 20
+        }
+        fn angle(&self, _: u32) -> u32 {
+            0
+        }
+        fn slot_offset(&self, slot: u32) -> u32 {
+            [40, 41, 42, 43, 25, 26, 27, 32][slot as usize]
+        }
+        fn word(&self, _: u32) -> u8 {
+            0
+        }
+        fn face_byte(&self, at: u32) -> u8 {
+            self.image.faces[(at / 0x40) as usize][(at % 0x40) as usize]
+        }
+    }
+    let faces: Vec<u32> = route(image, CHAIN)
+        .iter()
+        .map(|&m| dword(&image.faces[m as usize], 0x3C))
+        .collect();
+    let course = Course {
+        faces: 0,
+        window: (0, image.faces.len() as u32 * 0x40),
+        count: faces.len() as u32,
+    };
+    let stage = OnCourse { image, faces };
+    Notes::new(0, vec![0; IMAGE_LEN], course, &stage)
+        .init()
+        .map_err(|e| e.0.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

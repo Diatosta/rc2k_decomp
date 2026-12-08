@@ -233,15 +233,21 @@ impl Views {
     }
 }
 
-/// The scene drawn in perspective again: the editor is closing.
+/// The scene drawn in perspective again: the editor is closing. Every view the editor's frames may
+/// have copied the orthographic divisor into goes back to perspective, the front end's among them
+/// (the menus' models draw on it, and an ortho divisor there shrinks them to a speck).
 pub fn finish(o: &Owners<'static>) {
-    o.scene
-        .scratch
-        .main_view(0)
-        .polygon
+    let scratch = &o.scene.scratch;
+    for slot in 0..crate::race::view_scratch::SLOT_COUNT {
+        scratch.slot(slot).polygon.window.borrow_mut().ortho_divisor = 0.0;
+    }
+    scratch
+        .front_end_polygon()
         .window
         .borrow_mut()
         .ortho_divisor = 0.0;
+    scratch.taken().polygon.window.borrow_mut().ortho_divisor = 0.0;
+    scratch.car_view().polygon.window.borrow_mut().ortho_divisor = 0.0;
 }
 
 #[cfg(test)]
