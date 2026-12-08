@@ -407,6 +407,12 @@ free end of the road's wall within 3 m of a stage's wall, or within 10 m where t
 nearest point of the stage's wall; and a free end of the road's wall within 14 m of a free end of a stage's wall it goes on from is drawn
 out to it; a join that would put the road's wall across the route's line (the road's own or a stage's) is not made. The stage's walls never move.
 
+Where a stage ends in a fence, the fence runs on from the join and angles out to close on the road's tree wall; the fence and the tree wall
+each keep their own height. The fence's last face ends at the fence's height, the tree wall's first face begins where the fence closes on
+it, upright at its full height (before, the tree wall grew from the fence's height over the whole meeting and its end slanted down into the
+fence); the two share their foot corners only. The same where a tree wall ends in a fence at the second end. The backdrop behind keeps its
+growth.
+
 A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and its land
 there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not reach the
 stage's walls that stay, and they hung in the air over a hole. After the roads are laid (`rc2k_joined::floating`), the walls the cut
