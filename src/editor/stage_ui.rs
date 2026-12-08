@@ -68,6 +68,8 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
             NewKind::Copy
         };
     }
+    ui.input_text("Mod", &mut editor.mod_id).build();
+    ui.text_disabled("The mod the stage goes into (the tool shelf's Mod field is this one); one that is not there is made.");
     ui.input_text("Stage name", &mut editor.form.name).build();
     ui.input_text("Shown as", &mut editor.form.display).build();
     if editor.form.kind == NewKind::Flat {

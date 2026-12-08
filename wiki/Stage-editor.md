@@ -63,7 +63,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
 - **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Sections and Stage details buttons of a course a mod's program builds (its looks and page are those of the stages it joins), the Lines tool's "the road" on a
   stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
-  on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
+  while a mode's document cannot be written, the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
   that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
@@ -746,7 +746,7 @@ already holds an edit list of this stage (if one is in force), else `stage_edits
 mod" writes the stage's edit list there. A folder that is not there is made, with a `mod.toml`; a
 new mod is off until it is switched on on the mods page (options, mods). When the editor is closed the game reads the `mods`
 folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
-can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
+can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. A folder that exists but was not made by the editor (its `mod.toml` does not have the editor's author line, like a sample or downloaded mod) is asked about before the first save into it in a session: "Save into it anyway", "Choose another name" or "Cancel". After every save the panel's line names the mod's folder and display name, and when the mod is off (a new mod always is) says so: switch it on in the mods list (advanced options) to race it or open it in the editor. The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
 next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
 points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
@@ -782,7 +782,7 @@ lists the stages of the mods after the game's courses, `mod:name (41)`). The fil
 files, so they belong to its fingerprint: a replay or a saved game made on the stage is played back only with the
 same stage, and a replay made on one says so (the replay checker names the stage).
 
-**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that asks for the form. The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
+**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30

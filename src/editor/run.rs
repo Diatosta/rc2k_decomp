@@ -757,6 +757,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         close: false,
         confirm_close: false,
         confirm_revert: false,
+        foreign_ask: None,
+        foreign_allowed: Vec::new(),
         escape_eaten: false,
         show_ghosts: true,
         users,
@@ -2438,9 +2440,11 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 };
                 crate::program_log::log(&format!("editor: {}", editor.message));
             }
-            if std::mem::take(&mut editor.form.create) {
+            if std::mem::take(&mut editor.form.create)
+                && !super::foreign_mod::held_back(editor, super::foreign_mod::Resume::Create)
+            {
                 editor.message = match make_stage(editor) {
-                    Ok(done) => done,
+                    Ok(done) => format!("{done}; {}", super::foreign_mod::line(&editor.mod_id)),
                     Err(why) => format!("not made: {why}"),
                 };
                 crate::program_log::log(&format!("editor: {}", editor.message));

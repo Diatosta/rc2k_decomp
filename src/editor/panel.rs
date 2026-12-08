@@ -237,6 +237,7 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
 }
 
 /// Why the edits cannot be saved now, when they cannot (the Save button is greyed out with it).
+/// (A new stage not made yet can be: Save takes the player to the form that makes it.)
 pub(super) fn save_unavailable(editor: &Editor) -> Option<&'static str> {
     if editor.program.is_some() {
         return None;
@@ -246,9 +247,7 @@ pub(super) fn save_unavailable(editor: &Editor) -> Option<&'static str> {
             "the mode's document cannot be written to a file yet; its entries stay in this session",
         );
     }
-    editor
-        .blank
-        .then_some("this is a new stage: name it and create it in the Item panel's form first")
+    None
 }
 
 fn save_edits_and_document(editor: &mut Editor) -> bool {
@@ -272,9 +271,15 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
     }
     if editor.blank {
         editor.form.show = true;
-        editor.refuse(
-            "not saved: this is a new stage: name it and create it in the Item panel's form first",
-        );
+        editor.refuse(format!(
+            "not saved: this is a new stage that is not made yet: fill in its name in the Item panel's form (Stage name) and press Create; it goes into the mod \"{}\" (the Mod field)",
+            editor.mod_id
+        ));
+        return false;
+    }
+    if matches!(editor.target, Target::Edits)
+        && super::foreign_mod::held_back(editor, super::foreign_mod::Resume::Save)
+    {
         return false;
     }
     let saved = match &editor.target {
@@ -290,7 +295,7 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
         Ok(done) if document => format!(
             "{done}; the mode's document is not written to a file yet, its entries stay in this session"
         ),
-        Ok(done) => done,
+        Ok(done) => format!("{done}; {}", super::foreign_mod::line(&editor.mod_id)),
         Err(why) => format!("not saved: {why}"),
     };
     crate::program_log::log(&format!("editor: {}", editor.message));

@@ -143,6 +143,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
     super::mod_panel::revert_question(ui, editor);
+    super::foreign_mod::question(ui, editor);
     close_question(ui, editor);
 }
 
