@@ -24,6 +24,7 @@ pub mod lines_cut;
 pub mod lines_file;
 pub mod lines_follow;
 pub mod lines_snap;
+pub mod lines_tie;
 pub mod list;
 pub mod look;
 mod look_along;

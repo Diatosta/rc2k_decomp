@@ -79,13 +79,13 @@ fn face_parts_apply(editor: &Editor) -> bool {
 }
 
 /// Whether the Face and Light sections (the picked face's switches, the light of its corners) are
-/// shown: with the Move tool (and a mod's) they are what is worked with; with New face and New wall
+/// shown: with the Move tool (and a mod's) they are what is worked with; with New face
 /// only while faces are selected (the ones just made, or the ones a texture is put on); the Lines,
 /// New object and Sculpt tools do not act on faces' looks.
 fn face_sections_apply(editor: &Editor) -> bool {
     match editor.tool {
         Tool::Move | Tool::Mod => true,
-        Tool::Face | Tool::Wall => !super::panel::looks_to_change(editor).is_empty(),
+        Tool::Face => !super::panel::looks_to_change(editor).is_empty(),
         Tool::Object | Tool::Line | Tool::Sculpt => false,
     }
 }
@@ -95,7 +95,6 @@ fn tool_section(ui: &Ui, editor: &mut Editor) {
     let tool = match editor.tool {
         Tool::Move => "Tool: Move".to_owned(),
         Tool::Face => "Tool: New face".to_owned(),
-        Tool::Wall => "Tool: New wall".to_owned(),
         Tool::Object => "Tool: New object".to_owned(),
         Tool::Line => "Tool: Lines".to_owned(),
         Tool::Sculpt => "Tool: Sculpt".to_owned(),

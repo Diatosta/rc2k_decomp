@@ -1981,12 +1981,12 @@ mod tests {
     }
 
     fn fence_line() -> Line {
-        use super::super::lines::{Fence, LinePoint, Spec};
+        use super::super::lines::{LinePoint, Spec, Wall};
         let mut line = Line::new(
             1,
-            Spec::Fence(Fence {
+            Spec::Wall(Wall {
                 texture: 3,
-                ..Fence::default()
+                ..Wall::default()
             }),
         );
         line.points = vec![
@@ -1997,12 +1997,12 @@ mod tests {
     }
 
     fn built(image: &CourseImage, line: &Line) -> Made {
-        use super::super::lines::{Ground, Spec, build_fence};
+        use super::super::lines::{Ground, Spec, build_wall};
         let ground = Ground::new(image, |_| true);
-        let Spec::Fence(f) = line.spec else {
+        let Spec::Wall(f) = line.spec else {
             unreachable!()
         };
-        build_fence(
+        build_wall(
             line,
             &f,
             &ground,
@@ -2093,7 +2093,7 @@ mod tests {
         let why = s
             .apply_line(&mut image, 1, &made, &Extras::default())
             .unwrap_err();
-        assert!(why.0.contains("Fence line 1"), "{}", why.0);
+        assert!(why.0.contains("Wall line 1"), "{}", why.0);
     }
 
     #[test]

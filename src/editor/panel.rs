@@ -799,14 +799,6 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
             .collect();
         picks(ui, &places, true);
     }
-    if !editor.wall_run.is_empty() {
-        let places: Vec<Point> = editor
-            .wall_run
-            .iter()
-            .filter_map(|&n| editor.shown(n))
-            .collect();
-        picks(ui, &places, false);
-    }
     for face in editor.followers() {
         if let Some(bytes) = editor.image.faces.get(face as usize) {
             outline(ui, screen, editor, bytes, FOLLOWS);
@@ -1625,65 +1617,10 @@ pub(super) fn add_corner(
         put_object(editor, at, hit.face);
         return;
     }
-    if editor.tool == Tool::Wall && editor.wall_snap {
-        let metres = at.map(|v| f64::from(v) / f64::from(UNIT));
-        let last = editor.wall_run.last().copied();
-        match super::lines::wall_points(editor, &ray, metres, editor.wall_reach, last) {
-            Ok((points, note)) => {
-                editor.wall_run.extend(&points);
-                editor.refusal = None;
-                editor.message = format!(
-                    "point(s) {} added to the wall ({} points){}; click the next, or make the wall",
-                    points
-                        .iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    editor.wall_run.len(),
-                    note.map(|n| format!(" ({n})")).unwrap_or_default()
-                );
-            }
-            Err(why) => editor.refuse(format!("not picked: {why}")),
-        }
-    } else if editor.tool == Tool::Wall {
-        let nearest = editor
-            .image
-            .faces
-            .get(hit.face as usize)
-            .map(|f| editor.image.face_points(f))
-            .unwrap_or_default()
-            .into_iter()
-            .min_by_key(|&p| {
-                let q = editor.image.points[p as usize];
-                (0..3)
-                    .map(|k| {
-                        let d = i128::from(q[k]) - i128::from(at[k]);
-                        d * d
-                    })
-                    .sum::<i128>()
-            });
-        match nearest {
-            Some(p) if editor.wall_run.last() == Some(&p) => {
-                editor.refuse(format!(
-                    "not picked: point {p} is the wall's last point already, click another place"
-                ));
-            }
-            Some(p) => {
-                editor.wall_run.push(p);
-                editor.refusal = None;
-                editor.message = format!(
-                    "point {p} added to the wall ({} points); click the next, or make the wall",
-                    editor.wall_run.len()
-                );
-            }
-            None => editor.refuse("not picked: that face has no point to run a wall along"),
-        }
-    } else {
-        let reach = (SNAP_REACH * f64::from(UNIT)) as i32;
-        let corner =
-            build::nearest_point(&editor.image, at, reach).map_or(Corner::New(at), Corner::Point);
-        pick_corner(editor, corner, reach);
-    }
+    let reach = (SNAP_REACH * f64::from(UNIT)) as i32;
+    let corner =
+        build::nearest_point(&editor.image, at, reach).map_or(Corner::New(at), Corner::Point);
+    pick_corner(editor, corner, reach);
 }
 
 /// Where a corner picked for a new face lies.
@@ -1957,7 +1894,6 @@ fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
             said(editor, Some(changed), "");
             editor.selected = (before as u32..editor.image.faces.len() as u32).collect();
             editor.new_corners.clear();
-            editor.wall_run.clear();
             editor.refusal = None;
             let notes = if plan.notes.is_empty() {
                 String::new()
@@ -1975,11 +1911,11 @@ fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
     }
 }
 
-/// The new face made of the corners picked, or the new wall of the points picked (whichever tool is up).
+/// The new face made of the corners picked.
 pub(super) fn make_new(editor: &mut Editor) {
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            editor.refuse("nothing made: pick the New face or the New wall tool first");
+            editor.refuse("nothing made: pick the New face tool first");
         }
         Tool::Object => {
             editor.refuse("click the ground to put the object there");
@@ -2011,35 +1947,6 @@ pub(super) fn make_new(editor: &mut Editor) {
                 .copied();
             match build::ground_face(&editor.image, &editor.new_corners, look, like.as_ref()) {
                 Ok(plan) => apply_plan(editor, &plan, "a face added"),
-                Err(why) => editor.refuse(format!("not added: {why}")),
-            }
-        }
-        Tool::Wall => {
-            let count = editor.wall_run.len();
-            if count < 2 {
-                editor.refuse(format!(
-                    "not made: a wall needs two points at least, {count} picked: click the ground along the wall"
-                ));
-                return;
-            }
-            let Some(look) = new_look(editor) else {
-                return;
-            };
-            match build::wall(
-                &editor.image,
-                &editor.users,
-                &editor.wall_run,
-                &build::WallShape {
-                    height: f64::from(editor.wall_height),
-                    solid: editor.wall_solid,
-                    thickness: f64::from(editor.wall_thickness),
-                    top_texture: editor.wall_top,
-                    stands: super::tool_ui::wall_stands(editor),
-                    bands: editor.wall_bands.clone(),
-                },
-                look,
-            ) {
-                Ok(plan) => apply_plan(editor, &plan, "a wall added"),
                 Err(why) => editor.refuse(format!("not added: {why}")),
             }
         }

@@ -627,7 +627,6 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             let tool = match editor.tool {
                 Tool::Move => "move",
                 Tool::Face => "face",
-                Tool::Wall => "wall",
                 Tool::Object => "object",
                 Tool::Line => "lines",
                 Tool::Sculpt => "sculpt",

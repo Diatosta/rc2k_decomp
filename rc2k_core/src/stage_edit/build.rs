@@ -156,116 +156,6 @@ pub fn ground_face(
     Ok(plan)
 }
 
-/// What a wall is shaped like.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WallShape {
-    /// The height, in units.
-    pub height: f64,
-    /// Whether the ground faces beside the run get the wall bits.
-    pub solid: bool,
-    /// The thickness in units; 0 is one two-sided face.
-    pub thickness: f64,
-    /// The texture of a thick wall's top; 0 is the wall's own.
-    pub top_texture: u16,
-    /// Where a thick wall stands in relation to the run.
-    pub stands: thick_wall::Stands,
-    /// The bands above the first one (which is `height` high, with the look's texture), from the
-    /// ground up: like the game's tree walls, a stack with a picture each.
-    pub bands: Vec<thick_wall::Band>,
-}
-
-/// The two flat ground faces beside the edge from point `a` to point `b` (at `from` and `to`), as
-/// (left, right) of the way from `a` to `b` in the ground's plane (x, z); `Err(count)` when the edge
-/// has another number of them.
-fn ground_beside(
-    image: &CourseImage,
-    users: &PointUsers,
-    a: u32,
-    b: u32,
-    from: Point,
-    to: Point,
-) -> Result<(u32, u32), usize> {
-    let beside: Vec<u32> = users
-        .of(a)
-        .iter()
-        .copied()
-        .filter(|f| users.of(b).contains(f))
-        .filter(|&f| {
-            image.faces.get(f as usize).is_some_and(|bytes| {
-                is_drawn(bytes) && flatness(image, bytes).is_some_and(|share| share > FLAT_ABOVE)
-            })
-        })
-        .collect();
-    if beside.len() != 2 {
-        return Err(beside.len());
-    }
-    let side = |f: u32| -> f64 {
-        let bytes = &image.faces[f as usize];
-        let corners = image.corners(bytes);
-        let (cx, cz) = corners.iter().fold((0.0, 0.0), |(x, z), c| {
-            (
-                x + f64::from(c[0]) / corners.len() as f64,
-                z + f64::from(c[2]) / corners.len() as f64,
-            )
-        });
-        (f64::from(to[0]) - f64::from(from[0])) * (cz - f64::from(from[2]))
-            - (f64::from(to[2]) - f64::from(from[2])) * (cx - f64::from(from[0]))
-    };
-    Ok(if side(beside[0]) > side(beside[1]) {
-        (beside[0], beside[1])
-    } else {
-        (beside[1], beside[0])
-    })
-}
-
-/// What a texture is to the road rule of `stands_away_from_road`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ground {
-    /// A driving surface (tarmac, gravel).
-    Road,
-    /// Beside the road: a verge, grass.
-    Verge,
-}
-
-/// The side a wall along `run` should stand on to be away from the road: the run goes along the
-/// edge of a road when, along every edge of it, the ground face on one side is road and the one on the
-/// other is not (`class` says what a texture is, `None` when it cannot tell), and the same side is
-/// the road all along. `Stands::Centred` when that is not so cleanly the case.
-pub fn stands_away_from_road(
-    image: &CourseImage,
-    users: &PointUsers,
-    run: &[u32],
-    class: &dyn Fn(u16) -> Option<Ground>,
-) -> thick_wall::Stands {
-    let mut road_on_left: Option<bool> = None;
-    for pair in run.windows(2) {
-        let (Some(a), Some(b)) = (
-            place(image, Corner::Point(pair[0])).ok(),
-            place(image, Corner::Point(pair[1])).ok(),
-        ) else {
-            return thick_wall::Stands::Centred;
-        };
-        let Ok((left, right)) = ground_beside(image, users, pair[0], pair[1], a, b) else {
-            return thick_wall::Stands::Centred;
-        };
-        let of = |f: u32| class(Look::of(&image.faces[f as usize]).texture);
-        let left_is_road = match (of(left), of(right)) {
-            (Some(Ground::Road), Some(Ground::Verge)) => true,
-            (Some(Ground::Verge), Some(Ground::Road)) => false,
-            _ => return thick_wall::Stands::Centred,
-        };
-        if road_on_left.is_some_and(|before| before != left_is_road) {
-            return thick_wall::Stands::Centred;
-        }
-        road_on_left = Some(left_is_road);
-    }
-    match road_on_left {
-        Some(true) => thick_wall::Stands::Right,
-        Some(false) => thick_wall::Stands::Left,
-        None => thick_wall::Stands::Centred,
-    }
-}
-
 /// The most bands a wall or fence may have (the first and those above it).
 pub const MOST_BANDS: usize = 1 + super::lines::MORE_BANDS;
 
@@ -362,158 +252,11 @@ pub fn bands_of_wall(
     })
 }
 
-/// A wall along `run`, points of the course in order (two or more): for each two neighbours a
-/// two-sided upright face from the ground points up by `height` units. With `solid` the ground faces
-/// on the two sides of each edge get the game's wall bits, so that a car crossing the edge meets a
-/// wall (it needs a ground face on each side of the edge; an edge without is left a fence, and said
-/// so in the plan's notes). `look` is the fence's: its switches are made "not driven on". With a
-/// thickness the wall is a block (`thick_wall`) centred on the run: the ground bits stay on the
-/// run's own edges, the middle of the block.
-pub fn wall(
-    image: &CourseImage,
-    users: &PointUsers,
-    run: &[u32],
-    shape: &WallShape,
-    look: Look,
-) -> Result<Plan, EditError> {
-    let WallShape {
-        height,
-        solid,
-        thickness,
-        top_texture,
-        stands,
-        bands: extra,
-    } = shape.clone();
-    if run.len() < 2 {
-        return Err(EditError::new("a wall needs two points or more"));
-    }
-    if !(height.is_finite() && height > 0.0 && height < 10_000.0) {
-        return Err(EditError::new("a wall's height is above 0 units"));
-    }
-    let bands = thick_wall::bands(height, look.texture, &extra)?;
-    let ground: Vec<Point> = run
-        .iter()
-        .map(|&p| place(image, Corner::Point(p)))
-        .collect::<Result<_, _>>()?;
-    for pair in run.windows(2) {
-        if pair[0] == pair[1] {
-            return Err(EditError::new("a wall runs between two different points"));
-        }
-    }
-    let mut plan = Plan::default();
-    let fence_look = Look {
-        kind: look.kind | TWO_SIDED,
-        switches: (look.switches | NOT_DRIVEN_ON) & !(WALL_A | WALL_B),
-        ..look
-    };
-    let unlit = |look: Look, points: [u32; 4]| AddedFace {
-        lights: [NO_LIGHT; 4],
-        back_lights: [NO_LIGHT; 4],
-        fog: [0; 4],
-        back_fog: [0; 4],
-        ..AddedFace::new(look, points, None)
-    };
-    if thickness > 0.0 {
-        let block = thick_wall::block(&ground, &bands.tops, thickness, stands)?;
-        let first = image.points.len() as u32;
-        plan.points.extend_from_slice(&block.points);
-        let top_look = Look {
-            texture: if top_texture == 0 {
-                look.texture
-            } else {
-                top_texture
-            },
-            ..fence_look
-        };
-        for (corners, part) in &block.faces {
-            let n = corners.map(|c| first + c as u32);
-            let look = match part {
-                thick_wall::Part::Top => top_look,
-                thick_wall::Part::Side(b) | thick_wall::Part::Cap(b) => Look {
-                    texture: bands.textures[*b],
-                    ..fence_look
-                },
-            };
-            plan.faces.push(unlit(look, n));
-        }
-    }
-    // The top of each band over each ground point of the run: one new point, shared by the faces on
-    // its sides; per band, a list over the run (the first band stands on the ground points).
-    let mut levels: Vec<Vec<u32>> = vec![run.to_vec()];
-    if thickness <= 0.0 {
-        for &top in &bands.tops {
-            let row: Vec<u32> = ground
-                .iter()
-                .map(|p| {
-                    plan.points.push([p[0], p[1].saturating_add(top), p[2]]);
-                    (image.points.len() + plan.points.len() - 1) as u32
-                })
-                .collect();
-            levels.push(row);
-        }
-    }
-    let mut bits: BTreeMap<u32, u16> = BTreeMap::new();
-    for (k, pair) in run.windows(2).enumerate() {
-        if thickness <= 0.0 {
-            for (b, texture) in bands.textures.iter().enumerate() {
-                let (below, above) = (&levels[b], &levels[b + 1]);
-                let look = Look {
-                    texture: *texture,
-                    ..fence_look
-                };
-                plan.faces.push(unlit(
-                    look,
-                    [above[k], above[k + 1], below[k], below[k + 1]],
-                ));
-            }
-        }
-        if solid {
-            match ground_beside(image, users, pair[0], pair[1], ground[k], ground[k + 1]) {
-                Ok((left, right)) => {
-                    *bits.entry(left).or_default() |= WALL_A;
-                    *bits.entry(right).or_default() |= WALL_B;
-                }
-                Err(count) => {
-                    plan.notes.push(format!(
-                        "the edge between points {} and {} has {} ground face(s) beside it, not two: \
-                         that part of the wall is a fence only",
-                        pair[0], pair[1], count
-                    ));
-                }
-            }
-        }
-    }
-    for (face, set) in bits {
-        let before = Look::of(&image.faces[face as usize]);
-        let after = before.with_switches(set, 0);
-        if after != before {
-            plan.looks.push((face, after));
-        }
-        if set == WALL_A | WALL_B {
-            plan.notes.push(format!(
-                "ground face {face} is on both sides of the wall: it is a wall on every side"
-            ));
-        }
-    }
-    Ok(plan)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::image::tests::straight;
     use super::super::image::{FACE, dword};
     use super::*;
-
-    fn shape(height: f64, solid: bool) -> WallShape {
-        WallShape {
-            height,
-            solid,
-            thickness: 0.0,
-            top_texture: 0,
-            stands: thick_wall::Stands::Centred,
-            bands: Vec::new(),
-        }
-    }
 
     fn ground_look() -> Look {
         Look {
@@ -611,67 +354,32 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_along_a_road_edge_stands_away_from_the_road() {
-        let (mut image, edge) = two_quads();
-        for (face, texture) in [(0, 6), (1, 5)] {
-            let look = Look {
-                texture,
-                ..ground_look()
-            };
-            look.put(&mut image.faces[face]);
-        }
-        let users = image.point_users();
-        let class = |t: u16| match t {
-            5 => Some(Ground::Road),
-            6 => Some(Ground::Verge),
-            _ => None,
-        };
-        // Walking from point 1 to point 3 the road (face 1, x above 8) is on the left.
-        assert_eq!(
-            stands_away_from_road(&image, &users, &edge, &class),
-            thick_wall::Stands::Right
-        );
-        let back = [edge[1], edge[0]];
-        assert_eq!(
-            stands_away_from_road(&image, &users, &back, &class),
-            thick_wall::Stands::Left
-        );
-        // Not told apart, or no ground on both sides: centred.
-        assert_eq!(
-            stands_away_from_road(&image, &users, &edge, &|_| None),
-            thick_wall::Stands::Centred
-        );
-        assert_eq!(
-            stands_away_from_road(&image, &users, &[0, 2], &class),
-            thick_wall::Stands::Centred
-        );
-    }
-
-    #[test]
     fn a_wall_made_of_bands_is_found_again_by_its_shared_points() {
         let (image, edge) = two_quads();
-        let users = image.point_users();
-        let shape = WallShape {
-            bands: vec![
-                thick_wall::Band {
-                    height: 2.0,
-                    texture: 7,
-                },
-                thick_wall::Band {
-                    height: 1.5,
-                    texture: 8,
-                },
-            ],
-            ..shape(3.0, false)
-        };
-        let plan = wall(&image, &users, &edge, &shape, ground_look()).unwrap();
-        // Three bands, each a face between rows of points.
-        assert_eq!(plan.faces.len(), 3);
-        assert_eq!(plan.points.len(), 6);
+        // A wall of three bands over the edge, as a line makes it: a row of points over the edge's
+        // points for each band's top, and a face between each two rows.
         let mut copy = image.clone();
-        copy.points.extend_from_slice(&plan.points);
-        for f in &plan.faces {
-            copy.faces.push(f.to_bytes());
+        let feet: Vec<Point> = edge.iter().map(|&p| image.points[p as usize]).collect();
+        let mut rows: Vec<Vec<u32>> = vec![edge.to_vec()];
+        for up in [3, 5, 6] {
+            let row: Vec<u32> = feet
+                .iter()
+                .map(|p| {
+                    copy.points.push([p[0], p[1] + up * UNIT, p[2]]);
+                    copy.points.len() as u32 - 1
+                })
+                .collect();
+            rows.push(row);
+        }
+        for (b, texture) in [3u16, 7, 8].into_iter().enumerate() {
+            let look = Look {
+                kind: TWO_SIDED,
+                texture,
+                ..Look::default()
+            };
+            let corners = [rows[b + 1][0], rows[b + 1][1], rows[b][0], rows[b][1]];
+            copy.faces
+                .push(AddedFace::new(look, corners, None).to_bytes());
         }
         let users = copy.point_users();
         // Picking the middle band finds all three, ground up.
@@ -686,123 +394,5 @@ mod tests {
         assert!(!found.cut);
         // Ground is not a wall.
         assert!(bands_of_wall(&copy, &users, 0).is_err());
-    }
-
-    #[test]
-    fn a_wall_is_upright_two_sided_faces_over_the_run_and_marks_the_ground_beside_it() {
-        let (image, edge) = two_quads();
-        let users = image.point_users();
-        let plan = wall(&image, &users, &edge, &shape(3.0, true), ground_look()).unwrap();
-        assert_eq!(plan.points.len(), 2);
-        assert_eq!(plan.faces.len(), 1);
-        let fence = plan.faces[0];
-        assert_eq!(fence.look.kind & TWO_SIDED, TWO_SIDED);
-        assert_eq!(fence.look.switches & NOT_DRIVEN_ON, NOT_DRIVEN_ON);
-        // Its ground corners are the run's points; its tops are 3 units above them.
-        assert_eq!(&fence.points[2..], &edge);
-        let n = image.points.len() as u32;
-        assert_eq!(&fence.points[..2], &[n, n + 1]);
-        assert_eq!(plan.points[0][1], 13 * UNIT);
-        // The two ground faces got one wall bit each, the two different ones.
-        assert_eq!(plan.looks.len(), 2);
-        let bits: Vec<u16> = plan.looks.iter().map(|(_, l)| l.switches & 0xC00).collect();
-        assert!(bits.contains(&WALL_A) && bits.contains(&WALL_B), "{bits:?}");
-        assert!(plan.notes.is_empty());
-        // Without solid: the fence only.
-        let fence_only = wall(&image, &users, &edge, &shape(3.0, false), ground_look()).unwrap();
-        assert!(fence_only.looks.is_empty());
-        // The picked side does not depend on the order of the run's points.
-        let back = wall(
-            &image,
-            &users,
-            &[edge[1], edge[0]],
-            &shape(3.0, true),
-            ground_look(),
-        )
-        .unwrap();
-        let by_face = |p: &Plan, f: u32| p.looks.iter().find(|(n, _)| *n == f).unwrap().1.switches;
-        assert_ne!(by_face(&plan, 0), by_face(&back, 0));
-    }
-
-    #[test]
-    fn a_wall_along_an_edge_without_ground_on_both_sides_is_a_fence_and_says_so() {
-        let (image, _) = two_quads();
-        let users = image.point_users();
-        // The outer edge of the first quad has one face beside it.
-        let plan = wall(&image, &users, &[0, 2], &shape(2.0, true), ground_look()).unwrap();
-        assert_eq!(plan.faces.len(), 1);
-        assert!(plan.looks.is_empty());
-        assert_eq!(plan.notes.len(), 1);
-        assert!(plan.notes[0].contains("fence only"));
-    }
-
-    #[test]
-    fn a_thick_wall_is_a_block_with_its_own_top_and_the_same_wall_bits() {
-        let image = straight(2, 0, 0);
-        let users = image.point_users();
-        let run = [0, 1, 2];
-        let thin = wall(&image, &users, &run, &shape(3.0, true), ground_look()).unwrap();
-        let thick_shape = WallShape {
-            thickness: 2.0,
-            top_texture: 9,
-            ..shape(3.0, true)
-        };
-        let thick = wall(&image, &users, &run, &thick_shape, ground_look()).unwrap();
-        // Two pieces: 2 sides and a top each, and two caps; 4 points for each point of the run.
-        assert_eq!(thick.faces.len(), 2 * 3 + 2);
-        assert_eq!(thick.points.len(), 12);
-        assert_eq!(thick.looks, thin.looks);
-        let tops = thick.faces.iter().filter(|f| f.look.texture == 9).count();
-        assert_eq!(tops, 2);
-    }
-
-    #[test]
-    fn a_wall_beside_its_run_keeps_the_same_wall_bits_on_the_run() {
-        let image = straight(2, 0, 0);
-        let users = image.point_users();
-        let run = [0, 1, 2];
-        let centred = WallShape {
-            thickness: 2.0,
-            ..shape(3.0, true)
-        };
-        let beside = WallShape {
-            stands: thick_wall::Stands::Left,
-            ..centred.clone()
-        };
-        let a = wall(&image, &users, &run, &centred, ground_look()).unwrap();
-        let b = wall(&image, &users, &run, &beside, ground_look()).unwrap();
-        assert_eq!(a.looks, b.looks);
-        assert_ne!(a.points, b.points);
-        // The run's places are on the block's inner face: the lower right corners are the run.
-        for (k, &p) in run.iter().enumerate() {
-            assert_eq!(b.points[4 * k + 2], image.points[p as usize]);
-        }
-    }
-
-    #[test]
-    fn a_wall_runs_through_several_points_sharing_its_tops() {
-        let image = straight(3, 0, 0);
-        let users = image.point_users();
-        let run = [0, 1, 3];
-        let plan = wall(&image, &users, &run, &shape(2.0, false), ground_look()).unwrap();
-        assert_eq!(plan.points.len(), 3, "one top for each point of the run");
-        assert_eq!(plan.faces.len(), 2);
-        assert_eq!(plan.faces[0].points[1], plan.faces[1].points[0]);
-        for bad in [
-            (vec![0], 2.0),
-            (vec![0, 0], 2.0),
-            (vec![0, 1], 0.0),
-            (vec![0, 1], f64::NAN),
-            (vec![0, 9999], 2.0),
-        ] {
-            assert!(wall(&image, &users, &bad.0, &shape(bad.1, false), ground_look()).is_err());
-        }
-        // Everything it makes is addable as the course will number it.
-        let mut copy = image.clone();
-        copy.points.extend_from_slice(&plan.points);
-        assert!(plan.faces.iter().all(|f| {
-            f.points.iter().all(|&p| (p as usize) < copy.points.len())
-                && dword(&f.to_bytes(), 4) == f.points[0]
-        }));
     }
 }

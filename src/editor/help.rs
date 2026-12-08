@@ -72,7 +72,7 @@ const TOPICS: [Topic; 16] = [
     Topic {
         name: "The windows",
         blocks: &[Block::Bullets(&[
-            "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New wall), the edits, the view switches, and the mod to save into.",
+            "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New object, 4 Lines, 5 Sculpt), the edits, the view switches, and the mod to save into.",
             "The Item panel on the right (N) has the selection's coordinates, the picked face's properties, the tool's options, the textures and the stage.",
             "In the Item panel the coordinates can be typed in place: a corner's x, y, z; for several corners their centre, and a change moves them all.",
             "The bar at the bottom says what was done or why it was refused, and the keys of the tool that is up.",
@@ -112,7 +112,7 @@ const TOPICS: [Topic; 16] = [
         name: "Sculpt the ground",
         blocks: &[
             Block::Text(
-                "The Sculpt tool (key 6, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does. It works on the ground of any stage: the points of the ground move (the hills and banks beyond the course's edge too, unless \"Include the ground beyond the course\" is off), and the objects standing on it rise and fall with the ground face they stand on. The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
+                "The Sculpt tool (key 5, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does. It works on the ground of any stage: the points of the ground move (the hills and banks beyond the course's edge too, unless \"Include the ground beyond the course\" is off), and the objects standing on it rise and fall with the ground face they stand on. The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
             ),
             Block::Bullets(&[
                 "A ring on the ground under the mouse shows the radius; the white dots are the points that will move, the bigger the more. The wheel sets the radius, Shift and the wheel in finer steps; Ctrl and the wheel moves the camera as usual.",
@@ -135,18 +135,17 @@ const TOPICS: [Topic; 16] = [
                 "3. Click the ground for each corner round the edge.",
                 "4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle.",
             ]),
-            Block::Heading("New wall"),
+            Block::Heading("A wall"),
             Block::Bullets(&[
-                "1. Pick the New wall tool (3).",
-                "2. Choose a texture and a height.",
-                "3. Click the ground along the wall, point after point (with Snap to the ground's corners, on at first, it runs along the ground's edges between clicks, standing on the corners).",
-                "4. Press Enter or Make the wall. Thickness 0 is a thin wall; above 0 it is a solid block that many metres thick, with a top and closed ends. Stands puts the block across the line or to its left or right, and Sides and Top are two pictures. Layers pile more heights and pictures on the first; select a wall's face (Move) and press Take the layers from the picked wall to copy a tree wall's.",
+                "Walls are lines: pick the Lines tool (4), start a wall line with a click on the ground and click point after point; Fence, Wall, Stands and Tree wall set its size and make, Apply (Enter) builds it.",
+                "Thickness 0 is a thin wall; above 0 it is a solid block that many metres thick, with a top and closed ends. Stands puts the block across the line or to its left or right, and Sides and Top are two pictures. Layers pile more heights and pictures on the first.",
+                "Select a wall's face (Move tool) and press Take the layers from the picked wall to copy a tree wall's layers. Select faces and press Wall line from the picked faces' corners to start a wall line through their corners.",
             ]),
             Block::Heading("Good to know"),
             Block::Bullets(&[
-                "In these tools a drag draws a box that chooses faces (the first lends its lights); only clicks add corners and points, as their order is the shape.",
+                "In the New face tool a drag draws a box that chooses faces (the first lends its lights); only clicks add corners, as their order is the shape.",
                 "The status line at the bottom says what each click did, or why it was refused.",
-                "Undo (Ctrl+Z) takes a new face or wall away whole.",
+                "Undo (Ctrl+Z) takes a new face away whole.",
             ]),
         ],
     },
@@ -243,10 +242,9 @@ const TOPICS: [Topic; 16] = [
                 ("N", "the Item panel"),
                 ("T", "the tool shelf"),
                 ("F1", "this help"),
-                ("1 / 2 / 3", "Move / New face / New wall"),
-                ("6", "Sculpt the ground"),
-                ("Enter", "makes the new face or wall"),
-                ("Ctrl+Z", "undo (new faces and walls are taken away whole)"),
+                ("1 / 2 / 3 / 4 / 5", "Move / New face / New object / Lines / Sculpt the ground"),
+                ("Enter", "makes the new face (applies the line in the Lines tool)"),
+                ("Ctrl+Z", "undo (a new face is taken away whole)"),
                 ("Ctrl+S", "save"),
                 (
                     "Ctrl+J",
@@ -311,11 +309,11 @@ const TOPICS: [Topic; 16] = [
             Block::Text(
                 "Ctrl+Shift+J merges two rows of picked corners in pairs (each corner of the row picked first meets the nearest of the other row; at least four corners, an even number); Collapse the faces (Edit section) collapses the shorter edges of a strip of picked faces. Both ask where the corners meet (onto one row or the top / bottom, or the middle), take away the faces left with no area and are one undo step. Hover the button or an entry to see the pairs as lines.",
             ),
-            Block::Heading("New faces and walls"),
+            Block::Heading("New faces"),
             Block::Text(
-                "Pick the tool, click the ground for each corner or point, then make it (Enter); undo takes it away again. Taking an object away shows after the stage is loaded again.",
+                "Pick the tool, click the ground for each corner, then make it (Enter); undo takes it away again. Taking an object away shows after the stage is loaded again.",
             ),
-            Block::Heading("New objects (key 4)"),
+            Block::Heading("New objects (key 3)"),
             Block::Text(
                 "The tool lists the objects of every stage of the game, each with a picture of its model and its kind (right-click one: the camera flies to one the stage has). Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
             ),
@@ -332,9 +330,9 @@ const TOPICS: [Topic; 16] = [
                     "turns the object (or the objects selected) 15 degrees a notch",
                 ),
             ]),
-            Block::Heading("Lines (key 5)"),
+            Block::Heading("Lines (key 4)"),
             Block::Text(
-                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the fence follows the edges between points), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). A fence with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one). Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel). A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one). Choose one point and \"Make a ford here\": the road dips under flat water there as the game's fords do (the bed flat for the bottom's length at the depth, eased over a ramp each side; the water laid at the road's level over the road, the verges and a bank, the faces under it wet for the wheels so the game's splash, sound and slowing happen); a ford is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end. The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
+                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall follows the edges between points), by cutting the ground faces it crosses elsewhere. A wall's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list). A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. "Wall line from the picked faces' corners" starts a wall line through the corners, at the foot, of the faces selected. In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side, the stretch of road and the distance from its edge, or from its sidewalk's outer edge): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are. In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one). Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel). A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one). Choose one point and \"Make a ford here\": the road dips under flat water there as the game's fords do (the bed flat for the bottom's length at the depth, eased over a ramp each side; the water laid at the road's level over the road, the verges and a bank, the faces under it wet for the wheels so the game's splash, sound and slowing happen); a ford is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end. The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
             ),
             Block::Keys(&[
                 (
@@ -364,7 +362,7 @@ const TOPICS: [Topic; 16] = [
             ("A", "picks at the cross"),
             ("B", "takes away"),
             ("X", "next face"),
-            ("Y", "faces / corner (or makes the new face or wall)"),
+            ("Y", "faces / corner (or makes the new face)"),
             ("Shoulders", "undo / redo"),
             ("D-pad", "nudges x / z"),
             ("Stick presses", "nudge y"),

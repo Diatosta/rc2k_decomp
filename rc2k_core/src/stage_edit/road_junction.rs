@@ -75,6 +75,8 @@ pub(super) struct Fade {
 pub(super) struct Plan {
     pub cuts: Vec<f64>,
     pub fades: Vec<Fade>,
+    /// The junctions on the road: the way along and the half length of the stretch each takes.
+    pub mouths: Vec<(f64, f64)>,
 }
 
 fn smooth(t: f64) -> f64 {
@@ -489,6 +491,8 @@ pub(super) fn plan(
         let arm_cuts = edge_meetings(arm, host, m, &sampled[m.host], &sampled[m.arm], false);
         out.plans[m.host].cuts.extend(host_cuts);
         out.plans[m.arm].cuts.extend(arm_cuts);
+        out.plans[m.host].mouths.push((m.way_host, m.zone));
+        out.plans[m.arm].mouths.push((m.way_arm, m.zone));
         for (k, prep, middle, sides) in [
             (
                 m.host,
@@ -1965,6 +1969,7 @@ mod tests {
                 ramp: 8.0,
                 sides: [true, false],
             }],
+            mouths: Vec::new(),
         };
         assert_eq!(plan.factors(50.0), [1.0, 1.0]);
         assert_eq!(plan.factors(100.0), [0.0, 1.0]);

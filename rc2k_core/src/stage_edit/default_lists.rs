@@ -86,22 +86,6 @@ impl DefaultList {
     }
 }
 
-/// What the ground a texture is of is to the road rule of a wall (`build::stands_away_from_road`):
-/// road when it only has driving surfaces (tarmac, cattle grid, gravel, dust), a verge when it only has
-/// verge ones, `None` otherwise (water, mixed, unknown).
-pub fn ground_of(surfaces: &[u8]) -> Option<super::build::Ground> {
-    let known: Vec<u8> = surfaces.iter().copied().filter(|&s| s != 0).collect();
-    if known.is_empty() {
-        None
-    } else if known.iter().all(|s| ROAD.contains(s) || GRAVEL.contains(s)) {
-        Some(super::build::Ground::Road)
-    } else if known.iter().all(|s| VERGE.contains(s)) {
-        Some(super::build::Ground::Verge)
-    } else {
-        None
-    }
-}
-
 /// The surface kinds of the four cells of texture `kind`'s record in the course info (`record`: the
 /// kind's `KIND_RECORD` bytes), each once.
 pub fn surfaces_of(record: &[u8]) -> Vec<u8> {
@@ -123,16 +107,6 @@ mod tests {
         Facts {
             surfaces: surfaces.to_vec(),
         }
-    }
-
-    #[test]
-    fn ground_is_a_road_or_a_verge_only_when_its_surfaces_say_so() {
-        use super::super::build::Ground;
-        assert_eq!(ground_of(&[1, 2]), Some(Ground::Road));
-        assert_eq!(ground_of(&[8, 0]), Some(Ground::Verge));
-        assert_eq!(ground_of(&[1, 8]), None);
-        assert_eq!(ground_of(&[5]), None);
-        assert_eq!(ground_of(&[]), None);
     }
 
     #[test]
