@@ -520,10 +520,19 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
                     // The editor's own texture list sets the face's own picture; a picture over
                     // it is set apart.
                     first_only: true,
-                })
+order: None,
+second_order: None,
+record: None,
+})
             },
             format!("faces given the texture of kind {kind}"),
         ),
+        HostEditIn::Placed {
+            kind,
+            record,
+            faces,
+        } => placed(*kind, record.as_deref(), faces),
+        HostEditIn::TextureAdd { kind, record } => texture_add(*kind, record.as_deref()),
         HostEditIn::Switches { set, clear, faces } => faces_entries(
             faces,
             |names| {
@@ -580,6 +589,69 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
     made.unwrap_or_else(|why| vec![status(why, true)])
+}
+
+/// Faces given a texture of the course's table with its picture laid another way: one entry for
+/// each dozen faces that are laid with the same corner orders, all one step.
+fn placed(
+    kind: u32,
+    record: Option<&str>,
+    faces: &[rc2k_program::editor::calls::PlacedFace],
+) -> Result<Vec<Op>, String> {
+    use rc2k_program::editor::calls::NO_ORDER;
+    let given = |o: u8| (o != NO_ORDER).then_some(o);
+    let mut groups: Vec<((Option<u8>, Option<u8>), Vec<u32>)> = Vec::new();
+    for f in faces {
+        let key = (given(f.order), given(f.second_order));
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, list)) => list.push(f.face),
+            None => groups.push((key, vec![f.face])),
+        }
+    }
+    let mut ops = Vec::new();
+    for ((order, second_order), numbers) in &groups {
+        let names = named_faces(numbers)?;
+        for chunk in names.chunks(MOST_ENTRY_FACES) {
+            let refs: Vec<&FaceRef> = chunk.iter().collect();
+            ops.push(entry_op(
+                Entry::FacesTexture(FacesTextureText {
+                    faces: chunk.to_vec(),
+                    texture: kind,
+                    first_only: true,
+                    order: *order,
+                    second_order: *second_order,
+                    record: record.map(str::to_owned),
+                }),
+                &refs,
+            )?);
+        }
+    }
+    let label = format!("{} face(s) with their picture laid another way", faces.len());
+    Ok(vec![
+        Op::Group {
+            label: label.clone(),
+            ops,
+        },
+        status(label, false),
+    ])
+}
+
+/// A texture of the game's table added to the course's.
+fn texture_add(kind: u32, record: Option<&str>) -> Result<Vec<Op>, String> {
+    let label = format!("texture of kind {kind} added to the course's table");
+    Ok(vec![
+        Op::Group {
+            label: label.clone(),
+            ops: vec![entry_op(
+                Entry::TextureAdd(rc2k_joined::join_edit::TextureAddText {
+                    texture: kind,
+                    record: record.map(str::to_owned),
+                }),
+                &[],
+            )?],
+        },
+        status(label, false),
+    ])
 }
 
 /// The entries `make` gives for the faces `numbers`, a dozen to an entry, as one step.

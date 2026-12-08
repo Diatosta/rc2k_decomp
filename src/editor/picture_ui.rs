@@ -16,6 +16,8 @@ use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::placement::{
     self, FaceAxis, Record, Turn, kind_with_order, longest_axis,
 };
+use rc2k_program::editor::calls::{HostEditIn, NO_ORDER, PlacedFace};
+use rc2k_program::editor::mode::HostEdits;
 use std::collections::BTreeMap;
 
 /// How far Shift moves the picture's window: this share of the window's width or height.
@@ -203,13 +205,17 @@ fn with_orders(op: Op, look: Look, corners: [Point; 4]) -> Result<Look, String> 
 
 /// The refusal of an op this course cannot take, or `None`.
 fn not_here(editor: &Editor) -> Option<String> {
-    editor.program.as_ref().map(|program| {
-        format!(
-            "this course is built by a mod's program ({}): it holds its faces' looks itself, and has no \
-             entry kind for the picture's placement",
-            program.mod_id
-        )
-    })
+    editor
+        .program
+        .as_ref()
+        .filter(|_| !editor.mode_takes(HostEdits::TEXTURE))
+        .map(|program| {
+            format!(
+                "this course is built by a mod's program ({}): it holds its faces' looks itself, and \
+                 the mode open has no entry kind for the picture's placement",
+                program.mod_id
+            )
+        })
 }
 
 /// The editor made `op` on the selected faces (a frame with the race at hand).
@@ -224,7 +230,9 @@ pub(super) fn apply(race: &Race, editor: &mut Editor, op: Op) {
         editor.refuse(format!("not changed: {why}"));
         return;
     }
-    let result = if needs_entry {
+    let result = if editor.program.is_some() {
+        in_mode(race, editor, op, &faces)
+    } else if needs_entry {
         by_entries(race, editor, op, &faces)
     } else {
         by_orders(race, editor, op, &faces)
@@ -236,6 +244,117 @@ pub(super) fn apply(race: &Race, editor: &mut Editor, op: Op) {
         }
         Err(why) => editor.refuse(format!("not changed: {why}")),
     }
+}
+
+/// The picture placed in a mod's mode: the mode keeps it as entries of its document (one for each
+/// dozen faces laid alike), which the course it builds again carries into its table of textures.
+fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<String, String> {
+    let mut groups: BTreeMap<u16, (Option<Record>, Vec<PlacedFace>)> = BTreeMap::new();
+    let mut seen_texture: BTreeMap<u16, Option<Record>> = BTreeMap::new();
+    for &face in faces {
+        let bytes = &editor.image.faces[face as usize];
+        let look = Look::of(bytes);
+        let texture = look.texture;
+        if texture == 0 {
+            return Err(format!("face {face} has no texture to place"));
+        }
+        let corners = corners_of_face(&editor.image, bytes)
+            .ok_or_else(|| format!("face {face} has no four corners to place a picture by"))?;
+        let record = record_of(race, editor, texture)?;
+        let mapped = placement::pixels_per_metre(&record).is_some();
+        // The record the faces' texture gets: none keeps the entry they have (its own record when it
+        // is one of the course's own).
+        let new: Option<Record> = if let Some(done) = seen_texture.get(&texture) {
+            *done
+        } else {
+            let new = match op {
+                Op::FromAbove => {
+                    if mapped {
+                        return Err(format!("texture {texture} is laid from above already"));
+                    }
+                    let here = placement::pixels_here(look.kind & 7, corners, &record)
+                        .ok_or("a face with no length or width has no picture to place")?;
+                    Some(placement::with_mapping(
+                        record,
+                        placement::mapping_near(here).0,
+                    ))
+                }
+                Op::Repeat(times) => Some(
+                    if mapped {
+                        placement::world_scaled(record, times)
+                    } else {
+                        placement::scaled(record, times, times)
+                    }
+                    .map_err(str::to_owned)?,
+                ),
+                Op::Shift(share) => {
+                    if mapped {
+                        return Err(format!(
+                            "texture {texture} is laid from the world's x and z: its picture cannot be shifted \
+                             (lay it along the face first)"
+                        ));
+                    }
+                    let window = placement::corners_of(&record);
+                    let extent = |axis: usize| f64::from(window[3][axis].abs_diff(window[0][axis]));
+                    Some(
+                        placement::shifted(
+                            record,
+                            (share[0] * extent(0)).round() as i32,
+                            (share[1] * extent(1)).round() as i32,
+                        )
+                        .map_err(str::to_owned)?,
+                    )
+                }
+                Op::LayAlong if mapped => Some(placement::with_mapping(record, 0)),
+                Op::LayAlong | Op::Turn(_) | Op::Flip { .. } => {
+                    if mapped {
+                        return Err(format!(
+                            "texture {texture} is laid from the world's x and z, so it does not turn with the face: \
+                             \"Lay along the longest edge\" lays it by the face's corners"
+                        ));
+                    }
+                    // The entry the faces have, as it is: an own one by its record.
+                    (usize::from(texture) >= BYTE_TEXTURES).then_some(record)
+                }
+            };
+            seen_texture.insert(texture, new);
+            new
+        };
+        let (order, second) = if matches!(op, Op::Turn(_) | Op::Flip { .. } | Op::LayAlong) {
+            let new = with_orders(op, look, corners)?;
+            (
+                new.kind & 7,
+                if look.second_texture != 0 {
+                    new.second_kind & 7
+                } else {
+                    NO_ORDER
+                },
+            )
+        } else {
+            (NO_ORDER, NO_ORDER)
+        };
+        groups
+            .entry(texture)
+            .or_insert_with(|| (new, Vec::new()))
+            .1
+            .push(PlacedFace {
+                face,
+                order,
+                second_order: second,
+            });
+    }
+    let count = groups.values().map(|(_, f)| f.len()).sum::<usize>();
+    for (texture, (record, faces)) in groups {
+        let kind = kind_of(editor, texture).ok_or("that texture is not in the table")?;
+        editor.ask_mode(HostEditIn::Placed {
+            kind,
+            record: record.as_ref().map(placement::record_hex),
+            faces,
+        });
+    }
+    Ok(format!(
+        "{count} face(s): the picture placed (the mode's document keeps it; the course is built again)"
+    ))
 }
 
 /// The kind of texture `texture` of the stage as it is edited: the game's table, then the textures of

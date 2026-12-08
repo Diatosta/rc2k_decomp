@@ -259,6 +259,9 @@ fn after_entries(
             faces: vec![any_picture(&stage_faces[0]), any_picture(&stage_faces[1])],
             texture: *textures.get(2).expect("the course's table has textures"),
             first_only: false,
+            order: None,
+            second_order: None,
+            record: None,
         })),
         // The picture over a stage face's own, and its opacity at corners of other faces.
         e(Entry::FacesOver(FacesOverText {
@@ -575,7 +578,7 @@ fn the_join_editors_mode_is_one_the_game_takes() {
     let mode = rc2k_joined::editor_mode::mode();
     rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
         .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 16);
+    assert_eq!(mode.kinds.len(), 17);
 }
 
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the

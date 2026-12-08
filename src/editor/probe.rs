@@ -68,6 +68,9 @@ pub enum Request {
     Sections,
     /// The texture put on the selected faces, as a click on it in the browser does.
     Put(u16),
+    /// A texture of the game chosen by its kind, as a click on it in the browser does (a texture the
+    /// course's table lacks is added to it first).
+    Choose(u32),
     /// A picture file added to the stage as a texture, as the browser's "Add it as a texture" does
     /// (the texture chosen last is what it is like).
     AddPicture(String),
@@ -181,6 +184,11 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Put)
             .ok_or_else(|| "a texture number expected".to_owned()),
+        Some("choose") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Choose)
+            .ok_or_else(|| "a texture kind expected".to_owned()),
         Some("addpicture") => words
             .get(1)
             .map(|w| Request::AddPicture((*w).to_owned()))
@@ -410,6 +418,10 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 rc2k_core::stage_edit::image::switches(bytes),
                 corners.join("; ")
             )
+        }
+        Request::Choose(kind) => {
+            super::browser::choose_game_texture(editor, *kind);
+            editor.message.clone()
         }
         Request::AddPicture(path) => {
             editor.add_picture = Some(path.clone());

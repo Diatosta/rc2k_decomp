@@ -341,6 +341,9 @@ pub struct Editor {
     /// A change of how the picture lies on the selected faces, made by the next frame (it reads the
     /// course info for the textures' records).
     pub picture_op: Option<super::picture_ui::Op>,
+    /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
+    /// on the selected faces): chosen when the course built again has it.
+    pub choose_after_build: Option<(u32, bool)>,
     /// The course file as the game holds it.
     pub image: CourseImage,
     pub session: Session,

@@ -543,6 +543,20 @@ fn check_parts(
         }
     }
     check_sheets(parts)?;
+    let table_len = parts.textures.as_ref().map_or(0, Vec::len);
+    for (n, r) in parts.texture_records.iter().enumerate() {
+        let at = r.entry as usize;
+        if at < BYTE_TEXTURES
+            || at >= table_len
+            || parts.texture_records[..n]
+                .iter()
+                .any(|o| o.entry == r.entry)
+        {
+            return Err(bad(format!(
+                "has a record for table entry {at}, which is not one past the first {BYTE_TEXTURES} or is given twice"
+            )));
+        }
+    }
     let mut seen = Vec::new();
     for record in &parts.info_records {
         // A record is a texture kind's: of the pictures the roads' fade sheets are.
@@ -1069,6 +1083,7 @@ mod tests {
                     at: [0, 0],
                 }],
             }],
+            texture_records: Vec::new(),
             info_records: vec![built::InfoRecord {
                 texture: 32_000,
                 record: [1; built::INFO_RECORD_BYTES],

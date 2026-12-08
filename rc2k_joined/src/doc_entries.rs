@@ -12,7 +12,7 @@ use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
     FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText, Side,
-    TextureText,
+    TextureAddText, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -44,6 +44,7 @@ pub const KIND_FACES_OVER: u16 = 13;
 pub const KIND_CORNER_OPACITY: u16 = 14;
 pub const KIND_OBJECT: u16 = 15;
 pub const KIND_LAY: u16 = 16;
+pub const KIND_TEXTURE_ADD: u16 = 17;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -98,6 +99,13 @@ pub const F_SKINS: u16 = 48;
 pub const F_PICTURES: u16 = 49;
 /// The kind of the picture over a face laid's own.
 pub const F_OVER_KIND: u16 = 50;
+/// The corner orders (0 to 7) of a face's own picture and of the one over it.
+pub const F_ORDER: u16 = 51;
+pub const F_ORDER_OVER: u16 = 52;
+/// A texture's info record (hexadecimal).
+pub const F_TEXTURE_RECORD: u16 = 53;
+/// The longest texture record text.
+const TEXTURE_RECORD_CHARS: u16 = 256;
 /// How far from the origin an object may stand, in thousandths of a metre.
 const MOST_PLACE_MM: i32 = 30_000_000;
 /// The longest record text and pictures text.
@@ -495,6 +503,31 @@ fn build_kinds() -> Vec<EntryKind> {
         kind(KIND_LIGHT, "Light of the land", before, 0, light),
         kind(KIND_OBJECT, "Object put on the course", after, 0, object),
         kind(
+            KIND_TEXTURE_ADD,
+            "Texture added to the course's table",
+            after,
+            0,
+            vec![
+                field(
+                    F_TEXTURE_KIND,
+                    "texture",
+                    "Texture (its kind)",
+                    FieldType::Int {
+                        min: 1,
+                        max: MOST_TEXTURE_KIND,
+                    },
+                    true,
+                ),
+                field(
+                    F_TEXTURE_RECORD,
+                    "record",
+                    "Its record laid another way (hexadecimal)",
+                    text(TEXTURE_RECORD_CHARS),
+                    false,
+                ),
+            ],
+        ),
+        kind(
             KIND_LAY,
             "Face laid by a tool",
             after,
@@ -581,6 +614,27 @@ fn build_kinds() -> Vec<EntryKind> {
                     "first_only",
                     "Only the face's own picture",
                     FieldType::Bool,
+                    false,
+                ),
+                field(
+                    F_ORDER,
+                    "order",
+                    "Corner order of the face's own picture",
+                    FieldType::Int { min: 0, max: 7 },
+                    false,
+                ),
+                field(
+                    F_ORDER_OVER,
+                    "second_order",
+                    "Corner order of the picture over it",
+                    FieldType::Int { min: 0, max: 7 },
+                    false,
+                ),
+                field(
+                    F_TEXTURE_RECORD,
+                    "record",
+                    "The texture's record laid another way (hexadecimal)",
+                    text(TEXTURE_RECORD_CHARS),
                     false,
                 ),
             ]
@@ -694,6 +748,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::CornerOpacity(_) => KIND_CORNER_OPACITY,
         Entry::Object(_) => KIND_OBJECT,
         Entry::Lay(_) => KIND_LAY,
+        Entry::TextureAdd(_) => KIND_TEXTURE_ADD,
     }
 }
 
@@ -713,6 +768,7 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_CORNER_OPACITY
             | KIND_OBJECT
             | KIND_LAY
+            | KIND_TEXTURE_ADD
     )
 }
 
@@ -930,6 +986,26 @@ fn corner_texts(v: &[(u16, Value)], most: usize) -> Vec<&str> {
 }
 
 /// The faces' names of the entry's face fields, in order.
+/// A corner order field, when it is there.
+fn order_of(v: &[(u16, Value)], tag: u16) -> Result<Option<u8>, String> {
+    match get(v, tag) {
+        Some(Value::Int(n)) => u8::try_from(*n)
+            .ok()
+            .filter(|&o| o <= 7)
+            .map(Some)
+            .ok_or_else(|| "a corner order is 0 to 7".to_owned()),
+        _ => Ok(None),
+    }
+}
+
+/// A texture's record text, when it is there.
+fn record_text_of(v: &[(u16, Value)]) -> Result<Option<String>, String> {
+    match get(v, F_TEXTURE_RECORD) {
+        Some(Value::Text(t)) => Ok(Some(t.clone())),
+        _ => Ok(None),
+    }
+}
+
 fn faces_of(v: &[(u16, Value)]) -> Result<Vec<FaceRef>, String> {
     corner_texts(v, MOST_FACES)
         .into_iter()
@@ -1033,7 +1109,25 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             if t.first_only {
                 v.push((F_FIRST_ONLY, Value::Bool(true)));
             }
+            if let Some(order) = t.order {
+                v.push((F_ORDER, Value::Int(i32::from(order))));
+            }
+            if let Some(order) = t.second_order {
+                v.push((F_ORDER_OVER, Value::Int(i32::from(order))));
+            }
+            if let Some(record) = &t.record {
+                v.push((F_TEXTURE_RECORD, Value::Text(record.clone())));
+            }
             push_faces(&mut v, &t.faces)?;
+        }
+        Entry::TextureAdd(t) => {
+            v.push((
+                F_TEXTURE_KIND,
+                Value::Int(i32::try_from(t.texture).map_err(|_| "the texture's kind")?),
+            ));
+            if let Some(record) = &t.record {
+                v.push((F_TEXTURE_RECORD, Value::Text(record.clone())));
+            }
         }
         Entry::FacesOver(o) => {
             if let Some(texture) = o.texture {
@@ -1312,6 +1406,9 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                 texture: u32::try_from(int_of(v, F_TEXTURE_KIND, "the texture's kind")?)
                     .map_err(|_| "the texture's kind")?,
                 first_only: matches!(get(v, F_FIRST_ONLY), Some(Value::Bool(true))),
+                order: order_of(v, F_ORDER)?,
+                second_order: order_of(v, F_ORDER_OVER)?,
+                record: record_text_of(v)?,
             };
             entry.edit()?;
             Entry::FacesTexture(entry)
@@ -1462,6 +1559,15 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             };
             lay.edit()?;
             Entry::Lay(lay)
+        }
+        KIND_TEXTURE_ADD => {
+            let entry = TextureAddText {
+                texture: u32::try_from(int_of(v, F_TEXTURE_KIND, "the texture's kind")?)
+                    .map_err(|_| "the texture's kind")?,
+                record: record_text_of(v)?,
+            };
+            entry.edit()?;
+            Entry::TextureAdd(entry)
         }
         other => return Err(format!("no kind {other}")),
     };
@@ -1840,11 +1946,17 @@ mod tests {
                 faces: vec![a.clone(), b.clone()],
                 texture: 32193,
                 first_only: false,
+                order: None,
+                second_order: None,
+                record: None,
             })),
             e(Entry::FacesTexture(FacesTextureText {
                 faces: vec![a.clone()],
                 texture: 32194,
                 first_only: true,
+                order: None,
+                second_order: None,
+                record: None,
             })),
             e(Entry::FacesSwitches(FacesSwitchesText {
                 faces: vec![b.clone()],
@@ -2018,9 +2130,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_sixteen_with_unique_numbers_and_tags() {
+    fn the_kinds_are_seventeen_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 16);
+        assert_eq!(kinds.len(), 17);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2030,7 +2142,7 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 16);
+        assert_eq!(ids.len(), 17);
     }
 
     #[test]

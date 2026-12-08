@@ -41,6 +41,14 @@ pub const MOST_MAP_PLACES: usize = 1 << 16;
 /// The most timed places.
 pub const MOST_TIMED: usize = 256;
 
+/// The info record of one entry of the texture table (past the first 256): the kind's own record
+/// changed to lay its picture another way. `entry` is the entry's place in the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureRecord {
+    pub entry: u32,
+    pub record: [u8; INFO_RECORD_BYTES],
+}
+
 /// An entry of the texture table: the texture's kind (a number of the game's texture table), its
 /// tint and how it animates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -170,6 +178,8 @@ pub struct Parts {
     pub pictures: Vec<ExtraPicture>,
     pub sheets: Vec<Sheet>,
     pub info_records: Vec<InfoRecord>,
+    /// The own records of table entries (`TextureRecord`).
+    pub texture_records: Vec<TextureRecord>,
     pub map: Option<Map>,
     pub timed: Vec<TimedPlace>,
     pub origins: Option<Origins>,
@@ -263,6 +273,15 @@ impl Parts {
             }
             put(block, tag::OUT_INFO, &bytes)?;
         }
+        if !self.texture_records.is_empty() {
+            let mut bytes = Vec::new();
+            count(&mut bytes, self.texture_records.len())?;
+            for r in &self.texture_records {
+                word(&mut bytes, r.entry);
+                bytes.extend_from_slice(&r.record);
+            }
+            put(block, tag::OUT_TEXTURE_RECORDS, &bytes)?;
+        }
         if let Some(map) = &self.map {
             let mut bytes = Vec::new();
             word(&mut bytes, map.width);
@@ -347,6 +366,10 @@ impl Parts {
         }
         if let Some(data) = block.optional(tag::OUT_INFO)? {
             parts.info_records = read_info(data).ok_or(BlockError::BadRecord(tag::OUT_INFO))?;
+        }
+        if let Some(data) = block.optional(tag::OUT_TEXTURE_RECORDS)? {
+            parts.texture_records = read_texture_records(data)
+                .ok_or(BlockError::BadRecord(tag::OUT_TEXTURE_RECORDS))?;
         }
         if let Some(data) = block.optional(tag::OUT_MAP)? {
             parts.map = Some(read_map(data).ok_or(BlockError::BadRecord(tag::OUT_MAP))?);
@@ -513,6 +536,18 @@ fn read_info(data: &[u8]) -> Option<Vec<InfoRecord>> {
         .collect()
 }
 
+fn read_texture_records(data: &[u8]) -> Option<Vec<TextureRecord>> {
+    let (mut f, n) = table(data, 4 + INFO_RECORD_BYTES, MOST_TEXTURES)?;
+    (0..n)
+        .map(|_| {
+            Some(TextureRecord {
+                entry: f.u32()?,
+                record: f.bytes(INFO_RECORD_BYTES)?.try_into().ok()?,
+            })
+        })
+        .collect()
+}
+
 fn read_map(data: &[u8]) -> Option<Map> {
     let mut f = Fields::new(data);
     let (width, height) = (f.u32()?, f.u32()?);
@@ -608,6 +643,10 @@ mod tests {
                     turn: [0, 1, 2, 3],
                     at: [16, 32],
                 }],
+            }],
+            texture_records: alloc::vec![TextureRecord {
+                entry: 257,
+                record: [3; INFO_RECORD_BYTES],
             }],
             info_records: alloc::vec![InfoRecord {
                 texture: 300,

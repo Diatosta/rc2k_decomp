@@ -90,6 +90,9 @@ pub mod course_builder {
     pub const OUT_PLAN_TARGET: u16 = 0x0190;
     /// Output of a plan, once per entry of the document, in its order: as `IN_ENTRY`.
     pub const OUT_PLAN_ENTRY: u16 = 0x0191;
+    /// Output, optional, once: the info records of table entries of the course's own (an entry past
+    /// the first 256 that shows a kind's picture another way: `built::TextureRecord`).
+    pub const OUT_TEXTURE_RECORDS: u16 = 0x0192;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -309,6 +312,7 @@ mod tests {
             OUT_TIMED,
             OUT_ORIGINS,
             OUT_SKIPPED,
+            OUT_TEXTURE_RECORDS,
         ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);

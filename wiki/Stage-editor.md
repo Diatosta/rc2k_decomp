@@ -615,8 +615,7 @@ kind of the game's texture it shows and its info record in hexadecimal), in the 
 loads in the extended course format. A texture holds its picture's coordinates in 8.8 pixels up to 255.99 pixels, so a 256 pixel picture
 can be zoomed into and moved inside but not repeated by Repeat x2 (that is what Lay from above is for; a smaller picture repeats up to
 256 pixels); the button then says so. The table has room for 1024 textures: when it is full the button says so. A face whose picture is laid from the world does not turn or flip (the corners decide nothing):
-Lay along the longest edge puts it back to the corners' layout first. In a course a mod's program builds, the program keeps the looks
-of its faces and the Picture section is refused with that reason.
+Lay along the longest edge puts it back to the corners' layout first. In a course a mod's program builds (the connected rally's join editor) the Picture section makes *Texture of faces* entries of the mode's document (with `order`, `second_order` and, for a picture laid another way, a `record`) and the click on a texture of the game's list that the course's table lacks makes a *Texture added to the course's table* entry; the course built again carries them in its table past the first 256 (the course's own entries lay a kind's picture another way by a record of their own), and the texture is then chosen as on any stage (new faces and walls get it). The mode must take texture edits (the join editor does); another mode that does not refuses the section with that reason.
 
 ### More than 256 textures
 

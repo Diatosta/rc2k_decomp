@@ -169,6 +169,28 @@ pub enum HostEditIn {
         by: [i32; 3],
         turn: Option<i32>,
     },
+    /// Faces given a texture of the course's table by its kind with the picture laid another way:
+    /// `record` is the kind's info record changed (hexadecimal), none for the kind's own; each face
+    /// has the corner orders of its own picture and of the picture over it (`NO_ORDER`: unchanged).
+    Placed {
+        kind: u32,
+        record: Option<String>,
+        faces: Vec<PlacedFace>,
+    },
+    /// A texture of the game's table (by its kind) added to the course's table, with a record of its
+    /// own or not.
+    TextureAdd { kind: u32, record: Option<String> },
+}
+
+/// The corner order that leaves a face's order as it is.
+pub const NO_ORDER: u8 = 255;
+
+/// A face a `Placed` edit acts on and the corner orders it is laid with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacedFace {
+    pub face: u32,
+    pub order: u8,
+    pub second_order: u8,
 }
 
 /// The most faces, and the most objects, one host edit holds (a call may make
@@ -227,6 +249,22 @@ impl TranslateIn {
             } => {
                 out.u8(0).u16(*texture).u32(*kind);
                 write_ids(out, faces);
+            }
+            HostEditIn::Placed {
+                kind,
+                record,
+                faces,
+            } => {
+                out.u8(20).u32(*kind).bool(record.is_some());
+                out.text(record.as_deref().unwrap_or(""));
+                out.count(faces.len());
+                for p in faces {
+                    out.u32(p.face).u8(p.order).u8(p.second_order);
+                }
+            }
+            HostEditIn::TextureAdd { kind, record } => {
+                out.u8(21).u32(*kind).bool(record.is_some());
+                out.text(record.as_deref().unwrap_or(""));
             }
             HostEditIn::Switches { set, clear, faces } => {
                 out.u8(1).u16(*set).u16(*clear);
@@ -314,6 +352,38 @@ impl TranslateIn {
                 kind: f.u32()?,
                 faces: read_ids(f)?,
             },
+            20 => {
+                let kind = f.u32()?;
+                let has = f.bool()?;
+                let text = alloc::string::String::from(f.text()?);
+                let n = usize::from(f.u16()?);
+                if n * 6 > f.left() {
+                    return None;
+                }
+                let faces = (0..n)
+                    .map(|_| {
+                        Some(PlacedFace {
+                            face: f.u32()?,
+                            order: f.u8()?,
+                            second_order: f.u8()?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                HostEditIn::Placed {
+                    kind,
+                    record: has.then_some(text),
+                    faces,
+                }
+            }
+            21 => {
+                let kind = f.u32()?;
+                let has = f.bool()?;
+                let text = alloc::string::String::from(f.text()?);
+                HostEditIn::TextureAdd {
+                    kind,
+                    record: has.then_some(text),
+                }
+            }
             1 => HostEditIn::Switches {
                 set: f.u16()?,
                 clear: f.u16()?,
@@ -768,6 +838,30 @@ mod tests {
                     texture: 216,
                     kind: 32193,
                     faces: vec![4, 5],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Placed {
+                    kind: 32193,
+                    record: Some("ab".repeat(128)),
+                    faces: vec![
+                        PlacedFace {
+                            face: 4,
+                            order: 3,
+                            second_order: NO_ORDER,
+                        },
+                        PlacedFace {
+                            face: 7,
+                            order: NO_ORDER,
+                            second_order: 1,
+                        },
+                    ],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::TextureAdd {
+                    kind: 5808,
+                    record: None,
                 },
             }),
             EditorCallIn::Translate(TranslateIn {

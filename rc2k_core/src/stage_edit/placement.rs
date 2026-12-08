@@ -268,6 +268,11 @@ pub fn pixels_here(order: u8, corners: [Point; 4], record: &Record) -> Option<f6
     (metres > 0.0).then(|| (across + along) / metres)
 }
 
+/// A record as hexadecimal text.
+pub fn record_hex(record: &Record) -> String {
+    record.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The four (u, v) pairs of the record's corners: picture corners 0 to 3, 8.8 pixels each.
 pub fn corners_of(record: &Record) -> [[u16; 2]; 4] {
     std::array::from_fn(|c| {

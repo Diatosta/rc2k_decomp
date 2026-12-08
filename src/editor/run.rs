@@ -735,6 +735,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         picture_path: String::new(),
         add_picture: None,
         picture_op: None,
+        choose_after_build: None,
         image,
         session: Session::new(list, base),
         camera: Camera {
@@ -2439,6 +2440,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
+            super::browser::choose_added(editor);
             editor.refresh_nearby();
             if editor.check_structure {
                 editor.check_structure = false;
