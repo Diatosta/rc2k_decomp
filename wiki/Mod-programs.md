@@ -431,6 +431,15 @@ measured at the feet of the stage's walls (`sides::FootShade`, a fixed place in 
 the two stages' by how far along the road the row is, eased from the stage's own light beside a join), and one more station four metres
 before the wall's foot lets the shade end where the stage's does.
 
+Last of all, whatever walls the finished course has (the stages' kept ones, the road's, a second row's, those at the joins), the
+builder's land at their feet is shaded too (`rc2k_joined::shade`, `shade_feet`): a land face of its own (the ground, or the floor
+behind a wall) that is lit at a corner standing on the foot of a tall tree wall or solid wall (within 0.3 m of it on the plan and 1.5 m
+in height) is given the dark the course has at its feet there (the 35th percentile of the dark corners standing on feet within about
+200 m, the whole course's where there are none near), where it is lighter; the stages' own land is left as it is. A land face
+that a foot crosses with no corner within 3.5 m of the foot (a face too large to have a corner to hold the shade, up to 60 m on a side)
+is cut along the foot's line (at most three cuts to a face, while the course has room for the faces), and the corners the cut puts on
+the foot take the shade. The build's report says how many corners were darkened and faces cut.
+
 Four more rules keep the road's look close to the stages': the floor behind the road's walls takes the land's own light (the middle of
 the stage's land light at no curvature, eased from the stage's measured light beside a join), where it had the one flat light of the
 land beside the road, which is dark where that land is shaded by trees and left a dark field beside a bright one; the last row of the
