@@ -83,14 +83,14 @@ fn axes(corners: [Point; 4]) -> Option<(V2, V2)> {
             mean(minus(p[2], p[0]), minus(p[3], p[1])),
         )
     };
-    let long = |v: V2| v[0].hypot(v[1]);
+    let long = length;
     (long(side) > 0.0 && long(down) > 0.0).then_some((side, down))
 }
 
 /// The face's longest axis: the mean of its opposite edges that is the longer (`Side` when equal).
 pub fn longest_axis(corners: [Point; 4]) -> Option<FaceAxis> {
     let (side, down) = axes(corners)?;
-    let long = |v: V2| v[0].hypot(v[1]);
+    let long = length;
     Some(if long(side) >= long(down) {
         FaceAxis::Side
     } else {
@@ -120,8 +120,13 @@ fn picture_directions(order: u8, side: V2, down: V2) -> (V2, V2) {
     )
 }
 
+/// A vector's length.
+fn length(v: V2) -> f64 {
+    (v[0] * v[0] + v[1] * v[1]).sqrt()
+}
+
 fn unit(v: V2) -> V2 {
-    let n = v[0].hypot(v[1]);
+    let n = length(v);
     [v[0] / n, v[1] / n]
 }
 
@@ -217,13 +222,15 @@ pub fn with_mapping(mut record: Record, mapping: u8) -> Record {
 pub fn mapping_near(pixels_per_metre: f64) -> (u8, u32) {
     // (mapping & 3) + 2 is the shift of the coordinates: pixels a metre = 2 ^ shift.
     const SCALES: [(u8, u32); 4] = [(4, 4), (1, 8), (2, 16), (3, 32)];
-    let wanted = pixels_per_metre.max(f64::MIN_POSITIVE).ln();
+    let wanted = pixels_per_metre.max(f64::MIN_POSITIVE);
+    // The nearest by ratio: how many times larger or smaller, whichever is the larger.
+    let apart = |s: &(u8, u32)| {
+        let have = f64::from(s.1);
+        (have / wanted).max(wanted / have)
+    };
     SCALES
         .into_iter()
-        .min_by(|a, b| {
-            let d = |s: &(u8, u32)| (f64::from(s.1).ln() - wanted).abs();
-            d(a).total_cmp(&d(b))
-        })
+        .min_by(|a, b| apart(a).total_cmp(&apart(b)))
         .expect("four scales")
 }
 
@@ -257,7 +264,7 @@ pub fn pixels_here(order: u8, corners: [Point; 4], record: &Record) -> Option<f6
     let window = corners_of(record);
     let across = f64::from(window[1][0].abs_diff(window[0][0])) / 256.0;
     let along = f64::from(window[2][1].abs_diff(window[0][1])) / 256.0;
-    let metres = u[0].hypot(u[1]) + v[0].hypot(v[1]);
+    let metres = length(u) + length(v);
     (metres > 0.0).then(|| (across + along) / metres)
 }
 

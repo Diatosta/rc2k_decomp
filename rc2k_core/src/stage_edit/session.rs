@@ -12,7 +12,7 @@ use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
 use super::lines::{Line, Made, Owned, face_hash};
 use super::look::{AddedFace, Look, is_object, lights_of, object_yaw, put_lights, turned_object};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
-use crate::race::extended_course::Extras;
+use crate::race::extended_course::{ExtraTexture, Extras};
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,14 +54,29 @@ struct TableStep {
     skins: Vec<(u16, Option<u32>, Option<u32>)>,
     /// Pictures loaded with the stage: (picture, whether it was there, whether it is now).
     pictures: Vec<(u32, bool, bool)>,
+    /// Textures of the stage's own put at the end of the list's (or taken off it again): each with
+    /// whether it was there and whether it is now.
+    textures: Vec<(ExtraTexture, bool, bool)>,
 }
 
 impl TableStep {
+    fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+            && self.skins.is_empty()
+            && self.pictures.is_empty()
+            && self.textures.is_empty()
+    }
+
     fn inverse(&self) -> Self {
         Self {
             slots: self.slots.iter().map(|&(k, b, a)| (k, a, b)).collect(),
             skins: self.skins.iter().map(|&(k, b, a)| (k, a, b)).collect(),
             pictures: self.pictures.iter().map(|&(p, b, a)| (p, a, b)).collect(),
+            textures: self
+                .textures
+                .iter()
+                .map(|(t, b, a)| (t.clone(), *a, *b))
+                .collect(),
         }
     }
 }
@@ -203,6 +218,9 @@ pub enum Changed {
     Looks(Vec<u32>),
     /// The lines (their points and settings) changed; no face did.
     Lines,
+    /// These faces look different now and the textures of the stage's own changed (a face names
+    /// one, or no longer does): the scene is made again to have them, the faces keep their numbers.
+    Textures(Vec<u32>),
 }
 
 /// What building a line did.
@@ -555,6 +573,12 @@ impl Session {
                 .filter(|p| !self.list.object_pictures.contains(p))
                 .map(|&p| (p, false, true))
                 .collect(),
+            textures: tables
+                .textures
+                .iter()
+                .filter(|t| !self.list.textures.contains(t))
+                .map(|t| (t.clone(), false, true))
+                .collect(),
         }
     }
 
@@ -579,7 +603,7 @@ impl Session {
             faces: faces.iter().map(AddedFace::to_bytes).collect(),
         }];
         let set = self.table_step(tables);
-        if !set.slots.is_empty() || !set.skins.is_empty() || !set.pictures.is_empty() {
+        if !set.is_empty() {
             steps.push(Step::Tables(set));
         }
         let mut changes = Vec::new();
@@ -668,6 +692,19 @@ impl Session {
         faces: &[u32],
         change: impl Fn(u32, &FaceBytes, Look) -> Result<Look, EditError>,
     ) -> Result<Changed, EditError> {
+        self.change_looks_adding(image, faces, &[], change)
+    }
+
+    /// `change_looks_each` in the same step as the textures of the stage's own `textures` put in the
+    /// list (those it has already change nothing): the looks may name them (numbered from 256 after
+    /// the list's own).
+    pub fn change_looks_adding(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+        textures: &[ExtraTexture],
+        change: impl Fn(u32, &FaceBytes, Look) -> Result<Look, EditError>,
+    ) -> Result<Changed, EditError> {
         let mut steps = Vec::new();
         for &face in faces {
             let Some(bytes) = image.faces.get(face as usize) else {
@@ -694,7 +731,17 @@ impl Session {
         if steps.is_empty() {
             return Err(EditError::new("nothing changes"));
         }
-        Ok(self.push(image, Step::Looks(steps)))
+        let set = self.table_step(&Extras {
+            textures: textures.to_vec(),
+            ..Extras::default()
+        });
+        if set.is_empty() {
+            return Ok(self.push(image, Step::Looks(steps)));
+        }
+        Ok(self.push(
+            image,
+            Step::Group(vec![Step::Tables(set), Step::Looks(steps)]),
+        ))
     }
 
     /// Sets faces' four corner lights together (one step): each face with the lights it is to have.
@@ -1032,7 +1079,7 @@ impl Session {
             faces: records,
         });
         let set = self.table_step(tables);
-        if !set.slots.is_empty() || !set.skins.is_empty() || !set.pictures.is_empty() {
+        if !set.is_empty() {
             steps.push(Step::Tables(set));
         }
         steps.push(Step::Lines {
@@ -1233,6 +1280,16 @@ impl Session {
                         None => self.list.object_skins.remove(&kind),
                     };
                 }
+                for (texture, _, after) in &tables.textures {
+                    let at = self.list.textures.iter().position(|t| t == texture);
+                    match (after, at) {
+                        (true, None) => self.list.textures.push(texture.clone()),
+                        (false, Some(at)) => {
+                            self.list.textures.remove(at);
+                        }
+                        _ => {}
+                    }
+                }
                 Changed::Structure
             }
             Step::Group(steps) => {
@@ -1240,9 +1297,14 @@ impl Session {
                 // adds or takes faces makes the numbers change.
                 let mut looked: Vec<u32> = Vec::new();
                 let mut structure = false;
+                let mut textures = false;
                 for step in steps {
-                    match self.take(image, step) {
-                        Changed::Looks(faces) => looked.extend(faces),
+                    let changed = self.take(image, step);
+                    match (step, changed) {
+                        (Step::Tables(tables), _) if !tables.textures.is_empty() => {
+                            textures = true;
+                        }
+                        (_, Changed::Looks(faces)) => looked.extend(faces),
                         _ => structure = true,
                     }
                 }
@@ -1251,7 +1313,11 @@ impl Session {
                 } else {
                     looked.sort_unstable();
                     looked.dedup();
-                    Changed::Looks(looked)
+                    if textures {
+                        Changed::Textures(looked)
+                    } else {
+                        Changed::Looks(looked)
+                    }
                 }
             }
             Step::Lights(faces) => {
@@ -1953,5 +2019,39 @@ mod tests {
             .apply_line(&mut image, 1, &made, &Extras::default())
             .unwrap_err();
         assert!(why.0.contains("Fence line 1"), "{}", why.0);
+    }
+
+    #[test]
+    fn looks_changed_with_textures_of_the_stages_own_are_one_step() {
+        let (mut image, mut s) = session();
+        let own = ExtraTexture {
+            kind: 10020,
+            record: Some(Box::new([7; 0x80])),
+            ..ExtraTexture::default()
+        };
+        let before = Look::of(&image.faces[1]);
+        s.change_looks_adding(
+            &mut image,
+            &[1, 2],
+            std::slice::from_ref(&own),
+            |_, _, l| Ok(l.with_first_texture(256)),
+        )
+        .unwrap();
+        assert_eq!(s.list().textures, std::slice::from_ref(&own));
+        assert_eq!(Look::of(&image.faces[2]).texture, 256);
+        // The texture is kept once however many steps name it.
+        s.change_looks_adding(&mut image, &[3], std::slice::from_ref(&own), |_, _, l| {
+            Ok(l.with_first_texture(256))
+        })
+        .unwrap();
+        assert_eq!(s.list().textures.len(), 1);
+        s.undo(&mut image).unwrap();
+        assert_eq!(s.list().textures.len(), 1, "the first step still holds it");
+        s.undo(&mut image).unwrap();
+        assert!(s.list().textures.is_empty());
+        assert_eq!(Look::of(&image.faces[1]), before);
+        s.redo(&mut image).unwrap();
+        assert_eq!(s.list().textures, [own]);
+        assert_eq!(Look::of(&image.faces[1]).texture, 256);
     }
 }
