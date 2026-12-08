@@ -23,6 +23,7 @@ use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_line::{self, Road};
+use rc2k_core::stage_edit::road_sections::{KERBS, RoadSection, SIDEWALKS, Sides};
 use rc2k_core::stage_edit::selection::{Combine, Rect};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -38,6 +39,8 @@ const OTHER: [f32; 4] = [0.75, 0.75, 0.75, 0.6];
 const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// The mark of a point that starts a section of the road.
+const SECTION: [f32; 4] = [1.0, 0.45, 0.9, 1.0];
 /// A fence line that snaps to the ground's corners: its points and the way along the ground's edges.
 const SNAPPED: [f32; 4] = [0.25, 0.9, 1.0, 1.0];
 /// How far apart the curve is drawn, in metres.
@@ -93,6 +96,8 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
+    /// The road line's preview (before Apply): switch and what was built.
+    pub preview: super::road_preview::Preview,
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
@@ -105,10 +110,23 @@ const MAPPING_AT: usize = 0x2D;
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
 /// race at hand, every frame (a read of three small records).
 pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor) {
-    let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+    let Some((Spec::Road(road), sections)) = current(editor).map(|l| {
+        let sections: Vec<u16> = l
+            .points
+            .iter()
+            .filter_map(|p| p.section.map(|s| s.road.texture))
+            .collect();
+        (l.spec, sections)
+    }) else {
         return;
     };
-    let wanted = [road.road.texture, road.verge.texture, road.ground.texture];
+    let mut wanted = vec![road.road.texture, road.verge.texture, road.ground.texture];
+    for t in sections {
+        if !wanted.contains(&t) {
+            wanted.push(t);
+        }
+    }
+    wanted.dedup();
     if wanted
         .iter()
         .all(|t| editor.lines.records.iter().any(|(n, _)| n == t))
@@ -140,8 +158,30 @@ fn world_mapped(editor: &Editor, texture: u16) -> bool {
 /// replaced by a texture of the stage's own with the same picture laid by the face's corners, made
 /// when it is not there already. The verge and the ground keep their pictures: they tile.
 fn turned_road(editor: &mut Editor, road: Road) -> Road {
+    Road {
+        road: turned_look(editor, road.road),
+        ..road
+    }
+}
+
+/// The points of a road line with the road looks of their sections turned as `turned_road` does.
+fn turned_points(editor: &mut Editor, points: &[LinePoint]) -> Vec<LinePoint> {
+    points
+        .iter()
+        .map(|p| LinePoint {
+            section: p.section.map(|s| RoadSection {
+                road: turned_look(editor, s.road),
+                ..s
+            }),
+            ..*p
+        })
+        .collect()
+}
+
+/// `look` with its picture laid by the face's corners if it is laid from the world's x and z.
+fn turned_look(editor: &mut Editor, look: Look) -> Look {
     use rc2k_core::race::extended_course::{ExtraTexture, Traits};
-    let texture = road.road.texture;
+    let texture = look.texture;
     let Some((_, record)) = editor
         .lines
         .records
@@ -149,12 +189,12 @@ fn turned_road(editor: &mut Editor, road: Road) -> Road {
         .find(|(n, _)| *n == texture)
         .filter(|_| world_mapped(editor, texture))
     else {
-        return road;
+        return look;
     };
     let mut record = Box::new(*record);
     record[MAPPING_AT] = 0;
     let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
-        return road;
+        return look;
     };
     let at = editor
         .extras
@@ -170,12 +210,9 @@ fn turned_road(editor: &mut Editor, road: Road) -> Road {
             editor.extras.textures.len() - 1
         });
     let number = (at + rc2k_core::race::faces::BYTE_TEXTURES) as u16;
-    Road {
-        road: rc2k_core::stage_edit::look::Look {
-            texture: number,
-            ..road.road
-        },
-        ..road
+    Look {
+        texture: number,
+        ..look
     }
 }
 
@@ -591,6 +628,30 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .filled(chosen)
                 .thickness(2.0)
                 .build();
+            // A point that starts a section of the road has a diamond round it, and says what the
+            // sidewalks are from there.
+            if let Some(section) = p.section {
+                let d = r * 2.0;
+                list.add_polyline(
+                    vec![
+                        [at[0], at[1] - d],
+                        [at[0] + d, at[1]],
+                        [at[0], at[1] + d],
+                        [at[0] - d, at[1]],
+                    ],
+                    SECTION,
+                )
+                .closed(true)
+                .thickness(2.0 * scale)
+                .build();
+                if mine {
+                    list.add_text(
+                        [at[0] + r * 1.4, at[1] + r * 1.4],
+                        SECTION,
+                        format!("section, sidewalks: {}", section.sidewalks.sides.name()),
+                    );
+                }
+            }
             // A point that fixes its height stands on a stem from the ground, with the height named.
             if let Some(h) = p.height {
                 let below = world(&ground, &LinePoint { height: None, ..*p }, 0.15);
@@ -1221,7 +1282,11 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         return;
     }
     let for_build = turned_road(editor, road);
-    let mut built = match road_line::build(line, &for_build) {
+    let turned = Line {
+        points: turned_points(editor, &line.points),
+        ..line.clone()
+    };
+    let mut built = match road_line::build(&turned, &for_build) {
         Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {}", why.0));
@@ -1234,13 +1299,18 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         .built_from
         .as_ref()
         .map(|was| turned_road(editor, was.road));
+    let was_points = line
+        .built_from
+        .as_ref()
+        .map(|was| turned_points(editor, &was.points));
     let before = line
         .built_from
         .as_ref()
         .zip(was_road)
-        .and_then(|(was, was_road)| {
+        .zip(was_points)
+        .and_then(|((_, was_road), was_points)| {
             let mut old = line.clone();
-            old.points.clone_from(&was.points);
+            old.points = was_points;
             road_line::build(&old, &was_road).ok().map(|b| b.image)
         });
     let old_ground = line
@@ -1786,6 +1856,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
              plus the verge (and a little more); two parts of the road need room for both.",
         );
     }
+    ui.checkbox(
+        "Preview before Apply##roadpreview",
+        &mut editor.lines.preview.on,
+    );
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "A see-through shaded picture of the road, its kerbs and sidewalks, the verges and the ground beside them, as Apply would make them; it follows the line when a point is let go.",
+        );
+    }
+    if editor.lines.preview.on
+        && !line.is_built()
+        && let Some(why) = editor.lines.preview.problem()
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(WARNING, format!("No preview: {why}"));
+    }
     if !editor.carry_notes.is_empty() {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
@@ -2007,6 +2093,9 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if ui.is_mouse_clicked(MouseButton::Right) && ui.is_item_hovered() {
         editor.lines.height = 0.0;
     }
+    if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
+        section_options(ui, editor, line, settings, *k);
+    }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(if road {
         "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
@@ -2017,6 +2106,133 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     } else {
         "Alt+drag or Ctrl+drag a chosen point raises or lowers it."
     });
+}
+
+/// The section in force at point `k` of a road line: the last one that starts at or before it, else
+/// the line's own settings.
+fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
+    line.points
+        .iter()
+        .take(k + 1)
+        .rev()
+        .find_map(|p| p.section)
+        .unwrap_or_else(|| RoadSection::of_road(&road))
+}
+
+/// The chosen point's section of a road line: the button that starts one (from what is in force
+/// there) or its looks, widths and sidewalks, and the button that takes it away.
+fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+    ui.separator();
+    let Some(section) = line.points.get(k).and_then(|p| p.section) else {
+        ui.text_disabled("No section starts at this point: the road is as the point before it (or the line) has it.");
+        if ui.button("Start a section here") {
+            let now = section_in_force(line, road, k);
+            edit(editor, |l, _| {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.section = Some(now);
+                }
+            });
+        }
+        return;
+    };
+    ui.text(format!("A section starts at point {}:", k + 1));
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
+        );
+    }
+    let set = move |editor: &mut Editor, change: &dyn Fn(&mut RoadSection)| {
+        edit(editor, |l, _| {
+            if let Some(s) = l.points.get_mut(k).and_then(|p| p.section.as_mut()) {
+                change(s);
+            }
+        });
+    };
+    {
+        let _id = ui.push_id("section road");
+        look_picker(
+            ui,
+            editor,
+            "Road",
+            "none chosen",
+            section.road,
+            |editor, look| {
+                set(editor, &|s| s.road = look);
+            },
+        );
+    }
+    {
+        let _id = ui.push_id("section verge");
+        look_picker(
+            ui,
+            editor,
+            "Verge",
+            "none chosen",
+            section.verge,
+            |editor, look| {
+                set(editor, &|s| s.verge = look);
+            },
+        );
+    }
+    if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
+        set(editor, &|s| s.half_width = mm);
+    }
+    if let Some(mm) = metres_field(ui, "Verge width (m)##secroadv", section.verge_width) {
+        set(editor, &|s| s.verge_width = mm);
+    }
+    ui.text("Sidewalks:");
+    for sides in Sides::ALL {
+        ui.same_line();
+        if ui.radio_button_bool(
+            format!("{}##secwalks{}", sides.name(), sides.name()),
+            section.sidewalks.sides == sides,
+        ) {
+            set(editor, &|s| {
+                s.sidewalks.sides = sides;
+                // The first time a sidewalk is asked for, its picture runs along the road.
+                if sides != Sides::None && s.sidewalks.look.texture == 0 {
+                    s.sidewalks.look.kind = 4;
+                }
+            });
+        }
+    }
+    if section.sidewalks.sides != Sides::None {
+        if let Some(mm) = metres_field(ui, "Kerb height (m)##seckerb", section.sidewalks.kerb) {
+            set(editor, &|s| s.sidewalks.kerb = mm);
+        }
+        if let Some(mm) = metres_field(ui, "Sidewalk width (m)##secwalkw", section.sidewalks.width)
+        {
+            set(editor, &|s| s.sidewalks.width = mm);
+        }
+        {
+            let _id = ui.push_id("section sidewalk");
+            look_picker(
+                ui,
+                editor,
+                "Sidewalk",
+                "none chosen",
+                section.sidewalks.look,
+                |editor, look| {
+                    set(editor, &|s| s.sidewalks.look = look);
+                },
+            );
+        }
+        ui.text_disabled(format!(
+            "The kerb is {} to {} m high, the sidewalk {} to {} m wide.",
+            f64::from(*KERBS.start()) / 1000.0,
+            f64::from(*KERBS.end()) / 1000.0,
+            f64::from(*SIDEWALKS.start()) / 1000.0,
+            f64::from(*SIDEWALKS.end()) / 1000.0
+        ));
+    }
+    if ui.button("Remove the section") {
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.section = None;
+            }
+        });
+    }
 }
 
 /// A fence's bands above the first, one row each (height in metres, texture), and the button that

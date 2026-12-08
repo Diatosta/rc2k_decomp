@@ -787,6 +787,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
+        hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),
         prefs_bytes: prefs_bytes(race),
         wall_solid: true,
@@ -868,7 +869,14 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
                 origins,
             ),
         };
+        // The opened course has the document's second phase applied, and the faces it adds (objects,
+        // faces laid by a tool) are past the first phase's cell lists: the scene is made again from
+        // the course the editor holds, which lists them.
+        let added = program.is_grown_in(&editor.image);
         editor.program = Some(program.with_tables(tables));
+        if added {
+            editor.reload = true;
+        }
         editor.message = format!(
             "the course of {} was built by the mod's program ({} faces)",
             request.target,

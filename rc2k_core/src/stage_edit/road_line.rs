@@ -7,7 +7,8 @@
 //! point and a run-out after its last. Along it the road is cut across at places a face apart
 //! (closer in bends, so that a bend is not a corner); at each place the cross-section is eight points
 //! (the ground out to a skirt, the verge, the road, the same on the other side) and the faces are
-//! the quadrilaterals between two places. A face never spans more than `MOST_FACE_SPAN` metres, so
+//! the quadrilaterals between two places (a sidewalk on a side adds two points and two bands there: the
+//! kerb's face and the sidewalk's top; `road_sections`). A face never spans more than `MOST_FACE_SPAN` metres, so
 //! that the game finds the ground of a face from the cell the car is in.
 //!
 //! The ground each side is as wide as a bend and the rest of the road leave room for: on the inside of
@@ -26,6 +27,7 @@
 //! course bytes everywhere.
 
 use super::EditError;
+use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
 use super::lines::{Line, LinePoint, curve};
@@ -34,6 +36,7 @@ use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
+use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::route_map::{self, RouteDrawn};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -80,11 +83,10 @@ const MOST_BANK: f64 = 1.0;
 const BANK_MIDDLE: f64 = 0.35;
 /// The most the road may leave a straight chord between two cuts at a crest or a dip, in metres.
 const MOST_SAG: f64 = 0.05;
-/// The cross-section's points a cut has, and its bands (the faces between the points).
+/// The cross-section's points a cut has without sidewalks, and its bands (the faces between the
+/// points).
 const POINTS: usize = 8;
 const BANDS: usize = POINTS - 1;
-/// The band that is the road.
-const ROAD_BAND: usize = 3;
 
 /// What a road line makes: the looks of the road, the verge beside it and the ground beyond, the road's
 /// half width and the verge's width (millimetres), and the metres between two timed places.
@@ -150,10 +152,23 @@ impl Road {
     }
 }
 
+/// What a band of the road's cross-section is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    Ground,
+    Verge,
+    Road,
+    Sidewalk,
+    Kerb,
+}
+
 /// A road line built: the course, the map picture that goes with it, and what there is to tell.
 #[derive(Clone, Debug)]
 pub struct Built {
     pub image: CourseImage,
+    /// What each of the course's first faces (the road's, cut by cut) is, by face number; the faces
+    /// after them are the route's and the cameras' markers.
+    pub bands: Vec<Band>,
     /// The packed map file (`route_map`).
     pub map: Vec<u8>,
     /// The road's length between the start line and the finish line, in metres.
@@ -380,13 +395,21 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
 }
 
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
+/// A way along the road where its sections change is cut twice (the end of the stretch before it and
+/// the start of the next, which have their own looks and layout), and a cut never lies beyond one.
 fn cuts(
     centre: &Centre,
     profile: &Profile,
+    sections: &Along,
     from: f64,
     to: f64,
     step: f64,
 ) -> Result<Vec<f64>, EditError> {
+    let breaks: Vec<f64> = sections
+        .breaks()
+        .into_iter()
+        .filter(|&b| b > from && b < to)
+        .collect();
     let mut out = vec![from];
     while out[out.len() - 1] < to - 1.0e-9 {
         let s = out[out.len() - 1];
@@ -401,9 +424,21 @@ fn cuts(
         if sag > 0.0 {
             reach = reach.min((8.0 * MOST_SAG / sag).sqrt());
         }
+        // A ramp is cut finely so that it is not a step.
+        if let Some(fine) = sections.ease_step(s) {
+            reach = reach.min(fine);
+        }
         let mut next = s + reach.max(LEAST_CUT);
         if next > to - LEAST_CUT * 0.5 {
             next = to;
+        }
+        let at_break = breaks
+            .iter()
+            .copied()
+            .find(|&b| b > s + 1.0e-9 && b <= next);
+        if let Some(b) = at_break {
+            next = b;
+            out.push(b);
         }
         out.push(next);
         if out.len() > MOST_CUTS {
@@ -463,6 +498,166 @@ enum Limit {
     Near(f64, f64),
 }
 
+/// The middle of the stretch cut `i` is in, which is the road's one stretch with one set of looks
+/// and one layout (a cut at a break is two, the end of one stretch and the start of the next).
+fn stretch_middle(along: &[f64], i: usize) -> f64 {
+    if i + 1 < along.len() && along[i + 1] > along[i] {
+        (along[i] + along[i + 1]) / 2.0
+    } else if i > 0 {
+        (along[i - 1] + along[i]) / 2.0
+    } else {
+        along[i]
+    }
+}
+
+/// The way along the road of each point of the line (as many as the points; fewer if the line's
+/// curve does not pass through one, which it always does).
+fn point_ways(points: &[LinePoint], centre: &Centre) -> Vec<f64> {
+    let mut out = Vec::with_capacity(points.len());
+    let mut vertex = 0;
+    for p in points {
+        let place = p.metres();
+        while vertex < centre.poly.len() && centre.poly[vertex] != place {
+            vertex += 1;
+        }
+        let Some(&way) = centre.along.get(vertex) else {
+            break;
+        };
+        out.push(way);
+    }
+    out
+}
+
+/// The way along the road of each point that starts a section, with the section.
+fn section_ways(points: &[LinePoint], centre: &Centre) -> Vec<(f64, RoadSection)> {
+    point_ways(points, centre)
+        .into_iter()
+        .zip(points)
+        .filter_map(|(way, p)| p.section.map(|s| (way, s)))
+        .collect()
+}
+
+/// What a road line has at one of its points: the height there, whether the point fixes it, the
+/// way along the road and the road's cross-section (looks and measures, in metres): a point that
+/// starts a section has the section's whole measures, not the ones the ease has reached there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointFacts {
+    pub height: f64,
+    pub fixed: bool,
+    pub way: f64,
+    pub cross: Cross,
+}
+
+/// What road line `line` (with the settings `road`) has at its point `k`; none for a point that is
+/// not there or a line that has no road (all its points in one place).
+pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
+    let points: Vec<LinePoint> = line
+        .points
+        .iter()
+        .map(|p| LinePoint { smooth: true, ..*p })
+        .collect();
+    let centre = Centre::new(curve(&points))?;
+    let profile = profile_of(&points, &centre);
+    let way = *point_ways(&points, &centre).get(k)?;
+    let sections = Along::new(road, &section_ways(&points, &centre));
+    Some(PointFacts {
+        height: profile.at(way),
+        fixed: points[k].height.is_some(),
+        way,
+        // The section that starts at the point is the one it is in.
+        cross: sections.at(
+            if points[k].section.is_some() {
+                way + EASE
+            } else {
+                way
+            },
+            way + 1.0e-6,
+        ),
+    })
+}
+
+/// The points of a cut across the road, from the one side's outer edge to the other's, as the
+/// distance along the cross-section (positive to the right of the way) and the height above the
+/// stage's flat ground, with the look of each band between two and which band is the road.
+struct Layout {
+    points: Vec<(f64, f64)>,
+    looks: Vec<(Look, Band)>,
+    road_band: usize,
+}
+
+/// The cross-section at a cut: `inner` is where each side's verge ends and the ground begins,
+/// `ground` the width of each side's ground and `level` the road's height. A side with a sidewalk
+/// has the kerb's face standing on the road's edge and the sidewalk's top at the kerb's height; its
+/// verge and ground begin from that height.
+fn cross_section(
+    cross: &Cross,
+    ground_look: Look,
+    inner: [f64; 2],
+    ground: [f64; 2],
+    level: f64,
+) -> Layout {
+    // One side from the road's edge outwards: the distance, the height, and the look of the band
+    // that ends at each point (the road's for the edge itself, where no band ends: it is not used).
+    let side = |n: usize| -> Vec<(f64, f64, Look, Band)> {
+        let walk = cross.sides[n];
+        let shoulder = if walk.present {
+            level + walk.kerb
+        } else {
+            level
+        };
+        // The ground eases from the verge's height to the stage's flat height at the skirt's edge,
+        // by no more than a bank.
+        let most = MOST_BANK * ground[n];
+        let out = -(shoulder.clamp(-most, most));
+        let mut points = vec![(cross.half, level, cross.road, Band::Road)];
+        if walk.present {
+            let kerb = Look {
+                kind: walk.look.kind | TWO_SIDED,
+                ..walk.look
+            };
+            points.push((cross.half, level + walk.kerb, kerb, Band::Kerb));
+            points.push((cross.half + walk.width, shoulder, walk.look, Band::Sidewalk));
+        }
+        points.push((inner[n], shoulder, cross.verge, Band::Verge));
+        points.push((
+            inner[n] + ground[n] / 2.0,
+            shoulder + out * BANK_MIDDLE,
+            ground_look,
+            Band::Ground,
+        ));
+        points.push((
+            inner[n] + ground[n],
+            shoulder + out,
+            ground_look,
+            Band::Ground,
+        ));
+        points
+    };
+    let (positive, negative) = (side(0), side(1));
+    let mut points = Vec::with_capacity(positive.len() + negative.len());
+    let mut looks = Vec::with_capacity(positive.len() + negative.len() - 1);
+    // The negative side from its outer edge in (the band at each point is the one beyond it).
+    for k in (0..negative.len()).rev() {
+        points.push((-negative[k].0, negative[k].1));
+        if k > 0 {
+            looks.push((negative[k].2, negative[k].3));
+        }
+    }
+    let road_band = looks.len();
+    looks.push((cross.road, Band::Road));
+    for (k, &(distance, up, look, band)) in positive.iter().enumerate() {
+        points.push((distance, up));
+        if k > 0 {
+            looks.push((look, band));
+        }
+    }
+    Layout {
+        points,
+        looks,
+        road_band,
+    }
+}
+
 /// The first-timed checkpoints: the start line, the splits and the finish line.
 fn timed_places(
     span: usize,
@@ -503,9 +698,6 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     if let Some(why) = line.problem() {
         return Err(EditError::new(why));
     }
-    let half = f64::from(road.half_width) / MM;
-    let verge = f64::from(road.verge_width) / MM;
-    let inner = half + verge;
     let points: Vec<LinePoint> = line
         .points
         .iter()
@@ -514,6 +706,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     let centre = Centre::new(curve(&points))
         .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
     let profile = profile_of(&points, &centre);
+    let sections = Along::new(road, &section_ways(&points, &centre));
     let length = centre.total;
     let span = (length / CHECKPOINT_STEP).round() as usize;
     if !(LEAST_SPAN..=MOST_SPAN).contains(&span) {
@@ -527,8 +720,26 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     let count = RUN_UP + span + RUN_OUT + 1;
     let from = -(RUN_UP as f64) * step;
     let to = length + RUN_OUT as f64 * step;
-    let along = cuts(&centre, &profile, from, to, step)?;
+    let along = cuts(&centre, &profile, &sections, from, to, step)?;
     let n = along.len();
+    // The road at each cut: its looks and measures, and how far out each side's verge begins.
+    let cross: Vec<Cross> = (0..n)
+        .map(|i| sections.at(along[i], stretch_middle(&along, i)))
+        .collect();
+    let inner: Vec<[f64; 2]> = cross
+        .iter()
+        .map(|c| {
+            std::array::from_fn(|side| {
+                let walk = if c.sides[side].present {
+                    c.sides[side].width
+                } else {
+                    0.0
+                };
+                c.half + walk + c.verge_width
+            })
+        })
+        .collect();
+    let widest: Vec<f64> = inner.iter().map(|w| w[0].max(w[1])).collect();
     // The road's height at each cut, and the grade: the steepest place is refused, named.
     let rise: Vec<f64> = along.iter().map(|&s| profile.at(s)).collect();
     let mut steepest = (0.0f64, 0.0f64);
@@ -572,15 +783,16 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
             }
         }
     }
-    let reach_most = inner + SKIRT;
+    let reach_all = widest.iter().copied().fold(0.0, f64::max) + SKIRT;
     let squares = Squares::new(&places);
     let mid: Vec<f64> = along.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
-    let least_between = 2.0 * (inner + LEAST_GROUND) + 8.0;
     for i in 0..n {
+        let reach_most = widest[i] + SKIRT;
+        let least_between = 2.0 * (widest[i] + LEAST_GROUND) + 8.0;
         // The nearest other part of the road each side (the side the part lies on has the room cut).
         let a = side_of(ways[i]);
         let mut nearest: [Option<(f64, f64)>; 2] = [None, None];
-        for j in squares.near(places[i], 2.0 * reach_most + 8.0) {
+        for j in squares.near(places[i], 2.0 * reach_all + 8.0) {
             let way = (along[i] - mid[j]).abs();
             if way < least_between {
                 continue;
@@ -607,6 +819,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     for i in 0..n {
         for side in 0..2 {
             let (cap, why) = room[i][side];
+            let inner = inner[i][side];
             if cap < inner + LEAST_GROUND {
                 return Err(EditError::new(match why {
                     Limit::Bend(radius) => format!(
@@ -623,11 +836,12 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
                     Limit::Free => format!("{label}: no room for the road at {:.0} m", along[i]),
                 }));
             }
-            ground[i][side] = (cap.min(reach_most) - inner).clamp(LEAST_GROUND, SKIRT);
+            ground[i][side] = (cap.min(inner + SKIRT) - inner).clamp(LEAST_GROUND, SKIRT);
         }
     }
-    // The cross-sections: the offsets of the eight points, the one side's ground (positive) and
-    // the other's (negative) as wide as each cut has room for.
+    // The cross-sections: the points of each cut (eight, and two more for each side that has a
+    // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
+    // room for.
     let mut image = CourseImage {
         header: header(),
         points: Vec::with_capacity(n * POINTS + 2 * count + 4 * count / CAMERA_EVERY),
@@ -641,62 +855,57 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
             (p[1] * unit_fixed).round() as i32,
         ]
     };
+    // Where each cut's points and the faces after it begin, and which of those is the road.
+    let mut first_point = Vec::with_capacity(n);
+    let mut layouts: Vec<Layout> = Vec::with_capacity(n);
     for i in 0..n {
         let a = side_of(ways[i]);
-        let (gp, gn) = (ground[i][0], ground[i][1]);
-        let offsets = [
-            -(inner + gn),
-            -(inner + gn / 2.0),
-            -inner,
-            -half,
-            half,
-            inner,
-            inner + gp / 2.0,
-            inner + gp,
-        ];
-        // The road and its verge are level across; the ground eases from the verge's height to the
-        // stage's flat height at the skirt's edge, by no more than a bank.
-        let level = rise[i] - f64::from(HEIGHT);
-        let bank = |width: f64| {
-            let most = MOST_BANK * width;
-            -(level.clamp(-most, most))
-        };
-        let (out_n, out_p) = (bank(gn), bank(gp));
-        let ups = [
-            level + out_n,
-            level + out_n * BANK_MIDDLE,
-            level,
-            level,
-            level,
-            level,
-            level + out_p * BANK_MIDDLE,
-            level + out_p,
-        ];
-        for (o, up) in offsets.into_iter().zip(ups) {
+        let layout = cross_section(
+            &cross[i],
+            road.ground,
+            inner[i],
+            ground[i],
+            rise[i] - f64::from(HEIGHT),
+        );
+        first_point.push(image.points.len());
+        for &(o, up) in &layout.points {
             image.points.push(fixed(
                 [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
                 up,
             ));
         }
+        layouts.push(layout);
     }
-    let looks = [
-        road.ground,
-        road.ground,
-        road.verge,
-        road.road,
-        road.verge,
-        road.ground,
-        road.ground,
-    ];
+    // The face that is the road after each cut (none after the last, or between the two cuts at
+    // one place).
+    let mut road_face: Vec<Option<u32>> = vec![None; n];
+    let mut bands: Vec<Band> = Vec::with_capacity((n - 1) * BANDS);
     for (i, &way) in along.iter().enumerate().take(n - 1) {
-        for (band, &look) in looks.iter().enumerate() {
-            let at = |cut: usize, k: usize| (cut * POINTS + k) as u32;
-            let corners = [
+        if along[i + 1] == way {
+            // The end of one stretch and the start of the next, at one place: no faces between.
+            continue;
+        }
+        let layout = &layouts[i];
+        debug_assert_eq!(layout.looks.len(), layouts[i + 1].looks.len());
+        for (band, &(look, what)) in layout.looks.iter().enumerate() {
+            let at = |cut: usize, k: usize| (first_point[cut] + k) as u32;
+            let mut corners = [
                 at(i, band + 1),
                 at(i + 1, band + 1),
                 at(i, band),
                 at(i + 1, band),
             ];
+            let place = |c: u32| image.points[c as usize];
+            // A band with no width where a ramp starts or ends is a triangle (or nothing).
+            match (
+                place(corners[0]) == place(corners[2]),
+                place(corners[1]) == place(corners[3]),
+            ) {
+                (true, true) => continue,
+                (true, false) => corners = [corners[1], corners[3], corners[2], corners[2]],
+                (false, true) => corners = [corners[0], corners[1], corners[2], corners[2]],
+                (false, false) => {}
+            }
             let face = AddedFace::new(plain(look), corners, None).to_bytes();
             let bound = |axis: usize| {
                 let xs: Vec<i32> = corners
@@ -712,14 +921,19 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
                     way.clamp(0.0, length)
                 )));
             }
+            if band == layout.road_band {
+                road_face[i] = Some(image.faces.len() as u32);
+            }
+            bands.push(what);
             image.faces.push(face);
         }
     }
     // The route: the checkpoints of both ways, at `step` metres apart along the road.
     let checkpoint_way = |k: usize| (k as f64 - RUN_UP as f64) * step;
+    // The road's face under a way along (the one after the last cut at or before it).
     let road_face_under = |s: f64| -> u32 {
         let cut = along.partition_point(|&a| a <= s).clamp(1, n - 1) - 1;
-        (cut * BANDS + ROAD_BAND) as u32
+        road_face[cut].unwrap_or(0)
     };
     let timed = timed_places(span, length, step, f64::from(road.split_every) / MM)?;
     let chain_places: Vec<V2> = (0..count).map(|k| centre.at(checkpoint_way(k))).collect();
@@ -798,6 +1012,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     )?;
     Ok(Built {
         image,
+        bands,
         map,
         length,
         span,
@@ -1528,6 +1743,391 @@ mod tests {
             h = (h ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3);
         }
         assert_eq!((a.len(), h), GOLDEN_HILLS, "the hills' course changed");
+    }
+
+    // ---- sections ----
+
+    fn section_look(texture: u16) -> Look {
+        Look {
+            kind: 4,
+            texture,
+            ..Look::default()
+        }
+    }
+
+    /// Tarmac with both sidewalks: a half width of 5 m, a verge of 1 m, sidewalks 2 m wide with a
+    /// kerb of 150 mm.
+    fn town() -> RoadSection {
+        RoadSection {
+            road: section_look(0x45),
+            verge: section_look(0x51),
+            half_width: 5000,
+            verge_width: 1000,
+            sidewalks: super::super::road_sections::Sidewalks {
+                sides: super::super::road_sections::Sides::Both,
+                kerb: 150,
+                width: 2000,
+                look: section_look(0x60),
+            },
+        }
+    }
+
+    /// A straight road along x with the town between its second and third point: gravel, tarmac
+    /// with sidewalks from x = 200 to x = 400, gravel again.
+    fn gravel_town_gravel() -> Line {
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+        l.points[1].section = Some(town());
+        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        l
+    }
+
+    /// The cuts across the road at a way along x (the points of the image at that x, as (z, up)).
+    fn cut_at(image: &CourseImage, x: f64, from: usize) -> Vec<(f64, f64)> {
+        let at: Vec<usize> = (from..image.points.len())
+            .take_while(|&k| k < image.points.len())
+            .filter(|&k| (metres(image, k as u32)[0] - x).abs() < 1.0e-3)
+            .collect();
+        at.iter()
+            .map(|&k| {
+                let m = metres(image, k as u32);
+                (m[2], m[1] - f64::from(HEIGHT))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_section_with_sidewalks_makes_the_kerb_and_the_sidewalk_between_the_road_and_the_verge() {
+        let made = built(&gravel_town_gravel());
+        let image = &made.image;
+        assert_eq!(course_problem(&image.pack()), None);
+        // A cut in the middle of the town: 12 points; the road's edges at +-5 m with the kerb's top
+        // above each, the sidewalks to +-7 m at the kerb's height, the verge to +-8 m.
+        let cut = cut_at(image, 300.0, 0);
+        let mut z: Vec<(f64, f64)> = cut.clone();
+        z.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        assert_eq!(z.len(), 12, "{z:?}");
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0e-3;
+        let expected = [
+            (-8.0, 0.15),
+            (-7.0, 0.15),
+            (-5.0, 0.0),
+            (-5.0, 0.15),
+            (5.0, 0.0),
+            (5.0, 0.15),
+            (7.0, 0.15),
+            (8.0, 0.15),
+        ];
+        for (zz, up) in expected {
+            assert!(
+                z.iter().any(|p| near(p.0, zz) && near(p.1, up)),
+                "no point at {zz}, {up}: {z:?}"
+            );
+        }
+        // The kerb's face stands on the road's edge: upright, two-sided, with the sidewalk's picture,
+        // and the faces under it have no wall bits (the car climbs it as a step).
+        let kerbs: Vec<&[u8; 64]> = image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == 0x60 && f[0] & 8 != 0)
+            .collect();
+        assert!(!kerbs.is_empty());
+        for face in &kerbs {
+            // Upright across the road: every corner at one distance from the middle (where the
+            // road is its full width: the ramps widen it).
+            let c = image.corners(face);
+            let whole = c.iter().all(|p| {
+                let x = f64::from(p[0]) / f64::from(UNIT);
+                (212.0..=400.0).contains(&x)
+            });
+            assert!(!whole || c.iter().all(|p| p[2] == c[0][2]), "{c:?}");
+            assert_eq!(Look::of(face).switches & 0xC00, 0, "no wall bits");
+        }
+        let tops: Vec<&[u8; 64]> = image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == 0x60 && f[0] & 8 == 0)
+            .collect();
+        assert!(!tops.is_empty());
+    }
+
+    #[test]
+    fn the_looks_change_at_a_cut_across_and_nothing_of_the_town_is_outside_it() {
+        let made = built(&gravel_town_gravel());
+        let image = &made.image;
+        let x_of = |face: &[u8; 64]| -> (f64, f64) {
+            let xs: Vec<f64> = image
+                .corners(face)
+                .iter()
+                .map(|p| f64::from(p[0]) / f64::from(UNIT))
+                .collect();
+            (
+                xs.iter().copied().fold(f64::MAX, f64::min),
+                xs.iter().copied().fold(f64::MIN, f64::max),
+            )
+        };
+        let mut roads = (f64::MAX, f64::MIN);
+        let mut gravel = Vec::new();
+        for face in image.faces.iter().filter(|f| is_drawn(f)) {
+            let (low, high) = x_of(face);
+            match Look::of(face).texture {
+                0x45 => roads = (roads.0.min(low), roads.1.max(high)),
+                0x44 => gravel.push((low, high)),
+                _ => {}
+            }
+        }
+        // The tarmac road begins at x = 200 exactly and ends at x = 400 exactly.
+        assert!(
+            (roads.0 - 200.0).abs() < 1.0e-3 && (roads.1 - 400.0).abs() < 1.0e-3,
+            "{roads:?}"
+        );
+        // No gravel road face lies in the town.
+        assert!(
+            gravel
+                .iter()
+                .all(|&(low, high)| high <= 200.001 || low >= 399.999)
+        );
+        // The sidewalks are there from x = 200 to x = 412 at the most (the ramp out), and nowhere else.
+        let mut walks = (f64::MAX, f64::MIN);
+        for face in image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == 0x60)
+        {
+            let (low, high) = x_of(face);
+            walks = (walks.0.min(low), walks.1.max(high));
+        }
+        assert!((walks.0 - 200.0).abs() < 1.0e-3, "{walks:?}");
+        assert!(walks.1 > 411.9 && walks.1 < 412.1, "{walks:?}");
+    }
+
+    #[test]
+    fn the_kerb_and_the_widths_ease_in_and_out_over_a_ramp() {
+        let made = built(&gravel_town_gravel());
+        let image = &made.image;
+        // The kerb's height at the sidewalk's outer point of each cut along the way in, growing from
+        // nothing at x = 200 to the whole at x = 212, never falling.
+        let mut kerb_at: Vec<(f64, f64)> = Vec::new();
+        for face in image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == 0x60 && f[0] & 8 != 0)
+        {
+            for p in image.corners(face) {
+                let (x, up, z) = (
+                    f64::from(p[0]) / f64::from(UNIT),
+                    f64::from(p[1]) / f64::from(UNIT) - f64::from(HEIGHT),
+                    f64::from(p[2]) / f64::from(UNIT),
+                );
+                if z < 0.0 && up > 1.0e-6 && !kerb_at.iter().any(|k| k.0 == x) {
+                    kerb_at.push((x, up));
+                }
+            }
+        }
+        kerb_at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let rising: Vec<&(f64, f64)> = kerb_at.iter().filter(|k| k.0 < 212.0 - 1.0e-6).collect();
+        assert!(rising.len() >= 3, "a ramp of several cuts: {kerb_at:?}");
+        assert!(rising.windows(2).all(|w| w[1].1 >= w[0].1 - 1.0e-9));
+        assert!(rising[0].1 < 0.1, "starts low: {rising:?}");
+        // The half width eases from 4 m to 5 m: the tarmac's edge at the first cut is 4 m out, at
+        // x = 212 it is 5 m.
+        let edge = |x: f64| {
+            image
+                .faces
+                .iter()
+                .filter(|f| is_drawn(f) && Look::of(f).texture == 0x45)
+                .flat_map(|f| image.corners(f))
+                .filter(|p| (f64::from(p[0]) / f64::from(UNIT) - x).abs() < 1.0e-3)
+                .map(|p| (f64::from(p[2]) / f64::from(UNIT)).abs())
+                .fold(0.0, f64::max)
+        };
+        assert!((edge(200.0) - 4.0).abs() < 1.0e-3, "{}", edge(200.0));
+        assert!((edge(212.0) - 5.0).abs() < 1.0e-3, "{}", edge(212.0));
+        assert!((edge(300.0) - 5.0).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn a_line_with_a_section_is_a_course_the_game_runs_and_the_road_has_no_gap_in_it() {
+        let l = gravel_town_gravel();
+        let made = built(&l);
+        let file = made.image.pack();
+        assert_eq!(course_problem(&file), None);
+        let again = CourseImage::parse(&file).unwrap();
+        let all: Vec<u32> = (0..again.faces.len() as u32).collect();
+        let open = super::super::gaps::gaps(&again, (300.0, 0.0), 400.0, &all);
+        // Only the ground's outer edge and the run-up's and run-out's ends are open: nothing within
+        // the road, the kerbs, the sidewalks and the verges.
+        let inside: Vec<_> = open
+            .iter()
+            .filter(|g| {
+                (g.from[2].abs() < 9.0 && g.to[2].abs() < 9.0)
+                    && g.from[0] > 0.0
+                    && g.from[0] < 600.0
+            })
+            .collect();
+        assert!(inside.is_empty(), "{inside:?}");
+        // The route's markers stand on faces that exist and are the road.
+        let chain = route(&again, CHAIN);
+        assert_eq!(chain.len(), RUN_UP + made.span + RUN_OUT + 1);
+        for &n in &chain {
+            let under = dword(&again.faces[n as usize], super::super::new_stage::NAMED) as usize;
+            let look = Look::of(&again.faces[under]);
+            assert!(matches!(look.texture, 0x44 | 0x45), "{look:?}");
+        }
+    }
+
+    #[test]
+    fn a_road_with_one_sidewalk_has_it_on_that_side_only() {
+        use super::super::road_sections::Sides;
+        for (sides, side) in [(Sides::Right, 1.0), (Sides::Left, -1.0)] {
+            let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
+            let mut section = town();
+            section.sidewalks.sides = sides;
+            l.points[1].section = Some(section);
+            let made = built(&l);
+            let cut = cut_at(&made.image, 300.0, 0);
+            assert_eq!(cut.len(), 10, "{cut:?}");
+            // The sidewalk's outer edge at the kerb's height is on the chosen side of the road.
+            let raised = cut
+                .iter()
+                .filter(|p| p.1 > 0.1)
+                .map(|p| p.0)
+                .collect::<Vec<_>>();
+            assert!(raised.iter().all(|&z| z * side > 0.0), "{raised:?}");
+        }
+    }
+
+    #[test]
+    fn a_section_is_the_lines_looks_where_the_lines_own_settings_say() {
+        // A section equal to the line's own settings with no sidewalks makes the road the same as
+        // having none, but for the cuts at its start.
+        let mut l = line(&[(0, 0), (200, 0), (400, 0)]);
+        l.points[1].section = Some(RoadSection::of_road(&settings()));
+        let with = built(&l);
+        let without = built(&line(&[(0, 0), (200, 0), (400, 0)]));
+        let drawn = |b: &Built| {
+            let mut roads: Vec<[i32; 3]> = b
+                .image
+                .faces
+                .iter()
+                .filter(|f| is_drawn(f) && Look::of(f).texture == 0x44)
+                .flat_map(|f| b.image.corners(f))
+                .collect();
+            roads.sort_unstable();
+            roads.dedup();
+            roads
+        };
+        assert_eq!(drawn(&with).first(), drawn(&without).first());
+        assert!(with.image.faces.len() >= without.image.faces.len());
+    }
+
+    #[test]
+    fn sections_round_trip_through_the_edit_lists_text_and_old_lines_read_unchanged() {
+        let mut l = gravel_town_gravel();
+        l.made_for = Some(l.fingerprint());
+        let text = toml::to_string(&super::super::lines::LineText::of(&l)).unwrap();
+        assert!(text.contains("sidewalks"), "{text}");
+        let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..0).unwrap(), l);
+        // A line with no section writes none, and a text written before sections reads as it did.
+        let plain = line(&[(0, 0), (200, 0)]);
+        let text = toml::to_string(&super::super::lines::LineText::of(&plain)).unwrap();
+        assert!(!text.contains("section"), "{text}");
+        // Its check number does not change with the section code.
+        let mut with = plain.clone();
+        with.points[0].section = Some(town());
+        assert_ne!(plain.fingerprint(), with.fingerprint());
+        let mut kerbed = with.clone();
+        if let Some(s) = kerbed.points[0].section.as_mut() {
+            s.sidewalks.kerb = 160;
+        }
+        assert_ne!(with.fingerprint(), kerbed.fingerprint());
+    }
+
+    #[test]
+    fn a_section_that_cannot_make_a_road_is_a_problem_of_the_line() {
+        let mut l = gravel_town_gravel();
+        assert!(l.problem().is_none());
+        if let Some(s) = l.points[1].section.as_mut() {
+            s.sidewalks.width = 100;
+        }
+        assert!(
+            l.problem().unwrap().contains("point 2"),
+            "{:?}",
+            l.problem()
+        );
+    }
+
+    #[test]
+    fn a_points_height_and_width_are_told() {
+        let l = gravel_town_gravel();
+        let first = point_facts(&l, &settings(), 0).unwrap();
+        assert_eq!((first.height, first.fixed, first.way), (10.0, false, 0.0));
+        assert_eq!(first.cross.half, 4.0);
+        // A point that starts a section has the section's measures.
+        let town_point = point_facts(&l, &settings(), 1).unwrap();
+        assert_eq!(town_point.way, 200.0);
+        assert_eq!(town_point.cross.half, 5.0);
+        assert!(town_point.cross.sides[0].present);
+        assert_eq!(town_point.cross.sides[1].width, 2.0);
+        // The road is back to its own after the last section.
+        assert_eq!(point_facts(&l, &settings(), 3).unwrap().cross.half, 4.0);
+        assert_eq!(point_facts(&l, &settings(), 4), None);
+        let mut high = l.clone();
+        high.points[2].height = Some(12_500);
+        let facts = point_facts(&high, &settings(), 2).unwrap();
+        assert_eq!((facts.height, facts.fixed), (12.5, true));
+    }
+
+    #[test]
+    fn applying_a_road_with_sections_again_keeps_the_hand_work_on_its_ground() {
+        use super::super::road_carry::carry_work;
+        // The stage as the line made it, with one ground face given another picture by hand.
+        let line = gravel_town_gravel();
+        let reference = built(&line).image;
+        let mut stage = reference.clone();
+        let ground = settings().ground;
+        let edited = stage
+            .faces
+            .iter()
+            .position(|f| {
+                is_drawn(f) && Look::of(f) == ground && {
+                    let c = stage.corners(f);
+                    c.iter().all(|p| {
+                        let x = f64::from(p[0]) / f64::from(UNIT);
+                        (300.0..330.0).contains(&x)
+                    })
+                }
+            })
+            .expect("a ground face in the town");
+        let changed = Look {
+            texture: 0x58,
+            ..ground
+        };
+        changed.put(&mut stage.faces[edited]);
+        // The line changed (a higher kerb, wider sidewalks): the new stage keeps the change on
+        // the new face under the same place.
+        let mut again = line.clone();
+        if let Some(s) = again.points[1].section.as_mut() {
+            s.sidewalks.kerb = 220;
+            s.sidewalks.width = 3000;
+        }
+        let mut new = built(&again).image;
+        let carried = carry_work(&stage, &|_| false, &reference, (ground, ground), &mut new);
+        assert!(!carried.unfit, "{carried:?}");
+        assert!(carried.looks >= 1, "{carried:?}");
+        assert!(carried.unplaced.is_empty(), "{carried:?}");
+        let kept = new
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == 0x58)
+            .count();
+        assert!(kept >= 1);
+    }
+
+    #[test]
+    fn a_road_with_sections_is_made_the_same_bytes_every_time() {
+        let a = built(&gravel_town_gravel()).image.pack();
+        assert_eq!(a, built(&gravel_town_gravel()).image.pack());
     }
 
     /// The length and the check number of the hills' packed course.

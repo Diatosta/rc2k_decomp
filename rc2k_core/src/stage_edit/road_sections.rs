@@ -1,0 +1,470 @@
+//! Sections of a road line: a point of the line may start a section that sets, from there on, the
+//! road's look, the verge's look, the road's half width, the verge's width and the sidewalks (none,
+//! the left, the right or both sides, with a kerb height, a sidewalk width and a look). Points with
+//! no section keep what the line itself sets (`Road`); the first section on the line's first point is
+//! what the run-up before it has too.
+//!
+//! Between two sections the measures (the widths, the kerb and the sidewalk) ease over a short run
+//! that begins where the later section does (`EASE` metres, or less where the next section begins
+//! sooner); the looks change in one cut across the road where the later section begins. A kerb and
+//! its sidewalk grow from nothing over that run and shrink to nothing over the next, so a kerb starts
+//! and ends with a ramp.
+//!
+//! The way along is the road's own (metres from its first point); everything is worked out with the
+//! four basic operations, so the same line makes the same bytes everywhere.
+
+use super::look::Look;
+use super::road_line::Road;
+use serde::{Deserialize, Serialize};
+
+/// Millimetres in a metre.
+const MM: f64 = 1000.0;
+/// The metres over which a section's measures ease in from the section before it, at the most.
+pub const EASE: f64 = 12.0;
+/// The cuts across the road an ease has, at least.
+const EASE_CUTS: f64 = 4.0;
+/// The kerb heights a sidewalk may have, and its widths, in millimetres.
+pub const KERBS: std::ops::RangeInclusive<i32> = 20..=400;
+pub const SIDEWALKS: std::ops::RangeInclusive<i32> = 500..=8000;
+
+/// The sides of the road a sidewalk is on, as a driver along the road sees them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sides {
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+impl Sides {
+    pub const ALL: [Sides; 4] = [Sides::None, Sides::Left, Sides::Right, Sides::Both];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Sides::None => "none",
+            Sides::Left => "left",
+            Sides::Right => "right",
+            Sides::Both => "both",
+        }
+    }
+
+    /// Whether the side (0 the positive offsets, the driver's right; 1 the left) has a sidewalk.
+    pub fn has(self, side: usize) -> bool {
+        matches!(
+            (self, side),
+            (Sides::Both, _) | (Sides::Right, 0) | (Sides::Left, 1)
+        )
+    }
+}
+
+/// The sidewalks of a section: where, how high the kerb is, how wide the sidewalk is (millimetres)
+/// and what it looks like (its top and the kerb's face).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sidewalks {
+    pub sides: Sides,
+    pub kerb: i32,
+    pub width: i32,
+    pub look: Look,
+}
+
+impl Default for Sidewalks {
+    fn default() -> Self {
+        Self {
+            sides: Sides::None,
+            kerb: 150,
+            width: 2000,
+            look: Look::default(),
+        }
+    }
+}
+
+/// What a section sets from its point on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoadSection {
+    pub road: Look,
+    pub verge: Look,
+    pub half_width: i32,
+    pub verge_width: i32,
+    pub sidewalks: Sidewalks,
+}
+
+impl RoadSection {
+    /// The section that is what a line's own settings are (no sidewalks).
+    pub fn of_road(road: &Road) -> Self {
+        Self {
+            road: road.road,
+            verge: road.verge,
+            half_width: road.half_width,
+            verge_width: road.verge_width,
+            sidewalks: Sidewalks::default(),
+        }
+    }
+
+    /// Why the section cannot be built, if it cannot (`label` names the section).
+    pub fn problem(&self, label: &str) -> Option<String> {
+        for (name, look) in [("road", self.road), ("verge", self.verge)] {
+            if look.texture == 0 {
+                return Some(format!("{label}: choose the {name}'s picture first"));
+            }
+        }
+        if !super::road_line::HALF_WIDTHS.contains(&self.half_width) {
+            return Some(format!(
+                "{label}: the road's half width is {} mm, it must be {} to {}",
+                self.half_width,
+                super::road_line::HALF_WIDTHS.start(),
+                super::road_line::HALF_WIDTHS.end()
+            ));
+        }
+        if !super::road_line::VERGES.contains(&self.verge_width) {
+            return Some(format!(
+                "{label}: the verge is {} mm wide, it must be {} to {}",
+                self.verge_width,
+                super::road_line::VERGES.start(),
+                super::road_line::VERGES.end()
+            ));
+        }
+        let walks = &self.sidewalks;
+        if walks.sides != Sides::None {
+            if walks.look.texture == 0 {
+                return Some(format!("{label}: choose the sidewalk's picture first"));
+            }
+            if !KERBS.contains(&walks.kerb) {
+                return Some(format!(
+                    "{label}: the kerb is {} mm high, it must be {} to {}",
+                    walks.kerb,
+                    KERBS.start(),
+                    KERBS.end()
+                ));
+            }
+            if !SIDEWALKS.contains(&walks.width) {
+                return Some(format!(
+                    "{label}: the sidewalk is {} mm wide, it must be {} to {}",
+                    walks.width,
+                    SIDEWALKS.start(),
+                    SIDEWALKS.end()
+                ));
+            }
+        }
+        None
+    }
+}
+
+/// One side of the road at a place: whether the layout has a sidewalk there, and its measures in
+/// metres (all nothing at the start of a ramp).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SideCross {
+    pub present: bool,
+    pub kerb: f64,
+    pub width: f64,
+    pub look: Look,
+}
+
+/// The road's cross-section at a place: the looks and the measures in metres. The sides are the
+/// positive offsets (0, the driver's right) and the negative ones (1, the left).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cross {
+    pub road: Look,
+    pub verge: Look,
+    pub half: f64,
+    pub verge_width: f64,
+    pub sides: [SideCross; 2],
+}
+
+/// A section's place along the road and how far its ease runs.
+#[derive(Clone, Copy, Debug)]
+struct Start {
+    way: f64,
+    section: RoadSection,
+    ease: f64,
+}
+
+/// The sections of a road along its way.
+#[derive(Clone, Debug)]
+pub struct Along {
+    /// What the road is before the first section: the line's own settings, or the first section
+    /// when it starts at the first point.
+    base: RoadSection,
+    starts: Vec<Start>,
+}
+
+/// The share of the way through an ease: smooth, level at both ends.
+fn smooth(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn mix(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+impl Along {
+    /// The sections of a road whose own settings are `road`, as `(way, section)` ascending along
+    /// the road (sections at one place keep the last).
+    pub fn new(road: &Road, found: &[(f64, RoadSection)]) -> Self {
+        let mut base = RoadSection::of_road(road);
+        let mut list: Vec<(f64, RoadSection)> = Vec::new();
+        for &(way, section) in found {
+            match list.last_mut() {
+                Some(last) if way - last.0 < 1.0e-6 => last.1 = section,
+                _ => list.push((way, section)),
+            }
+        }
+        if let Some(&(way, section)) = list.first()
+            && way < 1.0e-6
+        {
+            base = section;
+            list.remove(0);
+        }
+        let starts = (0..list.len())
+            .map(|k| Start {
+                way: list[k].0,
+                section: list[k].1,
+                ease: list
+                    .get(k + 1)
+                    .map_or(EASE, |next| (next.0 - list[k].0).min(EASE)),
+            })
+            .collect();
+        Self { base, starts }
+    }
+
+    /// Whether there is no section at all (the road is what the line's settings make).
+    pub fn is_plain(&self) -> bool {
+        self.starts.is_empty() && self.base.sidewalks.sides == Sides::None
+    }
+
+    /// The most a cut across the road may be from the next where `s` is within a section's ease (a
+    /// few cuts to a ease, so that a ramp is not a step), if it is.
+    pub fn ease_step(&self, s: f64) -> Option<f64> {
+        self.starts
+            .iter()
+            .find(|st| st.ease > 0.0 && s >= st.way - 1.0e-9 && s < st.way + st.ease - 1.0e-9)
+            .map(|st| st.ease / EASE_CUTS)
+    }
+
+    /// The ways the road changes at, ascending: where each section starts and where its ease ends.
+    /// A cut across the road is laid at each of them.
+    pub fn breaks(&self) -> Vec<f64> {
+        let mut out: Vec<f64> = Vec::new();
+        for start in &self.starts {
+            out.push(start.way);
+            if start.ease > 0.0 {
+                out.push(start.way + start.ease);
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out.dedup_by(|a, b| (*a - *b).abs() < 1.0e-6);
+        out
+    }
+
+    /// The road at the way `s` as it is in the stretch whose middle is `piece_mid` (the same way at
+    /// a break is the end of one stretch and the start of the next, with their own looks).
+    pub fn at(&self, s: f64, piece_mid: f64) -> Cross {
+        let k = self.starts.partition_point(|st| st.way <= piece_mid);
+        let (before, now, ease_from) = match k {
+            0 => (self.base, self.base, f64::NEG_INFINITY),
+            _ => {
+                let st = &self.starts[k - 1];
+                let before = if k == 1 {
+                    self.base
+                } else {
+                    self.starts[k - 2].section
+                };
+                (before, st.section, st.way)
+            }
+        };
+        let ease = if k == 0 { 0.0 } else { self.starts[k - 1].ease };
+        let t = if ease > 0.0 {
+            smooth(((s - ease_from) / ease).clamp(0.0, 1.0))
+        } else {
+            1.0
+        };
+        let easing = k > 0 && piece_mid < ease_from + ease;
+        let side = |n: usize| -> SideCross {
+            let (a, b) = (&before.sidewalks, &now.sidewalks);
+            let (has_a, has_b) = (a.sides.has(n), b.sides.has(n));
+            let measure = |w: &Sidewalks, has: bool| {
+                if has {
+                    (f64::from(w.kerb) / MM, f64::from(w.width) / MM)
+                } else {
+                    (0.0, 0.0)
+                }
+            };
+            let (ka, wa) = measure(a, has_a);
+            let (kb, wb) = measure(b, has_b);
+            SideCross {
+                present: has_b || (easing && has_a),
+                kerb: mix(ka, kb, t),
+                width: mix(wa, wb, t),
+                look: if has_b { b.look } else { a.look },
+            }
+        };
+        Cross {
+            road: now.road,
+            verge: now.verge,
+            half: mix(
+                f64::from(before.half_width) / MM,
+                f64::from(now.half_width) / MM,
+                t,
+            ),
+            verge_width: mix(
+                f64::from(before.verge_width) / MM,
+                f64::from(now.verge_width) / MM,
+                t,
+            ),
+            sides: [side(0), side(1)],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn look(texture: u16) -> Look {
+        Look {
+            kind: 4,
+            texture,
+            ..Look::default()
+        }
+    }
+
+    fn road() -> Road {
+        Road {
+            road: look(1),
+            verge: look(2),
+            ground: look(3),
+            half_width: 4000,
+            verge_width: 3000,
+            split_every: 240_000,
+        }
+    }
+
+    fn town() -> RoadSection {
+        RoadSection {
+            road: look(10),
+            verge: look(11),
+            half_width: 5000,
+            verge_width: 1000,
+            sidewalks: Sidewalks {
+                sides: Sides::Both,
+                kerb: 150,
+                width: 2000,
+                look: look(12),
+            },
+        }
+    }
+
+    #[test]
+    fn without_sections_the_road_is_the_lines() {
+        let along = Along::new(&road(), &[]);
+        assert!(along.is_plain());
+        assert!(along.breaks().is_empty());
+        let c = along.at(123.0, 123.0);
+        assert_eq!((c.road, c.verge), (look(1), look(2)));
+        assert_eq!((c.half, c.verge_width), (4.0, 3.0));
+        assert!(!c.sides[0].present && !c.sides[1].present);
+    }
+
+    #[test]
+    fn a_section_changes_the_looks_at_its_cut_and_eases_the_measures() {
+        let along = Along::new(&road(), &[(100.0, town())]);
+        assert_eq!(along.breaks(), vec![100.0, 100.0 + EASE]);
+        // Before it: the line's own.
+        let before = along.at(100.0, 99.0);
+        assert_eq!((before.road, before.half), (look(1), 4.0));
+        assert!(!before.sides[0].present);
+        // At its start the looks are the section's and the measures the old ones, with the
+        // sidewalks present and nothing of them yet.
+        let start = along.at(100.0, 101.0);
+        assert_eq!((start.road, start.verge), (look(10), look(11)));
+        assert_eq!((start.half, start.verge_width), (4.0, 3.0));
+        for s in start.sides {
+            assert!(s.present && s.kerb == 0.0 && s.width == 0.0);
+            assert_eq!(s.look, look(12));
+        }
+        // Half way: between; after the ease: the section's own.
+        let half = along.at(100.0 + EASE / 2.0, 101.0);
+        assert_eq!(half.half, 4.5);
+        assert_eq!(half.sides[0].kerb, 0.075);
+        let after = along.at(100.0 + EASE, 100.0 + EASE + 1.0);
+        assert_eq!((after.half, after.verge_width), (5.0, 1.0));
+        assert_eq!((after.sides[1].kerb, after.sides[1].width), (0.15, 2.0));
+    }
+
+    #[test]
+    fn a_kerb_ends_with_a_ramp_and_keeps_its_picture_while_it_does() {
+        let plain = RoadSection::of_road(&road());
+        let along = Along::new(&road(), &[(100.0, town()), (300.0, plain)]);
+        let in_ease = along.at(306.0, 301.0);
+        assert!(in_ease.sides[0].present);
+        assert_eq!(in_ease.sides[0].kerb, 0.075);
+        assert_eq!(
+            in_ease.sides[0].look,
+            look(12),
+            "the old picture shrinks away"
+        );
+        assert_eq!(in_ease.road, look(1), "the road's look changed at the cut");
+        let after = along.at(330.0, 320.0);
+        assert!(!after.sides[0].present && !after.sides[1].present);
+    }
+
+    #[test]
+    fn sides_are_the_drivers() {
+        let one = |sides| RoadSection {
+            sidewalks: Sidewalks {
+                sides,
+                ..town().sidewalks
+            },
+            ..town()
+        };
+        let right = Along::new(&road(), &[(0.0, one(Sides::Right))]).at(50.0, 50.0);
+        assert!(right.sides[0].present && !right.sides[1].present);
+        let left = Along::new(&road(), &[(0.0, one(Sides::Left))]).at(50.0, 50.0);
+        assert!(!left.sides[0].present && left.sides[1].present);
+    }
+
+    #[test]
+    fn a_section_on_the_first_point_is_what_the_run_up_has_too() {
+        let along = Along::new(&road(), &[(0.0, town())]);
+        assert!(along.breaks().is_empty());
+        let c = along.at(-50.0, -50.0);
+        assert_eq!((c.road, c.half), (look(10), 5.0));
+        assert!(c.sides[0].present);
+        assert_eq!((c.sides[0].kerb, c.sides[0].width), (0.15, 2.0));
+    }
+
+    #[test]
+    fn sections_close_together_ease_over_the_gap_and_one_place_keeps_the_last() {
+        let along = Along::new(
+            &road(),
+            &[(100.0, town()), (104.0, RoadSection::of_road(&road()))],
+        );
+        assert_eq!(along.breaks(), vec![100.0, 104.0, 116.0]);
+        let same = Along::new(
+            &road(),
+            &[(100.0, RoadSection::of_road(&road())), (100.0, town())],
+        );
+        assert_eq!(same.at(200.0, 200.0).road, look(10));
+    }
+
+    #[test]
+    fn a_section_must_make_a_road() {
+        assert_eq!(town().problem("s"), None);
+        let mut s = town();
+        s.sidewalks.kerb = 5;
+        assert!(s.problem("s").unwrap().contains("kerb"));
+        s = town();
+        s.sidewalks.look.texture = 0;
+        assert!(s.problem("s").unwrap().contains("sidewalk's picture"));
+        s = town();
+        s.half_width = 100;
+        assert!(s.problem("s").unwrap().contains("half width"));
+        // Without sidewalks their measures do not matter.
+        s = town();
+        s.sidewalks = Sidewalks::default();
+        assert_eq!(s.problem("s"), None);
+    }
+}

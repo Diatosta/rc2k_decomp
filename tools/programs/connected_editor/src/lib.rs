@@ -21,13 +21,16 @@ use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
     FacesSwitchesText, FacesTextureText, LayText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
-    MergeText, OBJECT_KIND,
+    MergeText, OBJECT_KIND, SculptText,
 };
+use rc2k_joined::sculpt_edit::{self, SculptMove};
 use rc2k_joined::joins::ObjectText;
 use rc2k_joined::{Direction, join_doc};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
-use rc2k_program::editor::calls::{DocParseIn, EditorCallIn, HostEditIn, OpenIn, TranslateIn};
+use rc2k_program::editor::calls::{
+    DocParseIn, EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn,
+};
 use rc2k_program::editor::circle::round;
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ParsedEntry, entries_reply, ops_reply};
@@ -302,8 +305,8 @@ fn faces_near(place: [i32; 3]) -> Result<Vec<FaceRecord>, String> {
     Ok(faces)
 }
 
-/// Of `faces` (near `place`), those with a corner at it and which corner it is of each, as the game
-/// numbers them; the points of the corners are in `points`.
+/// Of `faces` (near `place`), their corners at it, as the game numbers them (a face whose corners
+/// were brought together has two or more at one place); the points of the corners are in `points`.
 fn corners_at(
     place: [i32; 3],
     faces: Vec<FaceRecord>,
@@ -311,12 +314,24 @@ fn corners_at(
 ) -> Vec<(FaceRecord, usize)> {
     let mut found = Vec::new();
     for f in faces {
-        let corners = corners_of(&f);
-        if let Some(k) = corners.iter().position(|c| points.get(*c) == Some(place)) {
-            found.push((f, k));
+        for (k, c) in corners_of(&f).iter().enumerate() {
+            if points.get(*c) == Some(place) {
+                found.push((f, k));
+            }
         }
     }
     found
+}
+
+/// `here` (a place's corners) with one corner of each face: what a merge joins.
+fn one_of_each_face(here: &[(FaceRecord, usize)]) -> Vec<(FaceRecord, usize)> {
+    let mut out: Vec<(FaceRecord, usize)> = Vec::new();
+    for (f, k) in here {
+        if !out.iter().any(|(g, _)| g.number == f.number) {
+            out.push((*f, *k));
+        }
+    }
+    out
 }
 
 /// Points of the course the command has asked for.
@@ -576,6 +591,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::PutObject(object) => put_object(object),
         HostEditIn::ObjectsAway { at } => objects_away(at),
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
+        HostEditIn::Sculpted { moves } => sculpted(moves),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
@@ -682,6 +698,43 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
             ops,
         },
         status(format!("{n} object(s) moved"), false),
+    ])
+}
+
+/// The ground a Sculpt stroke moved: entries of the places moved and how far, as many as the text
+/// of each holds, told as one step.
+fn sculpted(moves: &[SculptedPlace]) -> Result<Vec<Op>, String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut list: Vec<SculptMove> = moves
+        .iter()
+        .map(|m| SculptMove {
+            key: sculpt_edit::key_of(m.at),
+            dy: m.dy,
+        })
+        // Two points within a hundredth of a metre of each other are one place.
+        .filter(|m| m.dy != 0 && seen.insert(m.key))
+        .collect();
+    if list.is_empty() {
+        return Err("the stroke moved nothing".into());
+    }
+    // Near places together: the distances in the text are short.
+    list.sort_by_key(|m| (m.key[0], m.key[2], m.key[1]));
+    let mut ops = Vec::new();
+    for run in sculpt_edit::split(&list, sculpt_edit::MOST_CHARS) {
+        ops.push(entry_op(
+            Entry::Sculpt(SculptText {
+                data: sculpt_edit::encode(&run),
+            }),
+            &[],
+        )?);
+    }
+    let n = list.len();
+    Ok(vec![
+        Op::Group {
+            label: "sculpt ground".into(),
+            ops,
+        },
+        status(format!("{n} place(s) of ground sculpted"), false),
     ])
 }
 
@@ -817,7 +870,12 @@ fn merge(token: u32) -> Result<Vec<Op>, String> {
     }
     let numbered: Vec<Vec<CornerAt>> = places
         .iter()
-        .map(|(here, _)| here.iter().map(|(f, k)| (f.number as usize, *k)).collect())
+        .map(|(here, _)| {
+            one_of_each_face(here)
+                .iter()
+                .map(|(f, k)| (f.number as usize, *k))
+                .collect()
+        })
         .collect();
     let groups = merge_places(&numbered);
     if groups.is_empty() {

@@ -13,7 +13,8 @@ use rc2k_core::stage_edit::lines::{Made, Spec};
 use rc2k_core::stage_edit::look::{AddedFace, Look, is_object, object_yaw};
 use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_program::editor::calls::{
-    HostEditIn, LaidFace, MOST_LAID, MOST_OBJECTS, PutObject, SwitchChange,
+    HostEditIn, LaidFace, MOST_LAID, MOST_OBJECTS, MOST_SCULPTED, PutObject, SculptedPlace,
+    SwitchChange,
 };
 use rc2k_program::editor::mode::HostEdits;
 use rc2k_program::editor::ops::Op;
@@ -658,6 +659,38 @@ fn laid_face(
 /// Whether the open mode takes the edits of tools that add faces.
 pub(super) fn takes_faces(editor: &Editor) -> bool {
     editor.mode_takes(HostEdits::ADD_FACES)
+}
+
+/// The points a Sculpt stroke moved (`targets`: the point and the place it goes to), said to the mode
+/// as the places moved and how far up each went. They are shown where they go until the course the
+/// mode builds shows them.
+pub(super) fn sculpted(editor: &mut Editor, targets: &[(u32, Point)]) {
+    let mut moves: Vec<SculptedPlace> = Vec::new();
+    for &(point, to) in targets {
+        let Some(&from) = editor.image.points.get(point as usize) else {
+            continue;
+        };
+        let dy = to[1].saturating_sub(from[1]);
+        if dy != 0 && !moves.iter().any(|m| m.at == from) {
+            moves.push(SculptedPlace { at: from, dy });
+        }
+    }
+    if moves.is_empty() {
+        editor.message = "not sculpted: the stroke moved nothing".to_owned();
+        return;
+    }
+    if moves.len() > MOST_SCULPTED {
+        editor.refuse(format!(
+            "not sculpted: the stroke moves {} places, {MOST_SCULPTED} at most (a smaller circle)",
+            moves.len()
+        ));
+        return;
+    }
+    editor.settle_points(targets);
+    let count = moves.len();
+    editor.ask_mode(HostEditIn::Sculpted { moves });
+    editor.message = format!("sculpted {count} place(s) (Ctrl+Z takes the stroke back)");
+    editor.refusal = None;
 }
 
 /// Whether the open mode takes the edits of objects.

@@ -12,6 +12,7 @@ use super::{help, item_panel};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::camera_view;
+use rc2k_program::editor::mode::HostEdits;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
 /// for (13 pixels); they grow with the font and never take more than a share of the display.
@@ -127,6 +128,9 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::mod_overlays::draw(o, ui, &screen, editor);
         super::sections_ui::overlay(ui, &screen, editor);
         overlay(ui, &screen, editor);
+        super::hover::update(ui, &screen, editor);
+        super::road_preview::refresh(editor);
+        super::road_preview::draw(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
         super::ghost::draw(ui, &screen, editor);
         super::sculpt::draw(ui, &screen, editor);
@@ -199,7 +203,10 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 (Tool::Line, "Lines", "5"),
                 (Tool::Sculpt, "Sculpt", "6"),
             ] {
-                let off = (tool == Tool::Sculpt && editor.program.is_some()).then_some(
+                let off = (tool == Tool::Sculpt
+                    && editor.program.is_some()
+                    && !editor.mode_takes(HostEdits::MOVE_CORNERS))
+                .then_some(
                     "a course a mod's program builds is changed by the mode's own entries, not by moving its points",
                 );
                 let chosen = super::greyed::unless(ui, off, || {
@@ -614,6 +621,17 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
             } else {
                 ui.text_colored(colour, fitted(ui, line, wide));
             }
-            ui.text_disabled(fitted(ui, &tool_keys(editor), wide));
+            // The place under the mouse and the chosen road point at the right, the keys in the rest.
+            let place = super::hover::text(editor);
+            let room = if place.is_empty() {
+                wide
+            } else {
+                (wide - ui.calc_text_size(&place)[0] - ui.current_font_size() * 2.0).max(0.0)
+            };
+            ui.text_disabled(fitted(ui, &tool_keys(editor), room));
+            if !place.is_empty() {
+                ui.same_line_with_pos((wide - ui.calc_text_size(&place)[0]).max(0.0));
+                ui.text_colored(STATUS, place);
+            }
         });
 }
