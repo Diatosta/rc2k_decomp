@@ -67,6 +67,9 @@ const FACE_ROOM: usize = 64;
 const POINT_ROOM: usize = 24;
 /// The most faces one command works on.
 const MOST_FACES: usize = 12;
+/// The most faces of a strip one collapse works on (its places are asked for in as many
+/// questions as the call allows).
+const MOST_STRIP_FACES: usize = 48;
 /// The most faces one of the editor's own edits (a texture from the list, the switches) is made
 /// entries of: the faces are asked for in a few questions, and each entry names a dozen of them.
 const MOST_TRANSLATED: usize = 96;
@@ -970,8 +973,8 @@ fn collapse(token: u32, numbers: &[u32]) -> Result<Vec<Op>, String> {
     if numbers.is_empty() {
         return Err("pick a face first".into());
     }
-    if numbers.len() > MOST_FACES {
-        return Err(format!("pick {MOST_FACES} faces at most"));
+    if numbers.len() > MOST_STRIP_FACES {
+        return Err(format!("pick {MOST_STRIP_FACES} faces at most"));
     }
     let records = faces(numbers)?;
     let mut points = Points::default();
