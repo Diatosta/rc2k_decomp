@@ -245,6 +245,16 @@ pub fn keep_source(key: (u32, bool, u32), image: Arc<Image>) {
         .insert(key, image);
 }
 
+/// A mod's document as the program is given it: a model or a picture another mod adds, which the
+/// file names by its id (`pack/crate`, `@pack/checker`), as the number it has while the mods in force
+/// are. Any other file, and any text that is not a document, is as it is.
+fn numbered_document(bytes: Vec<u8>) -> Vec<u8> {
+    let numbered = std::str::from_utf8(&bytes).ok().and_then(|text| {
+        rc2k_core::stage_edit::document::text::numbered(text, &crate::mods::assets())
+    });
+    numbered.map_or(bytes, String::into_bytes)
+}
+
 /// The files a course builder reads: the game's, and the mod's own under `programs/`.
 pub(crate) struct BuilderFiles {
     pub(crate) own: crate::mods::OwnReader,
@@ -254,6 +264,11 @@ impl Files for BuilderFiles {
     fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
         if key.starts_with("programs/") {
             let bytes = (self.own)(key).map_err(|_| FileError::NotFound)?;
+            let bytes = if key.ends_with(".toml") {
+                numbered_document(bytes)
+            } else {
+                bytes
+            };
             return if bytes.len() as u64 > most {
                 Err(FileError::TooBig)
             } else {
