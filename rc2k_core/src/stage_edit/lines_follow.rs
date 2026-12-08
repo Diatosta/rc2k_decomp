@@ -20,6 +20,38 @@ const CELL: f64 = 8.0;
 const DETOUR: f64 = 4.0;
 const SLACK: f64 = 30.0;
 
+/// The corner of `corners` (number and place in metres) that a line of sight passes nearest to, within
+/// `reach` metres of the line, among those `seen` says can be seen from the eye (a corner behind or
+/// under the ground the line meets is not one): what a click on a corner means, whatever the height
+/// the corner stands at. The line starts at `eye` and goes along `way` (a unit vector); a corner
+/// behind the eye does not count. A tie goes to the nearer, then the lower number.
+pub fn nearest_to_ray(
+    corners: &[(u32, [f64; 3])],
+    eye: [f64; 3],
+    way: [f64; 3],
+    reach: f64,
+    seen: &dyn Fn(u32, [f64; 3]) -> bool,
+) -> Option<u32> {
+    let mut near: Vec<(f64, f64, u32, [f64; 3])> = corners
+        .iter()
+        .filter_map(|&(k, p)| {
+            let to = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+            let along = to[0] * way[0] + to[1] * way[1] + to[2] * way[2];
+            let square = to[0] * to[0] + to[1] * to[1] + to[2] * to[2];
+            let off = (square - along * along).max(0.0).sqrt();
+            (along > 0.0 && off <= reach).then_some((off, along, k, p))
+        })
+        .collect();
+    near.sort_by(|a, b| {
+        a.0.total_cmp(&b.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(a.2.cmp(&b.2))
+    });
+    near.into_iter()
+        .find(|&(_, _, k, p)| seen(k, p))
+        .map(|c| c.2)
+}
+
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
@@ -122,6 +154,37 @@ impl CornerGraph {
             }
         }
         best.map(|(_, k)| (k, self.at[&k]))
+    }
+
+    /// Every corner within `reach` metres, on the ground plan (height ignored), of the stretch from
+    /// `from` to `to`: the candidates for `nearest_to_ray`, which then weighs the heights.
+    pub fn corners_along(&self, from: [f64; 2], to: [f64; 2], reach: f64) -> Vec<u32> {
+        let (low, high) = (
+            cell([from[0].min(to[0]) - reach, from[1].min(to[1]) - reach]),
+            cell([from[0].max(to[0]) + reach, from[1].max(to[1]) + reach]),
+        );
+        let stretch = [to[0] - from[0], to[1] - from[1]];
+        let length2 = stretch[0] * stretch[0] + stretch[1] * stretch[1];
+        let mut found = Vec::new();
+        for i in low.0..=high.0 {
+            for j in low.1..=high.1 {
+                for &k in self.index.get(&(i, j)).into_iter().flatten() {
+                    let at = self.at[&k];
+                    let t = if length2 < 1.0e-12 {
+                        0.0
+                    } else {
+                        (((at[0] - from[0]) * stretch[0] + (at[1] - from[1]) * stretch[1])
+                            / length2)
+                            .clamp(0.0, 1.0)
+                    };
+                    let nearest = [from[0] + stretch[0] * t, from[1] + stretch[1] * t];
+                    if distance(at, nearest) <= reach {
+                        found.push(k);
+                    }
+                }
+            }
+        }
+        found
     }
 
     /// The corners along the cheapest way over edges from corner `from` to corner `to`, both
@@ -332,5 +395,46 @@ mod tests {
         // Corner to corner over the grid's edges: 2 steps, 3 places (the border's edges, which one face
         // has, are not walls' places).
         assert_eq!(n, 3, "{:?}", followed.places);
+    }
+
+    #[test]
+    fn a_click_takes_the_corner_the_line_of_sight_passes_nearest_that_can_be_seen() {
+        // The eye 10 m south of the corners looks north, slightly down: corner 1 stands 2 m up on a
+        // bank (the click is on it), corner 2 lies on the ground behind it, 3 is just under 1.
+        let eye = [0.0, 10.0, -10.0];
+        let way = [0.0, 0.0, 1.0];
+        let corners = [
+            (1, [0.0, 10.2, 0.0]),
+            (2, [0.5, 8.0, 3.0]),
+            (3, [0.0, 9.0, 0.0]),
+            (4, [0.0, 10.0, -20.0]),
+        ];
+        assert_eq!(
+            nearest_to_ray(&corners, eye, way, 3.0, &|_, _| true),
+            Some(1)
+        );
+        // Not seen: the next nearest to the line.
+        assert_eq!(
+            nearest_to_ray(&corners, eye, way, 3.0, &|k, _| k != 1),
+            Some(3)
+        );
+        // Out of reach of the line, behind the eye.
+        assert_eq!(
+            nearest_to_ray(&corners[1..2], eye, way, 1.0, &|_, _| true),
+            None
+        );
+        assert_eq!(
+            nearest_to_ray(&corners[3..], eye, way, 30.0, &|_, _| true),
+            None
+        );
+    }
+
+    #[test]
+    fn corners_along_a_stretch_of_the_plan_are_found() {
+        let image = grid(5, 5);
+        let g = graph(&image);
+        let along = g.corners_along([0.0, 0.0], [40.0, 0.0], 1.0);
+        assert!(!along.is_empty() && along.len() < 25, "{along:?}");
+        assert!(along.iter().all(|k| g.at[k][1].abs() <= 1.0), "{along:?}");
     }
 }

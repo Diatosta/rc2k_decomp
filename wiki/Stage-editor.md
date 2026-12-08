@@ -321,13 +321,13 @@ away is not picked), and show what is picked in green.
   other), because that is what a wall of the game is (see "Collision follows ..." below); an edge that does not
   have a ground face on each side is left a fence, and the panel says so.
   **Snap to the ground's corners** (on at first, with a reach in metres) works as it does for the Lines tool's fences: a click
-  goes to the nearest corner of the ground within the reach (not only a corner of the face clicked), and between two clicks the wall
+  goes to the ground's corner that the click's line of sight passes nearest to, within the reach and in view (a corner behind or under the ground the click met is not taken, one standing higher or lower than the ground clicked is, when the click is on it; not only a corner of the face clicked), and between two clicks the wall
   runs along the ground's edges (the shortest way, as the Lines tool's snapped fences go), so that its feet stand on the ground's
   corners at their heights, a wall clicked along a road's edge follows the edge over hills, and no face is cut. Where no edges join two
   clicks the wall runs straight and the status line says so; a click with no corner within the reach is refused with the reason.
   Off, the click takes the nearest corner of the face clicked and the wall runs straight between the clicks.
   **Thickness** (metres, 0 at first): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a
-  top and two ends, mitred where the path bends (a bend too sharp for the thickness, or a path that turns back on itself, is refused
+  top and closed ends; at a bend the two pieces meet cleanly (a bend too sharp for the thickness, or a path that turns back on itself, is refused
   with the reason). **Stands** says where the block is in relation to the points as they were clicked, first to last: centred on the line,
   to its left or to its right, shown by a small picture (the arrow is the line walked, the grey block beside it). To one side, the block's
   inner face is on the line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not
@@ -337,11 +337,11 @@ away is not picked), and show what is picked in green.
   texture" and a texture number field: the top is "like the sides" until one is chosen ("Top like the sides" gives it back). While a
   thick wall is being made, a texture clicked in the list is only chosen: it goes to the sides or the top with their own buttons. The
   Lines tool's fences have the same Thickness, Stands, Sides and Top.
-  **Bands**: the wall's height is its first band's; "Add a band" puts a band with its own height and picture above it (up to four
-  bands), and "Take the bands from the picked wall" (select a face of a wall of the stage with the Move tool first) copies the
-  height, picture and flags of that face's band and of the bands standing on it or under it (the game's tree walls are such stacks:
-  a tall band of trees and a lower band over it; a canopy that leans over is not copied). A thick wall's top is on the last band.
-  The Lines tool's fences have the same bands.
+  **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and picture above it (up to four
+  layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move tool first; Thickness goes to 0, a wall of the game being thin) copies the
+  height, picture and flags of that face's layer and of the layers standing on it or under it (the game's tree walls are piled so:
+  a tall layer of trunks and a lower layer of leaves over it; a canopy that leans over is not copied). A thick wall's top is on the last layer.
+  The Lines tool's fences have the same layers.
   A texture clicked in the list while a new tool is up is always the one new faces and walls get (except a thick wall's, see above), also when the stage's table lacks it
   (it is added to the table; select no face first).
 
@@ -416,7 +416,7 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
 - **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
-  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** (metres) of 0 makes thin two-sided faces; above 0 the fence is a solid block along the line (two sides, a top, two ends, mitred at the bends) and shows **Stands** (centred on the line, to its left or to its right as the line is walked from its first point; beside the line, the block's inner face is on the line, where the ground's wall bits are) and two pictures, **Sides** and **Top**, each with its thumbnail, "Use the chosen texture" and number field (the top is like the sides until one is chosen). A texture clicked in the list does not change a thick fence: it is put on the sides or the top with their buttons.
+  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** (metres) of 0 makes thin two-sided faces; above 0 the fence is a solid block along the line (two sides, a top, closed ends, the pieces meeting cleanly at the bends) and shows **Stands** (centred on the line, to its left or to its right as the line is walked from its first point; beside the line, the block's inner face is on the line, where the ground's wall bits are) and two pictures, **Sides** and **Top**, each with its thumbnail, "Use the chosen texture" and number field (the top is like the sides until one is chosen). A texture clicked in the list does not change a thick fence: it is put on the sides or the top with their buttons.
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
   those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
   faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make
@@ -556,7 +556,7 @@ chooses a fence's picture).
   The thumbnails are made as the grid scrolls to them (a few every frame) and kept; opening the panel waits for none. The picked face's two textures ("Face's texture", "over it") show their pictures too, including the fade textures a mod's course builder makes (kinds 16000 and up, which the game's own info has no record for): the thumbnail is the fade's sheet mixed from the pictures it names, cut at the place the course's own info record gives.
 - **None.** The "None" button above the grid takes the picture the list is put on (the face's own, or the one over it) off the selected faces, as one undo step. A face with no picture of its own shows only its picture over it, as the game's water faces do (the picked face's panel says "none" for such a texture, not that it is missing).
 - **Where a picture comes from.** Under the picked face's texture the panel says where it comes from: in a stage, the stage's table; in a course a mod's program builds, the source stage and its picture number (for a texture of a fade the builder made, "made by the builder" and the pictures it fades).
-- **The browser's own lists.** "Show" offers "Default: Water", "Shadows", "Roads (tarmac)", "Gravel and dust" and "Verges", made from the game's textures (by the surfaces the game's texture info gives them; the shadows are the shadow maps' pictures). They cannot be changed; "Copy to a collection of mine" makes a collection of the player's from the one shown.
+- **The browser's own lists.** "Show" offers "Default: Water", "Shadows", "Roads (tarmac)", "Gravel and dust", "Verges" and "Trees", made from the game's textures (by the surfaces the game's texture info gives them; the shadows are the shadow maps' pictures; the trees are the pictures the stages' tall tree walls are made of, trunks and foliage, found by looking at every stage's walls). They cannot be changed; "Copy to a collection of mine" makes a collection of the player's from the one shown.
 - **Favourites and collections.** The star at the top right of a thumbnail (it shows when the mouse is over it, and stays on a
   favourite) makes it a favourite. A collection is a named list of textures: type a name and press "Make collection", then
   right-click a thumbnail to add it to a collection or take it out (in "Show", a collection is a list of its own, with "Rename" and "Delete"

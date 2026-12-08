@@ -44,7 +44,7 @@
     remote.py editorlist                 the stage editor's list of stages opened from any menu (a key then chooses: Return takes the one marked)
     remote.py editorcam X Y Z YAW PITCH  the open editor's camera put at a place (metres), looking along yaw / pitch (degrees; yaw 0 looks along +z)
                                          (the text of the Tools panel's "Copy view" is these five numbers: `editorcam "X Y Z YAW PITCH"` goes back to it)
-    remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course, once the editor has drawn a frame
+    remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course (and its place), once the editor has drawn a frame
     remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
     remote.py editorpick X Y                   the faces under a pixel of the window, nearest first: number, class, type byte, switches, place (metres)
     remote.py editorbelow X Z                  the faces a ray straight down meets at a place (metres), as editorpick lists them

@@ -103,10 +103,8 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "1. Choose a texture (below). 2. Click the ground near each point the wall runs along, in order (the \
-             nearest corner of the face is taken). 3. Set the height, then press Make the wall. The wall is upright \
-             two-sided faces from the points up to the height; solid, it also marks the ground faces on its two sides, \
-             so that a car crossing the line meets a wall.",
+            "1. Choose a texture (below). 2. Click the ground along the wall, point by point. 3. Set the height, \
+             then press Make the wall. Solid: a car meets it.",
         );
     }
     if editor.wall_thickness > 0.0 {
@@ -120,7 +118,7 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
         editor.wall_height = editor.wall_height.max(SMALLEST_STEP);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("The first band's height (all of the wall with one band, as at first); more bands go above it, see Bands.");
+        ui.tooltip_text("The height of the first layer (the whole wall when it has no more layers); more layers go above it, see Layers.");
     }
     ui.same_line();
     ui.checkbox("Solid", &mut editor.wall_solid);
@@ -502,10 +500,10 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 }
 
 /// What the Thickness fields say, as a tooltip.
-pub(super) const THICKNESS_HELP: &str = "How thick the wall is, in metres. 0 makes one thin face seen from both sides. Above 0 \
-     it is a solid block that thick, with a top and two ends, mitred where the line bends. Where the block stands \
-     is the choice below: centred on the line, or all to one side of it with its inner face on the line (the ground's \
-     wall bits are on the line, so a car meets that face, not the inside of the block).";
+pub(super) const THICKNESS_HELP: &str = "How thick the wall is, in metres. 0: a thin wall, one face seen from both \
+     sides. Above 0: a solid block this many metres thick, with a top and closed ends; at a bend the two pieces \
+     meet cleanly. Stands says where the block is: across the line, or all to one side of it with its inner face \
+     on the line (the ground's wall bits are on the line, so a car meets that face, not the inside of the block).";
 
 /// The Stands choice of a block: three radio buttons and a small picture of the line (an arrow, drawn \
 /// as it is walked from its first point, pointing up) with the block beside it. `automatic` says the \
@@ -578,13 +576,13 @@ pub(super) fn wall_stands(editor: &Editor) -> Stands {
 const BLOCK: [f32; 4] = [0.55, 0.55, 0.65, 1.0];
 const ARROW: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
 
-/// The wall's bands: those above the first (height and texture each), "Add a band" and "Take the
+/// The wall's bands: those above the first (height and texture each), "Add a layer" and "Take the
 /// bands from the picked wall" (a wall of the stage: its bands' heights and pictures and its flags).
 fn bands_ui(ui: &Ui, editor: &mut Editor) {
     use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
     use rc2k_core::stage_edit::thick_wall::Band;
     ui.text(format!(
-        "Bands above the first: {} (a stack from the ground up, like the game's tree walls)",
+        "Layers above the first: {} (piled from the ground up, like the game's tree walls)",
         editor.wall_bands.len()
     ));
     let mut remove = None;
@@ -621,7 +619,7 @@ fn bands_ui(ui: &Ui, editor: &mut Editor) {
     }
     {
         let _off = ui.begin_disabled_with_cond(editor.wall_bands.len() + 1 >= MOST_BANDS);
-        if ui.button("Add a band (with the chosen texture)") {
+        if ui.button("Add a layer (with the chosen texture)") {
             let texture = editor
                 .chosen_texture
                 .filter(|&t| t != 0)
@@ -639,7 +637,7 @@ fn bands_ui(ui: &Ui, editor: &mut Editor) {
         .copied()
         .or_else(|| editor.picked_face());
     let _off = ui.begin_disabled_with_cond(wall.is_none());
-    if ui.button("Take the bands from the picked wall") {
+    if ui.button("Take the layers from the picked wall") {
         let Some(face) = wall else {
             return;
         };
@@ -648,23 +646,25 @@ fn bands_ui(ui: &Ui, editor: &mut Editor) {
                 editor.new_look = found.look;
                 editor.wall_height = found.height as f32;
                 editor.wall_bands = found.more;
+                // A wall of the game is a row of thin faces, never a block: the copy is one too.
+                editor.wall_thickness = 0.0;
                 editor.refusal = None;
                 editor.message = format!(
-                    "the bands of face {face} taken: {} band(s) with its picture and flags{}",
+                    "the layers of face {face} taken: {} layer(s) with its picture and flags{}",
                     editor.wall_bands.len() + 1,
                     if found.cut {
-                        " (the highest ones were left out: a wall has four bands at most)"
+                        " (the highest ones were left out: a wall has four layers at most)"
                     } else {
                         ""
                     }
                 );
             }
-            Err(why) => editor.refuse(format!("no bands taken: {why}")),
+            Err(why) => editor.refuse(format!("no layers taken: {why}")),
         }
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Select a face of a wall (Move tool), then this: the first band's height, picture and flags and the bands \
+            "Select a face of a wall (Move tool), then this: the first layer's height, picture and flags and the layers \
              above it (faces standing on it) become this wall's. A canopy that leans over is not taken.",
         );
     }

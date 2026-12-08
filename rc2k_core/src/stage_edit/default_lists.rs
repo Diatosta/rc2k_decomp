@@ -1,5 +1,5 @@
 //! The lists the texture browser has of its own, made from the game's textures: water, shadows,
-//! roads, gravel and verges. They are not the player's (nothing is added to them or taken away): a list
+//! roads, gravel, verges and trees. They are not the player's (nothing is added to them or taken away): a list
 //! can be copied to a collection of the player's, which is then theirs to change.
 
 /// What is known of a texture's kind from the game's texture info.
@@ -17,6 +17,7 @@ pub enum DefaultList {
     Roads,
     Gravel,
     Verges,
+    Trees,
 }
 
 /// The pictures of the game's shadow maps (a bush's, the car's, a blotch of a tree's): found by
@@ -32,13 +33,23 @@ const GRAVEL: [u8; 2] = [2, 6];
 /// The surfaces of a verge: mud, snow, grass, rough, ice, thick snow, snow gravel.
 const VERGE: [u8; 7] = [3, 4, 7, 8, 9, 11, 12];
 
+/// The textures the game's tree walls are made of (trunks, foliage, the tops that stand over them): the
+/// kinds that the stages' tall wall stacks (a few metres up to forty, one picture over another) use
+/// throughout the rallies, found by looking at every stage's walls.
+const TREES: [u32; 34] = [
+    2016, 2017, 2020, 2021, 2032, 2033, 2040, 2041, 2044, 2045, 2968, 2970, 2973, 3104, 3105, 3106,
+    3107, 3116, 3117, 3118, 3119, 3348, 3350, 5856, 5857, 5860, 5861, 5868, 5869, 5873, 5876, 5877,
+    5884, 5885,
+];
+
 impl DefaultList {
-    pub const ALL: [DefaultList; 5] = [
+    pub const ALL: [DefaultList; 6] = [
         DefaultList::Water,
         DefaultList::Shadows,
         DefaultList::Roads,
         DefaultList::Gravel,
         DefaultList::Verges,
+        DefaultList::Trees,
     ];
 
     /// The list's name.
@@ -49,6 +60,7 @@ impl DefaultList {
             DefaultList::Roads => "Roads (tarmac)",
             DefaultList::Gravel => "Gravel and dust",
             DefaultList::Verges => "Verges",
+            DefaultList::Trees => "Trees",
         }
     }
 
@@ -69,6 +81,7 @@ impl DefaultList {
             DefaultList::Gravel => only(&GRAVEL),
             DefaultList::Verges => only(&VERGE),
             DefaultList::Shadows => SHADOW_PICTURES.contains(&(kind / 16)),
+            DefaultList::Trees => TREES.contains(&kind),
         }
     }
 }
@@ -134,6 +147,20 @@ mod tests {
     fn shadows_are_the_shadow_pictures() {
         assert!(DefaultList::Shadows.has(589 * 16 + 3, &facts(&[0])));
         assert!(!DefaultList::Shadows.has(591 * 16, &facts(&[0])));
+    }
+
+    #[test]
+    fn trees_are_the_tree_wall_pictures_only() {
+        // Picture 126 place 5 (trunks and leaves of a stage's tree wall) and 194 place 0; not a
+        // stone fence's picture or the grass.
+        assert!(DefaultList::Trees.has(126 * 16 + 5, &facts(&[0])));
+        assert!(DefaultList::Trees.has(194 * 16, &facts(&[8])));
+        assert!(!DefaultList::Trees.has(181 * 16 + 2, &facts(&[0])));
+        assert!(!DefaultList::Trees.has(0, &facts(&[0])));
+        assert!(
+            TREES.windows(2).all(|w| w[0] < w[1]),
+            "the kinds stay in order"
+        );
     }
 
     #[test]

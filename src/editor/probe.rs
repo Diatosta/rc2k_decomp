@@ -354,9 +354,19 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 direction: [0.0, -1.0, 0.0],
             },
         ),
-        Request::Point(n) => editor
-            .shown(*n)
-            .map_or_else(|| "no such point".to_owned(), |at| pixels(screen, at)),
+        Request::Point(n) => editor.shown(*n).map_or_else(
+            || "no such point".to_owned(),
+            |at| {
+                let m = at.map(|v| f64::from(v) / f64::from(UNIT));
+                format!(
+                    "{} at {:.3} {:.3} {:.3}",
+                    pixels(screen, at),
+                    m[0],
+                    m[1],
+                    m[2]
+                )
+            },
+        ),
         Request::Face(n) => {
             let Some(bytes) = editor.image.faces.get(*n as usize) else {
                 return "no such face".to_owned();
