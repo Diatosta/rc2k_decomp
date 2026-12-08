@@ -112,6 +112,13 @@ fn road_look(image: &CourseImage, face: &FaceBytes, tangent: Option<[f64; 2]>) -
     }
 }
 
+/// `look` as ground or verge is laid: with no picture over its own. A game stage's ground faces
+/// mostly carry one (dirt streaks, patches meant for a spot), which laid on every tile of a new
+/// ground shows as regular stripes; the road's look is kept as it is.
+fn open_ground(look: Look, road: bool) -> Look {
+    if road { look } else { look.without_second() }
+}
+
 /// The looks of a stage's road and ground, found by what the stage has: the road's is the look of
 /// the faces its route runs on (the order of their corners turned to the road line's, so that the
 /// picture runs along the road), the ground's the commonest look among the other faces a car drives
@@ -125,7 +132,7 @@ pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
         for (n, face) in image.faces.iter().enumerate() {
             if driven_ground(image, face) && on_route.contains_key(&n) == from_route {
                 let look = road_look(image, face, on_route.get(&n).copied());
-                *counts.entry(look).or_default() += 1;
+                *counts.entry(open_ground(look, from_route)).or_default() += 1;
             }
         }
         counts
@@ -160,7 +167,8 @@ pub fn looks_of_three(image: &CourseImage) -> Option<(Look, Look, Look)> {
             .iter()
             .find_map(|p| road_points.get(p).copied());
         if touching.is_some() {
-            *counts.entry(road_look(image, face, touching)).or_default() += 1;
+            let look = road_look(image, face, touching).without_second();
+            *counts.entry(look).or_default() += 1;
         }
     }
     let verge = counts
@@ -503,6 +511,20 @@ mod tests {
         let (road, ground) = looks_of(&made).unwrap();
         assert_eq!(road.texture, 0x44);
         assert_eq!(ground.texture, 0x57);
+    }
+
+    #[test]
+    fn the_ground_takes_no_picture_over_its_own() {
+        let mut made = flat(spec(40)).unwrap();
+        // Every ground face of the stage carries a picture over its own, as a game stage's do.
+        for face in made.faces.iter_mut().filter(|f| is_drawn(f)) {
+            Look::of(face).with_second(99).put(face);
+        }
+        let (road, verge, ground) = looks_of_three(&made).unwrap();
+        assert_eq!(ground.texture, 0x57);
+        assert_eq!((ground.second_texture, ground.second_kind), (0, 0));
+        assert_eq!((verge.second_texture, verge.second_kind), (0, 0));
+        assert_eq!(road.texture, 0x44);
     }
 
     #[test]
