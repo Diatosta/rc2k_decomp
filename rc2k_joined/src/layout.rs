@@ -10,7 +10,7 @@ use super::maths;
 use super::profile::route;
 use super::road::{CentrePoint, Place, centre_line, heading_gap};
 use super::{BuildError, MIDDLE_CLEAR};
-use std::collections::{HashMap, HashSet};
+use rc2k_roadkit::cheap::{Map as HashMap, Set as HashSet};
 
 /// How far from the origin any point may lie, in metres: the points are 16.16 numbers, which end
 /// at 32768.
@@ -130,7 +130,7 @@ impl Shape {
         let mut end_cut = vec![false; image.faces.len()];
         cut::beyond(image, b, behind, end_reach, cut::Behind::NONE, &mut end_cut);
         let cells_of = |keep: &dyn Fn(usize) -> bool| {
-            let mut cells = HashSet::new();
+            let mut cells = HashSet::default();
             for (n, face) in image.faces.iter().enumerate() {
                 if is_geometry(face) && keep(n) {
                     for k in 0..4 {
@@ -190,7 +190,7 @@ fn placed_cells(set: &HashSet<(i32, i32)>, p: &Placement) -> HashSet<(i32, i32)>
 }
 
 fn with_margin(set: &HashSet<(i32, i32)>, margin: i32) -> HashSet<(i32, i32)> {
-    let mut out = HashSet::with_capacity(set.len() * 4);
+    let mut out = HashSet::with_capacity_and_hasher(set.len() * 4, Default::default());
     for &(x, z) in set {
         for dx in -margin..=margin {
             for dz in -margin..=margin {
@@ -629,7 +629,7 @@ fn fits(
     }) {
         return None;
     }
-    let mut road = HashSet::new();
+    let mut road = HashSet::default();
 
     // The cells near the stage's own start the road may not lie over (but at its end).
     let mut near_start: Vec<(i32, i32)> = Vec::new();
