@@ -211,7 +211,8 @@ impl Spec {
         match self {
             Spec::Fence(_) => "Fence",
             Spec::Poles(_) => "Poles",
-            Spec::Road(_) => "Road",
+            Spec::Road(r) if r.main => "Road",
+            Spec::Road(_) => "Secondary road",
         }
     }
 }
@@ -326,6 +327,9 @@ impl Line {
                 h.int(i64::from(r.half_width));
                 h.int(i64::from(r.verge_width));
                 h.int(i64::from(r.split_every));
+                if !r.main {
+                    h.int(5);
+                }
                 for (n, section) in self
                     .points
                     .iter()

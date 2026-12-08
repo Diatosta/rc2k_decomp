@@ -505,11 +505,25 @@ sidewalks, the verges and the ground beside them laid over the stage where Apply
 cream and the kerb orange); it is built again when a line or its settings change, which is when a point is let go (not while one is dragged). The **Preview before Apply**
 switch of the road line's panel turns it off; a line that cannot be built shows the reason there instead. A line that was applied and not changed has no preview: it is the stage.
 
+**Secondary roads and junctions.** The first road line of a stage is its **main road**: the route, the timed places, the replay cameras, the map and the computer drivers'
+line are its. Every road line after it is a **secondary road**: the same road, verges and ground (and its own sections and sidewalks), laid beside the main road with **no route**.
+"Make this the main road" in a road line's panel changes which one is the main road (the stage has exactly one, and a stage with none or two is refused; taking the main road's line away makes the first road line left the main road). Apply builds
+all the stage's road lines together; a road line with no road yet (under two points) waits and is said to have been left out.
+Where a secondary road **meets or crosses** the main road (or another secondary road) a **junction** is made like the game's own: the road faces of the two roads share their corner
+points (no step, no seam), the main road's faces and its route are unchanged, and the verges and the ground of the two are put together so that no place has two roads over it
+(road over verge over ground, and the road that goes on over the one that ends). A secondary road **ends on another** by having its last point on that road (the road is then taken
+on to the other's middle), and **crosses** it by going over it. Of two secondary roads that both go on, the earlier one's faces keep the place. A junction with a road that has **sidewalks** drops the kerb
+and the sidewalk at its mouth over a short ramp (both roads' kerbs). A secondary road's heights meet the main road's, level, where they join: its own points may fix other heights further away.
+Junctions are refused, naming the roads and the place, when the roads meet at **less than 40 degrees**, when the road that goes on is **not level** there (it climbs or falls more than
+10 cm over the junction) or is **more than 0.5 m above or below the stage's flat ground**, when two junctions on one road are closer than their stretches, when a point fixes a
+height inside a junction that is not the other road's, when a road **runs along** another without a junction, when both roads end where they meet, or when the roads end on one another in a ring. The
+preview shows the whole stage's roads together. What was done by hand on the stage is kept across Apply as it is for one road.
+
 Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
 point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
 width plus its verge (about 10 m for the defaults)**, when it **comes within about twice that of another part of itself** (a hairpin's two arms need
 about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
-map's 19 km, or when the course would hold more faces than the game does. A stage has one road line. Road lines are only for stages made with New
+map's 19 km, or when the course would hold more faces than the game does. A stage has one **main road** and any number of **secondary roads** (below). Road lines are only for stages made with New
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
 The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
 step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The

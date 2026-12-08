@@ -107,23 +107,28 @@ pub struct LineTool {
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
 /// race at hand, every frame (a read of three small records).
 pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor) {
-    let Some((Spec::Road(road), sections)) = current(editor).map(|l| {
-        let sections: Vec<u16> = l
+    // The textures of every road line of the stage (its looks and those of its sections).
+    let mut wanted: Vec<u16> = Vec::new();
+    for l in road_lines(editor) {
+        let Spec::Road(road) = l.spec else {
+            continue;
+        };
+        let sections = l
             .points
             .iter()
-            .filter_map(|p| p.section.map(|s| s.road.texture))
-            .collect();
-        (l.spec, sections)
-    }) else {
-        return;
-    };
-    let mut wanted = vec![road.road.texture, road.verge.texture, road.ground.texture];
-    for t in sections {
-        if !wanted.contains(&t) {
-            wanted.push(t);
+            .filter_map(|p| p.section.map(|s| s.road.texture));
+        for t in [road.road.texture, road.verge.texture, road.ground.texture]
+            .into_iter()
+            .chain(sections)
+        {
+            if !wanted.contains(&t) {
+                wanted.push(t);
+            }
         }
     }
-    wanted.dedup();
+    if wanted.is_empty() {
+        return;
+    }
     if wanted
         .iter()
         .all(|t| editor.lines.records.iter().any(|(n, _)| n == t))
@@ -158,6 +163,66 @@ fn turned_road(editor: &mut Editor, road: Road) -> Road {
     Road {
         road: turned_look(editor, road.road),
         ..road
+    }
+}
+
+/// `road` with its ground and verge laid from the world's x and z (`Road::from_above`), for a stage
+/// with several roads: the faces a junction cuts the ground into then tile with the ones beside them.
+fn laid_from_above(editor: &mut Editor, road: Road) -> Road {
+    let ground = above_look(editor, road.ground);
+    let verge = above_look(editor, road.verge);
+    Road {
+        from_above: Some((ground, verge)),
+        ..road
+    }
+}
+
+/// `look` with its picture laid from the world's x and z at about the scale it has on a face of a
+/// road's ground (16 by 8 metres); a texture laid so already is as it is.
+fn above_look(editor: &mut Editor, look: Look) -> Look {
+    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
+    use rc2k_core::stage_edit::placement;
+    let texture = look.texture;
+    let Some(record) = editor
+        .lines
+        .records
+        .iter()
+        .find(|(n, _)| *n == texture)
+        .map(|(_, r)| *r)
+    else {
+        return look;
+    };
+    if placement::pixels_per_metre(&record).is_some() {
+        return look;
+    }
+    let at = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
+    let corners = [at(0, 0), at(16, 0), at(0, 8), at(16, 8)];
+    let Some(here) = placement::pixels_here(look.kind & 7, corners, &record) else {
+        return look;
+    };
+    let record = Box::new(placement::with_mapping(
+        record,
+        placement::mapping_near(here).0,
+    ));
+    let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        return look;
+    };
+    let index = editor
+        .extras
+        .textures
+        .iter()
+        .position(|t| t.kind == kind && t.record.as_deref() == Some(&*record))
+        .unwrap_or_else(|| {
+            editor.extras.textures.push(ExtraTexture {
+                kind,
+                record: Some(record),
+                traits: Traits::default(),
+            });
+            editor.extras.textures.len() - 1
+        });
+    Look {
+        texture: (index + rc2k_core::race::faces::BYTE_TEXTURES) as u16,
+        ..look
     }
 }
 
@@ -236,6 +301,16 @@ fn ground_for(editor: &Editor, line: &Line) -> Ground {
     Ground::new(&editor.image, |f| {
         !owned.contains(&f) && (!editor.session.is_removed(f) || replaced.contains(&f))
     })
+}
+
+/// The stage's road lines: the main road and the secondary roads.
+pub(super) fn road_lines(editor: &Editor) -> Vec<&Line> {
+    editor
+        .session
+        .lines()
+        .iter()
+        .filter(|l| matches!(l.spec, Spec::Road(_)))
+        .collect()
 }
 
 /// Whether the tool works on the road line's plane: the line being edited is the road line, or a
@@ -943,16 +1018,6 @@ fn road_unavailable(editor: &Editor) -> Option<&'static str> {
              this stage is the game's or a copy of one, so lay fences and poles on it, or make a new stage",
         );
     }
-    if editor
-        .session
-        .lines()
-        .iter()
-        .any(|l| matches!(l.spec, Spec::Road(_)))
-    {
-        return Some(
-            "the stage has its road line already (choose it in the list, or take it away first)",
-        );
-    }
     None
 }
 
@@ -967,6 +1032,10 @@ fn road_spec(editor: &Editor) -> Result<Spec, String> {
     if let Some((r, v, g)) = new_stage::looks_of_three(&editor.image) {
         (road.road, road.verge, road.ground) = (r, v, g);
     }
+    // The first road line of a stage is its main road, the next ones are secondary roads.
+    road.main = !road_lines(editor)
+        .iter()
+        .any(|l| matches!(l.spec, Spec::Road(r) if r.main));
     Ok(Spec::Road(road))
 }
 
@@ -1046,6 +1115,10 @@ fn remove_current(editor: &mut Editor) {
         return;
     };
     editor.lines.selected.clear();
+    let was_main = editor
+        .session
+        .line(id)
+        .is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main));
     let did = editor.session.remove_line(&mut editor.image, id);
     let kept = did.as_ref().map_or(0, |d| d.kept.len());
     said(editor, did.map(|d| d.changed), "");
@@ -1053,6 +1126,11 @@ fn remove_current(editor: &mut Editor) {
         editor.message = format!(
             "the line is gone with what it made, except {kept} face(s) you edited, which stay"
         );
+    }
+    // A stage whose main road line is gone has the first road line left for its main road.
+    if was_main && let Some(next) = road_lines(editor).first().map(|l| (l.id, l.label())) {
+        set_main(editor, next.0);
+        editor.message = format!("the main road is gone: {} is the main road now", next.1);
     }
 }
 
@@ -1166,8 +1244,8 @@ pub(super) fn apply(editor: &mut Editor, id: u32) {
     let Some(line) = editor.session.line(id).cloned() else {
         return;
     };
-    if let Spec::Road(road) = line.spec {
-        apply_road(editor, &line, road);
+    if matches!(line.spec, Spec::Road(_)) {
+        apply_road(editor, &line);
         return;
     }
     let (made, tables, notes) = match build_made(editor, id) {
@@ -1229,49 +1307,89 @@ pub(super) fn reapply(editor: &mut Editor) {
 /// on from the new course with the lines kept, and the history of edits starts again (a rebuilt stage
 /// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
 /// on the new ground once the editor holds the new course (`reapply`).
-fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
+fn apply_road(editor: &mut Editor, line: &Line) {
     if !new_stage::made_here(&editor.image) {
         editor.refuse(
             "not applied: a road line rebuilds a stage made with New stage, and this one is not",
         );
         return;
     }
-    let for_build = turned_road(editor, road);
-    let turned = Line {
-        points: turned_points(editor, &line.points),
-        ..line.clone()
+    // The stage's roads are laid together (the main road, and the secondary roads joined to it):
+    // a road line with no road yet (fewer than two points) waits, unless it is the one applied.
+    let roads: Vec<Line> = road_lines(editor)
+        .into_iter()
+        .filter(|l| l.id == line.id || l.points.len() >= 2)
+        .cloned()
+        .collect();
+    let waiting = road_lines(editor).len() - roads.len();
+    let Some(main_line) = roads
+        .iter()
+        .find(|l| matches!(l.spec, Spec::Road(r) if r.main))
+        .cloned()
+    else {
+        editor.refuse(
+            "not applied: the stage has no main road: choose which road line is the main road",
+        );
+        return;
     };
-    let mut built = match road_line::build(&turned, &for_build) {
+    let Spec::Road(road) = main_line.spec else {
+        return;
+    };
+    let several = roads.len() > 1;
+    let now: Vec<(Line, Road)> = roads
+        .iter()
+        .filter_map(|l| {
+            let Spec::Road(r) = l.spec else {
+                return None;
+            };
+            let turned = Line {
+                points: turned_points(editor, &l.points),
+                ..l.clone()
+            };
+            let turned_r = turned_road(editor, r);
+            let turned_r = if several {
+                laid_from_above(editor, turned_r)
+            } else {
+                turned_r
+            };
+            Some((turned, turned_r))
+        })
+        .collect();
+    let new_ground = if several {
+        above_look(editor, road.ground)
+    } else {
+        road.ground
+    };
+    let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
+    let mut built = match road_line::build_stage(&for_build) {
         Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {}", why.0));
             return;
         }
     };
-    // What the road line made last time: the zero of what was sculpted and done by hand since. A stage
-    // never made by a road line has the flat stage of its looks for it.
-    let was_road = line
-        .built_from
-        .as_ref()
-        .map(|was| turned_road(editor, was.road));
-    let was_points = line
-        .built_from
-        .as_ref()
-        .map(|was| turned_points(editor, &was.points));
-    let before = line
-        .built_from
-        .as_ref()
-        .zip(was_road)
-        .zip(was_points)
-        .and_then(|((_, was_road), was_points)| {
-            let mut old = line.clone();
-            old.points = was_points;
-            road_line::build(&old, &was_road).ok().map(|b| b.image)
-        });
-    let old_ground = line
-        .built_from
-        .as_ref()
-        .map(|was| was.road.ground)
+    // What the road lines made last time: the zero of what was sculpted and done by hand since. A
+    // stage never made by a road line has the flat stage of its looks for it.
+    let was: Vec<(Line, Road)> = roads
+        .iter()
+        .filter_map(|l| {
+            let was = l.built_from.as_ref()?;
+            let turned = Line {
+                points: turned_points(editor, &was.points),
+                ..l.clone()
+            };
+            Some((turned, turned_road(editor, was.road)))
+        })
+        .collect();
+    let was_main = main_line.built_from.as_ref().map(|was| was.road);
+    let before = if was_main.is_some() {
+        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
+        road_line::build_stage(&refs).ok().map(|b| b.image)
+    } else {
+        None
+    };
+    let old_ground = was_main
+        .map(|was| was.from_above.map_or(was.ground, |a| a.0))
         .or_else(|| new_stage::looks_of(&editor.image).map(|(_, ground)| ground));
     let reference = before.clone().or_else(|| flat_reference(&editor.image));
     // What is not the stage as the player left it: faces taken away (not those a line cut: the line
@@ -1307,11 +1425,9 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         };
         let is_old_ground = |f: u32| match &ground_faces {
             Some(faces) if !faces.is_empty() => faces.contains(&f),
-            _ => editor
-                .image
-                .faces
-                .get(f as usize)
-                .is_some_and(|face| rc2k_core::stage_edit::look::Look::of(face) == road.ground),
+            _ => editor.image.faces.get(f as usize).is_some_and(|face| {
+                rc2k_core::stage_edit::look::Look::of(face) == old_ground.unwrap_or(road.ground)
+            }),
         };
         rc2k_core::stage_edit::sculpt::carry_heights(
             &editor.image,
@@ -1319,7 +1435,7 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             before.as_ref(),
             &old_ground.unwrap_or(road.ground),
             &mut built.image,
-            &road.ground,
+            &new_ground,
             rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
         )
     };
@@ -1328,7 +1444,7 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             &editor.image,
             &skip,
             &reference,
-            (old_ground, road.ground),
+            (old_ground, new_ground),
             &mut built.image,
         ),
         _ => road_carry::Carried {
@@ -1358,18 +1474,20 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         let mut lines = editor.session.lines().to_vec();
         let others: Vec<u32> = lines
             .iter()
+            .filter(|l| !matches!(l.spec, Spec::Road(_)))
             .map(|l| l.id)
-            .filter(|&id| id != line.id)
             .collect();
         for l in &mut lines {
             l.owned.clear();
             l.replaced.clear();
             l.made_for = None;
-            if l.id == line.id {
+            if let Spec::Road(r) = l.spec
+                && roads.iter().any(|b| b.id == l.id)
+            {
                 l.made_for = Some(l.fingerprint());
                 l.built_from = Some(RoadMade {
-                    points: line.points.clone(),
-                    road,
+                    points: l.points.clone(),
+                    road: r,
                 });
             }
         }
@@ -1394,6 +1512,11 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
                     "; the stage's other {} line(s) are applied again on the new ground",
                     others.len()
                 )
+            };
+            let note = if waiting > 0 {
+                format!("{note}; {waiting} road line(s) with no road yet were left out")
+            } else {
+                note
             };
             editor.reapply_lines = others;
             editor.refusal = None;
@@ -1620,6 +1743,20 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// Makes road line `id` the stage's main road and every other road line a secondary road (one step).
+fn set_main(editor: &mut Editor, id: u32) {
+    let mut lines = editor.session.lines().to_vec();
+    for l in &mut lines {
+        if let Spec::Road(r) = l.spec {
+            l.spec = Spec::Road(Road {
+                main: l.id == id,
+                ..r
+            });
+        }
+    }
+    set_lines(editor, lines);
+}
+
 /// A number of metres typed in place, taken when the field is left; `Some` when it was.
 pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
     let mut typed = f64::from(millimetres) / 1000.0;
@@ -1801,6 +1938,27 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
 
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
 fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
+    if road.main {
+        ui.text("Main road: the stage's route, timed places, cameras and map are its.");
+    } else {
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text_disabled(
+                "A secondary road: laid beside the main road with no route. Where it meets the main road (or another \
+                 secondary road, or crosses it) a junction is made: the road faces are joined with no step or seam, \
+                 and kerbs come down to nothing there. A secondary road ends on another by having its last point on \
+                 that road. Junctions need an angle of 40 degrees or more and a level road close to the stage's flat ground.",
+            );
+        }
+        if ui.button("Make this the main road##roadmain") {
+            set_main(editor, line.id);
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
+            );
+        }
+    }
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
@@ -1839,10 +1997,14 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
     let metres = line.path_length();
     if line.points.len() >= 2 {
-        ui.text(format!(
-            "Between the start and the finish: {metres:.0} m, about {} checkpoints",
-            (metres / 8.0).round()
-        ));
+        if road.main {
+            ui.text(format!(
+                "Between the start and the finish: {metres:.0} m, about {} checkpoints",
+                (metres / 8.0).round()
+            ));
+        } else {
+            ui.text(format!("Length: {metres:.0} m"));
+        }
     }
     if world_mapped(editor, road.road.texture) {
         let _wrap = ui.push_text_wrap_pos(0.0);
@@ -1881,6 +2043,10 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         ("Verge width (m)##roadv", road.verge_width, 1),
         ("Splits every (m)##roads", road.split_every, 2),
     ] {
+        // A secondary road has no route, so no splits.
+        if id == 2 && !road.main {
+            continue;
+        }
         if let Some(mm) = metres_field(ui, label, mm) {
             edit(editor, |l, _| {
                 let mut now = road;

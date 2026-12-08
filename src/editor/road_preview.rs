@@ -64,54 +64,69 @@ fn colour(band: Band) -> [f32; 3] {
     }
 }
 
-/// The road line being edited, when the preview is on for it: the Lines tool is up and the line is
-/// one that was not applied as it is (what Apply made is the stage already).
-fn previewed(editor: &Editor) -> Option<&rc2k_core::stage_edit::lines::Line> {
+/// Whether the preview is on for the road line being edited: the Lines tool is up and a road line is
+/// being edited that was not applied as it is (what Apply made is the stage already; the roads of
+/// the stage are previewed together, as Apply lays them).
+fn previewed(editor: &Editor) -> bool {
     if !editor.lines.preview.on || editor.tool != Tool::Line {
-        return None;
+        return false;
     }
+    let roads = super::lines::road_lines(editor);
     editor
         .lines
         .current
         .and_then(|id| editor.session.line(id))
-        .filter(|l| matches!(l.spec, Spec::Road(_)) && !l.is_built())
+        .is_some_and(|l| matches!(l.spec, Spec::Road(_)))
+        && roads.iter().any(|l| !l.is_built())
 }
 
-/// Builds the preview of the road line being edited when it changed since the last one.
+/// Builds the preview of the stage's roads when they changed since the last one.
 pub(super) fn refresh(editor: &mut Editor) {
-    let Some(line) = previewed(editor) else {
+    if !previewed(editor) {
         return;
-    };
-    let Spec::Road(road) = line.spec else {
-        return;
-    };
-    let preview = &editor.lines.preview;
+    }
     // A point being dragged is not a change yet: the preview follows when it is let go.
     if editor.lines.drag.as_ref().is_some_and(|d| d.moving) {
         return;
     }
-    let key = line.fingerprint();
-    if preview.built_for == Some(key) {
+    // The roads with fewer than two points are not roads yet.
+    let roads: Vec<_> = super::lines::road_lines(editor)
+        .into_iter()
+        .filter(|l| l.points.len() >= 2 || editor.lines.current == Some(l.id))
+        .collect();
+    let key = roads
+        .iter()
+        .fold(0u32, |key, l| key.rotate_left(5) ^ l.fingerprint() ^ l.id);
+    if editor.lines.preview.built_for == Some(key) {
         return;
     }
-    let pieces = match line.problem() {
+    let pieces = match roads.iter().find_map(|l| l.problem()) {
         Some(why) => Err(why),
-        None => road_line::build(line, &road)
-            .map(|built| {
-                built
-                    .bands
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(n, &band)| {
-                        let face = built.image.faces.get(n)?;
-                        is_drawn(face).then(|| Piece {
-                            corners: built.image.corners(face),
-                            band,
+        None => {
+            let settings: Vec<_> = roads
+                .iter()
+                .filter_map(|&l| match l.spec {
+                    Spec::Road(r) => Some((l, r)),
+                    _ => None,
+                })
+                .collect();
+            road_line::build_stage(&settings)
+                .map(|built| {
+                    built
+                        .bands
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(n, &band)| {
+                            let face = built.image.faces.get(n)?;
+                            is_drawn(face).then(|| Piece {
+                                corners: built.image.corners(face),
+                                band,
+                            })
                         })
-                    })
-                    .collect()
-            })
-            .map_err(|e| e.0),
+                        .collect()
+                })
+                .map_err(|e| e.0)
+        }
     };
     let preview = &mut editor.lines.preview;
     preview.built_for = Some(key);
@@ -121,7 +136,7 @@ pub(super) fn refresh(editor: &mut Editor) {
 /// Draws the preview, far faces first so that near ones cover them.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     let preview = &editor.lines.preview;
-    if previewed(editor).is_none() {
+    if !previewed(editor) {
         return;
     }
     let Ok(pieces) = &preview.pieces else {
