@@ -9,12 +9,14 @@
 //! (queries) and answers with ops, which the game checks and applies.
 #![deny(unsafe_code)]
 
+mod cheap_hash;
 mod merge;
 mod ranges;
 mod route;
 
+use cheap_hash::CheapMap;
 use merge::{CornerAt, merge_places};
-use ranges::runs;
+use ranges::{runs, runs_near};
 use rc2k_joined::doc_entries::{self, DocEntry, MODE};
 use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc::Entry;
@@ -84,8 +86,11 @@ const MOST_ROUND_MM: i64 = 200_000;
 const POINT_SPAN: u32 = 2048;
 /// The most faces one question asks for.
 const FACE_SPAN: u32 = 64;
-/// The questions kept for the corners of the faces whose centres a drawing asks.
-const MOST_POINT_QUESTIONS: usize = 3;
+/// The questions kept for the corners of the faces whose centres a drawing asks (a range for the
+/// corners of each face, which are close together).
+const MOST_POINT_QUESTIONS: usize = 3 * 4;
+/// The most points between two a question asks for that it also asks for.
+const POINT_GAP: u32 = 8;
 /// The most places one command works on: each takes a question of the call's few (a merge entry
 /// holds a corner of each).
 const MOST_PLACES: usize = doc_entries::MOST_MERGED;
@@ -134,13 +139,13 @@ thread_local! {
     /// The target the mode is open on.
     static TARGET: RefCell<String> = const { RefCell::new(String::new()) };
     /// What the overlay has found out about stage faces' centres, for the stages in `SOURCES`.
-    static CENTRES: RefCell<Centres> = RefCell::new(HashMap::new());
+    static CENTRES: RefCell<Centres> = RefCell::new(CheapMap::default());
     /// The sources (the stages) of the course the centres are of.
     static SOURCES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The marks the entries' texts give, by the entries' kind and payload.
-    static READ: RefCell<HashMap<u16, HashMap<Vec<u8>, Rc<RefCell<Read>>>>> = RefCell::new(HashMap::new());
-    /// How many times centres were found or dropped (the entries' records are made again after).
-    static CENTRES_MADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static READ: RefCell<HashMap<u16, CheapMap<Vec<u8>, Rc<RefCell<Read>>>>> = RefCell::new(HashMap::new());
+    /// How many times the centres were dropped (the entries' records are made again after).
+    static EPOCH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 fn status(text: impl Into<String>, refused: bool) -> Op {
@@ -355,12 +360,26 @@ impl Points {
     /// Asks for the points `numbers` name, in as few questions as can be (the calls' few are
     /// shared with the other questions): refused when the points are too spread to ask for.
     fn fetch(&mut self, numbers: &[u32]) -> Result<(), String> {
+        self.fetch_ranges(numbers, |wanted| runs(wanted, POINT_SPAN))
+    }
+
+    /// The same, in ranges that hold few points not asked for (each question's answer costs the
+    /// program what it reads): for the few corners of a drawing, which are close in small groups.
+    fn fetch_near(&mut self, numbers: &[u32]) -> Result<(), String> {
+        self.fetch_ranges(numbers, |wanted| runs_near(wanted, POINT_SPAN, POINT_GAP))
+    }
+
+    fn fetch_ranges(
+        &mut self,
+        numbers: &[u32],
+        ranges_of: impl FnOnce(&[u32]) -> Vec<(u32, u32)>,
+    ) -> Result<(), String> {
         let wanted: Vec<u32> = numbers
             .iter()
             .copied()
             .filter(|n| !self.places.contains_key(n))
             .collect();
-        let ranges = runs(&wanted, POINT_SPAN);
+        let ranges = ranges_of(&wanted);
         if ranges.len() > questions_left() {
             return Err("the faces there are spread over too much of the course to look at".into());
         }
@@ -1572,7 +1591,7 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
 
 /// Where a stage face's centre is, in metres, once asked of the game: a face the course does not
 /// have is kept as nothing, so it is not asked again.
-type Centres = HashMap<(u32, u32), Option<[f32; 3]>>;
+type Centres = CheapMap<(u32, u32), Option<[f32; 3]>>;
 
 /// What the overlay says of the faces an entry names, as it was worked out from the entry's text.
 type Marks = Vec<(&'static str, FaceRef, [u8; 4])>;
@@ -1593,8 +1612,40 @@ const MOST_ENTRIES_MARKED: usize = 64;
 /// (made again when more centres are known).
 struct Read {
     marks: Marks,
-    drawn: Option<(u32, Vec<u8>)>,
+    drawn: Option<Drawn>,
 }
+
+/// The records that draw an entry's marks, and what they were made from.
+struct Drawn {
+    /// The centres' epoch they were made in.
+    epoch: u32,
+    /// The faces whose centres were not asked yet when they were made: their marks are not in them.
+    waiting: Vec<(u32, u32)>,
+    block: Vec<u8>,
+}
+
+impl Read {
+    /// Whether the records are to be made again: none yet, made of other stages' centres, or a face
+    /// they waited for has its centre now.
+    fn is_stale(&self, epoch: u32) -> bool {
+        match &self.drawn {
+            None => true,
+            Some(d) => {
+                d.epoch != epoch
+                    || CENTRES.with(|c| {
+                        let c = c.borrow();
+                        d.waiting
+                            .iter()
+                            .any(|k| c.get(k).is_some_and(Option::is_some))
+                    })
+            }
+        }
+    }
+}
+
+/// The most entries a drawing makes the records of: they cost the call's instructions, and the
+/// entries not reached keep the records they have (the next change of the document goes on).
+const MOST_NEW_DRAWS: usize = 24;
 
 /// The entry of `kind` whose payload is `payload`, if it has been read; read now when the call has
 /// not read `reads` of them yet.
@@ -1614,7 +1665,7 @@ fn read_of(kind: u16, payload: &[u8], reads: &mut usize) -> Option<Rc<RefCell<Re
     let read = Rc::new(RefCell::new(Read { marks, drawn: None }));
     READ.with(|r| {
         let mut r = r.borrow_mut();
-        if r.values().map(HashMap::len).sum::<usize>() >= MOST_READ {
+        if r.values().map(CheapMap::len).sum::<usize>() >= MOST_READ {
             r.clear();
         }
         r.entry(kind)
@@ -1659,7 +1710,7 @@ fn find_centres(wanted: &[(u32, u32)], course: &Info) {
         .flat_map(corners_of)
         .collect();
     // Corners too far apart to ask for leave the faces unfound for now: they are asked again.
-    if points.fetch(&corners).is_err() {
+    if points.fetch_near(&corners).is_err() {
         return;
     }
     CENTRES.with(|c| {
@@ -1671,7 +1722,6 @@ fn find_centres(wanted: &[(u32, u32)], course: &Info) {
             c.insert(key, centre);
         }
     });
-    CENTRES_MADE.with(|g| g.set(g.get() + 1));
 }
 
 /// Where the face a mark names is, in metres, when it is known.
@@ -1749,7 +1799,7 @@ fn drawing() -> Result<Vec<u8>, String> {
         if *s.borrow() != stages {
             *s.borrow_mut() = stages;
             CENTRES.with(|c| c.borrow_mut().clear());
-            CENTRES_MADE.with(|g| g.set(g.get() + 1));
+            EPOCH.with(|g| g.set(g.get() + 1));
         }
     });
     // The newest entries first: they are what the player has just made.
@@ -1776,9 +1826,10 @@ fn drawing() -> Result<Vec<u8>, String> {
         find_centres(&wanted, &course);
     }
     read.reverse();
-    let generation = CENTRES_MADE.with(std::cell::Cell::get);
+    let epoch = EPOCH.with(std::cell::Cell::get);
     let mut block = BlockWriter::new();
     let mut unmarked = first;
+    let mut draws_left = MOST_NEW_DRAWS;
     for entry in &read {
         let Some(entry) = entry else {
             unmarked += 1;
@@ -1787,19 +1838,27 @@ fn drawing() -> Result<Vec<u8>, String> {
         // No borrow is held while the records are made: a call that runs out of instructions there
         // is ended where it is, and a borrow held then would be held for good (the program lives on
         // for the next call, which would find the entry borrowed).
-        let stale = entry
-            .borrow()
-            .drawn
-            .as_ref()
-            .is_none_or(|(g, _)| *g != generation);
-        if stale {
+        let stale = entry.borrow().is_stale(epoch);
+        if stale && draws_left > 0 {
+            draws_left -= 1;
             let marks = entry.borrow().marks.clone();
             let marked = marks_block(&marks)?;
-            entry.borrow_mut().drawn = Some((generation, marked));
+            let waiting = marks
+                .iter()
+                .filter_map(|(_, name, _)| to_ask(name))
+                .filter(|key| CENTRES.with(|c| !c.borrow().contains_key(key)))
+                .collect();
+            entry.borrow_mut().drawn = Some(Drawn {
+                epoch,
+                waiting,
+                block: marked,
+            });
+        } else if stale {
+            unmarked += 1;
         }
-        if let Some((_, marked)) = &entry.borrow().drawn {
+        if let Some(drawn) = &entry.borrow().drawn {
             block
-                .append_block(marked)
+                .append_block(&drawn.block)
                 .map_err(|e| format!("the drawing does not fit: {e:?}"))?;
         }
     }

@@ -22,6 +22,8 @@ mod connected_golden;
 #[cfg(test)]
 mod connected_joins_golden;
 #[cfg(test)]
+mod connected_overlay;
+#[cfg(test)]
 mod connected_twins;
 pub(crate) mod content;
 pub(crate) mod course_build;
