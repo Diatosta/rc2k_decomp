@@ -7,7 +7,7 @@
 use super::course::{CourseImage, UNIT, dword, is_geometry};
 use super::inspect::{self, Metres, UPRIGHT_BELOW};
 use super::maths;
-use std::collections::{HashMap, HashSet};
+use crate::cheap::{Map as HashMap, Set as HashSet};
 
 /// How far from a foot's line, on the plan, a land corner is taken to stand on it, in metres.
 pub const PLAN_REACH: f64 = 0.3;
@@ -69,8 +69,8 @@ fn distance(a: Metres, b: Metres) -> f64 {
 /// the flat faces `mine` names that no upright face uses (so that no wall moves).
 fn feet_and_land(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> (Vec<Foot>, Vec<usize>) {
     let mut feet = Vec::new();
-    let mut tops: HashSet<([i64; 3], [i64; 3])> = HashSet::new();
-    let mut walled: HashSet<usize> = HashSet::new();
+    let mut tops: HashSet<([i64; 3], [i64; 3])> = HashSet::default();
+    let mut walled: HashSet<usize> = HashSet::default();
     let mut flat_points: Vec<usize> = Vec::new();
     for (n, face) in image.faces.iter().enumerate() {
         if !is_geometry(face) {
@@ -120,7 +120,7 @@ fn feet_and_land(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> (Vec<Foo
 /// the builder's land shares with a stage's moves with it).
 pub fn lay_on_feet(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Laid {
     let (feet, land) = feet_and_land(image, &mine);
-    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::default();
     for (n, foot) in feet.iter().enumerate() {
         let [a, b] = foot.ends;
         let (x0, x1) = (a[0].min(b[0]) - PLAN_REACH, a[0].max(b[0]) + PLAN_REACH);
@@ -133,7 +133,7 @@ pub fn lay_on_feet(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Lai
     }
     let unit = f64::from(UNIT);
     let mut laid = Laid::default();
-    let mut met: HashSet<usize> = HashSet::new();
+    let mut met: HashSet<usize> = HashSet::default();
     for id in land {
         let p = image.points[id].map(|v| f64::from(v) / unit);
         let Some(near) = cells.get(&(cell_of(p[0]), cell_of(p[2]))) else {

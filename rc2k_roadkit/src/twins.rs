@@ -3,7 +3,7 @@
 //! has collapsed to a line or a point is drawn as nothing and is no twin.
 
 use super::course::{CourseImage, MADE_STAGE, dword, is_geometry};
-use std::collections::{HashMap, HashSet};
+use crate::cheap::{Map as HashMap, Set as HashSet};
 
 /// The most distinct corner places a face has that is not drawn: with two or fewer it has no area (a
 /// merged corner can leave a face a line, which the game draws as nothing).
@@ -33,7 +33,7 @@ pub fn places(image: &CourseImage) -> HashSet<Vec<[i32; 3]>> {
 /// The groups of drawn faces (face numbers, ascending) that have the same corner places, each group
 /// of two or more, in order of their first face.
 pub fn groups(image: &CourseImage) -> Vec<Vec<usize>> {
-    let mut by_corners: HashMap<Vec<[i32; 3]>, Vec<usize>> = HashMap::new();
+    let mut by_corners: HashMap<Vec<[i32; 3]>, Vec<usize>> = HashMap::default();
     for (n, face) in image.faces.iter().enumerate() {
         if !is_geometry(face) {
             continue;

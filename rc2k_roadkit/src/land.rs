@@ -3,7 +3,7 @@
 
 use super::course::UNIT;
 use super::maths;
-use std::collections::HashMap;
+use crate::cheap::Map as HashMap;
 
 /// The metres a square of the grid is wide.
 const SQUARE: f64 = 16.0;

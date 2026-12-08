@@ -20,7 +20,7 @@ use super::inspect::{self, Class, Metres, UPRIGHT_BELOW};
 use super::land::Land;
 use super::maths;
 use super::twins;
-use std::collections::{HashMap, HashSet};
+use crate::cheap::{Map as HashMap, Set as HashSet};
 
 /// How far apart, on the plan, a stage's edge and the builder's edge may lie to be stitched, in
 /// metres.
@@ -242,7 +242,7 @@ pub fn trim_under_land(image: &mut CourseImage, mine: impl Fn(usize) -> bool) ->
         .map(|id| under(&land, metres(image.points[id])))
         .collect();
     let mut gone = vec![false; image.faces.len()];
-    let mut moves: HashMap<usize, (f64, Metres)> = HashMap::new();
+    let mut moves: HashMap<usize, (f64, Metres)> = HashMap::default();
     let mut trimmed = Trimmed::default();
     for (n, ids) in &lands {
         if ids.iter().all(|&id| beneath[id]) {
@@ -379,7 +379,7 @@ fn lay_strips(
     lapped: bool,
     laid: &mut HashSet<Vec<[i32; 3]>>,
 ) -> Stitched {
-    let mut count: HashMap<(Key, Key), usize> = HashMap::new();
+    let mut count: HashMap<(Key, Key), usize> = HashMap::default();
     let mut level: Vec<Edge> = Vec::new();
     for n in 0..image.faces.len() {
         let Some((ids, flat, class)) = outline(image, n) else {
@@ -429,12 +429,23 @@ fn lay_strips(
         }
     }
     let at = |id: usize| metres(image.points[id]);
-    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    // Only the cells a builder's edge's middle lies in are ever asked for: the stage's edges are
+    // listed there and nowhere else (most of the course's open edges are far from the builder's).
+    let mut cells: HashMap<(i32, i32), Vec<usize>> = builder
+        .iter()
+        .map(|e| {
+            let [p, q] = e.ends.map(at);
+            let mid = lerp(p, q, 0.5);
+            ((cell_of(mid[0]), cell_of(mid[2])), Vec::new())
+        })
+        .collect();
     for (n, e) in stage.iter().enumerate() {
         let [a, b] = e.ends.map(at);
         for x in cell_of(a[0].min(b[0]) - PLAN_REACH)..=cell_of(a[0].max(b[0]) + PLAN_REACH) {
             for z in cell_of(a[2].min(b[2]) - PLAN_REACH)..=cell_of(a[2].max(b[2]) + PLAN_REACH) {
-                cells.entry((x, z)).or_default().push(n);
+                if let Some(list) = cells.get_mut(&(x, z)) {
+                    list.push(n);
+                }
             }
         }
     }
@@ -551,13 +562,13 @@ fn lay_strips(
     }
     // The nearest strips first; a stretch that a nearer strip covers is left.
     strips.sort_by(|a, b| a.reach.total_cmp(&b.reach));
-    let mut taken_stage: HashMap<(usize, usize), Vec<[f64; 2]>> = HashMap::new();
-    let mut taken_mine: HashMap<(usize, usize), Vec<[f64; 2]>> = HashMap::new();
+    let mut taken_stage: HashMap<(usize, usize), Vec<[f64; 2]>> = HashMap::default();
+    let mut taken_mine: HashMap<(usize, usize), Vec<[f64; 2]>> = HashMap::default();
     let overlap = |list: &[[f64; 2]], span: [f64; 2], long: f64| {
         list.iter()
             .any(|t| (span[1].min(t[1]) - span[0].max(t[0])) * long > COVERED_MOST)
     };
-    let mut places: HashMap<Key, usize> = HashMap::new();
+    let mut places: HashMap<Key, usize> = HashMap::default();
     let mut made = Stitched::default();
     for strip in strips {
         let (s, [lo, hi]) = strip.stage;
@@ -745,7 +756,7 @@ pub fn weld_near_points(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -
         }
     }
     let cell = |v: f64| (v / WELD).floor() as i64;
-    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::default();
     for (id, faces) in users.iter().enumerate() {
         if !faces.is_empty() {
             let p = at_image(image, id);
