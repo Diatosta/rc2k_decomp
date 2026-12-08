@@ -12,7 +12,9 @@ use rc2k_core::stage_edit::lines::Spec;
 use rc2k_core::stage_edit::road_line::{self, Band};
 
 /// How much of its colour a face of the preview shows.
-const FILL: f32 = 0.38;
+const FILL: f32 = 0.62;
+/// How much of its colour the outline of a face shows.
+const EDGE: f32 = 0.95;
 /// How dark a face turned from the light is (of full), and the light's direction in the window's
 /// view (right, up, away).
 const LEAST_LIGHT: f32 = 0.6;
@@ -169,6 +171,15 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
         } else if let [a, b, c2] = corners[..] {
             list.add_triangle(a, b, c2, fill).filled(true).build();
         }
+        // The outline, in the band's colour at full strength, as the objects' ghost has.
+        let ring: Vec<[f32; 2]> = match corners[..] {
+            [a, b, c2, d] => vec![a, b, d, c2],
+            _ => corners.clone(),
+        };
+        list.add_polyline(ring, [c[0], c[1], c[2], EDGE])
+            .closed(true)
+            .thickness(1.0)
+            .build();
     }
 }
 

@@ -699,6 +699,21 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::drive::pilot::set_on(*switch == "on");
             Some("ok".to_string())
         }
+        // The computer driver's steering word forced (-512 .. 511), or given back with `off`.
+        ("steer", [word]) => {
+            let word = if *word == "off" {
+                Some(None)
+            } else {
+                word.parse::<i32>()
+                    .ok()
+                    .filter(|w| (-512..512).contains(w))
+                    .map(Some)
+            };
+            word.map(|w| {
+                crate::drive::pilot::force_steering(w);
+                "ok".to_string()
+            })
+        }
         // The debug window shown or hidden (Ctrl+F11), for tests of its pages.
         ("debugui", []) => {
             crate::debug::overlay::toggle_ui();
