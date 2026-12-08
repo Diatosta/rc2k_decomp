@@ -466,7 +466,12 @@ impl Line {
                 {
                     h.int(4);
                     h.int(n as i64);
-                    for look in [section.road, section.verge, section.sidewalks.look] {
+                    for look in [
+                        section.road,
+                        section.verge,
+                        section.sidewalks.look,
+                        section.sidewalks.kerb_face(),
+                    ] {
                         h.int(i64::from(look.kind));
                         h.int(i64::from(look.texture));
                         h.int(i64::from(look.switches));
@@ -588,13 +593,12 @@ impl Line {
                         return Some(why);
                     }
                 }
-                let least = road_line::least_radius(&r);
                 for (n, p) in self.points.iter().enumerate() {
                     if let Some(mm) = p.radius {
                         let metres = f64::from(mm) / MM;
-                        if !(least..=road_line::MOST_RADIUS).contains(&metres) {
+                        if !(1.0e-3..=road_line::MOST_RADIUS).contains(&metres) {
                             return Some(format!(
-                                "{}, point {}: the bend's radius is {metres:.1} m, it must be {least:.1} to {:.0} m (the road, its verge and a metre of ground need room inside the bend)",
+                                "{}, point {}: the bend's radius is {metres:.1} m, it must be more than 0 and at most {:.0} m",
                                 self.label(),
                                 n + 1,
                                 road_line::MOST_RADIUS
@@ -900,6 +904,54 @@ fn with_fillets(places: &[Place]) -> Vec<Place> {
         }
     }
     out
+}
+
+/// A bend of a line that has a radius, as the curve makes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bend {
+    /// The number of the point the bend is at, and where that point is (the corner the arc rounds).
+    pub n: usize,
+    pub at: [f64; 2],
+    /// Where the arc leaves the first leg and joins the second, in metres.
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    pub centre: [f64; 2],
+    pub radius: f64,
+    /// The turn, in radians, positive to the left.
+    pub sweep: f64,
+}
+
+impl Bend {
+    /// The middle of the arc.
+    pub fn middle(&self) -> [f64; 2] {
+        let first = (self.from[1] - self.centre[1]).atan2(self.from[0] - self.centre[0]);
+        let angle = first + self.sweep / 2.0;
+        [
+            self.centre[0] + self.radius * angle.cos(),
+            self.centre[1] + self.radius * angle.sin(),
+        ]
+    }
+}
+
+/// The bends that have a radius, in order along the line.
+pub fn bends(points: &[LinePoint]) -> Vec<Bend> {
+    let places = places_of(points);
+    fillet_plan(&places)
+        .into_iter()
+        .zip(&places)
+        .filter_map(|(f, place)| {
+            let f = f.ok().flatten()?;
+            Some(Bend {
+                n: place.n,
+                at: place.at,
+                from: f.from,
+                to: f.to,
+                centre: f.centre,
+                radius: f.radius,
+                sweep: f.sweep,
+            })
+        })
+        .collect()
 }
 
 /// The bends of a line whose radius its legs have no room for.

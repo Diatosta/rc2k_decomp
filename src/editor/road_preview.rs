@@ -33,7 +33,9 @@ pub struct Preview {
     pub on: bool,
     /// The check number of the line the pieces (or the refusal) are of.
     built_for: Option<u32>,
-    pieces: Result<Vec<Piece>, String>,
+    pieces: Vec<Piece>,
+    /// Why the roads as they are now cannot be previewed: the pieces are then the last that could.
+    problem: Option<String>,
 }
 
 impl Default for Preview {
@@ -41,7 +43,8 @@ impl Default for Preview {
         Self {
             on: true,
             built_for: None,
-            pieces: Ok(Vec::new()),
+            pieces: Vec::new(),
+            problem: None,
         }
     }
 }
@@ -49,7 +52,7 @@ impl Default for Preview {
 impl Preview {
     /// Why the road line cannot be previewed, if it cannot (shown in the panel).
     pub fn problem(&self) -> Option<&str> {
-        self.pieces.as_ref().err().map(String::as_str)
+        self.problem.as_deref()
     }
 }
 
@@ -131,7 +134,14 @@ pub(super) fn refresh(editor: &mut Editor) {
     };
     let preview = &mut editor.lines.preview;
     preview.built_for = Some(key);
-    preview.pieces = pieces;
+    // A refusal keeps the last picture, so that the road does not vanish while the panel says why.
+    match pieces {
+        Ok(pieces) => {
+            preview.pieces = pieces;
+            preview.problem = None;
+        }
+        Err(why) => preview.problem = Some(why),
+    }
 }
 
 /// Draws the preview, far faces first so that near ones cover them.
@@ -140,12 +150,9 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     if !previewed(editor) {
         return;
     }
-    let Ok(pieces) = &preview.pieces else {
-        return;
-    };
     let display = ui.io().display_size();
     let mut shown: Vec<(f64, Vec<[f32; 2]>, f32, Band)> = Vec::new();
-    for piece in pieces {
+    for piece in &preview.pieces {
         let seen: Option<Vec<[f64; 3]>> = piece
             .corners
             .iter()
