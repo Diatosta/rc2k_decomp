@@ -129,7 +129,7 @@ fn pair_split(
 /// than four places, rows that do not pair one to one with each partner the nearest.
 pub fn pair_rows(places: &[Point]) -> Result<Vec<(usize, usize)>, String> {
     let n = places.len();
-    if n < LEAST_ROWS || n % 2 != 0 {
+    if n < LEAST_ROWS || !n.is_multiple_of(2) {
         return Err(format!(
             "{n} places do not make two rows: pick an even number, four or more (Ctrl+J merges two)"
         ));
