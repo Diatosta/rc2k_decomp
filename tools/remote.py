@@ -57,6 +57,9 @@
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorscene                the scene's faces against the editor's image: how many show another look or corners, and the first few
+    remote.py editorput TEXTURE          the texture put on the selected faces (as a click on it in the browser)
+    remote.py editoraddpicture FILE      a picture file added to the stage as a texture (like the browser's button; made like the texture chosen last)
+    remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, shift-left/right/up/down)
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
@@ -578,7 +581,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'editorput', 'editorpicture', 'editoraddpicture', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

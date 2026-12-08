@@ -47,6 +47,9 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     if face_sections && ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }
+    if face_sections && ui.collapsing_header("Picture", TreeNodeFlags::DEFAULT_OPEN) {
+        super::picture_ui::section(ui, editor);
+    }
     if face_sections && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
         light(ui, editor);
     }
