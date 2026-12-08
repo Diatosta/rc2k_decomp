@@ -190,6 +190,8 @@ pub struct Settling {
     pub points: Vec<(u32, Point)>,
     /// How far they are moved, in the file's numbers.
     pub by: Point,
+    /// Points that go each to a place of its own (a Sculpt stroke's), instead of by `by`.
+    pub placed: std::collections::HashMap<u32, Point>,
 }
 
 /// The camera's flying speeds, in units a second (the keys step through them).
@@ -955,6 +957,11 @@ impl Editor {
             return Some(std::array::from_fn(|k| base[k].saturating_add(fixed[k])));
         }
         if let Some(settling) = &self.settling
+            && let Some(&at) = settling.placed.get(&point)
+        {
+            return Some(at);
+        }
+        if let Some(settling) = &self.settling
             && let Some(&(_, base)) = settling.points.iter().find(|(p, _)| *p == point)
         {
             return Some(std::array::from_fn(|k| {
@@ -988,6 +995,23 @@ impl Editor {
         self.settling = Some(Settling {
             points: moved,
             by: total,
+            placed: std::collections::HashMap::new(),
+        });
+        self.points_stale = true;
+        self.course_changed();
+    }
+
+    /// The points go each to the place given (a Sculpt stroke's), a mod's program making the course
+    /// of it: they are shown there until the course is shown.
+    pub fn settle_points(&mut self, targets: &[(u32, Point)]) {
+        let points = targets
+            .iter()
+            .filter_map(|&(p, _)| Some((p, *self.image.points.get(p as usize)?)))
+            .collect();
+        self.settling = Some(Settling {
+            points,
+            by: [0; 3],
+            placed: targets.iter().copied().collect(),
         });
         self.points_stale = true;
         self.course_changed();

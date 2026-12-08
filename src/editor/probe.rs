@@ -358,14 +358,34 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             let table = editor.texture_table();
             let kind = |t: u16| table.get(usize::from(t)).copied().unwrap_or(0);
             let (first, second) = (texture_of(bytes), second_texture_of(bytes));
+            // The scene's own record of a marker, to set beside the image's.
+            let record = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
+            let marker = if bytes[0] == 0xFF {
+                let scene = editor.scene_face(*n).and_then(|at| {
+                    crate::race::course_places::face_field::<[u8; 0x40]>(
+                        o.race.course.reads(),
+                        at,
+                        0,
+                    )
+                    .ok()
+                });
+                format!(
+                    " [image {}] [scene {}]",
+                    record(&bytes[..0x40]),
+                    scene.map_or_else(|| "none".to_owned(), |s| record(&s))
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) switches {:#06x}: {}",
+                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) switches {:#06x} lights {:?}: {}",
                 bytes[0],
                 kind(first),
                 kind(second),
                 rc2k_core::stage_edit::image::switches(bytes),
+                &bytes[0x14..0x18],
                 corners.join("; ")
-            )
+            ) + &marker
         }
         Request::Object(kind) => {
             if editor.objects.catalogue.entry(*kind).is_none() {

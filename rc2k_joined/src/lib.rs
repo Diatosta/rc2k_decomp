@@ -35,6 +35,7 @@ pub mod rally_map;
 pub mod reference;
 pub mod road;
 pub mod road_map;
+pub mod sculpt_edit;
 pub mod selection;
 pub mod view;
 pub mod wear;
