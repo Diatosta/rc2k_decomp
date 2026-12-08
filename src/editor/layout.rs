@@ -382,7 +382,26 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     }
                 }
             }
-            if !matches!(editor.target, Target::Program) {
+            if matches!(editor.target, Target::Program) {
+                // The page and the looks of a course a mod's program builds come from the stages it
+                // joins: there is no stage of its own to hold them.
+                ui.separator();
+                ui.text("Extras");
+                for (label, why) in [
+                    (
+                        "Sections (look along the stage)",
+                        "this course is built by a mod's program: its sky, light and weather along the route are those of the stages it joins, one section to a stage",
+                    ),
+                    (
+                        "Stage details",
+                        "this course is built by a mod's program: its page (length, surfaces, description) is worked out from the stages it joins",
+                    ),
+                ] {
+                    super::greyed::unless(ui, Some(why), || {
+                        ui.button_with_size(label, [wide, 0.0])
+                    });
+                }
+            } else {
                 ui.separator();
                 ui.text("Extras");
                 if ui.button_with_size(

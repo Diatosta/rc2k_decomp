@@ -61,7 +61,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **A mod's modes work only on that mod's courses**: the shelf's "Mod modes" lists every mode the mods in force have, and
   a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
-- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Lines tool's "the road" on a
+- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Sections and Stage details buttons of a course a mod's program builds (its looks and page are those of the stages it joins), the Lines tool's "the road" on a
   stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
   on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
