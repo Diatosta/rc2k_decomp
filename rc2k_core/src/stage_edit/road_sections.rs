@@ -381,8 +381,7 @@ mod tests {
         let start = along.at(100.0, 101.0);
         assert_eq!((start.road, start.verge), (look(10), look(11)));
         assert_eq!((start.half, start.verge_width), (4.0, 3.0));
-        for n in 0..2 {
-            let s = start.sides[n];
+        for s in start.sides {
             assert!(s.present && s.kerb == 0.0 && s.width == 0.0);
             assert_eq!(s.look, look(12));
         }

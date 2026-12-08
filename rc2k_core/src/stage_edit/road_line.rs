@@ -36,7 +36,7 @@ use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
     MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
-use super::road_sections::{Along, Cross, RoadSection};
+use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::route_map::{self, RouteDrawn};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -152,10 +152,23 @@ impl Road {
     }
 }
 
+/// What a band of the road's cross-section is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Band {
+    Ground,
+    Verge,
+    Road,
+    Sidewalk,
+    Kerb,
+}
+
 /// A road line built: the course, the map picture that goes with it, and what there is to tell.
 #[derive(Clone, Debug)]
 pub struct Built {
     pub image: CourseImage,
+    /// What each of the course's first faces (the road's, cut by cut) is, by face number; the faces
+    /// after them are the route's and the cameras' markers.
+    pub bands: Vec<Band>,
     /// The packed map file (`route_map`).
     pub map: Vec<u8>,
     /// The road's length between the start line and the finish line, in metres.
@@ -497,9 +510,10 @@ fn stretch_middle(along: &[f64], i: usize) -> f64 {
     }
 }
 
-/// The way along the road of each point that starts a section, with the section.
-fn section_ways(points: &[LinePoint], centre: &Centre) -> Vec<(f64, RoadSection)> {
-    let mut out = Vec::new();
+/// The way along the road of each point of the line (as many as the points; fewer if the line's
+/// curve does not pass through one, which it always does).
+fn point_ways(points: &[LinePoint], centre: &Centre) -> Vec<f64> {
+    let mut out = Vec::with_capacity(points.len());
     let mut vertex = 0;
     for p in points {
         let place = p.metres();
@@ -509,11 +523,57 @@ fn section_ways(points: &[LinePoint], centre: &Centre) -> Vec<(f64, RoadSection)
         let Some(&way) = centre.along.get(vertex) else {
             break;
         };
-        if let Some(section) = p.section {
-            out.push((way, section));
-        }
+        out.push(way);
     }
     out
+}
+
+/// The way along the road of each point that starts a section, with the section.
+fn section_ways(points: &[LinePoint], centre: &Centre) -> Vec<(f64, RoadSection)> {
+    point_ways(points, centre)
+        .into_iter()
+        .zip(points)
+        .filter_map(|(way, p)| p.section.map(|s| (way, s)))
+        .collect()
+}
+
+/// What a road line has at one of its points: the height there, whether the point fixes it, the
+/// way along the road and the road's cross-section (looks and measures, in metres): a point that
+/// starts a section has the section's whole measures, not the ones the ease has reached there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointFacts {
+    pub height: f64,
+    pub fixed: bool,
+    pub way: f64,
+    pub cross: Cross,
+}
+
+/// What road line `line` (with the settings `road`) has at its point `k`; none for a point that is
+/// not there or a line that has no road (all its points in one place).
+pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
+    let points: Vec<LinePoint> = line
+        .points
+        .iter()
+        .map(|p| LinePoint { smooth: true, ..*p })
+        .collect();
+    let centre = Centre::new(curve(&points))?;
+    let profile = profile_of(&points, &centre);
+    let way = *point_ways(&points, &centre).get(k)?;
+    let sections = Along::new(road, &section_ways(&points, &centre));
+    Some(PointFacts {
+        height: profile.at(way),
+        fixed: points[k].height.is_some(),
+        way,
+        // The section that starts at the point is the one it is in.
+        cross: sections.at(
+            if points[k].section.is_some() {
+                way + EASE
+            } else {
+                way
+            },
+            way + 1.0e-6,
+        ),
+    })
 }
 
 /// The points of a cut across the road, from the one side's outer edge to the other's, as the
@@ -521,7 +581,7 @@ fn section_ways(points: &[LinePoint], centre: &Centre) -> Vec<(f64, RoadSection)
 /// stage's flat ground, with the look of each band between two and which band is the road.
 struct Layout {
     points: Vec<(f64, f64)>,
-    looks: Vec<Look>,
+    looks: Vec<(Look, Band)>,
     road_band: usize,
 }
 
@@ -538,7 +598,7 @@ fn cross_section(
 ) -> Layout {
     // One side from the road's edge outwards: the distance, the height, and the look of the band
     // that ends at each point (the road's for the edge itself, where no band ends: it is not used).
-    let side = |n: usize| -> Vec<(f64, f64, Look)> {
+    let side = |n: usize| -> Vec<(f64, f64, Look, Band)> {
         let walk = cross.sides[n];
         let shoulder = if walk.present {
             level + walk.kerb
@@ -549,22 +609,28 @@ fn cross_section(
         // by no more than a bank.
         let most = MOST_BANK * ground[n];
         let out = -(shoulder.clamp(-most, most));
-        let mut points = vec![(cross.half, level, cross.road)];
+        let mut points = vec![(cross.half, level, cross.road, Band::Road)];
         if walk.present {
             let kerb = Look {
                 kind: walk.look.kind | TWO_SIDED,
                 ..walk.look
             };
-            points.push((cross.half, level + walk.kerb, kerb));
-            points.push((cross.half + walk.width, shoulder, walk.look));
+            points.push((cross.half, level + walk.kerb, kerb, Band::Kerb));
+            points.push((cross.half + walk.width, shoulder, walk.look, Band::Sidewalk));
         }
-        points.push((inner[n], shoulder, cross.verge));
+        points.push((inner[n], shoulder, cross.verge, Band::Verge));
         points.push((
             inner[n] + ground[n] / 2.0,
             shoulder + out * BANK_MIDDLE,
             ground_look,
+            Band::Ground,
         ));
-        points.push((inner[n] + ground[n], shoulder + out, ground_look));
+        points.push((
+            inner[n] + ground[n],
+            shoulder + out,
+            ground_look,
+            Band::Ground,
+        ));
         points
     };
     let (positive, negative) = (side(0), side(1));
@@ -574,15 +640,15 @@ fn cross_section(
     for k in (0..negative.len()).rev() {
         points.push((-negative[k].0, negative[k].1));
         if k > 0 {
-            looks.push(negative[k].2);
+            looks.push((negative[k].2, negative[k].3));
         }
     }
     let road_band = looks.len();
-    looks.push(cross.road);
-    for (k, &(distance, up, look)) in positive.iter().enumerate() {
+    looks.push((cross.road, Band::Road));
+    for (k, &(distance, up, look, band)) in positive.iter().enumerate() {
         points.push((distance, up));
         if k > 0 {
-            looks.push(look);
+            looks.push((look, band));
         }
     }
     Layout {
@@ -813,6 +879,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     // The face that is the road after each cut (none after the last, or between the two cuts at
     // one place).
     let mut road_face: Vec<Option<u32>> = vec![None; n];
+    let mut bands: Vec<Band> = Vec::with_capacity((n - 1) * BANDS);
     for (i, &way) in along.iter().enumerate().take(n - 1) {
         if along[i + 1] == way {
             // The end of one stretch and the start of the next, at one place: no faces between.
@@ -820,7 +887,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
         }
         let layout = &layouts[i];
         debug_assert_eq!(layout.looks.len(), layouts[i + 1].looks.len());
-        for (band, &look) in layout.looks.iter().enumerate() {
+        for (band, &(look, what)) in layout.looks.iter().enumerate() {
             let at = |cut: usize, k: usize| (first_point[cut] + k) as u32;
             let mut corners = [
                 at(i, band + 1),
@@ -857,6 +924,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
             if band == layout.road_band {
                 road_face[i] = Some(image.faces.len() as u32);
             }
+            bands.push(what);
             image.faces.push(face);
         }
     }
@@ -944,6 +1012,7 @@ pub fn build(line: &Line, road: &Road) -> Result<Built, EditError> {
     )?;
     Ok(Built {
         image,
+        bands,
         map,
         length,
         span,
@@ -1986,6 +2055,73 @@ mod tests {
             "{:?}",
             l.problem()
         );
+    }
+
+    #[test]
+    fn a_points_height_and_width_are_told() {
+        let l = gravel_town_gravel();
+        let first = point_facts(&l, &settings(), 0).unwrap();
+        assert_eq!((first.height, first.fixed, first.way), (10.0, false, 0.0));
+        assert_eq!(first.cross.half, 4.0);
+        // A point that starts a section has the section's measures.
+        let town_point = point_facts(&l, &settings(), 1).unwrap();
+        assert_eq!(town_point.way, 200.0);
+        assert_eq!(town_point.cross.half, 5.0);
+        assert!(town_point.cross.sides[0].present);
+        assert_eq!(town_point.cross.sides[1].width, 2.0);
+        // The road is back to its own after the last section.
+        assert_eq!(point_facts(&l, &settings(), 3).unwrap().cross.half, 4.0);
+        assert_eq!(point_facts(&l, &settings(), 4), None);
+        let mut high = l.clone();
+        high.points[2].height = Some(12_500);
+        let facts = point_facts(&high, &settings(), 2).unwrap();
+        assert_eq!((facts.height, facts.fixed), (12.5, true));
+    }
+
+    #[test]
+    fn applying_a_road_with_sections_again_keeps_the_hand_work_on_its_ground() {
+        use super::super::road_carry::carry_work;
+        // The stage as the line made it, with one ground face given another picture by hand.
+        let line = gravel_town_gravel();
+        let reference = built(&line).image;
+        let mut stage = reference.clone();
+        let ground = settings().ground;
+        let edited = stage
+            .faces
+            .iter()
+            .position(|f| {
+                is_drawn(f) && Look::of(f) == ground && {
+                    let c = stage.corners(f);
+                    c.iter().all(|p| {
+                        let x = f64::from(p[0]) / f64::from(UNIT);
+                        (300.0..330.0).contains(&x)
+                    })
+                }
+            })
+            .expect("a ground face in the town");
+        let changed = Look {
+            texture: 0x58,
+            ..ground
+        };
+        changed.put(&mut stage.faces[edited]);
+        // The line changed (a higher kerb, wider sidewalks): the new stage keeps the change on
+        // the new face under the same place.
+        let mut again = line.clone();
+        if let Some(s) = again.points[1].section.as_mut() {
+            s.sidewalks.kerb = 220;
+            s.sidewalks.width = 3000;
+        }
+        let mut new = built(&again).image;
+        let carried = carry_work(&stage, &|_| false, &reference, (ground, ground), &mut new);
+        assert!(!carried.unfit, "{carried:?}");
+        assert!(carried.looks >= 1, "{carried:?}");
+        assert!(carried.unplaced.is_empty(), "{carried:?}");
+        let kept = new
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == 0x58)
+            .count();
+        assert!(kept >= 1);
     }
 
     #[test]
