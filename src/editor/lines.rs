@@ -104,6 +104,8 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
+    /// The bend radius being dragged on its slider, in metres, until the button is let go.
+    radius_drag: Option<f32>,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
     /// The info records of the road line's three textures, by texture number, read where the
@@ -339,6 +341,17 @@ fn level_of(editor: &Editor) -> f64 {
         f64::from(HEIGHT)
     } else {
         0.0
+    }
+}
+
+/// Makes line `id` the line being edited, no points chosen.
+fn choose_line(editor: &mut Editor, id: u32) {
+    if editor.lines.current != Some(id) {
+        editor.lines.current = Some(id);
+        editor.lines.selected.clear();
+    }
+    if let Some(l) = editor.session.line(id) {
+        editor.message = format!("{} chosen", l.label());
     }
 }
 
@@ -740,25 +753,34 @@ pub(super) fn press(
         return true;
     }
     let ground = ground_of(editor);
-    let Some(line) = current(editor).cloned() else {
-        return false;
+    let nearest = |line: &Line| -> Option<usize> {
+        line.points
+            .iter()
+            .enumerate()
+            .filter_map(|(k, p)| {
+                let w = on_window(screen, &ground, p)?;
+                let d = ((w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)).sqrt();
+                (d <= reach(font)).then_some((k, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k)
     };
-    if line.tie.is_some() {
-        // A tied line's points are the road's to say: its handles are what is dragged.
-        return false;
+    // A point of the line being edited first; else a point of any other line chooses that line.
+    let mut found = current(editor)
+        .filter(|l| l.tie.is_none())
+        .and_then(|l| Some((l.clone(), nearest(l)?)));
+    if found.is_none() {
+        found = editor
+            .session
+            .lines()
+            .iter()
+            .filter(|l| l.tie.is_none() && Some(l.id) != editor.lines.current)
+            .find_map(|l| Some((l.clone(), nearest(l)?)));
+        if let Some((line, _)) = &found {
+            choose_line(editor, line.id);
+        }
     }
-    let near = line
-        .points
-        .iter()
-        .enumerate()
-        .filter_map(|(k, p)| {
-            let w = on_window(screen, &ground, p)?;
-            let d = ((w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)).sqrt();
-            (d <= reach(font)).then_some((k, d))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(k, _)| k);
-    let Some(k) = near else {
+    let Some((line, k)) = found else {
         return false;
     };
     if shift {
@@ -933,6 +955,9 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         editor.refuse("not put: no face there, click the ground");
         return;
     };
+    if choose_line_by_curve(editor, screen, place, font) {
+        return;
+    }
     if let Some(tie) = current(editor).and_then(|l| l.tie) {
         editor.refuse(format!(
             "not put: this line is tied to road line {}, its points are worked out from the road: drag its green handles, or untie it first",
@@ -980,6 +1005,7 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         .max()
         .unwrap_or(0)
         + 1;
+    let mut took_wall = None;
     let spec = if editor.lines.road {
         match road_spec(editor) {
             Ok(spec) => spec,
@@ -994,10 +1020,9 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             ..Poles::default()
         })
     } else {
-        Spec::Wall(Wall {
-            texture: editor.new_look.texture,
-            ..Wall::default()
-        })
+        let (wall, took) = new_wall(editor);
+        took_wall = took;
+        Spec::Wall(wall)
     };
     let mut line = Line::new(id, spec);
     if let Some(fence) = snapping(&line) {
@@ -1012,7 +1037,44 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     editor.lines.current = Some(id);
     editor.lines.selected = BTreeSet::from([0]);
     set_lines(editor, lines);
-    "a new line started: click the ground for its next points".clone_into(&mut editor.message);
+    editor.message = match took_wall {
+        Some(took) => format!("a new line started, {took}: click the ground for its next points"),
+        None => "a new line started: click the ground for its next points".to_owned(),
+    };
+}
+
+/// A click on the curve of a line other than the one being edited (and not on the edited line's
+/// own curve) chooses that line. `true` when it did.
+fn choose_line_by_curve(editor: &mut Editor, screen: &Screen, place: [i32; 2], font: f32) -> bool {
+    let metres = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    let point = LinePoint::new(place[0], place[1]);
+    let wide = screen
+        .projection
+        .units_for_pixels(
+            world(&ground_of_ref(editor), &point, 0.0),
+            f64::from(reach(font)),
+        )
+        .unwrap_or(1.0);
+    let near = |l: &Line| nearest_segment(&l.points, metres).is_some_and(|(_, d)| d <= wide);
+    if current(editor).is_some_and(near) {
+        return false;
+    }
+    let found = editor
+        .session
+        .lines()
+        .iter()
+        .filter(|l| Some(l.id) != editor.lines.current)
+        .filter_map(|l| Some((l.id, nearest_segment(&l.points, metres)?.1)))
+        .filter(|&(_, d)| d <= wide)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id);
+    match found {
+        Some(id) => {
+            choose_line(editor, id);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Why a road line cannot be started on this stage, when it cannot (the road kind is greyed out
@@ -1064,20 +1126,35 @@ pub(super) fn box_select(
     combine: Combine,
 ) {
     let ground = ground_of(editor);
-    let Some(line) = current(editor).cloned() else {
+    let rect = Rect::between(game_place(screen, from), game_place(screen, to));
+    let inside = |line: &Line| -> Vec<u32> {
+        line.points
+            .iter()
+            .enumerate()
+            .filter_map(|(k, p)| {
+                let at = screen.projection.project(world(&ground, p, 0.0))?;
+                rect.contains(at).then_some(k as u32)
+            })
+            .collect()
+    };
+    let mut took = current(editor).map(&inside).unwrap_or_default();
+    if took.is_empty() {
+        // Nothing of the line being edited is in the box: the first line with points there is chosen.
+        let other = editor
+            .session
+            .lines()
+            .iter()
+            .filter(|l| Some(l.id) != editor.lines.current)
+            .find_map(|l| Some((l.id, inside(l))).filter(|(_, t)| !t.is_empty()));
+        if let Some((id, points)) = other {
+            choose_line(editor, id);
+            took = points;
+        }
+    }
+    if current(editor).is_none() {
         editor.message = "no line to choose points of: click the ground to start one".to_owned();
         return;
-    };
-    let rect = Rect::between(game_place(screen, from), game_place(screen, to));
-    let took: Vec<u32> = line
-        .points
-        .iter()
-        .enumerate()
-        .filter_map(|(k, p)| {
-            let at = screen.projection.project(world(&ground, p, 0.0))?;
-            rect.contains(at).then_some(k as u32)
-        })
-        .collect();
+    }
     let chosen: BTreeSet<u32> = editor.lines.selected.iter().map(|&k| k as u32).collect();
     editor.lines.selected = combine
         .apply(&chosen, &took)
@@ -1689,7 +1766,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
              curve: a point goes into it. Drag a point to move it, Shift+click chooses several, a drag \
              over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
              built until Apply (Enter): it replaces what the line made before. A wall line is a fence, a \
-             wall, stands or a tree wall (the buttons below once there is a line).",
+             wall, stands or a tree wall (the buttons below once there is a line). Click a point or the \
+             curve of any line in the view, or its name in the list below, to choose that line.",
         );
     }
     let road_off = road_unavailable(editor);
@@ -1829,6 +1907,15 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
             "The size and make of the wall: Fence is thin (one face seen from both sides), Wall a block \
              0.4 m thick, Stands a tall thick block standing to the right of the line, Tree wall layers \
              of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
+        );
+    }
+    if fence.texture == 0 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            "This wall has no picture yet. Pick the wall to copy (Move tool, its faces) and press \
+             \"Take the layers from the picked wall\", or click a texture in the Textures list and \
+             press \"Use the chosen texture\".",
         );
     }
     let thick = fence.thickness > 0;
@@ -1977,9 +2064,33 @@ fn use_preset(editor: &mut Editor, preset: WallPreset) {
     }
 }
 
-/// A new wall line through the corners, at the foot, of the faces selected.
-fn wall_from_faces(editor: &mut Editor) {
-    let faces: Vec<u32> = editor
+/// The wall of the faces picked (the first one that is an upright wall), made into the settings a
+/// wall line is given: its height, picture and layers, as a thin wall. `base` keeps the rest.
+fn wall_taken_from(editor: &Editor, faces: &[u32], base: Wall) -> Option<Wall> {
+    use rc2k_core::stage_edit::build::bands_of_wall;
+    use rc2k_core::stage_edit::lines::WallBand;
+    let found = faces
+        .iter()
+        .find_map(|&f| bands_of_wall(&editor.image, &editor.users, f).ok())?;
+    let mm = |m: f64| (m * 1000.0).round() as i32;
+    let mut now = base;
+    now.height = mm(found.height).max(1);
+    now.texture = found.look.texture;
+    // A wall of the game is a row of thin faces, never a block.
+    now.thickness = 0;
+    now.more = [WallBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
+    for (slot, b) in now.more.iter_mut().zip(&found.more) {
+        *slot = WallBand {
+            height: mm(b.height).max(1),
+            texture: b.texture,
+        };
+    }
+    Some(now)
+}
+
+/// The faces picked that are drawn and not taken away.
+fn picked_faces(editor: &Editor) -> Vec<u32> {
+    editor
         .selected
         .iter()
         .copied()
@@ -1987,30 +2098,53 @@ fn wall_from_faces(editor: &mut Editor) {
             !editor.session.is_removed(f)
                 && editor.image.faces.get(f as usize).is_some_and(is_drawn)
         })
-        .collect();
+        .collect()
+}
+
+/// The settings of a new wall line: the look of the wall whose faces are picked when there is one
+/// (said in the second part), else the chosen picture or the new faces' picture.
+fn new_wall(editor: &Editor) -> (Wall, Option<&'static str>) {
+    let plain = Wall {
+        texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
+        ..Wall::default()
+    };
+    match wall_taken_from(editor, &picked_faces(editor), plain) {
+        Some(taken) => (taken, Some("it has the look of the picked wall")),
+        None => (plain, None),
+    }
+}
+
+/// A new wall line through the corners, at the foot, of the faces selected: in order along a
+/// wall's foot, or through the lowest corner of each place of other faces.
+fn wall_from_faces(editor: &mut Editor) {
+    let faces = picked_faces(editor);
     if faces.is_empty() {
         editor.refuse("no line made: select faces first (a wall's faces, or the ground's)");
         return;
     }
-    // The lowest corner of each place on the ground is the foot.
-    let mut feet: std::collections::BTreeMap<(i32, i32), i32> = std::collections::BTreeMap::new();
-    for &f in &faces {
-        let Some(bytes) = editor.image.faces.get(f as usize) else {
-            continue;
-        };
-        for n in editor.image.face_points(bytes) {
-            if let Some([x, y, z]) = editor.shown(n) {
-                let low = feet.entry((x, z)).or_insert(y);
-                *low = (*low).min(y);
-            }
-        }
-    }
     let unit = f64::from(UNIT);
-    let corners: Vec<[f64; 2]> = feet
-        .keys()
-        .map(|&(x, z)| [f64::from(x) / unit, f64::from(z) / unit])
-        .collect();
-    let run = rc2k_core::stage_edit::lines::run_through(&corners);
+    let run =
+        rc2k_core::stage_edit::build::wall_foot_line(&editor.image, &faces).unwrap_or_else(|| {
+            // The lowest corner of each place is the foot.
+            let mut feet: std::collections::BTreeMap<(i32, i32), i32> =
+                std::collections::BTreeMap::new();
+            for &f in &faces {
+                let Some(bytes) = editor.image.faces.get(f as usize) else {
+                    continue;
+                };
+                for n in editor.image.face_points(bytes) {
+                    if let Some([x, y, z]) = editor.shown(n) {
+                        let low = feet.entry((x, z)).or_insert(y);
+                        *low = (*low).min(y);
+                    }
+                }
+            }
+            let corners: Vec<[f64; 2]> = feet
+                .keys()
+                .map(|&(x, z)| [f64::from(x) / unit, f64::from(z) / unit])
+                .collect();
+            rc2k_core::stage_edit::lines::run_through(&corners)
+        });
     if run.len() < 2 {
         editor.refuse("no line made: the faces selected have no two corners in different places");
         return;
@@ -2023,13 +2157,8 @@ fn wall_from_faces(editor: &mut Editor) {
         .max()
         .unwrap_or(0)
         + 1;
-    let mut line = Line::new(
-        id,
-        Spec::Wall(Wall {
-            texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
-            ..Wall::default()
-        }),
-    );
+    let (wall, took) = new_wall(editor);
+    let mut line = Line::new(id, Spec::Wall(wall));
     line.points = run
         .iter()
         .map(|c| {
@@ -2054,8 +2183,9 @@ fn wall_from_faces(editor: &mut Editor) {
     set_lines(editor, lines);
     editor.refusal = None;
     editor.message = format!(
-        "wall line {id} made through {count} corner(s) of {} face(s): choose its picture and Apply",
-        faces.len()
+        "wall line {id} made through {count} corner(s) of {} face(s); {}",
+        faces.len(),
+        took.unwrap_or("choose its picture, then Apply")
     );
 }
 
@@ -2319,27 +2449,30 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             .map(|p| format!(": {}", units_text([fixed_point(p.x), 0, fixed_point(p.z)])))
             .unwrap_or_default()
     ));
-    if ui.button("Corners") {
-        edit(editor, |l, s| {
-            for &k in s.iter() {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.smooth = false;
-                }
-            }
-        });
-    }
-    ui.same_line();
-    if ui.button("Curves") {
-        edit(editor, |l, s| {
-            for &k in s.iter() {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.smooth = true;
-                }
-            }
-        });
-    }
-    ui.same_line();
     let road = matches!(line.spec, Spec::Road(_));
+    // A road line always curves smoothly: Corners and Curves apply to the other kinds of line.
+    if !road {
+        if ui.button("Corners") {
+            edit(editor, |l, s| {
+                for &k in s.iter() {
+                    if let Some(p) = l.points.get_mut(k) {
+                        p.smooth = false;
+                    }
+                }
+            });
+        }
+        ui.same_line();
+        if ui.button("Curves") {
+            edit(editor, |l, s| {
+                for &k in s.iter() {
+                    if let Some(p) = l.points.get_mut(k) {
+                        p.smooth = true;
+                    }
+                }
+            });
+        }
+        ui.same_line();
+    }
     if let Spec::Road(settings) = line.spec {
         bend_radius_options(ui, editor, line, &settings, &chosen);
     }
@@ -2393,6 +2526,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         editor.lines.height = 0.0;
     }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
+        side_road_options(ui, editor, line, settings, *k);
         section_options(ui, editor, line, settings, *k);
         ford_options(ui, editor, line, *k);
     }
@@ -2417,6 +2551,7 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         .and_then(|p| p.radius)
         .map_or(0.0, |r| f64::from(r) / 1000.0);
     ui.new_line();
+    let mut changed = false;
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     if let Ok(field) = ui
         .input_double_config("Bend radius (m, 0 none)##pointradius")
@@ -2424,7 +2559,30 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
     {
         field.build(&mut typed);
     }
+    changed |= ui.is_item_deactivated_after_edit();
+    let mut dragged = editor
+        .lines
+        .radius_drag
+        .unwrap_or(typed.min(SLIDER_MOST_RADIUS) as f32);
+    ui.set_next_item_width(ui.current_font_size() * 14.0);
+    let moved = ui
+        .slider_config("Drag##pointradiusslider", 0.0f32, SLIDER_MOST_RADIUS as f32)
+        .try_display_format("%.1f m")
+        .is_ok_and(|slider| slider.build(&mut dragged));
+    if moved {
+        // Between none and the least the slider rests at the least: a smaller radius is refused.
+        let least = least as f32;
+        if dragged > 0.0 && dragged < least {
+            dragged = least;
+        }
+        editor.lines.radius_drag = Some(dragged);
+    }
     if ui.is_item_deactivated_after_edit() {
+        typed = f64::from(dragged);
+        changed = true;
+        editor.lines.radius_drag = None;
+    }
+    if changed {
         let mm = (typed * 1000.0).round().clamp(0.0, 1.0e9) as i32;
         edit(editor, |l, s| {
             for &k in s.iter() {
@@ -2436,14 +2594,18 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(format!(
-        "A road line always curves smoothly through its points, so Corners and Curves change \
-         nothing for a road. To make a street corner give the point a bend radius: the road runs \
-         straight to the bend and round an arc of that radius, then straight on. The least \
-         radius is {least:.1} m for this road (half width plus verge, and a little ground); the \
-         straight legs each side of the point need room for the arc. The ground inside a bend ends \
-         where the ground of the two legs meet."
+        "To make a corner give the point a bend radius: the road runs straight to the bend and \
+         round an arc of that radius, then straight on (0 is none; the slider goes to \
+         {SLIDER_MOST_RADIUS:.0} m, the field further). The least radius is {least:.1} m for this \
+         road (its half width and {:.0} m): inside a tighter bend than the verge and the ground \
+         fit the verge and the ground end where the ground of the two legs meets. The straight legs \
+         each side of the point need room for the arc.",
+        road_line::CORNER_EDGE
     ));
 }
+
+/// The most the bend radius slider reaches, in metres (the field takes more).
+const SLIDER_MOST_RADIUS: f64 = 100.0;
 
 /// The pictures a new sidewalk starts with: the stage's textures of the kerb's face and the
 /// sidewalk's top (kerb first), brought in from a game stage that has them when the stage has not.
@@ -2656,6 +2818,50 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     }
 }
 
+/// The button that starts a side road at the chosen point of a road line: a new secondary road line
+/// whose first point is there (a point with a bend radius makes the side road start on the bend's
+/// arc); the points clicked next lead away from it.
+fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+    ui.separator();
+    if !ui.button("Start a side road here") {
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner.",
+            );
+        }
+        return;
+    }
+    let Some(point) = line.points.get(k) else {
+        return;
+    };
+    let id = editor
+        .session
+        .lines()
+        .iter()
+        .map(|l| l.id)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut side = Line::new(
+        id,
+        Spec::Road(Road {
+            main: false,
+            ..road
+        }),
+    );
+    side.points.push(LinePoint::new(point.x, point.z));
+    let mut lines = editor.session.lines().to_vec();
+    lines.push(side);
+    editor.lines.current = Some(id);
+    editor.lines.selected = BTreeSet::from([0]);
+    set_lines(editor, lines);
+    editor.message = format!(
+        "side road {id} started at point {} of {}: click the ground for its next points",
+        k + 1,
+        line.label()
+    );
+}
+
 /// The chosen point's ford of a road line: the button that makes one (the road dips under water
 /// there) or its length, depth, bank and water, and the button that takes it away.
 fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
@@ -2817,23 +3023,10 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
         && let Some(face) = wall
     {
         match bands_of_wall(&editor.image, &editor.users, face) {
-            Ok(found) => {
-                let mm = |m: f64| (m * 1000.0).round() as i32;
-                edit(editor, |l, _| {
-                    let mut now = fence;
-                    now.height = mm(found.height).max(1);
-                    now.texture = found.look.texture;
-                    // A wall of the game is a row of thin faces, never a block.
-                    now.thickness = 0;
-                    now.more = [WallBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
-                    for (slot, b) in now.more.iter_mut().zip(&found.more) {
-                        *slot = WallBand {
-                            height: mm(b.height).max(1),
-                            texture: b.texture,
-                        };
-                    }
-                    l.spec = Spec::Wall(now);
-                });
+            Ok(_) => {
+                if let Some(now) = wall_taken_from(editor, &[face], fence) {
+                    edit(editor, |l, _| l.spec = Spec::Wall(now));
+                }
             }
             Err(why) => editor.refuse(format!("no layers taken: {why}")),
         }
