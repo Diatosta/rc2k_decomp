@@ -641,6 +641,8 @@ impl Editor {
         self.refresh_overlaps();
         if !self.wireframe && !self.show_gaps {
             self.nearby = None;
+            // The overlaps have taken the edit into account; nothing else looks at it.
+            self.nearby_stale = false;
             return;
         }
         let focus = self.views.focus(&self.camera);

@@ -6,7 +6,6 @@ use super::panel::{Screen, closed_segments, outline};
 use super::state::{Editor, Mode};
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::overlaps::Overlap;
-use std::collections::BTreeSet;
 
 /// The upper face of a pair, filled and outlined.
 const UPPER: [f32; 4] = [1.0, 0.1, 0.9, 1.0];
@@ -19,6 +18,11 @@ const CURRENT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The pairs within this many metres of the camera on the plan are drawn.
 const DRAW_RADIUS: f64 = 90.0;
+
+/// The most faces picked at once while a mod's mode is open: its program turns a deletion into
+/// entries naming the faces and refuses more than this in one go (the connected rally's does), so
+/// the rest are picked by pressing the button again once these are gone.
+const MOST_PICKED_IN_A_MODE: usize = 96;
 
 /// The most pairs drawn.
 const MOST_DRAWN: usize = 1500;
@@ -40,7 +44,7 @@ pub(super) fn toggle(editor: &mut Editor) {
 
 /// The checkbox of the View section, and, while the overlay is on, the count and the buttons.
 pub(super) fn section(ui: &Ui, editor: &mut Editor, wide: f32) {
-    if ui.checkbox("Overlaps in magenta (B)", &mut editor.show_overlaps) {
+    if ui.checkbox("Overlaps (B)", &mut editor.show_overlaps) {
         editor.overlap_all = None;
         editor.overlap_at = None;
     }
@@ -48,17 +52,17 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wide: f32) {
         return;
     }
     let count = editor.overlap_all.as_ref().map_or(0, Vec::len);
-    ui.text_disabled(format!("{count} pair(s) of faces lie on each other"));
+    ui.text_disabled(format!("{count} overlapping pair(s)"));
     let half = (wide - ui.clone_style().item_spacing()[0]) * 0.5;
     let _off = ui.begin_disabled_with_cond(count == 0);
-    if ui.button_with_size("Previous (,)", [half, 0.0]) {
+    if ui.button_with_size("Prev (,)", [half, 0.0]) {
         jump(editor, false);
     }
     ui.same_line();
     if ui.button_with_size("Next (.)", [half, 0.0]) {
         jump(editor, true);
     }
-    if ui.button_with_size("Pick the overlapping faces", [wide, 0.0]) {
+    if ui.button_with_size("Pick overlapping faces", [wide, 0.0]) {
         pick_uppers(editor);
     }
 }
@@ -96,16 +100,30 @@ pub(super) fn pick_uppers(editor: &mut Editor) {
     };
     // A face lying on several others is picked once; a face that is the lower of one pair and the
     // upper of another stays (the pair it is the lower of loses its upper).
-    let uppers: BTreeSet<u32> = list.iter().map(|o| o.upper).collect();
+    let mut uppers: Vec<u32> = list.iter().map(|o| o.upper).collect();
+    uppers.dedup();
+    let all = uppers.len();
+    let limit = if editor.modes.open.is_some() {
+        MOST_PICKED_IN_A_MODE
+    } else {
+        usize::MAX
+    };
     editor.mode = Mode::Faces;
     editor.hits.clear();
     editor.picked = 0;
-    editor.selected = uppers;
+    editor.selected = uppers.into_iter().take(limit).collect();
     editor.drop_picks();
-    editor.message = format!(
-        "{} overlapping face(s) picked (Delete takes them away)",
-        editor.selected.len()
-    );
+    editor.message = if all > editor.selected.len() {
+        format!(
+            "{} of {all} overlapping faces picked (Delete takes them away; then pick the rest)",
+            editor.selected.len()
+        )
+    } else {
+        format!(
+            "{} overlapping face(s) picked (Delete takes them away)",
+            editor.selected.len()
+        )
+    };
 }
 
 /// The pairs near the camera: the upper face filled, both outlined, the jumped-to pair in white.
