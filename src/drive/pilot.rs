@@ -20,6 +20,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether the computer drives the players' cars.
 static ON: AtomicBool = AtomicBool::new(false);
+/// The steering word the test driver forces over the computer's own (`NO_STEER`: none), to put a
+/// car on a kerb or a wall at an angle.
+static STEER: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(NO_STEER);
+const NO_STEER: i32 = i32::MIN;
+
+/// Forces the computer driver's steering word (-512 to 511) while it drives, or gives the wheel back.
+#[cfg_attr(
+    not(feature = "remote"),
+    expect(dead_code, reason = "only the test driver forces the steering")
+)]
+pub fn force_steering(word: Option<i32>) {
+    STEER.store(word.unwrap_or(NO_STEER), Ordering::Relaxed);
+}
 
 /// The cars the computer drove in the race so far.
 static DRIVEN: Mutex<DrivenCars> = Mutex::new(DrivenCars::NONE);
@@ -185,7 +198,10 @@ pub fn take_wheel(
     let controls = DriverControls {
         throttle: w.driver_throttle,
         brake: w.driver_brake,
-        steering: w.driver_steer,
+        steering: match STEER.load(Ordering::Relaxed) {
+            NO_STEER => w.driver_steer,
+            word => word as u32,
+        },
         gear_up: flags[1] != 0,
         gear_down: flags[2] != 0,
         reset: false,

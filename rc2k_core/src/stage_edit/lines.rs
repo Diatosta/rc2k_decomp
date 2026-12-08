@@ -18,6 +18,7 @@ use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
 use super::road_line::{self, Road};
+use super::road_sections::RoadSection;
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -58,6 +59,10 @@ pub struct LinePoint {
     /// Whether the line curves through the point (else it is a corner).
     #[serde(default)]
     pub smooth: bool,
+    /// For a road line: the section that starts at this point (its looks, widths and sidewalks
+    /// from here on; `road_sections`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<RoadSection>,
 }
 
 impl LinePoint {
@@ -67,6 +72,7 @@ impl LinePoint {
             z,
             height: None,
             smooth: true,
+            section: None,
         }
     }
 
@@ -320,6 +326,27 @@ impl Line {
                 h.int(i64::from(r.half_width));
                 h.int(i64::from(r.verge_width));
                 h.int(i64::from(r.split_every));
+                for (n, section) in self
+                    .points
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, p)| p.section.map(|s| (n, s)))
+                {
+                    h.int(4);
+                    h.int(n as i64);
+                    for look in [section.road, section.verge, section.sidewalks.look] {
+                        h.int(i64::from(look.kind));
+                        h.int(i64::from(look.texture));
+                        h.int(i64::from(look.switches));
+                        h.int(i64::from(look.second_kind));
+                        h.int(i64::from(look.second_texture));
+                    }
+                    h.int(i64::from(section.half_width));
+                    h.int(i64::from(section.verge_width));
+                    h.int(section.sidewalks.sides as i64);
+                    h.int(i64::from(section.sidewalks.kerb));
+                    h.int(i64::from(section.sidewalks.width));
+                }
             }
         }
         h.0
@@ -390,6 +417,13 @@ impl Line {
             Spec::Road(r) => {
                 if let Some(why) = r.problem(&self.label()) {
                     return Some(why);
+                }
+                for (n, p) in self.points.iter().enumerate() {
+                    if let Some(why) = p.section.and_then(|s| {
+                        s.problem(&format!("{}, the section at point {}", self.label(), n + 1))
+                    }) {
+                        return Some(why);
+                    }
                 }
                 if let Some((n, h)) = self.points.iter().enumerate().find_map(|(n, p)| {
                     p.height

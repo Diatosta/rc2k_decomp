@@ -54,7 +54,10 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   3 New wall, 4 New object, 5 Lines, 6 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
-  not saved, and under it the keys of the tool that is up, on one line.
+  not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
+  **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
+  tool with one point of the road line chosen, also that point's height (marked "fixed" when it is typed), the road's width
+  there, how far along the road it is and its sidewalks.
 - **A mod's modes work only on that mod's courses**: the shelf's "Mod modes" lists every mode the mods in force have, and
   a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
@@ -476,6 +479,27 @@ are level across; the ground beyond eases from the verge's height to the stage's
 narrow), and the route (checkpoints, start, finish), the replay cameras and the map follow. Applying is refused, naming the line and the place along it, when
 the road would be **steeper than 20%** anywhere: fix the heights further apart or nearer each other in height. Two parts of the road that come near each other
 at different heights have their grounds meet at one height each, so a road passing over another is not meant. A line with no heights is flat as before.
+
+**Sections: the road changing along the line.** A point of the road line may **start a section** (choose the point; "Start a section here" in
+the Item panel copies what is in force there, "Remove the section" takes it away). From that point on, until the next section, the road has the
+section's **road look**, **verge look**, **half width**, **verge width** and **sidewalks**: none, left, right or both (as a driver sees the road), each
+with a **kerb height** (0.02 to 0.4 m), a **sidewalk width** (0.5 to 8 m) and a **sidewalk look**. The ground's look and the splits stay the line's.
+The first section of a line on its first point is what the run-up has too; the points with no section keep what the point before them (or the line)
+has, so a line with no section is made exactly as it always was. The widths and the sidewalks **ease in over a short run** that begins at the section's point
+(12 m, or less where the next section begins sooner), and the road's and verge's **pictures change in one cut across the road** at the point; a **kerb
+starts and ends with a ramp**: it grows from nothing over the run in, and shrinks to nothing over the run after the section that has no sidewalk (the sidewalk's
+picture stays on the shrinking ramp). The sidewalk is made as Port Soderick's stage has it (the stage's right side of the road, cp 25 to 350 and its
+last stretch): a **kerb** standing on the road's edge (one upright face of the sidewalk's picture, seen from both sides, with no wall bits, so the car
+meets it as a step it can climb, 0.1 to 0.2 m in the stage's own), the sidewalk's flat **top** at the kerb's height, and then the verge and the ground, which begin from that
+height and ease down to the flat ground. A section's point is marked with a diamond and its sidewalks named in the tool's view; the status bar tells the
+chosen point's width and sidewalks. A section's settings that cannot make a road (no picture, a kerb or a sidewalk out of range) are a problem of the line, named
+by point, and Apply is refused. A line with sections is saved with them in the edit list (`[[line]]` points with a `section`), and a list written before
+sections reads as it did.
+
+**The preview.** While a road line is edited and **not applied as it is**, the tool shows a **see-through shaded preview** of the road, its kerbs and
+sidewalks, the verges and the ground beside them laid over the stage where Apply would put them (the road grey, the verge and ground green, the sidewalk
+cream and the kerb orange); it is built again when a line or its settings change, which is when a point is let go (not while one is dragged). The **Preview before Apply**
+switch of the road line's panel turns it off; a line that cannot be built shows the reason there instead. A line that was applied and not changed has no preview: it is the stage.
 
 Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
 point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half

@@ -787,6 +787,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
+        hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),
         prefs_bytes: prefs_bytes(race),
         wall_solid: true,

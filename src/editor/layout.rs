@@ -128,6 +128,9 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::mod_overlays::draw(o, ui, &screen, editor);
         super::sections_ui::overlay(ui, &screen, editor);
         overlay(ui, &screen, editor);
+        super::hover::update(ui, &screen, editor);
+        super::road_preview::refresh(editor);
+        super::road_preview::draw(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
         super::ghost::draw(ui, &screen, editor);
         super::sculpt::draw(ui, &screen, editor);
@@ -618,6 +621,17 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
             } else {
                 ui.text_colored(colour, fitted(ui, line, wide));
             }
-            ui.text_disabled(fitted(ui, &tool_keys(editor), wide));
+            // The place under the mouse and the chosen road point at the right, the keys in the rest.
+            let place = super::hover::text(editor);
+            let room = if place.is_empty() {
+                wide
+            } else {
+                (wide - ui.calc_text_size(&place)[0] - ui.current_font_size() * 2.0).max(0.0)
+            };
+            ui.text_disabled(fitted(ui, &tool_keys(editor), room));
+            if !place.is_empty() {
+                ui.same_line_with_pos((wide - ui.calc_text_size(&place)[0]).max(0.0));
+                ui.text_colored(STATUS, place);
+            }
         });
 }

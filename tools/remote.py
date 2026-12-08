@@ -36,6 +36,7 @@
     remote.py press KEY [secs]           a key press, then waits (default 5 s) for menu / item / race to change
                                          and the new screen to draw SETTLE frames; exit 1 when nothing changed
     remote.py pilot seconds              the game's computer driver drives the player's car, with a trace
+    remote.py steer N|off                the computer driver's steering word forced (-512 .. 511: a car put on a kerb at an angle), or given back
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
     remote.py speed N                    the game's clock speed, 1 to 16 times the wall clock (the debug window's game speed)
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
@@ -580,7 +581,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorslot', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorslot', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

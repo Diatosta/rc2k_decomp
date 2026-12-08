@@ -446,6 +446,8 @@ pub struct Editor {
     pub objects: super::objects::ObjectTool,
     /// The Lines tool: the line being edited and its chosen points.
     pub lines: super::lines::LineTool,
+    /// The place under the mouse (the status bar tells its height).
+    pub hover: super::hover::Hover,
     /// The Sculpt tool: its settings and the stroke in progress.
     pub sculpt: super::sculpt::SculptTool,
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
