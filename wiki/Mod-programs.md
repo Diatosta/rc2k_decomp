@@ -437,8 +437,10 @@ builder's land at their feet is shaded the way the stages' is, as a band (`rc2k_
 the foot's level within 1.5 m) darkened: on the foot (0.3 m) to the dark the course has at its feet there (the 35th percentile of the
 dark corners standing on feet within about 200 m, the whole course's where none are near), and in between by the distance, from that
 dark to the corner's own light at 4 m, where that is darker. The stages' own land is left as it is. A land face that has a corner on
-the foot and runs on lit beyond 5 m (a face too wide to have a corner at the fade's end) is cut along the line 4 m from the foot,
-the cut's corners given the face's open light; a face a foot crosses with no corner within 3.5 m of it is cut along the foot's line
+the foot and runs on lit beyond 20 m (open land: a face too wide to have a corner at the fade's end) is cut along the line 4 m from the
+foot, the cut's corners given the face's open light, never into a piece narrower than 1 m; narrower land (the ground between two rows of
+walls, the strips beside one) stays one face whose corners carry the shade, so the faces a document's entries name by place are not
+cut under them; a face a foot crosses with no corner within 3.5 m of it is cut along the foot's line
 (faces up to 60 m on a side, at most three cuts to a face, while the course has room for the faces). The build's report says how many
 corners were darkened and faces cut.
 
