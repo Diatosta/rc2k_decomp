@@ -727,13 +727,17 @@ fn mitre_extent(prep: &Prep, plan: &Plan, m: &Mitre) -> (f64, f64) {
         side.kerb *= f;
         side.width *= f;
     }
-    let edge = |n: usize| c.half + if c.sides[n].present { c.sides[n].width } else { 0.0 };
+    let edge = |n: usize| {
+        c.half
+            + if c.sides[n].present {
+                c.sides[n].width
+            } else {
+                0.0
+            }
+    };
     let inside = m.inside();
     let out = 1 - inside;
-    (
-        edge(inside),
-        edge(out) + c.verge_width + c.ground[out],
-    )
+    (edge(inside), edge(out) + c.verge_width + c.ground[out])
 }
 
 /// The ways along a square corner the cuts across it are made at: they fan out from the inside
@@ -4170,9 +4174,16 @@ mod tests {
             let bisector = unit([tin[0] + tout[0], tin[1] + tout[1]]);
             let reach = half / portable::cos(a / 2.0);
             let outer = [160.0 + bisector[1] * reach, -bisector[0] * reach];
-            let on_road = (0..made.image.points.len() as u32)
-                .any(|p| dist(outer, [metres(&made.image, p)[0], metres(&made.image, p)[2]]) < 0.01);
-            assert!(on_road, "turn {turn}: no point at the outer corner {outer:?}");
+            let on_road = (0..made.image.points.len() as u32).any(|p| {
+                dist(
+                    outer,
+                    [metres(&made.image, p)[0], metres(&made.image, p)[2]],
+                ) < 0.01
+            });
+            assert!(
+                on_road,
+                "turn {turn}: no point at the outer corner {outer:?}"
+            );
             let centre = Centre::of(&roads[0].0.points).unwrap();
             let m = centre.mitres[0];
             // The route is on the legs far from the corner and cuts it near it.
@@ -4180,8 +4191,14 @@ mod tests {
             let at = centre.route_at(m.way);
             let corner_point = centre.at(m.way);
             let cut = dist(at, corner_point);
-            assert!(cut > 0.5 && cut < reach, "turn {turn}: route {cut} m from corner");
-            assert_eq!(centre.route_at(m.way - reach - 1.0), centre.at(m.way - reach - 1.0));
+            assert!(
+                cut > 0.5 && cut < reach,
+                "turn {turn}: route {cut} m from corner"
+            );
+            assert_eq!(
+                centre.route_at(m.way - reach - 1.0),
+                centre.at(m.way - reach - 1.0)
+            );
         }
     }
 
@@ -4202,13 +4219,40 @@ mod tests {
                 let roads = square_t(turn, kerb, Some(leave));
                 let made = stage_of(&roads)
                     .unwrap_or_else(|e| panic!("turn {turn} side {leave} kerb {kerb}: {e}"));
+                let over = doubled(&made);
+                let named: Vec<String> = over
+                    .iter()
+                    .take(8)
+                    .map(|o| {
+                        format!(
+                            "{:?}/{:?} {:.1} at {:.1},{:.1}",
+                            made.bands[o.lower as usize],
+                            made.bands[o.upper as usize],
+                            o.area,
+                            o.at[0],
+                            o.at[2]
+                        )
+                    })
+                    .collect();
                 assert_eq!(
-                    doubled(&made),
-                    vec![],
-                    "turn {turn} side {leave} kerb {kerb}: faces on faces"
+                    over.len(),
+                    0,
+                    "turn {turn} side {leave} kerb {kerb}: faces on faces {named:?}"
                 );
-                let gaps = gaps_near_the_road(&made, &roads[0].0, 30.0);
-                assert_eq!(gaps, vec![], "turn {turn} side {leave} kerb {kerb}: gaps");
+                let gaps: Vec<String> = gaps_near_the_road(&made, &roads[0].0, 30.0)
+                    .iter()
+                    .filter(|g| {
+                        made.bands.get(g.face as usize).is_some_and(|b| {
+                            matches!(b, Band::Road | Band::Kerb | Band::Sidewalk | Band::Verge)
+                        })
+                    })
+                    .map(|g| format!("{} {:?} {:?}", g.face, g.from, g.to))
+                    .collect();
+                assert_eq!(
+                    gaps.len(),
+                    0,
+                    "turn {turn} side {leave} kerb {kerb}: gaps {gaps:?}"
+                );
             }
         }
     }

@@ -23,7 +23,7 @@ use super::image::{Point, UNIT};
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_line::{Band, Laid, LaidFace, Prep, Profile, V2, dist, side_of, sub};
+use super::road_line::{Band, Laid, LaidFace, Mitre, Prep, Profile, V2, dist, side_of, sub};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -156,15 +156,26 @@ struct Meeting {
     zone: f64,
 }
 
+/// How far past its end a segment still touches another, as a share of its length.
+const TOUCH: f64 = 1.0e-9;
+/// The metres two bounding boxes may be apart and still be tried for a meeting.
+const NEAR: f64 = 1.0e-6;
+
 /// A road's centre sampled: the way along and the place, from `from` to `to`.
 fn sample(prep: &Prep, from: f64, to: f64) -> Vec<(f64, V2)> {
     let n = ((to - from) / SAMPLE).ceil().max(1.0) as usize;
-    (0..=n)
-        .map(|k| {
-            let s = if k == n { to } else { from + k as f64 * SAMPLE };
-            (s, prep.centre.at(s))
-        })
-        .collect()
+    let mut ways: Vec<f64> = (0..=n)
+        .map(|k| if k == n { to } else { from + k as f64 * SAMPLE })
+        .collect();
+    // A square corner is a sample of its own, so that the line goes through it and not across it.
+    for m in &prep.centre.mitres {
+        if m.way > from && m.way < to {
+            ways.push(m.way);
+        }
+    }
+    ways.sort_by(f64::total_cmp);
+    ways.dedup();
+    ways.into_iter().map(|s| (s, prep.centre.at(s))).collect()
 }
 
 /// Where the segment `a0 .. a1` meets `b0 .. b1`: the shares of the way along each.
@@ -177,7 +188,9 @@ fn segments_meet(a0: V2, a1: V2, b0: V2, b1: V2) -> Option<(f64, f64)> {
     let d = sub(b0, a0);
     let t = (d[0] * db[1] - d[1] * db[0]) / cross;
     let u = (d[0] * da[1] - d[1] * da[0]) / cross;
-    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
+    // The ends touch within rounding: a road that starts at a square corner of the other.
+    let range = -TOUCH..=1.0 + TOUCH;
+    (range.contains(&t) && range.contains(&u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
 /// Every place the polyline `a` meets `b`: the way along each and the place.
@@ -189,14 +202,18 @@ fn polylines_meet(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
             [wa[0].1[0].min(wa[1].1[0]), wa[0].1[1].min(wa[1].1[1])],
             [wa[0].1[0].max(wa[1].1[0]), wa[0].1[1].max(wa[1].1[1])],
         );
-        if hi[0] < lo_b[0] || lo[0] > hi_b[0] || hi[1] < lo_b[1] || lo[1] > hi_b[1] {
+        if hi[0] < lo_b[0] - NEAR
+            || lo[0] > hi_b[0] + NEAR
+            || hi[1] < lo_b[1] - NEAR
+            || lo[1] > hi_b[1] + NEAR
+        {
             continue;
         }
         for wb in b.windows(2) {
-            if wb[0].1[0].max(wb[1].1[0]) < lo[0]
-                || wb[0].1[0].min(wb[1].1[0]) > hi[0]
-                || wb[0].1[1].max(wb[1].1[1]) < lo[1]
-                || wb[0].1[1].min(wb[1].1[1]) > hi[1]
+            if wb[0].1[0].max(wb[1].1[0]) < lo[0] - NEAR
+                || wb[0].1[0].min(wb[1].1[0]) > hi[0] + NEAR
+                || wb[0].1[1].max(wb[1].1[1]) < lo[1] - NEAR
+                || wb[0].1[1].min(wb[1].1[1]) > hi[1] + NEAR
             {
                 continue;
             }
@@ -261,6 +278,51 @@ fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
     best
 }
 
+/// A road meets a square corner of the host when its centre is this near the corner, in metres.
+const CORNER_AT: f64 = 2.0;
+
+/// A side road leaving a square corner of the host: the three legs (the host's two and the side
+/// road's) must leave a wedge of at least `LEAST_ANGLE` degrees between each two next to each other.
+/// Returns the sine of the angle that sets how far the junction reaches along the roads: the
+/// smallest of the side road's line angles to the host's legs (a leg it is in line with makes no
+/// mouth and is left out).
+fn corner_sine(arm: &Prep, way_arm: f64, mitre: &Mitre, host: &Prep) -> Result<f64, EditError> {
+    let t = arm.centre.tangent(way_arm.clamp(0.0, arm.length));
+    let out = if way_arm < arm.length / 2.0 {
+        t
+    } else {
+        [-t[0], -t[1]]
+    };
+    let legs = [[-mitre.tin[0], -mitre.tin[1]], mitre.tout, out];
+    let mut angles: Vec<f64> = legs.iter().map(|d| portable::atan2(d[1], d[0])).collect();
+    angles.sort_by(f64::total_cmp);
+    let turn = std::f64::consts::TAU;
+    let wedges = [
+        angles[1] - angles[0],
+        angles[2] - angles[1],
+        turn - (angles[2] - angles[0]),
+    ];
+    let narrowest = wedges
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min)
+        .to_degrees();
+    if narrowest < LEAST_ANGLE {
+        return Err(EditError::new(format!(
+            "{} leaves {} at a square corner {:.0} m along it leaving a wedge of {narrowest:.0} degrees between two roads: a junction needs at least {LEAST_ANGLE:.0}",
+            arm.label, host.label, mitre.way
+        )));
+    }
+    let sines = [legs[0], legs[1]].map(|d| (out[0] * d[1] - out[1] * d[0]).abs());
+    Ok(sines
+        .into_iter()
+        .filter(|&v| v > COLLINEAR)
+        .fold(1.0, f64::min))
+}
+
+/// The sine under which a leg is taken to be in line with a road.
+const COLLINEAR: f64 = 0.17;
+
 /// The meetings of the roads' centre lines, with which road is the host of which.
 fn meetings(
     preps: &[Prep],
@@ -323,18 +385,29 @@ fn meetings(
                         _ => (i, j),
                     }
                 };
-                let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
-                let degrees = portable::atan2(sine, cosine).to_degrees();
-                if degrees < LEAST_ANGLE {
-                    return Err(EditError::new(format!(
-                        "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0}",
-                        preps[arm].label,
-                        preps[host].label,
-                        (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length),
-                        degrees
-                    )));
-                }
                 let (way_host, way_arm) = if host == i { (wi, wj) } else { (wj, wi) };
+                let corner = preps[host]
+                    .centre
+                    .mitres
+                    .iter()
+                    .find(|m| (way_host - m.way).abs() <= CORNER_AT);
+                let sine = match corner {
+                    Some(mitre) => corner_sine(&preps[arm], way_arm, mitre, &preps[host])?,
+                    None => {
+                        let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
+                        let degrees = portable::atan2(sine, cosine).to_degrees();
+                        if degrees < LEAST_ANGLE {
+                            return Err(EditError::new(format!(
+                                "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0}",
+                                preps[arm].label,
+                                preps[host].label,
+                                (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length),
+                                degrees
+                            )));
+                        }
+                        sine
+                    }
+                };
                 let zone = (claim(&preps[host], way_host.clamp(0.0, preps[host].length))
                     + claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)))
                     / sine;
@@ -836,6 +909,23 @@ fn footprint(corners: [u32; 4], points: &[Point]) -> Vec<Vec<P2>> {
         at(corners[3]),
         at(corners[2]),
     ];
+    // Two corners at one place (a band with no width at a square corner) make a triangle.
+    let mut distinct: Vec<P2> = Vec::with_capacity(4);
+    for p in ring {
+        if distinct.last() != Some(&p) {
+            distinct.push(p);
+        }
+    }
+    if distinct.len() > 1 && distinct.first() == distinct.last() {
+        distinct.pop();
+    }
+    if distinct.len() < 4 {
+        return keep(if distinct.len() == 3 {
+            vec![ccw(distinct)]
+        } else {
+            Vec::new()
+        });
+    }
     if is_convex(&ring) {
         keep(vec![ccw(ring.to_vec())])
     } else {
@@ -1420,11 +1510,17 @@ fn triangles(
                     let y: f64 = (0..3).map(|j| v.b[j] * ms[j][1]).sum();
                     places.point([fixed(v.p[0]), fixed(y), fixed(v.p[1])])
                 });
-        if corner.last().is_none_or(|c| c.0 != id) {
+        // Points of one place (two roads' corners meeting at a square corner) are one corner.
+        let same =
+            |a: u32, b: u32| a == b || places.points[a as usize] == places.points[b as usize];
+        if corner.last().is_none_or(|c| !same(c.0, id)) {
             corner.push((id, *v));
         }
     }
-    while corner.len() > 1 && corner[0].0 == corner[corner.len() - 1].0 {
+    while corner.len() > 1 && {
+        let (a, b) = (corner[0].0, corner[corner.len() - 1].0);
+        a == b || places.points[a as usize] == places.points[b as usize]
+    } {
         corner.pop();
     }
     if corner.len() < 3 {
@@ -1474,9 +1570,17 @@ fn triangles(
             _ => Some((k, f.0)),
         })
         .map(|(k, _)| k);
-    if let Some(best) = best {
-        let fan = fans.swap_remove(best).1;
-        for t in fan {
+    // A part with points along two of its edges has no fan of triangles that all have an area: its
+    // corners are cut off one at a time instead.
+    let tris: Vec<[usize; 3]> = match best {
+        Some(best) => fans.swap_remove(best).1,
+        None => {
+            let ids: Vec<u32> = corner.iter().map(|c| c.0).collect();
+            clip_corners(&ids, |a, b, c| twice(places, a, b, c) / 2.0)
+        }
+    };
+    {
+        for t in tris {
             let vs = [corner[t[0]].1, corner[t[1]].1, corner[t[2]].1];
             let n3 = [corner[t[0]].0, corner[t[1]].0, corner[t[2]].0];
             let wanted: Vec<[f64; 2]> = vs
@@ -1515,6 +1619,28 @@ fn triangles(
             ));
         }
     }
+}
+
+/// The triangles of a convex polygon (its corners' point numbers in order, some of them on a
+/// straight edge), each with an area: a corner of the polygon is cut off, and so on until three are
+/// left. `area` is the area of the triangle of three points.
+fn clip_corners(ids: &[u32], area: impl Fn(u32, u32, u32) -> f64) -> Vec<[usize; 3]> {
+    let mut left: Vec<usize> = (0..ids.len()).collect();
+    let mut out = Vec::with_capacity(ids.len().saturating_sub(2));
+    while left.len() > 3 {
+        let n = left.len();
+        let ear = (0..n).find(|&k| {
+            let (a, b, c) = (left[(k + n - 1) % n], left[k], left[(k + 1) % n]);
+            area(ids[a], ids[b], ids[c]) >= LEAST_AREA
+        });
+        let Some(k) = ear else { return out };
+        out.push([left[(k + n - 1) % n], left[k], left[(k + 1) % n]]);
+        left.remove(k);
+    }
+    if left.len() == 3 && area(ids[left[0]], ids[left[1]], ids[left[2]]) >= LEAST_AREA {
+        out.push([left[0], left[1], left[2]]);
+    }
+    out
 }
 
 #[cfg(test)]
