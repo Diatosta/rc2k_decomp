@@ -43,6 +43,7 @@ pub mod placement;
 pub mod rebuild;
 pub mod reference_picture;
 pub mod references;
+pub mod road_carry;
 pub mod road_line;
 pub mod route_map;
 pub mod sculpt;

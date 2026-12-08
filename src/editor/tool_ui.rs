@@ -5,9 +5,11 @@ use super::browser::surface_words;
 use super::panel::{make_new, nudge, switch_mode, units_text};
 use super::state::{Editor, Mode, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
-use rc2k_core::stage_edit::build::Corner;
+use rc2k_core::stage_edit::build::{Corner, stands_away_from_road};
+use rc2k_core::stage_edit::default_lists::ground_of;
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::look::Look;
+use rc2k_core::stage_edit::thick_wall::Stands;
 
 /// The smallest step or height an input may be set to.
 const SMALLEST_STEP: f32 = 0.001;
@@ -16,6 +18,12 @@ const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 
 /// What new faces look like, and the buttons that set it.
 pub(super) fn new_look_ui(ui: &Ui, editor: &mut Editor) {
+    new_look_summary(ui, editor);
+    new_look_copy(ui, editor);
+}
+
+/// The line that says what new faces look like.
+fn new_look_summary(ui: &Ui, editor: &Editor) {
     let look = editor.new_look;
     let surfaces = editor
         .textures
@@ -37,6 +45,10 @@ pub(super) fn new_look_ui(ui: &Ui, editor: &mut Editor) {
             look.switches
         ));
     }
+}
+
+/// The button that gives new faces the picked face's look.
+fn new_look_copy(ui: &Ui, editor: &mut Editor) {
     let picked = editor
         .picked_face()
         .and_then(|f| editor.image.faces.get(f as usize))
@@ -97,25 +109,62 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
              so that a car crossing the line meets a wall.",
         );
     }
-    new_look_ui(ui, editor);
+    if editor.wall_thickness > 0.0 {
+        // A block's sides and top have their pickers below.
+        new_look_copy(ui, editor);
+    } else {
+        new_look_ui(ui, editor);
+    }
     ui.set_next_item_width(ui.current_font_size() * 6.0);
     if ui.input_float("Height (units)", &mut editor.wall_height) {
         editor.wall_height = editor.wall_height.max(SMALLEST_STEP);
     }
+    if ui.is_item_hovered() {
+        ui.tooltip_text("The first band's height (all of the wall with one band, as at first); more bands go above it, see Bands.");
+    }
     ui.same_line();
     ui.checkbox("Solid", &mut editor.wall_solid);
+    bands_ui(ui, editor);
     ui.set_next_item_width(ui.current_font_size() * 6.0);
-    if ui.input_float("Thickness (units)", &mut editor.wall_thickness) {
+    if ui.input_float("Thickness (m)", &mut editor.wall_thickness) {
         editor.wall_thickness = editor.wall_thickness.max(0.0);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "0 makes one two-sided face. Above 0 the wall is a block centred on the path: two upright sides the thickness \
-             apart, a top and two ends, mitred where the path bends. The car meets the wall at the path's own edge.",
-        );
+        ui.tooltip_text(THICKNESS_HELP);
     }
     if editor.wall_thickness > 0.0 {
-        top_texture_ui(ui, editor);
+        let automatic = editor.wall_stands.is_none();
+        let now = wall_stands(editor);
+        if let Some(stands) = stands_ui(ui, now, automatic) {
+            editor.wall_stands = Some(stands);
+        }
+        if !automatic && ui.button("Stands: choose by the road again") {
+            editor.wall_stands = None;
+        }
+        {
+            let _id = ui.push_id("wall sides");
+            let look = Look {
+                texture: editor.new_look.texture,
+                ..Look::default()
+            };
+            super::lines::look_picker(ui, editor, "Sides", "none chosen", look, |editor, look| {
+                editor.new_look.texture = look.texture;
+            });
+        }
+        {
+            let _id = ui.push_id("wall top");
+            let look = Look {
+                texture: editor.wall_top,
+                ..Look::default()
+            };
+            super::lines::look_picker(ui, editor, "Top", "like the sides", look, |editor, look| {
+                editor.wall_top = look.texture;
+            });
+        }
+        let _off = ui.begin_disabled_with_cond(editor.wall_top == 0);
+        if ui.button("Top like the sides") {
+            editor.wall_top = 0;
+        }
     }
     ui.checkbox("Snap to the ground's corners", &mut editor.wall_snap);
     if ui.is_item_hovered() {
@@ -452,24 +501,171 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
     ui.text("nudge");
 }
 
-/// The texture of a thick wall's top: the wall's own, or the one chosen in the Textures list.
-pub(super) fn top_texture_ui(ui: &Ui, editor: &mut Editor) {
-    ui.text(if editor.wall_top == 0 {
-        "Top: the wall's own texture".to_owned()
+/// What the Thickness fields say, as a tooltip.
+pub(super) const THICKNESS_HELP: &str = "How thick the wall is, in metres. 0 makes one thin face seen from both sides. Above 0 \
+     it is a solid block that thick, with a top and two ends, mitred where the line bends. Where the block stands \
+     is the choice below: centred on the line, or all to one side of it with its inner face on the line (the ground's \
+     wall bits are on the line, so a car meets that face, not the inside of the block).";
+
+/// The Stands choice of a block: three radio buttons and a small picture of the line (an arrow, drawn \
+/// as it is walked from its first point, pointing up) with the block beside it. `automatic` says the \
+/// shown choice is the tool's own. The new choice when one is clicked.
+pub(super) fn stands_ui(ui: &Ui, now: Stands, automatic: bool) -> Option<Stands> {
+    let mut chosen = None;
+    ui.text(if automatic {
+        "Stands (chosen by the road):"
     } else {
-        format!("Top: texture {}", editor.wall_top)
+        "Stands:"
     });
-    let chosen = editor.chosen_texture;
-    let _off = ui.begin_disabled_with_cond(chosen.is_none());
-    if ui.button("Use the chosen texture for the top")
-        && let Some(t) = chosen
-    {
-        editor.wall_top = t;
-    }
-    drop(_off);
+    let font = ui.current_font_size();
+    let side = font * 3.0;
+    let origin = ui.cursor_screen_pos();
+    ui.dummy([side, side]);
     ui.same_line();
-    let _off = ui.begin_disabled_with_cond(editor.wall_top == 0);
-    if ui.button("Top like the wall") {
-        editor.wall_top = 0;
+    ui.group(|| {
+        for stands in Stands::ALL {
+            if ui.radio_button_bool(stands.label(), now == stands) {
+                chosen = Some(stands);
+            }
+        }
+    });
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "As the line is walked from its first point (the arrow): to its left or its right, or centred on it.",
+        );
+    }
+    let list = ui.get_window_draw_list();
+    let x = origin[0] + side / 2.0;
+    let (top, bottom) = (origin[1] + side * 0.1, origin[1] + side * 0.9);
+    // The block: as wide as the picture is wide over two, from the line to one side or across it.
+    let wide = side * 0.3;
+    let (from, to) = match now {
+        Stands::Centred => (x - wide / 2.0, x + wide / 2.0),
+        Stands::Left => (x - wide, x),
+        Stands::Right => (x, x + wide),
+    };
+    list.add_rect([from, top + side * 0.1], [to, bottom], BLOCK)
+        .filled(true)
+        .build();
+    list.add_line([x, bottom], [x, top], ARROW)
+        .thickness(2.0)
+        .build();
+    let head = side * 0.15;
+    list.add_line([x, top], [x - head, top + head], ARROW)
+        .thickness(2.0)
+        .build();
+    list.add_line([x, top], [x + head, top + head], ARROW)
+        .thickness(2.0)
+        .build();
+    chosen
+}
+
+/// The choice of a block's side now: the one picked, else the one the road gives (away from it).
+pub(super) fn wall_stands(editor: &Editor) -> Stands {
+    editor.wall_stands.unwrap_or_else(|| {
+        let class = |texture: u16| {
+            editor
+                .textures
+                .iter()
+                .find(|t| t.texture == texture)
+                .and_then(|t| ground_of(&t.surfaces))
+        };
+        stands_away_from_road(&editor.image, &editor.users, &editor.wall_run, &class)
+    })
+}
+
+/// The colours of a block's picture and of the line's arrow.
+const BLOCK: [f32; 4] = [0.55, 0.55, 0.65, 1.0];
+const ARROW: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
+
+/// The wall's bands: those above the first (height and texture each), "Add a band" and "Take the
+/// bands from the picked wall" (a wall of the stage: its bands' heights and pictures and its flags).
+fn bands_ui(ui: &Ui, editor: &mut Editor) {
+    use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
+    use rc2k_core::stage_edit::thick_wall::Band;
+    ui.text(format!(
+        "Bands above the first: {} (a stack from the ground up, like the game's tree walls)",
+        editor.wall_bands.len()
+    ));
+    let mut remove = None;
+    for k in 0..editor.wall_bands.len() {
+        let _id = ui.push_id(2000 + k as i32);
+        let mut height = editor.wall_bands[k].height as f32;
+        ui.set_next_item_width(ui.current_font_size() * 5.0);
+        if ui.input_float("high", &mut height) {
+            editor.wall_bands[k].height = f64::from(height.max(SMALLEST_STEP));
+        }
+        ui.same_line();
+        let mut texture = i32::from(editor.wall_bands[k].texture);
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        ui.input_int("texture", &mut texture);
+        if ui.is_item_deactivated_after_edit() {
+            let table = editor.texture_table();
+            match u16::try_from(texture)
+                .ok()
+                .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&kind| kind != 0))
+            {
+                Some(t) => editor.wall_bands[k].texture = t,
+                None => editor.refuse(format!(
+                    "not changed: the stage's list has no texture {texture}"
+                )),
+            }
+        }
+        ui.same_line();
+        if ui.button("Take away") {
+            remove = Some(k);
+        }
+    }
+    if let Some(k) = remove {
+        editor.wall_bands.remove(k);
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(editor.wall_bands.len() + 1 >= MOST_BANDS);
+        if ui.button("Add a band (with the chosen texture)") {
+            let texture = editor
+                .chosen_texture
+                .filter(|&t| t != 0)
+                .unwrap_or(editor.new_look.texture);
+            editor.wall_bands.push(Band {
+                height: 1.0,
+                texture,
+            });
+        }
+    }
+    let wall = editor
+        .selected
+        .iter()
+        .next()
+        .copied()
+        .or_else(|| editor.picked_face());
+    let _off = ui.begin_disabled_with_cond(wall.is_none());
+    if ui.button("Take the bands from the picked wall") {
+        let Some(face) = wall else {
+            return;
+        };
+        match bands_of_wall(&editor.image, &editor.users, face) {
+            Ok(found) => {
+                editor.new_look = found.look;
+                editor.wall_height = found.height as f32;
+                editor.wall_bands = found.more;
+                editor.refusal = None;
+                editor.message = format!(
+                    "the bands of face {face} taken: {} band(s) with its picture and flags{}",
+                    editor.wall_bands.len() + 1,
+                    if found.cut {
+                        " (the highest ones were left out: a wall has four bands at most)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            Err(why) => editor.refuse(format!("no bands taken: {why}")),
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Select a face of a wall (Move tool), then this: the first band's height, picture and flags and the bands \
+             above it (faces standing on it) become this wall's. A canopy that leans over is not taken.",
+        );
     }
 }

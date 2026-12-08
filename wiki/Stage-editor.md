@@ -145,7 +145,7 @@ The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Lef
 
 ## Reference pictures
 
-An orthographic view of a side (front, back, right, left, top, bottom) can show a picture to trace a road or a building from: the shelf's "Reference picture" section, with the view of that side up, takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path (as given or inside the mod's folder) or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that view: its middle (metres to the right and up of the view), its width in metres, its turn in degrees and its opacity are set in the section, "Middle at the view's" puts its middle at what the view looks at, and it stays where it is in the course: it moves and zooms with the view and is not shown in another side's view (or in perspective, unless the switch below asks). Each side has a picture of its own. "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
+A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from. The shelf's "Reference pictures" section lists every side, in any view, one fold-out each (the side the view is on comes first and opens by itself, and the others stay as they were), so that several pictures can be lined up from the perspective view too. A side's fold-out takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path (as given or inside the mod's folder) or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that side: its middle (metres to the right and up of the view), its width in metres, its turn in degrees, its opacity and the place of its plane are set in the fold-out; "Middle at the view's" (in a view of that side) puts its middle at what the view looks at. The width, the turn, the middle and the plane each have a typed field and a drag box beside it: drag the box to change the figure live (0.05 m per pixel, 0.5 degree for the turn; Shift finer, Alt faster), Ctrl+click or double-click it to type, and the opacity is a slider; every view shows the change at once. A picture stays where it is in the course: in the view of its side it moves and zooms with the view, and it is not shown in another side's view (or in perspective, unless the switch below asks). "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
 
 A picture is drawn one of two ways, chosen in the section. **In front of the scene** draws it over the 3D scene and under the editor's windows (an overlay in the view of its side). **Behind the faces** draws it in the 3D scene itself, as a textured polygon at the far end of the view with the depth test: the stage's faces hide it and it is seen where no face is (where the sky would be), and with the wireframe (Z) on it is seen over the faces, between the lines. **Also in perspective** lays the picture on its plane in the world (the "Plane at" field, the plane's place along the view's axis: the height of a top view's, the distance of a front view's) in the perspective views; the faces before the plane hide it, and with the wireframe on it is seen through them. The opacity counts in all of these. Both ways work with the GPU and the software renderers, and only in the editor (a race never draws them). The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
 
@@ -279,7 +279,7 @@ The same words and keys as the join editor's.
 | Escape or right click (while grabbing) | Cancels the move |
 | H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again. A hidden face is not picked by a click, a box or Alt+click, nor by the tools that click on faces (new face and wall corners, placing the car): the point of hiding is to pick what is behind it. They are picked again once shown |
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); drawn under the editor's windows, and not while the stage is loading again; also a checkbox in the panel |
-| V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; drawn under the windows too; also a checkbox in the panel |
+| V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show (an edge is covered by a flat face next to it, even one that leaves it steeply or is narrow, and by one lying over or under it within 1.5 m, which hides it from above; a slit, a hole and a face further away than that are marked); drawn under the windows too; also a checkbox in the panel |
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
@@ -327,11 +327,23 @@ away is not picked), and show what is picked in green.
   corners at their heights, a wall clicked along a road's edge follows the edge over hills, and no face is cut. Where no edges join two
   clicks the wall runs straight and the status line says so; a click with no corner within the reach is refused with the reason.
   Off, the click takes the nearest corner of the face clicked and the wall runs straight between the clicks.
-  **Thickness** (units, 0 at first) above 0 makes the wall a block centred on the path instead of a single face: two upright sides the
-  thickness apart, a top and two ends, mitred where the path bends (a bend too sharp for the thickness, or a path that turns back on itself, is refused
-  with the reason). The top has the wall's texture unless "Use the chosen texture for the top" picks another. The car meets a solid thick
-  wall at the path's own edge, the middle of the block. The Lines tool's fences have the same "Thickness" and top texture.
-  A texture clicked in the list while a new tool is up is always the one new faces and walls get, also when the stage's table lacks it
+  **Thickness** (metres, 0 at first): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a
+  top and two ends, mitred where the path bends (a bend too sharp for the thickness, or a path that turns back on itself, is refused
+  with the reason). **Stands** says where the block is in relation to the points as they were clicked, first to last: centred on the line,
+  to its left or to its right, shown by a small picture (the arrow is the line walked, the grey block beside it). To one side, the block's
+  inner face is on the line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not
+  inside the block). At first the choice is automatic: when the points run along a road's edge (a road or gravel face on one side,
+  a verge on the other, all along) the block stands on the side away from the road, otherwise it is centred; clicking a choice keeps it
+  ("Stands: choose by the road again" gives it back). **Sides** and **Top** are two pictures, each with its thumbnail, "Use the chosen
+  texture" and a texture number field: the top is "like the sides" until one is chosen ("Top like the sides" gives it back). While a
+  thick wall is being made, a texture clicked in the list is only chosen: it goes to the sides or the top with their own buttons. The
+  Lines tool's fences have the same Thickness, Stands, Sides and Top.
+  **Bands**: the wall's height is its first band's; "Add a band" puts a band with its own height and picture above it (up to four
+  bands), and "Take the bands from the picked wall" (select a face of a wall of the stage with the Move tool first) copies the
+  height, picture and flags of that face's band and of the bands standing on it or under it (the game's tree walls are such stacks:
+  a tall band of trees and a lower band over it; a canopy that leans over is not copied). A thick wall's top is on the last band.
+  The Lines tool's fences have the same bands.
+  A texture clicked in the list while a new tool is up is always the one new faces and walls get (except a thick wall's, see above), also when the stage's table lacks it
   (it is added to the table; select no face first).
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
@@ -405,7 +417,7 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
 - **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
-  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** above 0 (metres) makes the fence a block along the line (two sides, a top, two ends, mitred at the bends; the top has its own texture if one is chosen with "Use the chosen texture for the top").
+  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** (metres) of 0 makes thin two-sided faces; above 0 the fence is a solid block along the line (two sides, a top, two ends, mitred at the bends) and shows **Stands** (centred on the line, to its left or to its right as the line is walked from its first point; beside the line, the block's inner face is on the line, where the ground's wall bits are) and two pictures, **Sides** and **Top**, each with its thumbnail, "Use the chosen texture" and number field (the top is like the sides until one is chosen). A texture clicked in the list does not change a thick fence: it is put on the sides or the top with their buttons.
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
   those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
   faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make
@@ -472,9 +484,24 @@ width plus its verge (about 10 m for the defaults)**, when it **comes within abo
 about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
 map's 19 km, or when the course would hold more faces than the game does. A stage has one road line. Road lines are only for stages made with New
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
-The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). **Applying has no undo**: the
-stage is made again and the history starts anew; the line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are to be applied
-again. Save keeps the line with the stage (`stage_lines`) and writes `map.sq` beside the course.
+The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
+step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The
+line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
+(`stage_lines`) and writes `map.sq` beside the course.
+
+**Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road line made last time (face by face, by the place of its
+corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage:
+
+- **Objects** put with New object stand at the same x and z on the new ground, keeping their turn and their height above it.
+- **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
+- **Looks**: a face's picture, the picture over it, its opacity and its light, changed by hand, are given to the new face with the same corners, else to the new faces of the same
+  look whose middle is inside it, else to the one under its middle. Faces taken away (or hidden by being taken away) are taken away from the new stage in the same way.
+- Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried as before (see Sculpt).
+
+What cannot be placed is **listed in red under the road line's settings** and in the message, never dropped silently: a change of look or a removal where the new road
+now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The heights of
+the road and verge themselves are the new line's. A stage whose hand work cannot be told from what the road line made (a stage saved by an older editor and changed a
+great deal) gets the new stage with none of it, and the message says so: Ctrl+Z takes the Apply back.
 
 **Lines and "Save the stage".** A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
 (the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of

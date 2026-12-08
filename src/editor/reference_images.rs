@@ -236,11 +236,16 @@ pub struct State {
     pub list: References,
     /// The list was changed since it was read or saved.
     pub dirty: bool,
-    /// The file name typed in the panel, and the side it was typed for.
-    path_text: String,
-    text_for: Option<Side>,
-    /// A problem to tell (the list's file, a path).
+    /// The file name typed in the panel for each side (`Side::ALL`'s order), filled from the list
+    /// once it is read.
+    path_text: [String; 6],
+    synced: bool,
+    /// The side whose section is open because the view is on it (so that it opens once, as the
+    /// view arrives).
+    opened_for: Option<Side>,
+    /// A problem to tell (the list's file, a path), and the side's section it is told in.
     note: String,
+    note_side: Option<Side>,
 }
 
 impl State {
@@ -248,9 +253,11 @@ impl State {
         Self {
             list: References::default(),
             dirty: false,
-            path_text: String::new(),
-            text_for: None,
+            path_text: Default::default(),
+            synced: false,
+            opened_for: None,
             note: String::new(),
+            note_side: None,
         }
     }
 }
@@ -325,7 +332,10 @@ pub(super) fn save(editor: &mut Editor) -> Option<String> {
     let result = save_file(editor);
     match &result {
         Ok(()) => editor.refs.dirty = false,
-        Err(why) => editor.refs.note = why.clone(),
+        Err(why) => {
+            editor.refs.note = why.clone();
+            editor.refs.note_side = None;
+        }
     }
     Some(match result {
         Ok(()) => "reference pictures saved".to_owned(),
@@ -391,46 +401,114 @@ pub(super) fn plane_of(views: &Views, side: Side) -> ([f64; 2], f64) {
     let Some(ortho) = views.ortho else {
         return ([0.0; 2], 0.0);
     };
+    plane_at(ortho.target, side)
+}
+
+/// The plane coordinates of a point for a side, and how far along the side's axis it is.
+fn plane_at(point: [f64; 3], side: Side) -> ([f64; 2], f64) {
     let (right, up) = side.plane();
     let normal = Reference::new(side, [0.0; 2]).normal();
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    (
-        [dot(ortho.target, right), dot(ortho.target, up)],
-        dot(ortho.target, normal),
-    )
+    ([dot(point, right), dot(point, up)], dot(point, normal))
 }
 
-/// The panel's section: the picture of the side the view is on.
+/// How far a drag of one pixel changes a length (metres) and a turn (degrees).
+const LENGTH_SPEED: f32 = 0.05;
+const TURN_SPEED: f32 = 0.5;
+
+/// A drag control for a figure of a picture: `speed` per pixel (Alt faster, Shift finer, as the debug
+/// UI's drags are); Ctrl+click or a double click types a value. True when changed.
+fn drag(ui: &Ui, label: &str, value: &mut f64, speed: f32, format: &str) -> bool {
+    let Ok(config) = ui
+        .drag_config::<_, f64>(label)
+        .speed(speed)
+        .try_display_format(format)
+    else {
+        return false;
+    };
+    config.build(ui, value)
+}
+
+/// A figure of a picture: its name, then a typed field with a drag control beside it.
+fn figure(ui: &Ui, label: &str, value: &mut f64, speed: f32, wide: f32) {
+    let _id = ui.push_id(label);
+    ui.text(label);
+    ui.set_next_item_width(wide * 0.47);
+    ui.input_double("##typed", value);
+    ui.same_line();
+    ui.set_next_item_width(wide * 0.47);
+    drag(ui, "##drag", value, speed, "%.2f");
+}
+
+/// The panel's section: the pictures of every side, each editable from any view, the view's own
+/// side first and open.
 pub(super) fn section(ui: &Ui, editor: &mut Editor) {
-    let Some(side) = editor.views.side(&editor.camera) else {
-        ui.separator();
+    use crate::platform::ffi::imgui::ui::{Condition, TreeNodeFlags};
+    ui.separator();
+    let own = editor.views.side(&editor.camera);
+    ui.text("Reference pictures");
+    if !editor.refs.synced {
+        editor.refs.synced = true;
+        for side in Side::ALL {
+            editor.refs.path_text[side_index(side)] = editor
+                .refs
+                .list
+                .get(side)
+                .map(|r| r.path.clone())
+                .unwrap_or_default();
+        }
+    }
+    if own.is_none() {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "Reference pictures: an orthographic view along an axis (keypad 1, 3, 7; Ctrl for the opposite side) shows the picture of its side.",
+            "Every side's picture is set here, from any view. A view along an axis (keypad 1, 3, 7; Ctrl: opposite side) shows its side's picture.",
         );
-        return;
-    };
-    ui.separator();
-    ui.text(format!("Reference picture: {}", side.name()));
-    if editor.refs.text_for != Some(side) {
-        editor.refs.text_for = Some(side);
-        editor.refs.path_text = editor
-            .refs
-            .list
-            .get(side)
-            .map(|r| r.path.clone())
-            .unwrap_or_default();
     }
+    if editor.refs.note_side.is_none() && !editor.refs.note.is_empty() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(PROBLEM, &editor.refs.note);
+    }
+    let mut order: Vec<Side> = Side::ALL.to_vec();
+    if let Some(own) = own {
+        order.retain(|&s| s != own);
+        order.insert(0, own);
+    }
+    let opened_for = editor.refs.opened_for;
+    for side in order {
+        let _id = ui.push_id(side.key());
+        let held = editor.refs.list.get(side).is_some();
+        let label = if held {
+            format!("{} (picture)###head", side.name())
+        } else {
+            format!("{}###head", side.name())
+        };
+        if own == Some(side) && opened_for != own {
+            // The view moved to this side: its section opens (the player may close it).
+            ui.set_next_item_open_with_cond(true, Condition::Always);
+        }
+        if ui.collapsing_header(&label, TreeNodeFlags::empty()) {
+            side_section(ui, editor, side, own == Some(side));
+        }
+    }
+    editor.refs.opened_for = own;
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(format!(
+        "Saved with the edits (Ctrl+S). Least width {LEAST_WIDTH} m. Drag the right box of a figure (Shift finer, Alt faster); Ctrl+click it to type."
+    ));
+}
+
+/// One side's picture: its file, and where and how it lies. `own`: the view is on this side.
+fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     let width = ui.content_region_avail()[0];
+    let at = side_index(side);
     ui.set_next_item_width(width);
-    ui.input_text("##refpath", &mut editor.refs.path_text)
+    ui.input_text("##refpath", &mut editor.refs.path_text[at])
         .hint("picture file (PNG, JPEG or PCX)")
         .build();
-    let chosen = super::file_choice::button(
-        ui,
-        super::file_choice::Asker::ReferencePicture,
-        &mut editor.refs.path_text,
-    );
+    let mut typed = std::mem::take(&mut editor.refs.path_text[at]);
+    let chosen =
+        super::file_choice::button(ui, super::file_choice::Asker::ReferencePicture, &mut typed);
+    editor.refs.path_text[at] = typed;
     if ui.button("Load") || chosen {
         load_picture(editor, side);
     }
@@ -451,18 +529,17 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         if ui.button("Remove") {
             editor.refs.list.remove(side);
             editor.refs.dirty = true;
-            editor.refs.path_text.clear();
+            editor.refs.path_text[at].clear();
         }
     }
-    if !editor.refs.note.is_empty() {
+    if editor.refs.note_side == Some(side) && !editor.refs.note.is_empty() {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(PROBLEM, &editor.refs.note);
     }
-    let (here, here_depth) = plane_of(&editor.views, side);
     let Some(entry) = editor.refs.list.get(side).cloned() else {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "Name a file and press Load: the picture is laid on this view's plane, at the middle of the view, and stays where it is in the course.",
+            "Name a file and press Load: the picture is laid on this side's plane, at the middle of the view, and stays where it is in the course.",
         );
         return;
     };
@@ -486,14 +563,14 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         changed.behind = false;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Drawn over the scene, under the windows.");
+        ui.tooltip_text("Drawn over the scene, under the windows (in this side's own view).");
     }
     if ui.radio_button_bool("Behind the faces", changed.behind) {
         changed.behind = true;
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Drawn in the 3D scene at the far end of this view: seen where no face of the stage is (the sky's place), hidden by the faces. With the wireframe (Z) on it is seen between the lines.",
+            "Drawn in the 3D scene at the far end of this side's view: seen where no face of the stage is (the sky's place), hidden by the faces. With the wireframe (Z) on it is seen between the lines.",
         );
     }
     ui.checkbox("Also in perspective", &mut changed.perspective);
@@ -502,7 +579,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
             "Also drawn in the perspective views, on its plane in the world (\"Plane at\"), hidden by the faces before it.",
         );
     }
-    ui.set_next_item_width(width * 0.5);
+    ui.set_next_item_width(width * 0.6);
     let mut opacity = changed.opacity as f32;
     if let Ok(slider) = ui
         .slider_config("Opacity", 0.0f32, 1.0f32)
@@ -511,24 +588,40 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         slider.build(&mut opacity);
     }
     changed.opacity = f64::from(opacity);
-    ui.set_next_item_width(width * 0.5);
-    ui.input_double("Width (m)", &mut changed.width);
-    ui.set_next_item_width(width * 0.5);
-    ui.input_double("Turned (degrees)", &mut changed.rotation);
-    ui.set_next_item_width(width * 0.5);
-    ui.input_double("Middle: right (m)", &mut changed.centre[0]);
-    ui.set_next_item_width(width * 0.5);
-    ui.input_double("Middle: up (m)", &mut changed.centre[1]);
-    ui.set_next_item_width(width * 0.5);
-    ui.input_double("Plane at (m)", &mut changed.depth);
+    figure(ui, "Width (m)", &mut changed.width, LENGTH_SPEED, width);
+    figure(
+        ui,
+        "Turned (degrees)",
+        &mut changed.rotation,
+        TURN_SPEED,
+        width,
+    );
+    figure(
+        ui,
+        "Middle: right (m)",
+        &mut changed.centre[0],
+        LENGTH_SPEED,
+        width,
+    );
+    figure(
+        ui,
+        "Middle: up (m)",
+        &mut changed.centre[1],
+        LENGTH_SPEED,
+        width,
+    );
+    figure(ui, "Plane at (m)", &mut changed.depth, LENGTH_SPEED, width);
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "How far along the view's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
+            "How far along the side's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
         );
     }
-    if ui.button("Middle at the view's") {
-        changed.centre = here;
-        changed.depth = here_depth;
+    if own {
+        let (here, here_depth) = plane_of(&editor.views, side);
+        if ui.button("Middle at the view's") {
+            changed.centre = here;
+            changed.depth = here_depth;
+        }
     }
     changed.held();
     if changed != entry {
@@ -537,16 +630,17 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         }
         editor.refs.dirty = true;
     }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(format!(
-        "Saved with the edits (Ctrl+S). Least width {LEAST_WIDTH} m."
-    ));
+}
+
+fn side_index(side: Side) -> usize {
+    Side::ALL.iter().position(|&s| s == side).unwrap_or(0)
 }
 
 /// The picture named in the panel laid on the side: a new one at the middle of the view.
 fn load_picture(editor: &mut Editor, side: Side) {
     editor.refs.note.clear();
-    let typed = editor.refs.path_text.clone();
+    editor.refs.note_side = Some(side);
+    let typed = editor.refs.path_text[side_index(side)].clone();
     if typed.trim().is_empty() {
         editor.refs.note = "name a picture file".to_owned();
         return;
@@ -564,11 +658,12 @@ fn load_picture(editor: &mut Editor, side: Side) {
         }
     };
     forget(&file);
-    let (here, depth) = plane_of(&editor.views, side);
+    // In a perspective view the middle is what an orthographic view from here would look at.
+    let (here, depth) = plane_at(editor.views.looked_at(&editor.camera), side);
     let entry = editor.refs.list.entry(side, here);
     entry.path = path.clone();
     entry.depth = depth;
-    editor.refs.path_text = path;
+    editor.refs.path_text[side_index(side)] = path;
     editor.refs.dirty = true;
 }
 

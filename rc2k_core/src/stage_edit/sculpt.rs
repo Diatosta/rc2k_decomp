@@ -273,31 +273,35 @@ pub fn fixed(metres: f64) -> i32 {
 
 /// The ground of a stage that a road line made, sculpted since, laid over `new`, the stage the road
 /// line has made again: each point that only faces of the look `ground` use rises by the height the
-/// old ground had over what the road line made there, at the same place. What it made is the
-/// `reference` (the stage as the road line last made it) where there is one and the ground reaches
-/// the place, else flat ground at height `flat` (16.16). A place the old ground did not reach is
-/// left as `new` has it. Returns how many points were raised or lowered.
+/// old ground had over what the road line made there, at the same place. The old ground is the faces
+/// `old_ground` says yes to (the road line's own ground faces, whatever look the player gave them since);
+/// what the road line made is the `reference` (the stage as it last made it, its ground the faces of
+/// the look `reference_ground`) where there is one and the ground reaches the place, else flat ground
+/// at height `flat` (16.16). A place the old ground did not reach is left as `new` has it. Returns how
+/// many points were raised or lowered.
 pub fn carry_heights(
     old: &CourseImage,
+    old_ground: &dyn Fn(u32) -> bool,
     reference: Option<&CourseImage>,
+    reference_ground: &Look,
     new: &mut CourseImage,
     ground: &Look,
     flat: i32,
 ) -> usize {
-    let is_ground = |image: &CourseImage, face: u32| {
+    let is_ground = |image: &CourseImage, face: u32, look: &Look| {
         image
             .faces
             .get(face as usize)
-            .is_some_and(|f| is_drawn(f) && Look::of(f) == *ground)
+            .is_some_and(|f| is_drawn(f) && Look::of(f) == *look)
     };
-    let before = Ground::new(old, |f| is_ground(old, f));
-    let made = reference.map(|r| Ground::new(r, |f| is_ground(r, f)));
+    let before = Ground::new(old, old_ground);
+    let made = reference.map(|r| Ground::new(r, |f| is_ground(r, f, reference_ground)));
     let users = new.point_users();
     let unit = f64::from(UNIT);
     let mut changed = 0;
     for point in 0..new.points.len() {
         let faces = users.of(point as u32);
-        if faces.is_empty() || !faces.iter().all(|&f| is_ground(new, f)) {
+        if faces.is_empty() || !faces.iter().all(|&f| is_ground(new, f, ground)) {
             continue;
         }
         let at = new.points[point];
@@ -624,7 +628,8 @@ mod tests {
         let mut new = build(flat);
         // The third point of the first quad is a road's: it stays.
         road.put(&mut new.faces[0]);
-        let moved = carry_heights(&old, None, &mut new, &ground, flat);
+        let is_old_ground = |f: u32| Look::of(&old.faces[f as usize]) == ground;
+        let moved = carry_heights(&old, &is_old_ground, None, &ground, &mut new, &ground, flat);
         // Quad 1 (points 4..8) is all ground in the new stage: it is 3 m up. Quad 0 is a road.
         assert_eq!(moved, 4);
         assert!(new.points[4..8].iter().all(|p| p[1] == flat + 3 * M));
@@ -663,7 +668,16 @@ mod tests {
             ..Look::default()
         }
         .put(&mut new.faces[0]);
-        let moved = carry_heights(&old, Some(&reference), &mut new, &ground, flat);
+        let is_old_ground = |f: u32| Look::of(&old.faces[f as usize]) == ground;
+        let moved = carry_heights(
+            &old,
+            &is_old_ground,
+            Some(&reference),
+            &ground,
+            &mut new,
+            &ground,
+            flat,
+        );
         assert_eq!(moved, 4);
         assert!(new.points[4..8].iter().all(|p| p[1] == flat + 10 * M));
         assert!(new.points[..4].iter().all(|p| p[1] == flat + 8 * M));

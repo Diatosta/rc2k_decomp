@@ -283,6 +283,15 @@ impl Default for NewStageForm {
     }
 }
 
+/// A whole stage as the editor can go on from it: its course file and the lines saved beside it
+/// (what a Save of the stage writes). A road line's Apply keeps the stage as it was this way, so that
+/// it can be undone.
+#[derive(Clone)]
+pub struct ApplySnapshot {
+    pub file: Vec<u8>,
+    pub lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+}
+
 /// The stage being edited.
 pub struct Editor {
     /// The game's stage the scene is of: for a stage of a mod, its base stage.
@@ -305,6 +314,12 @@ pub struct Editor {
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
+    /// The stage as it was before each road line Apply that is still to be undone (last last), and
+    /// as it was after the ones undone (to redo).
+    pub apply_undo: Vec<ApplySnapshot>,
+    pub apply_redo: Vec<ApplySnapshot>,
+    /// Edits of the stage the last road line Apply could not place in the new stage.
+    pub carry_notes: Vec<String>,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
     /// where the steps asked so far put it).
     pub moving: Vec<([i32; 3], [i32; 3])>,
@@ -424,6 +439,11 @@ pub struct Editor {
     /// wall's top (0: the wall's own).
     pub wall_thickness: f32,
     pub wall_top: u16,
+    /// The bands above the New wall tool's first one, from the ground up.
+    pub wall_bands: Vec<rc2k_core::stage_edit::thick_wall::Band>,
+    /// Where a thick wall stands in relation to its points; `None` is the automatic choice (away
+    /// from the road when the points run along a road's edge, else centred).
+    pub wall_stands: Option<rc2k_core::stage_edit::thick_wall::Stands>,
     pub wall_reach: i32,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,

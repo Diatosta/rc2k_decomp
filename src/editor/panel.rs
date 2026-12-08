@@ -193,6 +193,9 @@ pub(super) fn undo(editor: &mut Editor) {
     }
     let did = editor.session.undo(&mut editor.image);
     editor.modes.stage_steps = editor.session.steps();
+    if did.is_none() && super::lines::undo_apply(editor) {
+        return;
+    }
     said(editor, did, "nothing to undo");
 }
 
@@ -209,6 +212,9 @@ pub(super) fn redo(editor: &mut Editor) {
     }
     let did = editor.session.redo(&mut editor.image);
     editor.modes.stage_steps = editor.session.steps();
+    if did.is_none() && super::lines::redo_apply(editor) {
+        return;
+    }
     said(editor, did, "nothing to redo");
 }
 
@@ -1905,6 +1911,8 @@ pub(super) fn make_new(editor: &mut Editor) {
                     solid: editor.wall_solid,
                     thickness: f64::from(editor.wall_thickness),
                     top_texture: editor.wall_top,
+                    stands: super::tool_ui::wall_stands(editor),
+                    bands: editor.wall_bands.clone(),
                 },
                 look,
             ) {

@@ -48,6 +48,27 @@ pub struct Followed {
 impl CornerGraph {
     /// The graph of the ground of `image`; `usable` says which faces may carry a wall bit.
     pub fn new(image: &CourseImage, users: &PointUsers, usable: &dyn Fn(u32) -> bool) -> Self {
+        Self::build(image, users, usable, false)
+    }
+
+    /// Like `new`, but every corner of a usable ground face can also be snapped to, one on the
+    /// ground's own boundary or where more than two faces meet at an edge included: such a corner
+    /// has no edges to follow, so a way to or from it is the straight line. For a one-off wall,
+    /// which stands on any corner.
+    pub fn with_loose_corners(
+        image: &CourseImage,
+        users: &PointUsers,
+        usable: &dyn Fn(u32) -> bool,
+    ) -> Self {
+        Self::build(image, users, usable, true)
+    }
+
+    fn build(
+        image: &CourseImage,
+        users: &PointUsers,
+        usable: &dyn Fn(u32) -> bool,
+        loose: bool,
+    ) -> Self {
         let mut graph = CornerGraph {
             at: HashMap::new(),
             next: HashMap::new(),
@@ -58,6 +79,11 @@ impl CornerGraph {
             let bytes = &image.faces[f as usize];
             if !usable(f) || !is_ground(image, bytes) {
                 continue;
+            }
+            if loose {
+                for c in image.corner_numbers(bytes) {
+                    graph.at.entry(c).or_insert_with(|| place(image, c));
+                }
             }
             for (u, w) in ring_edges(&image.corner_numbers(bytes)) {
                 if u == w
@@ -234,6 +260,28 @@ mod tests {
 
     fn graph(image: &CourseImage) -> CornerGraph {
         CornerGraph::new(image, &image.point_users(), &|_| true)
+    }
+
+    #[test]
+    fn a_corner_on_the_grounds_boundary_is_snapped_to_by_the_loose_graph_only() {
+        let image = grid(3, 3);
+        let users = image.point_users();
+        let tight = graph(&image);
+        let loose = CornerGraph::with_loose_corners(&image, &users, &|_| true);
+        // The grid's corner at the origin has only boundary edges.
+        assert_eq!(tight.corner_near([0.5, 0.5], 3.0), None);
+        assert_eq!(
+            loose.corner_near([0.5, 0.5], 3.0).map(|c| c.1),
+            Some([0.0, 0.0])
+        );
+        // The inner corners are the same in both, and a way from a loose corner is none.
+        assert_eq!(
+            tight.corner_near([10.2, 10.2], 3.0),
+            loose.corner_near([10.2, 10.2], 3.0)
+        );
+        let origin = loose.corner_near([0.0, 0.0], 1.0).unwrap().0;
+        let inner = loose.corner_near([10.0, 10.0], 1.0).unwrap().0;
+        assert_eq!(loose.route(origin, inner), None);
     }
 
     #[test]

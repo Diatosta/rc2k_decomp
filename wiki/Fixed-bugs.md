@@ -1235,3 +1235,21 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: the same replay looked different opened at the game's start and after a race: with the headlights option "all cars" and see-through windows for all cars, at the start the cars were dark and flat (no other car's lamps on them, no windows) and the road dimmer; after a race they were lit and detailed.
 - **Seen or read**: seen in play (a night replay opened at the start and after a race); read in the original's order, kept by the converted code.
 - **Fix**: the viewer sets the race's graphics options from the player's options when it loads the replay's stage (`RaceVars::set_graphics_options`, the same as a race's set-up), so a replay looks the same however it was opened.
+
+## A stage with no pace notes could not be loaded
+
+*Original*: `race::init_pace_notes`. *Fixed*: 2026-12-08.
+
+- **What**: the pace notes start at the first checkpoint whose face is of kind 2, and read the tables an earlier stage left when a stage has no note. The original's stages all have the face and a note; a stage the editor makes has neither, so the walk ran past the checkpoints and read faces that are not in the course.
+- **In game**: loading a stage made with a road line or New stage ended the game with "a pace note face outside the course memory" (some roads and looks happened to load).
+- **Seen or read**: seen in the stage editor (a short road on three looks); read in the walk.
+- **Fix**: a course with no kind-2 face, or with only the start and no note, has no pace notes (`rc2k_core::race::pace_notes::Notes::init`); the stages of the game are as before.
+
+## Objects put in a stage changed kind when the editor made the stage again
+
+*Fixed*: 2026-12-08.
+
+- **What**: the editor forgot the object slots (which kind a slot of the stage's table holds) that the player's objects needed once it remade the stage (Save, Apply of a road line, Undo of it): they went back to the kinds the base stage gives those slots.
+- **In game**: a tree put in a stage showed as another, tiny object after Save, and the same in the saved stage.
+- **Seen or read**: seen in the stage editor.
+- **Fix**: the editor goes on with the tables the course it has just made carries (`editor::run::rebase`).
