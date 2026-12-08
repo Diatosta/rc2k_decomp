@@ -259,6 +259,9 @@ fn after_entries(
             faces: vec![any_picture(&stage_faces[0]), any_picture(&stage_faces[1])],
             texture: *textures.get(2).expect("the course's table has textures"),
             first_only: false,
+            order: None,
+            second_order: None,
+            record: None,
         })),
         // The picture over a stage face's own, and its opacity at corners of other faces.
         e(Entry::FacesOver(FacesOverText {

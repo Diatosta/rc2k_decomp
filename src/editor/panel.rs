@@ -126,6 +126,12 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.looks_dirty.extend(faces.iter().copied());
             editor.message = format!("{} face(s) look different", faces.len());
         }
+        Some(Changed::Textures(faces)) => {
+            // The stage's own textures changed: the scene is made again to have them.
+            editor.looks_dirty.extend(faces.iter().copied());
+            editor.reload = true;
+            editor.message = format!("{} face(s) look different", faces.len());
+        }
         Some(Changed::Lines) => editor.message = "the lines changed (Apply builds them)".to_owned(),
         None => editor.message = nothing.to_owned(),
     }
@@ -1437,6 +1443,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     super::lines::click(editor, screen, begun.from, ui.current_font_size());
                 } else if editor.tool != Tool::Move {
                     add_corner(editor, &screen.projection, game_place(screen, begun.from));
+                } else if begun.combine == Combine::Subtract {
+                    // Ctrl+click (Shift+Ctrl+click adds): the row from the face or corner picked to this one.
+                    super::row_pick::click(editor, screen, begun.from, begun.shift);
                 } else if editor.mode == Mode::Corner {
                     pick_merge_corner(editor, screen, begun.from, begun.combine == Combine::Add);
                 } else if ui.io().key_alt()
@@ -1547,6 +1556,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             editor.boxing = Some(Boxing {
                 from: at,
                 combine: Combine::of_keys(ui.io().key_shift(), ui.io().key_ctrl()),
+                shift: ui.io().key_shift(),
             });
             return;
         }
@@ -1567,6 +1577,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         editor.boxing = Some(Boxing {
             from: at,
             combine: Combine::of_keys(ui.io().key_shift(), ui.io().key_ctrl()),
+            shift: ui.io().key_shift(),
         });
     }
 }

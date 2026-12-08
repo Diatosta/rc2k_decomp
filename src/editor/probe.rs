@@ -66,6 +66,18 @@ pub enum Request {
     Checkpoint(u32),
     /// The sections the editor holds and the checkpoint the camera is at.
     Sections,
+    /// The texture put on the selected faces, as a click on it in the browser does.
+    Put(u16),
+    /// A texture of the game chosen by its kind, as a click on it in the browser does (a texture the
+    /// course's table lacks is added to it first).
+    Choose(u32),
+    /// A picture file added to the stage as a texture, as the browser's "Add it as a texture" does
+    /// (the texture chosen last is what it is like).
+    AddPicture(String),
+    /// The Picture section's button pressed for the selected faces (`turn-left`, `turn-right`,
+    /// `flip-along`, `flip-across`, `lay-along`, `from-above`, `repeat-2`, `repeat-half`,
+    /// `shift-left`, `shift-right`, `shift-up`, `shift-down`).
+    Picture(String),
     /// The New object tool up, with the object of this kind chosen (as a click on its picture).
     Object(u32),
     /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
@@ -169,6 +181,24 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(Request::Checkpoint)
             .ok_or_else(|| "a checkpoint's number expected".to_owned()),
         Some("sections") => Ok(Request::Sections),
+        Some("put") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Put)
+            .ok_or_else(|| "a texture number expected".to_owned()),
+        Some("choose") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Choose)
+            .ok_or_else(|| "a texture kind expected".to_owned()),
+        Some("addpicture") => words
+            .get(1)
+            .map(|w| Request::AddPicture((*w).to_owned()))
+            .ok_or_else(|| "a picture file's path expected".to_owned()),
+        Some("picture") => words
+            .get(1)
+            .map(|w| Request::Picture((*w).to_owned()))
+            .ok_or_else(|| "a Picture button's name expected".to_owned()),
         Some("object") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -416,6 +446,28 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 corners.join("; ")
             ) + &marker
         }
+        Request::Choose(kind) => {
+            super::browser::choose_game_texture(editor, *kind);
+            editor.message.clone()
+        }
+        Request::AddPicture(path) => {
+            editor.add_picture = Some(path.clone());
+            "ok: added by the next frame".to_owned()
+        }
+        Request::Put(texture) => {
+            // As a click on the texture in the browser: it is the chosen one and new faces get it.
+            editor.chosen_texture = Some(*texture);
+            editor.new_look.texture = *texture;
+            super::panel::retexture_selected(editor, *texture);
+            editor.message.clone()
+        }
+        Request::Picture(name) => match super::picture_ui::op_named(name) {
+            Some(op) => {
+                editor.picture_op = Some(op);
+                "ok: made by the next frame".to_owned()
+            }
+            None => "error: no such Picture button".to_owned(),
+        },
         Request::Object(kind) => {
             if editor.objects.catalogue.entry(*kind).is_none() {
                 return format!("object {kind} is not in the list (yet)");

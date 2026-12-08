@@ -132,6 +132,8 @@ pub enum Mode {
 pub struct Boxing {
     pub from: [f32; 2],
     pub combine: rc2k_core::stage_edit::selection::Combine,
+    /// Shift was held (`combine` says Ctrl first when both were).
+    pub shift: bool,
 }
 
 /// A drag of the move handle in progress: nothing is in the session until it ends.
@@ -338,6 +340,12 @@ pub struct Editor {
     /// stage as a texture, to be made by the next frame.
     pub picture_path: String,
     pub add_picture: Option<String>,
+    /// A change of how the picture lies on the selected faces, made by the next frame (it reads the
+    /// course info for the textures' records).
+    pub picture_op: Option<super::picture_ui::Op>,
+    /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
+    /// on the selected faces): chosen when the course built again has it.
+    pub choose_after_build: Option<(u32, bool)>,
     /// The course file as the game holds it.
     pub image: CourseImage,
     pub session: Session,
@@ -764,6 +772,10 @@ impl Editor {
     pub fn texture_table(&self) -> Vec<u32> {
         let mut table = self.base_table.to_vec();
         table.extend(self.extras.textures.iter().map(|t| t.kind));
+        // A game stage's edit list has textures of its own, after those.
+        if matches!(self.target, Target::Edits) {
+            table.extend(self.session.list().textures.iter().map(|t| t.kind));
+        }
         table
     }
 
@@ -780,6 +792,11 @@ impl Editor {
     /// the scene is made from; never written to a file).
     pub fn extras_with_numbers(&self) -> rc2k_core::race::extended_course::Extras {
         let mut extras = self.extras.clone();
+        if matches!(self.target, Target::Edits) {
+            extras
+                .textures
+                .extend(self.session.list().textures.iter().cloned());
+        }
         if self.program.is_none() {
             // The textures' pictures, and those the file had for objects.
             let mut pictures = extras.pictures_of_kinds();
@@ -814,6 +831,11 @@ impl Editor {
     /// `extras` (the scene was made with them; they are the session's to keep or take back).
     pub fn drop_session_tables(&mut self) {
         let own = self.session.list().extras();
+        // The list's own textures are the last the scene has: they are the session's.
+        let (have, kept) = (self.extras.textures.len(), own.textures.len());
+        if have >= kept && self.extras.textures[have - kept..] == own.textures[..] {
+            self.extras.textures.truncate(have - kept);
+        }
         self.extras
             .object_slots
             .retain(|e| !own.object_slots.contains(e));

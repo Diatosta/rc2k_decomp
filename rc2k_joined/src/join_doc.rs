@@ -11,7 +11,8 @@ use serde::Serialize;
 use super::BuildError;
 use super::join_edit::{
     AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
-    FacesTextureText, LayText, MergeAt, MergeText, QuadText, SculptText, TextureText,
+    FacesTextureText, LayText, MergeAt, MergeText, QuadText, SculptText, TextureAddText,
+    TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -44,6 +45,7 @@ pub enum Entry {
     Object(ObjectText),
     Lay(LayText),
     Sculpt(SculptText),
+    TextureAdd(TextureAddText),
 }
 
 impl Entry {
@@ -180,6 +182,15 @@ impl Entry {
                 "object {} at {:.1}, {:.1}, {:.1} m, turned {:.0} degrees",
                 o.kind, o.at[0], o.at[1], o.at[2], o.turn
             ),
+            Entry::TextureAdd(t) => format!(
+                "texture {} added to the course's table{}",
+                t.texture,
+                if t.record.is_some() {
+                    " (laid another way)"
+                } else {
+                    ""
+                }
+            ),
             Entry::Lay(l) => format!(
                 "{} laid by a tool at {:.1}, {:.1}, {:.1} m",
                 if l.corner.len() == 3 {
@@ -292,6 +303,15 @@ impl Entry {
                 if t.first_only {
                     out.push_str("first_only = true\n");
                 }
+                if let Some(order) = t.order {
+                    out.push_str(&format!("order = {order}\n"));
+                }
+                if let Some(order) = t.second_order {
+                    out.push_str(&format!("second_order = {order}\n"));
+                }
+                if let Some(record) = &t.record {
+                    out.push_str(&format!("record = \"{record}\"\n"));
+                }
                 for face in &t.faces {
                     out.push_str(&format!("[[join.faces_texture.face]]\n{}", body(face)));
                 }
@@ -327,6 +347,7 @@ impl Entry {
             Entry::Object(o) => format!("[[join.object]]\n{}", body(o)),
             Entry::Lay(l) => format!("[[join.lay]]\n{}", body(l)),
             Entry::Sculpt(s) => format!("[[join.sculpt]]\n{}", body(s)),
+            Entry::TextureAdd(t) => format!("[[join.texture_add]]\n{}", body(t)),
         }
     }
 }
@@ -724,11 +745,17 @@ mod tests {
                 faces: vec![key(5), key(6)],
                 texture: 32193,
                 first_only: false,
+                order: None,
+                second_order: None,
+                record: None,
             }),
             Entry::FacesTexture(FacesTextureText {
                 faces: vec![key(5)],
                 texture: 32194,
                 first_only: true,
+                order: None,
+                second_order: None,
+                record: None,
             }),
             Entry::FacesSwitches(FacesSwitchesText {
                 faces: vec![key(5)],

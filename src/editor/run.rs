@@ -686,6 +686,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         .iter()
         .copied()
         .chain(extras.textures.iter().map(|t| t.kind))
+        .chain(list.textures.iter().map(|t| t.kind))
         .collect();
     let textures = stage_textures(race, &image, &table);
     let mod_id = mod_id.map_or_else(
@@ -696,12 +697,18 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         },
         str::to_owned,
     );
-    let looks_dirty = list
-        .changed
-        .keys()
-        .chain(list.lit.keys())
-        .copied()
-        .collect();
+    // A list with textures of its own needs the scene made again with them: the stage as it loaded
+    // has none of their records, so no look of it may be shown before.
+    let own_textures = !list.textures.is_empty();
+    let looks_dirty = if own_textures {
+        std::collections::BTreeSet::new()
+    } else {
+        list.changed
+            .keys()
+            .chain(list.lit.keys())
+            .copied()
+            .collect()
+    };
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
     let sections = sections_of(race, stage, target, &mod_id);
@@ -727,6 +734,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         extras,
         picture_path: String::new(),
         add_picture: None,
+        picture_op: None,
+        choose_after_build: None,
         image,
         session: Session::new(list, base),
         camera: Camera {
@@ -770,7 +779,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         pending: None,
         stale: false,
         check_structure: true,
-        reload: false,
+        reload: own_textures,
         last_edit: Instant::now(),
         route_at: None,
         looks_dirty,
@@ -2425,6 +2434,9 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if let Some(path) = editor.add_picture.take() {
                 added = add_picture(race, editor, &path);
             }
+            if let Some(op) = editor.picture_op.take() {
+                super::picture_ui::apply(race, editor, op);
+            }
             // A texture the browser had to add first is then put on the faces it was clicked for.
             if put
                 && added
@@ -2442,6 +2454,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
+            super::browser::choose_added(editor);
             editor.refresh_nearby();
             if editor.check_structure {
                 editor.check_structure = false;

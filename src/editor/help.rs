@@ -86,6 +86,7 @@ const TOPICS: [Topic; 16] = [
             "Click a face: the Item panel (N) says what it is (type, texture, surface).",
             "A click without Shift or Ctrl picks that one item and lets go of the others.",
             "Shift+click adds to the selection.",
+            "Ctrl+click picks a row: with a face (or, picking corners, a corner) picked, it picks every face (corner) on the shortest way to the one clicked over shared edges; Shift+Ctrl+click adds the row to the picks.",
             "A drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away).",
             "Alt+click again at the same place picks the next face under the cursor.",
             "Tab switches between picking faces and corners.",
@@ -157,6 +158,13 @@ const TOPICS: [Topic; 16] = [
                 "Filter the grid, size it, hover a texture for where it comes from.",
                 "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
                 "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
+            ]),
+            Block::Heading("How the picture lies on a face"),
+            Block::Bullets(&[
+                "The Item panel's Picture section works on the selected faces, one undo step each.",
+                "Turn left / right turns the picture a quarter, Flip along / across reverses it along or across the face's longest edge, \"Lay along the longest edge\" runs its right along that edge (a road face turned across the road is set right).",
+                "\"Lay from above\" lays the picture from the world's x and z (4, 8, 16 or 32 pixels a metre, the nearest to how it is): faces with it join without a seam. Repeat x2 / Repeat /2 change that scale, or zoom the picture's window; Shift < > ^ v moves the window.",
+                "Lay from above, Repeat and Shift give the faces a texture of their own (the same picture laid another way): it is kept in the stage of a mod, or in the edit list of a stage of the game.",
             ]),
             Block::Heading("The picture over a face's own"),
             Block::Bullets(&[
@@ -258,6 +266,10 @@ const TOPICS: [Topic; 16] = [
             Block::Keys(&[
                 ("Click", "picks that item alone"),
                 ("Shift+click", "adds to the selection"),
+                (
+                    "Ctrl+click",
+                    "picks the row of faces (corners) from the one picked to the one clicked (Shift+Ctrl adds it)",
+                ),
                 (
                     "Drag a box",
                     "chooses what is inside (Shift adds, Ctrl takes away)",
