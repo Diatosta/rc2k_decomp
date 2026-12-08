@@ -170,8 +170,8 @@ pub fn split(moves: &[SculptMove], most: usize) -> Vec<Vec<SculptMove>> {
             _ => {
                 // A run begins from the origin: its first place is told in full.
                 let mut first = Vec::with_capacity(16);
-                for k in 0..3 {
-                    push_number(&mut first, m.key[k]);
+                for v in m.key {
+                    push_number(&mut first, v);
                 }
                 push_number(&mut first, m.dy);
                 bytes = first;

@@ -316,7 +316,7 @@ fn corners_at(
     for f in faces {
         for (k, c) in corners_of(&f).iter().enumerate() {
             if points.get(*c) == Some(place) {
-                found.push((f.clone(), k));
+                found.push((f, k));
             }
         }
     }
@@ -328,7 +328,7 @@ fn one_of_each_face(here: &[(FaceRecord, usize)]) -> Vec<(FaceRecord, usize)> {
     let mut out: Vec<(FaceRecord, usize)> = Vec::new();
     for (f, k) in here {
         if !out.iter().any(|(g, _)| g.number == f.number) {
-            out.push((f.clone(), *k));
+            out.push((*f, *k));
         }
     }
     out
