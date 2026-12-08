@@ -57,6 +57,7 @@
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
+    remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
     remote.py editorscene                the scene's faces against the editor's image: how many show another look or corners, and the first few
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines
@@ -579,7 +580,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorobjects', 'editorslot', 'editorscene', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)
