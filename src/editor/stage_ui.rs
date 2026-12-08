@@ -14,6 +14,10 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
         ));
         return;
     }
+    if editor.modes.open.is_some() {
+        // A mod's mode works on its own stages: the form for a new stage from this one does not apply.
+        return;
+    }
     if std::mem::take(&mut editor.form.show) {
         ui.set_next_item_open(true);
     }

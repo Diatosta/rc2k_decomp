@@ -779,6 +779,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_snap: true,
         wall_thickness: 0.0,
         wall_top: 0,
+        wall_stands: None,
         wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
@@ -1554,6 +1555,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.sculpt.reset();
     editor.new_corners.clear();
     editor.wall_run.clear();
+    editor.wall_stands = None;
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;

@@ -167,6 +167,100 @@ pub struct WallShape {
     pub thickness: f64,
     /// The texture of a thick wall's top; 0 is the wall's own.
     pub top_texture: u16,
+    /// Where a thick wall stands in relation to the run.
+    pub stands: thick_wall::Stands,
+}
+
+/// The two flat ground faces beside the edge from point `a` to point `b` (at `from` and `to`), as
+/// (left, right) of the way from `a` to `b` in the ground's plane (x, z); `Err(count)` when the edge
+/// has another number of them.
+fn ground_beside(
+    image: &CourseImage,
+    users: &PointUsers,
+    a: u32,
+    b: u32,
+    from: Point,
+    to: Point,
+) -> Result<(u32, u32), usize> {
+    let beside: Vec<u32> = users
+        .of(a)
+        .iter()
+        .copied()
+        .filter(|f| users.of(b).contains(f))
+        .filter(|&f| {
+            image.faces.get(f as usize).is_some_and(|bytes| {
+                is_drawn(bytes) && flatness(image, bytes).is_some_and(|share| share > FLAT_ABOVE)
+            })
+        })
+        .collect();
+    if beside.len() != 2 {
+        return Err(beside.len());
+    }
+    let side = |f: u32| -> f64 {
+        let bytes = &image.faces[f as usize];
+        let corners = image.corners(bytes);
+        let (cx, cz) = corners.iter().fold((0.0, 0.0), |(x, z), c| {
+            (
+                x + f64::from(c[0]) / corners.len() as f64,
+                z + f64::from(c[2]) / corners.len() as f64,
+            )
+        });
+        (f64::from(to[0]) - f64::from(from[0])) * (cz - f64::from(from[2]))
+            - (f64::from(to[2]) - f64::from(from[2])) * (cx - f64::from(from[0]))
+    };
+    Ok(if side(beside[0]) > side(beside[1]) {
+        (beside[0], beside[1])
+    } else {
+        (beside[1], beside[0])
+    })
+}
+
+/// What a texture is to the road rule of `stands_away_from_road`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    /// A driving surface (tarmac, gravel).
+    Road,
+    /// Beside the road: a verge, grass.
+    Verge,
+}
+
+/// The side a wall along `run` should stand on to be away from the road: the run goes along the
+/// edge of a road when, along every edge of it, the ground face on one side is road and the one on the
+/// other is not (`class` says what a texture is, `None` when it cannot tell), and the same side is
+/// the road all along. `Stands::Centred` when that is not so cleanly the case.
+pub fn stands_away_from_road(
+    image: &CourseImage,
+    users: &PointUsers,
+    run: &[u32],
+    class: &dyn Fn(u16) -> Option<Ground>,
+) -> thick_wall::Stands {
+    let mut road_on_left: Option<bool> = None;
+    for pair in run.windows(2) {
+        let (Some(a), Some(b)) = (
+            place(image, Corner::Point(pair[0])).ok(),
+            place(image, Corner::Point(pair[1])).ok(),
+        ) else {
+            return thick_wall::Stands::Centred;
+        };
+        let Ok((left, right)) = ground_beside(image, users, pair[0], pair[1], a, b) else {
+            return thick_wall::Stands::Centred;
+        };
+        let of = |f: u32| class(Look::of(&image.faces[f as usize]).texture);
+        let left_is_road = match (of(left), of(right)) {
+            (Some(Ground::Road), Some(Ground::Verge)) => true,
+            (Some(Ground::Verge), Some(Ground::Road)) => false,
+            _ => return thick_wall::Stands::Centred,
+        };
+        if road_on_left.is_some_and(|before| before != left_is_road) {
+            return thick_wall::Stands::Centred;
+        }
+        road_on_left = Some(left_is_road);
+    }
+    match road_on_left {
+        Some(true) => thick_wall::Stands::Right,
+        Some(false) => thick_wall::Stands::Left,
+        None => thick_wall::Stands::Centred,
+    }
 }
 
 /// A wall along `run`, points of the course in order (two or more): for each two neighbours a
@@ -188,6 +282,7 @@ pub fn wall(
         solid,
         thickness,
         top_texture,
+        stands,
     } = *shape;
     if run.len() < 2 {
         return Err(EditError::new("a wall needs two points or more"));
@@ -219,7 +314,7 @@ pub fn wall(
         ..AddedFace::new(look, points, None)
     };
     if thickness > 0.0 {
-        let block = thick_wall::block(&ground, up, thickness)?;
+        let block = thick_wall::block(&ground, up, thickness, stands)?;
         let first = image.points.len() as u32;
         plan.points.extend_from_slice(&block.points);
         let top_look = Look {
@@ -259,48 +354,18 @@ pub fn wall(
                 .push(unlit(fence_look, [tops[k], tops[k + 1], pair[0], pair[1]]));
         }
         if solid {
-            let beside: Vec<u32> = users
-                .of(pair[0])
-                .iter()
-                .copied()
-                .filter(|f| users.of(pair[1]).contains(f))
-                .filter(|&f| {
-                    image.faces.get(f as usize).is_some_and(|bytes| {
-                        is_drawn(bytes)
-                            && flatness(image, bytes).is_some_and(|share| share > FLAT_ABOVE)
-                    })
-                })
-                .collect();
-            if beside.len() == 2 {
-                // Which is on the left of the way the wall runs, in the ground's plane (x, z).
-                let (a, b) = (ground[k], ground[k + 1]);
-                let side = |f: u32| -> f64 {
-                    let bytes = &image.faces[f as usize];
-                    let corners = image.corners(bytes);
-                    let (cx, cz) = corners.iter().fold((0.0, 0.0), |(x, z), c| {
-                        (
-                            x + f64::from(c[0]) / corners.len() as f64,
-                            z + f64::from(c[2]) / corners.len() as f64,
-                        )
-                    });
-                    (f64::from(b[0]) - f64::from(a[0])) * (cz - f64::from(a[2]))
-                        - (f64::from(b[2]) - f64::from(a[2])) * (cx - f64::from(a[0]))
-                };
-                let (left, right) = if side(beside[0]) > side(beside[1]) {
-                    (beside[0], beside[1])
-                } else {
-                    (beside[1], beside[0])
-                };
-                *bits.entry(left).or_default() |= WALL_A;
-                *bits.entry(right).or_default() |= WALL_B;
-            } else {
-                plan.notes.push(format!(
-                    "the edge between points {} and {} has {} ground face(s) beside it, not two: \
-                     that part of the wall is a fence only",
-                    pair[0],
-                    pair[1],
-                    beside.len()
-                ));
+            match ground_beside(image, users, pair[0], pair[1], ground[k], ground[k + 1]) {
+                Ok((left, right)) => {
+                    *bits.entry(left).or_default() |= WALL_A;
+                    *bits.entry(right).or_default() |= WALL_B;
+                }
+                Err(count) => {
+                    plan.notes.push(format!(
+                        "the edge between points {} and {} has {} ground face(s) beside it, not two: \
+                         that part of the wall is a fence only",
+                        pair[0], pair[1], count
+                    ));
+                }
             }
         }
     }
@@ -331,6 +396,7 @@ mod tests {
             solid,
             thickness: 0.0,
             top_texture: 0,
+            stands: thick_wall::Stands::Centred,
         }
     }
 
@@ -430,6 +496,43 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_along_a_road_edge_stands_away_from_the_road() {
+        let (mut image, edge) = two_quads();
+        for (face, texture) in [(0, 6), (1, 5)] {
+            let look = Look {
+                texture,
+                ..ground_look()
+            };
+            look.put(&mut image.faces[face]);
+        }
+        let users = image.point_users();
+        let class = |t: u16| match t {
+            5 => Some(Ground::Road),
+            6 => Some(Ground::Verge),
+            _ => None,
+        };
+        // Walking from point 1 to point 3 the road (face 1, x above 8) is on the left.
+        assert_eq!(
+            stands_away_from_road(&image, &users, &edge, &class),
+            thick_wall::Stands::Right
+        );
+        let back = [edge[1], edge[0]];
+        assert_eq!(
+            stands_away_from_road(&image, &users, &back, &class),
+            thick_wall::Stands::Left
+        );
+        // Not told apart, or no ground on both sides: centred.
+        assert_eq!(
+            stands_away_from_road(&image, &users, &edge, &|_| None),
+            thick_wall::Stands::Centred
+        );
+        assert_eq!(
+            stands_away_from_road(&image, &users, &[0, 2], &class),
+            thick_wall::Stands::Centred
+        );
+    }
+
+    #[test]
     fn a_wall_is_upright_two_sided_faces_over_the_run_and_marks_the_ground_beside_it() {
         let (image, edge) = two_quads();
         let users = image.point_users();
@@ -495,6 +598,29 @@ mod tests {
         assert_eq!(thick.looks, thin.looks);
         let tops = thick.faces.iter().filter(|f| f.look.texture == 9).count();
         assert_eq!(tops, 2);
+    }
+
+    #[test]
+    fn a_wall_beside_its_run_keeps_the_same_wall_bits_on_the_run() {
+        let image = straight(2, 0, 0);
+        let users = image.point_users();
+        let run = [0, 1, 2];
+        let centred = WallShape {
+            thickness: 2.0,
+            ..shape(3.0, true)
+        };
+        let beside = WallShape {
+            stands: thick_wall::Stands::Left,
+            ..centred
+        };
+        let a = wall(&image, &users, &run, &centred, ground_look()).unwrap();
+        let b = wall(&image, &users, &run, &beside, ground_look()).unwrap();
+        assert_eq!(a.looks, b.looks);
+        assert_ne!(a.points, b.points);
+        // The run's places are on the block's inner face: the lower right corners are the run.
+        for (k, &p) in run.iter().enumerate() {
+            assert_eq!(b.points[4 * k + 3], image.points[p as usize]);
+        }
     }
 
     #[test]

@@ -326,11 +326,18 @@ away is not picked), and show what is picked in green.
   corners at their heights, a wall clicked along a road's edge follows the edge over hills, and no face is cut. Where no edges join two
   clicks the wall runs straight and the status line says so; a click with no corner within the reach is refused with the reason.
   Off, the click takes the nearest corner of the face clicked and the wall runs straight between the clicks.
-  **Thickness** (units, 0 at first) above 0 makes the wall a block centred on the path instead of a single face: two upright sides the
-  thickness apart, a top and two ends, mitred where the path bends (a bend too sharp for the thickness, or a path that turns back on itself, is refused
-  with the reason). The top has the wall's texture unless "Use the chosen texture for the top" picks another. The car meets a solid thick
-  wall at the path's own edge, the middle of the block. The Lines tool's fences have the same "Thickness" and top texture.
-  A texture clicked in the list while a new tool is up is always the one new faces and walls get, also when the stage's table lacks it
+  **Thickness** (metres, 0 at first): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a
+  top and two ends, mitred where the path bends (a bend too sharp for the thickness, or a path that turns back on itself, is refused
+  with the reason). **Stands** says where the block is in relation to the points as they were clicked, first to last: centred on the line,
+  to its left or to its right, shown by a small picture (the arrow is the line walked, the grey block beside it). To one side, the block's
+  inner face is on the line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not
+  inside the block). At first the choice is automatic: when the points run along a road's edge (a road or gravel face on one side,
+  a verge on the other, all along) the block stands on the side away from the road, otherwise it is centred; clicking a choice keeps it
+  ("Stands: choose by the road again" gives it back). **Sides** and **Top** are two pictures, each with its thumbnail, "Use the chosen
+  texture" and a texture number field: the top is "like the sides" until one is chosen ("Top like the sides" gives it back). While a
+  thick wall is being made, a texture clicked in the list is only chosen: it goes to the sides or the top with their own buttons. The
+  Lines tool's fences have the same Thickness, Stands, Sides and Top.
+  A texture clicked in the list while a new tool is up is always the one new faces and walls get (except a thick wall's, see above), also when the stage's table lacks it
   (it is added to the table; select no face first).
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
@@ -404,7 +411,7 @@ a line of points on the ground and builds a fence or a row of objects (poles) al
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
 - **A fence** has a picture (a texture of the stage: click one in the Textures list, the same list of pictures, favourites and
-  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** above 0 (metres) makes the fence a block along the line (two sides, a top, two ends, mitred at the bends; the top has its own texture if one is chosen with "Use the chosen texture for the top").
+  collections the faces use, and the fence takes it; the number field and "Use the chosen texture" stay), a height, a post spacing (the length of a piece of fence between posts, the picture repeating on each) and "Solid". A **Thickness** (metres) of 0 makes thin two-sided faces; above 0 the fence is a solid block along the line (two sides, a top, two ends, mitred at the bends) and shows **Stands** (centred on the line, to its left or to its right as the line is walked from its first point; beside the line, the block's inner face is on the line, where the ground's wall bits are) and two pictures, **Sides** and **Top**, each with its thumbnail, "Use the chosen texture" and number field (the top is like the sides until one is chosen). A texture clicked in the list does not change a thick fence: it is put on the sides or the top with their buttons.
   The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
   those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
   faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make

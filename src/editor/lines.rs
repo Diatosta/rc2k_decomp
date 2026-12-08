@@ -17,6 +17,7 @@ use rc2k_core::stage_edit::lines::{
     fence_follow, nearest_segment, resample,
 };
 use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
+use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
@@ -183,7 +184,7 @@ fn wall_graph(editor: &mut Editor) -> Arc<CornerGraph> {
     {
         return graph.clone();
     }
-    let graph = Arc::new(CornerGraph::new(
+    let graph = Arc::new(CornerGraph::with_loose_corners(
         &editor.image,
         &editor.image.point_users(),
         &|f| {
@@ -1202,6 +1203,13 @@ pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
     let Some(Spec::Fence(fence)) = current(editor).map(|l| l.spec) else {
         return false;
     };
+    if fence.thickness > 0 {
+        // A block has a picture for its sides and one for its top: each is chosen in its own picker.
+        editor.message = format!(
+            "texture {texture} chosen: use it for the fence's Sides or its Top (the buttons below)"
+        );
+        return true;
+    }
     edit(editor, |l, _| {
         l.spec = Spec::Fence(Fence { texture, ..fence });
     });
@@ -1315,68 +1323,57 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
 }
 
 fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
-    let table = editor.texture_table();
-    let side = ui.current_font_size() * 3.0;
-    match super::browser::id_of_texture(editor, &table, fence.texture)
-        .as_ref()
-        .map(super::thumbs::look)
+    let thick = fence.thickness > 0;
+    let sides = if thick { "Sides" } else { "Picture" };
     {
-        Some(super::thumbs::Look::Ready {
-            page,
-            top_left,
-            bottom_right,
-        }) => ui
-            .image_config(page, [side, side])
-            .uv0(top_left)
-            .uv1(bottom_right)
-            .build(),
-        _ => ui.dummy([side, side]),
+        let _id = ui.push_id("fence sides");
+        look_picker(
+            ui,
+            editor,
+            sides,
+            "none chosen",
+            Look {
+                texture: fence.texture,
+                ..Look::default()
+            },
+            |editor, look| {
+                edit(editor, |l, _| {
+                    l.spec = Spec::Fence(Fence {
+                        texture: look.texture,
+                        ..fence
+                    });
+                });
+            },
+        );
     }
-    ui.same_line();
-    ui.group(|| {
-        ui.text(if fence.texture == 0 {
-            "Picture: none chosen".to_owned()
-        } else {
-            format!("Picture: texture {}", fence.texture)
-        });
-        {
-            let _wrap = ui.push_text_wrap_pos(0.0);
-            ui.text_disabled("Click a texture of the Textures list below to choose it.");
-        }
-        let chosen = editor
-            .chosen_texture
-            .filter(|&t| t != 0)
-            .or((editor.new_look.texture != 0).then_some(editor.new_look.texture));
-        let _off = ui.begin_disabled_with_cond(chosen.is_none());
-        if ui.button("Use the chosen texture")
-            && let Some(t) = chosen
-        {
+    if thick {
+        let _id = ui.push_id("fence top");
+        look_picker(
+            ui,
+            editor,
+            "Top",
+            "like the sides",
+            Look {
+                texture: fence.top_texture,
+                ..Look::default()
+            },
+            |editor, look| {
+                edit(editor, |l, _| {
+                    l.spec = Spec::Fence(Fence {
+                        top_texture: look.texture,
+                        ..fence
+                    });
+                });
+            },
+        );
+        let _off = ui.begin_disabled_with_cond(fence.top_texture == 0);
+        if ui.button("Top like the sides") {
             edit(editor, |l, _| {
                 l.spec = Spec::Fence(Fence {
-                    texture: t,
+                    top_texture: 0,
                     ..fence
                 });
             });
-        }
-    });
-    let mut number = i32::from(fence.texture);
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    ui.input_int("Texture number##fencet", &mut number);
-    if ui.is_item_deactivated_after_edit() {
-        let table = editor.texture_table();
-        match u16::try_from(number)
-            .ok()
-            .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&k| k != 0))
-        {
-            Some(t) => edit(editor, |l, _| {
-                l.spec = Spec::Fence(Fence {
-                    texture: t,
-                    ..fence
-                });
-            }),
-            None => editor.refuse(format!(
-                "not changed: the stage's list has no texture {number}"
-            )),
         }
     }
     if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
@@ -1404,39 +1401,12 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
         });
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "0: upright two-sided faces. Above 0 the fence is a block centred on the line (two sides, a top and \
-             two ends, mitred at the bends); the car meets it at the line's own edge.",
-        );
+        ui.tooltip_text(super::tool_ui::THICKNESS_HELP);
     }
-    if fence.thickness > 0 {
-        let mut top = fence.top_texture;
-        ui.text(if top == 0 {
-            "Top: the fence's own texture".to_owned()
-        } else {
-            format!("Top: texture {top}")
+    if thick && let Some(stands) = super::tool_ui::stands_ui(ui, fence.stands, false) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence { stands, ..fence });
         });
-        let chosen = editor.chosen_texture;
-        {
-            let _off = ui.begin_disabled_with_cond(chosen.is_none());
-            if ui.button("Use the chosen texture for the top")
-                && let Some(t) = chosen
-            {
-                top = t;
-            }
-        }
-        ui.same_line();
-        if ui.button("Top like the fence") {
-            top = 0;
-        }
-        if top != fence.top_texture {
-            edit(editor, |l, _| {
-                l.spec = Spec::Fence(Fence {
-                    top_texture: top,
-                    ..fence
-                });
-            });
-        }
     }
     let mut solid = fence.solid;
     if ui.checkbox("Solid: the car meets a wall", &mut solid) {
@@ -1558,7 +1528,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     ];
     for (name, look, set) in pickers {
         let _id = ui.push_id(name);
-        look_picker(ui, editor, name, look, |editor, look| {
+        look_picker(ui, editor, name, "none chosen", look, |editor, look| {
             edit(editor, |l, _| l.spec = Spec::Road(set(road, look)));
         });
     }
@@ -1581,11 +1551,13 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
 }
 
-/// A look's picture, its texture number and the button that gives it the chosen texture.
-fn look_picker(
+/// A look's picture, its texture number and the button that gives it the chosen texture. `none` says
+/// what texture 0 is.
+pub(super) fn look_picker(
     ui: &Ui,
     editor: &mut Editor,
     name: &str,
+    none: &str,
     look: rc2k_core::stage_edit::look::Look,
     mut set: impl FnMut(&mut Editor, rc2k_core::stage_edit::look::Look),
 ) {
@@ -1609,7 +1581,7 @@ fn look_picker(
     ui.same_line();
     ui.group(|| {
         ui.text(if look.texture == 0 {
-            format!("{name}: none chosen")
+            format!("{name}: {none}")
         } else {
             format!("{name}: texture {}", look.texture)
         });

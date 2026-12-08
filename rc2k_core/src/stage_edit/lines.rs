@@ -94,12 +94,15 @@ pub struct Fence {
     #[serde(default = "default_reach")]
     pub reach: i32,
     /// The thickness, in millimetres: 0 makes upright two-sided faces, above 0 a block along the
-    /// line (`thick_wall`), centred on it.
+    /// line (`thick_wall`).
     #[serde(default)]
     pub thickness: i32,
     /// The texture of a block's top; 0 is the fence's own.
     #[serde(default)]
     pub top_texture: u16,
+    /// Where a block stands in relation to the line.
+    #[serde(default)]
+    pub stands: super::thick_wall::Stands,
 }
 
 fn default_reach() -> i32 {
@@ -117,6 +120,7 @@ impl Default for Fence {
             reach: default_reach(),
             thickness: 0,
             top_texture: 0,
+            stands: super::thick_wall::Stands::Centred,
         }
     }
 }
@@ -920,8 +924,13 @@ pub fn build_fence(
             .zip(&heights)
             .map(|(p, h)| [fixed(p[0]), fixed(h.0), fixed(p[1])])
             .collect();
-        let block = super::thick_wall::block(&feet, fixed(top_of), f64::from(fence.thickness) / MM)
-            .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+        let block = super::thick_wall::block(
+            &feet,
+            fixed(top_of),
+            f64::from(fence.thickness) / MM,
+            fence.stands,
+        )
+        .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
         made.points.extend_from_slice(&block.points);
         let top_look = Look {
             texture: if fence.top_texture == 0 {
