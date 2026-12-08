@@ -187,6 +187,9 @@ pub(super) fn undo(editor: &mut Editor) {
     }
     let did = editor.session.undo(&mut editor.image);
     editor.modes.stage_steps = editor.session.steps();
+    if did.is_none() && super::lines::undo_apply(editor) {
+        return;
+    }
     said(editor, did, "nothing to undo");
 }
 
@@ -203,6 +206,9 @@ pub(super) fn redo(editor: &mut Editor) {
     }
     let did = editor.session.redo(&mut editor.image);
     editor.modes.stage_steps = editor.session.steps();
+    if did.is_none() && super::lines::redo_apply(editor) {
+        return;
+    }
     said(editor, did, "nothing to redo");
 }
 
@@ -1486,7 +1492,26 @@ pub(super) fn add_corner(
         put_object(editor, at, hit.face);
         return;
     }
-    if editor.tool == Tool::Wall {
+    if editor.tool == Tool::Wall && editor.wall_snap {
+        let metres = [
+            f64::from(at[0]) / f64::from(UNIT),
+            f64::from(at[2]) / f64::from(UNIT),
+        ];
+        let last = editor.wall_run.last().copied();
+        match super::lines::wall_points(editor, metres, editor.wall_reach, last) {
+            Ok((points, note)) => {
+                editor.wall_run.extend(&points);
+                editor.refusal = None;
+                editor.message = format!(
+                    "{} point(s) added to the wall ({} points){}; click the next, or make the wall",
+                    points.len(),
+                    editor.wall_run.len(),
+                    note.map(|n| format!(" ({n})")).unwrap_or_default()
+                );
+            }
+            Err(why) => editor.refuse(format!("not picked: {why}")),
+        }
+    } else if editor.tool == Tool::Wall {
         let nearest = editor
             .image
             .faces
@@ -1870,9 +1895,15 @@ pub(super) fn make_new(editor: &mut Editor) {
                 &editor.image,
                 &editor.users,
                 &editor.wall_run,
-                f64::from(editor.wall_height),
+                &build::WallShape {
+                    height: f64::from(editor.wall_height),
+                    solid: editor.wall_solid,
+                    thickness: f64::from(editor.wall_thickness),
+                    top_texture: editor.wall_top,
+                    stands: super::tool_ui::wall_stands(editor),
+                    bands: editor.wall_bands.clone(),
+                },
                 look,
-                editor.wall_solid,
             ) {
                 Ok(plan) => apply_plan(editor, &plan, "a wall added"),
                 Err(why) => editor.refuse(format!("not added: {why}")),

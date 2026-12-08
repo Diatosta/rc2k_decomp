@@ -58,26 +58,74 @@ pub struct FlatSpec {
     pub span: usize,
 }
 
-/// The looks of a stage's road and ground, found by what the stage has: the road's is the look of
-/// the faces its route runs on, the ground's the commonest look among the other faces a car
-/// drives on. `None` for a stage with no route or no other ground.
-pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
+/// The faces a route runs on, in order (each once), with the way the road runs there (a place in x
+/// and z: from the face's middle to the next face's, the last face's from the one before).
+fn route_faces(image: &CourseImage) -> Vec<(usize, [f64; 2])> {
     let route = super::check::route(image, CHAIN);
-    let mut on_route = std::collections::HashSet::new();
+    let mut faces: Vec<usize> = Vec::new();
     for &marker in &route {
         let named = dword(&image.faces[marker as usize], NAMED) as usize;
-        if image.faces.get(named).is_some_and(is_drawn) {
-            on_route.insert(named);
+        if image.faces.get(named).is_some_and(is_drawn) && faces.last() != Some(&named) {
+            faces.push(named);
         }
     }
+    let middle = |n: usize| -> [f64; 2] {
+        let corners = image.corners(&image.faces[n]);
+        let count = corners.len().max(1) as f64;
+        corners.iter().fold([0.0; 2], |sum, c| {
+            [
+                sum[0] + f64::from(c[0]) / count,
+                sum[1] + f64::from(c[2]) / count,
+            ]
+        })
+    };
+    (0..faces.len())
+        .map(|k| {
+            let (from, to) = if k + 1 < faces.len() {
+                (faces[k], faces[k + 1])
+            } else if k > 0 {
+                (faces[k - 1], faces[k])
+            } else {
+                (faces[k], faces[k])
+            };
+            let (a, b) = (middle(from), middle(to));
+            (faces[k], [b[0] - a[0], b[1] - a[1]])
+        })
+        .collect()
+}
+
+/// The look of face `n` for a road line, which lays its faces with the picture along the road:
+/// the face's own look without the wall bits, its order turned to run the picture along the road
+/// where the road runs along `tangent` (a triangle's, or a face with no tangent, as it is).
+fn road_look(image: &CourseImage, face: &FaceBytes, tangent: Option<[f64; 2]>) -> Look {
+    let look = plain(Look::of(face));
+    let corners = image.corners(face);
+    let (Some(tangent), Ok(corners)) = (tangent, <[Point; 4]>::try_from(corners)) else {
+        return look;
+    };
+    match super::look_along::order_along(corners, look.kind, tangent) {
+        Some(order) => Look {
+            kind: (look.kind & !7) | order,
+            ..look
+        },
+        None => look,
+    }
+}
+
+/// The looks of a stage's road and ground, found by what the stage has: the road's is the look of
+/// the faces its route runs on (the order of their corners turned to the road line's, so that the
+/// picture runs along the road), the ground's the commonest look among the other faces a car drives
+/// on (ground only: not a wall, not an upright face such as a fence's planks, which are not driven
+/// on). `None` for a stage with no route or no other ground.
+pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
+    let on_route: std::collections::HashMap<usize, [f64; 2]> =
+        route_faces(image).into_iter().collect();
     let commonest = |from_route: bool| -> Option<Look> {
         let mut counts: std::collections::BTreeMap<Look, usize> = std::collections::BTreeMap::new();
         for (n, face) in image.faces.iter().enumerate() {
-            let driven = is_drawn(face)
-                && face[1] != 0
-                && Look::of(face).switches & super::look::NOT_DRIVEN_ON == 0;
-            if driven && on_route.contains(&n) == from_route {
-                *counts.entry(plain(Look::of(face))).or_default() += 1;
+            if driven_ground(image, face) && on_route.contains_key(&n) == from_route {
+                let look = road_look(image, face, on_route.get(&n).copied());
+                *counts.entry(look).or_default() += 1;
             }
         }
         counts
@@ -88,33 +136,31 @@ pub fn looks_of(image: &CourseImage) -> Option<(Look, Look)> {
     Some((commonest(true)?, commonest(false)?))
 }
 
-/// The looks of a stage's road, of its verge (the commonest look among the driven faces that touch
-/// a road face of the route) and of its ground, found by what the stage has. The verge is the
-/// ground's when no face touches the road. `None` as for `looks_of`.
+/// The looks of a stage's road, of its verge (the commonest look among the driven ground faces that
+/// touch a road face of the route, turned to run along the road as the road's) and of its ground,
+/// found by what the stage has. The verge is the ground's when no face touches the road. `None` as
+/// for `looks_of`.
 pub fn looks_of_three(image: &CourseImage) -> Option<(Look, Look, Look)> {
     let (road, ground) = looks_of(image)?;
-    let route = super::check::route(image, CHAIN);
     let mut on_route = std::collections::HashSet::new();
-    let mut road_points = std::collections::HashSet::new();
-    for &marker in &route {
-        let named = dword(&image.faces[marker as usize], NAMED) as usize;
-        if let Some(face) = image.faces.get(named).filter(|f| is_drawn(f)) {
-            on_route.insert(named);
-            road_points.extend(super::look::corner_points(face));
+    let mut road_points: std::collections::HashMap<u32, [f64; 2]> =
+        std::collections::HashMap::new();
+    for (n, tangent) in route_faces(image) {
+        on_route.insert(n);
+        for p in super::look::corner_points(&image.faces[n]) {
+            road_points.entry(p).or_insert(tangent);
         }
     }
     let mut counts: std::collections::BTreeMap<Look, usize> = std::collections::BTreeMap::new();
     for (n, face) in image.faces.iter().enumerate() {
-        let driven = is_drawn(face)
-            && face[1] != 0
-            && Look::of(face).switches & super::look::NOT_DRIVEN_ON == 0;
-        if driven
-            && !on_route.contains(&n)
-            && super::look::corner_points(face)
-                .iter()
-                .any(|p| road_points.contains(p))
-        {
-            *counts.entry(plain(Look::of(face))).or_default() += 1;
+        if !driven_ground(image, face) || on_route.contains(&n) {
+            continue;
+        }
+        let touching = super::look::corner_points(face)
+            .iter()
+            .find_map(|p| road_points.get(p).copied());
+        if touching.is_some() {
+            *counts.entry(road_look(image, face, touching)).or_default() += 1;
         }
     }
     let verge = counts
@@ -122,6 +168,16 @@ pub fn looks_of_three(image: &CourseImage) -> Option<(Look, Look, Look)> {
         .max_by_key(|&(_, n)| n)
         .map_or(ground, |(look, _)| look);
     Some((road, verge, ground))
+}
+
+/// Whether `face` is ground a car drives on: drawn, with a texture, not a wall or a face the car
+/// does not drive on, and lying about flat (a fence's planks stand upright, and so do the faces a
+/// fence or pole line makes), so that the looks taken from a stage are never a wall's picture.
+fn driven_ground(image: &CourseImage, face: &FaceBytes) -> bool {
+    let switches = Look::of(face).switches;
+    face[1] != 0
+        && switches & (super::look::NOT_DRIVEN_ON | WALL_A | WALL_B) == 0
+        && super::lines_snap::is_ground(image, face)
 }
 
 /// `look` without the bits that make a face a wall, which a road or a field is not.
@@ -447,5 +503,45 @@ mod tests {
         let (road, ground) = looks_of(&made).unwrap();
         assert_eq!(road.texture, 0x44);
         assert_eq!(ground.texture, 0x57);
+    }
+
+    #[test]
+    fn the_game_can_make_pace_notes_for_a_flat_stage() {
+        for span in [LEAST_SPAN, 40, MOST_SPAN] {
+            let image = flat(spec(span)).unwrap();
+            assert_eq!(
+                super::super::check::pace_notes_work(&image),
+                Ok(()),
+                "{span}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fence_does_not_give_its_look_to_the_ground() {
+        use crate::stage_edit::look::NOT_DRIVEN_ON;
+        let mut made = flat(spec(40)).unwrap();
+        let (road, ground) = looks_of_three(&made).map(|(r, _, g)| (r, g)).unwrap();
+        // A long fence: upright faces (half of them not driven on) standing on the stage, more of them than
+        // any ground look has, with a texture of their own.
+        let first = made.faces.iter().position(is_drawn).unwrap();
+        let corners = made.corner_numbers(&made.faces[first]);
+        let (a, b) = (corners[0], corners[1]);
+        let mut top = made.points.len() as u32;
+        for k in 0..4000 {
+            let (pa, pb) = (made.points[a as usize], made.points[b as usize]);
+            made.points.push([pa[0], pa[1] + 64, pa[2]]);
+            made.points.push([pb[0], pb[1] + 64, pb[2]]);
+            let look = Look::of(&made.faces[first])
+                .with_texture(81)
+                .with_switches(if k % 2 == 0 { NOT_DRIVEN_ON } else { 0 }, 0);
+            let face = AddedFace::new(look, [a, b, top + 1, top], Some(&made.faces[first]));
+            made.faces.push(face.to_bytes());
+            top += 2;
+        }
+        let (r, v, g) = looks_of_three(&made).unwrap();
+        assert_eq!((r, g), (road, ground));
+        assert_ne!(v.texture, 81);
+        assert_ne!(g.texture, 81);
     }
 }

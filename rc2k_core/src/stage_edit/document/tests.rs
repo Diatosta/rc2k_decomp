@@ -694,7 +694,7 @@ fn random_op(rng: &mut Rng, doc: &Document) -> Op {
 #[test]
 fn random_ops_with_undo_and_redo_never_lose_an_entry() {
     for seed in 1..=8u64 {
-        let mut rng = Rng(seed * 0x9E37_79B9_7F4A_7C15);
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut doc = document();
         // The model: the states after each step, and where the document is among them. Steps
         // that fell off the history's end are dropped from the model's start.

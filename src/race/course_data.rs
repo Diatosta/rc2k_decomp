@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_wall_the_editor_added_stops_a_probe_where_the_course_had_none() {
-        use rc2k_core::stage_edit::build::wall;
+        use rc2k_core::stage_edit::build::{WallShape, wall};
         use rc2k_core::stage_edit::edits::Base;
         use rc2k_core::stage_edit::look::Look;
         use rc2k_core::stage_edit::session::Session;
@@ -586,7 +586,21 @@ mod tests {
             .collect();
         assert_eq!(edge.len(), 2);
         let users = image.point_users();
-        let plan = wall(&image, &users, &edge, 3.0, Look::default(), true).unwrap();
+        let plan = wall(
+            &image,
+            &users,
+            &edge,
+            &WallShape {
+                height: 3.0,
+                solid: true,
+                thickness: 0.0,
+                top_texture: 0,
+                stands: rc2k_core::stage_edit::thick_wall::Stands::Centred,
+                bands: Vec::new(),
+            },
+            Look::default(),
+        )
+        .unwrap();
         assert_eq!(plan.looks.len(), 2);
         session
             .add_with_looks(&mut image, &plan.points, &plan.faces, &plan.looks)

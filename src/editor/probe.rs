@@ -43,6 +43,9 @@ pub enum Request {
     /// The drawn faces with a corner within a radius of a place (x and z, radius, metres): how
     /// many, and the first few with their class and height range.
     Near([f64; 3]),
+    /// The gaps in red within a radius of a place (x and z, radius, metres), as the editor finds
+    /// them: the face, and the ends of each stretch.
+    Gaps([f64; 3]),
     /// The faces a ray straight down meets at a place (x and z, metres), as `Pick` lists them.
     Below([f64; 2]),
     /// A face's corners: each point's number, place (metres) and place on the window.
@@ -138,6 +141,10 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             let n = numbers(1, 3)?;
             Ok(Request::Near([n[0], n[1], n[2]]))
         }
+        Some("gaps") => {
+            let n = numbers(1, 3)?;
+            Ok(Request::Gaps([n[0], n[1], n[2]]))
+        }
         Some("below") => {
             let n = numbers(1, 2)?;
             Ok(Request::Below([n[0], n[1]]))
@@ -186,7 +193,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .ok_or_else(|| "an object slot's number expected".to_owned()),
         Some("scene") => Ok(Request::Scene),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | info"
                 .to_owned(),
         ),
     }
@@ -241,6 +248,27 @@ fn pick_answer(o: &Owners<'static>, editor: &Editor, ray: &Ray) -> String {
 }
 
 /// The drawn faces with a corner within `at[2]` metres of (`at[0]`, `at[1]`) in x and z.
+/// The gaps the editor would show in red within `at[2]` metres of (`at[0]`, `at[1]`).
+fn gaps_answer(editor: &Editor, at: [f64; 3]) -> String {
+    use rc2k_core::stage_edit::gaps;
+    let centre = (at[0], at[1]);
+    let wire = gaps::faces_near(&editor.image, centre, at[2] + 8.0, |n| {
+        !editor.session.is_removed(n)
+    });
+    let found = gaps::gaps(&editor.image, centre, at[2], &wire);
+    let lines: Vec<String> = found
+        .iter()
+        .take(MOST_PICKS * 3)
+        .map(|g| {
+            format!(
+                "face {} ({:.3} {:.3} {:.3}) -> ({:.3} {:.3} {:.3})",
+                g.face, g.from[0], g.from[1], g.from[2], g.to[0], g.to[1], g.to[2]
+            )
+        })
+        .collect();
+    format!("{} gaps | {}", found.len(), lines.join(" | "))
+}
+
 fn near_answer(o: &Owners<'static>, editor: &Editor, at: [f64; 3]) -> String {
     let unit = f64::from(UNIT);
     let found: Vec<u32> = (0..editor.image.faces.len() as u32)
@@ -324,6 +352,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             None => "no ray".to_owned(),
         },
         Request::Near(at) => near_answer(o, editor, *at),
+        Request::Gaps(at) => gaps_answer(editor, *at),
         Request::Below(at) => pick_answer(
             o,
             editor,

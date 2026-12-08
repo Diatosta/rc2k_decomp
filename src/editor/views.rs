@@ -102,6 +102,12 @@ impl Views {
 
     /// The orthographic view the camera is: its own, or the one that looks where a perspective
     /// camera looks, at the scale that keeps what is there as large as it is.
+    /// What the view looks at: the orthographic view's target, or, in perspective, the point a view
+    /// would look at if it were made orthographic from here.
+    pub fn looked_at(&self, camera: &Camera) -> [f64; 3] {
+        self.ortho_of(camera).target
+    }
+
     fn ortho_of(&self, camera: &Camera) -> Ortho {
         self.ortho.unwrap_or_else(|| {
             let (_, _, ahead) = basis(camera.yaw, camera.pitch);
@@ -233,15 +239,21 @@ impl Views {
     }
 }
 
-/// The scene drawn in perspective again: the editor is closing.
+/// The scene drawn in perspective again: the editor is closing. Every view the editor's frames may
+/// have copied the orthographic divisor into goes back to perspective, the front end's among them
+/// (the menus' models draw on it, and an ortho divisor there shrinks them to a speck).
 pub fn finish(o: &Owners<'static>) {
-    o.scene
-        .scratch
-        .main_view(0)
-        .polygon
+    let scratch = &o.scene.scratch;
+    for slot in 0..crate::race::view_scratch::SLOT_COUNT {
+        scratch.slot(slot).polygon.window.borrow_mut().ortho_divisor = 0.0;
+    }
+    scratch
+        .front_end_polygon()
         .window
         .borrow_mut()
         .ortho_divisor = 0.0;
+    scratch.taken().polygon.window.borrow_mut().ortho_divisor = 0.0;
+    scratch.car_view().polygon.window.borrow_mut().ortho_divisor = 0.0;
 }
 
 #[cfg(test)]

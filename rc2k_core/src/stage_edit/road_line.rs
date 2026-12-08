@@ -905,6 +905,14 @@ mod tests {
     }
 
     #[test]
+    fn the_game_can_make_pace_notes_for_a_short_road() {
+        // The shortest road the editor allows has no face of kind 2 (where the pace notes start):
+        // the stage has no notes, and loading it does not refuse.
+        let made = build(&line(&[(0, 0), (70, 0)]), &settings()).unwrap();
+        assert_eq!(super::super::check::pace_notes_work(&made.image), Ok(()));
+    }
+
+    #[test]
     fn the_checkpoints_are_a_step_apart_along_the_road_and_the_timed_places_are_spaced() {
         let l = s_bend();
         let made = built(&l);
@@ -984,6 +992,45 @@ mod tests {
                 // The game's order of corners faces up when this is negative in the plan.
                 assert!(u[0] * w[1] - u[1] * w[0] < 0.0, "a face faces down");
             }
+        }
+    }
+
+    #[test]
+    fn a_road_laid_either_way_has_its_picture_along_the_road() {
+        // Left to right and right to left (and turned about): every face has its corner 0 to 1
+        // along the line's way and its corner 0 to 2 across, with the same order for the picture,
+        // so the picture runs along the road whichever way the road is laid.
+        let ways: [&[(i32, i32)]; 3] = [
+            &[(0, 0), (60, 0), (120, 20)],
+            &[(120, 20), (60, 0), (0, 0)],
+            &[(0, 0), (0, 60), (20, 120)],
+        ];
+        for metres_of in ways {
+            let l = line(metres_of);
+            let made = built(&l);
+            let (first, last) = (metres_of[0], metres_of[metres_of.len() - 1]);
+            let way = [f64::from(last.0 - first.0), f64::from(last.1 - first.1)];
+            let mut roads = 0;
+            for face in made.image.faces.iter().filter(|f| is_drawn(f)) {
+                let look = Look::of(face);
+                if look.texture != 0x44 {
+                    continue;
+                }
+                roads += 1;
+                assert_eq!(look.kind & 7, 4, "the order is the line's own");
+                let m: Vec<[f64; 3]> = made
+                    .image
+                    .corners(face)
+                    .iter()
+                    .map(|p| p.map(f64::from))
+                    .collect();
+                let along = [m[1][0] - m[0][0], m[1][2] - m[0][2]];
+                assert!(
+                    along[0] * way[0] + along[1] * way[1] > 0.0,
+                    "corner 1 is ahead"
+                );
+            }
+            assert!(roads > 0);
         }
     }
 

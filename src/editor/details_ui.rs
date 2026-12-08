@@ -9,8 +9,9 @@
 //! saved.
 
 use super::state::{Editor, Target};
-use crate::platform::ffi::imgui::ui::{StyleColor, Ui};
+use crate::platform::ffi::imgui::ui::{InputTextMultilineFlags, StyleColor, Ui};
 use rc2k_core::files::ansi::ansi_text;
+use rc2k_core::mods::drive_figures::DESCRIPTION_LINES;
 use rc2k_core::mods::rally::MOST_DESCRIPTION_LEN;
 use rc2k_core::mods::stage::{
     LENGTH_M, SURFACES, StageDetails, TEMPERATURE, parse_start, start_text,
@@ -272,8 +273,14 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     ui.input_text_multiline(
         "##details_description",
         &mut editor.details.description,
-        [-1.0, ui.text_line_height_with_spacing() * 4.0],
+        // The stage page shows this many lines; the box holds as many, with a line's room for its
+        // own padding.
+        [
+            -1.0,
+            ui.text_line_height_with_spacing() * (DESCRIPTION_LINES as f32 + 0.5),
+        ],
     )
+    .flags(InputTextMultilineFlags::WORD_WRAP)
     .build();
     let length = editor.details.description.chars().count();
     ui.text_disabled(format!("{length} of {MOST_DESCRIPTION_LEN} characters"));

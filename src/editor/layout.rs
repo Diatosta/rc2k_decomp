@@ -123,6 +123,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::sculpt::prepare(o, editor);
         mouse(ui, &screen, editor);
         super::mod_ui::process(o, &screen, editor);
+        super::reference_scene::ask(editor);
         super::reference_images::draw(ui, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
         super::sections_ui::overlay(ui, &screen, editor);

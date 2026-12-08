@@ -720,8 +720,8 @@ fn run(o: &Owners<'static>, line: &str) {
         // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
         (
             "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
-            | "editorpoint" | "editorface" | "editorfades" | "editorcar" | "editorsound"
-            | "editorinfo" | "editorcheckpoint" | "editorsections" | "editorobject"
+            | "editorgaps" | "editorpoint" | "editorface" | "editorfades" | "editorcar"
+            | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections" | "editorobject"
             | "editorobjects" | "editorslot" | "editorscene",
             words,
         ) => {
