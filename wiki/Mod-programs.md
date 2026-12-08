@@ -509,9 +509,9 @@ An editor call has a wall-time limit as well as its instructions (a limit is tol
 
 | Call | Instructions | Wall time |
 | --- | --- | --- |
-| Overlay (`editor.overlay`) | 5 000 000 | 20 ms |
-| The other events (commands, menus, the panel, clicks) | 20 000 000 | 1000 ms |
-| A document's reading and writing | 100 000 000 | 2000 ms |
+| Overlay (`editor.overlay`) | 40 000 000 | 20 ms |
+| The other events (commands, menus, the panel, clicks) | 100 000 000 | 1000 ms |
+| A document's reading and writing | 400 000 000 | 2000 ms |
 
 Time the game spends answering the program's queries counts. An overlay that runs out of *time* is not held against its handler:
 that frame's drawing is skipped (the one before stays) and the next frame asks again; running out of instructions, or any other

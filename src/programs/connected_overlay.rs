@@ -32,9 +32,9 @@ const MOD: &str = "connected";
 const FACES: u32 = 4000;
 /// Entries in the document, as in a long session.
 const ENTRIES: u32 = 346;
-/// The most instructions a call may run here: well within the 5 000 000 an overlay call was first
-/// allowed (so a call is not near the limit on a document longer than this one).
-const MOST_USED: u64 = 4_000_000;
+/// The most instructions a call may run here: a tenth of the allowance, so that a longer document
+/// or a slower step is still within it.
+const MOST_USED: u64 = EDITOR_FUEL_OVERLAY / 10;
 
 struct NoFiles;
 
