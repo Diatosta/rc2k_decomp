@@ -30,7 +30,7 @@ use super::{
 pub const SOURCE_HASH: &str = env!("RC2K_JOINED_SOURCE_HASH");
 
 /// The file's format number: bumped when this module's layout changes.
-const FORMAT: u32 = 6;
+const FORMAT: u32 = 7;
 
 /// The file's first bytes.
 const MAGIC: &[u8; 8] = b"RC2KCONN";
@@ -381,6 +381,7 @@ fn write_built(w: &mut Writer, built: &Built) {
         course,
         prefs,
         textures,
+        texture_records,
         sections,
         stage_ranges,
         extra_slots,
@@ -420,6 +421,10 @@ fn write_built(w: &mut Writer, built: &Built) {
         for frame in frames {
             w.0.extend_from_slice(&frame.to_le_bytes());
         }
+    });
+    w.list(texture_records, |w, (entry, record)| {
+        w.u32(*entry);
+        w.bytes(&record[..]);
     });
     w.list(sections, |w, section| {
         w.bytes(&section.prefs);
@@ -664,6 +669,14 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
             },
         })
     })?;
+    let texture_records = r.list(|r| {
+        let entry = r.u32()?;
+        let bytes = r.bytes()?;
+        let record: [u8; crate::join_edit::RECORD_BYTES] = bytes
+            .try_into()
+            .map_err(|_| CacheError::new("a texture record of the wrong length".to_owned()))?;
+        Ok((entry, Box::new(record)))
+    })?;
     let sections = r.list(|r| {
         Ok(Section {
             prefs: r.bytes()?,
@@ -707,6 +720,7 @@ fn read_built(r: &mut Reader) -> Result<Built, CacheError> {
         course,
         prefs,
         textures,
+        texture_records,
         sections,
         stage_ranges,
         extra_slots,

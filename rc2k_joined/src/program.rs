@@ -319,6 +319,14 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
         sheets: Vec::new(),
         origins: Some(origins_of(&built.course.origins)?),
         info_records: Vec::new(),
+        texture_records: built
+            .texture_records
+            .iter()
+            .map(|(entry, record)| built::TextureRecord {
+                entry: *entry,
+                record: **record,
+            })
+            .collect(),
         map,
         timed,
         skipped: Vec::new(),
@@ -848,7 +856,16 @@ pub fn second_numbered(
                 .collect(),
         });
     }
-    let done = join_edit::apply_hiding(&mut image, &plan.edits, &frame, &kinds, hiding);
+    // The textures the entries add are put in the table after the stage's own 256.
+    let mut table = join_edit::TextureTable::of(&kinds);
+    table.owned = parts
+        .texture_records
+        .iter()
+        .map(|r| (r.entry as usize, Box::new(r.record)))
+        .collect();
+    let table_before = table.clone();
+    table.grow_for(&plan.edits);
+    let done = join_edit::apply_hiding_with(&mut image, &plan.edits, &frame, &table, hiding);
     let edits = done.applied + put.placed;
     let skipped = skipped_of(
         done.skipped
@@ -910,11 +927,39 @@ pub fn second_numbered(
     // pictures beyond the lists, when there are any) go where a block has them, in the order of the
     // tags.
     let mut changed: Vec<(u16, Vec<u8>)> = Vec::new();
-    if let Some(tables) = &tables {
+    let table_grew = table != table_before;
+    if tables.is_some() || table_grew {
         let mut written = BlockWriter::new();
+        let (slots, pictures) = tables
+            .as_ref()
+            .map(|t| (t.slots.clone(), t.pictures.clone()))
+            .unwrap_or_default();
+        let (textures, texture_records) = if table_grew {
+            let mut entries: Vec<TextureEntry> = parts.textures.clone().unwrap_or_default();
+            for (n, &kind) in table.kinds.iter().enumerate().skip(entries.len()) {
+                debug_assert_eq!(entries.len(), n);
+                entries.push(TextureEntry {
+                    kind,
+                    ..TextureEntry::default()
+                });
+            }
+            let records = table
+                .owned
+                .iter()
+                .map(|(at, record)| built::TextureRecord {
+                    entry: *at as u32,
+                    record: **record,
+                })
+                .collect();
+            (Some(entries), records)
+        } else {
+            (None, Vec::new())
+        };
         Parts {
-            slots: tables.slots.clone(),
-            pictures: tables.pictures.clone(),
+            slots,
+            pictures,
+            textures,
+            texture_records,
             ..Parts::default()
         }
         .write(&mut written)
@@ -948,6 +993,7 @@ pub fn second_numbered(
             tag::OUT_SKIPPED => continue,
             // The lists the objects put changed are written in their place, from the tables.
             tag::OUT_SLOTS | tag::OUT_PICTURES if tables.is_some() => continue,
+            tag::OUT_TEXTURES | tag::OUT_TEXTURE_RECORDS if table_grew => continue,
             tag::OUT_PREFS if tables.is_some() => {
                 tables.as_ref().map_or_else(Vec::new, |t| t.prefs.clone())
             }

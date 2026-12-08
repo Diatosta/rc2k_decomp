@@ -131,6 +131,8 @@ struct JoinText {
     lay: Vec<Spanned<join_edit::LayText>>,
     #[serde(default)]
     sculpt: Vec<Spanned<join_edit::SculptText>>,
+    #[serde(default)]
+    texture_add: Vec<Spanned<join_edit::TextureAddText>>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -682,6 +684,10 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             s.get_ref().edit().map_err(|w| bad("a sculpt", w))?;
             entries.push(Entry::Sculpt(s.get_ref().clone()));
         }
+        for t in &join.texture_add {
+            t.get_ref().edit().map_err(|w| bad("a texture added", w))?;
+            entries.push(Entry::TextureAdd(t.get_ref().clone()));
+        }
         out.push(JoinEntries {
             stages: join.stages,
             backward: join.direction == DirectionText::Backward,
@@ -1021,6 +1027,10 @@ pub fn plan(
             let l = line_of(source, t.span().start);
             out.edits.push(edit(l, t.get_ref().edit())?);
         }
+        for t in &join.texture_add {
+            let l = line_of(source, t.span().start);
+            out.edits.push(edit(l, t.get_ref().edit())?);
+        }
         for s in &join.start_line {
             let l = line_of(source, s.span().start);
             let s = s.get_ref();
@@ -1051,6 +1061,7 @@ pub fn plan(
         matches!(
             e.edit,
             join_edit::Edit::FacesTexture { .. }
+                | join_edit::Edit::TextureAdd { .. }
                 | join_edit::Edit::FacesOver { .. }
                 | join_edit::Edit::Lay { .. }
                 | join_edit::Edit::Sculpt { .. }

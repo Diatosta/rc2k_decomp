@@ -55,6 +55,8 @@ mod overview;
 #[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]
+mod picture_ui;
+#[cfg(debug_ui)]
 mod place_car;
 #[cfg(debug_ui)]
 mod road_preview;
@@ -67,6 +69,8 @@ mod program;
 mod reference_images;
 #[cfg(debug_ui)]
 mod reference_scene;
+#[cfg(debug_ui)]
+mod row_pick;
 #[cfg(debug_ui)]
 mod run;
 #[cfg(debug_ui)]

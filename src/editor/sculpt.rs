@@ -324,6 +324,17 @@ fn begin(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         .index
         .within(&editor.image.points, [centre[0], centre[2]], radius);
     let weights = sculpt::weighted(&found, editor.sculpt.falloff, radius);
+    if editor.mode_takes(HostEdits::MOVE_CORNERS)
+        && weights.len() > rc2k_program::editor::calls::MOST_SCULPTED
+    {
+        editor.refuse(format!(
+            "not sculpted: {} points lie within {:.1} m and a course a mod's program builds takes {} places in a stroke: a smaller circle",
+            weights.len(),
+            editor.sculpt.radius,
+            rc2k_program::editor::calls::MOST_SCULPTED
+        ));
+        return;
+    }
     if weights.is_empty() {
         editor.refuse(format!(
             "not sculpted: no point of the ground to move within {:.1} m ({} may move in the stage; Include the ground beyond the course, the road or the walls lets more)",

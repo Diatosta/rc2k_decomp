@@ -395,6 +395,9 @@ pub struct Built {
     /// number (`course::texture_of`, `course::second_texture_of`). At most `course::MOST_TEXTURES`;
     /// those from 256 on are the course file's extra textures (the RC2X container).
     pub textures: Vec<entries::TextureEntry>,
+    /// The own records of table entries past the first 256 (the entry and its record): pictures laid
+    /// another way by entries of the document.
+    pub texture_records: Vec<(u32, Box<[u8; join_edit::RECORD_BYTES]>)>,
     /// The stages' looks, a stage's each, in order.
     pub sections: Vec<Section>,
     /// Each stage's first and last checkpoint along the route (the sections the game mixes the looks between).
@@ -1104,7 +1107,8 @@ pub fn build_rally(
     };
     // The one table of textures: each entry the faces read once, the faces naming the table's.
     let banks = entries.banks();
-    let textures = entries::unify(&banks, &owners, &mut combined.faces)?;
+    let mut textures = entries::unify(&banks, &owners, &mut combined.faces)?;
+    let mut texture_records: Vec<(u32, Box<[u8; join_edit::RECORD_BYTES]>)> = Vec::new();
     // The builder's land is laid on the feet of the walls it stands against: a corner a little off
     // a wall's foot leaves a strip the sky shows through.
     let made: Vec<bool> = (0..combined.faces.len())
@@ -1217,7 +1221,24 @@ pub fn build_rally(
             .collect();
         let frame = join_frame::RouteFrame::new(route, spans).map_err(BuildError::new)?;
         let kinds: Vec<u32> = textures.iter().map(|t| t.number).collect();
-        let done = join_edit::apply(&mut combined, &by_hand.edits, &frame, &kinds);
+        // The textures the entries add (a texture the course lacks, a picture laid another way) are
+        // put in the table after the stage's own 256, which the faces then name.
+        let mut table = join_edit::TextureTable::of(&kinds);
+        table.grow_for(&by_hand.edits);
+        let done = join_edit::apply_with(&mut combined, &by_hand.edits, &frame, &table);
+        for &number in table.kinds.iter().skip(textures.len()) {
+            textures.push(entries::TextureEntry {
+                number,
+                tint: 0,
+                speed: 0,
+                frames: [0; crate::prefs::FRAMES],
+            });
+        }
+        texture_records = table
+            .owned
+            .into_iter()
+            .map(|(at, record)| (at as u32, record))
+            .collect();
         report.edits = done.applied;
         report.edit_notes = done.notes_lines();
         // An edit may move a corner of a face of the builder's across the others.
@@ -1250,6 +1271,7 @@ pub fn build_rally(
         course: packed,
         prefs: base,
         textures,
+        texture_records,
         sections,
         stage_ranges: report
             .stages

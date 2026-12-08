@@ -192,8 +192,22 @@ pub fn apply(image: &mut CourseImage, moves: &[SculptMove]) -> usize {
     for m in moves {
         by_place.entry(m.key).or_insert(m.dy);
     }
+    // Most of a course's points are far from the stroke: only those inside the box round the places
+    // (a metre wider) are looked up.
+    let reach = |axis: usize| {
+        let low = moves.iter().map(|m| m.key[axis]).min().unwrap_or(0);
+        let high = moves.iter().map(|m| m.key[axis]).max().unwrap_or(0);
+        let margin = i64::from(UNIT);
+        let units = |k: i32| i64::from(k) * i64::from(UNIT) / 100;
+        (units(low) - margin, units(high) + margin)
+    };
+    let (box_x, box_z) = (reach(0), reach(2));
     let mut moved = 0;
     for point in &mut image.points {
+        let (x, z) = (i64::from(point[0]), i64::from(point[2]));
+        if x < box_x.0 || x > box_x.1 || z < box_z.0 || z > box_z.1 {
+            continue;
+        }
         if let Some(&dy) = by_place.get(&key_of(*point)) {
             point[1] = point[1].saturating_add(dy);
             moved += 1;

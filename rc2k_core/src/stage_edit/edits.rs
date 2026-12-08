@@ -59,7 +59,9 @@ use super::image::{
 use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::over::{opacity_of, put_opacity};
 use crate::mods::added::{Assets, Kind};
-use crate::race::extended_course::{self, Extras, MOST_OBJECT_ENTRIES};
+use crate::race::extended_course::{
+    self, ExtraTexture, Extras, MOST_OBJECT_ENTRIES, RECORD_BYTES, Traits,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -112,6 +114,8 @@ struct FileText {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     object_picture: Vec<ObjectPictureText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    texture: Vec<TextureText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     light: Vec<LightText>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     opacity: Vec<LightText>,
@@ -139,6 +143,50 @@ struct ObjectSkinText {
     picture: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     asset: Option<String>,
+}
+
+/// A texture of the stage's own, past the first 256 (numbered 256, 257 ... in the order of the
+/// entries): the texture kind of the game it shows (which picture and part of it) and its info
+/// record in hexadecimal, a copy of the kind's with the picture laid another way.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct TextureText {
+    kind: u32,
+    record: String,
+}
+
+impl TextureText {
+    fn of(texture: &ExtraTexture) -> Self {
+        let record = texture
+            .record
+            .as_deref()
+            .map(|r| r.iter().map(|b| format!("{b:02x}")).collect())
+            .unwrap_or_default();
+        Self {
+            kind: texture.kind,
+            record,
+        }
+    }
+
+    fn into_texture(self) -> Result<ExtraTexture, EditError> {
+        let digits = RECORD_BYTES * 2;
+        if self.record.len() != digits || !self.record.is_ascii() {
+            return Err(EditError::new(format!(
+                "a texture's record in the edit list is {digits} hexadecimal digits"
+            )));
+        }
+        let mut record = Box::new([0u8; RECORD_BYTES]);
+        for (k, byte) in record.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&self.record[2 * k..2 * k + 2], 16).map_err(|_| {
+                EditError::new("a texture's record in the edit list has a non-hexadecimal digit")
+            })?;
+        }
+        Ok(ExtraTexture {
+            kind: self.kind,
+            record: Some(record),
+            traits: Traits::default(),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -333,7 +381,7 @@ impl std::fmt::Display for Overlap {
                 f,
                 "both put different pictures in the picture lists' place of kind {n}"
             ),
-            Overlap::Added => f.write_str("both add faces or points"),
+            Overlap::Added => f.write_str("both add faces, points or textures"),
         }
     }
 }
@@ -364,6 +412,9 @@ pub struct EditList {
     pub object_skins: BTreeMap<u16, u32>,
     /// The pictures the stage loads besides its own, for the objects added.
     pub object_pictures: std::collections::BTreeSet<u32>,
+    /// The textures of the stage's own the faces' looks name (numbered from 256, in this order): a
+    /// kind of the game with a record that lays its picture another way (`placement`).
+    pub textures: Vec<ExtraTexture>,
     /// The lines of the stage (fences and rows of objects built along points), with the faces each
     /// made, numbered as the added faces are.
     pub lines: Vec<super::lines::Line>,
@@ -384,6 +435,7 @@ impl EditList {
             object_slots: BTreeMap::new(),
             object_skins: BTreeMap::new(),
             object_pictures: std::collections::BTreeSet::new(),
+            textures: Vec::new(),
             lines: Vec::new(),
         }
     }
@@ -392,6 +444,7 @@ impl EditList {
         self.object_slots.is_empty()
             && self.object_skins.is_empty()
             && self.object_pictures.is_empty()
+            && self.textures.is_empty()
             && self.removed.is_empty()
             && self.moved.is_empty()
             && self.changed.is_empty()
@@ -452,8 +505,9 @@ impl EditList {
                 .map(|(&kind, _)| Overlap::Skin(kind))
         })
         .or_else(|| {
-            ((self.adds() || !self.lines.is_empty()) && (other.adds() || !other.lines.is_empty()))
-                .then_some(Overlap::Added)
+            let numbers_faces =
+                |l: &EditList| l.adds() || !l.lines.is_empty() || !l.textures.is_empty();
+            (numbers_faces(self) && numbers_faces(other)).then_some(Overlap::Added)
         })
     }
 
@@ -482,6 +536,9 @@ impl EditList {
         }
         self.object_pictures
             .extend(other.object_pictures.iter().copied());
+        if self.textures.is_empty() {
+            self.textures.clone_from(&other.textures);
+        }
         if (other.adds() || !other.lines.is_empty()) && !self.adds() && self.lines.is_empty() {
             self.base = other.base;
             self.added_points.clone_from(&other.added_points);
@@ -518,6 +575,7 @@ impl EditList {
             || file.object_slot.len() > MOST_OBJECT_ENTRIES
             || file.object_skin.len() > MOST_OBJECT_ENTRIES
             || file.object_picture.len() > MOST_OBJECT_ENTRIES
+            || file.texture.len() > extended_course::MOST_EXTRA
         {
             return Err(EditError::new(
                 "the edit list names too many faces or points",
@@ -561,6 +619,9 @@ impl EditList {
                     "the edit list loads picture {picture} twice"
                 )));
             }
+        }
+        for text in file.texture {
+            list.textures.push(text.into_texture()?);
         }
         if let Some(why) = list.extras().problem() {
             return Err(EditError::new(format!("the edit list's objects: {why}")));
@@ -663,12 +724,21 @@ impl EditList {
 
     /// The object slots and skins the list sets, as an extended course carries them.
     pub fn extras(&self) -> Extras {
-        Extras {
+        let mut extras = Extras {
+            textures: self.textures.clone(),
             object_slots: self.object_slots.iter().map(|(&s, &k)| (s, k)).collect(),
             skins: self.object_skins.iter().map(|(&k, &p)| (k, p)).collect(),
             pictures: self.object_pictures.iter().copied().collect(),
             ..Extras::default()
+        };
+        // The pictures of the textures' kinds are loaded with the stage (a picture it lists
+        // already is not listed twice).
+        for picture in extras.pictures_of_kinds() {
+            if !extras.pictures.contains(&picture) {
+                extras.pictures.push(picture);
+            }
         }
+        extras
     }
 
     /// The list without the points it adds that no face it adds uses, the others numbered anew
@@ -727,6 +797,11 @@ impl EditList {
     /// The first added or re-textured face that uses a texture the stage's table (`localdat`'s 256
     /// texture numbers) has no entry for.
     pub fn check_textures(&self, table: &[u32]) -> Result<(), EditError> {
+        let table: Vec<u32> = table
+            .iter()
+            .copied()
+            .chain(self.textures.iter().map(|t| t.kind))
+            .collect();
         let looks = self
             .added_faces
             .iter()
@@ -739,7 +814,7 @@ impl EditList {
             );
         for (what, look) in looks {
             for texture in [look.texture, look.second_texture] {
-                if let Some(why) = super::check::texture_problem_of(table, texture) {
+                if let Some(why) = super::check::texture_problem_of(&table, texture) {
                     return Err(EditError::new(format!(
                         "the edit list for stage {}: {what} uses {why}",
                         self.stage
@@ -809,6 +884,7 @@ impl EditList {
             add_face: self.added_faces.clone(),
             object_slot: slots,
             object_picture: pictures,
+            texture: self.textures.iter().map(TextureText::of).collect(),
             object_skin: skins,
             change: self
                 .changed
@@ -1551,5 +1627,71 @@ mod tests {
         let mut extras = list.extras();
         extras.named(&assets).unwrap();
         assert_eq!(extras.asset_ids, ["zed/m", "zed/p"]);
+    }
+
+    #[test]
+    fn textures_of_the_stages_own_are_written_read_and_checked() {
+        let mut list = EditList::new(41);
+        let from = Look::of(&course().1.faces[0]);
+        list.textures.push(ExtraTexture {
+            kind: 10020,
+            record: Some(Box::new([0xAB; RECORD_BYTES])),
+            ..ExtraTexture::default()
+        });
+        let text = list.to_text();
+        assert!(
+            text.contains("[[texture]]") && text.contains("kind = 10020"),
+            "{text}"
+        );
+        let back = EditList::parse(&text).unwrap();
+        assert_eq!(back.textures, list.textures);
+        assert!(!back.is_empty());
+        // The container carries the texture and the picture its kind names.
+        let extras = back.extras();
+        assert_eq!(extras.kinds(), [10020]);
+        assert_eq!(extras.pictures, [626]);
+        // A look may name it (texture 256), and only while the list has it.
+        let mut changed = list.clone();
+        changed.changed.insert(
+            0,
+            LookChange {
+                from,
+                to: from.with_texture(256),
+            },
+        );
+        let table = [1u32; 256];
+        assert!(changed.check_textures(&table).is_ok());
+        changed.textures.clear();
+        assert!(changed.check_textures(&table).is_err());
+        // A record of the wrong length is refused.
+        let bad = text.replace(&"ab".repeat(RECORD_BYTES), "abab");
+        assert!(EditList::parse(&bad).is_err());
+        // Two lists that each have textures overlap.
+        assert_eq!(list.overlap(&list.clone()), Some(Overlap::Added));
+    }
+
+    #[test]
+    fn a_list_with_textures_makes_the_extended_course_that_carries_them() {
+        let (file, image) = course();
+        let mut list = EditList::new(41);
+        let from = Look::of(&image.faces[0]);
+        list.textures.push(ExtraTexture {
+            kind: 10020,
+            record: Some(Box::new([0x5A; RECORD_BYTES])),
+            ..ExtraTexture::default()
+        });
+        list.changed.insert(
+            0,
+            LookChange {
+                from,
+                to: from.with_texture(256),
+            },
+        );
+        let edited = list.apply_to_file(&file).unwrap();
+        let (back, extras) = CourseImage::parse_file(&edited).unwrap();
+        assert_eq!(Look::of(&back.faces[0]).texture, 256);
+        assert_eq!(extras.textures, list.textures);
+        // The picture the kind names is loaded with the stage.
+        assert_eq!(extras.pictures, [626]);
     }
 }
