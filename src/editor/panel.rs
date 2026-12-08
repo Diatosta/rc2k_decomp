@@ -1900,6 +1900,8 @@ pub(super) fn make_new(editor: &mut Editor) {
                     solid: editor.wall_solid,
                     thickness: f64::from(editor.wall_thickness),
                     top_texture: editor.wall_top,
+                    stands: super::tool_ui::wall_stands(editor),
+                    bands: editor.wall_bands.clone(),
                 },
                 look,
             ) {
