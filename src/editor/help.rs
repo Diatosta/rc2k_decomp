@@ -245,6 +245,10 @@ const TOPICS: [Topic; 16] = [
                     "merge the picked corners (a menu: at first, last, middle)",
                 ),
                 (
+                    "Ctrl+Shift+J",
+                    "merge two rows of picked corners in pairs (a menu)",
+                ),
+                (
                     "Ctrl+T",
                     "the face clicked last gives its picture to the other selected faces",
                 ),
@@ -290,6 +294,10 @@ const TOPICS: [Topic; 16] = [
             Block::Heading("Merge corners"),
             Block::Text(
                 "Picking corners: click the first corner and Shift+click the second (Shift+click adds more), press Ctrl+J and choose At first, At last or At middle (the end edges of two walls merge top with top, foot with foot).",
+            ),
+            Block::Heading("Merge in pairs, collapse a strip"),
+            Block::Text(
+                "Ctrl+Shift+J merges two rows of picked corners in pairs (each corner of the row picked first meets the nearest of the other row; at least four corners, an even number); Collapse the faces (Edit section) collapses the shorter edges of a strip of picked faces. Both ask where the corners meet (onto one row or the top / bottom, or the middle), take away the faces left with no area and are one undo step. Hover the button or an entry to see the pairs as lines.",
             ),
             Block::Heading("New faces and walls"),
             Block::Text(

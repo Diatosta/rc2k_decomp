@@ -7,7 +7,9 @@
 //! (a wall's end is a vertical edge) are merged along the whole edge: tops together, feet together.
 
 use super::EditError;
-use super::image::{CourseImage, Point};
+use super::image::{CourseImage, Point, is_drawn};
+use super::selection::{COINCIDENT, coincident};
+use rc2k_program::pairing;
 
 /// How far apart, in the course's fixed point, the two ends of an upright edge may be across (x and z).
 const UPRIGHT: i32 = 1 << 8;
@@ -33,6 +35,34 @@ impl Place {
             Place::First => "At first",
             Place::Last => "At last",
             Place::Middle => "At middle",
+        }
+    }
+}
+
+/// What a merge menu merges: the corners picked, the corners of two rows in pairs, or the shorter
+/// edges of a strip of faces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeKind {
+    Corners,
+    Pairs,
+    Collapse,
+}
+
+impl MergeKind {
+    /// The menu's words for the three places (`Place::ALL`), for this kind.
+    pub fn names(self) -> [&'static str; 3] {
+        match self {
+            MergeKind::Corners => [
+                Place::First.name(),
+                Place::Last.name(),
+                Place::Middle.name(),
+            ],
+            MergeKind::Pairs => [
+                "Onto the row picked first",
+                "Onto the row picked second",
+                "To the middle",
+            ],
+            MergeKind::Collapse => ["Onto the top", "Onto the bottom", "To the middle"],
         }
     }
 }
@@ -148,6 +178,106 @@ pub fn merge_places(
         }
     }
     Ok(moves)
+}
+
+/// What merging places in pairs or collapsing a strip does: the points that move and where to,
+/// the faces left with no area (to take away), and the pairs of places that meet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Collapse {
+    pub moves: Vec<(u32, Point)>,
+    pub remove: Vec<u32>,
+    pub rungs: Vec<[Point; 2]>,
+}
+
+/// The corners picked paired along two rows (`pairing::pair_rows`): each pair of places is a place
+/// of the row picked first and its partner of the other row, listed along the rows.
+pub fn pair_picks(image: &CourseImage, picks: &[Corner]) -> Result<Vec<[Point; 2]>, EditError> {
+    let places = picks
+        .iter()
+        .map(|pick| {
+            image
+                .points
+                .get(pick.point as usize)
+                .copied()
+                .ok_or_else(|| EditError::new(format!("point {} is not in the course", pick.point)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let pairs = pairing::pair_rows(&places).map_err(EditError::new)?;
+    Ok(pairs
+        .into_iter()
+        .map(|(a, b)| [places[a], places[b]])
+        .collect())
+}
+
+/// The rungs of the strip of `faces` (`pairing::strip_rungs`): each a place and the place across,
+/// the higher one first.
+pub fn strip_places(image: &CourseImage, faces: &[u32]) -> Result<Vec<[Point; 2]>, EditError> {
+    let corners = faces
+        .iter()
+        .map(|&face| {
+            let bytes = image
+                .faces
+                .get(face as usize)
+                .filter(|bytes| is_drawn(bytes))
+                .ok_or_else(|| EditError::new(format!("face {face} is not a drawn face")))?;
+            Ok(image
+                .face_points(bytes)
+                .into_iter()
+                .map(|p| image.points[p as usize])
+                .collect())
+        })
+        .collect::<Result<Vec<Vec<Point>>, EditError>>()?;
+    pairing::strip_rungs(&corners).map_err(EditError::new)
+}
+
+/// The points to move, the faces to take away and the rungs, to merge each pair of places of
+/// `rungs` as `at` says (the first place, the second, or the middle). Every point at either place
+/// goes to the merged one; the faces that have no area after it (and had before) are to be taken
+/// away, `gone` saying which faces are not there to count.
+pub fn merge_rungs(
+    image: &CourseImage,
+    rungs: &[[Point; 2]],
+    at: Place,
+    gone: impl Fn(u32) -> bool,
+) -> Result<Collapse, EditError> {
+    let mut plan = Collapse::default();
+    let mut by_place: Vec<(Point, Point)> = Vec::new();
+    for rung in rungs {
+        let to = merged_place(rung, at);
+        for place in rung {
+            by_place.push((*place, to));
+            for point in coincident(&image.points, *place, COINCIDENT) {
+                if !plan.moves.iter().any(|&(m, _)| m == point) {
+                    plan.moves.push((point, to));
+                }
+            }
+        }
+        plan.rungs.push(*rung);
+    }
+    if plan
+        .moves
+        .iter()
+        .all(|&(p, to)| image.points[p as usize] == to)
+    {
+        return Err(EditError::new("the places are at one place already"));
+    }
+    let moved_points: Vec<u32> = plan.moves.iter().map(|m| m.0).collect();
+    for (n, bytes) in image.faces.iter().enumerate() {
+        let n = n as u32;
+        if !is_drawn(bytes) || gone(n) {
+            continue;
+        }
+        let used = image.face_points(bytes);
+        if !used.iter().any(|p| moved_points.contains(p)) {
+            continue;
+        }
+        let before: Vec<Point> = used.iter().map(|&p| image.points[p as usize]).collect();
+        let after = pairing::moved(&before, &by_place);
+        if !pairing::flat(&before) && pairing::flat(&after) {
+            plan.remove.push(n);
+        }
+    }
+    Ok(plan)
 }
 
 #[cfg(test)]
@@ -277,5 +407,99 @@ mod tests {
             Place::First,
         );
         assert!(missing.is_err());
+    }
+
+    /// A strip of three faces across (x), its rung at each x of 0, 10, 20, 30 from the top (points
+    /// 0 .. 3, y 2, z 0) to the bottom (4 .. 7, y 0, z 3); a face above each of its top edges (new
+    /// faces 3 .. 5, points 8 .. 11) and one below each bottom edge (6 .. 8, points 12 .. 15).
+    fn strip() -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        image.points.extend((0..4).map(|k| at(10 * k, 2, 0)));
+        image.points.extend((0..4).map(|k| at(10 * k, 0, 3)));
+        image.points.extend((0..4).map(|k| at(10 * k, 4, -4)));
+        image.points.extend((0..4).map(|k| at(10 * k, -2, 7)));
+        for k in 0..3 {
+            quad(&mut image, [k, k + 1, k + 4, k + 5]);
+        }
+        for k in 0..3 {
+            quad(&mut image, [k + 8, k + 9, k, k + 1]);
+        }
+        for k in 0..3 {
+            quad(&mut image, [k + 4, k + 5, k + 12, k + 13]);
+        }
+        image
+    }
+
+    #[test]
+    fn a_strip_collapses_onto_its_top_and_its_faces_go() {
+        let image = strip();
+        let rungs = strip_places(&image, &[0, 1, 2]).unwrap();
+        assert_eq!(rungs.len(), 4);
+        let plan = merge_rungs(&image, &rungs, Place::First, |_| false).unwrap();
+        // The bottom row goes to the top row's places; the top row stays.
+        assert_eq!(plan.moves.len(), 8);
+        for k in 0..4u32 {
+            assert!(plan.moves.contains(&(k + 4, at(10 * k as i32, 2, 0))));
+        }
+        // Only the strip's own faces lose their area; the faces beyond stay joined.
+        assert_eq!(plan.remove, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn a_strip_collapses_to_the_bottom_or_the_middle() {
+        let image = strip();
+        let rungs = strip_places(&image, &[0, 1, 2]).unwrap();
+        let bottom = merge_rungs(&image, &rungs, Place::Last, |_| false).unwrap();
+        assert!(bottom.moves.contains(&(0, at(0, 0, 3))));
+        let middle = merge_rungs(&image, &rungs, Place::Middle, |_| false).unwrap();
+        assert!(middle.moves.contains(&(0, [0, UNIT, 3 * UNIT / 2])));
+        assert!(middle.moves.contains(&(4, [0, UNIT, 3 * UNIT / 2])));
+        assert_eq!(middle.remove, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn faces_already_away_do_not_count() {
+        let image = strip();
+        let rungs = strip_places(&image, &[0, 1, 2]).unwrap();
+        let plan = merge_rungs(&image, &rungs, Place::First, |f| f == 1).unwrap();
+        assert_eq!(plan.remove, vec![0, 2]);
+    }
+
+    #[test]
+    fn rows_of_picked_corners_pair_and_collapse_whatever_the_order() {
+        let image = strip();
+        // 8 corners picked as a box gives them: the rows interleaved, the top row first.
+        let order = [3, 7, 2, 1, 6, 0, 5, 4];
+        let picks: Vec<Corner> = order
+            .iter()
+            .map(|&point| Corner { face: 0, point })
+            .collect();
+        let rungs = pair_picks(&image, &picks).unwrap();
+        assert_eq!(rungs.len(), 4);
+        for (k, rung) in rungs.iter().enumerate() {
+            assert_eq!(rung[0], at(10 * k as i32, 2, 0));
+            assert_eq!(rung[1], at(10 * k as i32, 0, 3));
+        }
+        let plan = merge_rungs(&image, &rungs, Place::First, |_| false).unwrap();
+        assert_eq!(plan.moves.len(), 8);
+        assert_eq!(plan.remove, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn places_that_are_one_already_are_refused() {
+        let image = strip();
+        let one = [at(0, 2, 0), at(0, 2, 0)];
+        assert!(merge_rungs(&image, &[one], Place::First, |_| false).is_err());
+    }
+
+    #[test]
+    fn a_face_that_is_no_strip_is_refused() {
+        let image = strip();
+        assert!(strip_places(&image, &[0, 3]).is_err(), "not one strip");
+        assert!(strip_places(&image, &[99]).is_err());
     }
 }

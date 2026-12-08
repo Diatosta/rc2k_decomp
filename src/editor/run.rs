@@ -815,8 +815,10 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         settling: None,
         follow_objects: Vec::new(),
         merge_picks: Vec::new(),
-        merge_ask: false,
+        merge_ask: None,
         merge_open: false,
+        merge_kind: rc2k_core::stage_edit::weld::MergeKind::Corners,
+        preview: Vec::new(),
         asks: super::state::Asks::default(),
         view_hidden: std::collections::BTreeSet::new(),
         wireframe: false,
@@ -2097,7 +2099,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::panel::copy_picture(editor);
         }
         if pressed(key::J) && !mode_has_it {
-            editor.asks.merge = true;
+            editor.asks.merge = Some(if down(key::SHIFT) {
+                rc2k_core::stage_edit::weld::MergeKind::Pairs
+            } else {
+                rc2k_core::stage_edit::weld::MergeKind::Corners
+            });
         }
         if let Some(open) = &editor.modes.open
             && editor.grab.is_none()

@@ -199,6 +199,8 @@ pub enum Changed {
     /// Faces and points were added or taken off the end, or an added face deleted: the numbers
     /// of the added faces may have changed, so the scene is made again.
     Structure,
+    /// As `Structure`, and these points are somewhere else now (a merge that took faces away).
+    Reshaped(Vec<u32>),
     /// These faces look different now (their records are in the image).
     Looks(Vec<u32>),
     /// The lines (their points and settings) changed; no face did.
@@ -370,6 +372,36 @@ impl Session {
         faces: &[u32],
         away: bool,
     ) -> Option<Changed> {
+        let (mut steps, mut done, structure) = self.removal_steps(image, faces, away);
+        match steps.len() {
+            0 => None,
+            1 if !structure => {
+                let step = steps.remove(0);
+                Some(self.push(image, step))
+            }
+            _ => {
+                self.push(image, Step::Group(steps));
+                done.reverse();
+                Some(if structure {
+                    Changed::Structure
+                } else {
+                    Changed::Faces {
+                        faces: done,
+                        removed: away,
+                    }
+                })
+            }
+        }
+    }
+
+    /// The steps that take `faces` away (`away`) or put them back, the faces they change (highest
+    /// first) and whether one deletes an added face.
+    fn removal_steps(
+        &self,
+        image: &CourseImage,
+        faces: &[u32],
+        away: bool,
+    ) -> (Vec<Step>, Vec<u32>, bool) {
         // Highest first: deleting an added face renumbers the faces after it only.
         let mut wanted: Vec<u32> = faces.to_vec();
         wanted.sort_unstable_by(|a, b| b.cmp(a));
@@ -410,25 +442,7 @@ impl Session {
         if let Some(lines) = self.lines_after_deleting(&deleted) {
             steps.push(lines);
         }
-        match steps.len() {
-            0 => None,
-            1 if !structure => {
-                let step = steps.remove(0);
-                Some(self.push(image, step))
-            }
-            _ => {
-                self.push(image, Step::Group(steps));
-                done.reverse();
-                Some(if structure {
-                    Changed::Structure
-                } else {
-                    Changed::Faces {
-                        faces: done,
-                        removed: away,
-                    }
-                })
-            }
-        }
+        (steps, done, structure)
     }
 
     /// Moves points to the places given, together, as one step (a new step). Refused, with nothing
@@ -438,6 +452,29 @@ impl Session {
         image: &mut CourseImage,
         targets: &[(u32, Point)],
     ) -> Result<Changed, EditError> {
+        let step = Self::move_step(image, targets)?;
+        Ok(self.push(image, step))
+    }
+
+    /// Moves points to the places given and takes `faces` away (those that can be), together, as
+    /// one step: a merge that leaves faces with no area. Refused as `move_points`.
+    pub fn move_points_removing(
+        &mut self,
+        image: &mut CourseImage,
+        targets: &[(u32, Point)],
+        faces: &[u32],
+    ) -> Result<Changed, EditError> {
+        let mut steps = vec![Self::move_step(image, targets)?];
+        steps.extend(self.removal_steps(image, faces, true).0);
+        if steps.len() == 1 {
+            let step = steps.remove(0);
+            return Ok(self.push(image, step));
+        }
+        Ok(self.push(image, Step::Group(steps)))
+    }
+
+    /// The step that moves points to the places given.
+    fn move_step(image: &CourseImage, targets: &[(u32, Point)]) -> Result<Step, EditError> {
         let mut steps: Vec<PointStep> = Vec::with_capacity(targets.len());
         for &(point, after) in targets {
             let Some(&before) = image.points.get(point as usize) else {
@@ -456,7 +493,7 @@ impl Session {
         if steps.is_empty() {
             return Err(EditError::new("nothing moves"));
         }
-        Ok(self.push(image, Step::Move(steps)))
+        Ok(Step::Move(steps))
     }
 
     /// Moves points by `delta` (a nudge). Refused as `move_points`, and where a place would pass
@@ -1228,14 +1265,23 @@ impl Session {
                 // Steps that only change looks and the like change those faces only; one that
                 // adds or takes faces makes the numbers change.
                 let mut looked: Vec<u32> = Vec::new();
+                let mut moved: Vec<u32> = Vec::new();
                 let mut structure = false;
                 for step in steps {
                     match self.take(image, step) {
                         Changed::Looks(faces) => looked.extend(faces),
+                        Changed::Points(points) => {
+                            moved.extend(points);
+                            structure = true;
+                        }
                         _ => structure = true,
                     }
                 }
-                if structure {
+                if structure && !moved.is_empty() {
+                    moved.sort_unstable();
+                    moved.dedup();
+                    Changed::Reshaped(moved)
+                } else if structure {
                     Changed::Structure
                 } else {
                     looked.sort_unstable();
@@ -1323,6 +1369,35 @@ mod tests {
             let base = Base::of(&image);
             (image, Session::new(EditList::new(3), base))
         }
+    }
+
+    #[test]
+    fn a_merge_with_faces_taken_away_is_one_step() {
+        let (mut image, mut s) = session();
+        let (was_point, was_other) = (image.points[0], image.points[1]);
+        let changed = s
+            .move_points_removing(&mut image, &[(0, was_other)], &[2, 3])
+            .unwrap();
+        assert_eq!(changed, Changed::Reshaped(vec![0]));
+        assert_eq!(image.points[0], was_other);
+        assert!(s.is_removed(2) && s.is_removed(3));
+        assert_eq!(s.steps(), 1);
+        s.undo(&mut image).unwrap();
+        assert_eq!(image.points[0], was_point);
+        assert!(!s.is_removed(2) && !s.is_removed(3));
+        s.redo(&mut image).unwrap();
+        assert!(s.is_removed(3) && image.points[0] == was_other);
+        // Nothing to take away: a plain move; nothing to move: refused.
+        let (mut image, mut s) = session();
+        assert!(matches!(
+            s.move_points_removing(&mut image, &[(0, was_other)], &[]),
+            Ok(Changed::Points(_))
+        ));
+        assert!(
+            s.move_points_removing(&mut image, &[(0, was_other)], &[2])
+                .is_err()
+        );
+        assert!(!s.is_removed(2));
     }
 
     #[test]

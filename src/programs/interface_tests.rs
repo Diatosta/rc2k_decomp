@@ -1172,8 +1172,10 @@ mod editor_overlay {
     }
 
     #[test]
-    fn a_call_has_sixteen_queries_and_the_next_has_them_again() {
-        // The call asks 17 times; the 17th is the quota's code (-6), else it traps.
+    fn a_call_has_its_queries_and_the_next_has_them_again() {
+        // The call asks once more than its quota; the last ask gets the quota's code (-6), else it
+        // traps.
+        let over = rc2k_program::limits::MAX_EDITOR_QUERIES_PER_CALL + 1;
         let ask = EditorQuery::Info;
         let args = query_bytes(&ask);
         let template = overlay_reply(&[]).unwrap();
@@ -1182,10 +1184,10 @@ mod editor_overlay {
              (loop $l
                (local.set $r (call $query (i32.const 32) (i32.const 1) (i32.const {QUERY_AT}) (i32.const {}) (i32.const {ANSWER_AT}) (i32.const {ROOM})))
                (local.set $i (i32.add (local.get $i) (i32.const 1)))
-               (if (i32.eq (local.get $i) (i32.const 17))
+               (if (i32.eq (local.get $i) (i32.const {over}))
                  (then (if (i32.ne (local.get $r) (i32.const -6)) (then unreachable)))
                  (else (if (i32.le_s (local.get $r) (i32.const 0)) (then unreachable))))
-               (br_if $l (i32.lt_u (local.get $i) (i32.const 17))))
+               (br_if $l (i32.lt_u (local.get $i) (i32.const {over}))))
              {}",
             args.len(),
             gives(&template)

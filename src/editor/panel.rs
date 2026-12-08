@@ -23,6 +23,7 @@ use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::view::Projection;
+use rc2k_core::stage_edit::weld::{MergeKind, Place, merge_rungs, pair_picks, strip_places};
 use rc2k_program::editor::calls::HostEditIn;
 use rc2k_program::editor::mode::HostEdits;
 use std::collections::BTreeSet;
@@ -101,8 +102,11 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
                 editor.followers().len()
             );
         }
-        Some(Changed::Structure) => {
+        Some(change @ (Changed::Structure | Changed::Reshaped(_))) => {
             // Faces were added or deleted: their numbers may have changed, so what was picked is let go.
+            if let Changed::Reshaped(points) = &change {
+                editor.touched.extend(points.iter().copied());
+            }
             editor.users = editor.image.point_users();
             editor.scene_stale = true;
             editor.course_changed();
@@ -992,14 +996,12 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
 }
 
 /// The merge menu's choice made: the corners picked go to the merged place, one step of the session.
-fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
+fn apply_merge(editor: &mut Editor, at: Place) {
     if editor.mode_takes(HostEdits::MOVE_CORNERS) {
         // The mode merges the picked places by an entry of its document.
-        let place = rc2k_core::stage_edit::weld::Place::ALL
-            .iter()
-            .position(|&p| p == at)
-            .unwrap_or_default();
-        editor.ask_mode(HostEditIn::Merge { place: place as u8 });
+        editor.ask_mode(HostEditIn::Merge {
+            place: place_number(at),
+        });
         return;
     }
     if editor.host_edits_refused() {
@@ -1161,33 +1163,143 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if let Some(hide) = asks.hide {
         hide_faces(editor, hide);
     }
-    if asks.merge {
-        if editor.merge_picks.len() >= 2 {
-            editor.merge_ask = true;
-        } else {
-            editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then Shift+click the second)");
+    if let Some(kind) = asks.merge {
+        ask_merge(editor, kind);
+    }
+}
+
+/// The merge menu asked for: refused, with the reason, when what it merges is not there to merge.
+fn ask_merge(editor: &mut Editor, kind: MergeKind) {
+    let refused = match kind {
+        MergeKind::Corners if editor.merge_picks.len() < 2 => Some(
+            "not merged: pick two corners first (Tab for corners, click the first, then Shift+click the second)".to_owned(),
+        ),
+        MergeKind::Corners => None,
+        MergeKind::Pairs => pair_picks(&editor.image, &editor.merge_picks)
+            .err()
+            .map(|why| format!("not merged in pairs: {why}")),
+        MergeKind::Collapse => strip_places(&editor.image, &faces_to_act_on(editor))
+            .err()
+            .map(|why| format!("not collapsed: {why}")),
+    };
+    match refused {
+        Some(why) => editor.refuse(why),
+        None => editor.merge_ask = Some(kind),
+    }
+}
+
+/// The merge menu (Ctrl+J, Ctrl+Shift+J, Collapse), at the mouse: where the merged corners go. Escape
+/// or a click outside closes it. Hovering an entry of the pairs' or the strip's shows the pairs.
+pub(super) fn merge_menu(ui: &Ui, editor: &mut Editor) {
+    const MENU: &str = "merge corners";
+    if let Some(kind) = editor.merge_ask.take() {
+        editor.merge_kind = kind;
+        ui.open_popup(MENU);
+    }
+    let kind = editor.merge_kind;
+    let mut chosen = None;
+    let mut hovered = false;
+    ui.popup(MENU, || {
+        for (place, name) in Place::ALL.into_iter().zip(kind.names()) {
+            if ui.selectable(name) {
+                chosen = Some(place);
+            }
+            hovered |= ui.is_item_hovered();
+        }
+    });
+    editor.merge_open = ui.is_popup_open(MENU);
+    if hovered {
+        show_pairs(editor, kind);
+    }
+    if let Some(place) = chosen {
+        match kind {
+            MergeKind::Corners => apply_merge(editor, place),
+            MergeKind::Pairs => apply_pairs(editor, place),
+            MergeKind::Collapse => apply_collapse(editor, place),
         }
     }
 }
 
-/// The merge menu (Ctrl+J), at the mouse: where the merged corner goes. Escape or a click outside closes it.
-pub(super) fn merge_menu(ui: &Ui, editor: &mut Editor) {
-    const MENU: &str = "merge corners";
-    if std::mem::take(&mut editor.merge_ask) {
-        ui.open_popup(MENU);
-    }
-    let mut chosen = None;
-    ui.popup(MENU, || {
-        for place in rc2k_core::stage_edit::weld::Place::ALL {
-            if ui.selectable(place.name()) {
-                chosen = Some(place);
-            }
-        }
+/// The pairs of places `kind` would merge shown as lines (while a button or menu entry is hovered).
+pub(super) fn show_pairs(editor: &mut Editor, kind: MergeKind) {
+    let rungs = match kind {
+        MergeKind::Corners => return,
+        MergeKind::Pairs => pair_picks(&editor.image, &editor.merge_picks),
+        MergeKind::Collapse => strip_places(&editor.image, &faces_to_act_on(editor)),
+    };
+    editor.preview = rungs.unwrap_or_default();
+}
+
+/// What a pairs or collapse merge did, said: one step of the session (or an entry of the mode).
+fn merged_rungs(editor: &mut Editor, what: &str, at: Place, rungs: Vec<[Point; 2]>) {
+    let plan = merge_rungs(&editor.image, &rungs, at, |f| editor.session.is_removed(f));
+    let did = plan.and_then(|plan| {
+        editor
+            .session
+            .move_points_removing(&mut editor.image, &plan.moves, &plan.remove)
+            .map(|changed| (changed, plan.rungs.len(), plan.remove.len()))
     });
-    editor.merge_open = ui.is_popup_open(MENU);
-    if let Some(place) = chosen {
-        apply_merge(editor, place);
+    match did {
+        Ok((changed, pairs, away)) => {
+            said(editor, Some(changed), "");
+            editor.drop_picks();
+            editor.refusal = None;
+            editor.message = format!(
+                "{what}: {pairs} place(s), {away} face(s) taken away ({})",
+                at.name()
+            );
+        }
+        Err(why) => editor.refuse(format!("not {what}: {why}")),
     }
+}
+
+/// Ctrl+Shift+J's menu choice made: the two rows of corners picked merged in pairs.
+fn apply_pairs(editor: &mut Editor, at: Place) {
+    let rungs = match pair_picks(&editor.image, &editor.merge_picks) {
+        Ok(rungs) => rungs,
+        Err(why) => {
+            editor.refuse(format!("not merged in pairs: {why}"));
+            return;
+        }
+    };
+    if editor.mode_takes(HostEdits::MOVE_CORNERS) {
+        editor.ask_mode(HostEditIn::MergePairs {
+            place: place_number(at),
+        });
+        return;
+    }
+    if editor.host_edits_refused() {
+        return;
+    }
+    merged_rungs(editor, "merged in pairs", at, rungs);
+}
+
+/// The collapse menu's choice made: the shorter edges of the strip of faces picked collapsed.
+fn apply_collapse(editor: &mut Editor, at: Place) {
+    let faces = faces_to_act_on(editor);
+    let rungs = match strip_places(&editor.image, &faces) {
+        Ok(rungs) => rungs,
+        Err(why) => {
+            editor.refuse(format!("not collapsed: {why}"));
+            return;
+        }
+    };
+    if editor.mode_takes(HostEdits::MOVE_CORNERS) {
+        editor.ask_mode(HostEditIn::Collapse {
+            place: place_number(at),
+            faces,
+        });
+        return;
+    }
+    if editor.host_edits_refused() {
+        return;
+    }
+    merged_rungs(editor, "collapsed", at, rungs);
+}
+
+/// The number a mode is told a menu's choice by.
+fn place_number(at: Place) -> u8 {
+    Place::ALL.iter().position(|&p| p == at).unwrap_or_default() as u8
 }
 
 /// The mode of picking and the corners picked to merge, drawn over the scene.
@@ -1209,6 +1321,11 @@ pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
             (false, Mode::Corner) => "Picking: corners (Tab for faces)",
         },
     );
+    for pair in &editor.preview {
+        if let [Some(a), Some(b)] = pair.map(|p| screen.on_window(p)) {
+            list.add_line(a, b, CORNER_CHOSEN).thickness(3.0).build();
+        }
+    }
     for (n, pick) in editor.merge_picks.iter().enumerate() {
         let Some(at) = editor.shown(pick.point).and_then(|p| screen.on_window(p)) else {
             continue;
