@@ -99,6 +99,9 @@ struct Live {
     /// Log lines kept so far, for the session's cap.
     log_lines: u32,
     calls: u64,
+    /// The instructions the last editor call that finished ran (for the tests that bound them).
+    #[cfg(test)]
+    last_editor_fuel: u64,
 }
 
 enum State {
@@ -242,6 +245,18 @@ impl InterfaceHost {
             State::Running(_) => Status::Running,
             State::Stopped(why) => Status::Stopped(why.clone()),
         })
+    }
+
+    /// The instructions the mod's last finished editor call ran.
+    #[cfg(test)]
+    pub(crate) fn last_editor_fuel(&self, mod_id: &str) -> Option<u64> {
+        self.programs
+            .iter()
+            .find(|p| p.spec.mod_id == mod_id)
+            .and_then(|p| match &p.state {
+                State::Running(live) => Some(live.last_editor_fuel),
+                _ => None,
+            })
     }
 
     /// The mod's name, as its manifest has it.
@@ -388,6 +403,8 @@ impl InterfaceHost {
             editor_off: Vec::new(),
             log_lines: kept,
             calls: 0,
+            #[cfg(test)]
+            last_editor_fuel: 0,
         })
     }
 
@@ -511,7 +528,13 @@ impl InterfaceHost {
         live.editor.end_call();
         let mut late = None;
         let (reply, lines) = match run {
-            Ok(output) => (decode(&output.bytes), output.log),
+            Ok(output) => {
+                #[cfg(test)]
+                {
+                    live.last_editor_fuel = output.stats.fuel;
+                }
+                (decode(&output.bytes), output.log)
+            }
             Err(e) => {
                 if skips_late_call(event, &e) {
                     late = Some(format!("{e}"));

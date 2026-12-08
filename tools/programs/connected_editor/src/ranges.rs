@@ -18,9 +18,35 @@ pub fn runs(numbers: &[u32], span: u32) -> Vec<(u32, u32)> {
     ranges
 }
 
+/// Like `runs`, and a range also ends where the next number is more than `gap` past the last one:
+/// the ranges hold few numbers nobody asked for.
+pub fn runs_near(numbers: &[u32], span: u32, gap: u32) -> Vec<(u32, u32)> {
+    let mut sorted: Vec<u32> = numbers.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut ranges: Vec<(u32, u32)> = Vec::new();
+    for n in sorted {
+        match ranges.last_mut() {
+            Some((first, last)) if n - *first < span && n - *last <= gap => *last = n,
+            _ => ranges.push((n, n)),
+        }
+    }
+    ranges
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_far_apart_are_ranges_of_their_own_when_a_gap_is_given() {
+        assert_eq!(
+            runs_near(&[9, 3, 4, 100], 2048, 8),
+            vec![(3, 9), (100, 100)]
+        );
+        assert_eq!(runs_near(&[3, 9, 11], 2048, 8), vec![(3, 11)]);
+        assert_eq!(runs_near(&[3, 9, 11], 8, 8), vec![(3, 9), (11, 11)]);
+    }
 
     #[test]
     fn numbers_close_together_are_one_range() {
