@@ -1693,6 +1693,37 @@ mod tests {
     }
 
     #[test]
+    fn a_secondary_road_is_kept_in_the_edit_lists_text_and_a_main_road_says_nothing_of_it() {
+        let mut main = s_bend();
+        main.made_for = Some(main.fingerprint());
+        let text = toml::to_string(&super::super::lines::LineText::of(&main)).unwrap();
+        assert!(
+            !text.contains("main"),
+            "a list written before secondary roads reads the same: {text}"
+        );
+        let mut side = s_bend();
+        let Spec::Road(mut r) = side.spec else {
+            unreachable!()
+        };
+        r.main = false;
+        side.spec = Spec::Road(r);
+        side.made_for = Some(side.fingerprint());
+        assert_ne!(side.fingerprint(), main.fingerprint());
+        let text = toml::to_string(&super::super::lines::LineText::of(&side)).unwrap();
+        assert!(text.contains("main = false"), "{text}");
+        let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
+        assert_eq!(back.into_line(0..0).unwrap(), side);
+        // A list with no `main` key is a main road.
+        let old: super::super::lines::LineText =
+            toml::from_str(&toml::to_string(&super::super::lines::LineText::of(&main)).unwrap())
+                .unwrap();
+        let Spec::Road(read) = old.into_line(0..0).unwrap().spec else {
+            unreachable!()
+        };
+        assert!(read.main);
+    }
+
+    #[test]
     fn a_stage_made_of_a_road_line_is_saved_whole_and_opened_with_its_line() {
         use super::super::edits::EditList;
         use super::super::line_sidecar;

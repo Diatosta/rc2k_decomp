@@ -1187,8 +1187,8 @@ pub(super) fn apply(editor: &mut Editor, id: u32) {
     let Some(line) = editor.session.line(id).cloned() else {
         return;
     };
-    if let Spec::Road(road) = line.spec {
-        apply_road(editor, &line, road);
+    if matches!(line.spec, Spec::Road(_)) {
+        apply_road(editor, &line);
         return;
     }
     let (made, tables, notes) = match build_made(editor, id) {
@@ -1250,7 +1250,7 @@ pub(super) fn reapply(editor: &mut Editor) {
 /// on from the new course with the lines kept, and the history of edits starts again (a rebuilt stage
 /// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
 /// on the new ground once the editor holds the new course (`reapply`).
-fn apply_road(editor: &mut Editor, line: &Line, _road: Road) {
+fn apply_road(editor: &mut Editor, line: &Line) {
     if !new_stage::made_here(&editor.image) {
         editor.refuse(
             "not applied: a road line rebuilds a stage made with New stage, and this one is not",
@@ -1280,15 +1280,15 @@ fn apply_road(editor: &mut Editor, line: &Line, _road: Road) {
     };
     let now: Vec<(Line, Road)> = roads
         .iter()
-        .map(|l| {
+        .filter_map(|l| {
             let Spec::Road(r) = l.spec else {
-                unreachable!("road lines only")
+                return None;
             };
             let turned = Line {
                 points: turned_points(editor, &l.points),
                 ..l.clone()
             };
-            (turned, turned_road(editor, r))
+            Some((turned, turned_road(editor, r)))
         })
         .collect();
     let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
