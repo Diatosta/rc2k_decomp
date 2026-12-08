@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::BuildError;
 use super::join_edit::{
     AnchorText, CornerLightText, CornerText, FaceKey, FaceRef, FacesOverText, FacesSwitchesText,
-    FacesTextureText, LayText, MergeAt, MergeText, QuadText, TextureText,
+    FacesTextureText, LayText, MergeAt, MergeText, QuadText, SculptText, TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -43,6 +43,7 @@ pub enum Entry {
     Light(LightText),
     Object(ObjectText),
     Lay(LayText),
+    Sculpt(SculptText),
 }
 
 impl Entry {
@@ -190,6 +191,7 @@ impl Entry {
                 l.corner[0][1],
                 l.corner[0][2]
             ),
+            Entry::Sculpt(s) => format!("ground sculpted at {} point(s)", s.at.len()),
             Entry::Light(l) => format!(
                 "light {}, stage {} end, {}, {:.1} to {:.1} m",
                 l.value,
@@ -321,6 +323,7 @@ impl Entry {
             Entry::Light(l) => format!("[[join.light]]\n{}", body(l)),
             Entry::Object(o) => format!("[[join.object]]\n{}", body(o)),
             Entry::Lay(l) => format!("[[join.lay]]\n{}", body(l)),
+            Entry::Sculpt(s) => format!("[[join.sculpt]]\n{}", body(s)),
         }
     }
 }

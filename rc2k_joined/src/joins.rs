@@ -129,6 +129,8 @@ struct JoinText {
     object: Vec<Spanned<ObjectText>>,
     #[serde(default)]
     lay: Vec<Spanned<join_edit::LayText>>,
+    #[serde(default)]
+    sculpt: Vec<Spanned<join_edit::SculptText>>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -676,6 +678,12 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             l.get_ref().edit().map_err(|w| bad("a face laid", w))?;
             entries.push(Entry::Lay(l.get_ref().clone()));
         }
+        for t in &join.sculpt {
+            t.get_ref()
+                .edit()
+                .map_err(|w| bad("a sculpted ground", w))?;
+            entries.push(Entry::Sculpt(t.get_ref().clone()));
+        }
         out.push(JoinEntries {
             stages: join.stages,
             backward: join.direction == DirectionText::Backward,
@@ -1011,6 +1019,10 @@ pub fn plan(
             let l = line_of(source, t.span().start);
             out.edits.push(edit(l, t.get_ref().edit())?);
         }
+        for t in &join.sculpt {
+            let l = line_of(source, t.span().start);
+            out.edits.push(edit(l, t.get_ref().edit())?);
+        }
         for s in &join.start_line {
             let l = line_of(source, s.span().start);
             let s = s.get_ref();
@@ -1043,6 +1055,7 @@ pub fn plan(
             join_edit::Edit::FacesTexture { .. }
                 | join_edit::Edit::FacesOver { .. }
                 | join_edit::Edit::Lay { .. }
+                | join_edit::Edit::Sculpt { .. }
         ) || e.edit.names_object()
     }) {
         out.edits.sort_by_key(|e| e.line);

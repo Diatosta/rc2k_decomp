@@ -713,7 +713,7 @@ impl Editor {
     /// Whether the open mode takes over the editor's own edit `edit` (a bit of `HostEdits`): it is
     /// asked for, and its program makes entries of it, instead of the editor making it. Only a
     /// course a mod's program builds is changed by a mode's document alone.
-    pub fn mode_takes(&self, edit: u8) -> bool {
+    pub fn mode_takes(&self, edit: u16) -> bool {
         self.program.is_some()
             && self
                 .modes

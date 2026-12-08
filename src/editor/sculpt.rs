@@ -20,7 +20,9 @@ use rc2k_core::stage_edit::lines::Ground;
 use rc2k_core::stage_edit::look::{is_object, object_ground};
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::sculpt::{self, FULL, Falloff, Index, Reach};
-use std::collections::HashMap;
+use rc2k_program::editor::calls::{HostEditIn, MOST_SCULPTED, MOST_SCULPTED_OBJECTS};
+use rc2k_program::editor::mode::HostEdits;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 /// The radius the circle starts with, and the least and the most it has, in metres.
@@ -296,9 +298,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
 
 /// A stroke begun at the mouse.
 fn begin(ui: &Ui, screen: &Screen, editor: &mut Editor) {
-    if editor.program.is_some() {
+    if editor.program.is_some() && !editor.mode_takes(HostEdits::SCULPT) {
         editor.refuse(
-            "not sculpted: a course a mod's program builds is changed by the mode's own entries, not by moving its points",
+            "not sculpted: this course is built by a mod's program whose mode has no entries for the ground's heights",
         );
         return;
     }
@@ -316,6 +318,14 @@ fn begin(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         .index
         .within(&editor.image.points, [centre[0], centre[2]], radius);
     let weights = sculpt::weighted(&found, editor.sculpt.falloff, radius);
+    if editor.program.is_some() && weights.len() > MOST_SCULPTED {
+        editor.refuse(format!(
+            "not sculpted: {} points lie within {:.1} m and a course a mod's program builds takes {MOST_SCULPTED} points in a stroke: a smaller circle",
+            weights.len(),
+            editor.sculpt.radius
+        ));
+        return;
+    }
     if weights.is_empty() {
         editor.refuse(format!(
             "not sculpted: no point of the ground to move within {:.1} m ({} may move in the stage; Include the ground beyond the course, the road or the walls lets more)",
@@ -362,6 +372,13 @@ pub(super) fn follow(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let strength = f64::from(editor.sculpt.strength);
     let falloff = editor.sculpt.falloff;
     let radius = editor.sculpt.radius_fixed();
+    // A course a mod's program builds keeps a stroke as entries of its document: it reaches so many
+    // points, and a brush that would reach more leaves the rest as they are.
+    let most = if editor.program.is_some() {
+        MOST_SCULPTED
+    } else {
+        usize::MAX
+    };
     let Some(stroke) = editor.sculpt.stroke.as_mut() else {
         return;
     };
@@ -407,6 +424,9 @@ pub(super) fn follow(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             let rate = i64::from(if stroke.lowering { -rate } else { rate });
             let share = (FLATTEN_RATE * strength * seconds * f64::from(FULL)) as u32;
             for (point, weight) in sculpt::weighted(&found, falloff, radius) {
+                if stroke.now.len() >= most && !stroke.now.contains_key(&point) {
+                    continue;
+                }
                 let base = points[point as usize];
                 let here = stroke.now.get(&point).copied().unwrap_or(base);
                 let mut to = here;
@@ -481,6 +501,10 @@ pub(super) fn release(editor: &mut Editor) {
         return;
     }
     let count = targets.len();
+    if editor.program.is_some() {
+        release_to_mode(editor, &stroke.base, &targets);
+        return;
+    }
     match editor.session.move_points(&mut editor.image, &targets) {
         Ok(changed) => {
             super::panel::said(editor, Some(changed), "");
@@ -488,6 +512,55 @@ pub(super) fn release(editor: &mut Editor) {
         }
         Err(why) => editor.refuse(format!("not sculpted: {}", why.0)),
     }
+}
+
+/// A stroke in a course a mod's program builds: the heights the stroke gave points are told to the
+/// mode as one host edit, which its program makes entries of. The objects that stood on the ground
+/// rose or fell with it; they are told apart, since a mode names them by their places.
+fn release_to_mode(editor: &mut Editor, base: &HashMap<u32, Point>, targets: &[(u32, Point)]) {
+    let object_points: HashSet<u32> = editor
+        .image
+        .faces
+        .iter()
+        .filter(|f| is_object(f))
+        .map(|f| dword(f, 4))
+        .collect();
+    let mut places = Vec::new();
+    let mut objects = Vec::new();
+    for &(point, to) in targets {
+        let Some(&from) = base.get(&point) else {
+            continue;
+        };
+        let raised = [from[0], from[1], from[2], to[1].saturating_sub(from[1])];
+        let in_ground = editor.users.of(point).iter().any(|&f| {
+            editor
+                .image
+                .faces
+                .get(f as usize)
+                .is_some_and(is_drawn)
+        });
+        if object_points.contains(&point) {
+            objects.push(raised);
+        }
+        if in_ground {
+            places.push(raised);
+        }
+    }
+    // Points that stand at one place and were raised alike are one place to the mode.
+    places.sort_unstable();
+    places.dedup();
+    objects.sort_unstable();
+    objects.dedup();
+    if objects.len() > MOST_SCULPTED_OBJECTS {
+        editor.refuse(format!(
+            "not sculpted: {} objects stand on that ground and a course a mod's program builds takes {MOST_SCULPTED_OBJECTS} in a stroke: a smaller circle",
+            objects.len()
+        ));
+        return;
+    }
+    let count = places.len();
+    editor.ask_mode(HostEditIn::Sculpt { places, objects });
+    editor.message = format!("sculpted {count} point(s) (Ctrl+Z takes the stroke back)");
 }
 
 /// The stroke is given up with the right button: the ground goes back.

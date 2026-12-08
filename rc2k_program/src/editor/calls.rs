@@ -169,12 +169,23 @@ pub enum HostEditIn {
         by: [i32; 3],
         turn: Option<i32>,
     },
+    /// A sculpting stroke: the heights of the ground's points changed. Each place (course units) is
+    /// named by where the point stands and holds how far it was raised (negative: lowered) as its
+    /// fourth number; `objects` are the same for the objects whose place rose or fell with the
+    /// ground.
+    Sculpt {
+        places: Vec<[i32; 4]>,
+        objects: Vec<[i32; 4]>,
+    },
 }
 
 /// The most faces, and the most objects, one host edit holds (a call may make
 /// `limits::MAX_EDITOR_OPS` ops, a group counting its ops).
 pub const MOST_LAID: usize = 64;
 pub const MOST_OBJECTS: usize = 64;
+/// The most places of a sculpting stroke, and the most objects that rise or fall with it.
+pub const MOST_SCULPTED: usize = 1024;
+pub const MOST_SCULPTED_OBJECTS: usize = 128;
 /// The most corners of a face and the bytes of a record.
 const LAID_CORNERS: usize = 4;
 const RECORD_BYTES: usize = 64;
@@ -304,6 +315,11 @@ impl TranslateIn {
                 out.bool(turn.is_some()).i32(turn.unwrap_or(0));
                 write_places(out, at);
             }
+            HostEditIn::Sculpt { places, objects } => {
+                out.u8(15);
+                write_raised(out, places);
+                write_raised(out, objects);
+            }
         }
     }
 
@@ -405,6 +421,10 @@ impl TranslateIn {
                     at: read_places(f)?,
                 }
             }
+            15 => HostEditIn::Sculpt {
+                places: read_raised(f, MOST_SCULPTED)?,
+                objects: read_raised(f, MOST_SCULPTED_OBJECTS)?,
+            },
             _ => return None,
         };
         Some(TranslateIn { edit })
@@ -515,6 +535,23 @@ fn read_places(f: &mut Fields<'_>) -> Option<Vec<[i32; 3]>> {
     }
     (0..n)
         .map(|_| Some([f.i32()?, f.i32()?, f.i32()?]))
+        .collect()
+}
+
+fn write_raised(out: &mut Out, places: &[[i32; 4]]) {
+    out.count(places.len());
+    for p in places {
+        out.i32(p[0]).i32(p[1]).i32(p[2]).i32(p[3]);
+    }
+}
+
+fn read_raised(f: &mut Fields<'_>, most: usize) -> Option<Vec<[i32; 4]>> {
+    let n = usize::from(f.u16()?);
+    if n > most || n * 16 > f.left() {
+        return None;
+    }
+    (0..n)
+        .map(|_| Some([f.i32()?, f.i32()?, f.i32()?, f.i32()?]))
         .collect()
 }
 
@@ -807,6 +844,12 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Move { by: [10, -20, 30] },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Sculpt {
+                    places: vec![[1, 2, 3, 4], [5, -6, 7, -8]],
+                    objects: vec![[9, 10, 11, 12]],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Laid {

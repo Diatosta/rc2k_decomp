@@ -20,8 +20,8 @@ use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LayText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
-    MergeText, OBJECT_KIND,
+    FacesSwitchesText, FacesTextureText, LayText, LightBy, MOST_FACES as MOST_ENTRY_FACES,
+    MOST_SCULPT_PLACES, MergeAt, MergeText, OBJECT_KIND, SculptText,
 };
 use rc2k_joined::joins::ObjectText;
 use rc2k_joined::{Direction, join_doc};
@@ -576,6 +576,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::PutObject(object) => put_object(object),
         HostEditIn::ObjectsAway { at } => objects_away(at),
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
+        HostEditIn::Sculpt { places, objects } => sculpt(places, objects),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
     };
@@ -682,6 +683,53 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
             ops,
         },
         status(format!("{n} object(s) moved"), false),
+    ])
+}
+
+/// A sculpting stroke: the places it raised and the objects that rose or fell with the ground, in
+/// entries of up to `MOST_SCULPT_PLACES` places each (ground first, then objects).
+fn sculpt(places: &[[i32; 4]], objects: &[[i32; 4]]) -> Result<Vec<Op>, String> {
+    let metres = |v: i32| (f64::from(v) / UNITS * 1000.0).round() / 1000.0;
+    // The document keeps heights to the millimetre: a stroke's smaller change is nothing.
+    let told = |list: &[[i32; 4]]| -> Vec<[f64; 4]> {
+        list.iter()
+            .filter(|p| metres(p[3]) != 0.0)
+            .map(|p| [metres(p[0]), metres(p[1]), metres(p[2]), metres(p[3])])
+            .collect()
+    };
+    let (places, objects) = (told(places), told(objects));
+    if places.is_empty() && objects.is_empty() {
+        return Err("the stroke raised or lowered nothing by a millimetre".into());
+    }
+    let mut ops = Vec::new();
+    for chunk in places.chunks(MOST_SCULPT_PLACES) {
+        let at = chunk.to_vec();
+        let entry = SculptText {
+            at,
+            objects: Vec::new(),
+        };
+        ops.push(entry_op(Entry::Sculpt(entry), &[])?);
+    }
+    for chunk in objects.chunks(MOST_SCULPT_PLACES) {
+        let entry = SculptText {
+            at: Vec::new(),
+            objects: chunk.to_vec(),
+        };
+        ops.push(entry_op(Entry::Sculpt(entry), &[])?);
+    }
+    Ok(vec![
+        Op::Group {
+            label: "sculpt the ground".into(),
+            ops,
+        },
+        status(
+            format!(
+                "ground sculpted at {} point(s), {} object(s) with it",
+                places.len(),
+                objects.len()
+            ),
+            false,
+        ),
     ])
 }
 

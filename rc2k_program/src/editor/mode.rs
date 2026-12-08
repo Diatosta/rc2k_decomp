@@ -190,29 +190,31 @@ pub struct OverlaySpec {
 /// The edits of the editor's own tools a mode takes over (the mode's `translate` handler gives
 /// entries for them): a bit set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HostEdits(pub u8);
+pub struct HostEdits(pub u16);
 
 impl HostEdits {
     /// Moving corners (the Item panel's coordinates, the arrows) and merging them (Ctrl+J).
-    pub const MOVE_CORNERS: u8 = 1;
+    pub const MOVE_CORNERS: u16 = 1;
     /// Taking faces away (Del).
-    pub const HIDE: u8 = 2;
-    pub const TEXTURE: u8 = 4;
+    pub const HIDE: u16 = 2;
+    pub const TEXTURE: u16 = 4;
     /// The faces the editor's tools lay (New face, New wall, a mod's tool that builds lines and
     /// walls), with the switches those tools change on the faces beside them.
-    pub const ADD_FACES: u8 = 8;
+    pub const ADD_FACES: u16 = 8;
     /// Objects: put, moved, turned and taken away.
-    pub const OBJECTS: u8 = 16;
+    pub const OBJECTS: u16 = 16;
     /// The switches of faces (solid wall, no driving, wet surface).
-    pub const SWITCHES: u8 = 32;
+    pub const SWITCHES: u16 = 32;
     /// The light of corners (the Item panel's Set, Darken and Lighten).
-    pub const LIGHT: u8 = 64;
+    pub const LIGHT: u16 = 64;
     /// The picture over a face's own: its texture and its opacity at the corners.
-    pub const OVER: u8 = 128;
-    /// Every bit is a named edit (a byte's eight).
-    pub const ALL: u8 = 255;
+    pub const OVER: u16 = 128;
+    /// A sculpting stroke: the heights of the ground's points (and of the objects standing on it).
+    pub const SCULPT: u16 = 256;
+    /// Every bit is a named edit.
+    pub const ALL: u16 = 511;
 
-    pub const fn takes(self, edit: u8) -> bool {
+    pub const fn takes(self, edit: u16) -> bool {
         self.0 & edit != 0
     }
 }
@@ -275,7 +277,7 @@ impl ModeSpec {
             .bool(self.edit_handler.is_some())
             .u32(self.edit_handler.unwrap_or(0))
             .u32(self.handler)
-            .u8(self.host_edits.0);
+            .u8(self.host_edits.0 as u8);
         out.count(self.documents.len());
         for d in &self.documents {
             out.text(&d.name).text(&d.template).u8(0).u32(d.max_bytes);
@@ -310,6 +312,11 @@ impl ModeSpec {
                 OverlayValidity::Every => out.u8(3).u16(0),
             };
         }
+        // The edits past the first eight: a spec of the first eight has no byte for them, as the
+        // specs written before them.
+        if self.host_edits.0 > u16::from(u8::MAX) {
+            out.u8((self.host_edits.0 >> 8) as u8);
+        }
     }
 
     pub fn read(f: &mut Fields<'_>) -> Option<ModeSpec> {
@@ -323,7 +330,7 @@ impl ModeSpec {
             return None;
         }
         let handler = f.u32()?;
-        let host_edits = HostEdits(f.u8()?);
+        let low = u16::from(f.u8()?);
         let mut documents = Vec::new();
         for _ in 0..count(f, 11)? {
             let name = String::from(f.text()?);
@@ -391,6 +398,11 @@ impl ModeSpec {
                 default_on,
                 valid_for,
             });
+        }
+        let high = if f.left() > 0 { u16::from(f.u8()?) } else { 0 };
+        let host_edits = HostEdits(low | high << 8);
+        if host_edits.0 & !HostEdits::ALL != 0 {
+            return None;
         }
         Some(ModeSpec {
             id,
@@ -468,6 +480,27 @@ pub(crate) mod tests {
             ],
             host_edits: HostEdits(HostEdits::MOVE_CORNERS | HostEdits::HIDE),
         }
+    }
+
+    #[test]
+    fn the_edits_past_the_first_eight_take_a_byte_a_spec_of_the_first_eight_has_not() {
+        let mut mode = sample_mode();
+        let mut out = Out::new(1);
+        mode.write(&mut out);
+        let short = out.finish().unwrap();
+        mode.host_edits = HostEdits(HostEdits::MOVE_CORNERS | HostEdits::SCULPT);
+        let mut out = Out::new(1);
+        mode.write(&mut out);
+        let long = out.finish().unwrap();
+        assert_eq!(long.len(), short.len() + 1);
+        let mut rec = Rec::open(&long).unwrap();
+        let read = ModeSpec::read(&mut rec.fields).unwrap();
+        assert!(read.host_edits.takes(HostEdits::SCULPT));
+        assert!(read.host_edits.takes(HostEdits::MOVE_CORNERS));
+        assert!(!read.host_edits.takes(HostEdits::HIDE));
+        let mut rec = Rec::open(&short).unwrap();
+        let read = ModeSpec::read(&mut rec.fields).unwrap();
+        assert!(!read.host_edits.takes(HostEdits::SCULPT));
     }
 
     #[test]

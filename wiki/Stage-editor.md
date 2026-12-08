@@ -59,7 +59,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
 - **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Lines tool's "the road" on a
-  stage not made with New stage (or one that has its road line already), the Sculpt tool on a course a mod's program builds, Save
+  stage not made with New stage (or one that has its road line already), the Sculpt tool on a course whose mode has no entries for the ground's heights, the Sections and Stage details of a course a mod's program builds (its looks and its page are those of the stages it joins), Save
   on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
@@ -530,7 +530,7 @@ Apply). The Item panel's Tool section sets how:
   road); the switches *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
   one the car drives over: the scene's collision follows the moved points as for any moved face).
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
-  The right button or Escape gives up a stroke while it is held. A course a mod's program builds is changed by the mode's own entries and is not sculpted.
+  The right button or Escape gives up a stroke while it is held. In a course a mod's program builds whose mode takes the stroke (the connected rally's joins do) the stroke is kept as *Ground sculpted* entries of the mode's document (up to 1024 points in a stroke: a bigger circle is refused with that reason, and a brush stops adding points past it), so a rebuilt course keeps the sculpting; the objects standing on it rise or fall with it.
 
 **Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
 new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the

@@ -11,8 +11,8 @@ use crate::Direction;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText, Side,
-    TextureText,
+    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MOST_SCULPT_PLACES, MergeAt,
+    MergeText, QuadText, SculptText, Side, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -44,6 +44,7 @@ pub const KIND_FACES_OVER: u16 = 13;
 pub const KIND_CORNER_OPACITY: u16 = 14;
 pub const KIND_OBJECT: u16 = 15;
 pub const KIND_LAY: u16 = 16;
+pub const KIND_SCULPT: u16 = 17;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -98,6 +99,10 @@ pub const F_SKINS: u16 = 48;
 pub const F_PICTURES: u16 = 49;
 /// The kind of the picture over a face laid's own.
 pub const F_OVER_KIND: u16 = 50;
+/// The places a sculpting stroke raised are in the fields of `F_CORNERS` (`places1` ..), each a few
+/// places: `x y z raised-by` words in metres, `;` between the places (a place is up to 42 characters,
+/// and the game allows a text 256).
+const PLACES_PER_FIELD: usize = 5;
 /// How far from the origin an object may stand, in thousandths of a metre.
 const MOST_PLACE_MM: i32 = 30_000_000;
 /// The longest record text and pictures text.
@@ -533,6 +538,25 @@ fn build_kinds() -> Vec<EntryKind> {
             .collect(),
         ),
         kind(
+            KIND_SCULPT,
+            "Ground sculpted",
+            after,
+            0,
+            F_CORNERS
+                .iter()
+                .enumerate()
+                .map(|(i, tag)| {
+                    field(
+                        *tag,
+                        &format!("places{}", i + 1),
+                        &format!("Places raised {}", i + 1),
+                        text(CORNER_CHARS),
+                        i == 0,
+                    )
+                })
+                .collect(),
+        ),
+        kind(
             KIND_CORNER_LIGHT,
             "Light of corners",
             after,
@@ -694,6 +718,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::CornerOpacity(_) => KIND_CORNER_OPACITY,
         Entry::Object(_) => KIND_OBJECT,
         Entry::Lay(_) => KIND_LAY,
+        Entry::Sculpt(_) => KIND_SCULPT,
     }
 }
 
@@ -713,6 +738,7 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_CORNER_OPACITY
             | KIND_OBJECT
             | KIND_LAY
+            | KIND_SCULPT
     )
 }
 
@@ -1152,6 +1178,25 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((*tag, Value::Text(format!("{} {} {}", c[0], c[1], c[2]))));
             }
         }
+        Entry::Sculpt(s) => {
+            let mut places: Vec<String> =
+                s.at.iter()
+                    .map(|[x, y, z, dy]| format!("{x} {y} {z} {dy}"))
+                    .collect();
+            places.extend(
+                s.objects
+                    .iter()
+                    .map(|[x, y, z, dy]| format!("o {x} {y} {z} {dy}")),
+            );
+            if places.len() > MOST_SCULPT_PLACES {
+                return Err(format!(
+                    "a sculpt entry holds {MOST_SCULPT_PLACES} places at most"
+                ));
+            }
+            for (tag, chunk) in F_CORNERS.iter().zip(places.chunks(PLACES_PER_FIELD)) {
+                v.push((*tag, Value::Text(chunk.join(";"))));
+            }
+        }
     }
     Ok(v)
 }
@@ -1462,6 +1507,31 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             };
             lay.edit()?;
             Entry::Lay(lay)
+        }
+        KIND_SCULPT => {
+            let (mut at, mut objects) = (Vec::new(), Vec::new());
+            for text in corner_texts(v, MOST_SCULPT_PLACES.div_ceil(PLACES_PER_FIELD))
+                .into_iter()
+                .flat_map(|field| field.split(';'))
+            {
+                let mut w = Words::new(text);
+                // An object's place begins with an `o`.
+                let object = w.peek_is("o");
+                if object {
+                    w.0.next();
+                }
+                let place = [
+                    w.float("x")?,
+                    w.float("y")?,
+                    w.float("z")?,
+                    w.float("raised by")?,
+                ];
+                w.done()?;
+                if object { &mut objects } else { &mut at }.push(place);
+            }
+            let sculpt = SculptText { at, objects };
+            sculpt.edit()?;
+            Entry::Sculpt(sculpt)
         }
         other => return Err(format!("no kind {other}")),
     };
@@ -1882,6 +1952,13 @@ mod tests {
                 kind: OBJECT_KIND,
                 ..FaceRef::default()
             })),
+            e(Entry::Sculpt(SculptText {
+                at: vec![
+                    [100.5, 3.0, -20.25, 0.375],
+                    [1525.561, 49.529, 1379.258, -0.5],
+                ],
+                objects: vec![[1520.5, 50.125, 1378.0, 0.25]],
+            })),
             e(Entry::Lay(LayText {
                 corner: vec![
                     [0.0, 1.0, 2.0],
@@ -2018,9 +2095,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_sixteen_with_unique_numbers_and_tags() {
+    fn the_kinds_are_seventeen_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 16);
+        assert_eq!(kinds.len(), 17);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2030,7 +2107,39 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 16);
+        assert_eq!(ids.len(), 17);
+    }
+
+    #[test]
+    fn a_full_sculpt_entry_fits_a_payload_and_a_bigger_one_is_refused() {
+        let place = [-29999.999, -29999.999, -29999.999, -199.999];
+        let full = SculptText {
+            at: vec![place; MOST_SCULPT_PLACES - 10],
+            objects: vec![place; 10],
+        };
+        let doc = DocEntry {
+            join: 41,
+            entry: Entry::Sculpt(full),
+        };
+        let (kind, payload) = encode(&doc).unwrap();
+        assert!(payload.len() <= rc2k_program::limits::MAX_ENTRY_PAYLOAD_BYTES);
+        let EntryKind { fields, .. } = kind_of(kind).unwrap();
+        for field in fields {
+            if let FieldType::Text { max_chars } = field.ty {
+                assert!(max_chars <= 256, "the game allows a text of 256 characters");
+            }
+        }
+        assert_eq!(decode(kind, &payload).unwrap(), doc);
+        let over = SculptText {
+            at: vec![place; MOST_SCULPT_PLACES + 1],
+            objects: Vec::new(),
+        };
+        assert!(over.edit().is_err());
+        let far = SculptText {
+            at: vec![[0.0, 0.0, 0.0, 500.0]],
+            objects: Vec::new(),
+        };
+        assert!(far.edit().is_err());
     }
 
     #[test]
