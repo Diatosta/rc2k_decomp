@@ -19,6 +19,7 @@ mod float;
 mod foreign_mod;
 #[cfg(debug_ui)]
 mod ghost;
+#[cfg(debug_ui)]
 mod greyed;
 #[cfg(debug_ui)]
 mod help;
