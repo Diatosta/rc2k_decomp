@@ -77,6 +77,16 @@ impl LinePoint {
 
 /// What a fence line makes: upright two-sided faces a post spacing long, and (with `solid`) a cut of
 /// the ground faces it crosses along the line, so that the car meets a wall there.
+/// How many bands a fence may have above its first one.
+pub const MORE_BANDS: usize = 3;
+
+/// A band of a fence above the first: its height in millimetres (0 is no band) and its texture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FenceBand {
+    pub height: i32,
+    pub texture: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fence {
     /// The picture: a texture of the stage's table.
@@ -103,6 +113,24 @@ pub struct Fence {
     /// Where a block stands in relation to the line.
     #[serde(default)]
     pub stands: super::thick_wall::Stands,
+    /// The bands above the first (which is `height` high with `texture`), from the ground up, like
+    /// the game's tree walls; the first with no height ends the list.
+    #[serde(default)]
+    pub more: [FenceBand; MORE_BANDS],
+}
+
+impl Fence {
+    /// The bands above the first, as the wall builder takes them.
+    pub fn more_bands(&self) -> Vec<super::thick_wall::Band> {
+        self.more
+            .iter()
+            .take_while(|b| b.height > 0)
+            .map(|b| super::thick_wall::Band {
+                height: f64::from(b.height) / MM,
+                texture: b.texture,
+            })
+            .collect()
+    }
 }
 
 fn default_reach() -> i32 {
@@ -121,6 +149,7 @@ impl Default for Fence {
             thickness: 0,
             top_texture: 0,
             stands: super::thick_wall::Stands::Centred,
+            more: [FenceBand::default(); MORE_BANDS],
         }
     }
 }
@@ -904,7 +933,12 @@ pub fn build_fence(
         made.points.push(p);
         first + made.points.len() as u32 - 1
     };
-    let top_of = f64::from(fence.height) / MM;
+    let bands = super::thick_wall::bands(
+        f64::from(fence.height) / MM,
+        fence.texture,
+        &fence.more_bands(),
+    )
+    .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
     let look = Look {
         kind: TWO_SIDED,
         texture: fence.texture,
@@ -926,7 +960,7 @@ pub fn build_fence(
             .collect();
         let block = super::thick_wall::block(
             &feet,
-            fixed(top_of),
+            &bands.tops,
             f64::from(fence.thickness) / MM,
             fence.stands,
         )
@@ -942,27 +976,49 @@ pub fn build_fence(
         };
         for (corners, part) in &block.faces {
             let n = corners.map(|c| first + c as u32);
-            let look = if *part == super::thick_wall::Part::Top {
-                top_look
-            } else {
-                look
+            let look = match part {
+                super::thick_wall::Part::Top => top_look,
+                super::thick_wall::Part::Side(b) | super::thick_wall::Part::Cap(b) => Look {
+                    texture: bands.textures[*b],
+                    ..look
+                },
             };
             made.faces.push(unlit(look, n));
         }
     } else {
-        let tops: Vec<u32> = path
-            .iter()
-            .zip(&heights)
-            .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0 + top_of), fixed(p[1])]))
-            .collect();
-        let feet: Vec<u32> = path
-            .iter()
-            .zip(&heights)
-            .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0), fixed(p[1])]))
-            .collect();
+        // The feet, then each band's top, as one row of points each.
+        let mut rows: Vec<Vec<u32>> = vec![
+            path.iter()
+                .zip(&heights)
+                .map(|(p, h)| add(&mut made, [fixed(p[0]), fixed(h.0), fixed(p[1])]))
+                .collect(),
+        ];
+        for &top in &bands.tops {
+            let row: Vec<u32> = path
+                .iter()
+                .zip(&heights)
+                .map(|(p, h)| {
+                    add(
+                        &mut made,
+                        [fixed(p[0]), fixed(h.0).saturating_add(top), fixed(p[1])],
+                    )
+                })
+                .collect();
+            rows.push(row);
+        }
         for k in 0..path.len() - 1 {
-            made.faces
-                .push(unlit(look, [tops[k], tops[k + 1], feet[k], feet[k + 1]]));
+            for (b, &texture) in bands.textures.iter().enumerate() {
+                let look = Look { texture, ..look };
+                made.faces.push(unlit(
+                    look,
+                    [
+                        rows[b + 1][k],
+                        rows[b + 1][k + 1],
+                        rows[b][k],
+                        rows[b][k + 1],
+                    ],
+                ));
+            }
         }
     }
     if fence.solid {

@@ -596,6 +596,7 @@ mod tests {
                 thickness: 0.0,
                 top_texture: 0,
                 stands: rc2k_core::stage_edit::thick_wall::Stands::Centred,
+                bands: Vec::new(),
             },
             Look::default(),
         )

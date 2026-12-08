@@ -139,7 +139,7 @@ const TOPICS: [Topic; 16] = [
                 "1. Pick the New wall tool (3).",
                 "2. Choose a texture and a height.",
                 "3. Click the ground along the wall, point after point (with Snap to the ground's corners, on at first, it runs along the ground's edges between clicks, standing on the corners).",
-                "4. Press Enter or Make the wall. A Thickness (metres) above 0 makes it a solid block with a top and ends; Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures.",
+                "4. Press Enter or Make the wall. A Thickness (metres) above 0 makes it a solid block with a top and ends; Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures. Bands stack more heights and pictures on the first; select a wall's face (Move) and press Take the bands from the picked wall to copy a tree wall's.",
             ]),
             Block::Heading("Good to know"),
             Block::Bullets(&[

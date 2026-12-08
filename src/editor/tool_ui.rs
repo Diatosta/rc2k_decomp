@@ -119,8 +119,12 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
     if ui.input_float("Height (units)", &mut editor.wall_height) {
         editor.wall_height = editor.wall_height.max(SMALLEST_STEP);
     }
+    if ui.is_item_hovered() {
+        ui.tooltip_text("The first band's height (all of the wall with one band, as at first); more bands go above it, see Bands.");
+    }
     ui.same_line();
     ui.checkbox("Solid", &mut editor.wall_solid);
+    bands_ui(ui, editor);
     ui.set_next_item_width(ui.current_font_size() * 6.0);
     if ui.input_float("Thickness (m)", &mut editor.wall_thickness) {
         editor.wall_thickness = editor.wall_thickness.max(0.0);
@@ -573,3 +577,95 @@ pub(super) fn wall_stands(editor: &Editor) -> Stands {
 /// The colours of a block's picture and of the line's arrow.
 const BLOCK: [f32; 4] = [0.55, 0.55, 0.65, 1.0];
 const ARROW: [f32; 4] = [1.0, 0.8, 0.2, 1.0];
+
+/// The wall's bands: those above the first (height and texture each), "Add a band" and "Take the
+/// bands from the picked wall" (a wall of the stage: its bands' heights and pictures and its flags).
+fn bands_ui(ui: &Ui, editor: &mut Editor) {
+    use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
+    use rc2k_core::stage_edit::thick_wall::Band;
+    ui.text(format!(
+        "Bands above the first: {} (a stack from the ground up, like the game's tree walls)",
+        editor.wall_bands.len()
+    ));
+    let mut remove = None;
+    for k in 0..editor.wall_bands.len() {
+        let _id = ui.push_id(2000 + k as i32);
+        let mut height = editor.wall_bands[k].height as f32;
+        ui.set_next_item_width(ui.current_font_size() * 5.0);
+        if ui.input_float("high", &mut height) {
+            editor.wall_bands[k].height = f64::from(height.max(SMALLEST_STEP));
+        }
+        ui.same_line();
+        let mut texture = i32::from(editor.wall_bands[k].texture);
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        ui.input_int("texture", &mut texture);
+        if ui.is_item_deactivated_after_edit() {
+            let table = editor.texture_table();
+            match u16::try_from(texture)
+                .ok()
+                .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&kind| kind != 0))
+            {
+                Some(t) => editor.wall_bands[k].texture = t,
+                None => editor.refuse(format!(
+                    "not changed: the stage's list has no texture {texture}"
+                )),
+            }
+        }
+        ui.same_line();
+        if ui.button("Take away") {
+            remove = Some(k);
+        }
+    }
+    if let Some(k) = remove {
+        editor.wall_bands.remove(k);
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(editor.wall_bands.len() + 1 >= MOST_BANDS);
+        if ui.button("Add a band (with the chosen texture)") {
+            let texture = editor
+                .chosen_texture
+                .filter(|&t| t != 0)
+                .unwrap_or(editor.new_look.texture);
+            editor.wall_bands.push(Band {
+                height: 1.0,
+                texture,
+            });
+        }
+    }
+    let wall = editor
+        .selected
+        .iter()
+        .next()
+        .copied()
+        .or_else(|| editor.picked_face());
+    let _off = ui.begin_disabled_with_cond(wall.is_none());
+    if ui.button("Take the bands from the picked wall") {
+        let Some(face) = wall else {
+            return;
+        };
+        match bands_of_wall(&editor.image, &editor.users, face) {
+            Ok(found) => {
+                editor.new_look = found.look;
+                editor.wall_height = found.height as f32;
+                editor.wall_bands = found.more;
+                editor.refusal = None;
+                editor.message = format!(
+                    "the bands of face {face} taken: {} band(s) with its picture and flags{}",
+                    editor.wall_bands.len() + 1,
+                    if found.cut {
+                        " (the highest ones were left out: a wall has four bands at most)"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            Err(why) => editor.refuse(format!("no bands taken: {why}")),
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Select a face of a wall (Move tool), then this: the first band's height, picture and flags and the bands \
+             above it (faces standing on it) become this wall's. A canopy that leans over is not taken.",
+        );
+    }
+}

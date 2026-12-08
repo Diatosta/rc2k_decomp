@@ -1626,6 +1626,7 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
             });
         });
     }
+    fence_bands(ui, editor, fence);
     if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
         edit(editor, |l, _| {
             l.spec = Spec::Fence(Fence {
@@ -1974,4 +1975,101 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     } else {
         "Alt+drag or Ctrl+drag a chosen point raises or lowers it."
     });
+}
+
+/// A fence's bands above the first, one row each (height in metres, texture), and the button that
+/// takes them from the wall selected in the course.
+fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Fence) {
+    use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
+    use rc2k_core::stage_edit::lines::FenceBand;
+    let used = fence.more_bands().len();
+    ui.text(format!("Bands above the first: {used}"));
+    for k in 0..used {
+        let _id = ui.push_id(1000 + k as i32);
+        let band = fence.more[k];
+        if let Some(mm) = metres_field(ui, "high (m)", band.height) {
+            edit(editor, |l, _| {
+                let mut now = fence;
+                now.more[k].height = mm.max(1);
+                l.spec = Spec::Fence(now);
+            });
+        }
+        let mut number = i32::from(band.texture);
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        ui.input_int("texture", &mut number);
+        if ui.is_item_deactivated_after_edit() {
+            let table = editor.texture_table();
+            match u16::try_from(number)
+                .ok()
+                .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&kind| kind != 0))
+            {
+                Some(t) => edit(editor, |l, _| {
+                    let mut now = fence;
+                    now.more[k].texture = t;
+                    l.spec = Spec::Fence(now);
+                }),
+                None => editor.refuse(format!(
+                    "not changed: the stage's list has no texture {number}"
+                )),
+            }
+        }
+        if ui.button("Take this band away") {
+            edit(editor, |l, _| {
+                let mut now = fence;
+                for j in k..now.more.len() - 1 {
+                    now.more[j] = now.more[j + 1];
+                }
+                let last = now.more.len() - 1;
+                now.more[last] = FenceBand::default();
+                l.spec = Spec::Fence(now);
+            });
+        }
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(used + 1 >= MOST_BANDS);
+        if ui.button("Add a band (with the chosen texture)") {
+            let texture = editor
+                .chosen_texture
+                .filter(|&t| t != 0)
+                .unwrap_or(fence.texture);
+            edit(editor, |l, _| {
+                let mut now = fence;
+                now.more[used] = FenceBand {
+                    height: 1000,
+                    texture,
+                };
+                l.spec = Spec::Fence(now);
+            });
+        }
+    }
+    let wall = editor
+        .selected
+        .iter()
+        .next()
+        .copied()
+        .or_else(|| editor.picked_face());
+    let _off = ui.begin_disabled_with_cond(wall.is_none());
+    if ui.button("Take the bands from the picked wall")
+        && let Some(face) = wall
+    {
+        match bands_of_wall(&editor.image, &editor.users, face) {
+            Ok(found) => {
+                let mm = |m: f64| (m * 1000.0).round() as i32;
+                edit(editor, |l, _| {
+                    let mut now = fence;
+                    now.height = mm(found.height).max(1);
+                    now.texture = found.look.texture;
+                    now.more = [FenceBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
+                    for (slot, b) in now.more.iter_mut().zip(&found.more) {
+                        *slot = FenceBand {
+                            height: mm(b.height).max(1),
+                            texture: b.texture,
+                        };
+                    }
+                    l.spec = Spec::Fence(now);
+                });
+            }
+            Err(why) => editor.refuse(format!("no bands taken: {why}")),
+        }
+    }
 }

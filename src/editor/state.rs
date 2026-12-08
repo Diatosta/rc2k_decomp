@@ -434,6 +434,8 @@ pub struct Editor {
     /// wall's top (0: the wall's own).
     pub wall_thickness: f32,
     pub wall_top: u16,
+    /// The bands above the New wall tool's first one, from the ground up.
+    pub wall_bands: Vec<rc2k_core::stage_edit::thick_wall::Band>,
     /// Where a thick wall stands in relation to its points; `None` is the automatic choice (away
     /// from the road when the points run along a road's edge, else centred).
     pub wall_stands: Option<rc2k_core::stage_edit::thick_wall::Stands>,

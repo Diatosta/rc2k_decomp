@@ -337,6 +337,11 @@ away is not picked), and show what is picked in green.
   texture" and a texture number field: the top is "like the sides" until one is chosen ("Top like the sides" gives it back). While a
   thick wall is being made, a texture clicked in the list is only chosen: it goes to the sides or the top with their own buttons. The
   Lines tool's fences have the same Thickness, Stands, Sides and Top.
+  **Bands**: the wall's height is its first band's; "Add a band" puts a band with its own height and picture above it (up to four
+  bands), and "Take the bands from the picked wall" (select a face of a wall of the stage with the Move tool first) copies the
+  height, picture and flags of that face's band and of the bands standing on it or under it (the game's tree walls are such stacks:
+  a tall band of trees and a lower band over it; a canopy that leans over is not copied). A thick wall's top is on the last band.
+  The Lines tool's fences have the same bands.
   A texture clicked in the list while a new tool is up is always the one new faces and walls get (except a thick wall's, see above), also when the stage's table lacks it
   (it is added to the table; select no face first).
 

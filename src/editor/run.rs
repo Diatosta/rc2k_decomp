@@ -782,6 +782,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_snap: true,
         wall_thickness: 0.0,
         wall_top: 0,
+        wall_bands: Vec::new(),
         wall_stands: None,
         wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),

@@ -46,15 +46,56 @@ impl Stands {
     }
 }
 
-/// Which part of the block a face is.
+/// One band of a wall: a stack of them, from the ground up, makes a wall like the game's tree walls
+/// (trunks below, leaves above), each with a picture of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Band {
+    /// The band's height, in units (metres).
+    pub height: f64,
+    /// The band's texture.
+    pub texture: u16,
+}
+
+/// A wall's bands worked out: the height of each band's top above the feet (points' fixed point)
+/// and each band's texture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bands {
+    pub tops: Vec<i32>,
+    pub textures: Vec<u16>,
+}
+
+/// The bands of a wall whose first band is `height` high with `texture`, and `more` above it.
+pub fn bands(height: f64, texture: u16, more: &[Band]) -> Result<Bands, EditError> {
+    let mut out = Bands {
+        tops: Vec::new(),
+        textures: Vec::new(),
+    };
+    let mut up = 0.0;
+    for (h, t) in
+        std::iter::once((height, texture)).chain(more.iter().map(|b| (b.height, b.texture)))
+    {
+        if !(h.is_finite() && h > 0.0 && h < 10_000.0) {
+            return Err(EditError::new("a wall's bands are each above 0 units high"));
+        }
+        up += h;
+        if up >= 10_000.0 {
+            return Err(EditError::new("a wall is lower than 10000 units"));
+        }
+        out.tops.push((up * f64::from(UNIT)).round() as i32);
+        out.textures.push(t);
+    }
+    Ok(out)
+}
+
+/// Which part of the block a face is; the sides and ends belong to a band (0 is the lowest).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// One of the two upright sides.
-    Side,
-    /// The top, from side to side.
+    /// One of the two upright sides of a band.
+    Side(usize),
+    /// The top, from side to side, on the highest band.
     Top,
-    /// One of the two ends.
-    Cap,
+    /// One of the two ends of a band.
+    Cap(usize),
 }
 
 /// The block: its points and faces (indices into the points; the corners in the order the course's
@@ -65,14 +106,20 @@ pub struct Block {
     pub faces: Vec<([usize; 4], Part)>,
 }
 
-/// The block along `feet` (the places on the ground along the path, two or more) `height` high
-/// (points' fixed point) and `thickness` units thick, standing as `stands` says.
+/// The block along `feet` (the places on the ground along the path, two or more) as high as the last
+/// of `tops` (the height of each band's top above the feet, points' fixed point, rising; one band
+/// each) and `thickness` units thick, standing as `stands` says. Per foot the points are the left
+/// side's, from the foot up through each band's top, then the right side's.
 pub fn block(
     feet: &[Point],
-    height: i32,
+    tops: &[i32],
     thickness: f64,
     stands: Stands,
 ) -> Result<Block, EditError> {
+    if tops.is_empty() || tops.windows(2).any(|w| w[1] <= w[0]) || tops[0] <= 0 {
+        return Err(EditError::new("a wall's bands are each above 0 high"));
+    }
+    let n = tops.len();
     if feet.len() < 2 {
         return Err(EditError::new("a wall needs two points or more"));
     }
@@ -127,29 +174,56 @@ pub fn block(
                 (f64::from(foot[2]) + (side + shift) * off[1]).round() as i32,
             ]
         };
-        // Per foot: top left, top right, bottom left, bottom right.
-        block
-            .points
-            .extend([at(1.0, height), at(-1.0, height), at(1.0, 0), at(-1.0, 0)]);
+        for side in [1.0, -1.0] {
+            block.points.push(at(side, 0));
+            block.points.extend(tops.iter().map(|&t| at(side, t)));
+        }
     }
-    let [tl, tr, bl, br] = [0, 1, 2, 3];
+    // The points of foot k: the left side's level l, then the right side's.
+    let stride = 2 * (n + 1);
+    let left = |k: usize, l: usize| stride * k + l;
+    let right = |k: usize, l: usize| stride * k + n + 1 + l;
     for k in 0..feet.len() - 1 {
-        let (a, b) = (4 * k, 4 * k + 4);
-        block
-            .faces
-            .push(([a + tl, b + tl, a + bl, b + bl], Part::Side));
-        block
-            .faces
-            .push(([a + tr, b + tr, a + br, b + br], Part::Side));
-        block
-            .faces
-            .push(([a + tl, b + tl, a + tr, b + tr], Part::Top));
+        for band in 0..n {
+            // The corners: two along the upper edge, then the two below them.
+            block.faces.push((
+                [
+                    left(k, band + 1),
+                    left(k + 1, band + 1),
+                    left(k, band),
+                    left(k + 1, band),
+                ],
+                Part::Side(band),
+            ));
+            block.faces.push((
+                [
+                    right(k, band + 1),
+                    right(k + 1, band + 1),
+                    right(k, band),
+                    right(k + 1, band),
+                ],
+                Part::Side(band),
+            ));
+        }
+        block.faces.push((
+            [left(k, n), left(k + 1, n), right(k, n), right(k + 1, n)],
+            Part::Top,
+        ));
     }
-    let last = 4 * (feet.len() - 1);
-    block.faces.push(([tl, tr, bl, br], Part::Cap));
-    block
-        .faces
-        .push(([last + tl, last + tr, last + bl, last + br], Part::Cap));
+    let last = feet.len() - 1;
+    for band in 0..n {
+        for k in [0, last] {
+            block.faces.push((
+                [
+                    left(k, band + 1),
+                    right(k, band + 1),
+                    left(k, band),
+                    right(k, band),
+                ],
+                Part::Cap(band),
+            ));
+        }
+    }
     Ok(block)
 }
 
@@ -163,11 +237,15 @@ mod tests {
 
     #[test]
     fn a_straight_block_is_two_sides_a_top_and_two_caps() {
-        let b = block(&[at(0, 0), at(10, 0)], 3 * UNIT, 2.0, Stands::Centred).unwrap();
+        let b = block(&[at(0, 0), at(10, 0)], &[3 * UNIT], 2.0, Stands::Centred).unwrap();
         assert_eq!(b.points.len(), 8);
-        let count = |p| b.faces.iter().filter(|f| f.1 == p).count();
+        let count = |p: fn(Part) -> bool| b.faces.iter().filter(|f| p(f.1)).count();
         assert_eq!(
-            (count(Part::Side), count(Part::Top), count(Part::Cap)),
+            (
+                count(|p| matches!(p, Part::Side(_))),
+                count(|p| p == Part::Top),
+                count(|p| matches!(p, Part::Cap(_)))
+            ),
             (2, 1, 2)
         );
         // The sides are a unit each way from the path, the top 3 above the foot.
@@ -181,7 +259,7 @@ mod tests {
     fn a_right_angle_is_mitred_without_a_gap() {
         let b = block(
             &[at(0, 0), at(10, 0), at(10, 10)],
-            UNIT,
+            &[UNIT],
             2.0,
             Stands::Centred,
         )
@@ -197,9 +275,17 @@ mod tests {
 
     #[test]
     fn a_turn_back_or_a_repeated_place_is_refused() {
-        assert!(block(&[at(0, 0), at(10, 0), at(0, 0)], UNIT, 1.0, Stands::Centred).is_err());
-        assert!(block(&[at(0, 0), at(0, 0)], UNIT, 1.0, Stands::Centred).is_err());
-        assert!(block(&[at(0, 0), at(10, 0)], UNIT, 0.0, Stands::Centred).is_err());
+        assert!(
+            block(
+                &[at(0, 0), at(10, 0), at(0, 0)],
+                &[UNIT],
+                1.0,
+                Stands::Centred
+            )
+            .is_err()
+        );
+        assert!(block(&[at(0, 0), at(0, 0)], &[UNIT], 1.0, Stands::Centred).is_err());
+        assert!(block(&[at(0, 0), at(10, 0)], &[UNIT], 0.0, Stands::Centred).is_err());
     }
 
     #[test]
@@ -207,7 +293,7 @@ mod tests {
         // Walked along +x: the left normal is +z in this plane.
         let path = [at(0, 0), at(10, 0)];
         let zs = |stands| -> Vec<i32> {
-            let b = block(&path, UNIT, 2.0, stands).unwrap();
+            let b = block(&path, &[UNIT], 2.0, stands).unwrap();
             let mut zs: Vec<i32> = b.points.iter().map(|p| p[2]).collect();
             zs.sort_unstable();
             zs.dedup();
@@ -221,9 +307,39 @@ mod tests {
     #[test]
     fn a_mitred_bend_to_one_side_keeps_its_inner_face_on_the_path() {
         let path = [at(0, 0), at(10, 0), at(10, 10)];
-        let b = block(&path, UNIT, 2.0, Stands::Left).unwrap();
+        let b = block(&path, &[UNIT], 2.0, Stands::Left).unwrap();
         // Per foot the second point is the top of the right face: on the path, bend included.
-        assert_eq!(b.points[5], [10 * UNIT, 11 * UNIT, 0]);
-        assert_eq!(b.points[7], [10 * UNIT, 10 * UNIT, 0]);
+        assert_eq!(b.points[7], [10 * UNIT, 11 * UNIT, 0]);
+        assert_eq!(b.points[6], [10 * UNIT, 10 * UNIT, 0]);
+    }
+
+    #[test]
+    fn bands_stack_with_their_own_sides_and_one_top() {
+        let b = block(
+            &[at(0, 0), at(10, 0)],
+            &[UNIT, 3 * UNIT],
+            2.0,
+            Stands::Centred,
+        )
+        .unwrap();
+        // Two feet, each with three points up each side.
+        assert_eq!(b.points.len(), 12);
+        let count = |f: &dyn Fn(Part) -> bool| b.faces.iter().filter(|x| f(x.1)).count();
+        assert_eq!(count(&|p| p == Part::Side(0)), 2);
+        assert_eq!(count(&|p| p == Part::Side(1)), 2);
+        assert_eq!(count(&|p| p == Part::Top), 1);
+        assert_eq!(count(&|p| matches!(p, Part::Cap(_))), 4);
+        // The top is at the last band's top.
+        let top = b.faces.iter().find(|f| f.1 == Part::Top).unwrap();
+        assert!(top.0.iter().all(|&i| b.points[i][1] == 13 * UNIT));
+        assert!(
+            block(
+                &[at(0, 0), at(10, 0)],
+                &[2 * UNIT, UNIT],
+                2.0,
+                Stands::Centred
+            )
+            .is_err()
+        );
     }
 }
