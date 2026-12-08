@@ -61,6 +61,7 @@ fn colour(band: Band) -> [f32; 3] {
         Band::Ground => [0.35, 0.65, 0.3],
         Band::Sidewalk => [0.95, 0.85, 0.55],
         Band::Kerb => [1.0, 0.55, 0.3],
+        Band::Water => [0.25, 0.5, 0.95],
     }
 }
 

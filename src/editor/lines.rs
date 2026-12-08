@@ -23,6 +23,7 @@ use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::placement::MAPPING_AT;
 use rc2k_core::stage_edit::road_carry;
+use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_sections::{KERBS, RoadSection, SIDEWALKS, Sides};
 use rc2k_core::stage_edit::selection::{Combine, Rect};
@@ -43,6 +44,8 @@ const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 /// The mark of a point that starts a section of the road.
 const SECTION: [f32; 4] = [1.0, 0.45, 0.9, 1.0];
 /// A fence line that snaps to the ground's corners: its points and the way along the ground's edges.
+/// The colour of a point that makes a ford.
+const FORD: [f32; 4] = [0.3, 0.6, 1.0, 1.0];
 const SNAPPED: [f32; 4] = [0.25, 0.9, 1.0, 1.0];
 /// How far apart the curve is drawn, in metres.
 const DRAWN_STEP: f64 = 1.0;
@@ -721,6 +724,19 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                         [at[0] + r * 1.4, at[1] + r * 1.4],
                         SECTION,
                         format!("section, sidewalks: {}", section.sidewalks.sides.name()),
+                    );
+                }
+            }
+            // A point that makes a ford has a circle round it.
+            if let Some(ford) = p.ford {
+                list.add_circle(at, r * 2.2, FORD)
+                    .thickness(2.0 * scale)
+                    .build();
+                if mine {
+                    list.add_text(
+                        [at[0] + r * 1.4, at[1] + r * 3.2],
+                        FORD,
+                        format!("ford {:.1} m deep", f64::from(ford.depth) / 1000.0),
                     );
                 }
             }
@@ -2258,6 +2274,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         section_options(ui, editor, line, settings, *k);
+        ford_options(ui, editor, line, *k);
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(if road {
@@ -2393,6 +2410,91 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {
                 p.section = None;
+            }
+        });
+    }
+}
+
+/// The chosen point's ford of a road line: the button that makes one (the road dips under water
+/// there) or its length, depth, bank and water, and the button that takes it away.
+fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
+    ui.separator();
+    let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
+        ui.text_disabled("No ford at this point.");
+        if ui.button("Make a ford here") {
+            // The water's picture starts from one of the stage's own water textures, if it has one.
+            let texture = super::browser::water_texture(editor).unwrap_or(0);
+            let ford = Ford {
+                water: Look {
+                    kind: 4,
+                    texture,
+                    ..Look::default()
+                },
+                ..Ford::default()
+            };
+            edit(editor, |l, _| {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.ford = Some(ford);
+                }
+            });
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
+            );
+        }
+        return;
+    };
+    ui.text(format!("A ford at point {}:", k + 1));
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "The ford is centred on the point. The bed is flat for the bottom's length and eases up over a ramp each side; the water is laid at the road's level over the road, the verges and the bank.",
+        );
+    }
+    let set = move |editor: &mut Editor, change: &dyn Fn(&mut Ford)| {
+        edit(editor, |l, _| {
+            if let Some(f) = l.points.get_mut(k).and_then(|p| p.ford.as_mut()) {
+                change(f);
+            }
+        });
+    };
+    if let Some(mm) = metres_field(ui, "Bottom length (m)##fordbottom", ford.bottom) {
+        set(editor, &|f| f.bottom = mm);
+    }
+    if let Some(mm) = metres_field(ui, "Depth (m)##forddepth", ford.depth) {
+        set(editor, &|f| f.depth = mm);
+    }
+    if let Some(mm) = metres_field(ui, "Bank beyond the verge (m)##fordbank", ford.bank) {
+        set(editor, &|f| f.bank = mm);
+    }
+    {
+        let _id = ui.push_id("ford water");
+        look_picker(
+            ui,
+            editor,
+            "Water",
+            "none chosen",
+            ford.water,
+            |editor, look| {
+                set(editor, &|f| f.water = look);
+            },
+        );
+    }
+    ui.text_disabled(format!(
+        "The bottom is {} to {} m long, the depth {} to {} m, the bank {} to {} m wide. The ramps are {:.1} m long here.",
+        f64::from(*BOTTOMS.start()) / 1000.0,
+        f64::from(*BOTTOMS.end()) / 1000.0,
+        f64::from(*DEPTHS.start()) / 1000.0,
+        f64::from(*DEPTHS.end()) / 1000.0,
+        f64::from(*BANKS.start()) / 1000.0,
+        f64::from(*BANKS.end()) / 1000.0,
+        ford.ramp()
+    ));
+    if ui.button("Remove the ford") {
+        edit(editor, |l, _| {
+            if let Some(p) = l.points.get_mut(k) {
+                p.ford = None;
             }
         });
     }

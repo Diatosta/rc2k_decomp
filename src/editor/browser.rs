@@ -301,6 +301,23 @@ pub(super) fn surface_words(kinds: &[u8]) -> String {
     }
 }
 
+/// The first texture of the stage's table that is water (a surface of kind 5), for a ford's water to
+/// start from, if the stage has one.
+pub(super) fn water_texture(editor: &Editor) -> Option<u16> {
+    let catalogue = editor.browser.catalogue.as_ref()?;
+    let table = editor.texture_table();
+    (1..table.len()).find_map(|t| {
+        let texture = u16::try_from(t).ok()?;
+        let id = id_of_texture(editor, &table, texture)?;
+        catalogue
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .filter(|e| e.facts.surfaces.contains(&5))
+            .map(|_| texture)
+    })
+}
+
 /// The texture of the stage's table `texture` as the browser names it.
 pub(super) fn id_of_texture(editor: &Editor, table: &[u32], texture: u16) -> Option<TextureId> {
     let kind = *table.get(usize::from(texture)).filter(|&&k| k != 0)?;

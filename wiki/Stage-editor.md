@@ -500,6 +500,21 @@ chosen point's width and sidewalks. A section's settings that cannot make a road
 by point, and Apply is refused. A line with sections is saved with them in the edit list (`[[line]]` points with a `section`), and a list written before
 sections reads as it did.
 
+**Fords: the road dipping under water.** A point of a road line may **make a ford** (choose the point; "Make a ford here" in the Item panel, "Remove the ford" takes it away),
+as the game's own stages have them (Isle of Man stage 2 at checkpoint 102 is the model). The ford is **centred on the point**: the
+road's **bed is flat for the bottom's length** (2 to 60 m, default 8) **at the depth** below the water's level (0.2 to 2 m, default 0.8) and **eases up over a ramp each side** of about
+10% (so a ramp is 8 m for the default depth); the water's level is the road's own height at the point. The faces **under the water** (the road, the verges and the bank up to the water) have the
+switches bit that makes the wheels take a face as a **wet surface** whatever its picture, exactly as the game's ford beds have, so the game's own splash, sound, grip and wear for water
+happen by its own rules (nothing of the ford is a rule of the editor's). The **water** is flat faces at the level over the road, the verges and the **bank** (3 m beyond the verge by default,
+1 to 10 m): no picture of their own and a **water picture over them** shown whole, flagged as faces the car does not drive on, as the game's water faces are; a ford wider than 24 m has
+several side by side. The **ground beside the ford** is banked up from the verge's lowered edge to the water's level over the bank's width (where the road is above the flat ground the bank's top
+is lifted to the water by up to 0.6 m: a ford is not laid higher than that), and the ground beyond is as without a ford. The water's picture is chosen like the road's (the textures list; a new
+stage's table has the water pictures of the stage it was made from, and the point's ford starts from the first of them). The route's checkpoints and the computer drivers follow the bed. A ford is made only on a new stage's road line;
+a line with no ford is made exactly as it always was, and one with fords is saved with them in the edit list (a point's `ford`). Apply is refused, naming the ford and the place, when the **depth is out of range
+(too deep)**, the ford **needs more road each side** of its point than the road has, the road under it is **too steep or uneven** to hold flat water (it may rise or fall by a quarter of the depth at the
+most over the ford), two fords are **too near** each other, a **sidewalk** runs beside it, the water has no picture, or the ford is **on a junction** (a ford keeps 2 m clear of a junction's stretch). A point that makes a
+ford is marked with a blue circle and "ford", and the preview shows the water in blue.
+
 **The preview.** While a road line is edited and **not applied as it is**, the tool shows a **see-through shaded preview** of the road, its kerbs and
 sidewalks, the verges and the ground beside them laid over the stage where Apply would put them (the road grey, the verge and ground green, the sidewalk
 cream and the kerb orange); it is built again when a line or its settings change, which is when a point is let go (not while one is dragged). The **Preview before Apply**
