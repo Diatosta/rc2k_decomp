@@ -30,7 +30,7 @@ use super::EditError;
 use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
-use super::lines::{Line, LinePoint, curve};
+use super::lines::{Line, LinePoint, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
     BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
@@ -60,6 +60,8 @@ const LEAST_GROUND: f64 = 1.0;
 const MOST_FACE_SPAN: f64 = 30.0;
 /// The most turn between two cuts, in radians, and the least and the most distance between cuts.
 const MOST_TURN: f64 = 0.25;
+/// The places within a step ahead where the bend is looked at for the next cut.
+const LOOK_AHEAD: u32 = 8;
 const LEAST_CUT: f64 = 1.0;
 /// A cut laid for a junction is not laid within this of another, in metres.
 const FORCED_GAP: f64 = 0.25;
@@ -70,6 +72,8 @@ const TANGENT_REACH: f64 = 0.5;
 const BEND_REACH: f64 = 1.5;
 /// Of the radius of a bend, the share the ground's inside edge may be at the most.
 const INSIDE_SHARE: f64 = 0.95;
+/// The most radius of a bend a point may have, in metres.
+pub const MOST_RADIUS: f64 = 1000.0;
 /// A part of the road is another road when it is nearer than this share of the way along to it.
 const OTHER_ROAD_SHARE: f64 = 0.6;
 /// The metres the ground of two parts of the road that face each other overlap by, so that no
@@ -217,6 +221,12 @@ pub struct Built {
     pub splits: usize,
 }
 
+/// The least radius of a bend of road `road`, in metres: the road and its verge (and a metre of
+/// ground) must fit inside it.
+pub fn least_radius(road: &Road) -> f64 {
+    (f64::from(road.half_width + road.verge_width) / MM + LEAST_GROUND) / INSIDE_SHARE
+}
+
 pub(super) type V2 = [f64; 2];
 
 pub(super) fn sub(a: V2, b: V2) -> V2 {
@@ -262,9 +272,38 @@ pub(super) struct Centre {
     pub(super) total: f64,
     head: V2,
     tail: V2,
+    /// The vertex of `poly` each point of the line is at (a bend with a radius: the arc's vertex
+    /// nearest the point).
+    point_vertex: Vec<usize>,
 }
 
 impl Centre {
+    /// The centre line of the road a line's points make.
+    fn of(points: &[LinePoint]) -> Option<Self> {
+        let (poly, tags) = curve_tagged(points);
+        let mut vertex = 0;
+        let mut point_vertex = Vec::with_capacity(points.len());
+        for (k, p) in points.iter().enumerate() {
+            let place = p.metres();
+            let exact = poly[vertex.min(poly.len().saturating_sub(1))..]
+                .iter()
+                .position(|&v| v == place)
+                .map(|i| i + vertex);
+            vertex = exact
+                .or_else(|| {
+                    // A bend with a radius is not at its point: the arc's vertex nearest it.
+                    (vertex..poly.len())
+                        .filter(|&v| tags[v] == k)
+                        .min_by(|&a, &b| dist(poly[a], place).total_cmp(&dist(poly[b], place)))
+                })
+                .unwrap_or(vertex);
+            point_vertex.push(vertex);
+        }
+        let mut centre = Self::new(poly)?;
+        centre.point_vertex = point_vertex;
+        Some(centre)
+    }
+
     fn new(poly: Vec<V2>) -> Option<Self> {
         let mut along = vec![0.0];
         for pair in poly.windows(2) {
@@ -280,6 +319,7 @@ impl Centre {
             total,
             head: [1.0, 0.0],
             tail: [1.0, 0.0],
+            point_vertex: Vec::new(),
         };
         let reach = 1.0f64.min(total / 2.0);
         centre.head = unit(sub(centre.at(reach), centre.at(0.0)));
@@ -500,7 +540,11 @@ pub(super) fn cuts(
     let mut out = vec![from];
     while out[out.len() - 1] < to - 1.0e-9 {
         let s = out[out.len() - 1];
-        let k = centre.bend(s).abs();
+        // The sharpest bend within a step ahead decides: a cut is not laid so far before a tight bend
+        // that the next lands round it (the ground's outer edge would swing far between them).
+        let k = (0..=LOOK_AHEAD)
+            .map(|j| centre.bend(s + step * f64::from(j) / f64::from(LOOK_AHEAD)).abs())
+            .fold(0.0, f64::max);
         let mut reach = if k > 0.0 {
             (MOST_TURN / k).min(step)
         } else {
@@ -617,22 +661,15 @@ fn stretch_middle(along: &[f64], i: usize) -> f64 {
     }
 }
 
-/// The way along the road of each point of the line (as many as the points; fewer if the line's
-/// curve does not pass through one, which it always does).
+/// The way along the road of each point of the line (as many as the points; a bend with a radius
+/// is at the middle of its arc).
 fn point_ways(points: &[LinePoint], centre: &Centre) -> Vec<f64> {
-    let mut out = Vec::with_capacity(points.len());
-    let mut vertex = 0;
-    for p in points {
-        let place = p.metres();
-        while vertex < centre.poly.len() && centre.poly[vertex] != place {
-            vertex += 1;
-        }
-        let Some(&way) = centre.along.get(vertex) else {
-            break;
-        };
-        out.push(way);
-    }
-    out
+    centre
+        .point_vertex
+        .iter()
+        .take(points.len())
+        .filter_map(|&v| centre.along.get(v).copied())
+        .collect()
 }
 
 /// The way along the road of each point that starts a section, with the section.
@@ -663,7 +700,7 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
         .iter()
         .map(|p| LinePoint { smooth: true, ..*p })
         .collect();
-    let centre = Centre::new(curve(&points))?;
+    let centre = Centre::of(&points)?;
     let profile = profile_of(&points, &centre);
     let way = *point_ways(&points, &centre).get(k)?;
     let sections = Along::new(road, &section_ways(&points, &centre));
@@ -985,7 +1022,7 @@ impl Prep {
             .iter()
             .map(|p| LinePoint { smooth: true, ..*p })
             .collect();
-        let centre = Centre::new(curve(&points))
+        let centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
         let profile = profile_of(&points, &centre);
         let fords = fords_of(&label, &points, &centre, &profile)?;
@@ -3242,4 +3279,142 @@ mod tests {
             }
         }
     }
+
+    /// The area two triangles of the plan share, in square metres.
+    fn shared_area(a: [[f64; 2]; 3], b: [[f64; 2]; 3]) -> f64 {
+        let mut poly: Vec<[f64; 2]> = a.to_vec();
+        let side = |t: [[f64; 2]; 3]| {
+            ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]))
+                .signum()
+        };
+        let (sa, sb) = (side(a), side(b));
+        if sa == 0.0 || sb == 0.0 {
+            return 0.0;
+        }
+        for k in 0..3 {
+            let (p, q) = (b[k], b[(k + 1) % 3]);
+            let inside = |v: [f64; 2]| {
+                sb * ((q[0] - p[0]) * (v[1] - p[1]) - (q[1] - p[1]) * (v[0] - p[0])) >= 0.0
+            };
+            let mut next = Vec::new();
+            for j in 0..poly.len() {
+                let (c, d) = (poly[j], poly[(j + 1) % poly.len()]);
+                let (ic, id) = (inside(c), inside(d));
+                if ic != id {
+                    let fc = (q[0] - p[0]) * (c[1] - p[1]) - (q[1] - p[1]) * (c[0] - p[0]);
+                    let fd = (q[0] - p[0]) * (d[1] - p[1]) - (q[1] - p[1]) * (d[0] - p[0]);
+                    let t = fc / (fc - fd);
+                    next.push([c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t]);
+                }
+                if id {
+                    next.push(d);
+                }
+            }
+            poly = next;
+            if poly.len() < 3 {
+                return 0.0;
+            }
+        }
+        (0..poly.len())
+            .map(|j| {
+                let (c, d) = (poly[j], poly[(j + 1) % poly.len()]);
+                c[0] * d[1] - c[1] * d[0]
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0
+    }
+
+    /// The faces of the road laid on the plan as triangles, with the face's number.
+    fn plan_triangles(made: &Built) -> Vec<(usize, [[f64; 2]; 3])> {
+        let mut out = Vec::new();
+        for face in 0..made.bands.len() {
+            let corners: Vec<[f64; 2]> = super::super::gaps::face_metres(&made.image, face as u32)
+                .iter()
+                .map(|p| [p[0], p[2]])
+                .collect();
+            let ring = if corners.len() == 4 {
+                vec![corners[0], corners[1], corners[3], corners[2]]
+            } else {
+                corners
+            };
+            for k in 1..ring.len().saturating_sub(1) {
+                out.push((face, [ring[0], ring[k], ring[k + 1]]));
+            }
+        }
+        out
+    }
+
+    /// The pairs of road faces that cover the same ground on the plan by more than a hand's breadth,
+    /// with the area.
+    fn doubled(made: &Built) -> Vec<(usize, usize, f64)> {
+        let tris = plan_triangles(made);
+        let mut out: Vec<(usize, usize, f64)> = Vec::new();
+        for (i, (fa, a)) in tris.iter().enumerate() {
+            let (alo, ahi) = (
+                a.iter().map(|p| p[0]).fold(f64::MAX, f64::min),
+                a.iter().map(|p| p[0]).fold(f64::MIN, f64::max),
+            );
+            for (fb, b) in &tris[i + 1..] {
+                if fa == fb {
+                    continue;
+                }
+                if b.iter().all(|p| p[0] < alo) || b.iter().all(|p| p[0] > ahi) {
+                    continue;
+                }
+                let area = shared_area(*a, *b);
+                if area > 0.05 && !out.iter().any(|&(x, y, _)| (x, y) == (*fa, *fb)) {
+                    out.push((*fa, *fb, area));
+                }
+            }
+        }
+        out
+    }
+
+    /// Six points: a straight run east, then a corner of `turn` degrees at the fifth and a leg on;
+    /// the corner has `radius` metres if given.
+    fn corner(turn: f64, radius: Option<f64>) -> Line {
+        let mut l = line(&[(0, 0), (40, 0), (80, 0), (120, 0), (160, 0)]);
+        let a = turn.to_radians();
+        l.points.push(LinePoint::new(
+            160_000 + (80_000.0 * a.cos()).round() as i32,
+            (80_000.0 * a.sin()).round() as i32,
+        ));
+        l.points[4].radius = radius.map(|r| (r * 1000.0) as i32);
+        l
+    }
+
+    #[test]
+    fn probe_corner() {
+        for (turn, radius) in [(100.0, None), (100.0, Some(10.0)), (90.0, Some(10.0)), (120.0, Some(10.0)), (150.0, Some(10.0)), (100.0, Some(30.0))] {
+            let l = corner(turn, radius);
+            match build(&l, &settings()) {
+                Ok(made) => {
+                    let d = doubled(&made);
+                    println!("turn {turn} radius {radius:?}: ok, {} doubled {:?}", d.len(), &d[..d.len().min(5)]);
+                }
+                Err(e) => println!("turn {turn} radius {radius:?}: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn probe_street() {
+        for (turn, radius) in [(100.0, Some(10.0)), (100.0, Some(3.0)), (100.0, None)] {
+            let main = corner(turn, radius);
+            let mut side = line(&[(160, 0), (220, 0)]);
+            side.id = 2;
+            let mut road = settings();
+            road.main = false;
+            side.spec = Spec::Road(road);
+            match build_stage(&[(&main, settings()), (&side, road)]) {
+                Ok(made) => {
+                    let d = doubled(&made);
+                    println!("street {turn} {radius:?}: ok, {} doubled {:?}", d.len(), &d[..d.len().min(5)]);
+                }
+                Err(e) => println!("street {turn} {radius:?}: {e}"),
+            }
+        }
+    }
+
 }

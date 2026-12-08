@@ -67,6 +67,12 @@ pub struct LinePoint {
     /// For a road line: the ford the road makes at this point (centred on it; `road_ford`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ford: Option<Ford>,
+    /// The radius in millimetres of the bend the line makes through this point: it runs straight to
+    /// where the arc of this radius touches both its legs, round the arc, and on straight (a
+    /// fillet; the legs are the lines to the points either side). None: the line curves through
+    /// the point as a spline does (or is a corner when `smooth` is not set). Not on a line's ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<i32>,
 }
 
 impl LinePoint {
@@ -78,6 +84,7 @@ impl LinePoint {
             smooth: true,
             section: None,
             ford: None,
+            radius: None,
         }
     }
 
@@ -457,6 +464,30 @@ impl Line {
                         return Some(why);
                     }
                 }
+                let least = road_line::least_radius(&r);
+                for (n, p) in self.points.iter().enumerate() {
+                    if let Some(mm) = p.radius {
+                        let metres = f64::from(mm) / MM;
+                        if !(least..=road_line::MOST_RADIUS).contains(&metres) {
+                            return Some(format!(
+                                "{}, point {}: the bend's radius is {metres:.1} m, it must be {least:.1} to {:.0} m (the road, its verge and a metre of ground need room inside the bend)",
+                                self.label(),
+                                n + 1,
+                                road_line::MOST_RADIUS
+                            ));
+                        }
+                    }
+                }
+                if let Some(short) = bend_faults(&self.points).first() {
+                    return Some(format!(
+                        "{}, point {}: a bend of radius {:.1} m needs {:.1} m of straight each side of the point, and the point has {:.1} m: move the points either side away or make the radius smaller",
+                        self.label(),
+                        short.n + 1,
+                        short.radius,
+                        short.need,
+                        short.have
+                    ));
+                }
                 if let Some((n, h)) = self.points.iter().enumerate().find_map(|(n, p)| {
                     p.height
                         .filter(|h| !road_line::HEIGHTS.contains(h))
@@ -574,30 +605,24 @@ pub fn curve(points: &[LinePoint]) -> Vec<[f64; 2]> {
 /// The curve and, for each of its vertices, the control segment it lies on (the number of the
 /// segment's first point).
 pub fn curve_tagged(points: &[LinePoint]) -> (Vec<[f64; 2]>, Vec<usize>) {
-    // Each place with whether it is smooth and the point's number.
-    let mut places: Vec<([f64; 2], bool, usize)> = Vec::new();
-    for (n, p) in points.iter().enumerate() {
-        if places.last().is_some_and(|l| l.0 == p.metres()) {
-            continue;
-        }
-        places.push((p.metres(), p.smooth, n));
-    }
+    let places = places_of(points);
     if places.len() < 2 {
         let tags = vec![0; places.len()];
-        return (places.into_iter().map(|p| p.0).collect(), tags);
+        return (places.into_iter().map(|p| p.at).collect(), tags);
     }
-    let mut out = vec![places[0].0];
-    let mut tags = vec![places[0].2];
+    let places = with_fillets(&places);
+    let mut out = vec![places[0].at];
+    let mut tags = vec![places[0].n];
     for i in 0..places.len() - 1 {
-        let (p1, s1, n1) = places[i];
-        let (p2, s2, _) = places[i + 1];
+        let (p1, s1, n1) = (places[i].at, places[i].smooth, places[i].n);
+        let (p2, s2) = (places[i + 1].at, places[i + 1].smooth);
         let p0 = if i > 0 && s1 {
-            places[i - 1].0
+            places[i - 1].at
         } else {
             mix(p1, p2, 2.0, -1.0)
         };
         let p3 = if i + 2 < places.len() && s2 {
-            places[i + 2].0
+            places[i + 2].at
         } else {
             mix(p2, p1, 2.0, -1.0)
         };
@@ -611,6 +636,154 @@ pub fn curve_tagged(points: &[LinePoint]) -> (Vec<[f64; 2]>, Vec<usize>) {
         tags.push(n1);
     }
     (out, tags)
+}
+
+/// A place of the line for `curve_tagged`: where, whether the line curves through it, the point's
+/// number, and the radius of its bend (metres).
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    at: [f64; 2],
+    smooth: bool,
+    n: usize,
+    radius: Option<f64>,
+}
+
+/// The places of the points, those on top of each other once.
+fn places_of(points: &[LinePoint]) -> Vec<Place> {
+    let mut places: Vec<Place> = Vec::new();
+    for (n, p) in points.iter().enumerate() {
+        if places.last().is_some_and(|l| l.at == p.metres()) {
+            continue;
+        }
+        places.push(Place {
+            at: p.metres(),
+            smooth: p.smooth,
+            n,
+            radius: p.radius.map(|r| f64::from(r) / MM),
+        });
+    }
+    places
+}
+
+/// The arc that rounds a bend of the line: where it leaves the first leg and where it joins the
+/// second, its centre, and the turn it makes (radians, positive to the left).
+#[derive(Clone, Copy, Debug)]
+struct Fillet {
+    from: [f64; 2],
+    to: [f64; 2],
+    centre: [f64; 2],
+    radius: f64,
+    sweep: f64,
+}
+
+/// The least turn, in radians, that is a bend at all (less is a straight line).
+const LEAST_TURN: f64 = 1.0e-4;
+
+/// A bend whose legs are shorter than its arc needs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TooShort {
+    /// The point's number.
+    pub n: usize,
+    pub radius: f64,
+    /// The metres of leg the arc needs each side of the point, and the metres there are.
+    pub need: f64,
+    pub have: f64,
+}
+
+/// The fillet of each place (none where there is no radius, at an end, or the turn is none), or
+/// what stops it.
+fn fillet_plan(places: &[Place]) -> Vec<Result<Option<Fillet>, TooShort>> {
+    let mut out: Vec<Result<Option<Fillet>, TooShort>> = vec![Ok(None); places.len()];
+    let mut used_before = 0.0;
+    for i in 1..places.len().saturating_sub(1) {
+        let Some(radius) = places[i].radius.filter(|&r| r > 0.0) else {
+            used_before = 0.0;
+            continue;
+        };
+        let (a, p, b) = (places[i - 1].at, places[i].at, places[i + 1].at);
+        let (leg1, leg2) = (distance(a, p), distance(p, b));
+        let (u1, u2) = (
+            [(p[0] - a[0]) / leg1, (p[1] - a[1]) / leg1],
+            [(b[0] - p[0]) / leg2, (b[1] - p[1]) / leg2],
+        );
+        let cross = u1[0] * u2[1] - u1[1] * u2[0];
+        let turn = cross.abs().atan2(u1[0] * u2[0] + u1[1] * u2[1]);
+        if turn < LEAST_TURN {
+            used_before = 0.0;
+            continue;
+        }
+        let reach = radius * (turn / 2.0).tan();
+        let have = (leg1 - used_before).min(leg2);
+        if reach > have {
+            out[i] = Err(TooShort {
+                n: places[i].n,
+                radius,
+                need: reach,
+                have: have.max(0.0),
+            });
+            used_before = 0.0;
+            continue;
+        }
+        let side = cross.signum();
+        let from = [p[0] - u1[0] * reach, p[1] - u1[1] * reach];
+        let to = [p[0] + u2[0] * reach, p[1] + u2[1] * reach];
+        let centre = [
+            from[0] - side * u1[1] * radius,
+            from[1] + side * u1[0] * radius,
+        ];
+        out[i] = Ok(Some(Fillet {
+            from,
+            to,
+            centre,
+            radius,
+            sweep: side * turn,
+        }));
+        used_before = reach;
+    }
+    out
+}
+
+/// The places with each bend that has a radius replaced by the arc that rounds it: its two ends and
+/// the vertices between, none of them smooth (the legs stay straight up to the arc).
+fn with_fillets(places: &[Place]) -> Vec<Place> {
+    let plan = fillet_plan(places);
+    let mut out = Vec::with_capacity(places.len());
+    for (place, fillet) in places.iter().zip(&plan) {
+        let Ok(Some(f)) = fillet else {
+            out.push(*place);
+            continue;
+        };
+        let first = (f.from[1] - f.centre[1]).atan2(f.from[0] - f.centre[0]);
+        let steps = ((f.radius * f.sweep.abs() / CURVE_STEP).ceil() as usize).max(2);
+        for k in 0..=steps {
+            let at = if k == 0 {
+                f.from
+            } else if k == steps {
+                f.to
+            } else {
+                let angle = first + f.sweep * k as f64 / steps as f64;
+                [
+                    f.centre[0] + f.radius * angle.cos(),
+                    f.centre[1] + f.radius * angle.sin(),
+                ]
+            };
+            out.push(Place {
+                at,
+                smooth: false,
+                n: place.n,
+                radius: None,
+            });
+        }
+    }
+    out
+}
+
+/// The bends of a line whose radius its legs have no room for.
+pub fn bend_faults(points: &[LinePoint]) -> Vec<TooShort> {
+    fillet_plan(&places_of(points))
+        .into_iter()
+        .filter_map(Result::err)
+        .collect()
 }
 
 /// The control segment of the line nearest to a place (metres), and how far from the curve it is:
