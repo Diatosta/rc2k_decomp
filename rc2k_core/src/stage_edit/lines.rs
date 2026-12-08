@@ -74,6 +74,13 @@ pub struct LinePoint {
     /// the point as a spline does (or is a corner when `smooth` is not set). Not on a line's ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<i32>,
+    /// For a road line: this point is a square junction corner (a T), not a rounded bend. The road's
+    /// strips run straight to it and meet at a mitre (the outer corner is square); the route takes
+    /// a small arc of its own. The value is the radius in millimetres of the kerb that rounds the
+    /// corner's inside (0 for none). On a side road's first point it is the radius of the kerbs at
+    /// its mouth. Not with `radius`, not on a line's ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner: Option<i32>,
     /// Whether the line is cut before this point: it does not run from the point before it to this
     /// one (a line tied to a road is cut at the road's junctions and fords; `lines_tie`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -90,6 +97,7 @@ impl LinePoint {
             section: None,
             ford: None,
             radius: None,
+            corner: None,
             gap: false,
         }
     }
@@ -609,6 +617,25 @@ impl Line {
                         }
                     }
                 }
+                for (n, p) in self.points.iter().enumerate() {
+                    let Some(mm) = p.corner else { continue };
+                    let metres = f64::from(mm) / MM;
+                    if !(0.0..=road_line::MOST_RADIUS).contains(&metres) {
+                        return Some(format!(
+                            "{}, point {}: the junction corner's kerb radius is {metres:.1} m, it must be 0 to {:.0} m",
+                            self.label(),
+                            n + 1,
+                            road_line::MOST_RADIUS
+                        ));
+                    }
+                    if p.radius.is_some() {
+                        return Some(format!(
+                            "{}, point {}: a point is a junction corner or a bend with a radius, not both",
+                            self.label(),
+                            n + 1
+                        ));
+                    }
+                }
                 if let Some(short) = bend_faults(&self.points).first() {
                     return Some(format!(
                         "{}, point {}: a bend of radius {:.1} m needs {:.1} m of straight each side of the point, and the point has {:.1} m: move the points either side away or make the radius smaller",
@@ -788,7 +815,7 @@ fn places_of(points: &[LinePoint]) -> Vec<Place> {
         }
         places.push(Place {
             at: p.metres(),
-            smooth: p.smooth,
+            smooth: p.smooth && p.corner.is_none(),
             n,
             radius: p.radius.map(|r| f64::from(r) / MM),
         });

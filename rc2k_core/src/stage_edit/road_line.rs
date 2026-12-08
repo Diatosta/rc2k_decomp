@@ -66,6 +66,14 @@ const MOST_TURN: f64 = 0.25;
 const LOOK_AHEAD: u32 = 8;
 /// The metres beyond a bend's arc where its cuts are the arc's own, not the bend measured.
 const ARC_MARGIN: f64 = 3.0;
+/// The radius of the arc the route takes round a square junction corner, in metres, and the share
+/// of a leg's length it may take.
+const ROUTE_RADIUS: f64 = 8.0;
+/// The share of the most a face may span that each of a slanted cut's two spans (along the legs and across the cut) is held to.
+const FAN_SPAN_SHARE: f64 = 0.5;
+const ROUTE_ROOM: f64 = 0.4;
+/// The most a square junction corner may turn, in radians (a mitre is that much wider than the road).
+pub const MOST_MITRE_TURN: f64 = 2.4;
 /// How far from the road the ground of a bend's legs reaches at the most, in metres (the widest
 /// road, verge and skirt), and the most run of leg either side of a bend whose ground meets.
 const ZONE_REACH: f64 = SKIRT + 12.0;
@@ -289,6 +297,61 @@ pub(super) struct Centre {
     point_vertex: Vec<usize>,
     /// The bends that have a radius, where each is along the road.
     pub(super) arcs: Vec<Arc>,
+    /// The square junction corners, where each is along the road.
+    pub(super) mitres: Vec<Mitre>,
+}
+
+/// A square junction corner of the road (`LinePoint::corner`): the strips of the two legs run
+/// straight to it and meet along the line that halves the corner, so the outer edge is square. The
+/// route alone rounds it, with a small arc.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Mitre {
+    /// How far along the road the corner is.
+    pub way: f64,
+    /// The directions of the legs into and out of the corner.
+    pub tin: V2,
+    pub tout: V2,
+    /// The turn, in radians (always positive).
+    pub turn: f64,
+    /// Whether the corner turns to the left (its inside is on the positive offsets' side).
+    pub left: bool,
+    /// How far each leg runs straight to the corner from the previous corner or the end, in metres.
+    pub room: f64,
+}
+
+impl Mitre {
+    /// The direction of the halving line (the way the cut across the corner faces).
+    fn bisector(&self) -> V2 {
+        unit([self.tin[0] + self.tout[0], self.tin[1] + self.tout[1]])
+    }
+
+    /// The side the corner's inside is on (0 the positive offsets).
+    fn inside(&self) -> usize {
+        usize::from(!self.left)
+    }
+
+    /// The inside corner of the road's edge (with its sidewalk) when that edge is `edge` metres
+    /// from the centre line: the place the cuts across the corner fan out from.
+    fn inside_corner(&self, centre: V2, edge: f64) -> V2 {
+        let b = side_of(self.bisector());
+        let toward = if self.left { 1.0 } else { -1.0 };
+        let d = toward * edge / portable::cos(self.turn / 2.0);
+        [centre[0] + b[0] * d, centre[1] + b[1] * d]
+    }
+
+    /// How far each side of the corner the cuts across it fan out, in metres, for an inside edge
+    /// `edge` metres from the centre.
+    fn fan(&self, edge: f64) -> f64 {
+        edge * portable::tan(self.turn / 2.0)
+    }
+
+    /// The radius of the route's arc round the corner, in metres, and the metres it reaches either
+    /// side of the corner.
+    fn route_arc(&self) -> (f64, f64) {
+        let t = portable::tan(self.turn / 2.0);
+        let reach = (ROUTE_RADIUS * t).min(ROUTE_ROOM * self.room);
+        (reach / t, reach)
+    }
 }
 
 /// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
@@ -331,9 +394,10 @@ impl Centre {
             point_vertex.push(vertex);
         }
         let mut centre = Self::new(poly)?;
+        centre.mitres = centre.mitres_of(points, &point_vertex);
         centre.point_vertex = point_vertex;
         let vertex_of = |p: V2| centre.poly.iter().position(|&v| v == p);
-        centre.arcs = bends(points)
+        let mut arcs: Vec<Arc> = bends(points)
             .into_iter()
             .filter_map(|b| {
                 let (from, to) = (
@@ -355,7 +419,90 @@ impl Centre {
                 })
             })
             .collect();
+        // A square corner is a bend of no radius: the ground of its legs meets along the line that
+        // halves it.
+        for m in &centre.mitres {
+            let run = (ZONE_REACH * portable::tan(m.turn / 2.0)).clamp(0.0, MOST_ZONE_RUN);
+            arcs.push(Arc {
+                from: m.way,
+                to: m.way,
+                radius: 0.0,
+                reach: 0.0,
+                turn: m.turn,
+                inside: m.inside(),
+                zone: (m.way - run, m.way + run),
+            });
+        }
+        arcs.sort_by(|a, b| a.from.total_cmp(&b.from));
+        centre.arcs = arcs;
         Some(centre)
+    }
+
+    /// The square corners of the points (those with a `corner` that turn at all).
+    fn mitres_of(&self, points: &[LinePoint], vertices: &[usize]) -> Vec<Mitre> {
+        let mut out: Vec<Mitre> = Vec::new();
+        for (k, p) in points.iter().enumerate() {
+            let v = vertices[k];
+            if p.corner.is_none() || v == 0 || v + 1 >= self.poly.len() {
+                continue;
+            }
+            let (tin, tout) = (
+                unit(sub(self.poly[v], self.poly[v - 1])),
+                unit(sub(self.poly[v + 1], self.poly[v])),
+            );
+            let turn = portable::atan2(
+                (tin[0] * tout[1] - tin[1] * tout[0]).abs(),
+                tin[0] * tout[0] + tin[1] * tout[1],
+            );
+            if turn < 1.0e-3 {
+                continue;
+            }
+            out.push(Mitre {
+                way: self.along[v],
+                tin,
+                tout,
+                turn,
+                left: tin[0] * tout[1] - tin[1] * tout[0] > 0.0,
+                room: 0.0,
+            });
+        }
+        let ways: Vec<f64> = out.iter().map(|m| m.way).collect();
+        for (k, m) in out.iter_mut().enumerate() {
+            let before = if k > 0 { ways[k - 1] } else { 0.0 };
+            let after = ways.get(k + 1).copied().unwrap_or(self.total);
+            m.room = (m.way - before).min(after - m.way);
+        }
+        out
+    }
+
+    /// The corner the way `s` is at, or within `reach` metres of.
+    fn mitre_near(&self, s: f64, reach: f64) -> Option<&Mitre> {
+        self.mitres.iter().find(|m| (s - m.way).abs() <= reach)
+    }
+
+    /// The place the route takes `s` metres along the road: the centre line, but round a square
+    /// corner a small arc.
+    pub(super) fn route_at(&self, s: f64) -> V2 {
+        let Some(m) = self.mitres.iter().find(|m| {
+            let (_, reach) = m.route_arc();
+            (s - m.way).abs() < reach
+        }) else {
+            return self.at(s);
+        };
+        let (radius, reach) = m.route_arc();
+        let side = if m.left { 1.0 } else { -1.0 };
+        let start = self.at(m.way - reach);
+        let centre = [
+            start[0] - side * m.tin[1] * radius,
+            start[1] + side * m.tin[0] * radius,
+        ];
+        let sweep = side * m.turn * (s - (m.way - reach)) / (2.0 * reach);
+        let (c, sn) = (portable::cos(sweep), portable::sin(sweep));
+        let r = sub(start, centre);
+        [
+            centre[0] + r[0] * c - r[1] * sn,
+            centre[1] + r[0] * sn + r[1] * c,
+        ]
     }
 
     fn new(poly: Vec<V2>) -> Option<Self> {
@@ -375,6 +522,7 @@ impl Centre {
             tail: [1.0, 0.0],
             point_vertex: Vec::new(),
             arcs: Vec::new(),
+            mitres: Vec::new(),
         };
         let reach = 1.0f64.min(total / 2.0);
         centre.head = unit(sub(centre.at(reach), centre.at(0.0)));
@@ -402,12 +550,26 @@ impl Centre {
     }
 
     pub(super) fn tangent(&self, s: f64) -> V2 {
+        if let Some(m) = self.mitre_near(s, TANGENT_REACH) {
+            // At a square corner the legs are straight: the cut across it halves the corner.
+            return if s == m.way {
+                m.bisector()
+            } else if s < m.way {
+                m.tin
+            } else {
+                m.tout
+            };
+        }
         unit(sub(self.at(s + TANGENT_REACH), self.at(s - TANGENT_REACH)))
     }
 
     /// How much the road turns toward the positive side a metre: the inverse of the bend's radius,
     /// negative for a bend to the other side.
     fn bend(&self, s: f64) -> f64 {
+        if self.mitre_near(s, BEND_REACH + TANGENT_REACH).is_some() {
+            // A square corner has no curvature to give room for: its strips meet at a mitre.
+            return 0.0;
+        }
         let (a, b) = (self.tangent(s - BEND_REACH), self.tangent(s + BEND_REACH));
         let cross = a[0] * b[1] - a[1] * b[0];
         let dot = a[0] * b[0] + a[1] * b[1];
@@ -557,6 +719,38 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
 /// A way along the road where its sections change is cut twice (the end of the stretch before it and
 /// the start of the next, which have their own looks and layout), and a cut never lies beyond one.
+/// What a square corner's strips are: how far the inside of the road's edge (with its sidewalk) is
+/// from the centre line, and how far out the other side's ground reaches.
+fn mitre_extent(prep: &Prep, plan: &Plan, m: &Mitre) -> (f64, f64) {
+    let mut c = prep.sections.at(m.way, m.way);
+    for (side, f) in c.sides.iter_mut().zip(plan.factors(m.way)) {
+        side.kerb *= f;
+        side.width *= f;
+    }
+    let edge = |n: usize| c.half + if c.sides[n].present { c.sides[n].width } else { 0.0 };
+    let inside = m.inside();
+    let out = 1 - inside;
+    (
+        edge(inside),
+        edge(out) + c.verge_width + c.ground[out],
+    )
+}
+
+/// The ways along a square corner the cuts across it are made at: they fan out from the inside
+/// corner, close enough that the ground's outer edge has no face wider than a face may be.
+fn fan_cuts(prep: &Prep, plan: &Plan, m: &Mitre) -> Vec<f64> {
+    let (edge, far) = mitre_extent(prep, plan, m);
+    let reach = m.fan(edge);
+    let step = FAN_SPAN_SHARE * MOST_FACE_SPAN / (1.0 + far / edge);
+    let n = (reach / step).ceil().max(1.0) as usize;
+    (0..=n)
+        .flat_map(|k| {
+            let d = reach * k as f64 / n as f64;
+            [m.way - d, m.way + d]
+        })
+        .collect()
+}
+
 pub(super) fn cuts(
     prep: &Prep,
     plan: &Plan,
@@ -585,6 +779,14 @@ pub(super) fn cuts(
     for ford in fords {
         let (first, last) = ford.dip.span();
         for way in [first, first + ford.dip.ramp, last - ford.dip.ramp, last] {
+            if way > from + FORCED_GAP && way < to - FORCED_GAP {
+                forced.push(way);
+            }
+        }
+    }
+    // A square corner is cut across in a fan.
+    for m in &centre.mitres {
+        for way in fan_cuts(prep, plan, m) {
             if way > from + FORCED_GAP && way < to - FORCED_GAP {
                 forced.push(way);
             }
@@ -757,7 +959,10 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
     let points: Vec<LinePoint> = line
         .points
         .iter()
-        .map(|p| LinePoint { smooth: true, ..*p })
+        .map(|p| LinePoint {
+            smooth: p.corner.is_none(),
+            ..*p
+        })
         .collect();
     let centre = Centre::of(&points)?;
     let profile = profile_of(&points, &centre);
@@ -1130,10 +1335,21 @@ impl Prep {
         let points: Vec<LinePoint> = line
             .points
             .iter()
-            .map(|p| LinePoint { smooth: true, ..*p })
+            .map(|p| LinePoint {
+                smooth: p.corner.is_none(),
+                ..*p
+            })
             .collect();
         let centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
+        if let Some(m) = centre.mitres.iter().find(|m| m.turn > MOST_MITRE_TURN) {
+            return Err(EditError::new(format!(
+                "{label}: the square corner {:.0} m along it turns {:.0} degrees, the most is {:.0}",
+                m.way,
+                m.turn.to_degrees(),
+                MOST_MITRE_TURN.to_degrees()
+            )));
+        }
         let profile = profile_of(&points, &centre);
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
@@ -1419,7 +1635,37 @@ pub(super) fn lay(
         }
     }
     let places: Vec<V2> = along.iter().map(|&s| centre.at(s)).collect();
-    let ways: Vec<V2> = along.iter().map(|&s| centre.tangent(s)).collect();
+    let mut ways: Vec<V2> = along.iter().map(|&s| centre.tangent(s)).collect();
+    // The cuts across a square corner fan out from the inside corner of the road's edge: the cut is
+    // as much longer than the road is wide as it is slanted, so that its ends are on the legs' edges
+    // (so the outer edge is square), and the inside of it has no verge or ground (the ground of the
+    // two legs meets along the line that halves the corner).
+    let mut scales = vec![1.0f64; n];
+    let mut in_fan: Vec<Option<usize>> = vec![None; n];
+    for (i, &s) in along.iter().enumerate() {
+        for (k, m) in centre.mitres.iter().enumerate() {
+            let (edge, _) = mitre_extent(prep, plan, m);
+            if (s - m.way).abs() > m.fan(edge) + 1.0e-9 {
+                continue;
+            }
+            let corner = m.inside_corner(centre.at(m.way), edge);
+            let to = sub(corner, places[i]);
+            let length = dist(corner, places[i]);
+            let toward = if m.left { 1.0 } else { -1.0 };
+            let a = [toward * to[0] / length, toward * to[1] / length];
+            ways[i] = [a[1], -a[0]];
+            scales[i] = length / edge;
+            let side = m.inside();
+            inner[i][side] = edge;
+            cross[i].ground[side] = 0.0;
+            // The ground's two bands are as wide again on a slanted cut: it is narrowed so that no
+            // face spans more than a face may.
+            let out = 1 - side;
+            cross[i].ground[out] =
+                cross[i].ground[out].min(2.0 * FAN_SPAN_SHARE * MOST_FACE_SPAN / scales[i]);
+            in_fan[i] = Some(k);
+        }
+    }
     // The room the ground has each side of each cut: the bends and the other parts of the road.
     let mut room = vec![[(f64::INFINITY, Limit::Free); 2]; n];
     // The bend with a radius each cut is in the zone of: the ground of its legs meets along the
@@ -1459,6 +1705,9 @@ pub(super) fn lay(
         let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
+        if in_fan[i].is_some() {
+            continue;
+        }
         let cap = if s < a.from {
             (a.from - s + a.reach) / portable::tan(a.turn / 2.0)
         } else if s > a.to {
@@ -1477,6 +1726,9 @@ pub(super) fn lay(
         let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
+        if in_fan[i].is_some() {
+            continue;
+        }
         let side = a.inside;
         let (cap, _) = room[i][side];
         if cap >= inner[i][side] + LEAST_GROUND {
@@ -1610,7 +1862,10 @@ pub(super) fn lay(
         first_point.push(points.len());
         for &(o, up) in &layout.points {
             points.push(fixed_point(
-                [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
+                [
+                    places[i][0] + a[0] * o * scales[i],
+                    places[i][1] + a[1] * o * scales[i],
+                ],
                 up,
             ));
         }
@@ -2034,7 +2289,9 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
         road_face[cut].unwrap_or(0)
     };
     let timed = timed_places(span, length, step, f64::from(road.split_every) / MM)?;
-    let chain_places: Vec<V2> = (0..count).map(|k| centre.at(checkpoint_way(k))).collect();
+    let chain_places: Vec<V2> = (0..count)
+        .map(|k| centre.route_at(checkpoint_way(k)))
+        .collect();
     let timed_places_xz: Vec<V2> = timed.iter().map(|&k| chain_places[k]).collect();
     let frame = route_map::frame_for(&chain_places)?;
     let anchor = |k: usize| k == 0 || k + 1 == count || k.is_multiple_of(MAP_ANCHOR_EVERY);
@@ -3863,6 +4120,97 @@ mod tests {
             .unwrap_err()
             .0;
         assert!(why.contains("5.0") && why.contains("half width"), "{why}");
+    }
+
+    /// The owner's T: the main road comes east along `corner`'s legs and turns `turn` degrees at
+    /// point 5, a square corner; with `side` a secondary road of 60 m starts there leaving at
+    /// `leave` degrees (0 straight on east, the main road's own turn runs it back along its second
+    /// leg: `turn + 180`).
+    fn square_t(turn: f64, kerb: i32, side: Option<f64>) -> Vec<(Line, Road)> {
+        let mut main = corner(turn, None);
+        main.points[4].corner = Some(kerb);
+        let mut out = vec![(main, settings())];
+        if let Some(leave) = side {
+            let a = leave.to_radians();
+            let mut arm = line(&[(160, 0)]);
+            arm.points.push(LinePoint::new(
+                160_000 + (60_000.0 * portable::cos(a)).round() as i32,
+                (60_000.0 * portable::sin(a)).round() as i32,
+            ));
+            arm.id = 2;
+            arm.points[0].corner = Some(kerb);
+            let mut road = settings();
+            road.main = false;
+            arm.spec = Spec::Road(road);
+            out.push((arm, road));
+        }
+        out
+    }
+
+    fn stage_of(roads: &[(Line, Road)]) -> Result<Built, EditError> {
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        build_stage(&refs)
+    }
+
+    #[test]
+    fn a_square_corner_is_a_mitre_with_the_route_rounded() {
+        for turn in [90.0, 60.0, 120.0] {
+            let roads = square_t(turn, 0, None);
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("turn {turn}: {e}"));
+            assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
+            assert_eq!(
+                gaps_near_the_road(&made, &roads[0].0, 30.0),
+                vec![],
+                "turn {turn}: gaps"
+            );
+            // The road's outer edge turns at a sharp mitre: its corner is a point of the road.
+            let a = turn.to_radians();
+            let half = f64::from(settings().half_width) / MM;
+            let (tin, tout) = ([1.0, 0.0], [portable::cos(a), portable::sin(a)]);
+            let bisector = unit([tin[0] + tout[0], tin[1] + tout[1]]);
+            let reach = half / portable::cos(a / 2.0);
+            let outer = [160.0 + bisector[1] * reach, -bisector[0] * reach];
+            let on_road = (0..made.image.points.len() as u32)
+                .any(|p| dist(outer, [metres(&made.image, p)[0], metres(&made.image, p)[2]]) < 0.01);
+            assert!(on_road, "turn {turn}: no point at the outer corner {outer:?}");
+            let centre = Centre::of(&roads[0].0.points).unwrap();
+            let m = centre.mitres[0];
+            // The route is on the legs far from the corner and cuts it near it.
+            let (_, reach) = m.route_arc();
+            let at = centre.route_at(m.way);
+            let corner_point = centre.at(m.way);
+            let cut = dist(at, corner_point);
+            assert!(cut > 0.5 && cut < reach, "turn {turn}: route {cut} m from corner");
+            assert_eq!(centre.route_at(m.way - reach - 1.0), centre.at(m.way - reach - 1.0));
+        }
+    }
+
+    #[test]
+    fn a_side_road_at_a_square_corner_makes_a_t_without_doubled_faces_or_gaps() {
+        // (the main road's turn, the side road's heading): the side road goes on straight, back along
+        // the main road's second leg (the owner's T), and slantwise either side of that.
+        for (turn, leave) in [
+            (90.0, 0.0),
+            (90.0, 270.0),
+            (90.0, -30.0),
+            (90.0, 30.0),
+            (60.0, 0.0),
+            (60.0, 240.0),
+            (120.0, 0.0),
+        ] {
+            for kerb in [0, 3000] {
+                let roads = square_t(turn, kerb, Some(leave));
+                let made = stage_of(&roads)
+                    .unwrap_or_else(|e| panic!("turn {turn} side {leave} kerb {kerb}: {e}"));
+                assert_eq!(
+                    doubled(&made),
+                    vec![],
+                    "turn {turn} side {leave} kerb {kerb}: faces on faces"
+                );
+                let gaps = gaps_near_the_road(&made, &roads[0].0, 30.0);
+                assert_eq!(gaps, vec![], "turn {turn} side {leave} kerb {kerb}: gaps");
+            }
+        }
     }
 
     #[test]
