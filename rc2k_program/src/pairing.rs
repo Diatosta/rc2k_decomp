@@ -226,7 +226,8 @@ fn higher(a: Point, b: Point) -> bool {
     (a[1], a[0], a[2]) >= (b[1], b[0], b[2])
 }
 
-/// The rungs of a strip: for each face (its corners as places, three or four, in order) the
+/// The rungs of a strip: for each face (its corners as places, three or four, in the engine's order:
+/// the corners 0 and 1, then 2 and 3, so that the ring round a quad is 0, 1, 3, 2) the
 /// shorter pair of opposite sides (a triangle's shortest side), each as `[top, bottom]`, the higher
 /// end first, listed once. Refused, with the reason, where a face's sides do not tell the shorter
 /// ones, a place is an end of two rungs, or a face does not close once the rungs are collapsed (the
@@ -234,8 +235,12 @@ fn higher(a: Point, b: Point) -> bool {
 pub fn strip_rungs(faces: &[Vec<Point>]) -> Result<Vec<[Point; 2]>, String> {
     let mut rungs: Vec<[Point; 2]> = Vec::new();
     for (n, face) in faces.iter().enumerate() {
-        let sides: Vec<[Point; 2]> = (0..face.len())
-            .map(|k| [face[k], face[(k + 1) % face.len()]])
+        let ring: Vec<Point> = match face.as_slice() {
+            [a, b, c, d] => vec![*a, *b, *d, *c],
+            other => other.to_vec(),
+        };
+        let sides: Vec<[Point; 2]> = (0..ring.len())
+            .map(|k| [ring[k], ring[(k + 1) % ring.len()]])
             .collect();
         let long = |side: &[Point; 2]| near(side[0], side[1]);
         let chosen: Vec<[Point; 2]> = match face.len() {
@@ -424,8 +429,8 @@ mod tests {
                 vec![
                     at(10 * k, 2, 0),
                     at(10 * k + 10, 2, 0),
-                    at(10 * k + 10, 0, 3),
                     at(10 * k, 0, 3),
+                    at(10 * k + 10, 0, 3),
                 ]
             })
             .collect()
@@ -463,7 +468,7 @@ mod tests {
     #[test]
     fn square_faces_and_blocks_of_faces_are_refused() {
         assert!(
-            strip_rungs(&[vec![at(0, 0, 0), at(4, 0, 0), at(4, 0, 4), at(0, 0, 4)]])
+            strip_rungs(&[vec![at(0, 0, 0), at(4, 0, 0), at(0, 0, 4), at(4, 0, 4)]])
                 .unwrap_err()
                 .contains("cannot be told")
         );
@@ -473,8 +478,8 @@ mod tests {
             vec![
                 at(10 * k, 0, 3),
                 at(10 * k + 10, 0, 3),
-                at(10 * k + 10, -2, 6),
                 at(10 * k, -2, 6),
+                at(10 * k + 10, -2, 6),
             ]
         }));
         assert!(strip_rungs(&block).unwrap_err().contains("not one strip"));

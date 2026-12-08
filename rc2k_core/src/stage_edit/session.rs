@@ -199,6 +199,8 @@ pub enum Changed {
     /// Faces and points were added or taken off the end, or an added face deleted: the numbers
     /// of the added faces may have changed, so the scene is made again.
     Structure,
+    /// As `Structure`, and these points are somewhere else now (a merge that took faces away).
+    Reshaped(Vec<u32>),
     /// These faces look different now (their records are in the image).
     Looks(Vec<u32>),
     /// The lines (their points and settings) changed; no face did.
@@ -468,8 +470,7 @@ impl Session {
             let step = steps.remove(0);
             return Ok(self.push(image, step));
         }
-        self.push(image, Step::Group(steps));
-        Ok(Changed::Structure)
+        Ok(self.push(image, Step::Group(steps)))
     }
 
     /// The step that moves points to the places given.
@@ -1264,14 +1265,23 @@ impl Session {
                 // Steps that only change looks and the like change those faces only; one that
                 // adds or takes faces makes the numbers change.
                 let mut looked: Vec<u32> = Vec::new();
+                let mut moved: Vec<u32> = Vec::new();
                 let mut structure = false;
                 for step in steps {
                     match self.take(image, step) {
                         Changed::Looks(faces) => looked.extend(faces),
+                        Changed::Points(points) => {
+                            moved.extend(points);
+                            structure = true;
+                        }
                         _ => structure = true,
                     }
                 }
-                if structure {
+                if structure && !moved.is_empty() {
+                    moved.sort_unstable();
+                    moved.dedup();
+                    Changed::Reshaped(moved)
+                } else if structure {
                     Changed::Structure
                 } else {
                     looked.sort_unstable();
@@ -1368,7 +1378,7 @@ mod tests {
         let changed = s
             .move_points_removing(&mut image, &[(0, was_other)], &[2, 3])
             .unwrap();
-        assert_eq!(changed, Changed::Structure);
+        assert_eq!(changed, Changed::Reshaped(vec![0]));
         assert_eq!(image.points[0], was_other);
         assert!(s.is_removed(2) && s.is_removed(3));
         assert_eq!(s.steps(), 1);

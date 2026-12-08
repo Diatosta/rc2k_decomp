@@ -423,13 +423,13 @@ mod tests {
         image.points.extend((0..4).map(|k| at(10 * k, 4, -4)));
         image.points.extend((0..4).map(|k| at(10 * k, -2, 7)));
         for k in 0..3 {
-            quad(&mut image, [k, k + 1, k + 5, k + 4]);
+            quad(&mut image, [k, k + 1, k + 4, k + 5]);
         }
         for k in 0..3 {
-            quad(&mut image, [k + 8, k + 9, k + 1, k]);
+            quad(&mut image, [k + 8, k + 9, k, k + 1]);
         }
         for k in 0..3 {
-            quad(&mut image, [k + 4, k + 5, k + 13, k + 12]);
+            quad(&mut image, [k + 4, k + 5, k + 12, k + 13]);
         }
         image
     }

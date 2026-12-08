@@ -23,9 +23,7 @@ use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::view::Projection;
-use rc2k_core::stage_edit::weld::{
-    MergeKind, Place, merge_rungs, pair_picks, strip_places,
-};
+use rc2k_core::stage_edit::weld::{MergeKind, Place, merge_rungs, pair_picks, strip_places};
 use rc2k_program::editor::calls::HostEditIn;
 use rc2k_program::editor::mode::HostEdits;
 use std::collections::BTreeSet;
@@ -104,8 +102,11 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
                 editor.followers().len()
             );
         }
-        Some(Changed::Structure) => {
+        Some(change @ (Changed::Structure | Changed::Reshaped(_))) => {
             // Faces were added or deleted: their numbers may have changed, so what was picked is let go.
+            if let Changed::Reshaped(points) = &change {
+                editor.touched.extend(points.iter().copied());
+            }
             editor.users = editor.image.point_users();
             editor.scene_stale = true;
             editor.course_changed();
