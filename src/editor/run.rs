@@ -85,6 +85,9 @@ pub(super) mod key {
     pub const R: usize = 0x13;
     pub const Z: usize = 0x2C;
     pub const V: usize = 0x2F;
+    pub const B: usize = 0x30;
+    pub const COMMA: usize = 0x33;
+    pub const PERIOD: usize = 0x34;
     pub const O: usize = 0x18;
     pub const Y: usize = 0x15;
     pub const DELETE: usize = 0x6E;
@@ -833,6 +836,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         view_hidden: std::collections::BTreeSet::new(),
         wireframe: false,
         show_gaps: false,
+        show_overlaps: false,
+        overlap_all: None,
+        overlap_at: None,
         nearby: None,
         nearby_stale: true,
         panels: super::state::Panels::default(),
@@ -2073,6 +2079,15 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                     "hidden"
                 }
             );
+        }
+        if pressed(key::B) {
+            super::overlaps::toggle(editor);
+        }
+        if editor.show_overlaps && pressed(key::COMMA) {
+            super::overlaps::jump(editor, false);
+        }
+        if editor.show_overlaps && pressed(key::PERIOD) {
+            super::overlaps::jump(editor, true);
         }
         if pressed(key::H) {
             editor.asks.hide = Some(!down(key::ALT));

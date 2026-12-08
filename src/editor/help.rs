@@ -285,6 +285,10 @@ const TOPICS: [Topic; 16] = [
                 ("H", "hides the picked faces; Alt+H shows them"),
                 ("Z", "the wireframe round the camera"),
                 ("V", "the gaps in red (edges no other face covers)"),
+                (
+                    "B",
+                    "the overlaps in magenta (faces lying on each other); with them shown, comma and period jump to the previous and next",
+                ),
             ]),
             Block::Heading("Move"),
             Block::Keys(&[

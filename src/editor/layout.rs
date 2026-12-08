@@ -310,6 +310,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
                 editor.nearby = None;
             }
+            super::overlaps::section(ui, editor, wide);
             super::mod_overlays::shelf_box(ui, editor);
             ui.separator();
             if ui.button_with_size("Behind the car (C)", [wide, 0.0]) {

@@ -33,6 +33,7 @@ pub mod new_stage;
 pub mod objects;
 pub mod ortho;
 pub mod over;
+pub mod overlaps;
 pub mod overview;
 pub mod pad;
 pub mod path;
