@@ -315,6 +315,8 @@ pub(super) struct Mitre {
     pub turn: f64,
     /// Whether the corner turns to the left (its inside is on the positive offsets' side).
     pub left: bool,
+    /// The radius of the kerb that rounds the corner's inside, in metres (0 for a sharp corner).
+    pub kerb: f64,
     /// How far each leg runs straight to the corner from the previous corner or the end, in metres.
     pub room: f64,
 }
@@ -330,19 +332,20 @@ impl Mitre {
         usize::from(!self.left)
     }
 
-    /// The inside corner of the road's edge (with its sidewalk) when that edge is `edge` metres
-    /// from the centre line: the place the cuts across the corner fan out from.
+    /// The place the cuts across the corner fan out from, for an inside edge `edge` metres from the
+    /// centre line: the centre of the kerb's arc, which is a kerb radius beyond the edge (the corner
+    /// of the edge itself when the kerb has no radius).
     fn inside_corner(&self, centre: V2, edge: f64) -> V2 {
         let b = side_of(self.bisector());
         let toward = if self.left { 1.0 } else { -1.0 };
-        let d = toward * edge / portable::cos(self.turn / 2.0);
+        let d = toward * (edge + self.kerb) / portable::cos(self.turn / 2.0);
         [centre[0] + b[0] * d, centre[1] + b[1] * d]
     }
 
     /// How far each side of the corner the cuts across it fan out, in metres, for an inside edge
     /// `edge` metres from the centre.
     fn fan(&self, edge: f64) -> f64 {
-        edge * portable::tan(self.turn / 2.0)
+        (edge + self.kerb) * portable::tan(self.turn / 2.0)
     }
 
     /// The radius of the route's arc round the corner, in metres, and the metres it reaches either
@@ -463,6 +466,7 @@ impl Centre {
                 tout,
                 turn,
                 left: tin[0] * tout[1] - tin[1] * tout[0] > 0.0,
+                kerb: f64::from(p.corner.unwrap_or(0)) / MM,
                 room: 0.0,
             });
         }
@@ -745,7 +749,7 @@ fn mitre_extent(prep: &Prep, plan: &Plan, m: &Mitre) -> (f64, f64) {
 fn fan_cuts(prep: &Prep, plan: &Plan, m: &Mitre) -> Vec<f64> {
     let (edge, far) = mitre_extent(prep, plan, m);
     let reach = m.fan(edge);
-    let step = FAN_SPAN_SHARE * MOST_FACE_SPAN / (1.0 + far / edge);
+    let step = FAN_SPAN_SHARE * MOST_FACE_SPAN / (1.0 + far / (edge + m.kerb));
     let n = (reach / step).ceil().max(1.0) as usize;
     (0..=n)
         .flat_map(|k| {
@@ -1644,7 +1648,10 @@ pub(super) fn lay(
     // as much longer than the road is wide as it is slanted, so that its ends are on the legs' edges
     // (so the outer edge is square), and the inside of it has no verge or ground (the ground of the
     // two legs meets along the line that halves the corner).
+    // For each cut: how much longer the cut is than the road is wide (the outside of the cut), and
+    // how far the inside of the cut is moved so that its points are on the kerb's arcs.
     let mut scales = vec![1.0f64; n];
+    let mut shifts = vec![0.0f64; n];
     let mut in_fan: Vec<Option<usize>> = vec![None; n];
     for (i, &s) in along.iter().enumerate() {
         for (k, m) in centre.mitres.iter().enumerate() {
@@ -1658,10 +1665,13 @@ pub(super) fn lay(
             let toward = if m.left { 1.0 } else { -1.0 };
             let a = [toward * to[0] / length, toward * to[1] / length];
             ways[i] = [a[1], -a[0]];
-            scales[i] = length / edge;
+            let lateral = edge + m.kerb;
+            scales[i] = length / lateral;
+            shifts[i] = length - lateral;
             let side = m.inside();
-            inner[i][side] = edge;
-            cross[i].ground[side] = 0.0;
+            // The verge and the ground inside end at the arc's centre, where the legs' meet.
+            inner[i][side] = inner[i][side].min(lateral);
+            cross[i].ground[side] = lateral - inner[i][side];
             // The ground's two bands are as wide again on a slanted cut: it is narrowed so that no
             // face spans more than a face may.
             let out = 1 - side;
@@ -1864,12 +1874,16 @@ pub(super) fn lay(
             )));
         }
         first_point.push(points.len());
+        let inside_sign = in_fan[i].map(|k| if centre.mitres[k].left { 1.0 } else { -1.0 });
         for &(o, up) in &layout.points {
+            // Across a square corner the inside is moved along the cut, the outside is longer.
+            let o = match inside_sign {
+                Some(sign) if o * sign > 0.0 => o + sign * shifts[i],
+                Some(_) => o * scales[i],
+                None => o,
+            };
             points.push(fixed_point(
-                [
-                    places[i][0] + a[0] * o * scales[i],
-                    places[i][1] + a[1] * o * scales[i],
-                ],
+                [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
                 up,
             ));
         }
@@ -4154,6 +4168,43 @@ mod tests {
     fn stage_of(roads: &[(Line, Road)]) -> Result<Built, EditError> {
         let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
         build_stage(&refs)
+    }
+
+    #[test]
+    fn the_inside_of_a_square_corner_is_rounded_by_its_kerb_radius() {
+        for turn in [90.0, 60.0, 120.0] {
+            for kerb in [1.0, 3.0, 8.0] {
+                let roads = square_t(turn, (kerb * 1000.0) as i32, None);
+                let made =
+                    stage_of(&roads).unwrap_or_else(|e| panic!("turn {turn} kerb {kerb}: {e}"));
+                assert_eq!(
+                    doubled(&made),
+                    vec![],
+                    "turn {turn} kerb {kerb}: faces on faces"
+                );
+                assert_eq!(
+                    gaps_near_the_road(&made, &roads[0].0, 30.0),
+                    vec![],
+                    "turn {turn} kerb {kerb}: gaps"
+                );
+                // The nearest the road's inside edge comes to the corner is the arc's middle: a kerb
+                // radius from the arc's centre.
+                let a = turn.to_radians();
+                let half = f64::from(settings().half_width) / MM;
+                let (tin, tout) = ([1.0, 0.0], [portable::cos(a), portable::sin(a)]);
+                let bisector = unit([tin[0] + tout[0], tin[1] + tout[1]]);
+                let inward = [-bisector[1], bisector[0]];
+                let middle = (half + kerb) / portable::cos(a / 2.0) - kerb;
+                let at = [160.0 + inward[0] * middle, inward[1] * middle];
+                let on_road = (0..made.image.points.len() as u32).any(|p| {
+                    dist(at, [metres(&made.image, p)[0], metres(&made.image, p)[2]]) < 0.01
+                });
+                assert!(
+                    on_road,
+                    "turn {turn} kerb {kerb}: no point at the arc's middle {at:?}"
+                );
+            }
+        }
     }
 
     #[test]

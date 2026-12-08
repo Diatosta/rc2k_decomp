@@ -313,6 +313,18 @@ fn corner_sine(arm: &Prep, way_arm: f64, mitre: &Mitre, host: &Prep) -> Result<f
             arm.label, host.label, mitre.way
         )));
     }
+    // The corner's inside is rounded by its kerb: a road leaving into it would run into the kerb.
+    let angle = |a: V2, b: V2| {
+        portable::atan2((a[0] * b[1] - a[1] * b[0]).abs(), a[0] * b[0] + a[1] * b[1])
+    };
+    if mitre.kerb > 0.0
+        && (angle(legs[0], out) + angle(out, legs[1]) - angle(legs[0], legs[1])).abs() < 1.0e-9
+    {
+        return Err(EditError::new(format!(
+            "{} leaves {} into the inside of its square corner {:.0} m along it, which has a kerb radius of {:.1} m: give that corner point a kerb radius of 0, or start the side road on the other side",
+            arm.label, host.label, mitre.way, mitre.kerb
+        )));
+    }
     let sines = [legs[0], legs[1]].map(|d| (out[0] * d[1] - out[1] * d[0]).abs());
     Ok(sines
         .into_iter()
