@@ -20,6 +20,7 @@ use rc2k_core::stage_edit::lines::Ground;
 use rc2k_core::stage_edit::look::{is_object, object_ground};
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::sculpt::{self, FULL, Falloff, Index, Reach};
+use rc2k_program::editor::mode::HostEdits;
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -296,9 +297,16 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
 
 /// A stroke begun at the mouse.
 fn begin(ui: &Ui, screen: &Screen, editor: &mut Editor) {
-    if editor.program.is_some() {
+    if editor.program.is_some() && !editor.mode_takes(HostEdits::MOVE_CORNERS) {
         editor.refuse(
             "not sculpted: a course a mod's program builds is changed by the mode's own entries, not by moving its points",
+        );
+        return;
+    }
+    if editor.settling.is_some() {
+        // A stroke is measured from the ground as it is shown: the last one's entries are not yet.
+        editor.refuse(
+            "not sculpted: the course is still being made with the last edit, wait a moment",
         );
         return;
     }
@@ -478,6 +486,11 @@ pub(super) fn release(editor: &mut Editor) {
     targets.sort_unstable_by_key(|&(p, _)| p);
     if targets.is_empty() {
         editor.message = "not sculpted: the stroke moved nothing".to_owned();
+        return;
+    }
+    if editor.mode_takes(HostEdits::MOVE_CORNERS) {
+        // A mod's program builds the course: the stroke is entries of its document.
+        super::host_edits::sculpted(editor, &targets);
         return;
     }
     let count = targets.len();

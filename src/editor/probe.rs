@@ -83,6 +83,8 @@ pub enum Request {
     /// The objects standing on the course: face, kind, turn (degrees), place (metres) and where
     /// on the window; the nearest to the camera first, of one kind when it is given.
     Objects(Option<u32>, usize),
+    /// The scene's object slot: the kind loaded into it and how many faces its model has.
+    Slot(u32),
     /// The scene's faces against the editor's: how many show another look (type, textures, switches,
     /// lights, opacities) or other corners than the editor's image has, and the first few.
     Scene,
@@ -214,9 +216,14 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             };
             Ok(Request::Objects(only, most))
         }
+        Some("slot") => words
+            .get(1)
+            .and_then(|w| w.parse().ok())
+            .map(Request::Slot)
+            .ok_or_else(|| "an object slot's number expected".to_owned()),
         Some("scene") => Ok(Request::Scene),
         _ => Err(
-            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | scene | info"
+            "cam X Y Z YAW PITCH | at X Y Z | ray X Y | pick X Y | below X Z | near X Z R | gaps X Z R | point N | face N | fades | car | sound | checkpoint N | sections | object KIND | objects [KIND|all [COUNT]] | slot N | scene | info"
                 .to_owned(),
         ),
     }
@@ -410,14 +417,34 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             let table = editor.texture_table();
             let kind = |t: u16| table.get(usize::from(t)).copied().unwrap_or(0);
             let (first, second) = (texture_of(bytes), second_texture_of(bytes));
+            // The scene's own record of a marker, to set beside the image's.
+            let record = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
+            let marker = if bytes[0] == 0xFF {
+                let scene = editor.scene_face(*n).and_then(|at| {
+                    crate::race::course_places::face_field::<[u8; 0x40]>(
+                        o.race.course.reads(),
+                        at,
+                        0,
+                    )
+                    .ok()
+                });
+                format!(
+                    " [image {}] [scene {}]",
+                    record(&bytes[..0x40]),
+                    scene.map_or_else(|| "none".to_owned(), |s| record(&s))
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) switches {:#06x}: {}",
+                "face {n} type {:#x} texture {first} (kind {}) second {second} (kind {}) switches {:#06x} lights {:?}: {}",
                 bytes[0],
                 kind(first),
                 kind(second),
                 rc2k_core::stage_edit::image::switches(bytes),
+                &bytes[0x14..0x18],
                 corners.join("; ")
-            )
+            ) + &marker
         }
         Request::Choose(kind) => {
             super::browser::choose_game_texture(editor, *kind);
@@ -488,6 +515,15 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         }
         Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),
         Request::Sections => super::sections_ui::describe(editor),
+        Request::Slot(slot) => {
+            let slot = *slot as usize;
+            let kinds = o.scene.objects.tables.borrow().object_kinds;
+            let faces = o.scene.objects.slots.borrow().face_counts;
+            match (kinds.get(slot), faces.get(slot)) {
+                (Some(kind), Some(faces)) => format!("slot {slot}: kind {kind}, {faces} faces"),
+                _ => format!("slot {slot} is past the scene's 256"),
+            }
+        }
         Request::Scene => scene_against_image(o, editor),
         Request::Fades => {
             let table = editor.texture_table();

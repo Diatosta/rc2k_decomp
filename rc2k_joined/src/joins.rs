@@ -130,6 +130,8 @@ struct JoinText {
     #[serde(default)]
     lay: Vec<Spanned<join_edit::LayText>>,
     #[serde(default)]
+    sculpt: Vec<Spanned<join_edit::SculptText>>,
+    #[serde(default)]
     texture_add: Vec<Spanned<join_edit::TextureAddText>>,
 }
 
@@ -678,6 +680,10 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             l.get_ref().edit().map_err(|w| bad("a face laid", w))?;
             entries.push(Entry::Lay(l.get_ref().clone()));
         }
+        for s in &join.sculpt {
+            s.get_ref().edit().map_err(|w| bad("a sculpt", w))?;
+            entries.push(Entry::Sculpt(s.get_ref().clone()));
+        }
         for t in &join.texture_add {
             t.get_ref().edit().map_err(|w| bad("a texture added", w))?;
             entries.push(Entry::TextureAdd(t.get_ref().clone()));
@@ -1017,6 +1023,10 @@ pub fn plan(
             let l = line_of(source, t.span().start);
             out.edits.push(edit(l, t.get_ref().edit())?);
         }
+        for t in &join.sculpt {
+            let l = line_of(source, t.span().start);
+            out.edits.push(edit(l, t.get_ref().edit())?);
+        }
         for t in &join.texture_add {
             let l = line_of(source, t.span().start);
             out.edits.push(edit(l, t.get_ref().edit())?);
@@ -1054,6 +1064,7 @@ pub fn plan(
                 | join_edit::Edit::TextureAdd { .. }
                 | join_edit::Edit::FacesOver { .. }
                 | join_edit::Edit::Lay { .. }
+                | join_edit::Edit::Sculpt { .. }
         ) || e.edit.names_object()
     }) {
         out.edits.sort_by_key(|e| e.line);

@@ -180,6 +180,9 @@ pub enum HostEditIn {
     /// A texture of the game's table (by its kind) added to the course's table, with a record of its
     /// own or not.
     TextureAdd { kind: u32, record: Option<String> },
+    /// Ground a Sculpt stroke raised or lowered: every point of the course at each place goes up
+    /// (down: negative) by its distance, in course units.
+    Sculpted { moves: Vec<SculptedPlace> },
 }
 
 /// The corner order that leaves a face's order as it is.
@@ -193,10 +196,19 @@ pub struct PlacedFace {
     pub second_order: u8,
 }
 
+/// A place a Sculpt stroke moved ground at (course units) and how far up it moved it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SculptedPlace {
+    pub at: [i32; 3],
+    pub dy: i32,
+}
+
 /// The most faces, and the most objects, one host edit holds (a call may make
 /// `limits::MAX_EDITOR_OPS` ops, a group counting its ops).
 pub const MOST_LAID: usize = 64;
 pub const MOST_OBJECTS: usize = 64;
+/// The most places one `Sculpted` edit holds.
+pub const MOST_SCULPTED: usize = 4096;
 /// The most corners of a face and the bytes of a record.
 const LAID_CORNERS: usize = 4;
 const RECORD_BYTES: usize = 64;
@@ -342,6 +354,12 @@ impl TranslateIn {
                 out.bool(turn.is_some()).i32(turn.unwrap_or(0));
                 write_places(out, at);
             }
+            HostEditIn::Sculpted { moves } => {
+                out.u8(15).count(moves.len());
+                for m in moves {
+                    out.i32(m.at[0]).i32(m.at[1]).i32(m.at[2]).i32(m.dy);
+                }
+            }
         }
     }
 
@@ -474,6 +492,21 @@ impl TranslateIn {
                     turn: turned.then_some(turn),
                     at: read_places(f)?,
                 }
+            }
+            15 => {
+                let n = usize::from(f.u16()?);
+                if n > MOST_SCULPTED || n * 16 > f.left() {
+                    return None;
+                }
+                let moves = (0..n)
+                    .map(|_| {
+                        Some(SculptedPlace {
+                            at: [f.i32()?, f.i32()?, f.i32()?],
+                            dy: f.i32()?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                HostEditIn::Sculpted { moves }
             }
             _ => return None,
         };
@@ -943,6 +976,20 @@ mod tests {
                     skins: vec![[18, 311]],
                     pictures: vec![129, 130],
                 }),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Sculpted {
+                    moves: vec![
+                        SculptedPlace {
+                            at: [1, 2, 3],
+                            dy: -65_536,
+                        },
+                        SculptedPlace {
+                            at: [-4, 5, 6],
+                            dy: 7,
+                        },
+                    ],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::ObjectsAway {

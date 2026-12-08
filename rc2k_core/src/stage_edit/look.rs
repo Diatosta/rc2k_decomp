@@ -213,6 +213,19 @@ const EXTRA_SLOTS: [std::ops::RangeInclusive<u8>; 6] = [
     0xFB..=0xFB,
 ];
 
+/// Whether object slot `slot` is one of the slots past the game's own (past `0x64`) that a built
+/// course's objects borrow from the blocks of cars the race does not hold: such an object stands on
+/// the course like any other and has no car.
+pub fn is_borrowed_slot(slot: u32) -> bool {
+    slot > LAST_DESCRIBED_SLOT
+        && EXTRA_SLOTS
+            .iter()
+            .any(|slots| u8::try_from(slot).is_ok_and(|s| slots.contains(&s)))
+}
+
+/// The last object slot the game's own courses draw a described object from.
+pub const LAST_DESCRIBED_SLOT: u32 = 0x64;
+
 /// Whether a record is an object standing on the course.
 pub fn is_object(face: &FaceBytes) -> bool {
     face[0] == MARKER
@@ -356,5 +369,16 @@ mod tests {
         let triangle = AddedFace::new(look, [10, 11, 12, 12], Some(&bytes));
         assert!(triangle.is_triangle());
         assert_eq!(triangle.lights, face.lights);
+    }
+
+    #[test]
+    fn the_slots_a_built_course_borrows_are_the_ones_past_the_games_own_drawn_range() {
+        for slot in [0xAB, 0xBF, 0xD3, 0xE7, 0xFB] {
+            assert!(is_borrowed_slot(slot), "{slot:#x}");
+        }
+        // Slots the game's own objects (and the table's extension below the cars) use are not.
+        for slot in [0, 0x37, 0x41, 0x4F, 0x50, 0x64, 0xAA, 0xAC, 0x100] {
+            assert!(!is_borrowed_slot(slot), "{slot:#x}");
+        }
     }
 }

@@ -11,8 +11,8 @@ use crate::Direction;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText, Side,
-    TextureAddText, TextureText,
+    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText,
+    SculptText, Side, TextureAddText, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -44,7 +44,8 @@ pub const KIND_FACES_OVER: u16 = 13;
 pub const KIND_CORNER_OPACITY: u16 = 14;
 pub const KIND_OBJECT: u16 = 15;
 pub const KIND_LAY: u16 = 16;
-pub const KIND_TEXTURE_ADD: u16 = 17;
+pub const KIND_SCULPT: u16 = 17;
+pub const KIND_TEXTURE_ADD: u16 = 18;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -116,6 +117,10 @@ const MOST_TEXTURE_KIND: i32 = 1 << 24;
 /// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
 const CORNER_CHARS: u16 = 250;
+/// A sculpt entry's text is cut into fields of this many characters: up to `MOST_SCULPT_FIELDS`
+/// of them (`sculpt_edit::MOST_CHARS` characters all told).
+const SCULPT_FIELD_CHARS: u16 = 250;
+const MOST_SCULPT_FIELDS: usize = 12;
 /// The most corners a merge entry joins, and so the most places the join editor merges at once
 /// (each place takes one of the 16 questions a call may ask, with the few others it needs).
 pub const MOST_MERGED: usize = 12;
@@ -566,6 +571,26 @@ fn build_kinds() -> Vec<EntryKind> {
             .collect(),
         ),
         kind(
+            KIND_SCULPT,
+            "Ground sculpted",
+            after,
+            0,
+            F_CORNERS
+                .iter()
+                .take(MOST_SCULPT_FIELDS)
+                .enumerate()
+                .map(|(i, tag)| {
+                    field(
+                        *tag,
+                        &format!("data{}", i + 1),
+                        &format!("Moves (part {})", i + 1),
+                        text(SCULPT_FIELD_CHARS),
+                        i == 0,
+                    )
+                })
+                .collect(),
+        ),
+        kind(
             KIND_CORNER_LIGHT,
             "Light of corners",
             after,
@@ -748,6 +773,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::CornerOpacity(_) => KIND_CORNER_OPACITY,
         Entry::Object(_) => KIND_OBJECT,
         Entry::Lay(_) => KIND_LAY,
+        Entry::Sculpt(_) => KIND_SCULPT,
         Entry::TextureAdd(_) => KIND_TEXTURE_ADD,
     }
 }
@@ -768,6 +794,7 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_CORNER_OPACITY
             | KIND_OBJECT
             | KIND_LAY
+            | KIND_SCULPT
             | KIND_TEXTURE_ADD
     )
 }
@@ -1225,6 +1252,22 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((F_PICTURES, Value::Text(words.join(" "))));
             }
         }
+        Entry::Sculpt(s) => {
+            let fields = s.data.len().div_ceil(usize::from(SCULPT_FIELD_CHARS));
+            if fields > MOST_SCULPT_FIELDS {
+                return Err("the text of a sculpt entry is longer than its fields".to_owned());
+            }
+            // The text is base64 (ASCII): cut anywhere.
+            for (tag, part) in F_CORNERS
+                .iter()
+                .zip(s.data.as_bytes().chunks(usize::from(SCULPT_FIELD_CHARS)))
+            {
+                v.push((
+                    *tag,
+                    Value::Text(String::from_utf8_lossy(part).into_owned()),
+                ));
+            }
+        }
         Entry::Lay(l) => {
             v.push((F_RECORD, Value::Text(l.record.clone())));
             if l.texture != 0 {
@@ -1568,6 +1611,12 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             };
             entry.edit()?;
             Entry::TextureAdd(entry)
+        }
+        KIND_SCULPT => {
+            let data: String = corner_texts(v, MOST_SCULPT_FIELDS).concat();
+            let sculpt = SculptText { data };
+            sculpt.edit()?;
+            Entry::Sculpt(sculpt)
         }
         other => return Err(format!("no kind {other}")),
     };
@@ -2130,9 +2179,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_seventeen_with_unique_numbers_and_tags() {
+    fn the_kinds_are_eighteen_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 17);
+        assert_eq!(kinds.len(), 18);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2142,7 +2191,30 @@ mod tests {
         }
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.dedup();
-        assert_eq!(ids.len(), 17);
+        assert_eq!(ids.len(), 18);
+    }
+
+    #[test]
+    fn a_sculpt_entry_of_the_longest_text_round_trips_through_its_fields() {
+        use crate::sculpt_edit::{self, MOST_CHARS, SculptMove, split};
+        let moves: Vec<SculptMove> = (0..2000)
+            .map(|k| SculptMove {
+                key: [1000 + 37 * k, 5000 - 11 * k, -2000 + 53 * (k % 7)],
+                dy: 65_536 * (k % 5) - 70_000,
+            })
+            .collect();
+        for run in split(&moves, MOST_CHARS) {
+            let doc = DocEntry {
+                join: 41,
+                entry: Entry::Sculpt(SculptText {
+                    data: sculpt_edit::encode(&run),
+                }),
+            };
+            let (id, payload) = encode(&doc).expect("an entry that fits its payload");
+            assert_eq!(id, KIND_SCULPT);
+            assert!(is_after_build(id));
+            assert_eq!(decode(id, &payload).unwrap(), doc);
+        }
     }
 
     #[test]
