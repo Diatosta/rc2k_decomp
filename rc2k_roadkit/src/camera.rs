@@ -19,7 +19,7 @@ use super::course::{
 };
 use super::inspect::point_triangle_distance;
 use super::land::Land;
-use std::collections::{HashMap, HashSet};
+use crate::cheap::{Map as HashMap, Set as HashSet};
 use std::ops::Range;
 
 /// The metres of route beyond a road's ends whose checkpoints are looked after: the farthest a
@@ -180,12 +180,12 @@ impl Solids {
         }
         let mut solids = Solids {
             tris: Vec::new(),
-            squares: HashMap::new(),
+            squares: HashMap::default(),
             land: Land::default(),
             made_land: Land::default(),
         };
         // The faces' places in the plan, kept in squares to find the route's neighbours quickly.
-        let mut near_route: HashSet<(i32, i32)> = HashSet::new();
+        let mut near_route: HashSet<(i32, i32)> = HashSet::default();
         let steps = (reach / SQUARE).ceil() as i32;
         for p in route {
             let (cx, cz) = (square_of(p[0]), square_of(p[2]));
@@ -251,7 +251,7 @@ impl Solids {
     fn along(&self, a: V, b: V) -> Vec<u32> {
         let len = flat_distance(a, b);
         let steps = ((len / (SQUARE / 4.0)).ceil() as usize).max(1);
-        let mut seen: HashSet<(i32, i32)> = HashSet::new();
+        let mut seen: HashSet<(i32, i32)> = HashSet::default();
         let mut ids: Vec<u32> = Vec::new();
         for s in 0..=steps {
             let t = s as f64 / steps as f64;
@@ -538,7 +538,7 @@ impl Mending<'_> {
 /// The most common bytes of the faces of a marker kind, with the place and the named face left
 /// open: what a camera laid is copied from.
 fn template(image: &CourseImage, kind: u8) -> Option<FaceBytes> {
-    let mut counts: HashMap<FaceBytes, (usize, usize)> = HashMap::new();
+    let mut counts: HashMap<FaceBytes, (usize, usize)> = HashMap::default();
     for (n, face) in image.faces.iter().enumerate() {
         if is_marker(face, kind) {
             let mut bytes = *face;
@@ -576,7 +576,7 @@ pub fn lay(
     let whole = Route { places, along };
     let templates = SETS.map(|spec| template(image, spec.kind));
     let mut report = Report::default();
-    let mut gone: HashSet<usize> = HashSet::new();
+    let mut gone: HashSet<usize> = HashSet::default();
     let mut laid: Vec<(usize, Camera, usize)> = Vec::new();
     for road in roads {
         if road.is_empty() {

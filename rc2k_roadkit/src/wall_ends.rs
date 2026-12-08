@@ -7,7 +7,7 @@
 use super::course::{CourseImage, UNIT, dword, is_geometry};
 use super::inspect::{self, Metres, UPRIGHT_BELOW};
 use super::maths;
-use std::collections::{HashMap, HashSet};
+use crate::cheap::{Map as HashMap, Set as HashSet};
 
 /// The least height, in metres, of an upright face of a wall of trees: hedges and fences end where
 /// they end.
@@ -60,7 +60,7 @@ impl FootGrid {
 
     /// The grid of the feet `keep` says yes to.
     fn of(feet: &[Foot], keep: impl Fn(&Foot) -> bool) -> Self {
-        let mut cells: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        let mut cells: HashMap<[i64; 2], Vec<usize>> = HashMap::default();
         for (n, foot) in feet.iter().enumerate().filter(|(_, f)| keep(f)) {
             let [p, q] = foot.ends;
             for x in Self::cell(p[0].min(q[0]))..=Self::cell(p[0].max(q[0])) {
@@ -121,7 +121,7 @@ fn way(from: Metres, to: Metres) -> (f64, f64) {
 /// The feet of the tall upright faces of the image, one for each place on the plan (a stack's rows
 /// have the one foot).
 fn feet(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> Vec<Foot> {
-    let mut seen: HashSet<([i64; 2], [i64; 2])> = HashSet::new();
+    let mut seen: HashSet<([i64; 2], [i64; 2])> = HashSet::default();
     let mut feet = Vec::new();
     for n in 0..image.faces.len() {
         if !is_geometry(&image.faces[n]) {
@@ -167,7 +167,7 @@ fn feet(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> Vec<Foot> {
 pub fn close_wall_ends(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Closed {
     let feet = feet(image, &mine);
     // How many walls end at each place.
-    let mut count: HashMap<[i64; 2], usize> = HashMap::new();
+    let mut count: HashMap<[i64; 2], usize> = HashMap::default();
     for foot in &feet {
         for end in foot.ends {
             *count.entry(plan_key(end)).or_default() += 1;
@@ -209,7 +209,7 @@ pub fn close_wall_ends(image: &mut CourseImage, mine: impl Fn(usize) -> bool) ->
         }
     }
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut taken: HashSet<[i64; 2]> = HashSet::new();
+    let mut taken: HashSet<[i64; 2]> = HashSet::default();
     let stage_points = stage_points_of(image, &mine);
     let mut closed = Closed::default();
     for (_, end, stage) in pairs {
@@ -252,7 +252,7 @@ fn move_end(
     to: Metres,
 ) -> usize {
     let key = plan_key(end);
-    let mut moved: HashSet<usize> = HashSet::new();
+    let mut moved: HashSet<usize> = HashSet::default();
     for n in 0..image.faces.len() {
         if !mine(n) || !is_geometry(&image.faces[n]) {
             continue;
@@ -403,7 +403,7 @@ pub fn join_walls(
     for pass in 0..3 {
         let own = |n: usize| owned[n];
         let feet = feet(image, &own);
-        let mut count: HashMap<[i64; 2], usize> = HashMap::new();
+        let mut count: HashMap<[i64; 2], usize> = HashMap::default();
         for foot in &feet {
             for end in foot.ends {
                 *count.entry(plan_key(end)).or_default() += 1;
@@ -559,7 +559,7 @@ pub fn join_walls(
                     }
                 }
                 pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let mut taken: HashSet<[i64; 2]> = HashSet::new();
+                let mut taken: HashSet<[i64; 2]> = HashSet::default();
                 for (_, free, end, _) in pairs {
                     if !taken.insert(plan_key(free)) || !taken.insert(plan_key(end)) {
                         continue;

@@ -227,11 +227,19 @@ fn stage_shift(
 }
 
 /// How far `at` is from the line through the points `route` (the nearest point of its segments).
+#[cfg(test)]
 fn route_distance(route: &[(f64, f64)], at: (f64, f64)) -> f64 {
+    let all: Vec<usize> = (0..route.len().saturating_sub(1)).collect();
+    route_distance_among(route, &all, at)
+}
+
+/// `route_distance` looking only at the segments `among` (numbered by their first point). The
+/// answer is the same as long as `among` holds the nearest one (`segments_near`).
+fn route_distance_among(route: &[(f64, f64)], among: &[usize], at: (f64, f64)) -> f64 {
     let to = |p: (f64, f64)| maths::hypot(at.0 - p.0, at.1 - p.1);
     let mut best = route.first().map_or(f64::INFINITY, |&p| to(p));
-    for pair in route.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
+    for &k in among {
+        let (a, b) = (route[k], route[k + 1]);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let long = dx * dx + dy * dy;
         let t = if long > 0.0 {
@@ -243,6 +251,51 @@ fn route_distance(route: &[(f64, f64)], at: (f64, f64)) -> f64 {
     }
     best
 }
+
+/// A rectangle of the plane: left, top, right, bottom.
+type Rect = [f64; 4];
+
+/// The segments of `route` (of those `among`, or all) that can be the nearest to a place in `rect`:
+/// every segment that lies no farther from the rectangle than the farthest corner of the
+/// rectangle is from some point of the route, with a little to spare. A place of the rectangle is
+/// no farther from the route than that corner is from the point, so a segment left out is farther
+/// from every place of it than the route itself is.
+fn segments_near(route: &[(f64, f64)], among: Option<&[usize]>, rect: Rect) -> Vec<usize> {
+    /// Metres to spare for the rounding of the distances.
+    const SPARE: f64 = 1e-6;
+    let segments = route.len().saturating_sub(1);
+    let all: Vec<usize>;
+    let among = match among {
+        Some(list) => list,
+        None => {
+            all = (0..segments).collect();
+            &all
+        }
+    };
+    let farthest = |p: (f64, f64)| {
+        let dx = (p.0 - rect[0]).abs().max((p.0 - rect[2]).abs());
+        let dy = (p.1 - rect[1]).abs().max((p.1 - rect[3]).abs());
+        maths::hypot(dx, dy)
+    };
+    let bound = among
+        .iter()
+        .map(|&k| farthest(route[k]).min(farthest(route[k + 1])))
+        .fold(f64::INFINITY, f64::min);
+    among
+        .iter()
+        .copied()
+        .filter(|&k| {
+            let (a, b) = (route[k], route[k + 1]);
+            let gap = |lo: f64, hi: f64, from: f64, to: f64| (lo - to).max(from - hi).max(0.0);
+            let dx = gap(a.0.min(b.0), a.0.max(b.0), rect[0], rect[2]);
+            let dy = gap(a.1.min(b.1), a.1.max(b.1), rect[1], rect[3]);
+            maths::hypot(dx, dy) <= bound + SPARE
+        })
+        .collect()
+}
+
+/// How many tiles a side the blocks are that the nearest segments are first narrowed to.
+const BLOCK_TILES: usize = 8;
 
 /// The pixels a road's picture counts nearer its road than a stage's picture counts its route
 /// where they overlap, so the road's own picture wins along it.
@@ -459,10 +512,48 @@ pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, Bui
         })
         .collect();
     let mut table = TileMap::sized(width as usize, height as usize);
+    // The routes and the roads' paths, and for each block of tiles the segments of each that can
+    // be nearest to a pixel in it.
+    let polylines: Vec<&[(f64, f64)]> = routes
+        .iter()
+        .chain(&road_paths)
+        .map(Vec::as_slice)
+        .collect();
+    let mut blocks: HashMap<(usize, usize), Vec<Vec<usize>>> = HashMap::new();
     for &(ty, tx) in &wanted {
         let mut pixels = [[0u8; 3]; TILE * TILE];
         let mut any = false;
         let on_road = road_tiles.get(&(tx, ty));
+        // The segments of each route that can be nearest to a pixel of the tile (narrowed from
+        // those of the block of tiles it is in).
+        let rect = |size: usize, x: usize, y: usize| -> Rect {
+            let (x0, y0) = (
+                (x * size) as f64 - to_table.0 as f64,
+                (y * size) as f64 - to_table.1 as f64,
+            );
+            [x0, y0, x0 + (size - 1) as f64, y0 + (size - 1) as f64]
+        };
+        let block = blocks
+            .entry((tx / BLOCK_TILES, ty / BLOCK_TILES))
+            .or_insert_with(|| {
+                let rect = rect(TILE * BLOCK_TILES, tx / BLOCK_TILES, ty / BLOCK_TILES);
+                polylines
+                    .iter()
+                    .map(|line| segments_near(line, None, rect))
+                    .collect()
+            });
+        let tile_rect = rect(TILE, tx, ty);
+        let near_of = |line: usize| segments_near(polylines[line], Some(&block[line]), tile_rect);
+        let stage_segments: Vec<Vec<usize>> = (0..routes.len()).map(near_of).collect();
+        let road_segments: Vec<Vec<usize>> = (0..road_paths.len())
+            .map(|r| {
+                if on_road.is_some() {
+                    near_of(routes.len() + r)
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect();
         for j in 0..TILE {
             for i in 0..TILE {
                 let rally = (
@@ -478,14 +569,14 @@ pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, Bui
                         continue;
                     };
                     if p.iter().map(|&c| u32::from(c)).sum::<u32>() > BLACK {
-                        layers.push((p, route_distance(&routes[k], at)));
+                        layers.push((p, route_distance_among(&routes[k], &stage_segments[k], at)));
                     }
                 }
                 for &(r, n) in on_road.map_or(&[][..], Vec::as_slice) {
                     let picture = &pictures[r];
                     let cols = picture.w / TILE;
                     let (cx, cy) = (n % cols, n / cols);
-                    let near = route_distance(&road_paths[r], at);
+                    let near = route_distance_among(&road_paths[r], &road_segments[r], at);
                     if near < ROAD_REACH {
                         layers.push((
                             picture.rgb[(cy * TILE + j) * picture.w + cx * TILE + i],
@@ -798,6 +889,40 @@ mod tests {
             path,
             first_checkpoint: first,
             treed: (0.3, 0.8),
+        }
+    }
+
+    #[test]
+    fn the_segments_kept_for_a_rectangle_give_every_place_in_it_the_same_distance() {
+        // A wandering route and rectangles of two sizes, the narrowing done as the map does it
+        // (a block first, then a tile of it); the places are whole pixels.
+        let mut seed = 12345u64;
+        let mut next = move |most: f64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as f64 / f64::from(1u32 << 31) * most
+        };
+        let route: Vec<(f64, f64)> = (0..300)
+            .scan((500.0, 500.0), |at, _| {
+                *at = (at.0 + next(40.0) - 20.0, at.1 + next(40.0) - 20.0);
+                Some(*at)
+            })
+            .collect();
+        for _ in 0..40 {
+            let (x, y) = (next(1000.0).floor(), next(1000.0).floor());
+            let block = [x, y, x + 127.0, y + 127.0];
+            let in_block = segments_near(&route, None, block);
+            let tile = [x + 16.0, y + 32.0, x + 31.0, y + 47.0];
+            let in_tile = segments_near(&route, Some(&in_block), tile);
+            assert!(in_tile.len() <= in_block.len());
+            for dy in 0..16 {
+                for dx in 0..16 {
+                    let at = (tile[0] + f64::from(dx), tile[1] + f64::from(dy));
+                    assert_eq!(
+                        route_distance_among(&route, &in_tile, at),
+                        route_distance(&route, at)
+                    );
+                }
+            }
         }
     }
 
