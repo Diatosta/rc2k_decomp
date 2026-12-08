@@ -59,7 +59,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
 - **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Lines tool's "the road" on a
-  stage not made with New stage (or one that has its road line already), the Sculpt tool on a course a mod's program builds, Save
+  stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
   on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
@@ -533,7 +533,7 @@ Apply). The Item panel's Tool section sets how:
   road); the switches *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
   one the car drives over: the scene's collision follows the moved points as for any moved face).
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
-  The right button or Escape gives up a stroke while it is held. A course a mod's program builds is changed by the mode's own entries and is not sculpted.
+  The right button or Escape gives up a stroke while it is held. In a mode of a mod that takes the editor's moves (the connected rally's join editor) a stroke is an entry of the mode's document, *Ground sculpted* (the places it moved and how far, in as many entries as the text of each holds, one undo step; a stroke of more than 4096 places is refused with the reason, a smaller circle does it); the objects on the ground follow as in any stage and the stroke is shown at once, the course made again from the entries a moment later. A stroke is not begun while the last one is still being made.
 
 **Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
 new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the
