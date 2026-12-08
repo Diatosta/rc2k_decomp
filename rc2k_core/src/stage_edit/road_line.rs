@@ -107,6 +107,11 @@ pub struct Road {
     /// road, laid with no route, which joins the roads it meets (`road_junction`).
     #[serde(default = "is_main_by_default", skip_serializing_if = "is_main")]
     pub main: bool,
+    /// For a stage with several roads: the looks the ground and the verge are laid with instead of
+    /// `ground` and `verge` (the same pictures laid from the world's x and z), so that the pieces
+    /// a junction cuts them into tile with the faces beside them without a squeezed picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_above: Option<(Look, Look)>,
 }
 
 fn is_main_by_default() -> bool {
@@ -127,6 +132,7 @@ impl Default for Road {
             verge_width: 4000,
             split_every: 240_000,
             main: true,
+            from_above: None,
         }
     }
 }
@@ -829,6 +835,11 @@ pub(super) fn lay(
     let cross: Vec<Cross> = (0..n)
         .map(|i| {
             let mut c = sections.at(along[i], stretch_middle(&along, i));
+            if let Some((_, verge)) = road.from_above
+                && c.verge == road.verge
+            {
+                c.verge = verge;
+            }
             let fade = plan.factors(along[i]);
             for (side, f) in c.sides.iter_mut().zip(fade) {
                 side.kerb *= f;
@@ -963,7 +974,7 @@ pub(super) fn lay(
         let a = side_of(ways[i]);
         let layout = cross_section(
             &cross[i],
-            road.ground,
+            road.from_above.map_or(road.ground, |a| a.0),
             inner[i],
             ground[i],
             rise[i] - f64::from(HEIGHT),

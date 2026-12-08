@@ -166,6 +166,66 @@ fn turned_road(editor: &mut Editor, road: Road) -> Road {
     }
 }
 
+/// `road` with its ground and verge laid from the world's x and z (`Road::from_above`), for a stage
+/// with several roads: the faces a junction cuts the ground into then tile with the ones beside them.
+fn laid_from_above(editor: &mut Editor, road: Road) -> Road {
+    let ground = above_look(editor, road.ground);
+    let verge = above_look(editor, road.verge);
+    Road {
+        from_above: Some((ground, verge)),
+        ..road
+    }
+}
+
+/// `look` with its picture laid from the world's x and z at about the scale it has on a face of a
+/// road's ground (16 by 8 metres); a texture laid so already is as it is.
+fn above_look(editor: &mut Editor, look: Look) -> Look {
+    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
+    use rc2k_core::stage_edit::placement;
+    let texture = look.texture;
+    let Some(record) = editor
+        .lines
+        .records
+        .iter()
+        .find(|(n, _)| *n == texture)
+        .map(|(_, r)| *r)
+    else {
+        return look;
+    };
+    if placement::pixels_per_metre(&record).is_some() {
+        return look;
+    }
+    let at = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
+    let corners = [at(0, 0), at(16, 0), at(0, 8), at(16, 8)];
+    let Some(here) = placement::pixels_here(look.kind & 7, corners, &record) else {
+        return look;
+    };
+    let record = Box::new(placement::with_mapping(
+        record,
+        placement::mapping_near(here).0,
+    ));
+    let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        return look;
+    };
+    let index = editor
+        .extras
+        .textures
+        .iter()
+        .position(|t| t.kind == kind && t.record.as_deref() == Some(&*record))
+        .unwrap_or_else(|| {
+            editor.extras.textures.push(ExtraTexture {
+                kind,
+                record: Some(record),
+                traits: Traits::default(),
+            });
+            editor.extras.textures.len() - 1
+        });
+    Look {
+        texture: (index + rc2k_core::race::faces::BYTE_TEXTURES) as u16,
+        ..look
+    }
+}
+
 /// The points of a road line with the road looks of their sections turned as `turned_road` does.
 fn turned_points(editor: &mut Editor, points: &[LinePoint]) -> Vec<LinePoint> {
     points
@@ -1275,6 +1335,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     let Spec::Road(road) = main_line.spec else {
         return;
     };
+    let several = roads.len() > 1;
     let now: Vec<(Line, Road)> = roads
         .iter()
         .filter_map(|l| {
@@ -1285,9 +1346,20 @@ fn apply_road(editor: &mut Editor, line: &Line) {
                 points: turned_points(editor, &l.points),
                 ..l.clone()
             };
-            Some((turned, turned_road(editor, r)))
+            let turned_r = turned_road(editor, r);
+            let turned_r = if several {
+                laid_from_above(editor, turned_r)
+            } else {
+                turned_r
+            };
+            Some((turned, turned_r))
         })
         .collect();
+    let new_ground = if several {
+        above_look(editor, road.ground)
+    } else {
+        road.ground
+    };
     let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
     let mut built = match road_line::build_stage(&for_build) {
         Ok(built) => built,
@@ -1317,7 +1389,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         None
     };
     let old_ground = was_main
-        .map(|was| was.ground)
+        .map(|was| was.from_above.map_or(was.ground, |a| a.0))
         .or_else(|| new_stage::looks_of(&editor.image).map(|(_, ground)| ground));
     let reference = before.clone().or_else(|| flat_reference(&editor.image));
     // What is not the stage as the player left it: faces taken away (not those a line cut: the line
@@ -1353,11 +1425,9 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         };
         let is_old_ground = |f: u32| match &ground_faces {
             Some(faces) if !faces.is_empty() => faces.contains(&f),
-            _ => editor
-                .image
-                .faces
-                .get(f as usize)
-                .is_some_and(|face| rc2k_core::stage_edit::look::Look::of(face) == road.ground),
+            _ => editor.image.faces.get(f as usize).is_some_and(|face| {
+                rc2k_core::stage_edit::look::Look::of(face) == old_ground.unwrap_or(road.ground)
+            }),
         };
         rc2k_core::stage_edit::sculpt::carry_heights(
             &editor.image,
@@ -1365,7 +1435,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             before.as_ref(),
             &old_ground.unwrap_or(road.ground),
             &mut built.image,
-            &road.ground,
+            &new_ground,
             rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
         )
     };
@@ -1374,7 +1444,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             &editor.image,
             &skip,
             &reference,
-            (old_ground, road.ground),
+            (old_ground, new_ground),
             &mut built.image,
         ),
         _ => road_carry::Carried {

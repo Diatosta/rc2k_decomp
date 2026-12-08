@@ -349,6 +349,7 @@ mod tests {
             verge_width: 3000,
             split_every: 240_000,
             main: true,
+            from_above: None,
         }
     }
 

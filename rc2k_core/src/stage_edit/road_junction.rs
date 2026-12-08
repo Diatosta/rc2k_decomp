@@ -11,8 +11,8 @@
 //!   the kerbs of both come down to nothing over the junction (`Plan`);
 //! - the faces of the two strips are then put together by claim: road over verge (and sidewalk) over
 //!   ground, and the host over the arm where both are of one kind; a face is cut to what no
-//!   claim of another road covers, so no place has two roads' faces over it (`resolve`). Ground
-//!   over ground is left to overlap, as the ground of two parts of one road does.
+//!   claim of another road covers, so no place has two faces of different roads over it
+//!   (`resolve`).
 //!
 //! A junction is laid where the host is level and near the stage's flat height, at an angle of at
 //! least `LEAST_ANGLE` degrees; anything else is refused with the reason. Everything is worked out
@@ -1033,7 +1033,7 @@ pub(super) fn resolve(laid: &[Laid], hosts: &[Vec<bool>]) -> Result<Resolved, Ed
     let mut claims: Vec<(usize, Vec<Vec<P2>>, [f64; 4])> = Vec::new();
     let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     for (k, e) in entries.iter().enumerate() {
-        if rank(e.band).is_none_or(|r| r == 0) {
+        if rank(e.band).is_none() {
             continue;
         }
         let polys = footprint(e.corners, &places.points);
@@ -1071,7 +1071,7 @@ pub(super) fn resolve(laid: &[Laid], hosts: &[Vec<bool>]) -> Result<Resolved, Ed
                     let (k, _, cb) = &claims[c];
                     let other = &entries[*k];
                     let wins = rank(other.band).is_some_and(|r| {
-                        r > my_rank || (r == my_rank && r > 0 && hosts[other.road][e.road])
+                        r > my_rank || (r == my_rank && hosts[other.road][e.road])
                     });
                     if other.road != e.road
                         && wins
