@@ -448,4 +448,16 @@ mod tests {
         assert_eq!(road.texture, 0x44);
         assert_eq!(ground.texture, 0x57);
     }
+
+    #[test]
+    fn the_game_can_make_pace_notes_for_a_flat_stage() {
+        for span in [LEAST_SPAN, 40, MOST_SPAN] {
+            let image = flat(spec(span)).unwrap();
+            assert_eq!(
+                super::super::check::pace_notes_work(&image),
+                Ok(()),
+                "{span}"
+            );
+        }
+    }
 }
