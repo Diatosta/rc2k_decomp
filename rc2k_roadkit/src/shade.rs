@@ -330,8 +330,18 @@ const ON_LINE: f64 = 0.02;
 /// How wide, in metres, the shade at a wall's foot fades out over: the stages' land is dark at the
 /// foot and as bright as the open land by about this far from it.
 const FADE_WIDTH: f64 = 4.0;
-/// The least land, in metres, a face has beyond the fade for it to be cut at the fade's line.
+/// How far a face's farthest corner must lie from a foot, in metres, for the face to be cut at the
+/// fade's line: open land that stays lit far beyond the fade. A narrower face (the ground between
+/// two tree walls, the strips beside one) is not cut: it is one face whose corners carry the shade,
+/// as the stages' own cells do, and the hand edits of a document (by the faces' places) still find
+/// it.
+const LEAST_CUT_FACE_WIDTH: f64 = 20.0;
+/// How far across the foot's line, in metres, a corner of a face may lie (a wall that bends under
+/// the face) for the face to be one side's.
 const LEAST_BAND: f64 = 1.0;
+/// The least width, in metres, of either piece of a cut (twice its area over its longest side): a
+/// cut that would leave a sliver is not made.
+const LEAST_PIECE_WIDTH: f64 = 1.0;
 /// The most cuts a face and its pieces take (a face a few feet cross is cut a few times).
 const MOST_CUTS_OF_A_FACE: u8 = 3;
 /// The longest side, in metres on the plan, a face may have to be cut: longer ones are the stage's
@@ -399,7 +409,7 @@ fn crosses(foot: &Foot3, corners: &[[f64; 3]]) -> bool {
 
 /// The pieces a land face's outline (corners in the order round it) is cut into by the line
 /// through a foot: the two sides, each at least a triangle, or `None` where the line leaves the
-/// face whole.
+/// face whole or would leave a sliver (`LEAST_PIECE_WIDTH`).
 fn cut_ring(
     ring: &[Vertex],
     foot: &Foot3,
@@ -444,12 +454,28 @@ fn cut_ring(
             pieces[1].push(cut);
         }
     }
-    (pieces[0].len() >= 3 && pieces[1].len() >= 3).then_some(pieces)
+    let whole = pieces.iter().all(|p| p.len() >= 3 && !is_sliver(p));
+    whole.then_some(pieces)
+}
+
+/// Whether a piece (corners in order round it) is a sliver: narrower than `LEAST_PIECE_WIDTH`,
+/// its width being twice its area over its longest side.
+fn is_sliver(piece: &[Vertex]) -> bool {
+    let n = piece.len();
+    let mut area = 0.0;
+    let mut longest = 0.0f64;
+    for i in 0..n {
+        let (a, b) = (piece[i].at, piece[(i + 1) % n].at);
+        area += a[0] * b[2] - b[0] * a[2];
+        longest = longest.max(maths::hypot(b[0] - a[0], b[2] - a[2]));
+    }
+    area.abs() < LEAST_PIECE_WIDTH * longest
 }
 
 /// The line at the fade's width (`FADE_WIDTH`) from a foot, on the side a land face lies on, when
 /// the face has a corner on the foot, lies wholly to one side of it, and runs on beyond the fade
-/// (by at least `LEAST_BAND`): the face is cut along it so that the shade has a band to fade over.
+/// (by at least `LEAST_CUT_FACE_WIDTH`): the face is cut along it so that the shade has a band to
+/// fade over.
 fn fade_line(foot: &Foot3, corners: &[[f64; 3]]) -> Option<Edge> {
     let on = |c: &[f64; 3]| {
         let (at, plan) = nearest(foot, *c);
@@ -468,7 +494,7 @@ fn fade_line(foot: &Foot3, corners: &[[f64; 3]]) -> Option<Edge> {
     if sides.iter().any(|&s| s * away < -LEAST_BAND) {
         return None;
     }
-    if away.abs() < FADE_WIDTH + LEAST_BAND {
+    if away.abs() < LEAST_CUT_FACE_WIDTH {
         return None;
     }
     let [a, b] = foot.ends;
@@ -915,6 +941,10 @@ mod tests {
     #[test]
     fn land_running_on_beyond_the_fade_is_cut_there_and_lit_beyond_it() {
         let mut image = walled(0xFF);
+        // Open land: z 8 to 28 from the foot, as far as a face must run to be cut.
+        for p in &mut image.points[10..12] {
+            p[2] = 28 * UNIT;
+        }
         let shaded = shade_feet(&mut image, |n| n >= 2);
         assert_eq!(shaded.split_faces, 1);
         assert_eq!(image.faces.len(), 4);
@@ -936,6 +966,41 @@ mod tests {
                 .filter(|c| (c.0 - 12.0).abs() < 1e-3)
                 .all(|c| c.1 == 0xFF)
         );
+    }
+
+    #[test]
+    fn land_between_walls_narrower_than_the_least_cut_width_stays_one_face() {
+        let mut image = walled(0xFF);
+        // Ground 19 m deep from the foot (the strip between two rows of walls): one face, its
+        // corners carry the shade.
+        for p in &mut image.points[10..12] {
+            p[2] = 27 * UNIT;
+        }
+        let shaded = shade_feet(&mut image, |n| n >= 2);
+        assert_eq!(shaded.split_faces, 0);
+        assert_eq!(image.faces.len(), 3);
+    }
+
+    #[test]
+    fn a_cut_that_would_leave_a_sliver_is_not_made() {
+        // A face whose far side runs 0.2 m past the fade's line: the piece beyond it is a sliver.
+        let vertex = |x: f64, z: f64| Vertex {
+            at: [x, 1.0, z],
+            point: 0,
+            light: 0xFF,
+            second_light: 0xFF,
+            opacity: 0,
+        };
+        let ring = [
+            vertex(0.0, 8.0),
+            vertex(8.0, 8.0),
+            vertex(8.0, 12.2),
+            vertex(0.0, 12.2),
+        ];
+        let foot = Foot3 {
+            ends: [[0.0, 1.0, 12.0], [8.0, 1.0, 12.0]],
+        };
+        assert!(cut_ring(&ring, &foot, None, || 0).is_none());
     }
 
     #[test]

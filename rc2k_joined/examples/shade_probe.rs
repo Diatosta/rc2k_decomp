@@ -25,7 +25,32 @@ impl Source for Files {
         } else if let Some(name) = key.strip_prefix("programs/joins/") {
             format!("{}/joins/{name}", self.programs)
         } else if std::env::var_os("INSTALL").is_some() {
-            format!("{}/{key}", self.record)
+            // The install's files, the names matched without regard to case; a stage's source
+            // course is the packed one.
+            let (key, packed) = match key.strip_prefix("srclvls/") {
+                Some(rest) => (format!("files/levels/{rest}.sq"), true),
+                None => (key.to_owned(), false),
+            };
+            let mut path = std::path::PathBuf::from(&self.record);
+            for part in key.split('/') {
+                let found = std::fs::read_dir(&path)
+                    .map_err(|_| ReadError::NotFound)?
+                    .flatten()
+                    .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))
+                    .ok_or(ReadError::NotFound)?;
+                path = found.path();
+            }
+            let bytes = std::fs::read(path).map_err(|_| ReadError::NotFound)?;
+            if !packed {
+                return Ok(bytes);
+            }
+            let dwords = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+            let mut buffer = vec![0u8; dwords * 4 + bytes.len() + 0x10];
+            buffer[..bytes.len()].copy_from_slice(&bytes);
+            let written = rc2k_core::files::packed::unpack(&mut buffer, bytes.len())
+                .map_err(|_| ReadError::NotFound)?;
+            buffer.truncate(written);
+            return Ok(buffer);
         } else {
             format!("{}/{}", self.record, key.replace('/', "__"))
         };
@@ -44,28 +69,88 @@ fn main() {
     };
     let target = a.get(2).map_or("wales_fwd", String::as_str);
     let (places, direction) = doc_entries::stages_of(target).unwrap();
-    let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+    let request = Request { places, direction };
+    let backward = direction == rc2k_joined::Direction::Backward;
+    // With DOC (a joins document of the editor's mode), the course is the two phases', and the
+    // entries the second phase leaves out are listed.
+    let doc = std::env::var("DOC").ok().map(|path| {
+        rc2k_joined::doc_entries::parse_document(&std::fs::read_to_string(path).unwrap()).unwrap()
+    });
+    let first_text = doc.as_ref().map_or_else(String::new, |d| {
+        rc2k_joined::doc_entries::joins_text(d, backward, |k| {
+            !rc2k_joined::doc_entries::is_after_build(k)
+        })
+    });
+    let built = program::build(&mut files, &request, &first_text).unwrap();
+    let mut doc_course: Option<Vec<u8>> = None;
+    if let Some(entries) = &doc {
+        let first = program::output(&built).unwrap();
+        let mut kept: Vec<u32> = (0..entries.len() as u32).collect();
+        let mut dropped = 0usize;
+        loop {
+            let list: Vec<_> = kept.iter().map(|&n| entries[n as usize].clone()).collect();
+            let text = rc2k_joined::doc_entries::joins_text_numbered(
+                &list,
+                &kept,
+                backward,
+                rc2k_joined::doc_entries::is_after_build,
+            );
+            let out = program::second_numbered(
+                &mut files,
+                &first,
+                &request,
+                &text,
+                program::Finish::Pack,
+            )
+            .unwrap();
+            let block = rc2k_program::block::Block::parse(&out).unwrap();
+            let parts = rc2k_program::built::Parts::read(&block).unwrap();
+            if parts.skipped.is_empty() {
+                println!("entries skipped in all: {dropped} of {}", entries.len());
+                doc_course = Some(
+                    block
+                        .required(rc2k_program::tags::course_builder::OUT_COURSE)
+                        .unwrap()
+                        .to_vec(),
+                );
+                break;
+            }
+            for s in &parts.skipped {
+                if dropped < 8 || std::env::var_os("ALL").is_some() {
+                    println!("skipped entry {}: {}", s.entry, s.reason);
+                }
+                dropped += 1;
+            }
+            kept.retain(|n| !parts.skipped.iter().any(|s| s.entry == *n));
+        }
+    }
     for line in built
         .report
         .lines()
         .iter()
-        .filter(|l| l.contains("tree walls"))
+        .filter(|l| l.contains("tree walls") || std::env::var_os("ALL").is_some())
     {
         println!("{line}");
     }
-    let image = CourseImage::parse(&built.course.file()).unwrap();
+    let image =
+        CourseImage::parse(&doc_course.clone().unwrap_or_else(|| built.course.file())).unwrap();
+    println!("faces {}", image.faces.len());
+    let origins: Vec<Option<rc2k_joined::course::Origin>> = if doc_course.is_some() {
+        Vec::new()
+    } else {
+        built.course.origins.clone()
+    };
     let made = |n: usize| {
-        built
-            .course
-            .origins
-            .get(n)
-            .copied()
-            .flatten()
-            .is_some_and(|o| o.stage == 0)
+        doc_course.is_some()
+            || origins
+                .get(n)
+                .copied()
+                .flatten()
+                .is_some_and(|o| o.stage == 0)
     };
     let mut feet: HashMap<(i32, i32), Vec<([f64; 4], bool)>> = HashMap::new();
     for n in 0..image.faces.len() {
-        let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
+        let Some(info) = inspect::describe(&image, &origins, n) else {
             continue;
         };
         if info.corners.len() != 4 || info.flatness.is_none_or(|f| f >= inspect::UPRIGHT_BELOW) {
@@ -95,7 +180,7 @@ fn main() {
     if let Ok(at) = std::env::var("POS") {
         let v: Vec<f64> = at.split(',').filter_map(|t| t.parse().ok()).collect();
         for n in 0..image.faces.len() {
-            let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
+            let Some(info) = inspect::describe(&image, &origins, n) else {
                 continue;
             };
             if info
@@ -129,7 +214,7 @@ fn main() {
     let mut count: BTreeMap<(bool, bool, bool, bool), usize> = BTreeMap::new();
     let mut shown: HashMap<(bool, bool), usize> = HashMap::new();
     for n in 0..image.faces.len() {
-        let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
+        let Some(info) = inspect::describe(&image, &origins, n) else {
             continue;
         };
         if !matches!(info.class, inspect::Class::Ground | inspect::Class::Scenery)
