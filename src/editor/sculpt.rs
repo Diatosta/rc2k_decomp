@@ -532,13 +532,11 @@ fn release_to_mode(editor: &mut Editor, base: &HashMap<u32, Point>, targets: &[(
             continue;
         };
         let raised = [from[0], from[1], from[2], to[1].saturating_sub(from[1])];
-        let in_ground = editor.users.of(point).iter().any(|&f| {
-            editor
-                .image
-                .faces
-                .get(f as usize)
-                .is_some_and(is_drawn)
-        });
+        let in_ground = editor
+            .users
+            .of(point)
+            .iter()
+            .any(|&f| editor.image.faces.get(f as usize).is_some_and(is_drawn));
         if object_points.contains(&point) {
             objects.push(raised);
         }
