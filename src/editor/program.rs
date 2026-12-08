@@ -104,6 +104,12 @@ pub struct Timing {
 }
 
 impl ProgramCourse {
+    /// Whether `image` (the course the editor holds) has faces or points the first phase's course
+    /// has not: what the second phase added.
+    pub fn is_grown_in(&self, image: &CourseImage) -> bool {
+        self.base.faces.len() < image.faces.len() || self.base.points.len() < image.points.len()
+    }
+
     pub fn new(
         mod_id: String,
         mode: String,

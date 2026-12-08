@@ -787,6 +787,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
+        hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),
         prefs_bytes: prefs_bytes(race),
         wall_solid: true,
@@ -814,8 +815,10 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         settling: None,
         follow_objects: Vec::new(),
         merge_picks: Vec::new(),
-        merge_ask: false,
+        merge_ask: None,
         merge_open: false,
+        merge_kind: rc2k_core::stage_edit::weld::MergeKind::Corners,
+        preview: Vec::new(),
         asks: super::state::Asks::default(),
         view_hidden: std::collections::BTreeSet::new(),
         wireframe: false,
@@ -868,7 +871,14 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
                 origins,
             ),
         };
+        // The opened course has the document's second phase applied, and the faces it adds (objects,
+        // faces laid by a tool) are past the first phase's cell lists: the scene is made again from
+        // the course the editor holds, which lists them.
+        let added = program.is_grown_in(&editor.image);
         editor.program = Some(program.with_tables(tables));
+        if added {
+            editor.reload = true;
+        }
         editor.message = format!(
             "the course of {} was built by the mod's program ({} faces)",
             request.target,
@@ -2089,7 +2099,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::panel::copy_picture(editor);
         }
         if pressed(key::J) && !mode_has_it {
-            editor.asks.merge = true;
+            editor.asks.merge = Some(if down(key::SHIFT) {
+                rc2k_core::stage_edit::weld::MergeKind::Pairs
+            } else {
+                rc2k_core::stage_edit::weld::MergeKind::Corners
+            });
         }
         if let Some(open) = &editor.modes.open
             && editor.grab.is_none()

@@ -168,7 +168,7 @@ pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 pub const EDITOR_FUEL_CODEC: u64 = 100_000_000;
 pub const EDITOR_MILLIS_CODEC: u32 = 2000;
 /// The most queries and bytes of answers one editor call, and one open session, may have.
-pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 16;
+pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 64;
 pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 1 << 20;
 pub const MAX_EDITOR_QUERIES_PER_OPEN: u32 = 4096;
 pub const MAX_EDITOR_QUERY_BYTES_PER_OPEN: usize = 64 << 20;

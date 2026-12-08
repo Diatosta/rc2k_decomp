@@ -191,7 +191,10 @@ impl Entry {
                 l.corner[0][1],
                 l.corner[0][2]
             ),
-            Entry::Sculpt(s) => format!("ground sculpted at {} point(s)", s.at.len()),
+            Entry::Sculpt(s) => match super::sculpt_edit::decode(&s.data) {
+                Ok(moves) => format!("ground sculpted at {} places", moves.len()),
+                Err(_) => "ground sculpted (the text is damaged)".to_owned(),
+            },
             Entry::Light(l) => format!(
                 "light {}, stage {} end, {}, {:.1} to {:.1} m",
                 l.value,

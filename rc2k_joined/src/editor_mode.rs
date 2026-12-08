@@ -62,8 +62,7 @@ pub fn mode() -> ModeSpec {
                 | HostEdits::HIDE
                 | HostEdits::MOVE_CORNERS
                 | HostEdits::ADD_FACES
-                | HostEdits::OBJECTS
-                | HostEdits::SCULPT,
+                | HostEdits::OBJECTS,
         ),
     }
 }

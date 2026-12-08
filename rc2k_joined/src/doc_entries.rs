@@ -11,8 +11,8 @@ use crate::Direction;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MOST_SCULPT_PLACES, MergeAt,
-    MergeText, QuadText, SculptText, Side, TextureText,
+    FacesSwitchesText, FacesTextureText, LayText, MOST_FACES, MergeAt, MergeText, QuadText,
+    SculptText, Side, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -99,10 +99,6 @@ pub const F_SKINS: u16 = 48;
 pub const F_PICTURES: u16 = 49;
 /// The kind of the picture over a face laid's own.
 pub const F_OVER_KIND: u16 = 50;
-/// The places a sculpting stroke raised are in the fields of `F_CORNERS` (`places1` ..), each a few
-/// places: `x y z raised-by` words in metres, `;` between the places (a place is up to 42 characters,
-/// and the game allows a text 256).
-const PLACES_PER_FIELD: usize = 5;
 /// How far from the origin an object may stand, in thousandths of a metre.
 const MOST_PLACE_MM: i32 = 30_000_000;
 /// The longest record text and pictures text.
@@ -113,6 +109,10 @@ const MOST_TEXTURE_KIND: i32 = 1 << 24;
 /// The most characters of a face's name and of a corner with its move (the game allows a text 256).
 const FACE_CHARS: u16 = 160;
 const CORNER_CHARS: u16 = 250;
+/// A sculpt entry's text is cut into fields of this many characters: up to `MOST_SCULPT_FIELDS`
+/// of them (`sculpt_edit::MOST_CHARS` characters all told).
+const SCULPT_FIELD_CHARS: u16 = 250;
+const MOST_SCULPT_FIELDS: usize = 12;
 /// The most corners a merge entry joins, and so the most places the join editor merges at once
 /// (each place takes one of the 16 questions a call may ask, with the few others it needs).
 pub const MOST_MERGED: usize = 12;
@@ -544,13 +544,14 @@ fn build_kinds() -> Vec<EntryKind> {
             0,
             F_CORNERS
                 .iter()
+                .take(MOST_SCULPT_FIELDS)
                 .enumerate()
                 .map(|(i, tag)| {
                     field(
                         *tag,
-                        &format!("places{}", i + 1),
-                        &format!("Places raised {}", i + 1),
-                        text(CORNER_CHARS),
+                        &format!("data{}", i + 1),
+                        &format!("Moves (part {})", i + 1),
+                        text(SCULPT_FIELD_CHARS),
                         i == 0,
                     )
                 })
@@ -1157,6 +1158,22 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((F_PICTURES, Value::Text(words.join(" "))));
             }
         }
+        Entry::Sculpt(s) => {
+            let fields = s.data.len().div_ceil(usize::from(SCULPT_FIELD_CHARS));
+            if fields > MOST_SCULPT_FIELDS {
+                return Err("the text of a sculpt entry is longer than its fields".to_owned());
+            }
+            // The text is base64 (ASCII): cut anywhere.
+            for (tag, part) in F_CORNERS
+                .iter()
+                .zip(s.data.as_bytes().chunks(usize::from(SCULPT_FIELD_CHARS)))
+            {
+                v.push((
+                    *tag,
+                    Value::Text(String::from_utf8_lossy(part).into_owned()),
+                ));
+            }
+        }
         Entry::Lay(l) => {
             v.push((F_RECORD, Value::Text(l.record.clone())));
             if l.texture != 0 {
@@ -1176,25 +1193,6 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             }
             for (tag, c) in F_CORNERS.iter().zip(&l.corner) {
                 v.push((*tag, Value::Text(format!("{} {} {}", c[0], c[1], c[2]))));
-            }
-        }
-        Entry::Sculpt(s) => {
-            let mut places: Vec<String> =
-                s.at.iter()
-                    .map(|[x, y, z, dy]| format!("{x} {y} {z} {dy}"))
-                    .collect();
-            places.extend(
-                s.objects
-                    .iter()
-                    .map(|[x, y, z, dy]| format!("o {x} {y} {z} {dy}")),
-            );
-            if places.len() > MOST_SCULPT_PLACES {
-                return Err(format!(
-                    "a sculpt entry holds {MOST_SCULPT_PLACES} places at most"
-                ));
-            }
-            for (tag, chunk) in F_CORNERS.iter().zip(places.chunks(PLACES_PER_FIELD)) {
-                v.push((*tag, Value::Text(chunk.join(";"))));
             }
         }
     }
@@ -1509,27 +1507,8 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             Entry::Lay(lay)
         }
         KIND_SCULPT => {
-            let (mut at, mut objects) = (Vec::new(), Vec::new());
-            for text in corner_texts(v, MOST_SCULPT_PLACES.div_ceil(PLACES_PER_FIELD))
-                .into_iter()
-                .flat_map(|field| field.split(';'))
-            {
-                let mut w = Words::new(text);
-                // An object's place begins with an `o`.
-                let object = w.peek_is("o");
-                if object {
-                    w.0.next();
-                }
-                let place = [
-                    w.float("x")?,
-                    w.float("y")?,
-                    w.float("z")?,
-                    w.float("raised by")?,
-                ];
-                w.done()?;
-                if object { &mut objects } else { &mut at }.push(place);
-            }
-            let sculpt = SculptText { at, objects };
+            let data: String = corner_texts(v, MOST_SCULPT_FIELDS).concat();
+            let sculpt = SculptText { data };
             sculpt.edit()?;
             Entry::Sculpt(sculpt)
         }
@@ -1952,13 +1931,6 @@ mod tests {
                 kind: OBJECT_KIND,
                 ..FaceRef::default()
             })),
-            e(Entry::Sculpt(SculptText {
-                at: vec![
-                    [100.5, 3.0, -20.25, 0.375],
-                    [1525.561, 49.529, 1379.258, -0.5],
-                ],
-                objects: vec![[1520.5, 50.125, 1378.0, 0.25]],
-            })),
             e(Entry::Lay(LayText {
                 corner: vec![
                     [0.0, 1.0, 2.0],
@@ -2111,35 +2083,26 @@ mod tests {
     }
 
     #[test]
-    fn a_full_sculpt_entry_fits_a_payload_and_a_bigger_one_is_refused() {
-        let place = [-29999.999, -29999.999, -29999.999, -199.999];
-        let full = SculptText {
-            at: vec![place; MOST_SCULPT_PLACES - 10],
-            objects: vec![place; 10],
-        };
-        let doc = DocEntry {
-            join: 41,
-            entry: Entry::Sculpt(full),
-        };
-        let (kind, payload) = encode(&doc).unwrap();
-        assert!(payload.len() <= rc2k_program::limits::MAX_ENTRY_PAYLOAD_BYTES);
-        let EntryKind { fields, .. } = kind_of(kind).unwrap();
-        for field in fields {
-            if let FieldType::Text { max_chars } = field.ty {
-                assert!(max_chars <= 256, "the game allows a text of 256 characters");
-            }
+    fn a_sculpt_entry_of_the_longest_text_round_trips_through_its_fields() {
+        use crate::sculpt_edit::{self, MOST_CHARS, SculptMove, split};
+        let moves: Vec<SculptMove> = (0..2000)
+            .map(|k| SculptMove {
+                key: [1000 + 37 * k, 5000 - 11 * k, -2000 + 53 * (k % 7)],
+                dy: 65_536 * (k % 5) - 70_000,
+            })
+            .collect();
+        for run in split(&moves, MOST_CHARS) {
+            let doc = DocEntry {
+                join: 41,
+                entry: Entry::Sculpt(SculptText {
+                    data: sculpt_edit::encode(&run),
+                }),
+            };
+            let (id, payload) = encode(&doc).expect("an entry that fits its payload");
+            assert_eq!(id, KIND_SCULPT);
+            assert!(is_after_build(id));
+            assert_eq!(decode(id, &payload).unwrap(), doc);
         }
-        assert_eq!(decode(kind, &payload).unwrap(), doc);
-        let over = SculptText {
-            at: vec![place; MOST_SCULPT_PLACES + 1],
-            objects: Vec::new(),
-        };
-        assert!(over.edit().is_err());
-        let far = SculptText {
-            at: vec![[0.0, 0.0, 0.0, 500.0]],
-            objects: Vec::new(),
-        };
-        assert!(far.edit().is_err());
     }
 
     #[test]

@@ -145,6 +145,13 @@ pub enum HostEditIn {
     /// The picked corner places merged: `place` is the menu's choice (0 at the first, 1 at the
     /// last, 2 at the middle).
     Merge { place: u8 },
+    /// The picked corner places (two rows of them) merged in pairs along the rows, as `Merge`'s
+    /// `place` says (0 at the row picked first, 1 at the other, 2 at the middle); the faces left
+    /// with no area are taken away.
+    MergePairs { place: u8 },
+    /// The strip of `faces` collapsed along its shorter edges, onto the top (0), the bottom (1)
+    /// or the middle (2) of each; the faces left with no area are taken away.
+    Collapse { place: u8, faces: Vec<u32> },
     /// The picked corner places moved by `by`, in the course's units.
     Move { by: [i32; 3] },
     /// What a tool that adds faces made (New face, New wall, the Lines tool): faces laid, faces of
@@ -169,23 +176,24 @@ pub enum HostEditIn {
         by: [i32; 3],
         turn: Option<i32>,
     },
-    /// A sculpting stroke: the heights of the ground's points changed. Each place (course units) is
-    /// named by where the point stands and holds how far it was raised (negative: lowered) as its
-    /// fourth number; `objects` are the same for the objects whose place rose or fell with the
-    /// ground.
-    Sculpt {
-        places: Vec<[i32; 4]>,
-        objects: Vec<[i32; 4]>,
-    },
+    /// Ground a Sculpt stroke raised or lowered: every point of the course at each place goes up
+    /// (down: negative) by its distance, in course units.
+    Sculpted { moves: Vec<SculptedPlace> },
+}
+
+/// A place a Sculpt stroke moved ground at (course units) and how far up it moved it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SculptedPlace {
+    pub at: [i32; 3],
+    pub dy: i32,
 }
 
 /// The most faces, and the most objects, one host edit holds (a call may make
 /// `limits::MAX_EDITOR_OPS` ops, a group counting its ops).
 pub const MOST_LAID: usize = 64;
 pub const MOST_OBJECTS: usize = 64;
-/// The most places of a sculpting stroke, and the most objects that rise or fall with it.
-pub const MOST_SCULPTED: usize = 1024;
-pub const MOST_SCULPTED_OBJECTS: usize = 128;
+/// The most places one `Sculpted` edit holds.
+pub const MOST_SCULPTED: usize = 4096;
 /// The most corners of a face and the bytes of a record.
 const LAID_CORNERS: usize = 4;
 const RECORD_BYTES: usize = 64;
@@ -274,6 +282,13 @@ impl TranslateIn {
             HostEditIn::Merge { place } => {
                 out.u8(9).u8(*place);
             }
+            HostEditIn::MergePairs { place } => {
+                out.u8(16).u8(*place);
+            }
+            HostEditIn::Collapse { place, faces } => {
+                out.u8(17).u8(*place);
+                write_ids(out, faces);
+            }
             HostEditIn::Move { by } => {
                 out.u8(10).i32(by[0]).i32(by[1]).i32(by[2]);
             }
@@ -315,10 +330,11 @@ impl TranslateIn {
                 out.bool(turn.is_some()).i32(turn.unwrap_or(0));
                 write_places(out, at);
             }
-            HostEditIn::Sculpt { places, objects } => {
-                out.u8(15);
-                write_raised(out, places);
-                write_raised(out, objects);
+            HostEditIn::Sculpted { moves } => {
+                out.u8(15).count(moves.len());
+                for m in moves {
+                    out.i32(m.at[0]).i32(m.at[1]).i32(m.at[2]).i32(m.dy);
+                }
             }
         }
     }
@@ -351,6 +367,11 @@ impl TranslateIn {
                 faces: read_ids(f)?,
             },
             9 => HostEditIn::Merge { place: f.u8()? },
+            16 => HostEditIn::MergePairs { place: f.u8()? },
+            17 => HostEditIn::Collapse {
+                place: f.u8()?,
+                faces: read_ids(f)?,
+            },
             10 => HostEditIn::Move {
                 by: [f.i32()?, f.i32()?, f.i32()?],
             },
@@ -421,10 +442,21 @@ impl TranslateIn {
                     at: read_places(f)?,
                 }
             }
-            15 => HostEditIn::Sculpt {
-                places: read_raised(f, MOST_SCULPTED)?,
-                objects: read_raised(f, MOST_SCULPTED_OBJECTS)?,
-            },
+            15 => {
+                let n = usize::from(f.u16()?);
+                if n > MOST_SCULPTED || n * 16 > f.left() {
+                    return None;
+                }
+                let moves = (0..n)
+                    .map(|_| {
+                        Some(SculptedPlace {
+                            at: [f.i32()?, f.i32()?, f.i32()?],
+                            dy: f.i32()?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                HostEditIn::Sculpted { moves }
+            }
             _ => return None,
         };
         Some(TranslateIn { edit })
@@ -535,23 +567,6 @@ fn read_places(f: &mut Fields<'_>) -> Option<Vec<[i32; 3]>> {
     }
     (0..n)
         .map(|_| Some([f.i32()?, f.i32()?, f.i32()?]))
-        .collect()
-}
-
-fn write_raised(out: &mut Out, places: &[[i32; 4]]) {
-    out.count(places.len());
-    for p in places {
-        out.i32(p[0]).i32(p[1]).i32(p[2]).i32(p[3]);
-    }
-}
-
-fn read_raised(f: &mut Fields<'_>, most: usize) -> Option<Vec<[i32; 4]>> {
-    let n = usize::from(f.u16()?);
-    if n > most || n * 16 > f.left() {
-        return None;
-    }
-    (0..n)
-        .map(|_| Some([f.i32()?, f.i32()?, f.i32()?, f.i32()?]))
         .collect()
 }
 
@@ -843,13 +858,16 @@ mod tests {
                 edit: HostEditIn::Merge { place: 2 },
             }),
             EditorCallIn::Translate(TranslateIn {
-                edit: HostEditIn::Move { by: [10, -20, 30] },
+                edit: HostEditIn::MergePairs { place: 1 },
             }),
             EditorCallIn::Translate(TranslateIn {
-                edit: HostEditIn::Sculpt {
-                    places: vec![[1, 2, 3, 4], [5, -6, 7, -8]],
-                    objects: vec![[9, 10, 11, 12]],
+                edit: HostEditIn::Collapse {
+                    place: 0,
+                    faces: vec![3, 4, 5],
                 },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Move { by: [10, -20, 30] },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Laid {
@@ -892,6 +910,20 @@ mod tests {
                     skins: vec![[18, 311]],
                     pictures: vec![129, 130],
                 }),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Sculpted {
+                    moves: vec![
+                        SculptedPlace {
+                            at: [1, 2, 3],
+                            dy: -65_536,
+                        },
+                        SculptedPlace {
+                            at: [-4, 5, 6],
+                            dy: 7,
+                        },
+                    ],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::ObjectsAway {

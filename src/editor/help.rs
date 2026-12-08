@@ -245,6 +245,10 @@ const TOPICS: [Topic; 16] = [
                     "merge the picked corners (a menu: at first, last, middle)",
                 ),
                 (
+                    "Ctrl+Shift+J",
+                    "merge two rows of picked corners in pairs (a menu)",
+                ),
+                (
                     "Ctrl+T",
                     "the face clicked last gives its picture to the other selected faces",
                 ),
@@ -291,6 +295,10 @@ const TOPICS: [Topic; 16] = [
             Block::Text(
                 "Picking corners: click the first corner and Shift+click the second (Shift+click adds more), press Ctrl+J and choose At first, At last or At middle (the end edges of two walls merge top with top, foot with foot).",
             ),
+            Block::Heading("Merge in pairs, collapse a strip"),
+            Block::Text(
+                "Ctrl+Shift+J merges two rows of picked corners in pairs (each corner of the row picked first meets the nearest of the other row; at least four corners, an even number); Collapse the faces (Edit section) collapses the shorter edges of a strip of picked faces. Both ask where the corners meet (onto one row or the top / bottom, or the middle), take away the faces left with no area and are one undo step. Hover the button or an entry to see the pairs as lines.",
+            ),
             Block::Heading("New faces and walls"),
             Block::Text(
                 "Pick the tool, click the ground for each corner or point, then make it (Enter); undo takes it away again. Taking an object away shows after the stage is loaded again.",
@@ -314,7 +322,7 @@ const TOPICS: [Topic; 16] = [
             ]),
             Block::Heading("Lines (key 5)"),
             Block::Text(
-                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the fence follows the edges between points), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). A fence with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
+                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the fence follows the edges between points), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). A fence with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one). Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel). The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
             ),
             Block::Keys(&[
                 (

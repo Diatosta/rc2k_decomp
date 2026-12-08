@@ -26,6 +26,7 @@ use super::course::{
 };
 use super::inspect::{face_corners, ground_under};
 use super::join_frame::RouteFrame;
+use super::sculpt_edit::{self, SculptMove};
 
 /// The farthest a made face's centre may lie from where its name says, in metres.
 pub const FIND_WITHIN: f64 = 0.6;
@@ -260,22 +261,8 @@ pub enum Edit {
         texture: u32,
         over: u32,
     },
-    /// A sculpting stroke: every corner of a drawn face that stands at one of the places (metres, as the
-    /// course has them when the entry is applied) is raised by that place's `dy` metres (lowered
-    /// when negative). Each such corner is a point of its own, as a moved corner is. `objects` are
-    /// the places of objects that stand on the ground and rise or fall with it (they keep the face
-    /// they stand on).
-    Sculpt {
-        moves: Vec<SculptMove>,
-        objects: Vec<SculptMove>,
-    },
-}
-
-/// A place a sculpting stroke raised, and by how much.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SculptMove {
-    pub at: [f64; 3],
-    pub dy: f64,
+    /// Ground raised or lowered by the Sculpt tool: every point at each place goes up or down.
+    Sculpt { moves: Vec<SculptMove> },
 }
 
 impl Edit {
@@ -724,57 +711,26 @@ impl LayText {
     }
 }
 
-/// How far from the origin a face laid may be, in metres (a point is 16.16 fixed point).
-pub const MOST_PLACE: f64 = 30_000.0;
-
-/// A `sculpt` entry: the places a stroke of the Sculpt tool raised, each as `[x, y, z, raised by]`
-/// in metres.
+/// A `sculpt` entry: the ground a stroke of the Sculpt tool moved, as the text `sculpt_edit::encode`
+/// makes of the places it moved and how far.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SculptText {
-    pub at: Vec<[f64; 4]>,
-    /// The same for the objects standing on the ground.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub objects: Vec<[f64; 4]>,
+    pub data: String,
 }
-
-/// How far, in course units, a point may be outside the box of a sculpt entry's places and still be
-/// looked up (a few millimetres: the places are told to the millimetre).
-const SCULPT_MARGIN: i64 = 1 << 9;
-
-/// The most places one `sculpt` entry holds (the document's entry has twelve fields of a text of 256
-/// characters at most).
-pub const MOST_SCULPT_PLACES: usize = 60;
-/// The farthest a stroke may raise or lower a place, in metres.
-pub const MOST_SCULPT: f64 = 200.0;
 
 impl SculptText {
     pub fn edit(&self) -> Result<Edit, String> {
-        let count = self.at.len() + self.objects.len();
-        if count == 0 || count > MOST_SCULPT_PLACES {
-            return Err(format!(
-                "a sculpt entry holds 1 to {MOST_SCULPT_PLACES} places"
-            ));
+        let moves = sculpt_edit::decode(&self.data)?;
+        if moves.is_empty() {
+            return Err("a sculpt entry moves a place at least".to_owned());
         }
-        let read = |list: &[[f64; 4]]| -> Result<Vec<SculptMove>, String> {
-            list.iter()
-                .map(|&[x, y, z, dy]| {
-                    if ![x, y, z, dy].iter().all(|v| v.is_finite())
-                        || [x, y, z].iter().any(|v| v.abs() > MOST_PLACE)
-                        || dy.abs() > MOST_SCULPT
-                    {
-                        return Err("a sculpted place is no place in the course".to_owned());
-                    }
-                    Ok(SculptMove { at: [x, y, z], dy })
-                })
-                .collect()
-        };
-        Ok(Edit::Sculpt {
-            moves: read(&self.at)?,
-            objects: read(&self.objects)?,
-        })
+        Ok(Edit::Sculpt { moves })
     }
 }
+
+/// How far from the origin a face laid may be, in metres (a point is 16.16 fixed point).
+pub const MOST_PLACE: f64 = 30_000.0;
 
 impl QuadText {
     pub fn edit(&self) -> Result<Edit, String> {
@@ -1020,6 +976,11 @@ impl<'a> Finder<'a> {
         best.map(|b| b.1)
     }
 
+    /// The ground moved: the faces the builder made are found by their centres as they are now.
+    fn forget_made(&mut self) {
+        self.made = OnceCell::new();
+    }
+
     /// Object `n` is taken away (or put elsewhere as a copy): it is not found again.
     fn took_away(&mut self, n: usize) {
         self.gone.push(n);
@@ -1214,6 +1175,16 @@ impl Finder<'_> {
 
 fn cell(x: f64, z: f64) -> (i32, i32) {
     ((x / GRID).floor() as i32, (z / GRID).floor() as i32)
+}
+
+/// The corner slots of a face that are corner `k`: itself and the slots that name the same point (a
+/// triangle's fourth corner repeats its third, and the second triangle of the face is drawn with
+/// that slot's light and opacity, so a corner's light must reach both).
+fn slots_at_corner(face: &FaceBytes, k: usize) -> Vec<usize> {
+    let point = dword(face, 4 + 4 * k);
+    (0..4)
+        .filter(|&j| j == k || dword(face, 4 + 4 * j) == point)
+        .collect()
 }
 
 /// A face's corner `k` (its `k`th named point) in metres.
@@ -1449,82 +1420,6 @@ fn apply_one(
                 move_corner(image, finder, n, *k, to);
             }
         }
-        Edit::Sculpt { moves, objects } => {
-            // Places are told to the millimetre, as the document keeps them.
-            let milli = |m: f64| (m * 1000.0).round() as i64;
-            let keyed = |list: &[SculptMove]| -> HashMap<[i64; 3], i32> {
-                list.iter()
-                    .map(|m| (m.at.map(milli), units(m.dy)))
-                    .collect()
-            };
-            let (heights, standing) = (keyed(moves), keyed(objects));
-            // The course has hundreds of thousands of corners: those outside the box round the places
-            // (a few millimetres wider) are not looked up.
-            let reach = |list: &[SculptMove], axis: usize| {
-                let units_of = |m: f64| (m * f64::from(UNIT)).round() as i64;
-                let low = list.iter().map(|m| units_of(m.at[axis])).min();
-                let high = list.iter().map(|m| units_of(m.at[axis])).max();
-                (
-                    low.unwrap_or(0) - SCULPT_MARGIN,
-                    high.unwrap_or(0) + SCULPT_MARGIN,
-                )
-            };
-            let all: Vec<SculptMove> = moves.iter().chain(objects).copied().collect();
-            let (box_x, box_z) = (reach(&all, 0), reach(&all, 2));
-            let place_key = |image: &CourseImage, point: u32| {
-                let p = image.points.get(point as usize)?;
-                let (x, z) = (i64::from(p[0]), i64::from(p[2]));
-                ((box_x.0..=box_x.1).contains(&x) && (box_z.0..=box_z.1).contains(&z))
-                    .then(|| p.map(|v| milli(metres(v))))
-            };
-            let mut found = Vec::new();
-            if !heights.is_empty() {
-                for (n, face) in image.faces.iter().enumerate() {
-                    if !is_geometry(face) {
-                        continue;
-                    }
-                    // A triangle's fourth corner repeats its third, which moves it.
-                    let corners = if dword(face, 16) == dword(face, 12) {
-                        3
-                    } else {
-                        4
-                    };
-                    for k in 0..corners {
-                        let point = dword(face, 4 + 4 * k);
-                        let Some(&dy) = place_key(image, point).and_then(|key| heights.get(&key))
-                        else {
-                            continue;
-                        };
-                        let at = image.points[point as usize];
-                        found.push((n, k, [at[0], at[1].saturating_add(dy), at[2]]));
-                    }
-                }
-            }
-            let mut risen = Vec::new();
-            if !standing.is_empty() {
-                for (n, face) in image.faces.iter().enumerate() {
-                    if !is_object(face) || finder.gone.contains(&n) {
-                        continue;
-                    }
-                    let point = dword(face, 4);
-                    if let Some(&dy) = place_key(image, point).and_then(|key| standing.get(&key)) {
-                        let at = image.points[point as usize];
-                        risen.push((n, [at[0], at[1].saturating_add(dy), at[2]]));
-                    }
-                }
-            }
-            if found.is_empty() && risen.is_empty() {
-                return Err("nothing stands at a sculpted place".to_owned());
-            }
-            for (n, k, to) in found {
-                move_corner(image, finder, n, k, to);
-            }
-            for (n, to) in risen {
-                let point = image.points.len() as u32;
-                image.points.push(to);
-                set_dword(&mut image.faces[n], 4, point);
-            }
-        }
         Edit::Lay {
             corners,
             record,
@@ -1551,6 +1446,12 @@ fn apply_one(
             image.faces.push(made);
             image.origin.push(None);
             finder.add(image, image.faces.len() - 1);
+        }
+        Edit::Sculpt { moves } => {
+            if sculpt_edit::apply(image, moves) == 0 {
+                return Err("no point of the course lies where the stroke moved ground".to_owned());
+            }
+            finder.forget_made();
         }
         Edit::Merge { corners, place } => {
             let mut found: Vec<Option<(usize, usize)>> = Vec::with_capacity(corners.len());
@@ -1640,8 +1541,10 @@ fn apply_one(
                 found.push((find(image, finder, &c.face)?, c.corner));
             }
             for (n, k) in found {
-                let at = LIGHTS_AT + k;
-                image.faces[n][at] = light.apply(image.faces[n][at]);
+                for slot in slots_at_corner(&image.faces[n], k) {
+                    let at = LIGHTS_AT + slot;
+                    image.faces[n][at] = light.apply(image.faces[n][at]);
+                }
             }
         }
         Edit::FacesTexture {
@@ -1689,7 +1592,9 @@ fn apply_one(
             for (n, k) in found {
                 let face = &mut image.faces[n];
                 let mut now: [u8; 4] = std::array::from_fn(|i| face[OPACITY_AT + i]);
-                now[k] = opacity.apply(now[k]);
+                for slot in slots_at_corner(face, k) {
+                    now[slot] = opacity.apply(now[slot]);
+                }
                 set_second_opacity(face, now);
             }
         }
@@ -2274,55 +2179,6 @@ mod tests {
     }
 
     #[test]
-    fn a_sculpted_place_raises_every_drawn_corner_that_stands_there_and_no_other() {
-        let frame = frame(8);
-        let mut image = straight(8, 0, 0);
-        let at = face_corners(&image, &image.faces[2])[1];
-        let others_before: Vec<_> = (0..image.faces.len())
-            .map(|n| face_corners(&image, &image.faces[n]))
-            .collect();
-        let raise = Edit::Sculpt {
-            moves: vec![SculptMove {
-                at: [at[0], at[1], at[2]],
-                dy: 0.5,
-            }],
-            objects: Vec::new(),
-        };
-        applied(&mut image, &[edit(raise)], &frame);
-        let mut raised = 0;
-        for (n, before) in others_before.iter().enumerate() {
-            let now = face_corners(&image, &image.faces[n]);
-            for (b, a) in before.iter().zip(&now) {
-                if b == &at && is_geometry(&image.faces[n]) {
-                    assert!((a[1] - b[1] - 0.5).abs() < 1e-3, "face {n}: {b:?} {a:?}");
-                    raised += 1;
-                } else {
-                    assert_eq!(b, a, "face {n}");
-                }
-            }
-        }
-        assert!(raised >= 2, "{raised}");
-        // A place nothing stands at is refused, and nothing changes.
-        let mut image = straight(8, 0, 0);
-        let before = image.points.len();
-        let done = apply(
-            &mut image,
-            &[edit(Edit::Sculpt {
-                moves: vec![SculptMove {
-                    at: [12345.0, 0.0, 0.0],
-                    dy: 1.0,
-                }],
-                objects: Vec::new(),
-            })],
-            &frame,
-            &TABLE,
-        );
-        assert_eq!(done.applied, 0);
-        assert_eq!(done.skipped.len(), 1);
-        assert_eq!(image.points.len(), before);
-    }
-
-    #[test]
     fn three_corners_meet_at_the_first_the_last_or_the_centre() {
         let frame = frame(8);
         let corners = [(1, 0), (2, 1), (3, 0)];
@@ -2433,6 +2289,26 @@ mod tests {
         };
         applied(&mut image, &[edit(texture)], &frame);
         assert_eq!((image.faces[target][1], image.faces[target][0x21]), (9, 5));
+    }
+
+    #[test]
+    fn the_light_of_a_triangles_third_corner_reaches_its_repeat() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let a = image.face_from(41, 1).unwrap();
+        // A triangle: the fourth corner names the third's point.
+        let third = dword(&image.faces[a], 12);
+        set_dword(&mut image.faces[a], 16, third);
+        image.faces[a][0x14..0x18].copy_from_slice(&[100, 100, 100, 100]);
+        let lit = Edit::CornerLight {
+            corners: vec![CornerKey {
+                face: stage_face(1),
+                corner: 2,
+            }],
+            light: LightBy::To(7),
+        };
+        applied(&mut image, &[edit(lit)], &frame);
+        assert_eq!(image.faces[a][0x14..0x18], [100, 100, 7, 7]);
     }
 
     #[test]

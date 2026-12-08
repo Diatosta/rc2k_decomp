@@ -54,12 +54,15 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   3 New wall, 4 New object, 5 Lines, 6 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
-  not saved, and under it the keys of the tool that is up, on one line.
+  not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
+  **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
+  tool with one point of the road line chosen, also that point's height (marked "fixed" when it is typed), the road's width
+  there, how far along the road it is and its sidewalks.
 - **A mod's modes work only on that mod's courses**: the shelf's "Mod modes" lists every mode the mods in force have, and
   a mode (the connected rally's join editor) can be opened on a course its mod's program built, or on a stage of its own mod; on
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
-- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Lines tool's "the road" on a
-  stage not made with New stage (or one that has its road line already), the Sculpt tool on a course whose mode has no entries for the ground's heights, the Sections and Stage details of a course a mod's program builds (its looks and its page are those of the stages it joins), Save
+- **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Sections and Stage details buttons of a course a mod's program builds (its looks and page are those of the stages it joins), the Lines tool's "the road" on a
+  stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
   on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
@@ -286,6 +289,7 @@ The same words and keys as the join editor's.
 | R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
+| Ctrl+Shift+J | Opens the menu that merges two rows of picked corners in pairs (see Merging in pairs) |
 | Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
 
 **Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
@@ -299,6 +303,8 @@ and numbered 1 and 2 (a plain click picks that corner alone, Shift+click adds mo
 exactly there. (The points stay points of the course, at one place.) When all the corners are on upright faces
 and are the ends of their vertical edges (the end edges of walls), the whole edges are merged: tops together and feet
 together, whichever of their corners were picked. Corners that are one point are refused, with the reason.
+
+**Merging in pairs and collapsing a strip.** A leftover strip of faces between two rows of corners is taken away in one step instead of one Ctrl+J for each pair. *Merge in pairs* (Ctrl+Shift+J, or the button of the Edit section): pick the corners of both rows (a box does it; the order does not matter, the corner picked first says which row is "first") and choose "Onto the row picked first", "Onto the row picked second" or "To the middle": each corner of the first row meets the corner of the other row nearest it along the rows, and the faces left with no area are taken away, all one undo step. The rows must be of the same number of corners (an even number, four or more) and each corner's partner must be its nearest in the other row; otherwise the merge is refused with the reason. *Collapse the faces* (the button; the strip of faces picked first): each of the strip's shorter edges collapses ("Onto the top", "Onto the bottom" or "To the middle" of the edge) and the strip's faces are taken away, the faces beside it kept joined. The faces must be one strip (a face whose sides are as long as each other, or faces that do not close together, are refused). While the mouse is on the button or on a menu entry the pairs that would meet are drawn as lines in the view. In a mod's mode (the connected rally's join editor) the same buttons and keys make *Merge corners* and *Delete a face* entries of the document (as many pairs as the call's 64 queries allow (about 29 pairs)).
 
 ## Adding faces and walls
 
@@ -477,6 +483,27 @@ narrow), and the route (checkpoints, start, finish), the replay cameras and the 
 the road would be **steeper than 20%** anywhere: fix the heights further apart or nearer each other in height. Two parts of the road that come near each other
 at different heights have their grounds meet at one height each, so a road passing over another is not meant. A line with no heights is flat as before.
 
+**Sections: the road changing along the line.** A point of the road line may **start a section** (choose the point; "Start a section here" in
+the Item panel copies what is in force there, "Remove the section" takes it away). From that point on, until the next section, the road has the
+section's **road look**, **verge look**, **half width**, **verge width** and **sidewalks**: none, left, right or both (as a driver sees the road), each
+with a **kerb height** (0.02 to 0.4 m), a **sidewalk width** (0.5 to 8 m) and a **sidewalk look**. The ground's look and the splits stay the line's.
+The first section of a line on its first point is what the run-up has too; the points with no section keep what the point before them (or the line)
+has, so a line with no section is made exactly as it always was. The widths and the sidewalks **ease in over a short run** that begins at the section's point
+(12 m, or less where the next section begins sooner), and the road's and verge's **pictures change in one cut across the road** at the point; a **kerb
+starts and ends with a ramp**: it grows from nothing over the run in, and shrinks to nothing over the run after the section that has no sidewalk (the sidewalk's
+picture stays on the shrinking ramp). The sidewalk is made as Port Soderick's stage has it (the stage's right side of the road, cp 25 to 350 and its
+last stretch): a **kerb** standing on the road's edge (one upright face of the sidewalk's picture, seen from both sides, with no wall bits, so the car
+meets it as a step it can climb, 0.1 to 0.2 m in the stage's own), the sidewalk's flat **top** at the kerb's height, and then the verge and the ground, which begin from that
+height and ease down to the flat ground. A section's point is marked with a diamond and its sidewalks named in the tool's view; the status bar tells the
+chosen point's width and sidewalks. A section's settings that cannot make a road (no picture, a kerb or a sidewalk out of range) are a problem of the line, named
+by point, and Apply is refused. A line with sections is saved with them in the edit list (`[[line]]` points with a `section`), and a list written before
+sections reads as it did.
+
+**The preview.** While a road line is edited and **not applied as it is**, the tool shows a **see-through shaded preview** of the road, its kerbs and
+sidewalks, the verges and the ground beside them laid over the stage where Apply would put them (the road grey, the verge and ground green, the sidewalk
+cream and the kerb orange); it is built again when a line or its settings change, which is when a point is let go (not while one is dragged). The **Preview before Apply**
+switch of the road line's panel turns it off; a line that cannot be built shows the reason there instead. A line that was applied and not changed has no preview: it is the stage.
+
 Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
 point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
 width plus its verge (about 10 m for the defaults)**, when it **comes within about twice that of another part of itself** (a hairpin's two arms need
@@ -530,7 +557,7 @@ Apply). The Item panel's Tool section sets how:
   road); the switches *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
   one the car drives over: the scene's collision follows the moved points as for any moved face).
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
-  The right button or Escape gives up a stroke while it is held. In a course a mod's program builds whose mode takes the stroke (the connected rally's joins do) the stroke is kept as *Ground sculpted* entries of the mode's document (up to 1024 points in a stroke: a bigger circle is refused with that reason, and a brush stops adding points past it), so a rebuilt course keeps the sculpting; the objects standing on it rise or fall with it.
+  The right button or Escape gives up a stroke while it is held. In a mode of a mod that takes the editor's moves (the connected rally's join editor) a stroke is an entry of the mode's document, *Ground sculpted* (the places it moved and how far, in as many entries as the text of each holds, one undo step; a stroke of more than 4096 places is refused with the reason, a smaller circle does it); the objects on the ground follow as in any stage and the stroke is shown at once, the course made again from the entries a moment later. A stroke is not begun while the last one is still being made.
 
 **Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
 new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the

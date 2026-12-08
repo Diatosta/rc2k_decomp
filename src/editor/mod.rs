@@ -24,6 +24,8 @@ mod help;
 #[cfg(debug_ui)]
 mod host_edits;
 #[cfg(debug_ui)]
+mod hover;
+#[cfg(debug_ui)]
 mod item_panel;
 #[cfg(debug_ui)]
 mod kind_props;
@@ -54,6 +56,8 @@ mod overview;
 mod panel;
 #[cfg(debug_ui)]
 mod place_car;
+#[cfg(debug_ui)]
+mod road_preview;
 // Only the remote test driver asks the editor questions.
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;

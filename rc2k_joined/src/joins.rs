@@ -678,11 +678,9 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             l.get_ref().edit().map_err(|w| bad("a face laid", w))?;
             entries.push(Entry::Lay(l.get_ref().clone()));
         }
-        for t in &join.sculpt {
-            t.get_ref()
-                .edit()
-                .map_err(|w| bad("a sculpted ground", w))?;
-            entries.push(Entry::Sculpt(t.get_ref().clone()));
+        for s in &join.sculpt {
+            s.get_ref().edit().map_err(|w| bad("a sculpt", w))?;
+            entries.push(Entry::Sculpt(s.get_ref().clone()));
         }
         out.push(JoinEntries {
             stages: join.stages,

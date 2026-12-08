@@ -160,8 +160,8 @@ pub struct Asks {
     pub lock: Option<Axis>,
     /// Enter while grabbing: keep the move.
     pub keep: bool,
-    /// Ctrl+J: the merge menu.
-    pub merge: bool,
+    /// Ctrl+J (the corners), Ctrl+Shift+J (in pairs) or the collapse button: the merge menu.
+    pub merge: Option<rc2k_core::stage_edit::weld::MergeKind>,
 }
 
 /// A grab (G) in progress: the selection follows the mouse on a plane facing the camera, or only along
@@ -190,6 +190,8 @@ pub struct Settling {
     pub points: Vec<(u32, Point)>,
     /// How far they are moved, in the file's numbers.
     pub by: Point,
+    /// Points that go each to a place of its own (a Sculpt stroke's), instead of by `by`.
+    pub placed: std::collections::HashMap<u32, Point>,
 }
 
 /// The camera's flying speeds, in units a second (the keys step through them).
@@ -444,6 +446,8 @@ pub struct Editor {
     pub objects: super::objects::ObjectTool,
     /// The Lines tool: the line being edited and its chosen points.
     pub lines: super::lines::LineTool,
+    /// The place under the mouse (the status bar tells its height).
+    pub hover: super::hover::Hover,
     /// The Sculpt tool: its settings and the stroke in progress.
     pub sculpt: super::sculpt::SculptTool,
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
@@ -493,9 +497,14 @@ pub struct Editor {
     /// The corners picked in `Corner` mode, one for each place and in the order picked (a click, a
     /// box and a mod's selection all pick through `pick_corner` and `corner_picks`).
     pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
-    /// The merge menu (Ctrl+J) is to be opened by the next frame, and whether it is open.
-    pub merge_ask: bool,
+    /// The merge menu (Ctrl+J, Ctrl+Shift+J, the collapse button) is to be opened by the next
+    /// frame, for what it merges, and whether it is open.
+    pub merge_ask: Option<rc2k_core::stage_edit::weld::MergeKind>,
     pub merge_open: bool,
+    /// What the open merge menu merges.
+    pub merge_kind: rc2k_core::stage_edit::weld::MergeKind,
+    /// The pairs of places a hovered merge button or menu entry would merge, drawn as lines.
+    pub preview: Vec<[Point; 2]>,
     /// What the keys asked for.
     pub asks: Asks,
     /// The faces hidden from view (H), which edits nothing: the scene does not show them.
@@ -713,7 +722,7 @@ impl Editor {
     /// Whether the open mode takes over the editor's own edit `edit` (a bit of `HostEdits`): it is
     /// asked for, and its program makes entries of it, instead of the editor making it. Only a
     /// course a mod's program builds is changed by a mode's document alone.
-    pub fn mode_takes(&self, edit: u16) -> bool {
+    pub fn mode_takes(&self, edit: u8) -> bool {
         self.program.is_some()
             && self
                 .modes
@@ -983,6 +992,11 @@ impl Editor {
             return Some(std::array::from_fn(|k| base[k].saturating_add(fixed[k])));
         }
         if let Some(settling) = &self.settling
+            && let Some(&at) = settling.placed.get(&point)
+        {
+            return Some(at);
+        }
+        if let Some(settling) = &self.settling
             && let Some(&(_, base)) = settling.points.iter().find(|(p, _)| *p == point)
         {
             return Some(std::array::from_fn(|k| {
@@ -1016,6 +1030,23 @@ impl Editor {
         self.settling = Some(Settling {
             points: moved,
             by: total,
+            placed: std::collections::HashMap::new(),
+        });
+        self.points_stale = true;
+        self.course_changed();
+    }
+
+    /// The points go each to the place given (a Sculpt stroke's), a mod's program making the course
+    /// of it: they are shown there until the course is shown.
+    pub fn settle_points(&mut self, targets: &[(u32, Point)]) {
+        let points = targets
+            .iter()
+            .filter_map(|&(p, _)| Some((p, *self.image.points.get(p as usize)?)))
+            .collect();
+        self.settling = Some(Settling {
+            points,
+            by: [0; 3],
+            placed: targets.iter().copied().collect(),
         });
         self.points_stale = true;
         self.course_changed();
