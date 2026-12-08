@@ -252,6 +252,12 @@ impl<'a, S: Stage> Notes<'a, S> {
         }
     }
 
+    /// Whether some checkpoint's face is of kind 2, where the notes start. A course without one has
+    /// no notes (a stage the editor made has none: the game's own stages all have the face).
+    fn has_notes_start(&self) -> Result<bool, Invalid> {
+        Ok(self.first_of_kind_2()? < self.course.count)
+    }
+
     /// The first checkpoint whose face is of kind 2, or the count.
     fn first_of_kind_2(&self) -> Result<u32, Invalid> {
         let count = self.course.count;
@@ -272,10 +278,15 @@ impl<'a, S: Stage> Notes<'a, S> {
     pub fn init(&mut self) -> Result<(), Invalid> {
         self.set_word(GROUPS, 0)?;
         self.set_word(COUNT, 0)?;
-        if self.course.count < 2 {
+        if self.course.count < 2 || !self.has_notes_start()? {
             return Ok(());
         }
         self.find_notes()?;
+        if self.count()? == 1 {
+            // Only the start: no note was found (the tables hold nothing of an earlier stage's
+            // for the gaps and groups to read).
+            return self.set_word(COUNT, 0);
+        }
         self.measure_gaps()?;
         self.write_groups()
     }
@@ -444,8 +455,9 @@ mod tests {
             kinds: vec![0; 3],
         };
         let mut m = Notes::new(0, vec![0; IMAGE_LEN], course(3), &stage);
-        // No kind-2 face: the start is the count + 2, past the window.
-        assert!(m.init().is_err());
+        // No kind-2 face: no notes.
+        m.init().unwrap();
+        assert_eq!((m.count(), m.word(GROUPS)), (Ok(0), Ok(0)));
         assert!(m.word(IMAGE_END - 2).is_err());
         assert!(m.set_byte(u32::MAX, 0).is_err());
         let few = Test {
@@ -453,6 +465,20 @@ mod tests {
             kinds: vec![0],
         };
         let mut m = Notes::new(0, vec![0xAA; IMAGE_LEN], course(1), &few);
+        m.init().unwrap();
+        assert_eq!((m.count(), m.word(GROUPS)), (Ok(0), Ok(0)));
+    }
+
+    #[test]
+    fn a_course_with_a_start_and_no_notes_leaves_the_stale_tables_unread() {
+        // The tables hold an earlier stage's notes; this stage has the start face but no codes.
+        let stage = Test {
+            codes: vec![[0; 8]; 6],
+            kinds: vec![2, 0, 0, 0, 0, 0],
+        };
+        let mut stale = vec![0u8; IMAGE_LEN];
+        stale[STARTS as usize + 4..STARTS as usize + 8].copy_from_slice(&0x2_0000u32.to_le_bytes());
+        let mut m = Notes::new(0, stale, course(6), &stage);
         m.init().unwrap();
         assert_eq!((m.count(), m.word(GROUPS)), (Ok(0), Ok(0)));
     }

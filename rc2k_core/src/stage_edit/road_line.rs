@@ -905,6 +905,14 @@ mod tests {
     }
 
     #[test]
+    fn the_game_can_make_pace_notes_for_a_short_road() {
+        // The shortest road the editor allows has no face of kind 2 (where the pace notes start):
+        // the stage has no notes, and loading it does not refuse.
+        let made = build(&line(&[(0, 0), (70, 0)]), &settings()).unwrap();
+        assert_eq!(super::super::check::pace_notes_work(&made.image), Ok(()));
+    }
+
+    #[test]
     fn the_checkpoints_are_a_step_apart_along_the_road_and_the_timed_places_are_spaced() {
         let l = s_bend();
         let made = built(&l);

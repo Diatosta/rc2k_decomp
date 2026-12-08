@@ -20,6 +20,7 @@ use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
+use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::selection::{Combine, Rect};
 use std::collections::{BTreeSet, HashSet};
@@ -1184,27 +1185,96 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             return;
         }
     };
+    // What the road line made last time: the zero of what was sculpted and done by hand since. A stage
+    // never made by a road line has the flat stage of its looks for it.
+    let was_road = line
+        .built_from
+        .as_ref()
+        .map(|was| turned_road(editor, was.road));
+    let before = line
+        .built_from
+        .as_ref()
+        .zip(was_road)
+        .and_then(|(was, was_road)| {
+            let mut old = line.clone();
+            old.points.clone_from(&was.points);
+            road_line::build(&old, &was_road).ok().map(|b| b.image)
+        });
+    let old_ground = line
+        .built_from
+        .as_ref()
+        .map(|was| was.road.ground)
+        .or_else(|| new_stage::looks_of(&editor.image).map(|(_, ground)| ground));
+    let reference = before.clone().or_else(|| flat_reference(&editor.image));
+    // What is not the stage as the player left it: faces taken away (not those a line cut: the line
+    // makes them again) and faces the lines made.
+    let made_by_lines: HashSet<u32> = editor
+        .session
+        .lines()
+        .iter()
+        .flat_map(|l| l.owned.iter().map(|o| o.face))
+        .collect();
+    let cut: HashSet<u32> = editor
+        .session
+        .lines()
+        .iter()
+        .flat_map(|l| l.replaced.iter().copied())
+        .collect();
+    let skip =
+        |f: u32| made_by_lines.contains(&f) || (editor.session.is_removed(f) && !cut.contains(&f));
     // The ground sculpted since the stage was made is laid over the new ground (the faces of the
-    // road's ground look are the ground; a road with the ground's look for its road itself cannot be
-    // told apart from it, and is made flat).
-    // What the road line made last time is the zero of that sculpt, so that the road's own heights
-    // (its hills) are not carried over as if they were sculpted.
+    // road's ground look are the ground, whatever look the player gave them since; a road with the
+    // ground's look for its road itself cannot be told apart from it, and is made flat).
     let sculpted = if road.ground == road.road {
         0
     } else {
-        let before = line.built_from.as_ref().and_then(|was| {
-            let mut old = line.clone();
-            old.points.clone_from(&was.points);
-            let was_road = turned_road(editor, was.road);
-            road_line::build(&old, &was_road).ok().map(|b| b.image)
-        });
+        let ground_faces = match (&reference, old_ground) {
+            (Some(reference), Some(old_ground)) => Some(road_carry::ground_faces(
+                &editor.image,
+                &skip,
+                reference,
+                old_ground,
+            )),
+            _ => None,
+        };
+        let is_old_ground = |f: u32| match &ground_faces {
+            Some(faces) if !faces.is_empty() => faces.contains(&f),
+            _ => editor
+                .image
+                .faces
+                .get(f as usize)
+                .is_some_and(|face| rc2k_core::stage_edit::look::Look::of(face) == road.ground),
+        };
         rc2k_core::stage_edit::sculpt::carry_heights(
             &editor.image,
+            &is_old_ground,
             before.as_ref(),
+            &old_ground.unwrap_or(road.ground),
             &mut built.image,
             &road.ground,
             rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
         )
+    };
+    let carried = match (reference, old_ground) {
+        (Some(reference), Some(old_ground)) => road_carry::carry_work(
+            &editor.image,
+            &skip,
+            &reference,
+            (old_ground, road.ground),
+            &mut built.image,
+        ),
+        _ => road_carry::Carried {
+            unfit: true,
+            ..road_carry::Carried::default()
+        },
+    };
+    // The stage as it is now, to give back when the Apply is undone.
+    let snapshot = match snapshot_of(editor) {
+        Ok(snapshot) => snapshot,
+        Err(why) => {
+            editor.refuse(format!("not applied: {why}"));
+            return;
+        }
     };
     let made = || -> Result<_, String> {
         let extras = editor.extras_to_save()?;
@@ -1246,6 +1316,9 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             editor.rebase = Some(file);
             editor.rebase_lines = side;
             editor.keep_message = true;
+            editor.apply_undo.push(snapshot);
+            editor.apply_redo.clear();
+            editor.carry_notes.clone_from(&carried.unplaced);
             let note = if others.is_empty() {
                 String::new()
             } else {
@@ -1256,13 +1329,18 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
             };
             editor.reapply_lines = others;
             editor.refusal = None;
-            let carried = if sculpted == 0 {
+            let sculpt = if sculpted == 0 {
                 String::new()
             } else {
                 format!("; {sculpted} point(s) of the sculpted ground carried over")
             };
+            let kept = if carried.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", carried.summary())
+            };
             editor.message = format!(
-                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{carried}; Save keeps it (this step has no Ctrl+Z)",
+                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{sculpt}{kept} (Ctrl+Z takes it back)",
                 line.label(),
                 built.length,
                 built.span,
@@ -1271,6 +1349,84 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         }
         Err(why) => editor.refuse(format!("not applied: {why}")),
     }
+}
+
+/// The flat stage a stage made with New stage was, found from the looks and the length of the stage
+/// as it is: what the road line's first Apply tells hand work from.
+fn flat_reference(
+    image: &rc2k_core::stage_edit::image::CourseImage,
+) -> Option<rc2k_core::stage_edit::image::CourseImage> {
+    use rc2k_core::stage_edit::new_stage::{FlatSpec, RUN_OUT, RUN_UP};
+    let (road, ground) = new_stage::looks_of(image)?;
+    let route =
+        rc2k_core::stage_edit::check::route(image, rc2k_core::stage_edit::image::CHAIN).len();
+    let span = route.checked_sub(RUN_UP + RUN_OUT + 1)?;
+    new_stage::flat(FlatSpec { road, ground, span }).ok()
+}
+
+/// The stage as it is now, the way a Save would write it.
+fn snapshot_of(editor: &Editor) -> Result<super::state::ApplySnapshot, String> {
+    let file = super::panel::course_file(editor)?;
+    let lines = rc2k_core::stage_edit::line_sidecar::make(
+        &editor.image,
+        editor.session.list(),
+        &editor.extras_to_save()?,
+        &file,
+    )
+    .map_err(|e| e.0)?;
+    Ok(super::state::ApplySnapshot { file, lines })
+}
+
+/// The editor goes on from `snapshot`, a stage as it was (the road line's Apply undone or redone).
+fn go_to(editor: &mut Editor, snapshot: super::state::ApplySnapshot, message: &str) {
+    editor.rebase = Some(snapshot.file);
+    editor.rebase_lines = snapshot.lines;
+    editor.reapply_lines.clear();
+    editor.carry_notes.clear();
+    editor.keep_message = true;
+    editor.refusal = None;
+    editor.message = message.to_owned();
+}
+
+/// Undo when the session has no step left: the road line's Apply before it, if there is one, is taken
+/// back (the stage as it was, with all its edits). False where there is none.
+pub(super) fn undo_apply(editor: &mut Editor) -> bool {
+    if editor.rebase.is_some() {
+        return false;
+    }
+    let Some(before) = editor.apply_undo.pop() else {
+        return false;
+    };
+    match snapshot_of(editor) {
+        Ok(now) => editor.apply_redo.push(now),
+        Err(_) => editor.apply_redo.clear(),
+    }
+    go_to(
+        editor,
+        before,
+        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again)",
+    );
+    true
+}
+
+/// Redo when the session has no step to redo: the road line's Apply taken back is done again.
+pub(super) fn redo_apply(editor: &mut Editor) -> bool {
+    if editor.rebase.is_some() || editor.session.steps() != 0 {
+        return false;
+    }
+    let Some(after) = editor.apply_redo.pop() else {
+        return false;
+    };
+    match snapshot_of(editor) {
+        Ok(now) => editor.apply_undo.push(now),
+        Err(_) => editor.apply_undo.clear(),
+    }
+    go_to(
+        editor,
+        after,
+        "the road line's Apply is done again (Ctrl+Z takes it back)",
+    );
+    true
 }
 
 /// Whether the Lines tool is up with a fence as the line being edited.
@@ -1610,12 +1766,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "The road line is the middle of the stage's road. Apply makes the whole stage again from it: \
-             the road, its verges and the flat ground beside them, the route (a run-up before the first \
+            "The road line is the middle of the stage's road. Apply makes the whole stage again from it, keeping what was done by hand and \
+             undoable with Ctrl+Z: the road, its verges and the flat ground beside them, the route (a run-up before the first \
              point, the start line there, splits, the finish line at the last point, a run-out), the \
              replay cameras and the route's map. Bends need a radius of at least the road's half width \
              plus the verge (and a little more); two parts of the road need room for both.",
         );
+    }
+    if !editor.carry_notes.is_empty() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            "Hand work the last Apply could not place in the new stage (kept as it was where it could be):",
+        );
+        for note in &editor.carry_notes {
+            ui.text_colored(WARNING, format!("- {note}"));
+        }
     }
     let metres = line.path_length();
     if line.points.len() >= 2 {
