@@ -716,6 +716,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase: None,
         rebase_lines: None,
         reapply_lines: Vec::new(),
+        apply_undo: Vec::new(),
+        apply_redo: Vec::new(),
+        carry_notes: Vec::new(),
         laying: None,
         moving: Vec::new(),
         line_entries: std::collections::BTreeMap::new(),
@@ -779,6 +782,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wall_snap: true,
         wall_thickness: 0.0,
         wall_top: 0,
+        wall_bands: Vec::new(),
+        wall_stands: None,
         wall_reach: rc2k_core::stage_edit::lines_follow::DEFAULT_REACH,
         objects: super::objects::ObjectTool::default(),
         lines: super::lines::LineTool::default(),
@@ -1517,22 +1522,22 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
             // The stage's lines are kept beside it: the course without what they made, with the
             // list that makes it again, which is the state the editor was in.
             rc2k_core::stage_edit::line_sidecar::open(side, &file)
-                .and_then(|(mut image, _, list)| {
+                .and_then(|(mut image, extras, list)| {
                     let base = Base::of(&image);
                     list.apply_keeping_removed(&mut image)?;
-                    Ok((image, base, list))
+                    Ok((image, base, list, extras))
                 })
                 .map_err(|e| e.0)
         }
         None => match CourseImage::parse_file(&file) {
-            Ok((image, _)) => {
+            Ok((image, extras)) => {
                 let base = Base::of(&image);
-                Ok((image, base, EditList::new(editor.stage)))
+                Ok((image, base, EditList::new(editor.stage), extras))
             }
             Err(e) => Err(e.0),
         },
     };
-    let (image, base, list) = match opened {
+    let (image, base, list, extras) = match opened {
         Ok(opened) if file.len() <= course_room(editor) => opened,
         Ok(_) => {
             editor.message = "the saved course cannot be loaded again".to_owned();
@@ -1545,6 +1550,14 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     };
     editor.users = image.point_users();
     editor.pending = Some(Built::of_file(&image));
+    // What the course carries beyond the game's tables (the kinds of the object slots the player's
+    // objects stand as, the textures past a byte) is the editor's from here, not the session's.
+    let mut extras = extras;
+    if let Err(why) = extras.resolved(&crate::mods::assets()) {
+        editor.message = format!("the saved course cannot be loaded again: {why}");
+        return false;
+    }
+    editor.extras = extras;
     editor.session = Session::new(list, base);
     editor.image = image;
     editor.hits.clear();
@@ -1556,6 +1569,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.sculpt.reset();
     editor.new_corners.clear();
     editor.wall_run.clear();
+    editor.wall_stands = None;
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;

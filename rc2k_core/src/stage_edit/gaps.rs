@@ -2,8 +2,11 @@
 //! show through. The stage editor shows them in red; they are found from the faces and points of
 //! the course image alone.
 //!
-//! A flat face's edge is covered when a flat face lies within the tolerance of a probe a little
-//! outside it, or when a wall goes down from the edge along its line. Only the foot of an upright
+//! A flat face's edge is covered where a flat face lies within the tolerance of a probe a little
+//! outside it (in the face's own plane), where a flat face touches the edge and goes on outwards
+//! (a steep bank next to a flat top: the probe would overshoot it), where the edge lies over or
+//! under another flat face (the sky cannot show through an overlap), or where a wall goes down from
+//! the edge along its line. Only the foot of an upright
 //! face is looked at (the top of a wall or a fence is open by its nature), and it is covered by any
 //! face under it. The distances are a `Rules` (the defaults suit the stages; a mod may pass its own).
 
@@ -27,6 +30,17 @@ pub const WALL_DROP: f64 = 0.3;
 /// How far outside a flat face's edge the surface is looked for, in metres: the edge is open unless
 /// a flat face lies there.
 pub const FLAT_REACH: f64 = 0.3;
+
+/// A face touching an edge goes on outwards when one of its corners lies this far beyond the edge,
+/// in metres.
+const OUTWARD_BY: f64 = 0.05;
+
+/// An edge counts as lying over or under a flat face when it is within this many metres of its
+/// outline on the plan, and no more than `OVERLAP_REACH` above or below it.
+const PLAN_MARGIN: f64 = 0.05;
+
+/// How far above or below a flat face an edge may lie, in metres, for the overlap to cover it.
+pub const OVERLAP_REACH: f64 = 1.5;
 
 /// The shortest open stretch of an edge worth showing, in metres.
 const SHORTEST_GAP: f64 = 0.5;
@@ -272,7 +286,7 @@ impl Cover {
                 cover.triangles.push((*face, flat, t));
                 let low = cell_of(
                     t.iter().map(|c| c[0]).fold(f64::MAX, f64::min) - rules.tolerance,
-                    t.iter().map(|c| c[2]).fold(f64::MAX, f64::min) - COVER_TOLERANCE,
+                    t.iter().map(|c| c[2]).fold(f64::MAX, f64::min) - rules.tolerance,
                 );
                 let high = cell_of(
                     t.iter().map(|c| c[0]).fold(f64::MIN, f64::max) + rules.tolerance,
@@ -306,6 +320,51 @@ impl Cover {
     /// beyond an edge: a fence standing on the edge does not make the surface go on).
     fn covered(&self, p: Metres, owner: u32, any_face: bool) -> bool {
         self.near(p, owner, |flat| flat || any_face)
+    }
+
+    /// Whether a flat face other than `owner` touches `p` (within the tolerance) and goes on in
+    /// the direction `out` away from the edge `p` is on: the neighbour across the edge, however
+    /// steeply it leaves the edge's plane.
+    fn touched_going_on(&self, p: Metres, owner: u32, out: Metres) -> bool {
+        self.cells.get(&cell_of(p[0], p[2])).is_some_and(|list| {
+            list.iter().any(|&n| {
+                let (face, flat, t) = &self.triangles[n];
+                *flat
+                    && *face != owner
+                    && t.iter().any(|c| dot(sub(*c, p), out) > OUTWARD_BY)
+                    && point_triangle_distance(p, t[0], t[1], t[2]) <= self.rules.tolerance
+            })
+        })
+    }
+
+    /// Whether `p` lies over or under a flat face other than `owner`: its place on the plan is on
+    /// the face's (within a little) and its height within `OVERLAP_REACH` of the face's plane.
+    fn overlapped(&self, p: Metres, owner: u32) -> bool {
+        self.cells.get(&cell_of(p[0], p[2])).is_some_and(|list| {
+            list.iter().any(|&n| {
+                let (face, flat, t) = &self.triangles[n];
+                if !*flat || *face == owner {
+                    return false;
+                }
+                let flatten = |c: Metres| [c[0], 0.0, c[2]];
+                let plan = point_triangle_distance(
+                    flatten(p),
+                    flatten(t[0]),
+                    flatten(t[1]),
+                    flatten(t[2]),
+                );
+                if plan > PLAN_MARGIN {
+                    return false;
+                }
+                let normal = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+                if normal[1].abs() < 1e-12 {
+                    return false;
+                }
+                let plane_y = t[0][1]
+                    - (normal[0] * (p[0] - t[0][0]) + normal[2] * (p[2] - t[0][2])) / normal[1];
+                (plane_y - p[1]).abs() <= OVERLAP_REACH
+            })
+        })
     }
 
     /// Whether an upright face other than `owner` goes down from `p`: an edge of it runs along the
@@ -344,25 +403,28 @@ pub fn point_segment_distance(p: Metres, a: Metres, b: Metres) -> f64 {
     length(sub(p, std::array::from_fn(|k| a[k] + ab[k] * t)))
 }
 
-/// The point a little outside `edge` of the polygon with these corners, in the face's own plane and
-/// away from the face: where the surface must go on for the edge not to be a gap.
-fn probe_outside(corners: &[Metres], edge: &[Metres; 2], at: Metres, reach: f64) -> Metres {
+/// The unit direction away from the polygon with these corners across `edge`, in the face's own
+/// plane, at the point `at` of the edge; `None` for an edge with no length or no clear way out.
+fn outward(corners: &[Metres], edge: &[Metres; 2], at: Metres) -> Option<Metres> {
     let n = corners.len() as f64;
     let centre: Metres = std::array::from_fn(|k| corners.iter().map(|c| c[k]).sum::<f64>() / n);
     let along = sub(edge[1], edge[0]);
     let long = length(along);
     if long < 1e-9 {
-        return at;
+        return None;
     }
     let along = along.map(|v| v / long);
     // The way out: from the centre to the edge, without its part along the edge.
     let out = sub(at, centre);
     let out = sub(out, along.map(|v| v * dot(out, along)));
     let l = length(out);
-    if l < 1e-9 {
-        return at;
-    }
-    std::array::from_fn(|k| at[k] + out[k] / l * reach)
+    (l >= 1e-9).then(|| out.map(|v| v / l))
+}
+
+/// The point a little outside `edge` of the polygon with these corners, in the face's own plane and
+/// away from the face: where the surface must go on for the edge not to be a gap.
+fn probe_outside(out: Option<Metres>, at: Metres, reach: f64) -> Metres {
+    out.map_or(at, |o| std::array::from_fn(|k| at[k] + o[k] * reach))
 }
 
 /// The edges of a face the gap finder looks at: all of a flat face's, and only the foot (the
@@ -425,14 +487,14 @@ pub fn gaps_with(
                 };
                 // A flat face's edge is covered where the surface goes on past it; an upright
                 // face's foot where ground lies under it.
-                let probe = if upright {
-                    p
-                } else {
-                    probe_outside(c, &edge, p, rules.flat_reach)
-                };
+                let way_out = if upright { None } else { outward(c, &edge, p) };
+                let probe = probe_outside(way_out, p, rules.flat_reach);
                 if near
                     && !cover.covered(probe, *face, upright)
-                    && (upright || !cover.wall_down_from(p, *face))
+                    && (upright
+                        || !(way_out.is_some_and(|o| cover.touched_going_on(p, *face, o))
+                            || cover.overlapped(p, *face)
+                            || cover.wall_down_from(p, *face)))
                 {
                     open_from.get_or_insert(p);
                     last_open = Some(p);
@@ -623,6 +685,78 @@ mod tests {
         assert!(!rim(&gaps_with(&short(), (4.0, 0.0), 40.0, &faces, rules)));
         // A metre down closes it with the defaults.
         assert!(!rim(&gaps(&image, (4.0, 0.0), 40.0, &faces)));
+    }
+
+    /// Face 0 (x 0 .. 8, z -4 .. 4, at 50 m) of `straight(1)` with one more quad with these corners
+    /// (the first two make one edge, the last two the opposite one).
+    fn beside(corners: [[i32; 3]; 4]) -> (CourseImage, Vec<u32>) {
+        with_upright(corners)
+    }
+
+    fn rim_open(image: &CourseImage, faces: &[u32]) -> bool {
+        gaps(image, (4.0, 0.0), 40.0, faces)
+            .iter()
+            .any(|g| g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)
+    }
+
+    #[test]
+    fn a_steep_bank_beside_a_flat_top_closes_its_edge() {
+        // The bank leaves the rim at 58 degrees (13 m down over 8 m): a probe 0.3 m out along the
+        // flat top hangs half a metre over it.
+        let (image, faces) = beside([[0, 50, -4], [0, 50, 4], [-8, 37, -4], [-8, 37, 4]]);
+        assert!(!rim_open(&image, &faces));
+    }
+
+    #[test]
+    fn a_narrow_neighbour_closes_the_edge_it_touches() {
+        // A strip 0.2 m wide: the probe lands beyond it.
+        let (mut image, faces) = beside([[0, 50, -4], [0, 50, 4], [0, 50, -4], [0, 50, 4]]);
+        let n = image.points.len();
+        for p in &mut image.points[n - 2..] {
+            p[0] = -UNIT / 5;
+        }
+        assert!(!rim_open(&image, &faces));
+    }
+
+    #[test]
+    fn a_neighbour_a_slit_away_leaves_the_edge_open() {
+        // 0.8 m of nothing between the rim and a flat neighbour (x -4 .. -0.8).
+        let (mut image, faces) = beside([[0, 50, -4], [0, 50, 4], [-4, 50, -4], [-4, 50, 4]]);
+        let n = image.points.len();
+        for p in &mut image.points[n - 4..n - 2] {
+            p[0] = -4 * UNIT / 5;
+        }
+        assert!(rim_open(&image, &faces));
+    }
+
+    #[test]
+    fn a_neighbour_along_half_the_edge_leaves_the_other_half_open() {
+        // Against the rim for z -4 .. 0 only.
+        let (image, faces) = beside([[0, 50, -4], [0, 50, 0], [-4, 50, -4], [-4, 50, 0]]);
+        let found = gaps(&image, (4.0, 0.0), 40.0, &faces);
+        let open: Vec<&Gap> = found
+            .iter()
+            .filter(|g| g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)
+            .collect();
+        assert_eq!(open.len(), 1, "{found:?}");
+        assert!(open[0].from[2].min(open[0].to[2]) >= -0.5, "{open:?}");
+    }
+
+    #[test]
+    fn an_edge_over_or_under_a_flat_face_is_covered_within_the_reach() {
+        // A quad a metre above face 0, covering its rim (x -2 .. 6): the rim is hidden under it.
+        let (image, faces) = beside([[-2, 51, -4], [-2, 51, 4], [6, 51, -4], [6, 51, 4]]);
+        assert!(!rim_open(&image, &faces));
+        // Two metres above, it is a different surface: the rim shows.
+        let (image, faces) = beside([[-2, 52, -4], [-2, 52, 4], [6, 52, -4], [6, 52, 4]]);
+        assert!(rim_open(&image, &faces));
+    }
+
+    #[test]
+    fn a_hole_leaves_its_edges_open() {
+        // Ground all round a square hole of face 0's size: its four edges are not covered.
+        let image = straight(1, 0, 0);
+        assert!(gaps(&image, (4.0, 0.0), 40.0, &[0]).len() >= 4);
     }
 
     #[test]

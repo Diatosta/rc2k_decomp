@@ -506,6 +506,18 @@ mod tests {
     }
 
     #[test]
+    fn the_game_can_make_pace_notes_for_a_flat_stage() {
+        for span in [LEAST_SPAN, 40, MOST_SPAN] {
+            let image = flat(spec(span)).unwrap();
+            assert_eq!(
+                super::super::check::pace_notes_work(&image),
+                Ok(()),
+                "{span}"
+            );
+        }
+    }
+
+    #[test]
     fn a_fence_does_not_give_its_look_to_the_ground() {
         use crate::stage_edit::look::NOT_DRIVEN_ON;
         let mut made = flat(spec(40)).unwrap();
