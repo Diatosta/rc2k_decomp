@@ -10,6 +10,7 @@ use rc2k_core::stage_edit::image::{
     CourseImage, FaceBytes, MARKER, Packed, Point, PointUsers, face_cell, is_drawn,
 };
 use rc2k_core::stage_edit::look::Look;
+use rc2k_core::stage_edit::overlaps::{self, Overlap};
 use rc2k_core::stage_edit::pad::PadTracker;
 use rc2k_core::stage_edit::pick::Hit;
 use rc2k_core::stage_edit::selection::COINCIDENT;
@@ -26,11 +27,9 @@ pub enum Tool {
     Move,
     /// Pick the corners of a new face.
     Face,
-    /// Pick the points a new wall runs along.
-    Wall,
     /// Click the ground to stand a new object of any of the game's kinds on it.
     Object,
-    /// Click the ground to lay a line of points that a fence or a row of objects is built along.
+    /// Click the ground to lay a line of points that a wall, a fence or a row of objects is built along.
     Line,
     /// Drag over the ground to raise or lower it within a circle.
     Sculpt,
@@ -437,22 +436,6 @@ pub struct Editor {
     pub objects_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.
     pub new_corners: Vec<Corner>,
-    /// The points picked for a new wall.
-    pub wall_run: Vec<u32>,
-    pub wall_height: f32,
-    /// Whether the New wall tool takes a click to the ground's nearest corner within `wall_reach`
-    /// (millimetres) and runs the wall along the ground's edges between two clicks.
-    pub wall_snap: bool,
-    /// The New wall tool's thickness (units; 0 is one two-sided face) and the texture of a thick
-    /// wall's top (0: the wall's own).
-    pub wall_thickness: f32,
-    pub wall_top: u16,
-    /// The bands above the New wall tool's first one, from the ground up.
-    pub wall_bands: Vec<rc2k_core::stage_edit::thick_wall::Band>,
-    /// Where a thick wall stands in relation to its points; `None` is the automatic choice (away
-    /// from the road when the points run along a road's edge, else centred).
-    pub wall_stands: Option<rc2k_core::stage_edit::thick_wall::Stands>,
-    pub wall_reach: i32,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
     /// The Lines tool: the line being edited and its chosen points.
@@ -464,7 +447,6 @@ pub struct Editor {
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
     /// the session's own edits are laid on them.
     pub prefs_bytes: Vec<u8>,
-    pub wall_solid: bool,
     /// What new faces look like (the texture is chosen from the stage's).
     pub new_look: Look,
     /// The light (0..255) the Light section sets, and the step it darkens or lightens by.
@@ -533,6 +515,13 @@ pub struct Editor {
     pub wireframe: bool,
     /// The gaps (V) are drawn in red round the camera.
     pub show_gaps: bool,
+    /// The overlaps (B) are drawn in magenta, and counted over the whole course.
+    pub show_overlaps: bool,
+    /// The faces lying on each other over the whole course, found again after an edit while the
+    /// overlaps are shown (`None`: not found yet or stale).
+    pub overlap_all: Option<Vec<Overlap>>,
+    /// The pair the last jump (next, previous) went to, in `overlap_all`.
+    pub overlap_at: Option<usize>,
     /// The faces and gaps found round `Nearby::centre`; made again after an edit and when the
     /// camera has moved away.
     pub nearby: Option<Nearby>,
@@ -630,8 +619,11 @@ impl Editor {
     /// The faces and gaps near the camera found again when an edit or the camera's moving has made
     /// them stale, or a view has just been turned on.
     pub fn refresh_nearby(&mut self) {
+        self.refresh_overlaps();
         if !self.wireframe && !self.show_gaps {
             self.nearby = None;
+            // The overlaps have taken the edit into account; nothing else looks at it.
+            self.nearby_stale = false;
             return;
         }
         let focus = self.views.focus(&self.camera);
@@ -660,6 +652,34 @@ impl Editor {
             gaps: found,
             gaps_looked: self.show_gaps,
         });
+    }
+}
+
+impl Editor {
+    /// The faces lying on each other over the whole course found again when an edit has made them
+    /// stale (while they are shown), and dropped when they are not shown.
+    fn refresh_overlaps(&mut self) {
+        if !self.show_overlaps {
+            self.overlap_all = None;
+            self.overlap_at = None;
+            return;
+        }
+        if self.nearby_stale {
+            self.overlap_all = None;
+        }
+        if self.overlap_all.is_some() {
+            return;
+        }
+        let faces: Vec<u32> = (0..self.image.faces.len() as u32)
+            .filter(|n| !self.session.is_removed(*n) && !self.view_hidden.contains(n))
+            .collect();
+        self.overlap_all = Some(overlaps::overlaps(
+            &self.image,
+            (0.0, 0.0),
+            f64::INFINITY,
+            &faces,
+        ));
+        self.overlap_at = None;
     }
 }
 

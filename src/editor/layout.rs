@@ -200,10 +200,9 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             for (tool, name, key) in [
                 (Tool::Move, "Move", "1"),
                 (Tool::Face, "New face", "2"),
-                (Tool::Wall, "New wall", "3"),
-                (Tool::Object, "New object", "4"),
-                (Tool::Line, "Lines", "5"),
-                (Tool::Sculpt, "Sculpt", "6"),
+                (Tool::Object, "New object", "3"),
+                (Tool::Line, "Lines", "4"),
+                (Tool::Sculpt, "Sculpt", "5"),
             ] {
                 let off = (tool == Tool::Sculpt
                     && editor.program.is_some()
@@ -310,6 +309,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
                 editor.nearby = None;
             }
+            super::overlaps::section(ui, editor, wide);
             super::mod_overlays::shelf_box(ui, editor);
             ui.separator();
             if ui.button_with_size("Behind the car (C)", [wide, 0.0]) {
@@ -615,9 +615,6 @@ fn tool_keys(editor: &Editor) -> String {
         }
         Tool::Face => {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
-        }
-        Tool::Wall => {
-            "Click the ground along the wall, point after point | Enter makes the wall | drag a box chooses faces | Ctrl+Z undo | F1 help"
         }
         Tool::Line => {
             "Click the ground: a point of the line | click the curve: a point into it | drag a point | box chooses points | Delete | Enter applies | Esc lets go | Ctrl+Z undo | F1 help"

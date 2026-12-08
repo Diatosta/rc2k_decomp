@@ -36,6 +36,8 @@ mod legacy_import;
 #[cfg(debug_ui)]
 mod lines;
 #[cfg(debug_ui)]
+mod lines_tie_ui;
+#[cfg(debug_ui)]
 mod list;
 pub mod load;
 #[cfg(debug_ui)]
@@ -50,6 +52,8 @@ mod mode;
 mod objects;
 #[cfg(debug_ui)]
 mod over_ui;
+#[cfg(debug_ui)]
+mod overlaps;
 #[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
