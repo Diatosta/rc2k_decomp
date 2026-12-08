@@ -448,7 +448,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} camera={:.2},{:.2},{:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} camera={:.2},{:.2},{:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{} surface={},{},{},{},{}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -521,7 +521,14 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         u32::from(CAR.front_wheels_off),
         u32::from(CAR.rear_wheels_off),
         u32::from(CAR.driven_wheels_off),
-        u32::from(CAR.all_wheels_off)
+        u32::from(CAR.all_wheels_off),
+        // The surface kind under each of the car's five ground points (the four wheels, then the
+        // centre): 5 is water (for the checks of a ford).
+        CAR.wheel_surface_a[0],
+        CAR.wheel_surface_a[1],
+        CAR.wheel_surface_a[2],
+        CAR.wheel_surface_a[3],
+        CAR.wheel_surface_a[4]
     )
 }
 

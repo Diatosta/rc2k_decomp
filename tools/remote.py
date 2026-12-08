@@ -24,7 +24,7 @@
     remote.py window W H / wshot name    the window's size set / the window's own pixels (side space of the menus) to shots/name.png
     remote.py time n                     the arcade's countdown set to n
     remote.py clock n                    the race clock set to n hundredths of a second
-    remote.py state                      frames, race flag, menu, item, speed, time, place, cars
+    remote.py state                      frames, race flag, menu, item, speed, time, place, cars, the surface kind under the car's five ground points (5 is water)
     remote.py lit                        the course faces the car has touched: object slot, kind, contact kind, the bytes a touch moves (turn, count, way, tilt) and the offset a knock gave
     remote.py renderer gpu|gl|software   swaps the 3D's renderer in game (desktop); the answer names the one that runs
     remote.py chat                       the lobby chat box's lines, joined by |

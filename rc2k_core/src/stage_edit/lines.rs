@@ -451,10 +451,9 @@ impl Line {
                     }) {
                         return Some(why);
                     }
-                    if let Some(why) = p
-                        .ford
-                        .and_then(|f| f.problem(&format!("{}, the ford at point {}", self.label(), n + 1)))
-                    {
+                    if let Some(why) = p.ford.and_then(|f| {
+                        f.problem(&format!("{}, the ford at point {}", self.label(), n + 1))
+                    }) {
                         return Some(why);
                     }
                 }

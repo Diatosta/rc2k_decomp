@@ -515,16 +515,7 @@ pub(super) fn plan(
             continue;
         }
         let (from, to, step) = ranges[arm];
-        let arm_cuts = super::road_line::cuts(
-            &preps[arm].centre,
-            &preps[arm].profile,
-            &preps[arm].sections,
-            &preps[arm].fords,
-            &out.plans[arm],
-            from,
-            to,
-            step,
-        )?;
+        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step)?;
         for m in found.iter().filter(|m| m.arm == arm) {
             let more = cut_meetings(&preps[arm], &preps[m.host], m, &arm_cuts, &sampled[m.host]);
             out.plans[m.host].cuts.extend(more);
