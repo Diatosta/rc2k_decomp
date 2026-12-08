@@ -92,6 +92,90 @@ pub struct LineTool {
     graph: Option<(u32, u32, Arc<CornerGraph>)>,
     /// The height typed for a point, in metres.
     pub height: f64,
+    /// The info records of the road line's three textures, by texture number, read where the
+    /// course is at hand (`note_records`).
+    records: Vec<(u16, [u8; 0x80])>,
+}
+
+/// The byte of a texture's info record that says how its picture is laid: 0 by the face's
+/// corners, above 0 from the world's x and z (the picture then does not turn with a road).
+const MAPPING_AT: usize = 0x2D;
+
+/// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
+/// race at hand, every frame (a read of three small records).
+pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor) {
+    let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+        return;
+    };
+    let wanted = [road.road.texture, road.verge.texture, road.ground.texture];
+    if wanted
+        .iter()
+        .all(|t| editor.lines.records.iter().any(|(n, _)| n == t))
+        && editor.lines.records.len() == wanted.len()
+    {
+        return;
+    }
+    let mut records = Vec::new();
+    for t in wanted {
+        if let Ok(record) = super::run::template_record(race, editor, t) {
+            records.push((t, record));
+        }
+    }
+    editor.lines.records = records;
+}
+
+/// Whether the picture of texture `texture` is laid from the world's x and z (as far as the record
+/// is known).
+fn world_mapped(editor: &Editor, texture: u16) -> bool {
+    editor
+        .lines
+        .records
+        .iter()
+        .find(|(n, _)| *n == texture)
+        .is_some_and(|(_, r)| (r[MAPPING_AT] as i8) > 0)
+}
+
+/// `road` with a road picture laid from the world's x and z (which does not turn with the road)
+/// replaced by a texture of the stage's own with the same picture laid by the face's corners, made
+/// when it is not there already. The verge and the ground keep their pictures: they tile.
+fn turned_road(editor: &mut Editor, road: Road) -> Road {
+    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
+    let texture = road.road.texture;
+    let Some((_, record)) = editor
+        .lines
+        .records
+        .iter()
+        .find(|(n, _)| *n == texture)
+        .filter(|_| world_mapped(editor, texture))
+    else {
+        return road;
+    };
+    let mut record = Box::new(*record);
+    record[MAPPING_AT] = 0;
+    let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        return road;
+    };
+    let at = editor
+        .extras
+        .textures
+        .iter()
+        .position(|t| t.kind == kind && t.record.as_deref() == Some(&*record))
+        .unwrap_or_else(|| {
+            editor.extras.textures.push(ExtraTexture {
+                kind,
+                record: Some(record),
+                traits: Traits::default(),
+            });
+            editor.extras.textures.len() - 1
+        });
+    let number = (at + rc2k_core::race::faces::BYTE_TEXTURES) as u16;
+    Road {
+        road: rc2k_core::stage_edit::look::Look {
+            texture: number,
+            ..road.road
+        },
+        ..road
+    }
 }
 
 /// The ground of the course as the editor holds it: the faces drawn that are not taken away or
@@ -173,6 +257,62 @@ fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     ));
     editor.lines.graph = Some((editor.course_revision, line.id, graph.clone()));
     graph
+}
+
+/// The ground's corners and edges for a one-off wall: the drawn faces not taken away (the same
+/// graph slot as a line's, found again when the course or the user changes).
+fn wall_graph(editor: &mut Editor) -> Arc<CornerGraph> {
+    if let Some((revision, id, graph)) = &editor.lines.graph
+        && *revision == editor.course_revision
+        && *id == NO_LINE
+    {
+        return graph.clone();
+    }
+    let graph = Arc::new(CornerGraph::new(
+        &editor.image,
+        &editor.image.point_users(),
+        &|f| {
+            !editor.session.is_removed(f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        },
+    ));
+    editor.lines.graph = Some((editor.course_revision, NO_LINE, graph.clone()));
+    graph
+}
+
+/// The graph slot's number for a one-off wall (the lines' own numbers start at 1).
+const NO_LINE: u32 = 0;
+
+/// The points a click for the New wall tool adds to the wall run, with `snap` on: the ground's
+/// corner nearest to `at` (units) within `reach` (millimetres), and before it the corners of the
+/// edge path from the run's last point (Lines' fences follow the ground the same way). The text is
+/// a note on what could not be followed, when something could not.
+pub(super) fn wall_points(
+    editor: &mut Editor,
+    at: [f64; 2],
+    reach: i32,
+    last: Option<u32>,
+) -> Result<(Vec<u32>, Option<&'static str>), String> {
+    let graph = wall_graph(editor);
+    let (corner, _) = graph.corner_near(at, f64::from(reach) / 1000.0).ok_or_else(|| {
+        "no corner of the ground within the reach of the click: click nearer the ground's corners or raise the reach (or switch the snapping off)"
+            .to_owned()
+    })?;
+    let Some(last) = last else {
+        return Ok((vec![corner], None));
+    };
+    if last == corner {
+        return Err(format!(
+            "point {corner} is the wall's last point already, click another place"
+        ));
+    }
+    Ok(match graph.route(last, corner) {
+        Some(way) => (way[1..].to_vec(), None),
+        None => (
+            vec![corner],
+            Some("no ground edges join the last two points: the wall runs straight there"),
+        ),
+    })
 }
 
 /// Line `line`'s fence settings when it is a fence that snaps to the ground's corners.
@@ -1037,7 +1177,8 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
         );
         return;
     }
-    let mut built = match road_line::build(line, &road) {
+    let for_build = turned_road(editor, road);
+    let mut built = match road_line::build(line, &for_build) {
         Ok(built) => built,
         Err(why) => {
             editor.refuse(format!("not applied: {}", why.0));
@@ -1046,11 +1187,19 @@ fn apply_road(editor: &mut Editor, line: &Line, road: Road) {
     };
     // What the road line made last time: the zero of what was sculpted and done by hand since. A stage
     // never made by a road line has the flat stage of its looks for it.
-    let before = line.built_from.as_ref().and_then(|was| {
-        let mut old = line.clone();
-        old.points.clone_from(&was.points);
-        road_line::build(&old, &was.road).ok().map(|b| b.image)
-    });
+    let was_road = line
+        .built_from
+        .as_ref()
+        .map(|was| turned_road(editor, was.road));
+    let before = line
+        .built_from
+        .as_ref()
+        .zip(was_road)
+        .and_then(|(was, was_road)| {
+            let mut old = line.clone();
+            old.points.clone_from(&was.points);
+            road_line::build(&old, &was_road).ok().map(|b| b.image)
+        });
     let old_ground = line
         .built_from
         .as_ref()
@@ -1397,7 +1546,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
 }
 
 /// A number of metres typed in place, taken when the field is left; `Some` when it was.
-fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
+pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32> {
     let mut typed = f64::from(millimetres) / 1000.0;
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     if let Ok(field) = ui.input_double_config(label).try_display_format("%.3f") {
@@ -1487,6 +1636,49 @@ fn fence_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Fence) {
                 ..fence
             });
         });
+    }
+    if let Some(mm) = metres_field(ui, "Thickness (m)##fencet", fence.thickness) {
+        edit(editor, |l, _| {
+            l.spec = Spec::Fence(Fence {
+                thickness: mm.max(0),
+                ..fence
+            });
+        });
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "0: upright two-sided faces. Above 0 the fence is a block centred on the line (two sides, a top and \
+             two ends, mitred at the bends); the car meets it at the line's own edge.",
+        );
+    }
+    if fence.thickness > 0 {
+        let mut top = fence.top_texture;
+        ui.text(if top == 0 {
+            "Top: the fence's own texture".to_owned()
+        } else {
+            format!("Top: texture {top}")
+        });
+        let chosen = editor.chosen_texture;
+        {
+            let _off = ui.begin_disabled_with_cond(chosen.is_none());
+            if ui.button("Use the chosen texture for the top")
+                && let Some(t) = chosen
+            {
+                top = t;
+            }
+        }
+        ui.same_line();
+        if ui.button("Top like the fence") {
+            top = 0;
+        }
+        if top != fence.top_texture {
+            edit(editor, |l, _| {
+                l.spec = Spec::Fence(Fence {
+                    top_texture: top,
+                    ..fence
+                });
+            });
+        }
     }
     let mut solid = fence.solid;
     if ui.checkbox("Solid: the car meets a wall", &mut solid) {
@@ -1597,6 +1789,14 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             "Between the start and the finish: {metres:.0} m, about {} checkpoints",
             (metres / 8.0).round()
         ));
+    }
+    if world_mapped(editor, road.road.texture) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "The road's picture is laid from the world's x and z, so it would turn with the road's \
+             direction: Apply gives the road a texture of its own with the same picture, laid along \
+             the road.",
+        );
     }
     if ui.button("Take the looks from the stage as it is now")
         && let Some((r, v, g)) = new_stage::looks_of_three(&editor.image)
@@ -1743,11 +1943,21 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     ui.same_line();
     let road = matches!(line.spec, Spec::Road(_));
-    if ui.button(if road {
-        "Free height"
-    } else {
-        "Follow the ground"
-    }) {
+    let none_fixed = chosen
+        .iter()
+        .all(|&k| line.points.get(k).is_none_or(|p| p.height.is_none()));
+    let release = super::greyed::unless(
+        ui,
+        none_fixed.then_some("no chosen point has a height fixed"),
+        || {
+            ui.button(if road {
+                "Clear height"
+            } else {
+                "Follow the ground"
+            })
+        },
+    );
+    if release {
         edit(editor, |l, s| {
             for &k in s.iter() {
                 if let Some(p) = l.points.get_mut(k) {

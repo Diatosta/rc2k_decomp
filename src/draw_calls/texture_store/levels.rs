@@ -106,6 +106,66 @@ pub fn system_level_id(texture: u32) -> Option<TextureId> {
         .map(|l| l.id)
 }
 
+#[cfg(debug_ui)]
+/// A level of a picture of the program's own (the stage editor's reference pictures): `rgba` is its
+/// pixels as bytes of red, green, blue and alpha, rows `width` pixels long; they are kept as the game's
+/// 32-bit textures are (blue first). Made past the surfaces of the two pools, which no allocating
+/// or releasing of textures touches; the id to note fans with.
+pub fn make_picture_level(width: u32, mut bytes: Vec<u8>) -> TextureId {
+    for pixel in bytes.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    if memory.len() < SURFACES {
+        memory.resize_with(SURFACES, || None);
+    }
+    let surface = memory[SURFACES..]
+        .iter()
+        .position(Option::is_none)
+        .map_or(memory.len(), |free| SURFACES + free);
+    if surface == memory.len() {
+        memory.push(None);
+    }
+    let id = new_level_id(surface);
+    memory[surface] = Some(Level::new(id, surface, width * 4, bytes));
+    levels_changed();
+    id
+}
+
+#[cfg(debug_ui)]
+/// The note a fan reads picture level `id` by, its pixels `width` by `height` as `make_picture_level`
+/// laid them; `None` when the level is gone.
+pub fn picture_note(id: TextureId, width: u32, height: u32) -> Option<crate::render::TextureNote> {
+    let (level, _) = level_facts(id.surface as usize);
+    let level = level.filter(|l| l.id == id)?;
+    Some(crate::render::TextureNote {
+        pixels: id,
+        len: level.len,
+        width: width as usize,
+        height: height as usize,
+        pitch: level.pitch as usize,
+        bytes: 4,
+        masks: [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000],
+    })
+}
+
+#[cfg(debug_ui)]
+/// A picture level let go (what is noted that reads it is drawn first).
+pub fn release_picture_level(id: TextureId) {
+    if reads_texture(id) {
+        flush();
+    }
+    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    let held = memory
+        .get_mut(id.surface as usize)
+        .filter(|slot| slot.as_ref().is_some_and(|l| l.id == id));
+    if let Some(slot) = held {
+        *slot = None;
+        crate::render::texture_gone(id);
+        levels_changed();
+    }
+}
+
 /// A level of the tests' own, past the surfaces of the pools: its id.
 #[cfg(test)]
 pub fn test_level(bytes: Vec<u8>) -> TextureId {

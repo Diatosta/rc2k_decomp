@@ -995,6 +995,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_road_laid_either_way_has_its_picture_along_the_road() {
+        // Left to right and right to left (and turned about): every face has its corner 0 to 1
+        // along the line's way and its corner 0 to 2 across, with the same order for the picture,
+        // so the picture runs along the road whichever way the road is laid.
+        let ways: [&[(i32, i32)]; 3] = [
+            &[(0, 0), (60, 0), (120, 20)],
+            &[(120, 20), (60, 0), (0, 0)],
+            &[(0, 0), (0, 60), (20, 120)],
+        ];
+        for metres_of in ways {
+            let l = line(metres_of);
+            let made = built(&l);
+            let (first, last) = (metres_of[0], metres_of[metres_of.len() - 1]);
+            let way = [f64::from(last.0 - first.0), f64::from(last.1 - first.1)];
+            let mut roads = 0;
+            for face in made.image.faces.iter().filter(|f| is_drawn(f)) {
+                let look = Look::of(face);
+                if look.texture != 0x44 {
+                    continue;
+                }
+                roads += 1;
+                assert_eq!(look.kind & 7, 4, "the order is the line's own");
+                let m: Vec<[f64; 3]> = made
+                    .image
+                    .corners(face)
+                    .iter()
+                    .map(|p| p.map(f64::from))
+                    .collect();
+                let along = [m[1][0] - m[0][0], m[1][2] - m[0][2]];
+                assert!(
+                    along[0] * way[0] + along[1] * way[1] > 0.0,
+                    "corner 1 is ahead"
+                );
+            }
+            assert!(roads > 0);
+        }
+    }
+
     /// The textures of the faces whose plan covers a place.
     fn covering(image: &CourseImage, x: f64, z: f64) -> Vec<u8> {
         let unit = f64::from(UNIT);

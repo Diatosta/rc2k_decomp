@@ -166,6 +166,20 @@ impl Reference {
         })
     }
 
+    /// The corners of the picture on its plane in the world, from the top left, each with its place
+    /// on the picture (shares of its width and height from the top left), the world's places
+    /// multiplied by `per_metre` (the course's whole numbers in a metre).
+    pub fn world_corners(&self, aspect: f64, per_metre: f64) -> [([f64; 3], [f64; 2]); 4] {
+        let places = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let corners = self.plane_corners(aspect);
+        std::array::from_fn(|n| {
+            (
+                self.world_point(corners[n]).map(|v| v * per_metre),
+                places[n],
+            )
+        })
+    }
+
     /// The picture's corners on the screen of an orthographic view of the same side that looks at
     /// `target` (metres) with `scale` pixels a metre, the screen's middle at `middle`: from the top
     /// left, in the screen's pixels (y down).
@@ -356,6 +370,28 @@ mod tests {
 
     fn near(a: [f64; 2], b: [f64; 2]) -> bool {
         (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6
+    }
+
+    #[test]
+    fn the_corners_in_the_world_lie_on_the_plane_with_their_picture_places() {
+        let mut top = Reference::new(Side::Top, [10.0, 20.0]);
+        top.width = 8.0;
+        top.depth = 30.0;
+        let corners = top.world_corners(0.5, 100.0);
+        // Every corner is as far along the plane's normal as the plane is.
+        let normal = top.normal();
+        for (c, _) in corners {
+            let along: f64 = (0..3).map(|k| c[k] * normal[k]).sum();
+            assert!((along - 3000.0).abs() < 1e-6, "{c:?}");
+        }
+        let places: Vec<[f64; 2]> = corners.iter().map(|c| c.1).collect();
+        assert_eq!(places, [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+        // Opposite corners are a width and a height apart, scaled.
+        let d = |a: [f64; 3], b: [f64; 3]| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        };
+        assert!((d(corners[0].0, corners[1].0) - 800.0).abs() < 1e-6);
+        assert!((d(corners[1].0, corners[2].0) - 400.0).abs() < 1e-6);
     }
 
     #[test]

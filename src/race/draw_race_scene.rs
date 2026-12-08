@@ -742,6 +742,7 @@ fn finish_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Re
     crate::race::frame_views::load_first_car(&race.shared)?;
     flush_batch(o.scene, part, false);
     flush_batch(o.scene, part, true);
+    crate::editor::draw_pictures_among(part, o.scene, race);
     crate::race::frame_draw::share_sound_spots(race, o.sound)?;
     crate::race::frame_draw::wake_part_sounds(race, o.sound)?;
     for state in [0x11, 0x12] {

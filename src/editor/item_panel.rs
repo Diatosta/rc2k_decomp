@@ -42,11 +42,12 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
         turn_section(ui, editor);
     }
     super::kind_props::section(ui, editor);
-    if ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
+    let faces_apply = face_parts_apply(editor);
+    let face_sections = faces_apply && face_sections_apply(editor);
+    if face_sections && ui.collapsing_header("Face", TreeNodeFlags::DEFAULT_OPEN) {
         face(ui, editor);
     }
-    let faces_apply = face_parts_apply(editor);
-    if faces_apply && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
+    if face_sections && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
         light(ui, editor);
     }
     // A mod's sections come before the long texture list, where they are seen.
@@ -72,6 +73,18 @@ fn face_parts_apply(editor: &Editor) -> bool {
     }
     let objects = selected_objects(editor).len();
     !(objects > 0 && objects == editor.selected.len())
+}
+
+/// Whether the Face and Light sections (the picked face's switches, the light of its corners) are
+/// shown: with the Move tool (and a mod's) they are what is worked with; with New face and New wall
+/// only while faces are selected (the ones just made, or the ones a texture is put on); the Lines,
+/// New object and Sculpt tools do not act on faces' looks.
+fn face_sections_apply(editor: &Editor) -> bool {
+    match editor.tool {
+        Tool::Move | Tool::Mod => true,
+        Tool::Face | Tool::Wall => !super::panel::looks_to_change(editor).is_empty(),
+        Tool::Object | Tool::Line | Tool::Sculpt => false,
+    }
 }
 
 /// The section of the tool that is up.

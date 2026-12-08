@@ -4,16 +4,17 @@
 //! list's file beside the edits it belongs to.
 //!
 //! A picture is read between frames (`feed`), as the texture browser's thumbnails are, and kept as a
-//! texture of the debug UI and as pixels to lay behind the scene; a picture of more than 4096
+//! texture of the debug UI and as a level the 3D scene draws from; a picture of more than 4096
 //! pixels on a side is shrunk first. A picture is drawn over the scene (under the windows) or, when
-//! the player chose that, behind the stage's faces: then it is laid under the frame (`gfx::backdrop`)
-//! and seen where no face is.
+//! the player chose that, in the 3D scene itself (`reference_scene`): behind the stage's faces, or on
+//! its plane among them.
 
 use super::state::{Editor, Target};
 use super::views::Views;
 use crate::platform::ffi::imgui::ui::{
     Context, ManagedTextureId, OwnedTextureData, TextureFormat, Ui,
 };
+use crate::render::TextureId;
 use rc2k_core::gfx::big_picture::{self, BigPicture};
 use rc2k_core::stage_edit::ortho::Side;
 use rc2k_core::stage_edit::reference_picture::{MOST_SIDE, fitted};
@@ -35,6 +36,18 @@ const MOST_JPEG_SIDE: usize = 16384;
 /// The colour of a problem told in the panel.
 const PROBLEM: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 
+/// A picture as the 3D scene draws it: a level of the drawing's textures.
+#[derive(Clone, Copy, Debug)]
+pub struct Level {
+    pub id: TextureId,
+    /// Its size in pixels (shrunk when the file's was more than a graphics card is trusted with).
+    pub width: u32,
+    pub height: u32,
+    /// Its size as it was in its file, whose proportions the picture keeps.
+    pub file_width: u32,
+    pub file_height: u32,
+}
+
 /// What a picture is, for the frame that draws it.
 #[derive(Clone, Debug)]
 pub enum Look {
@@ -43,6 +56,7 @@ pub enum Look {
         texture: ManagedTextureId,
         width: u32,
         height: u32,
+        level: Level,
     },
     /// Asked for, to be made by a coming frame.
     Pending,
@@ -55,6 +69,7 @@ enum Slot {
         texture: ManagedTextureId,
         width: u32,
         height: u32,
+        level: Level,
     },
     Failed(String),
 }
@@ -73,22 +88,34 @@ thread_local! {
 /// swapped). The next frame that draws one makes it again.
 pub fn forget_pages() {
     STORE.with_borrow_mut(|store| {
-        store.slots.clear();
+        for (_, slot) in store.slots.drain() {
+            let_go(&slot);
+        }
         store.wanted.clear();
     });
 }
 
+/// A slot's level given back to the drawing.
+fn let_go(slot: &Slot) {
+    if let Slot::Ready { level, .. } = slot {
+        super::reference_scene::forgotten(*level);
+        crate::draw_calls::texture_store::levels::release_picture_level(level.id);
+    }
+}
+
 /// The picture at `file`, asking for it to be made when it has not been.
-fn look(file: &Path) -> Look {
+pub(super) fn look(file: &Path) -> Look {
     STORE.with_borrow_mut(|store| match store.slots.get(file) {
         Some(Slot::Ready {
             texture,
             width,
             height,
+            level,
         }) => Look::Ready {
             texture: *texture,
             width: *width,
             height: *height,
+            level: *level,
         },
         Some(Slot::Failed(why)) => Look::Failed(why.clone()),
         None => {
@@ -103,7 +130,9 @@ fn look(file: &Path) -> Look {
 /// The picture at `file` made again from the file the next time it is looked at.
 fn forget(file: &Path) {
     STORE.with_borrow_mut(|store| {
-        store.slots.remove(file);
+        if let Some(slot) = store.slots.remove(file) {
+            let_go(&slot);
+        }
     });
 }
 
@@ -164,10 +193,19 @@ fn make(context: &mut Context, file: &Path) -> Result<Slot, String> {
         &ready.bytes,
     )
     .map_err(|e| format!("the picture cannot be a texture: {e}"))?;
+    let texture = context.register_texture(texture);
+    let level = Level {
+        id: crate::draw_calls::texture_store::levels::make_picture_level(ready.width, ready.bytes),
+        width: ready.width,
+        height: ready.height,
+        file_width: picture.width,
+        file_height: picture.height,
+    };
     Ok(Slot::Ready {
-        texture: context.register_texture(texture),
+        texture,
         width: picture.width,
         height: picture.height,
+        level,
     })
 }
 
@@ -335,7 +373,7 @@ fn kept_path(editor: &Editor, typed: &str) -> String {
 }
 
 /// The file a list's path names: as it is given, else inside the mod's folder.
-fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
+pub(super) fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
     let as_given = PathBuf::from(path);
     let in_mod = super::save::mods_root()
         .ok()
@@ -349,7 +387,7 @@ fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
 
 /// The plane coordinates of what the orthographic view looks at, for a side, and how far along the
 /// view's axis it is (where the picture's plane is put).
-fn plane_of(views: &Views, side: Side) -> ([f64; 2], f64) {
+pub(super) fn plane_of(views: &Views, side: Side) -> ([f64; 2], f64) {
     let Some(ortho) = views.ortho else {
         return ([0.0; 2], 0.0);
     };
@@ -388,7 +426,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     ui.input_text("##refpath", &mut editor.refs.path_text)
         .hint("picture file (PNG, JPEG or PCX)")
         .build();
-    if ui.button("Load") {
+    let chosen = super::file_choice::button(
+        ui,
+        super::file_choice::Asker::ReferencePicture,
+        &mut editor.refs.path_text,
+    );
+    if ui.button("Load") || chosen {
         load_picture(editor, side);
     }
     let has = editor.refs.list.get(side).is_some();
@@ -445,12 +488,20 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         ui.tooltip_text("Drawn over the scene, under the windows.");
     }
-    super::greyed::unless(ui, Some(LATER), || {
-        ui.radio_button_bool("Behind the faces", changed.behind)
-    });
-    super::greyed::unless(ui, Some(LATER), || {
-        ui.checkbox("Also in perspective", &mut changed.perspective)
-    });
+    if ui.radio_button_bool("Behind the faces", changed.behind) {
+        changed.behind = true;
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Drawn in the 3D scene at the far end of this view: seen where no face of the stage is (the sky's place), hidden by the faces. With the wireframe (Z) on it is seen between the lines.",
+        );
+    }
+    ui.checkbox("Also in perspective", &mut changed.perspective);
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Also drawn in the perspective views, on its plane in the world (\"Plane at\"), hidden by the faces before it.",
+        );
+    }
     ui.set_next_item_width(width * 0.5);
     let mut opacity = changed.opacity as f32;
     if let Ok(slider) = ui
@@ -521,9 +572,6 @@ fn load_picture(editor: &mut Editor, side: Side) {
     editor.refs.dirty = true;
 }
 
-/// Why the picture cannot go behind the faces or into the perspective views yet.
-const LATER: &str = "drawn in the 3D scene in a later version";
-
 /// The picture the view shows: the side's own, in an orthographic view of that side.
 fn shown(editor: &Editor) -> Option<&Reference> {
     let side = editor.views.side(&editor.camera)?;
@@ -540,6 +588,10 @@ pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
     let (Some(entry), Some(ortho)) = (shown(editor), editor.views.ortho) else {
         return;
     };
+    // Behind the faces, the picture is drawn in the 3D scene (`reference_scene`).
+    if entry.behind {
+        return;
+    }
     let Ok(file) = resolve(editor, &entry.path) else {
         return;
     };
@@ -547,6 +599,7 @@ pub(super) fn draw(ui: &Ui, screen: &super::panel::Screen, editor: &Editor) {
         texture,
         width,
         height,
+        ..
     } = look(&file)
     else {
         return;

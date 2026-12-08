@@ -427,6 +427,14 @@ pub struct Editor {
     /// The points picked for a new wall.
     pub wall_run: Vec<u32>,
     pub wall_height: f32,
+    /// Whether the New wall tool takes a click to the ground's nearest corner within `wall_reach`
+    /// (millimetres) and runs the wall along the ground's edges between two clicks.
+    pub wall_snap: bool,
+    /// The New wall tool's thickness (units; 0 is one two-sided face) and the texture of a thick
+    /// wall's top (0: the wall's own).
+    pub wall_thickness: f32,
+    pub wall_top: u16,
+    pub wall_reach: i32,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
     /// The Lines tool: the line being edited and its chosen points.

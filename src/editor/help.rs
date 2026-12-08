@@ -55,7 +55,7 @@ const TOPICS: [Topic; 16] = [
             Block::Bullets(&[
                 "In the view of one side (front, back, right, left, top or bottom) the shelf's \"Reference picture\" section takes a picture file (PNG, JPEG or PCX; a large one is shrunk to 4096 pixels): a map or a photograph to trace a road from.",
                 "The picture lies on that view's plane and stays where it is in the course: its middle, its width in metres and its turn are set in the section, and it moves and zooms with the view. Its opacity and \"Shown\" are the section's too. Each side has its own picture.",
-                "A picture is drawn in front of the scene (over it, under the editor's windows). \"Behind the faces\" and \"Also in perspective\" are greyed out for now: they come with a later version that draws the picture in the 3D scene.",
+                "\"In front of the scene\" draws the picture over the scene (under the editor's windows). \"Behind the faces\" draws it in the 3D scene at the far end of the view: the stage's faces hide it and it is seen where no face is (the sky's place), and with the wireframe (Z) on it is seen between the lines. \"Also in perspective\" lays it on its plane (\"Plane at\") in the world in the perspective views, hidden by the faces before it. The opacity counts in all of them.",
                 "The pictures are saved with the edits (Ctrl+S): a file beside the stage's edit list, or the mod's own document of the mode. The picture files are not copied: a path inside the mod's folder is kept relative to it.",
             ]),
         ],
@@ -138,8 +138,8 @@ const TOPICS: [Topic; 16] = [
             Block::Bullets(&[
                 "1. Pick the New wall tool (3).",
                 "2. Choose a texture and a height.",
-                "3. Click the ground along the wall, point after point.",
-                "4. Press Enter or Make the wall.",
+                "3. Click the ground along the wall, point after point (with Snap to the ground's corners, on at first, it runs along the ground's edges between clicks, standing on the corners).",
+                "4. Press Enter or Make the wall. A Thickness above 0 makes it a block with a top of its own.",
             ]),
             Block::Heading("Good to know"),
             Block::Bullets(&[
@@ -314,7 +314,7 @@ const TOPICS: [Topic; 16] = [
             ]),
             Block::Heading("Lines (key 5)"),
             Block::Text(
-                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the fence follows the edges between points), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%.",
+                "Lay a line of points on the ground and build a fence or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid fence makes the car meet a wall: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the fence follows the edges between points), by cutting the ground faces it crosses elsewhere. A fence's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
             ),
             Block::Keys(&[
                 (

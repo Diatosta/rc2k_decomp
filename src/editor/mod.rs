@@ -12,6 +12,8 @@ mod details_ui;
 #[cfg(debug_ui)]
 mod document_file;
 #[cfg(debug_ui)]
+mod file_choice;
+#[cfg(debug_ui)]
 mod float;
 #[cfg(debug_ui)]
 mod ghost;
@@ -60,6 +62,8 @@ mod program;
 #[cfg(debug_ui)]
 mod reference_images;
 #[cfg(debug_ui)]
+mod reference_scene;
+#[cfg(debug_ui)]
 mod run;
 #[cfg(debug_ui)]
 mod save;
@@ -92,6 +96,47 @@ pub fn active() -> bool {
     {
         false
     }
+}
+/// The reference pictures set behind the faces laid in the scene being drawn, right after its sky
+/// (the faces are drawn over them).
+pub fn draw_pictures_behind(ctx: &crate::race::view_scratch::DrawCtx<'_>) {
+    #[cfg(debug_ui)]
+    if state::active() && main_view(ctx.view, ctx.race) {
+        let matrix = ctx.view.matrices.borrow().view_matrix;
+        reference_scene::draw(ctx.part, ctx.view, matrix, reference_scene::After::Sky);
+    }
+    #[cfg(not(debug_ui))]
+    let _ = ctx;
+}
+
+/// The reference pictures that go among the faces (on a plane in a perspective view, or over them
+/// with the wireframe on) laid in the scene just drawn, as part `part` notes it.
+pub fn draw_pictures_among(
+    part: &crate::scene::scratch_store::PartScratch,
+    scene: &crate::scene::owner::Scene,
+    race: &crate::race::owner::Race,
+) {
+    #[cfg(debug_ui)]
+    if state::active() {
+        let matrix = race.frame.view_kept.borrow().view_matrix;
+        reference_scene::draw(
+            part,
+            scene.scratch.main_view(0),
+            matrix,
+            reference_scene::After::Faces,
+        );
+    }
+    #[cfg(not(debug_ui))]
+    let _ = (part, scene, race);
+}
+
+/// Whether `view` is the first player's own view (not a mirror, not another player's).
+#[cfg(debug_ui)]
+fn main_view(
+    view: &crate::race::view_scratch::ViewScratch,
+    race: &crate::race::owner::Race,
+) -> bool {
+    view.drawn_view(race) == 0 && !view.polygon.scalars.borrow().view_mirrored
 }
 /// Thumbnails of the texture browser made for the frame about to be begun.
 #[cfg(debug_ui)]
