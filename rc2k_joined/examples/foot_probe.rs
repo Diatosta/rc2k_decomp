@@ -93,7 +93,14 @@ fn main() {
         let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
             continue;
         };
-        if info.class != inspect::Class::Ground || info.corners.len() != 4 {
+        if info.class
+            != if std::env::var_os("SCENERY").is_some() {
+                inspect::Class::Scenery
+            } else {
+                inspect::Class::Ground
+            }
+            || info.corners.len() != 4
+        {
             continue;
         }
         let mine = made(n);

@@ -487,6 +487,7 @@ fn write_report(w: &mut Writer, report: &Report) {
         edits,
         welded_points,
         floating_walls,
+        foot_shade,
         cameras,
         edit_notes,
     } = report;
@@ -610,6 +611,9 @@ fn write_report(w: &mut Writer, report: &Report) {
         edits,
         welded_points,
         floating_walls,
+        &foot_shade.corners,
+        &foot_shade.unmeasured,
+        &foot_shade.split_faces,
     ] {
         w.usize(*v);
     }
@@ -809,6 +813,11 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
     let edits = r.usize()?;
     let welded_points = r.usize()?;
     let floating_walls = r.usize()?;
+    let foot_shade = crate::shade::Shaded {
+        corners: r.usize()?,
+        unmeasured: r.usize()?,
+        split_faces: r.usize()?,
+    };
     let map_refused = r.option(Reader::str)?;
     let cameras = camera::Report {
         roads: r.list(|r| {
@@ -843,6 +852,7 @@ fn read_report(r: &mut Reader) -> Result<Report, CacheError> {
         edits,
         welded_points,
         floating_walls,
+        foot_shade,
         cameras,
         edit_notes,
     })
