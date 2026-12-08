@@ -100,6 +100,7 @@ struct Live {
     log_lines: u32,
     calls: u64,
     /// The instructions the last editor call that finished ran (for the tests that bound them).
+    #[cfg(test)]
     last_editor_fuel: u64,
 }
 
@@ -402,6 +403,7 @@ impl InterfaceHost {
             editor_off: Vec::new(),
             log_lines: kept,
             calls: 0,
+            #[cfg(test)]
             last_editor_fuel: 0,
         })
     }
@@ -527,7 +529,10 @@ impl InterfaceHost {
         let mut late = None;
         let (reply, lines) = match run {
             Ok(output) => {
-                live.last_editor_fuel = output.stats.fuel;
+                #[cfg(test)]
+                {
+                    live.last_editor_fuel = output.stats.fuel;
+                }
                 (decode(&output.bytes), output.log)
             }
             Err(e) => {

@@ -1856,7 +1856,8 @@ fn drawing() -> Result<Vec<u8>, String> {
         } else if stale {
             unmarked += 1;
         }
-        if let Some(drawn) = &entry.borrow().drawn {
+        // Records made of other stages' centres would mark the wrong places: they wait instead.
+        if let Some(drawn) = entry.borrow().drawn.as_ref().filter(|d| d.epoch == epoch) {
             block
                 .append_block(&drawn.block)
                 .map_err(|e| format!("the drawing does not fit: {e:?}"))?;
