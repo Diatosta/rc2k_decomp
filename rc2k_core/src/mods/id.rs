@@ -25,19 +25,43 @@ impl fmt::Display for BadName {
 
 impl std::error::Error for BadName {}
 
-/// `text` if it is one to `most` characters of the allowed ones.
-fn checked(text: &str, most: usize, what: &'static str) -> Result<(), BadName> {
-    if text.is_empty() {
-        return Err(BadName(match what {
-            "id" => "an id cannot be empty",
-            _ => "a content name cannot be empty",
-        }));
+/// What a checked text names, which says its length limit and its wording.
+#[derive(Clone, Copy)]
+enum Kind {
+    ModId,
+    ContentName,
+}
+
+impl Kind {
+    fn most(self) -> usize {
+        match self {
+            Kind::ModId => MOST_ID_LEN,
+            Kind::ContentName => MOST_NAME_LEN,
+        }
     }
-    if text.len() > most {
-        return Err(BadName(match what {
-            "id" => "an id is at most 32 characters",
-            _ => "a content name is at most 48 characters",
-        }));
+
+    fn empty_message(self) -> &'static str {
+        match self {
+            Kind::ModId => "an id cannot be empty",
+            Kind::ContentName => "a content name cannot be empty",
+        }
+    }
+
+    fn too_long_message(self) -> &'static str {
+        match self {
+            Kind::ModId => "an id is at most 32 characters",
+            Kind::ContentName => "a content name is at most 48 characters",
+        }
+    }
+}
+
+/// `text` if it is one of the allowed characters and not longer than `kind` allows.
+fn checked(text: &str, kind: Kind) -> Result<(), BadName> {
+    if text.is_empty() {
+        return Err(BadName(kind.empty_message()));
+    }
+    if text.len() > kind.most() {
+        return Err(BadName(kind.too_long_message()));
     }
     if !text
         .bytes()
@@ -52,7 +76,7 @@ fn checked(text: &str, most: usize, what: &'static str) -> Result<(), BadName> {
 
 /// Whether `text` is a content name (a setting's id inside its mod is one too).
 pub fn check_name(text: &str) -> Result<(), BadName> {
-    checked(text, MOST_NAME_LEN, "name")
+    checked(text, Kind::ContentName)
 }
 
 /// A mod's id, which is also the name of its folder.
@@ -62,7 +86,7 @@ pub struct ModId(String);
 impl ModId {
     /// The id `text` names.
     pub fn new(text: &str) -> Result<Self, BadName> {
-        checked(text, MOST_ID_LEN, "id")?;
+        checked(text, Kind::ModId)?;
         Ok(Self(text.to_owned()))
     }
 
@@ -94,7 +118,7 @@ pub struct ContentId {
 impl ContentId {
     /// The content `name` of the mod `mod_id`.
     pub fn new(mod_id: ModId, name: &str) -> Result<Self, BadName> {
-        checked(name, MOST_NAME_LEN, "name")?;
+        checked(name, Kind::ContentName)?;
         Ok(Self {
             mod_id,
             name: name.to_owned(),
@@ -127,6 +151,21 @@ impl std::str::FromStr for ContentId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The refusals name the limits the checks use.
+    #[test]
+    fn too_long_messages_state_the_limits() {
+        assert!(
+            Kind::ModId
+                .too_long_message()
+                .contains(&MOST_ID_LEN.to_string())
+        );
+        assert!(
+            Kind::ContentName
+                .too_long_message()
+                .contains(&MOST_NAME_LEN.to_string())
+        );
+    }
 
     #[test]
     fn ids_take_lower_case_digits_and_two_signs() {

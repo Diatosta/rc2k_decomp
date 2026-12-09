@@ -28,4 +28,5 @@ pub mod setting_values;
 pub mod settings;
 pub mod stage;
 pub mod switch;
+pub mod toml_error;
 pub mod zip;

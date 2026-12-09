@@ -8,10 +8,10 @@ The size and the place are the player's (Mods page > Damage HUD > HUD: who sees 
 ## Layout of the mod
 - `mod.toml`: one `[[programs]]` entry (`kind = "interface"`, `api = 2`, `hud_inputs = ["damage"]`: only the
   damage gauges are copied into the call) and one `[[hud_pieces]]` entry (`per_player`, `default_on`).
-- `programs/damage_hud.wasm`: built from `source/` (`source/build.sh`; `wasm32-unknown-unknown`, the game's
+- `programs/damage_hud.wasm`: built from this folder (`build.sh`; `wasm32-unknown-unknown`, the game's
   pinned toolchain). `build.sh demo` builds a test variant with a made-up damage pattern.
 
-## How the program is built (`source/src/lib.rs`)
+## How the program is built (`src/lib.rs`)
 - `rc2k_program::interface_program!(init, call)` exports the five functions for API 2. `init` returns an
   `InitOut`: one `Registration { event: Event::HudFrame, handler: 1, param: Param::Piece("damage") }` (a piece
   without a handler, or a handler for a piece the manifest does not list, stops the program at its start).

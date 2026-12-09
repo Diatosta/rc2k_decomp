@@ -277,10 +277,8 @@ impl StageDef {
         let file = key(id, MANIFEST);
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the stage's name: {e}")))?;
-        let raw: Raw = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            fail(message.lines().next().unwrap_or(message).to_owned())
-        })?;
+        let raw: Raw =
+            toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.name.trim().to_owned();
         if name.is_empty() {
             return Err(fail("`name` is empty".into()));

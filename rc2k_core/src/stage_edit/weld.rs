@@ -10,6 +10,7 @@ use super::EditError;
 use super::image::{CourseImage, Point, is_drawn};
 use super::selection::{COINCIDENT, coincident};
 use rc2k_program::pairing;
+use std::collections::HashSet;
 
 /// How far apart, in the course's fixed point, the two ends of an upright edge may be across (x and z).
 const UPRIGHT: i32 = 1 << 8;
@@ -162,6 +163,7 @@ pub fn merge_places(
         groups = vec![feet, tops];
     }
     let mut moves: Vec<(u32, Point)> = Vec::new();
+    let mut moved = HashSet::new();
     for group in groups {
         if group.len() < 2 {
             continue;
@@ -172,7 +174,7 @@ pub fn merge_places(
             .collect::<Result<Vec<_>, _>>()?;
         let merged = merged_place(&places, at);
         for point in group {
-            if !moves.iter().any(|&(m, _)| m == point) {
+            if moved.insert(point) {
                 moves.push((point, merged));
             }
         }
@@ -242,12 +244,13 @@ pub fn merge_rungs(
 ) -> Result<Collapse, EditError> {
     let mut plan = Collapse::default();
     let mut by_place: Vec<(Point, Point)> = Vec::new();
+    let mut moved = HashSet::new();
     for rung in rungs {
         let to = merged_place(rung, at);
         for place in rung {
             by_place.push((*place, to));
             for point in coincident(&image.points, *place, COINCIDENT) {
-                if !plan.moves.iter().any(|&(m, _)| m == point) {
+                if moved.insert(point) {
                     plan.moves.push((point, to));
                 }
             }

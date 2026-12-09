@@ -797,13 +797,26 @@ impl Editor {
     /// The stage's texture table: the kinds of its 256 textures, then those of the textures past
     /// them.
     pub fn texture_table(&self) -> Vec<u32> {
-        let mut table = self.base_table.to_vec();
-        table.extend(self.extras.textures.iter().map(|t| t.kind));
-        // A game stage's edit list has textures of its own, after those.
-        if matches!(self.target, Target::Edits) {
-            table.extend(self.session.list().textures.iter().map(|t| t.kind));
-        }
-        table
+        self.texture_kinds().collect()
+    }
+
+    /// The kind of texture number `texture` (the table's entry), without making the table.
+    pub fn texture_kind(&self, texture: usize) -> Option<u32> {
+        self.texture_kinds().nth(texture)
+    }
+
+    /// The table's kinds in order.
+    fn texture_kinds(&self) -> impl Iterator<Item = u32> + '_ {
+        // A game stage's edit list has textures of its own, after the extras.
+        let listed = matches!(self.target, Target::Edits)
+            .then(|| self.session.list().textures.iter().map(|t| t.kind))
+            .into_iter()
+            .flatten();
+        self.base_table
+            .iter()
+            .copied()
+            .chain(self.extras.textures.iter().map(|t| t.kind))
+            .chain(listed)
     }
 
     /// What an extended course carries: the extra textures, with the pictures their kinds name. A

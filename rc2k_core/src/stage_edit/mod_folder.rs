@@ -30,7 +30,7 @@ pub fn saved_line(id: &ModId, name: Option<&str>, on: bool) -> String {
         format!("the mod {who} is on")
     } else {
         format!(
-            "the mod {who} is off: switch it on in the mods list (advanced options) to race it or open it in the editor"
+            "the mod {who} is off: switch it on in the options menu's mods page to race it or open it in the editor"
         )
     }
 }
@@ -58,7 +58,7 @@ mod tests {
         let id = ModId::new("sample_track").unwrap();
         let off = saved_line(&id, Some("Sample track"), false);
         assert!(off.contains("mods/sample_track (\"Sample track\") is off"));
-        assert!(off.contains("mods list (advanced options)"));
+        assert!(off.contains("options menu's mods page"));
         assert_eq!(
             saved_line(&id, None, true),
             "the mod mods/sample_track is on"

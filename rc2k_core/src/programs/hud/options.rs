@@ -222,10 +222,8 @@ impl Saved {
     /// The choices `text` holds, or why it is not a file of them. A value outside its range is a
     /// refusal naming the piece, not a clamp.
     pub fn parse(text: &str) -> Result<Saved, String> {
-        let raw: BTreeMap<String, Entry> = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            message.lines().next().unwrap_or(message).to_owned()
-        })?;
+        let raw: BTreeMap<String, Entry> =
+            toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
         let mut entries = BTreeMap::new();
         for (key, e) in raw {
             let bad = |what: &str| format!("`{key}`: {what}");
