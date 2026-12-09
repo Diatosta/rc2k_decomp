@@ -6,7 +6,7 @@
 //! it, nearest depth kept, and a point is seen where nothing nearer was drawn over it.
 
 use super::image::{Point, UNIT};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// How near, in the course's fixed point, corners must be to count as one place: 2 cm.
 pub const COINCIDENT: i32 = UNIT / 50;
@@ -39,12 +39,13 @@ pub fn coincident(points: &[Point], target: Point, reach: i32) -> Vec<u32> {
 /// moved one going along to the same place, so corners kept apart at one spot stay together.
 pub fn with_coincident(points: &[Point], moves: Vec<(u32, Point)>) -> Vec<(u32, Point)> {
     let mut all = moves.clone();
+    let mut present: HashSet<u32> = moves.iter().map(|&(m, _)| m).collect();
     for (point, to) in moves {
         let Some(&at) = points.get(point as usize) else {
             continue;
         };
         for other in coincident(points, at, COINCIDENT) {
-            if !all.iter().any(|&(m, _)| m == other) {
+            if present.insert(other) {
                 all.push((other, to));
             }
         }

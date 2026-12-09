@@ -169,7 +169,8 @@ impl Added {
     /// name, a name twice, a file the mod does not hold, a picture listed twice.
     pub fn parse(mod_id: &ModId, text: &str, keys: &[&str]) -> Result<Added, String> {
         let fail = |why: String| format!("{FILE}: {why}");
-        let file: FileText = toml::from_str(text).map_err(|e| fail(e.to_string()))?;
+        let file: FileText =
+            toml::from_str(text).map_err(|e| fail(super::toml_error::first_line(&e)))?;
         if file.model.len() > MOST_PER_MOD || file.picture.len() > MOST_PER_MOD {
             return Err(fail(format!("more than {MOST_PER_MOD} models or pictures")));
         }
@@ -317,7 +318,8 @@ fn comment_of(line: &str) -> &str {
 /// included, stays as written. Refused: a file that is not a list, a model it does not have.
 pub fn set_model_props(text: &str, name: &str, wanted: &Overrides) -> Result<String, String> {
     let fail = |why: String| format!("{FILE}: {why}");
-    let parsed: FileText = toml::from_str(text).map_err(|e| fail(e.to_string()))?;
+    let parsed: FileText =
+        toml::from_str(text).map_err(|e| fail(super::toml_error::first_line(&e)))?;
     if !parsed.model.iter().any(|m| m.name == name) {
         return Err(fail(format!("there is no model {name}")));
     }

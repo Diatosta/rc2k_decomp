@@ -389,7 +389,7 @@ fn course_rules(raw: &RawRules) -> Result<CourseRules, String> {
         rules.damage = match bound_setting(text, "damage")? {
             Some(id) => Rule::Setting(id),
             None => Rule::Fixed(Damage::from_choice(text).ok_or_else(|| {
-                format!("`course.rules.damage` {text:?} is neither \"stage\" nor \"full\" nor `@setting`")
+                format!("`course.rules.damage` {text:?} is none of \"stage\", \"third\", \"half\", \"full\" or `@setting`")
             })?),
         };
     }
@@ -579,10 +579,8 @@ impl Rally {
         let file = format!("{FOLDER}{id}{ENDING}");
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the rally's name: {e}")))?;
-        let raw: Raw = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            fail(message.lines().next().unwrap_or(message).to_owned())
-        })?;
+        let raw: Raw =
+            toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.name.trim().to_owned();
         if name.is_empty() {
             return Err(fail("`name` is empty".into()));
@@ -752,6 +750,18 @@ mod tests {
 
     fn modid() -> ModId {
         ModId::new("tours").unwrap()
+    }
+
+    /// A fixed damage rule that is not one of the four names is refused with all four listed.
+    #[test]
+    fn a_bad_damage_refusal_lists_every_value() {
+        let text = format!(
+            "{GOOD}[course]\nprogram = \"joined:course_builder\"\n[course.rules]\ndamage = \"most\"\n"
+        );
+        let why = Rally::parse(&modid(), "r", &text).unwrap_err();
+        for value in ["stage", "third", "half", "full"] {
+            assert!(why.contains(value), "{why}");
+        }
     }
 
     #[test]

@@ -2008,7 +2008,7 @@ pub(super) fn retexture_selected(editor: &mut Editor, texture: u16) {
     }
     if editor.mode_takes(HostEdits::TEXTURE) {
         // The mode names the texture by its kind: its entry's number changes when the course is built again.
-        let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        let Some(kind) = editor.texture_kind(usize::from(texture)) else {
             editor.refuse(format!("not changed: the course has no texture {texture}"));
             return;
         };
@@ -2061,7 +2061,7 @@ pub(super) fn copy_picture(editor: &mut Editor) {
         return;
     }
     if editor.mode_takes(HostEdits::TEXTURE) {
-        let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        let Some(kind) = editor.texture_kind(usize::from(texture)) else {
             editor.refuse(format!("not changed: the course has no texture {texture}"));
             return;
         };

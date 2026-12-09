@@ -103,7 +103,7 @@ pub(super) fn put_texture(editor: &mut Editor, texture: u16) {
         return;
     }
     if editor.mode_takes(HostEdits::OVER) {
-        let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+        let Some(kind) = editor.texture_kind(usize::from(texture)) else {
             editor.refuse(format!("not changed: the course has no texture {texture}"));
             return;
         };

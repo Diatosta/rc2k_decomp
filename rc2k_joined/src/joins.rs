@@ -331,11 +331,7 @@ impl ObjectText {
         if text.len() != 2 * course::FACE || !text.is_ascii() {
             return None;
         }
-        let mut bytes = [0u8; course::FACE];
-        for (k, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16).ok()?;
-        }
-        Some(bytes)
+        rc2k_program::hex::hex_to_array(text)
     }
 
     /// The turn as a record's byte (a full turn is 256).

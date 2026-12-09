@@ -101,7 +101,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
 /// What the player is told after a save, about when the game sees it.
 fn seen_note(made: bool) -> &'static str {
     if made {
-        " (a new mod: switch it on in the advanced options; the game sees it when the editor is closed)"
+        " (a new mod: switch it on in the options menu's mods page; the game sees it when the editor is closed)"
     } else {
         " (the game sees it when the editor is closed)"
     }
@@ -245,13 +245,13 @@ pub fn save_details(
     Ok(format!("saved the details of the stage {id}:{name}"))
 }
 
-/// What the lines of a stage are kept in, apart from its course: the course without what they made
-/// and a file that has the edit list over it, after a first line with the check number of the stage's
-/// course.
-/// The folder of the mod they are in (a stage's own folder takes only the files of a stage), by
-/// the stage's name.
+/// The folder of the mod the lines of a stage are kept in (a stage's own folder takes only the
+/// files of a stage), by the stage's name.
 const LINES_FOLDER: &str = "stage_lines";
+/// The course without what the lines made (the lines of a stage are kept apart from it).
 const LINES_BASE: &str = "lines.base";
+/// The file that has the edit list over it, after a first line with the check number of the stage's
+/// course.
 const LINES_FILE: &str = "lines.toml";
 
 /// The lines of a stage written into its folder, or an earlier pair taken away when there are none.

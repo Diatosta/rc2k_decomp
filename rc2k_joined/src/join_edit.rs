@@ -588,12 +588,9 @@ pub fn record_of(text: &str) -> Result<Box<[u8; RECORD_BYTES]>, String> {
             RECORD_BYTES * 2
         ));
     }
-    let mut record = Box::new([0u8; RECORD_BYTES]);
-    for (k, byte) in record.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16)
-            .map_err(|_| "a texture's record has a non-hexadecimal digit".to_owned())?;
-    }
-    Ok(record)
+    rc2k_program::hex::hex_to_array(text)
+        .map(Box::new)
+        .ok_or_else(|| "a texture's record has a non-hexadecimal digit".to_owned())
 }
 
 /// A record as hexadecimal text.
@@ -816,11 +813,7 @@ impl LayText {
         if text.len() != 2 * FACE || !text.is_ascii() {
             return None;
         }
-        let mut bytes = [0u8; FACE];
-        for (k, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16).ok()?;
-        }
-        Some(bytes)
+        rc2k_program::hex::hex_to_array(text)
     }
 
     pub fn edit(&self) -> Result<Edit, String> {
