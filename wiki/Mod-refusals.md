@@ -37,7 +37,7 @@ a part that varies, the part is written between `<` and `>`.
 | `mod.toml: id `<id>`: an id is at most 32 characters` | The `id` is longer than 32. |
 | `` mod.toml: id `<id>`: ids and names hold only lower-case letters, digits, `_` and `-` `` | The `id` has a capital, a space or another character. Use `my-mod`, not `My Mod`. |
 | `` mod.toml: the version `<text>` is not major.minor.patch (three numbers) `` | `version` must be `1.2.3`: three whole numbers, digits only. |
-| `` `<field>` is empty `` | `name` or `author` is empty (`description` may be left out, but not empty). |
+| `` `<field>` is empty `` | `name` or `author` is empty (or `description` is spaces only; it may be left out or empty). |
 | `` `<field>` is longer than 200 characters `` | `name`, `author` or `description` is over 200 characters. |
 | `` `<field>` holds a control character `` | A tab, a line break or another control character is in `name`, `author` or `description`. |
 | `` mod.toml: game: the requirement `<text>` is not `>= major.minor` or `>= major.minor.patch` (at least that version) `` | `game` is written `">= 0.1"` or `">= 0.1.2"`; no other comparison exists. |

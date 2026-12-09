@@ -1,4 +1,4 @@
-# Program editor modes
+# Editor modes
 
 *Category: [Modding](Modding)*
 

@@ -1,4 +1,4 @@
-# Program interface
+# Interface programs
 
 *Category: [Modding](Modding)*
 
@@ -173,7 +173,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `ClosePage` | From `menu.pick`: nothing happens (no page is open). |
 | `OpenModSettings` | Yes: the mod's own settings page. |
 | `SetOwnSetting { name, value }` | Yes. |
-| `StartRace(spec)` | Yes: the race is started from the description. |
+| `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named (below). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
@@ -183,7 +183,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `OpenModSettings`: a mod that has no settings.
 - `SetOwnSetting`: a name that is not one of the mod's own settings, or a value that is not one of its values. The value
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
-- `StartRace`: a description the game cannot start (an id that is not there, a number outside the mode's allowed set).
+- `StartRace`: a description the game cannot start as described (below).
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `profile.loaded`, `stage.finished`,
@@ -197,12 +197,24 @@ own"). A build without the stage editor shows "this build has no stage editor". 
 (`course_handler` 0) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
 modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
 
-A `StartRace` description (`StartSpec`) has: the mode (`SingleRally`, `TimeTrial` or `Arcade`), the course (a rally
-id, one stage, a list of 1 to 32 stages, or a handler of the program's own course builder with up to 4096 bytes of
-arguments), 1 to 4 players (car id, up to 16 setup items, five modifiers in thousandths from 250 to 4000, an optional
-start state), the conditions (weather, time of day, surface, laps), up to 7 opponents with a skill 0 to 100, the rules
-(damage level, assists, difficulty, retire on quit), a records key (at most 64 bytes) and a token. The game looks
-every id up again when the race starts and checks each field against the mode's allowed set.
+A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a rally id, one stage, a list of
+stages, or a course source of the program's own), 1 to 4 players (car id, set-up items, modifiers, a start state), the
+conditions (weather, time of day, surface, laps), opponents, the rules, a records key and a token. The game looks
+every id up again when the race starts, and starts **only what it can run exactly as described**. A race that starts
+is the race the program described; anything else is refused with its reason, never left out:
+
+| Part | What starts | What is refused, and the reason |
+| --- | --- | --- |
+| Mode | `SingleRally`, `TimeTrial` | `Arcade`: "the arcade is started from its levels, not by a description" |
+| Course | `CourseRef::Rally(id)`, a rally of the game (`game:N`) or of a mod (`modid:name`) | a stage, a list of stages, a course source: "only a rally can be started by its id so far ..."; an id that is not there; a rally the mode does not list |
+| Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
+| A player's car | a car id, or empty for the player's own choice | "the car ... is not there" |
+| Set-up, modifiers, start state | left empty, neutral, none | "a car's set-up is not applied yet" (and the like) |
+| Conditions, opponents, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the opponents are not applied yet", "the rules are not applied yet" |
+| Records key | empty, or the rally's own | "the records key ... is not the rally's own (...)" |
+
+The race starts at the rally's first stage, through the menus' own flow, as the command line's `--mode`, `--stage`
+and `--car` start one: its records and its replay come out as any race's.
 
 ## Pages
 
@@ -306,7 +318,7 @@ handler for a piece the manifest does not list, stops the program at its start.
 
 | Key of `[[hud_pieces]]` | Meaning |
 | --- | --- |
-| `id` | The piece's id: letters, digits, `_` and `-`, at most 32 bytes. |
+| `id` | The piece's id: lower-case letters, digits and `_ . : / -`, at most 32 bytes. |
 | `name` | The name on the HUD page. |
 | `per_player` | `true`: called for each view the piece is on for; `false` (the default): once, over the whole screen. |
 | `default_on` | Whether the piece is on until the player says otherwise (default `true`). |

@@ -146,7 +146,7 @@ A mod that lists pieces must have an interface program, and the program must hav
 
 | Key | Needed | Rule |
 | --- | --- | --- |
-| `id` | yes | 1 to 32 characters of `a-z`, `0-9`, `_`, `-`, `.`; no piece twice. |
+| `id` | yes | 1 to 32 characters: lower-case letters, digits and `_ . : / -`; no piece twice. |
 | `name` | yes | What the HUD page calls it: 1 to 200 characters. |
 | `per_player` | no | `true`: drawn once for each player's view. `false` (when left out): once, over the whole screen. |
 | `default_on` | no | Whether it is shown before the player chooses. `true` when left out. |
