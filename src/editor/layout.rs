@@ -122,7 +122,9 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::probe::serve(o, &screen, editor);
         blender_keys(ui, &screen, editor);
         super::sculpt::prepare(o, editor);
-        mouse(ui, &screen, editor);
+        if !super::paint::frame(ui, &screen, editor) {
+            mouse(ui, &screen, editor);
+        }
         super::mod_ui::process(o, &screen, editor);
         super::reference_scene::ask(editor);
         super::reference_images::draw(ui, &screen, editor);
@@ -135,6 +137,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::lines::frame(ui, &screen, editor);
         super::ghost::draw(ui, &screen, editor);
         super::sculpt::draw(ui, &screen, editor);
+        super::paint::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
     }
@@ -162,6 +165,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.item {
         item(ui, editor, &frame, refit);
     }
+    super::paint::window(ui, editor);
     status_bar(ui, editor, &frame);
     if editor.sections.open {
         sections(ui, editor, &frame, refit);

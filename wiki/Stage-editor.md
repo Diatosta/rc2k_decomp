@@ -300,7 +300,9 @@ The same words and keys as the join editor's.
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 | Ctrl+Shift+J | Opens the menu that merges two rows of picked corners in pairs (see Merging in pairs) |
-| Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
+| Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step. The same gift as the eyedropper's with only the picture ticked |
+| Hold X, left button | Paint mode: sweep over faces to give them the chosen picture, the taken look or a step of light (see Painting and the eyedropper) |
+| Hold I, click | The eyedropper: takes the look of the face clicked; the clicks after it give the look (Esc puts it down) |
 
 ### Gaps
 
@@ -682,6 +684,33 @@ Apply). The Item panel's Tool section sets how:
 new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the
 Item panel says how many points were carried over; the stage's other lines are then applied on that ground, so fences and poles follow it.
 Points of the road and verge, and anything sculpted with *Include the road*, are made flat again. A road line whose ground and road share one look cannot be told apart and gives flat ground.
+
+## Painting and the eyedropper
+
+Two gestures for dressing a stage without selecting faces one by one. Both work in a stage, in a mod's stage and in a mod's mode (the
+connected rally's join editor, where the gift is kept as entries of the mode's document, one undo step like any other edit). Holding X or
+I opens the **Paint and eyedropper** window (its close button puts both away until the next time X or I is held).
+
+**The eyedropper (hold I).** Hold I and click a face: its whole look is taken, and the window lists it: the picture (the texture, with the
+repeat and mirror its entry holds, and the picture over it), how the picture lies (its turn on the face), the four corner lights and
+the switches. The look stays taken until another is, and the eyedropper is now up: a plain click on a face gives it the ticked parts of the
+look (*picture*, *lay*, *light*, *switches*; the switches start unticked so that a stray click cannot make ground solid). The button
+*Give to the selected faces* gives it to the selection. Escape (or the window's button) puts the eyedropper down so that clicks pick again.
+Each gift is one undo step (the picture, lay, switches and the light together). Ctrl+T, the New face tool's "Copy the picked face's look"
+and this are one code: Ctrl+T is the eyedropper's gift with only the picture ticked. A picture over a face's own stays unless *picture* and
+*lay* are both given. In a mod's mode the lay is given with the picture only, the light is given as the average of the taken face's four
+corners (the faces end up selected, as the Light section needs), and the repeat and mirror of a mod's own texture entries are not carried.
+
+**Paint mode (hold X).** Hold X and press the left button over the course, then sweep: a ring shows the brush (a sphere of the chosen radius
+on the face under the mouse, 0.5 to 100 m; the wheel sets it while X is held, Shift and the wheel in finer steps) and the faces it will
+touch are lit. What a stroke gives is set in the window: the *picture* chosen in the Textures section (Face's picture, not "Picture over
+it"), the *taken look* (the eyedropper's ticked parts), or *lighten* / *darken* by the light step (1 to 64 of 255, in every face that uses
+the corners of the faces swept, as the Light section does). A stroke keeps to faces of the kind it began on (ground, or walls), so a sweep
+along the foot of a wall paints no wall; each face is given the gift once however often the brush passes over it. Nothing is changed until
+the button is let go, and then the whole sweep is one undo step; the right button or Escape gives a stroke up.
+
+Keys: X is already the grab's axis key (while a grab is going on it is that), and I is new; mods' commands may not use either (the mode
+spec refuses them as it does the other keys the editor keeps).
 
 ## The texture browser
 

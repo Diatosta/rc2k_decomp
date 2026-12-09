@@ -20,6 +20,8 @@ mod foreign_mod;
 #[cfg(debug_ui)]
 mod ghost;
 #[cfg(debug_ui)]
+mod give;
+#[cfg(debug_ui)]
 mod greyed;
 #[cfg(debug_ui)]
 mod help;
@@ -58,6 +60,8 @@ mod over_ui;
 mod overlaps;
 #[cfg(debug_ui)]
 mod overview;
+#[cfg(debug_ui)]
+mod paint;
 #[cfg(debug_ui)]
 mod panel;
 #[cfg(debug_ui)]

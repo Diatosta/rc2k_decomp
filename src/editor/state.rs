@@ -451,6 +451,8 @@ pub struct Editor {
     pub hover: super::hover::Hover,
     /// The Sculpt tool: its settings and the stroke in progress.
     pub sculpt: super::sculpt::SculptTool,
+    /// Paint mode and the eyedropper.
+    pub paint: super::paint::PaintTool,
     /// The stage's settings as the editor opened it: its table of objects and picture lists before
     /// the session's own edits are laid on them.
     pub prefs_bytes: Vec<u8>,

@@ -267,6 +267,14 @@ const TOPICS: [Topic; 16] = [
                     "Ctrl+T",
                     "the face clicked last gives its picture to the other selected faces",
                 ),
+                (
+                    "Hold X, left button",
+                    "paint mode: sweep over faces to give them the chosen picture, the taken look or a step of light (one undo step; wheel: brush radius)",
+                ),
+                (
+                    "Hold I, click",
+                    "the eyedropper: take a face's look; the clicks after give it (Esc puts it down)",
+                ),
                 ("Esc", "close the editor"),
             ]),
             Block::Heading("Pick (Blender keys)"),
