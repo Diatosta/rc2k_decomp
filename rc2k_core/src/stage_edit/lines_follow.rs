@@ -61,6 +61,8 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 pub struct CornerGraph {
     at: HashMap<u32, [f64; 2]>,
     next: HashMap<u32, Vec<u32>>,
+    /// Every edge of a usable ground face, those one face has (the ground's boundary) included.
+    rim: HashMap<u32, Vec<u32>>,
     index: HashMap<(i32, i32), Vec<u32>>,
 }
 
@@ -106,6 +108,7 @@ impl CornerGraph {
         let mut graph = CornerGraph {
             at: HashMap::new(),
             next: HashMap::new(),
+            rim: HashMap::new(),
             index: HashMap::new(),
         };
         let mut seen: HashSet<(u32, u32)> = HashSet::new();
@@ -120,10 +123,13 @@ impl CornerGraph {
                 }
             }
             for (u, w) in ring_edges(&image.corner_numbers(bytes)) {
-                if u == w
-                    || !seen.insert((u.min(w), u.max(w)))
-                    || faces_of_edge(image, users, usable, (u, w)).is_none()
-                {
+                if u == w || !seen.insert((u.min(w), u.max(w))) {
+                    continue;
+                }
+                for (a, b) in [(u, w), (w, u)] {
+                    graph.rim.entry(a).or_default().push(b);
+                }
+                if faces_of_edge(image, users, usable, (u, w)).is_none() {
                     continue;
                 }
                 for (a, b) in [(u, w), (w, u)] {
@@ -194,6 +200,11 @@ impl CornerGraph {
     /// ends included: a step costs its length, more the more it turns away from the way from
     /// `from` to `to`. `None` when no way is not far longer than the straight line.
     pub fn route(&self, from: u32, to: u32) -> Option<Vec<u32>> {
+        self.route_over(&self.next, from, to)
+    }
+
+    /// Like `route`, over the edges `edges` joins (`next`, or `rim`).
+    fn route_over(&self, edges: &HashMap<u32, Vec<u32>>, from: u32, to: u32) -> Option<Vec<u32>> {
         let (a, b) = (*self.at.get(&from)?, *self.at.get(&to)?);
         let chord = distance(a, b);
         if chord < 1.0e-9 {
@@ -220,8 +231,10 @@ impl CornerGraph {
                 continue;
             }
             let here = self.at[&k];
-            for &n in self.next.get(&k).into_iter().flatten() {
-                let there = self.at[&n];
+            for &n in edges.get(&k).into_iter().flatten() {
+                let Some(&there) = self.at.get(&n) else {
+                    continue;
+                };
                 let length = distance(here, there);
                 if length < 1.0e-12 {
                     continue;
@@ -269,7 +282,12 @@ impl CornerGraph {
             if let (Some(Some((before, _))), Some(now)) = (k.checked_sub(1).map(|j| nodes[j]), id)
                 && before != now
             {
-                match self.route(before, now) {
+                // Over the edges a wall can stand on; failing that over any edge of the ground
+                // (its boundary), the corners that best follow the straight way between the two.
+                match self
+                    .route(before, now)
+                    .or_else(|| self.route_over(&self.rim, before, now))
+                {
                     Some(way) => {
                         for &c in &way[1..way.len() - 1] {
                             push(&mut out, Some(c), self.at[&c]);
@@ -442,6 +460,50 @@ mod tests {
             nearest_to_ray(&corners[3..], eye, way, 30.0, &|_, _| true),
             None
         );
+    }
+
+    #[test]
+    fn between_boundary_corners_the_line_runs_over_boundary_corners_best_following_the_straight_way()
+     {
+        // From the grid's corner (0, 0) to its corner (30, 0): along the boundary, every corner a post.
+        let image = grid(3, 3);
+        let g = graph(&image);
+        let followed = g.follow(&[[0.5, 0.3], [29.5, 0.2]], 3.0);
+        let at: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
+        assert_eq!(
+            at,
+            vec![[0.0, 0.0], [10.0, 0.0], [20.0, 0.0], [30.0, 0.0]],
+            "{at:?}"
+        );
+        assert_eq!(followed.loose, 0);
+    }
+
+    #[test]
+    fn every_post_of_a_snapped_line_is_a_corner_of_the_ground() {
+        let image = grid(4, 4);
+        let g = graph(&image);
+        for points in [
+            vec![[0.4, 0.4], [39.0, 38.0]],
+            vec![[10.5, 0.5], [9.0, 31.0], [31.0, 29.0]],
+            vec![[0.0, 0.0], [40.0, 40.0]],
+        ] {
+            let followed = g.follow(&points, 3.0);
+            assert_eq!(followed.loose, 0, "{points:?}");
+            assert!(
+                followed.places.iter().all(|p| p.0.is_some_and(|k| {
+                    image.points.get(k as usize).is_some_and(|c| {
+                        [
+                            f64::from(c[0]) / f64::from(UNIT),
+                            f64::from(c[2]) / f64::from(UNIT),
+                        ] == p.1
+                    })
+                })),
+                "{:?}",
+                followed.places
+            );
+            let posts = super::super::lines::follow_posts(&followed);
+            assert_eq!(posts.len(), followed.places.len());
+        }
     }
 
     #[test]

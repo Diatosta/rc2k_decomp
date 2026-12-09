@@ -1461,12 +1461,10 @@ pub fn wall_follow(
     graph.follow(&points, f64::from(fence.reach) / MM)
 }
 
-/// The posts of a followed line: its bends (those that are not within a few millimetres of a
-/// straight run) and a post every `spacing` metres between them.
-pub fn follow_posts(followed: &super::lines_follow::Followed, spacing: f64) -> Vec<[f64; 2]> {
-    let places: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
-    let bends = super::lines_snap::simplified(&places);
-    resample_keeping(&bends, spacing, &vec![true; bends.len()])
+/// The posts of a followed line: exactly its places, the ground's corners it runs over (and a point
+/// that no corner was within reach of), with none added for spacing or for the ground's bends.
+pub fn follow_posts(followed: &super::lines_follow::Followed) -> Vec<[f64; 2]> {
+    followed.places.iter().map(|p| p.1).collect()
 }
 
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
@@ -1493,7 +1491,7 @@ fn build_wall_run(
         )
     });
     let path = match &followed {
-        Some(f) => follow_posts(f, f64::from(fence.spacing) / MM),
+        Some(f) => follow_posts(f),
         None => line.path(f64::from(fence.spacing) / MM),
     };
     if path.len() < 2 || path.len() > MOST_SAMPLES {
@@ -1507,7 +1505,8 @@ fn build_wall_run(
         point_height(line, ground, p)?;
     }
     // A foot that stands on the ground (no point gives a height) follows its bends between posts.
-    let path = if line.points.iter().any(|p| p.height.is_some()) {
+    // A snapped line's posts are the ground's corners and stay exactly those.
+    let path = if followed.is_some() || line.points.iter().any(|p| p.height.is_some()) {
         path
     } else {
         follow_ground(ground, &path)
