@@ -379,7 +379,8 @@ pub(super) fn stands_ui(ui: &Ui, now: Stands, automatic: bool) -> Option<Stands>
         }
     });
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "As the line is walked from its first point (the arrow): to its left or its right, or centred on it.",
         );
     }

@@ -266,9 +266,6 @@ fn selection(ui: &Ui, editor: &mut Editor) {
     ui.text_disabled(format!("Centre {}", units_text(centre)));
 }
 
-/// How wide a switch's tooltip is, in font heights.
-const TIP_EMS: f32 = 30.0;
-
 /// The switches of a face the Item panel offers: the name, the bits and what they do.
 const SWITCHES: [(&str, u16, &str); 3] = [
     (
@@ -404,10 +401,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
         }
         // Also while no face is picked (the switches are then greyed out).
         if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.tooltip(|| {
-                let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * TIP_EMS);
-                ui.text(what);
-            });
+            super::hint::tip(ui, what);
         }
     }
 }
@@ -465,25 +459,27 @@ fn light(ui: &Ui, editor: &mut Editor) {
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
     ui.slider("##step", 1, 128, &mut editor.light_step);
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(STEP_TIP);
+        super::hint::tip(ui, STEP_TIP);
     }
     let step = editor.light_step.clamp(1, 128) as i16;
     if ui.button("Darken") {
         light_corners(editor, LightEdit::Step(-step));
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(format!(
-            "Every picked corner's light goes down by the step ({step})."
-        ));
+        super::hint::tip(
+            ui,
+            format!("Every picked corner's light goes down by the step ({step})."),
+        );
     }
     ui.same_line();
     if ui.button("Lighten") {
         light_corners(editor, LightEdit::Step(step));
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(format!(
-            "Every picked corner's light goes up by the step ({step})."
-        ));
+        super::hint::tip(
+            ui,
+            format!("Every picked corner's light goes up by the step ({step})."),
+        );
     }
 }
 

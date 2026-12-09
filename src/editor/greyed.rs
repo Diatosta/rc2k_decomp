@@ -12,7 +12,7 @@ pub(super) fn unless<R>(ui: &Ui, reason: Option<&str>, add: impl FnOnce() -> R) 
     if let Some(why) = reason
         && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
     {
-        ui.tooltip_text(why);
+        super::hint::tip(ui, why);
     }
     result
 }

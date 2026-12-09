@@ -24,6 +24,8 @@ mod greyed;
 #[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
+mod hint;
+#[cfg(debug_ui)]
 mod host_edits;
 #[cfg(debug_ui)]
 mod hover;

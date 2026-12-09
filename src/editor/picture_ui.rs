@@ -63,7 +63,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
             ask = Some(op);
         }
         if reason.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(tip);
+            super::hint::tip(ui, tip);
         }
     };
     button(
@@ -161,7 +161,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         }
         drop(_grey);
         if reason.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(tip);
+            super::hint::tip(ui, tip);
         }
     }
     ui.text("Shift the picture");

@@ -1818,7 +1818,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         wall_from_faces(editor);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Select faces first (the Move tool: a wall's faces, or the ground's). A new wall line is made \
              through their corners at the foot, in order from one end of them to the other; its points are \
              then yours to move, add or take away.",
@@ -1924,7 +1925,8 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         }
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "The size and make of the wall: Fence is thin (one face seen from both sides), Wall a block \
              0.4 m thick, Stands a tall thick block standing to the right of the line, Tree wall layers \
              of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
@@ -2020,7 +2022,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         });
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(super::tool_ui::THICKNESS_HELP);
+        super::hint::tip(ui, super::tool_ui::THICKNESS_HELP);
     }
     if thick && let Some(stands) = super::tool_ui::stands_ui(ui, fence.stands, false) {
         edit(editor, |l, _| {
@@ -2040,7 +2042,8 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         });
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Each point goes to the nearest corner of the ground within the reach, and between two \
              points the fence follows the ground's edges, so that it cuts no face. Shown in blue \
              before Apply.",
@@ -2288,7 +2291,8 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             set_main(editor, line.id);
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
             );
         }
@@ -2308,7 +2312,8 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         &mut editor.lines.preview.on,
     );
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "A see-through shaded picture of the road, its kerbs and sidewalks, the verges and the ground beside them, as Apply would make them; it follows the line when a point is let go.",
         );
     }
@@ -2917,7 +2922,8 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
     ui.separator();
     if !ui.button("Start a side road here") {
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
             );
         }
@@ -2978,7 +2984,8 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
             });
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
             );
         }

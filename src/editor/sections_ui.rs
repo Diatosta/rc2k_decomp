@@ -234,10 +234,13 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
             picked = Some(c.holder.id.clone());
         }
         if off.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(match &c.count {
-                Err(why) => format!("{}; its file: {why}", c.holder.why),
-                Ok(_) => c.holder.why.clone(),
-            });
+            super::hint::tip(
+                ui,
+                match &c.count {
+                    Err(why) => format!("{}; its file: {why}", c.holder.why),
+                    Ok(_) => c.holder.why.clone(),
+                },
+            );
         }
     }
     ui.text_disabled(
@@ -273,7 +276,8 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
         start_new(editor);
     }
     if start_off.is_none() && ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Drops the sections shown and opens one plain section in the stage's own look; Ctrl+S saves what you add into the new mod.",
         );
     }
@@ -286,7 +290,8 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
         copy_into_new(editor);
     }
     if copy_off.is_none() && ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "The sections being edited, put into the new mod as they are; the mod they came from keeps its own.",
         );
     }

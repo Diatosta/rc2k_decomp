@@ -82,16 +82,10 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     );
 }
 
-/// How wide a tooltip is, in font heights.
-const TIP_EMS: f32 = 30.0;
-
 /// The tooltip `text`, wrapped, while the last item is hovered.
 fn tip_if_hovered(ui: &Ui, text: &str) {
     if ui.is_item_hovered() {
-        ui.tooltip(|| {
-            let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * TIP_EMS);
-            ui.text(text);
-        });
+        super::hint::tip(ui, text);
     }
 }
 

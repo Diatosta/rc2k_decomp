@@ -1071,7 +1071,7 @@ pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
             asks.push(Request::Open(n));
         }
         if off.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(format!("{} ({})", a.mod_name, a.spec.id));
+            super::hint::tip(ui, format!("{} ({})", a.mod_name, a.spec.id));
         }
     }
     if let Some(open) = &editor.modes.open {

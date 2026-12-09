@@ -260,7 +260,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
                     super::panel::show_pairs(editor, MergeKind::Pairs);
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
                     );
                 }
@@ -272,7 +272,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
                     super::panel::show_pairs(editor, MergeKind::Collapse);
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
                     );
                 }
@@ -283,7 +283,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     super::panel::copy_picture(editor);
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "The face clicked last gives its own picture to the other selected faces.",
                     );
                 }

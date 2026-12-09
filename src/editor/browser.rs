@@ -423,11 +423,14 @@ fn none_button(ui: &Ui, editor: &mut Editor) {
         }
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(if over {
-            "Takes the picture over the face's own off the selected faces (one undo step)."
-        } else {
-            "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
-        });
+        super::hint::tip(
+            ui,
+            if over {
+                "Takes the picture over the face's own off the selected faces (one undo step)."
+            } else {
+                "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
+            },
+        );
     }
 }
 

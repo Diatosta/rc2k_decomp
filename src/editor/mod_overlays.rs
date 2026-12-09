@@ -465,7 +465,7 @@ pub(super) fn shelf_box(ui: &Ui, editor: &mut Editor) {
             entry.failure = None;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{} ({})", entry.mod_label, entry.mod_id));
+            super::hint::tip(ui, format!("{} ({})", entry.mod_label, entry.mod_id));
         }
         if let Some(why) = &entry.failure {
             let _wrap = ui.push_text_wrap_pos(0.0);

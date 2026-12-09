@@ -382,7 +382,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
                 chosen = Some(preset.clone());
             }
             if ui.is_item_hovered() {
-                ui.tooltip_text(preset.describe());
+                super::hint::tip(ui, preset.describe());
             }
         }
     }
@@ -403,7 +403,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
             chosen = Some(preset.clone());
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(preset.describe());
+            super::hint::tip(ui, preset.describe());
         }
         ui.same_line();
         if ui.small_button("Rename") {
@@ -481,7 +481,10 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
         finish_save(&mut panel, did.map_err(|e| e.0));
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Keeps the wall line's settings as they are now, with the pattern.");
+        super::hint::tip(
+            ui,
+            "Keeps the wall line's settings as they are now, with the pattern.",
+        );
     }
     ui.same_line();
     if ui.button("From picked faces") {
@@ -494,7 +497,8 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
         finish_save(&mut panel, did);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Pick the wall's faces (Move tool): one stack of faces, or up to four stacks side by side \
              along the wall for a pattern. The layers, their pictures and how each lies are kept, \
              with the post spacing, thickness and solid of the wall line.",
@@ -553,7 +557,8 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
         return;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "The pictures repeat along the wall in this many columns: the first piece between posts \
              takes the first column's pictures, the next the second's, and so on round again.",
         );
@@ -592,7 +597,8 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
                     });
                 }
                 if ui.is_item_hovered() {
-                    ui.tooltip_text(
+                    super::hint::tip(
+                        ui,
                         "How the picture lies on the face: its order, 0 to 7 (turns and flips).",
                     );
                 }
