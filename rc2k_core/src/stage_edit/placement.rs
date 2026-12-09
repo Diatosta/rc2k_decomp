@@ -780,4 +780,72 @@ mod tests {
         let flat = with_own_place([0; RECORD], Some([[5, 5], [5, 9]]));
         assert_eq!(own_place(&flat), None);
     }
+
+    /// The corners' differences from the first corner, as whole numbers.
+    fn spans(record: &Record) -> [[i64; 2]; 4] {
+        let c = wide(record);
+        c.map(|p| [p[0] - c[0][0], p[1] - c[0][1]])
+    }
+
+    #[test]
+    fn the_corners_of_a_quad_keep_one_mapping_whatever_is_done_to_the_picture() {
+        // A picture a quarter of the page in the middle, its four corners as a face lays them.
+        let place = [[0x4000, 0x4000], [0x7FFF, 0x7FFF]];
+        let own = with_corners(
+            [0; RECORD],
+            [
+                [0x4000, 0x4000],
+                [0x7FFF, 0x4000],
+                [0x4000, 0x7FFF],
+                [0x7FFF, 0x7FFF],
+            ],
+        );
+        let same_shape = |a: &Record, b: &Record, across: f64, down: f64| {
+            // The corners' spans are the old spans times the repeat (or the same for a shift): no
+            // corner moved on its own.
+            let (was, now) = (spans(a), spans(b));
+            for k in 0..4 {
+                let want = [
+                    (was[k][0] as f64 * across).round() as i64,
+                    (was[k][1] as f64 * down).round() as i64,
+                ];
+                assert_eq!(now[k], want, "corner {k}");
+            }
+        };
+        for times in [2.0, 3.0] {
+            let scaled = scaled_within(own, place, times, times).unwrap();
+            same_shape(&own, &scaled, times, times);
+            assert_eq!(own_place(&scaled), Some(place));
+        }
+        for by in [1, 0x2000, 0x5000, -0x3000] {
+            let shifted = shifted_within(own, place, by, -by / 2).unwrap();
+            same_shape(&own, &shifted, 1.0, 1.0);
+        }
+        // A repeat and then a shift far out, which moves the corners by whole repeats of the place.
+        let twice = scaled_within(own, place, 2.0, 2.0).unwrap();
+        let far = shifted_within(twice, place, 0xA000, 0x7000).unwrap();
+        same_shape(&twice, &far, 1.0, 1.0);
+        // A quad whose corners are not a parallelogram of the window keeps its own shape too.
+        let skew = with_corners(
+            [0; RECORD],
+            [
+                [0x4000, 0x4000],
+                [0x7000, 0x4800],
+                [0x4400, 0x7FFF],
+                [0x7FFF, 0x7000],
+            ],
+        );
+        let moved = shifted_within(
+            scaled_within(skew, place, 2.0, 2.0).unwrap(),
+            place,
+            0x6000,
+            0x300,
+        )
+        .unwrap();
+        let twice = scaled_within(skew, place, 2.0, 2.0).unwrap();
+        same_shape(&twice, &moved, 1.0, 1.0);
+        // Laid from above leaves the corners alone.
+        let above = laid_from_above(own, 2, place);
+        assert_eq!(spans(&above), spans(&own));
+    }
 }
