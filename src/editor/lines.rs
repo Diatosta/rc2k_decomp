@@ -2475,6 +2475,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     if let Spec::Road(settings) = line.spec {
         bend_radius_options(ui, editor, line, &settings, &chosen);
+        junction_corner_options(ui, editor, line, &chosen);
     }
     let none_fixed = chosen
         .iter()
@@ -2588,6 +2589,10 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
             for &k in s.iter() {
                 if let Some(p) = l.points.get_mut(k) {
                     p.radius = (mm > 0).then_some(mm);
+                    // A point is a bend or a square corner, not both.
+                    if mm > 0 {
+                        p.corner = None;
+                    }
                 }
             }
         });
@@ -2602,6 +2607,55 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
          each side of the point need room for the arc.",
         road_line::CORNER_EDGE
     ));
+}
+
+/// The square junction corner of the chosen points of a road line: the road runs straight to the
+/// point and meets there at a square corner (a T when a side road starts there); the kerb radius
+/// rounds the corner's inside. On a side road's first point the radius rounds the corners at its
+/// mouth.
+fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
+    let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
+    let mut on = first.is_some_and(|p| p.corner.is_some());
+    let mut kerb = first
+        .and_then(|p| p.corner)
+        .map_or(0.0, |r| f64::from(r) / 1000.0);
+    ui.new_line();
+    let mut changed = false;
+    if ui.checkbox("Square junction corner##pointcorner", &mut on) {
+        changed = true;
+    }
+    if on {
+        ui.same_line();
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        if let Ok(field) = ui
+            .input_double_config("Kerb radius (m, 0 none)##pointcornerkerb")
+            .try_display_format("%.1f")
+        {
+            field.build(&mut kerb);
+        }
+        changed |= ui.is_item_deactivated_after_edit();
+    }
+    if changed {
+        let mm = (kerb.max(0.0) * 1000.0).round().min(1.0e9) as i32;
+        edit(editor, |l, s| {
+            for &k in s.iter() {
+                if let Some(p) = l.points.get_mut(k) {
+                    p.corner = on.then_some(mm);
+                    if on {
+                        p.radius = None;
+                    }
+                }
+            }
+        });
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "A square junction corner is laid as a T, not a curve: the road runs straight to the point \
+         and meets there with a square outer corner (the route alone takes a small arc, so cars \
+         can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds \
+         the corner's inside (0 for none); on the first point of a side road it rounds the two \
+         corners at the side road's mouth. A side road may not leave into a rounded inside corner.",
+    );
 }
 
 /// The most the bend radius slider reaches, in metres (the field takes more).
@@ -2826,7 +2880,7 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
     if !ui.button("Start a side road here") {
         if ui.is_item_hovered() {
             ui.tooltip_text(
-                "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner.",
+                "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
             );
         }
         return;
