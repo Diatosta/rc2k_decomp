@@ -290,12 +290,7 @@ fn unpack(text: &str) -> Option<Vec<u8>> {
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.is_ascii() || !text.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..text.len() / 2)
-        .map(|k| u8::from_str_radix(&text[2 * k..2 * k + 2], 16).ok())
-        .collect()
+    rc2k_program::hex::hex_to_vec(text)
 }
 
 impl RecordsFile {

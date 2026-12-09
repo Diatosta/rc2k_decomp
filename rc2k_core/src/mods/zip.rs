@@ -189,21 +189,7 @@ pub fn data_offset(header: &[u8]) -> Result<u64, String> {
     Ok(LOCAL_LEN as u64 + u64::from(name) + u64::from(extra))
 }
 
-/// CRC-32 (the zip's, IEEE).
-pub fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &b in bytes {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
+pub use crate::checksum::crc32;
 
 /// The file's bytes from its packed bytes, checked against the directory's length and CRC.
 pub fn unpack(entry: &Entry, packed: &[u8]) -> Result<Vec<u8>, String> {

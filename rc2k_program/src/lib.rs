@@ -24,6 +24,7 @@ pub mod error;
 pub mod event;
 #[cfg(all(feature = "guest", target_arch = "wasm32"))]
 pub mod guest;
+pub mod hex;
 pub mod hud;
 pub mod kind;
 pub mod limits;

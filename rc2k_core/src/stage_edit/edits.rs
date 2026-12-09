@@ -175,12 +175,10 @@ impl TextureText {
                 "a texture's record in the edit list is {digits} hexadecimal digits"
             )));
         }
-        let mut record = Box::new([0u8; RECORD_BYTES]);
-        for (k, byte) in record.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&self.record[2 * k..2 * k + 2], 16).map_err(|_| {
-                EditError::new("a texture's record in the edit list has a non-hexadecimal digit")
-            })?;
-        }
+        let record = rc2k_program::hex::hex_to_array(&self.record).ok_or_else(|| {
+            EditError::new("a texture's record in the edit list has a non-hexadecimal digit")
+        })?;
+        let record = Box::new(record);
         Ok(ExtraTexture {
             kind: self.kind,
             record: Some(record),
