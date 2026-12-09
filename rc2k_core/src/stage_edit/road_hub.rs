@@ -44,7 +44,7 @@ const NEAR_MIN: f64 = 1.0;
 const FAR_MOST: f64 = 90.0;
 /// How far a leg's far mouth may be from the centre because of a sharp corner's ground, in metres,
 /// and the least width of the ground the hub lays there.
-const FAR_CAP: f64 = 30.0;
+const FAR_CAP: f64 = 90.0;
 const LEAST_GROUND: f64 = 5.0;
 /// The angle from a straight one within which two legs are taken to be in line, in radians.
 const STRAIGHT: f64 = 0.05;
@@ -79,6 +79,8 @@ pub(super) struct LegSpec {
     pub kerb: f64,
     /// Whether the leg is a side road's (else it is a leg of the road that goes on).
     pub arm: bool,
+    /// How far the leg runs from the centre to the end of its road, in metres.
+    pub room: f64,
 }
 
 impl LegSpec {
@@ -246,7 +248,8 @@ impl Hub {
                 let l = &legs[leg];
                 let verge = l.half + l.reach[side][0];
                 let nominal = l.half + l.reach[side][LINES - 1];
-                let cap = (FAR_CAP * slope).max(verge + LEAST_GROUND);
+                let cap =
+                    (FAR_CAP.min(legs[i].room).min(legs[j].room) * slope).max(verge + LEAST_GROUND);
                 let mut reach = l.reach[side];
                 if nominal > cap {
                     let g = cap - verge;

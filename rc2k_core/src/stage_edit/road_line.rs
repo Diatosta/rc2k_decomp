@@ -4286,7 +4286,7 @@ mod tests {
                     "turn {turn} kerb {kerb}: faces on faces"
                 );
                 assert_eq!(
-                    gaps_near_the_road(&made, &roads[0].0, 12.0),
+                    gaps_near_the_road(&made, &roads[0].0, 20.0),
                     vec![],
                     "turn {turn} kerb {kerb}: gaps"
                 );
@@ -4409,13 +4409,19 @@ mod tests {
                 for k in faces_facing_down(&made).iter().take(3) {
                     problems.push(format!("{case}: face {k} faces down"));
                 }
-                for h in holes_round_the_junction(&made, 22.0, 0.7).iter().take(3) {
+                // The ground is as wide as it was (a full ground width of the junction is covered).
+                let reach = if leaving[0] == 90.0 && leaving.len() == 2 {
+                    34.0
+                } else {
+                    22.0
+                };
+                for h in holes_round_the_junction(&made, reach, 0.7).iter().take(3) {
                     problems.push(format!("{case}: hole at {h:?}"));
                 }
                 for o in doubled(&made).iter().take(3) {
                     problems.push(format!("{case}: faces over faces at {:?}", o.at));
                 }
-                let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 12.0)
+                let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 20.0)
                     .into_iter()
                     .filter(|g| {
                         made.bands.get(g.face as usize).is_some_and(|b| {
@@ -4499,7 +4505,7 @@ mod tests {
             let made = stage_of(&roads).unwrap_or_else(|e| panic!("turn {turn}: {e}"));
             assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
             assert_eq!(
-                gaps_near_the_road(&made, &roads[0].0, 12.0),
+                gaps_near_the_road(&made, &roads[0].0, 20.0),
                 vec![],
                 "turn {turn}: gaps"
             );
@@ -4578,7 +4584,7 @@ mod tests {
                         o.at[2]
                     ));
                 }
-                for g in gaps_near_the_road(&made, &roads[0].0, 12.0)
+                for g in gaps_near_the_road(&made, &roads[0].0, 20.0)
                     .iter()
                     .filter(|g| {
                         made.bands.get(g.face as usize).is_some_and(|b| {
@@ -4666,7 +4672,7 @@ mod tests {
                 Vec::<usize>::new(),
                 "{case}: face down"
             );
-            let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 12.0)
+            let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 20.0)
                 .into_iter()
                 .filter(|g| {
                     made.bands.get(g.face as usize).is_some_and(|b| {

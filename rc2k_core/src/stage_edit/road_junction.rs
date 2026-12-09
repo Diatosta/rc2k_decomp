@@ -871,6 +871,11 @@ fn leg_spec(
         reach: [0, 1].map(|n| [v, v + cross.ground[n] / 2.0, v + cross.ground[n]]),
         kerb,
         arm,
+        room: if arm {
+            if forward { prep.length - way } else { way }
+        } else {
+            f64::INFINITY
+        },
     }
 }
 
