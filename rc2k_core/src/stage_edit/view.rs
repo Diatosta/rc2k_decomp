@@ -40,6 +40,7 @@ impl Projection {
     }
 
     /// Whether the view is orthographic.
+    #[cfg(test)]
     pub fn is_orthographic(&self) -> bool {
         self.divisor.is_some()
     }

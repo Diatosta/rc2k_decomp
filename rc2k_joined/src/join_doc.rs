@@ -588,22 +588,6 @@ impl Document {
         true
     }
 
-    /// What could be done again is forgotten (a change that was refused leaves no step to redo).
-    pub fn forget_redo(&mut self) {
-        self.future.clear();
-    }
-
-    /// The file's text without the editor's entries (what the builder makes the course from before
-    /// the editor changes it).
-    pub fn base_text(&self) -> String {
-        let mut out = self.head.clone();
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(&self.tail);
-        out
-    }
-
     /// Every change since the file was read or last saved dropped (and the steps to undo or do
     /// again forgotten).
     pub fn revert(&mut self) {

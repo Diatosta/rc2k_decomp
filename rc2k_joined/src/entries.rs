@@ -113,14 +113,6 @@ impl Planner {
         Ok(to)
     }
 
-    /// An entry of road `road`'s own, held in both stages' banks: it names texture `number`, with
-    /// the tint given, and is not animated (the fade's textures, `blend`).
-    pub fn own_entry(&mut self, road: usize, number: u32, tint: u32) -> Result<u8, BuildError> {
-        let to = self.free_entry(road)?;
-        self.owns[road].push(OwnEntry { to, number, tint });
-        Ok(to as u8)
-    }
-
     /// How many entries road `road` holds, the copies of its stages' and its own.
     pub fn entries(&self, road: usize) -> usize {
         self.copies[road].len() + self.owns[road].len()

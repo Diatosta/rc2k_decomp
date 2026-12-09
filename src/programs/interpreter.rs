@@ -6,7 +6,8 @@
 //!   bulk memory and the default reference types; SIMD, threads, memory64, tail calls, extended
 //!   constants, a second memory and a start function are refused when the module is read;
 //! - the module's size, functions, globals, tables and segments are bounded before it is compiled;
-//! - the game gives nothing but its five functions (`rc2k_program::api`): a module that imports
+//! - the game gives nothing but the functions of the API version (`rc2k_program::api`: five at
+//!   version 1, six from version 2): a module that imports
 //!   anything else is refused naming the import, and there is no WASI, clock, random or thread;
 //! - memory and tables are bounded by the store's limiter, the stack and the depth of calls by the
 //!   engine's own limits, and the instructions of each call by fuel, which is given in slices so
@@ -14,6 +15,7 @@
 
 use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime, Stats};
 use rc2k_core::programs::host::{Host, OutputError, guest_range, output_at};
+#[cfg(test)]
 use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
     FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_EDITOR_INPUT_BYTES, MAX_MEMORIES,
@@ -140,10 +142,7 @@ impl ProgramRuntime for Interpreter {
                 module.len()
             )));
         }
-        let wanted = api::imports_of(api).ok_or(ProgramError::WrongApi {
-            module: api,
-            manifest: api,
-        })?;
+        let wanted = api::imports_of(api).ok_or(ProgramError::UnknownApi(api))?;
         let module = compiled(&self.engine, module)?;
         check_imports(&module, wanted)?;
         check_memory(&module, limits)?;
@@ -551,10 +550,12 @@ impl Running {
     fn finish_call(&mut self, bytes: Vec<u8>) -> CallOutput {
         let stats = self.stats();
         let host = &mut self.store.data_mut().host;
+        #[cfg(test)]
         let reads: Vec<ReadFile> = host.reads().to_vec();
         let log = host.take_log();
         CallOutput {
             bytes,
+            #[cfg(test)]
             reads,
             log,
             stats,

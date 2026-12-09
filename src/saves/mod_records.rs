@@ -71,27 +71,40 @@ pub(super) fn read_file() -> Result<RecordsFile, Refused> {
     })
 }
 
+/// The ten times at `slot` of a table of times: refused when the table has no such slot, which a
+/// written file must never hide as ten empty times.
+fn ten_at(t: &rc2k_core::saves::entries::StageTimes, slot: usize) -> Result<Times, BadInput> {
+    t.at(slot).copied().ok_or(BadInput(
+        "a mod rally's best times have no room in the tables",
+    ))
+}
+
 /// Rally `table`'s stage `n` as the file keeps it.
-fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> StageRecords {
+fn gather(
+    o: &Owners<'static>,
+    k: usize,
+    table: &ModRallyTable,
+    n: usize,
+) -> Result<StageRecords, BadInput> {
     let stages = &o.system.records().stage_tables();
     let slot = table.first_slot as usize + n;
-    let times = tables(o).map(|t| {
-        let ten: Times = t
-            .with(|t| t.at(slot).copied())
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+    let mut times = Vec::with_capacity(SETS);
+    for t in tables(o) {
+        let ten = t.with(|t| ten_at(t, slot))??;
         let mut bytes = vec![0; PER_LIST * TIME_LEN];
         for (e, at) in ten.iter().zip(bytes.as_chunks_mut::<TIME_LEN>().0) {
             e.write(at);
         }
-        bytes
-    });
+        times.push(bytes);
+    }
+    let times: [Vec<u8>; SETS] = times
+        .try_into()
+        .map_err(|_| BadInput("a rally's best times of the wrong number of tables"))?;
     let record = &RecordTable::Mod(k).rows(stages)[1 + n];
-    StageRecords {
+    Ok(StageRecords {
         times,
         holders: HOLDER_WORDS.map(|w| record.to_words()[w]),
-    }
+    })
 }
 
 /// A drive of the rally whose best times slots start at the one holding `slot` made the ten best
@@ -152,39 +165,50 @@ pub fn drives_of(k: usize) -> Vec<SectionDrive> {
 }
 
 /// Rally `k`'s ten best arcade scores as the file keeps them: those of its first level (a rally of
-/// drives has a level for each drive, and the file keeps the first's only).
-fn gather_scores(o: &Owners<'static>, k: usize) -> Option<Vec<u8>> {
-    let level = o.system.records().stage_tables().first_level_of_rally(k)?;
+/// drives has a level for each drive, and the file keeps the first's only). `None` when the rally
+/// has no level; refused when it has one and the table does not.
+fn gather_scores(o: &Owners<'static>, k: usize) -> Result<Option<Vec<u8>>, BadInput> {
+    let Some(level) = o.system.records().stage_tables().first_level_of_rally(k) else {
+        return Ok(None);
+    };
     let list = o
         .saves
         .best_tables
         .level_scores
-        .with(|t| t.made.get(level).copied())
-        .ok()
-        .flatten()?;
+        .with(|t| t.made.get(level).copied())?
+        .ok_or(BadInput(
+            "a mod rally's arcade scores have no room in the table",
+        ))?;
     let mut bytes = vec![0; SCORES_LEN];
     for (e, at) in list.iter().zip(bytes.as_chunks_mut::<ENTRY_LEN>().0) {
         e.write(at);
     }
-    Some(bytes)
+    Ok(Some(bytes))
 }
 
 /// Rally `k`'s arcade scores put into the table, as those of its first level.
-fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) {
+fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) -> Result<(), BadInput> {
     let Some(level) = o.system.records().stage_tables().first_level_of_rally(k) else {
-        return;
+        return Ok(());
     };
-    let _ = o.saves.best_tables.level_scores.with(|t| {
-        if let Some(list) = t.made.get_mut(level) {
-            for (e, from) in list.iter_mut().zip(bytes.as_chunks::<ENTRY_LEN>().0) {
-                *e = Entry::read(from);
-            }
+    o.saves.best_tables.level_scores.with(|t| {
+        let list = t.made.get_mut(level).ok_or(BadInput(
+            "a mod rally's arcade scores have no room in the table",
+        ))?;
+        for (e, from) in list.iter_mut().zip(bytes.as_chunks::<ENTRY_LEN>().0) {
+            *e = Entry::read(from);
         }
-    });
+        Ok(())
+    })?
 }
 
 /// `records` put into the tables and the records of rally `k`.
-fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRecords) {
+fn apply(
+    o: &Owners<'static>,
+    k: usize,
+    table: &ModRallyTable,
+    records: &RallyRecords,
+) -> Result<(), BadInput> {
     let stages = &o.system.records().stage_tables();
     let mut kept = drives();
     kept.retain(|(of, _)| *of != k);
@@ -193,13 +217,15 @@ fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRe
     for (n, stage) in records.stages.iter().enumerate() {
         let slot = table.first_slot as usize + n;
         for (t, bytes) in tables(o).into_iter().zip(&stage.times) {
-            let _ = t.with(|t| {
-                if let Some(ten) = t.at_mut(slot) {
-                    for (e, from) in ten.iter_mut().zip(bytes.as_chunks::<TIME_LEN>().0) {
-                        *e = BestTime::read(from);
-                    }
+            t.with(|t| {
+                let ten = t.at_mut(slot).ok_or(BadInput(
+                    "a mod rally's best times have no room in the tables",
+                ))?;
+                for (e, from) in ten.iter_mut().zip(bytes.as_chunks::<TIME_LEN>().0) {
+                    *e = BestTime::read(from);
                 }
-            });
+                Ok::<(), BadInput>(())
+            })??;
         }
         stages.change_mod_rally(k, |rally| {
             if let Some(record) = rally.events.records.get_mut(1 + n) {
@@ -209,6 +235,7 @@ fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRe
             }
         });
     }
+    Ok(())
 }
 
 /// Made-up records for rally `k`, as the game makes its own: holders from random drivers and ten
@@ -346,9 +373,9 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
             .filter(|records| records.stages.len() == table.stage_count);
         match kept {
             Some(records) => {
-                apply(&o, k, table, records);
+                apply(&o, k, table, records)?;
                 match &records.scores {
-                    Some(bytes) => apply_scores(&o, k, bytes),
+                    Some(bytes) => apply_scores(&o, k, bytes)?,
                     None => made_up_scores(&o, k)?,
                 }
             }
@@ -395,9 +422,9 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
             fingerprint: table.rally.fingerprint,
             stages: (0..table.stage_count)
                 .map(|n| gather(&o, k, table, n))
-                .collect(),
+                .collect::<Result<_, _>>()?,
             drives: drives_of(k),
-            scores: gather_scores(&o, k),
+            scores: gather_scores(&o, k)?,
         });
     }
     if let Some(game) = game {
@@ -421,6 +448,18 @@ mod tests {
     use crate::records::mod_rallies::FIRST_SLOT;
     use crate::saves::best_times::BestTables;
     use rc2k_core::saves::entries::StageTimes;
+
+    /// A slot the tables have no room for is refused, not written as ten empty times over the
+    /// player's records.
+    #[test]
+    fn a_slot_without_room_is_refused_not_made_empty() {
+        let times = StageTimes {
+            stages: vec![Times::default(); 2],
+            made: vec![Times::default(); 3],
+        };
+        assert!(ten_at(&times, 4).is_ok());
+        assert!(ten_at(&times, 5).is_err());
+    }
 
     /// A table of times with `keys` as the ten times of the slot of the rally's drive.
     fn listing(best: &BestTables, keys: [u32; 10]) {

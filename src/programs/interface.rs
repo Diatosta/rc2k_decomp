@@ -408,23 +408,6 @@ impl InterfaceHost {
         })
     }
 
-    /// The handlers the mod's program registered, made first if the program was waiting; none
-    /// while it is off.
-    pub(crate) fn registrations(
-        &mut self,
-        mod_id: &str,
-        sources: SourcesMaker<'_>,
-    ) -> Vec<rc2k_program::registration::Registration> {
-        let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) else {
-            return Vec::new();
-        };
-        self.ensure(n, sources);
-        match &self.programs[n].state {
-            State::Running(live) => live.registered.registrations.clone(),
-            _ => Vec::new(),
-        }
-    }
-
     /// The editor modes the mod's program registered, made first if the program was waiting; none
     /// while it is off.
     pub(crate) fn editor_modes(

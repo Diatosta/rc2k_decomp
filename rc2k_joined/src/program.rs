@@ -193,19 +193,19 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
 }
 
 /// The timed places as the result's start, splits and finish: the first place is the start, the
-/// last the finish, the rest splits.
-fn places_of(timed: &[crate::TimedPlace]) -> Vec<u8> {
+/// last the finish, the rest splits. Refused: a count or a place too large for a record's number.
+fn places_of(timed: &[crate::TimedPlace]) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(timed.len() * 5);
-    out.extend_from_slice(&(timed.len() as u32).to_le_bytes());
+    out.extend_from_slice(&word(timed.len())?.to_le_bytes());
     for (n, place) in timed.iter().enumerate() {
         out.push(match n {
             0 => tag::ROLE_START,
             n if n + 1 == timed.len() => tag::ROLE_FINISH,
             _ => tag::ROLE_SPLIT,
         });
-        out.extend_from_slice(&(place.checkpoint as u32).to_le_bytes());
+        out.extend_from_slice(&word(place.checkpoint)?.to_le_bytes());
     }
-    out
+    Ok(out)
 }
 
 /// A count or a place of the course as the record's number.
@@ -378,7 +378,7 @@ pub fn output(built: &Built) -> Result<Vec<u8>, String> {
         .record(tag::OUT_SECTIONS, &sections)
         .map_err(too_long)?;
     block
-        .record(tag::OUT_PLACES, &places_of(&built.report.timed))
+        .record(tag::OUT_PLACES, &places_of(&built.report.timed)?)
         .map_err(too_long)?;
     block
         .record(tag::OUT_REPORT, report_text(built).as_bytes())
@@ -1081,7 +1081,7 @@ mod tests {
             role: Role::Split,
             checkpoint,
         };
-        let bytes = places_of(&[at(0), at(5), at(9), at(12)]);
+        let bytes = places_of(&[at(0), at(5), at(9), at(12)]).unwrap();
         assert_eq!(&bytes[..4], 4u32.to_le_bytes());
         let roles: Vec<u8> = bytes[4..].chunks(5).map(|c| c[0]).collect();
         assert_eq!(

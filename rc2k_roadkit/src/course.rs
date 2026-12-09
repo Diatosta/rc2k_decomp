@@ -273,20 +273,24 @@ impl CourseImage {
         if file.len() < HEADER {
             return Err(BuildError::new("a course file shorter than its header"));
         }
+        // The sizes are worked out in 64 bits: in a program (32-bit addresses) counts that are
+        // too large would wrap and slice out of range instead of being refused.
         let (records, faces, points) = (
-            dword(file, 4) as usize,
-            dword(file, 8) as usize,
-            dword(file, 12) as usize,
+            u64::from(dword(file, 4)),
+            u64::from(dword(file, 8)),
+            u64::from(dword(file, 12)),
         );
-        let faces_at = HEADER + records * RECORD;
-        let points_at = faces_at + faces * FACE;
-        let end = points_at + points * POINT;
-        if file.len() < end {
+        let faces_at = HEADER as u64 + records * RECORD as u64;
+        let points_at = faces_at + faces * FACE as u64;
+        let end = points_at + points * POINT as u64;
+        if (file.len() as u64) < end {
             return Err(BuildError::new(format!(
                 "a course file of {} bytes holds fewer than its counts ({end} bytes)",
                 file.len()
             )));
         }
+        // The file holds `end` bytes, so every place is an address of it.
+        let (faces_at, points_at, end) = (faces_at as usize, points_at as usize, end as usize);
         let mut header = [0; HEADER];
         header.copy_from_slice(&file[..HEADER]);
         let faces_list: Vec<FaceBytes> = file[faces_at..points_at].as_chunks::<FACE>().0.to_vec();
@@ -648,6 +652,16 @@ fn group(keys: &[u32]) -> (Vec<usize>, Vec<Run>) {
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     use super::*;
+
+    /// Counts that no file could hold are refused, whatever the width of an address.
+    #[test]
+    fn counts_larger_than_the_file_are_refused() {
+        let mut file = vec![0u8; HEADER];
+        for at in [4, 8, 12] {
+            set_dword(&mut file, at, u32::MAX);
+        }
+        assert!(CourseImage::parse(&file).is_err());
+    }
 
     /// A course of a straight route of `n` checkpoints 8 units apart along x from (x0, z0), with a
     /// ground quad under each, and one object marker.

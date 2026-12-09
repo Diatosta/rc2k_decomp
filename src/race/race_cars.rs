@@ -218,7 +218,7 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
         len,
         race.shared.vars().stage_number,
     )?;
-    let numbers = course_numbers(race).unwrap_or(found.numbers);
+    let numbers = course_numbers(race)?.unwrap_or(found.numbers);
     let mut total = 0u32;
     for (k, &n) in numbers.iter().enumerate() {
         physics.split_tables_mut().stage_numbers[k] = n;
@@ -230,11 +230,14 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
 
 /// A course made of several stages has one clock for its drive (`rc2k_core::race::route_clock`):
 /// its numbers, worked out from each stage's own line of the cars data text and its difficulty's
-/// time percentage. `None` for any other race.
-fn course_numbers(race: &Race) -> Option<Vec<u32>> {
+/// time percentage. `None` for any other race (one that is not a built course); a built course whose
+/// clock cannot be worked out is refused, not given the first stage's.
+fn course_numbers(race: &Race) -> Result<Option<Vec<u32>>, Refused> {
     use rc2k_core::race::route_clock::{StageClock, arcade_numbers};
     use rc2k_core::race::stage::{difficulty, rally_of, stage_car_numbers};
-    let places = crate::race::course_splits::places()?;
+    let Some(places) = crate::race::course_splits::places() else {
+        return Ok(None);
+    };
     let text = text_data(&race.shared);
     let percentages = race.shared.tables().time_percentages;
     let mut stages: Vec<StageClock> = Vec::new();
@@ -245,25 +248,29 @@ fn course_numbers(race: &Race) -> Option<Vec<u32>> {
                 known.length_metres = (places.at[k] - first_metres(&places, place.stage)) as u64;
             }
             None => {
-                let numbers = stage_car_numbers(&text, TEXT_LEN as u32, place.stage)
-                    .ok()?
-                    .numbers;
-                let level = difficulty(place.stage, rally_of(place.stage)?) as usize;
+                let numbers = stage_car_numbers(&text, TEXT_LEN as u32, place.stage)?.numbers;
+                let rally = rally_of(place.stage)
+                    .ok_or(BadInput("a course stage that belongs to no rally"))?;
+                let level = difficulty(place.stage, rally) as usize;
                 stages.push(StageClock {
                     number: place.stage,
                     numbers,
-                    extra_percentage: percentages.get(level).copied()?,
+                    extra_percentage: percentages
+                        .get(level)
+                        .copied()
+                        .ok_or(BadInput("a course stage without a time percentage"))?,
                     length_metres: 0,
                 });
             }
         }
     }
-    let numbers = arcade_numbers(&places.places, &places.at, &stages)?;
+    let numbers = arcade_numbers(&places.places, &places.at, &stages)
+        .ok_or(BadInput("a course's clock cannot be worked out"))?;
     crate::program_log::log(&format!(
         "race::race_cars: the course's clock: {} s in all, numbers {numbers:?}",
         numbers.iter().sum::<u32>()
     ));
-    Some(numbers)
+    Ok(Some(numbers))
 }
 
 /// The metres along the course of `stage`'s first place.

@@ -2,6 +2,7 @@
 //! held to, what a call gives back and why one is refused.
 
 use rc2k_core::programs::host::{Host, LogLine};
+#[cfg(test)]
 use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
     MAX_CALL_SECONDS, MAX_FUEL_PER_CALL, MAX_MEMORY, MAX_OUTPUT_BYTES,
@@ -54,7 +55,9 @@ pub struct CallOutput {
     /// The output block: not yet read by anything. The checks of its kind come next
     /// (`rc2k_core::programs::output`).
     pub bytes: Vec<u8>,
-    /// The files the call read and their hashes (the cache's key).
+    /// The files the call read and their hashes (what the tests check; the cache's key is the
+    /// session's own read log).
+    #[cfg(test)]
     pub reads: Vec<ReadFile>,
     /// The lines the program wrote to the log during the call.
     pub log: Vec<LogLine>,
@@ -74,6 +77,8 @@ pub enum ProgramError {
     BadExport(String),
     /// The module was built for another version of the API than the manifest says.
     WrongApi { module: u32, manifest: u32 },
+    /// The manifest asks for a version of the API the game does not have.
+    UnknownApi(u32),
     /// The module trapped (an `unreachable`, a bad access, a stack that ran out).
     Trap(String),
     /// More instructions than a call may run.
@@ -102,6 +107,12 @@ impl fmt::Display for ProgramError {
                 f,
                 "was built for api {module} but the mod's manifest says api {manifest}"
             ),
+            Self::UnknownApi(api) => {
+                write!(
+                    f,
+                    "asks for api {api}, a version of the API the game does not have"
+                )
+            }
             Self::Trap(what) => write!(f, "stopped: {what}"),
             Self::OutOfFuel => f.write_str("ran more instructions than a call may"),
             Self::TookTooLong(limit) => write!(f, "took too long (limit {} ms)", limit.as_millis()),
