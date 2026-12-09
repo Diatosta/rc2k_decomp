@@ -449,6 +449,8 @@ fn paint(ui: &Ui, screen: &Screen, drawn: &[Drawn], sight: &mut Sight, editor: &
             }
         }
     }
+    // The labels take the background list again: this one is let go first (two at once panic).
+    drop(list);
     draw_labels(ui, &labels);
 }
 
