@@ -33,23 +33,22 @@ vec4 fogged(vec4 colour, float fog, vec4 fog_colour, int flags) {
 // Where a coordinate lands when a picture repeats in a place of its own (`window`: the least u and
 // v, then the first u and v past the place) instead of the whole page: wrapped into the place, and
 // held half a texel inside it so that the filter never reads the picture next to it. The third
-// word's sign marks the mirrored repeat (each copy flipped against its neighbour). A window
-// with nothing in it leaves the coordinate as it is.
+// word's sign marks the mirrored repeat along u, the fourth's along v (each copy flipped against
+// its neighbour on that axis; the words are above the least coordinate, so a sign is free there).
+// A window with nothing in it leaves the coordinate as it is.
 bool window_is_set(highp vec4 window) {
-    return abs(window.z) > window.x && window.w > window.y;
+    return abs(window.z) > window.x && abs(window.w) > window.y;
 }
 highp vec2 wrapped_in_window(highp vec2 at, highp vec4 window, highp vec2 texels) {
     if (!window_is_set(window)) return at;
-    highp vec2 past = vec2(abs(window.z), window.w);
+    highp vec2 past = abs(window.zw);
     highp vec2 size = past - window.xy;
     highp vec2 from = at - window.xy;
-    highp vec2 along;
-    if (window.z < 0.0) {
-        along = from - 2.0 * size * floor(from / (2.0 * size));
-        along = mix(along, 2.0 * size - along, greaterThan(along, size));
-    } else {
-        along = from - size * floor(from / size);
-    }
+    highp vec2 plain = from - size * floor(from / size);
+    highp vec2 turned = from - 2.0 * size * floor(from / (2.0 * size));
+    turned = mix(turned, 2.0 * size - turned, greaterThan(turned, size));
+    bvec2 mirrored = lessThan(window.zw, vec2(0.0));
+    highp vec2 along = mix(plain, turned, mirrored);
     highp vec2 margin = min(vec2(0.5) / texels, size * 0.5);
     return clamp(window.xy + along, window.xy + margin, past - margin);
 }

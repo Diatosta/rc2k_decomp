@@ -292,8 +292,8 @@ const SWITCHES: [(&str, u16, &str); 3] = [
 ];
 
 /// How a switch stands over several faces.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stand {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stand {
     /// All the faces have it.
     On,
     /// None has it.
@@ -305,10 +305,19 @@ enum Stand {
 impl Stand {
     /// The state of the bits `mask` over the faces' switches.
     fn of(switches: &[u16], mask: u16) -> Self {
-        let on = switches.iter().filter(|&&s| s & mask == mask).count();
+        Self::of_flags(switches.iter().map(|&s| s & mask == mask))
+    }
+
+    /// The state of a flag over faces: `Off` for none at all.
+    pub(super) fn of_flags(flags: impl IntoIterator<Item = bool>) -> Self {
+        let (mut on, mut all) = (0, 0);
+        for flag in flags {
+            all += 1;
+            on += usize::from(flag);
+        }
         match on {
             0 => Self::Off,
-            n if n == switches.len() => Self::On,
+            n if n == all => Self::On,
             _ => Self::Mixed,
         }
     }

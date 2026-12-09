@@ -288,8 +288,9 @@ pub struct TextureInfo {
     /// The two dwords the course record keeps the picture's own place in (its 49th to 56th bytes;
     /// 0 in the game's own records, which repeat their whole texture page).
     pub place: [u32; 2],
-    /// The course record's 57th to 60th bytes: bit 0 set, the picture repeats mirrored (each copy
-    /// flipped against its neighbour); 0 in the game's own records.
+    /// The course record's 57th to 60th bytes: bit 0 set, the picture repeats mirrored across (along
+    /// u), bit 1 up and down (along v): each copy flipped against its neighbour on that axis; 0 in
+    /// the game's own records.
     pub mirror: u32,
 }
 

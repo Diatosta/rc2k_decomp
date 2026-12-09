@@ -7,28 +7,34 @@
 //! is `wrapped_in_window` of `pixel_rules.glsl`).
 
 /// A window as the renderers take it: the least u and v, then the first u and v past the place, in
-/// the texture's own coordinates (the whole page is 0 to 1). The sign bit of the third (which is
-/// above the least u, so never negative) marks a mirrored repeat: each copy of the place is flipped
-/// against its neighbour, so the picture's edges always meet. The sign rides there because no
-/// other state word is free and a zero least u could not tell its sign apart in a comparison.
+/// the texture's own coordinates (the whole page is 0 to 1). The sign bits of the third and fourth
+/// words mark a mirrored repeat along u and along v: each copy of the place is flipped against its
+/// neighbour on that axis, so the picture's edges meet there. The signs ride on those words because
+/// no other state word is free, and because both are always above the least coordinate of their
+/// axis (a window with a place needs it), so their sign is never meaningful as a number; a least u
+/// or v of zero could not carry a sign (zero compares equal to its negative).
 pub type Window = [f32; 4];
 
-/// The sign bit of the window's third word as the draw states hold it: the mirrored repeat.
-pub const MIRROR_BIT: u32 = 0x8000_0000;
+/// The sign bit of the window's third word as the draw states hold it: mirrored along u (across).
+pub const MIRROR_U_BIT: u32 = 0x8000_0000;
+
+/// The sign bit of the window's fourth word as the draw states hold it: mirrored along v (up and
+/// down).
+pub const MIRROR_V_BIT: u32 = 0x8000_0000;
 
 /// The window the draw's four state words hold (the bits of its floats).
 pub fn floats(states: [u32; 4]) -> Window {
     states.map(f32::from_bits)
 }
 
-/// Whether the window asks for the mirrored repeat.
-pub fn is_mirrored(window: Window) -> bool {
-    window[2].is_sign_negative()
+/// Which axes (u, then v) the window asks to repeat mirrored.
+pub fn mirrored_axes(window: Window) -> [bool; 2] {
+    [window[2].is_sign_negative(), window[3].is_sign_negative()]
 }
 
 /// Whether a window holds a place.
 pub fn is_set(window: Window) -> bool {
-    window[2].abs() > window[0] && window[3] > window[1]
+    window[2].abs() > window[0] && window[3].abs() > window[1]
 }
 
 /// Where `from` (a distance past the place's start) lands in a place `size` long: a plain repeat
@@ -46,19 +52,20 @@ fn repeated(from: f32, size: f32, mirrored: bool) -> f32 {
     }
 }
 
-/// The coordinate `at` wrapped into the place of `window` (mirrored when it says so), and held
-/// half a texel (`texels`: the texture's width and height) inside it so that a smooth filter never
-/// reads the picture next to the place. A window without a place leaves the coordinate as it is.
+/// The coordinate `at` wrapped into the place of `window` (mirrored on the axes it says so), and
+/// held half a texel (`texels`: the texture's width and height) inside it so that a smooth filter
+/// never reads the picture next to the place. A window without a place leaves the coordinate as it
+/// is.
 pub fn wrapped(at: [f32; 2], window: Window, texels: [f32; 2]) -> [f32; 2] {
     if !is_set(window) {
         return at;
     }
-    let mirrored = is_mirrored(window);
+    let mirrored = mirrored_axes(window);
     std::array::from_fn(|axis| {
         let least = window[axis];
         let past = window[axis + 2].abs();
         let size = past - least;
-        let inside = least + repeated(at[axis] - least, size, mirrored);
+        let inside = least + repeated(at[axis] - least, size, mirrored[axis]);
         let margin = (0.5 / texels[axis].max(1.0)).min(size * 0.5);
         inside.clamp(least + margin, past - margin)
     })
@@ -115,58 +122,114 @@ mod tests {
         assert!(w[0] >= one[0] && w[0] <= one[2] && w[1] >= one[1] && w[1] <= one[3]);
     }
 
-    fn mirrored(window: Window) -> Window {
-        [window[0], window[1], -window[2], window[3]]
+    /// The window with the sign bits of the axes asked for set.
+    fn mirrored(window: Window, axes: [bool; 2]) -> Window {
+        let mut bits = window.map(f32::to_bits);
+        if axes[0] {
+            bits[2] |= MIRROR_U_BIT;
+        }
+        if axes[1] {
+            bits[3] |= MIRROR_V_BIT;
+        }
+        floats(bits)
+    }
+
+    const NO_MARGIN: [f32; 2] = [1.0e6, 1.0e6];
+
+    fn close(a: [f32; 2], b: [f32; 2]) -> bool {
+        (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5
     }
 
     #[test]
-    fn a_mirrored_repeat_turns_round_at_each_edge_on_both_axes() {
-        let texels = [1.0e6, 1.0e6]; // no margin to speak of
-        let window = mirrored(PLACE);
-        assert!(is_mirrored(window) && is_set(window) && !is_mirrored(PLACE));
-        let at = |u: f32, v: f32| wrapped([u, v], window, texels);
-        let close =
-            |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5;
-        // Inside: as it is. Past the end, the picture runs backwards; past that, forwards again.
+    fn the_axes_a_window_mirrors_are_read_from_its_signs() {
+        assert_eq!(mirrored_axes(PLACE), [false, false]);
+        for axes in [[true, false], [false, true], [true, true], [false, false]] {
+            let window = mirrored(PLACE, axes);
+            assert_eq!(mirrored_axes(window), axes);
+            assert!(is_set(window));
+        }
+    }
+
+    #[test]
+    fn a_mirror_across_turns_round_in_u_only() {
+        let window = mirrored(PLACE, [true, false]);
+        let at = |u: f32, v: f32| wrapped([u, v], window, NO_MARGIN);
+        assert!(close(at(0.3, 0.6), [0.3, 0.6]));
+        // u runs backwards past the end; v still jumps back to its start.
+        assert!(close(at(0.55, 0.85), [0.45, 0.60]));
+        assert!(close(at(0.8, 1.1), [0.3, 0.6]));
+        assert!(close(at(0.2, 0.4), [0.3, 0.65]));
+    }
+
+    #[test]
+    fn a_mirror_up_down_turns_round_in_v_only() {
+        let window = mirrored(PLACE, [false, true]);
+        let at = |u: f32, v: f32| wrapped([u, v], window, NO_MARGIN);
+        assert!(close(at(0.3, 0.6), [0.3, 0.6]));
+        assert!(close(at(0.55, 0.85), [0.30, 0.65]));
+        assert!(close(at(0.8, 1.1), [0.3, 0.6]));
+        assert!(close(at(0.2, 0.4), [0.45, 0.6]));
+    }
+
+    #[test]
+    fn both_mirrors_together_turn_round_on_both_axes() {
+        let window = mirrored(PLACE, [true, true]);
+        let at = |u: f32, v: f32| wrapped([u, v], window, NO_MARGIN);
         assert!(close(at(0.3, 0.6), [0.3, 0.6]));
         assert!(close(at(0.55, 0.85), [0.45, 0.65]));
         assert!(close(at(0.8, 1.1), [0.3, 0.6]));
-        // Before the start it is the neighbouring copy, flipped.
         assert!(close(at(0.2, 0.4), [0.3, 0.6]));
         assert!(close(at(-0.05, 0.15), [0.45, 0.65]));
         assert!(close(at(0.1, 0.3), [0.4, 0.7]));
     }
 
     #[test]
-    fn mirrored_copies_meet_in_the_same_texel_at_their_edges() {
-        let texels = [256.0, 256.0];
-        let window = mirrored(PLACE);
-        let eps = 1e-4;
-        // Either side of an edge reads (very nearly) the same coordinate: no seam.
-        for edge in [0.25, 0.5, 0.75, 1.0, 0.0, -0.25] {
-            let before = wrapped([edge - eps, 0.6], window, texels);
-            let after = wrapped([edge + eps, 0.6], window, texels);
-            assert!(
-                (before[0] - after[0]).abs() < 3.0 * eps,
-                "{edge} {before:?} {after:?}"
-            );
-        }
-        // Whatever the coordinate, it stays inside the place.
-        for k in -80..80 {
-            let at = k as f32 * 0.031;
-            let w = wrapped([at, at], window, texels);
-            assert!(
-                w[0] >= 0.25 && w[0] <= 0.5 && w[1] >= 0.5 && w[1] <= 0.75,
-                "{at} {w:?}"
+    fn neither_mirror_is_the_plain_repeat() {
+        let plain = mirrored(PLACE, [false, false]);
+        for (u, v) in [(0.3, 0.6), (0.55, 0.85), (-0.2, 1.3), (7.1, -3.3)] {
+            assert_eq!(
+                wrapped([u, v], plain, NO_MARGIN),
+                wrapped([u, v], PLACE, NO_MARGIN)
             );
         }
     }
 
     #[test]
+    fn mirrored_copies_meet_in_the_same_texel_at_their_edges() {
+        let texels = [256.0, 256.0];
+        let eps = 1e-4;
+        for axes in [[true, false], [false, true], [true, true]] {
+            let window = mirrored(PLACE, axes);
+            // Either side of an edge, along a mirrored axis, reads (very nearly) the same
+            // coordinate: no seam; the other axis keeps its jump.
+            for edge in [0.25, 0.5, 0.75, 1.0, 0.0, -0.25] {
+                let before = wrapped([edge - eps, edge - eps], window, texels);
+                let after = wrapped([edge + eps, edge + eps], window, texels);
+                for axis in 0..2 {
+                    if axes[axis] {
+                        assert!(
+                            (before[axis] - after[axis]).abs() < 3.0 * eps,
+                            "{axes:?} {edge} {before:?} {after:?}"
+                        );
+                    }
+                }
+            }
+            // Whatever the coordinate, it stays inside the place.
+            for k in -80..80 {
+                let at = k as f32 * 0.031;
+                let w = wrapped([at, at], window, texels);
+                assert!(
+                    w[0] >= 0.25 && w[0] <= 0.5 && w[1] >= 0.5 && w[1] <= 0.75,
+                    "{axes:?} {at} {w:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_plain_window_keeps_its_jump_at_the_edge() {
-        let texels = [1.0e6, 1.0e6];
-        let before = wrapped([0.4999, 0.6], PLACE, texels);
-        let after = wrapped([0.5001, 0.6], PLACE, texels);
+        let before = wrapped([0.4999, 0.6], PLACE, NO_MARGIN);
+        let after = wrapped([0.5001, 0.6], PLACE, NO_MARGIN);
         assert!(before[0] > 0.49 && after[0] < 0.26);
     }
 }

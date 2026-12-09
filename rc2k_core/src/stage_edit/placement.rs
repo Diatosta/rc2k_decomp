@@ -336,20 +336,40 @@ pub fn with_own_place(mut record: Record, place: Option<Place>) -> Record {
     record
 }
 
-/// Where a record keeps whether its picture repeats mirrored (a u32 at `0x38`, bit 0; always 0 in
-/// the game's own records): each copy of the place is flipped against its neighbour, so the
-/// picture's edges meet whatever the picture is. A mirrored picture needs a place to repeat in.
+/// Where a record keeps which axes its picture repeats mirrored on (a u32 at `0x38`; always 0 in
+/// the game's own records): each copy of the place is flipped against its neighbour on those axes,
+/// so the picture's edges meet there whatever the picture is. A mirrored picture needs a place to
+/// repeat in.
 pub const MIRROR_AT: usize = 0x38;
 
-/// Whether the record's picture repeats mirrored.
-pub fn is_mirrored(record: &Record) -> bool {
-    record[MIRROR_AT] & 1 != 0
+/// An axis of the picture the repeat may be mirrored on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MirrorAxis {
+    /// Along the picture's u: each copy flipped sideways ("Mirror across").
+    Across = 0,
+    /// Along the picture's v: each copy flipped up and down ("Mirror up/down").
+    UpDown = 1,
 }
 
-/// The record with the mirrored repeat on or off. Switching it on gives a record with no place of
-/// its own the place `on_page` (the whole page when the picture fills it): the picture repeats in
-/// that place, mirrored.
-pub fn with_mirrored(mut record: Record, on: bool, on_page: Place) -> Record {
+impl MirrorAxis {
+    /// The axis's bit of the record's dword at `MIRROR_AT`.
+    fn bit(self) -> u8 {
+        match self {
+            MirrorAxis::Across => crate::race::faces::MIRROR_ACROSS as u8,
+            MirrorAxis::UpDown => crate::race::faces::MIRROR_UP_DOWN as u8,
+        }
+    }
+}
+
+/// Whether the record's picture repeats mirrored on `axis`.
+pub fn is_mirrored(record: &Record, axis: MirrorAxis) -> bool {
+    record[MIRROR_AT] & axis.bit() != 0
+}
+
+/// The record with the mirrored repeat on `axis` switched on or off. Switching one on gives a
+/// record with no place of its own the place `on_page` (the whole page when the picture fills it):
+/// the picture repeats in that place, mirrored.
+pub fn with_mirrored(mut record: Record, axis: MirrorAxis, on: bool, on_page: Place) -> Record {
     if on && own_place(&record).is_none() {
         let whole = fills_page(on_page);
         let place = if whole {
@@ -359,7 +379,11 @@ pub fn with_mirrored(mut record: Record, on: bool, on_page: Place) -> Record {
         };
         record = with_own_place(record, Some(place));
     }
-    record[MIRROR_AT] = u8::from(on);
+    if on {
+        record[MIRROR_AT] |= axis.bit();
+    } else {
+        record[MIRROR_AT] &= !axis.bit();
+    }
     record
 }
 
@@ -409,8 +433,16 @@ fn settled(record: Record, wide: Wide, on_page: Place) -> Result<Record, &'stati
     }
     // Whole repeats of the place, the least corner's staying nearest the place first.
     let steps = |axis: usize| -> Vec<i64> {
-        // A mirrored picture is the same again only after two places.
-        let length = period(place, axis) * if is_mirrored(&record) { 2 } else { 1 };
+        // A picture mirrored on an axis is the same again only after two places along it.
+        let mirrored = is_mirrored(
+            &record,
+            if axis == 0 {
+                MirrorAxis::Across
+            } else {
+                MirrorAxis::UpDown
+            },
+        );
+        let length = period(place, axis) * if mirrored { 2 } else { 1 };
         let least = wide.iter().map(|c| c[axis]).min().unwrap_or(0);
         let mut all: Vec<i64> = (-300..=300).map(|k| k * length).collect();
         all.sort_by_key(|by| ((least + by - i64::from(place[0][axis])).abs(), by.abs()));
@@ -879,27 +911,40 @@ mod tests {
 
     #[test]
     fn the_mirrored_repeat_takes_the_page_as_its_place_and_switches_off_again() {
+        use MirrorAxis::{Across, UpDown};
         let plain: Record = [0; RECORD];
-        assert!(!is_mirrored(&plain));
+        assert!(!is_mirrored(&plain, Across) && !is_mirrored(&plain, UpDown));
         let page: Place = [[0, 0], [0xFFFF, 0xFFFF]];
-        let on = with_mirrored(plain, true, page);
-        assert!(is_mirrored(&on));
+        let on = with_mirrored(plain, Across, true, page);
+        assert!(is_mirrored(&on, Across) && !is_mirrored(&on, UpDown));
         assert_eq!(own_place(&on), Some(page));
         // A picture that is a part of its page mirrors in that part.
         let part: Place = [[0x4000, 0x2000], [0x7FFF, 0x3FFF]];
-        assert_eq!(own_place(&with_mirrored(plain, true, part)), Some(part));
+        assert_eq!(
+            own_place(&with_mirrored(plain, UpDown, true, part)),
+            Some(part)
+        );
         // A place of its own is kept.
         let own = with_own_place(plain, Some(part));
-        assert_eq!(own_place(&with_mirrored(own, true, page)), Some(part));
+        assert_eq!(
+            own_place(&with_mirrored(own, Across, true, page)),
+            Some(part)
+        );
+        // The axes are independent.
+        let both = with_mirrored(on, UpDown, true, page);
+        assert!(is_mirrored(&both, Across) && is_mirrored(&both, UpDown));
+        let only_up = with_mirrored(both, Across, false, page);
+        assert!(!is_mirrored(&only_up, Across) && is_mirrored(&only_up, UpDown));
         // Off: the flag goes, nothing else.
-        let off = with_mirrored(on, false, page);
-        assert!(!is_mirrored(&off));
+        let off = with_mirrored(on, Across, false, page);
+        assert!(!is_mirrored(&off, Across));
         assert_eq!(own_place(&off), Some(page));
         assert_eq!(off[MIRROR_AT + 1..], on[MIRROR_AT + 1..]);
     }
 
     #[test]
-    fn a_mirrored_picture_moves_by_two_places_only() {
+    fn a_picture_mirrored_on_an_axis_moves_by_two_places_along_it_only() {
+        use MirrorAxis::{Across, UpDown};
         let part: Place = [[0x4000, 0x4000], [0x7FFF, 0x7FFF]];
         let place_length = period(part, 0);
         let record = with_corners(
@@ -914,15 +959,28 @@ mod tests {
         // Corners one place to the right, and out of the 16 bit range by a whole place further.
         let far = |by: i64| wide(&record).map(|c| [c[0] + by, c[1]]);
         let plain = settled(record, far(place_length), part).unwrap();
-        let mirrored = settled(with_mirrored(record, true, part), far(place_length), part).unwrap();
-        // The plain one came back by one place; the mirrored one cannot (that copy is flipped) and
-        // comes back by two, or is refused.
+        // The plain one came back by one place; the one mirrored across cannot (that copy is
+        // flipped) and comes back by two, or is refused.
         assert_eq!(corners_of(&plain)[0][0], 0x4000);
-        assert!(mirrored != plain);
-        let moved = corners_of(&mirrored)[0][0];
+        let across = settled(
+            with_mirrored(record, Across, true, part),
+            far(place_length),
+            part,
+        )
+        .unwrap();
+        assert!(across != plain);
+        let moved = corners_of(&across)[0][0];
         assert_eq!(
             (i64::from(moved) - 0x4000 - place_length).rem_euclid(2 * place_length),
             0
         );
+        // Mirrored only up and down, the move along u is one place as for a plain picture.
+        let up_down = settled(
+            with_mirrored(record, UpDown, true, part),
+            far(place_length),
+            part,
+        )
+        .unwrap();
+        assert_eq!(corners_of(&up_down)[0][0], 0x4000);
     }
 }

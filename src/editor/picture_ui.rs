@@ -4,6 +4,7 @@
 //! or window): in a stage of a mod it is in the course's extended format, in a game stage's edit list
 //! it is an entry of the list (textures 256 and on). The rules are `rc2k_core::stage_edit::placement`; this makes the edits, as one undoable step.
 
+use super::item_panel::Stand;
 use super::panel::{looks_to_change, said};
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::Ui;
@@ -14,7 +15,7 @@ use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::image::{CourseImage, FaceBytes, Point};
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::placement::{
-    self, FaceAxis, Record, Turn, kind_with_order, longest_axis,
+    self, FaceAxis, MirrorAxis, Record, Turn, kind_with_order, longest_axis,
 };
 use rc2k_program::editor::calls::{HostEditIn, NO_ORDER, PlacedFace};
 use rc2k_program::editor::mode::HostEdits;
@@ -38,8 +39,9 @@ pub enum Op {
     Repeat(f64),
     /// The picture's window moved by shares of its width and height.
     Shift([f64; 2]),
-    /// The mirrored repeat switched (each copy flipped against its neighbour: the edges meet).
-    Mirror,
+    /// The mirrored repeat on an axis switched on or off (each copy flipped against its neighbour
+    /// on that axis: the edges meet there).
+    Mirror(MirrorAxis, bool),
 }
 
 /// The section's buttons.
@@ -121,15 +123,47 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         "The picture repeats half as often (larger, a part of it shows). Gives the faces a texture of their own.",
         Op::Repeat(0.5),
     );
-    ui.same_line();
-    button(
-        ui,
-        "Mirrored repeat##picture",
-        "Switches the mirrored repeat on or off for the faces' pictures: with it on, each repeated copy is \
-         flipped against its neighbour, so the picture's edges always meet (a picture that does not tile shows \
-         no seam). It repeats inside the picture's own place. Gives the faces a texture of their own.",
-        Op::Mirror,
-    );
+    let mut mirror_ask = None;
+    ui.text_disabled("Mirrored repeat (shows once the picture repeats: Repeat x2)");
+    for (label, axis, tip) in [
+        (
+            "Mirror across##picture",
+            MirrorAxis::Across,
+            "Each repeated copy of the picture is flipped sideways against its neighbour (along the \
+             picture's u), so the picture's side edges meet and trees stay upright. It shows only once \
+             the picture repeats (Repeat x2). Ticked when all the selected faces' pictures have it, \
+             marked mixed when some do. Gives the faces a texture of their own.",
+        ),
+        (
+            "Mirror up/down##picture",
+            MirrorAxis::UpDown,
+            "Each repeated copy of the picture is flipped up and down against its neighbour (along the \
+             picture's v), so the picture's top and bottom edges meet. It shows only once the picture \
+             repeats (Repeat x2). Ticked when all the selected faces' pictures have it, marked mixed when \
+             some do. Gives the faces a texture of their own.",
+        ),
+    ] {
+        let stand = editor.picture_mirror[axis as usize];
+        let mut on = stand == Stand::On;
+        let shown = if stand == Stand::Mixed {
+            format!(
+                "{} (mixed)##{}",
+                &label[..label.find("##").unwrap_or(label.len())],
+                axis as usize
+            )
+        } else {
+            label.to_owned()
+        };
+        let _grey = ui.begin_disabled_with_cond(reason.is_some());
+        // A mixed box is put on all by the first click.
+        if ui.checkbox(shown, &mut on) {
+            mirror_ask = Some(Op::Mirror(axis, on));
+        }
+        drop(_grey);
+        if reason.is_none() && ui.is_item_hovered() {
+            ui.tooltip_text(tip);
+        }
+    }
     ui.text("Shift the picture");
     ui.same_line();
     for (label, by) in [
@@ -148,9 +182,35 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         ui.same_line();
     }
     ui.new_line();
-    if let Some(op) = ask {
+    if let Some(op) = ask.or(mirror_ask) {
         editor.picture_op = Some(op);
     }
+}
+
+/// How the mirrored repeat stands over the selected faces' pictures (kept for the section's tick
+/// boxes): `On` when every picture has it on that axis, `Mixed` when only some do.
+pub(super) fn note_mirror(race: &Race, editor: &mut Editor) {
+    let mut by_texture: BTreeMap<u16, Option<Record>> = BTreeMap::new();
+    let mut flags: [Vec<bool>; 2] = [Vec::new(), Vec::new()];
+    for face in looks_to_change(editor) {
+        let Some(bytes) = editor.image.faces.get(face as usize) else {
+            continue;
+        };
+        let texture = Look::of(bytes).texture;
+        if texture == 0 {
+            continue;
+        }
+        let record = *by_texture
+            .entry(texture)
+            .or_insert_with(|| record_of(race, editor, texture).ok());
+        let Some(record) = record else {
+            continue;
+        };
+        for axis in [MirrorAxis::Across, MirrorAxis::UpDown] {
+            flags[axis as usize].push(placement::is_mirrored(&record, axis));
+        }
+    }
+    editor.picture_mirror = flags.map(Stand::of_flags);
 }
 
 /// The button of the section a test driver names (`tools/remote.py editorpicture NAME`).
@@ -165,7 +225,10 @@ pub(super) fn op_named(name: &str) -> Option<Op> {
         "from-above" => Op::FromAbove,
         "repeat-2" => Op::Repeat(2.0),
         "repeat-half" => Op::Repeat(0.5),
-        "mirror" => Op::Mirror,
+        "mirror-across" => Op::Mirror(MirrorAxis::Across, true),
+        "mirror-across-off" => Op::Mirror(MirrorAxis::Across, false),
+        "mirror-up-down" => Op::Mirror(MirrorAxis::UpDown, true),
+        "mirror-up-down-off" => Op::Mirror(MirrorAxis::UpDown, false),
         "shift-left" => Op::Shift([-SHIFT_SHARE, 0.0]),
         "shift-right" => Op::Shift([SHIFT_SHARE, 0.0]),
         "shift-up" => Op::Shift([0.0, -SHIFT_SHARE]),
@@ -198,7 +261,7 @@ fn order_after(op: Op, order: u8, corners: [Point; 4]) -> Result<u8, String> {
             Ok(placement::flipped(order, axis))
         }
         Op::LayAlong => placement::along_longest(order, corners).ok_or_else(none),
-        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) | Op::Mirror => Ok(order),
+        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) | Op::Mirror(..) => Ok(order),
     }
 }
 
@@ -239,7 +302,7 @@ pub(super) fn apply(race: &Race, editor: &mut Editor, op: Op) {
     }
     let needs_entry = matches!(
         op,
-        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) | Op::Mirror
+        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) | Op::Mirror(..)
     );
     if let Some(why) = not_here(editor) {
         editor.refuse(format!("not changed: {why}"));
@@ -308,9 +371,10 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
                     }
                     .map_err(str::to_owned)?,
                 ),
-                Op::Mirror => Some(placement::with_mirrored(
+                Op::Mirror(axis, on) => Some(placement::with_mirrored(
                     record,
-                    !placement::is_mirrored(&record),
+                    axis,
+                    on,
                     place_of_texture(race, editor, texture)?,
                 )),
                 Op::Shift(share) => {
@@ -524,7 +588,11 @@ fn apply_looks(
                 "the picture laid from above"
             }
             Op::Repeat(_) => "the picture's repeat changed",
-            Op::Mirror => "the picture's mirrored repeat switched",
+            Op::Mirror(MirrorAxis::Across, true) => "the picture mirrored across when it repeats",
+            Op::Mirror(MirrorAxis::Across, false) => "the picture no longer mirrored across",
+            Op::Mirror(MirrorAxis::UpDown, true) =>
+                "the picture mirrored up and down when it repeats",
+            Op::Mirror(MirrorAxis::UpDown, false) => "the picture no longer mirrored up and down",
             Op::Shift(_) => "the picture shifted",
         }
     ))
@@ -634,11 +702,20 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
                 )
             }
             .map_err(str::to_owned)?,
-            Op::Mirror => placement::with_mirrored(
-                record,
-                !placement::is_mirrored(&record),
-                place_of_texture(race, editor, texture)?,
-            ),
+            Op::Mirror(axis, on) => {
+                let new = placement::with_mirrored(
+                    record,
+                    axis,
+                    on,
+                    place_of_texture(race, editor, texture)?,
+                );
+                if new == record {
+                    // Already so: the faces keep their texture (no entry of its own for nothing).
+                    swaps.insert(texture, texture);
+                    continue;
+                }
+                new
+            }
             Op::Shift(share) => {
                 if placement::pixels_per_metre(&record).is_some() {
                     return Err(format!(
@@ -659,6 +736,12 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
             _ => unreachable!("only placements by entries come here"),
         };
         swaps.insert(texture, entry_for(editor, texture, new, &mut pending)?);
+    }
+    if matches!(op, Op::Mirror(..)) && swaps.iter().all(|(old, new)| old == new) {
+        return Ok(format!(
+            "{} face(s): nothing to change, it is so already",
+            faces.len()
+        ));
     }
     let looks: BTreeMap<u32, Look> = faces
         .iter()
