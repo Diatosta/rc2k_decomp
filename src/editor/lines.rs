@@ -2678,6 +2678,9 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(
         "A square junction corner is laid as a T, not a curve: the road runs straight to the point \
+         (for as far as the corner reaches, which is about the road's half width, its verge, the \
+         kerb radius and a few metres; the drawn curve is made straight there and blended into \
+         the rest, and a point nearer than that is refused with how far to move it) \
          and meets there with a square outer corner (the route alone takes a small arc, so cars \
          can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds \
          the corner's inside (0 for none); on the first point of a side road it rounds the corners \

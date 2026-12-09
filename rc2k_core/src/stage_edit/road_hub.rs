@@ -44,7 +44,10 @@ const NEAR_MIN: f64 = 1.0;
 const FAR_MOST: f64 = 90.0;
 /// How far a leg's far mouth may be from the centre because of a sharp corner's ground, in metres,
 /// and the least width of the ground the hub lays there.
-const FAR_CAP: f64 = 90.0;
+pub(super) const FAR_CAP: f64 = 90.0;
+/// The same for a junction whose roads are drawn bending: its ground is narrowed more, so that
+/// only the road, the verge and a few metres of ground need a straight leg.
+pub(super) const BENT_FAR_CAP: f64 = 8.0;
 const LEAST_GROUND: f64 = 5.0;
 /// The angle from a straight one within which two legs are taken to be in line, in radians.
 const STRAIGHT: f64 = 0.05;
@@ -171,7 +174,12 @@ fn at(p: V2, a: V2, k: f64, b: V2, m: f64) -> V2 {
 impl Hub {
     /// The hub of `legs` leaving `centre`. Refused, with the reason, where two legs are nearer in
     /// angle than a junction may have them.
-    pub fn solve(centre: V2, legs: Vec<LegSpec>, what: &str) -> Result<Self, EditError> {
+    pub fn solve(
+        centre: V2,
+        legs: Vec<LegSpec>,
+        what: &str,
+        far_cap: f64,
+    ) -> Result<Self, EditError> {
         let n = legs.len();
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| angle_of(legs[a].dir()).total_cmp(&angle_of(legs[b].dir())));
@@ -242,14 +250,14 @@ impl Hub {
             let (i, j) = (g.from, g.to);
             let (si, sj) = (legs[i].ccw_side(), 1 - legs[j].ccw_side());
             let slope = portable::tan(g.angle / 2.0);
-            // A sharp corner's ground is narrowed so that the legs need no more than `FAR_CAP`.
+            // A sharp corner's ground is narrowed so that the legs need no more than `far_cap`.
             let mut offsets = [[0.0; LINES + 1]; 2];
             for (k, (leg, side)) in [(i, si), (j, sj)].into_iter().enumerate() {
                 let l = &legs[leg];
                 let verge = l.half + l.reach[side][0];
                 let nominal = l.half + l.reach[side][LINES - 1];
                 let cap =
-                    (FAR_CAP.min(legs[i].room).min(legs[j].room) * slope).max(verge + LEAST_GROUND);
+                    (far_cap.min(legs[i].room).min(legs[j].room) * slope).max(verge + LEAST_GROUND);
                 let mut reach = l.reach[side];
                 if nominal > cap {
                     let g = cap - verge;

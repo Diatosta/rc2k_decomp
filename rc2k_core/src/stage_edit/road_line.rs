@@ -340,6 +340,24 @@ impl Mitre {
     }
 }
 
+/// A point of a line that is too near a junction for the road to be made straight to it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Blocked {
+    /// The point (counted from 0) in the way, none for the arc of a bend with a radius.
+    pub point: Option<usize>,
+    /// How far the point is along the road from the junction, in metres.
+    pub gap: f64,
+    /// How far it must be, in metres.
+    pub need: f64,
+}
+
+/// The least a straight run into a junction is blended into the drawn curve over, in metres, and
+/// the most.
+const LEAST_BLEND: f64 = 4.0;
+/// A point this near the junction's way is the junction's own, in metres.
+const AT_JUNCTION: f64 = 0.3;
+const MOST_BLEND: f64 = 20.0;
+
 /// A bend of the road that has a radius (`lines::Bend`), as ways along the road: where its arc
 /// begins and ends and how far the straight legs on either side reach.
 #[derive(Clone, Copy, Debug)]
@@ -460,6 +478,82 @@ impl Centre {
             m.room = (m.way - before).min(after - m.way);
         }
         out
+    }
+
+    /// Makes the centre line run straight along `tangent` from the way `way` for `length` metres
+    /// (towards larger ways if `forward`), blended into the drawn curve beyond, so that the tangent
+    /// goes on without a kink. The ways of the points and of everything laid along the road stay
+    /// where they are. Refused, with what is in the way, where a point of the line is nearer than
+    /// the straight run and a blend.
+    pub(super) fn straighten(
+        &mut self,
+        way: f64,
+        forward: bool,
+        length: f64,
+        tangent: V2,
+    ) -> Result<(), Blocked> {
+        let blocking = self
+            .point_vertex
+            .iter()
+            .enumerate()
+            .filter_map(|(k, &v)| {
+                let gap = if forward {
+                    self.along[v] - way
+                } else {
+                    way - self.along[v]
+                };
+                (gap > AT_JUNCTION).then_some((k, gap))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        // A bend with a radius is not made straight: its arc is in the way too.
+        let arc = self
+            .arcs
+            .iter()
+            .filter(|a| a.radius > 0.0)
+            .filter_map(|a| {
+                if forward {
+                    (a.to > way).then(|| (a.from - way).max(0.0))
+                } else {
+                    (a.from < way).then(|| (way - a.to).max(0.0))
+                }
+            })
+            .min_by(f64::total_cmp);
+        let (point, gap) = match (blocking, arc) {
+            (Some((_, g)), Some(a)) if a < g => (None, a),
+            (Some((k, g)), _) => (Some(k), g),
+            (None, Some(a)) => (None, a),
+            (None, None) => (None, f64::INFINITY),
+        };
+        if gap < length + LEAST_BLEND {
+            return Err(Blocked {
+                point,
+                gap,
+                need: length + LEAST_BLEND,
+            });
+        }
+        let blend = (gap - length).min(MOST_BLEND);
+        let pivot = self.at(way);
+        for (i, a) in self.along.iter().enumerate() {
+            let d = if forward { a - way } else { way - a };
+            if d <= 0.0 || d >= length + blend {
+                continue;
+            }
+            let straight = [
+                pivot[0] + tangent[0] * (a - way),
+                pivot[1] + tangent[1] * (a - way),
+            ];
+            let t = ((d - length) / blend).clamp(0.0, 1.0);
+            let w = t * t * (3.0 - 2.0 * t);
+            let drawn = self.poly[i];
+            self.poly[i] = [
+                straight[0] + (drawn[0] - straight[0]) * w,
+                straight[1] + (drawn[1] - straight[1]) * w,
+            ];
+        }
+        let reach = 1.0f64.min(self.total / 2.0);
+        self.head = unit(sub(self.at(reach), self.at(0.0)));
+        self.tail = unit(sub(self.at(self.total), self.at(self.total - reach)));
+        Ok(())
     }
 
     /// The corner the way `s` is at, or within `reach` metres of.
@@ -1644,8 +1738,9 @@ pub(super) fn lay(
                 continue;
             }
             for side in 0..2 {
-                if z.inside[side] && z.slope[side] > 0.0 && d * z.slope[side] < room[i][side].0 {
-                    room[i][side] = (d * z.slope[side], Limit::Free);
+                let width = plan.parting_width(z, side, d).unwrap_or(d * z.slope[side]);
+                if z.inside[side] && z.slope[side] > 0.0 && width < room[i][side].0 {
+                    room[i][side] = (width, Limit::Free);
                 }
             }
         }
@@ -4515,18 +4610,38 @@ mod tests {
     }
 
     #[test]
-    fn a_road_that_bends_inside_a_crossing_is_refused_naming_it() {
+    fn a_road_that_bends_inside_a_crossing_is_made_straight_there() {
         let mut roads = crossing(90.0, 0);
         roads[1].0.points = vec![
-            LinePoint::new(160_000, -60_000),
-            LinePoint::new(160_000, -10_000),
+            LinePoint::new(160_000, -90_000),
+            LinePoint::new(160_000, -40_000),
             LinePoint::new(160_000, 0),
-            LinePoint::new(190_000, 30_000),
-            LinePoint::new(220_000, 60_000),
+            LinePoint::new(164_000, 40_000),
+            LinePoint::new(180_000, 90_000),
+        ];
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(doubled(&made), vec![]);
+        let gaps: Vec<_> = gaps_near_the_road(&made, &roads[1].0, 9.0)
+            .into_iter()
+            .filter(|g| dist([g.from[0], g.from[2]], [160.0, 0.0]) < 40.0)
+            .collect();
+        assert_eq!(gaps, vec![]);
+    }
+
+    #[test]
+    fn a_bend_too_near_a_crossing_is_refused_naming_the_point_and_the_metres() {
+        let mut roads = crossing(90.0, 0);
+        roads[1].0.points = vec![
+            LinePoint::new(160_000, -90_000),
+            LinePoint::new(160_000, 0),
+            LinePoint::new(163_000, 6_000),
+            LinePoint::new(180_000, 40_000),
         ];
         let why = stage_of(&roads).unwrap_err().0;
         assert!(
-            why.contains("Secondary road line 2") && why.contains("not straight"),
+            why.contains("Secondary road line 2")
+                && why.contains("point 3 is 7 m from it")
+                && why.contains("further away"),
             "{why}"
         );
     }
@@ -4588,7 +4703,7 @@ mod tests {
     }
 
     #[test]
-    fn a_side_road_that_bends_inside_the_junction_is_refused_naming_it() {
+    fn a_side_road_that_bends_at_a_square_corner_is_made_straight_there() {
         let mut main = line(&[
             (-60, 10),
             (60, 10),
@@ -4604,12 +4719,147 @@ mod tests {
         let mut road = settings();
         road.main = false;
         arm.spec = Spec::Road(road);
-        let made = stage_of(&[(main, settings()), (arm, road)]);
-        let why = made.unwrap_err().0;
+        let roads = [(main, settings()), (arm, road)];
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(doubled(&made), vec![]);
+    }
+
+    /// The owner's road: a gentle curve into a square corner of `kerb` mm, a turn to the left of
+    /// about 90 degrees with a slight bend `after` metres on.
+    fn curve_into_a_square_corner(kerb: i32, after: i32) -> Vec<(Line, Road)> {
+        let mut main = line(&[(0, 60), (50, 25), (100, 6), (160, 0)]);
+        main.points.push(LinePoint::new(163_000, after * 1000));
+        main.points
+            .push(LinePoint::new(150_000, (after + 50) * 1000));
+        main.points
+            .push(LinePoint::new(140_000, (after + 110) * 1000));
+        main.points[3].corner = Some(kerb);
+        vec![(main, settings())]
+    }
+
+    #[test]
+    fn a_curve_into_a_square_corner_is_made_straight_by_the_corner() {
+        for (kerb, after) in [(0, 45), (0, 25), (3000, 45), (0, 60)] {
+            let roads = curve_into_a_square_corner(kerb, after);
+            let made =
+                stage_of(&roads).unwrap_or_else(|e| panic!("kerb {kerb} bend {after} m on: {e}"));
+            assert_eq!(doubled(&made), vec![], "kerb {kerb} after {after}");
+            assert_eq!(
+                gaps_near_the_road(&made, &roads[0].0, 12.0),
+                vec![],
+                "kerb {kerb} after {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bend_too_near_a_square_corner_is_refused_naming_the_point_and_the_metres() {
+        let why = stage_of(&curve_into_a_square_corner(0, 9)).unwrap_err().0;
         assert!(
-            why.contains("Secondary road line 2") && why.contains("is not straight"),
+            why.contains("Road line 1")
+                && why.contains("point 5 is 10 m from it")
+                && why.contains("further away"),
             "{why}"
         );
+    }
+
+    /// Writes the faces of the owner-like layouts as top views (SVG) into the folder the variable
+    /// `TJ4_SHOTS` names; a test run without it does nothing.
+    #[test]
+    fn top_views_of_the_straightened_junctions() {
+        let Ok(dir) = std::env::var("TJ4_SHOTS") else {
+            return;
+        };
+        let cases = vec![
+            (
+                "corner",
+                curve_into_a_square_corner(0, 45),
+                [60.0, -30.0, 240.0, 140.0],
+            ),
+            (
+                "corner_kerb",
+                curve_into_a_square_corner(3000, 25),
+                [60.0, -30.0, 240.0, 140.0],
+            ),
+            (
+                "crossing",
+                {
+                    let mut roads = crossing(90.0, 0);
+                    roads[1].0.points = vec![
+                        LinePoint::new(160_000, -90_000),
+                        LinePoint::new(160_000, -40_000),
+                        LinePoint::new(160_000, 0),
+                        LinePoint::new(164_000, 40_000),
+                        LinePoint::new(180_000, 90_000),
+                    ];
+                    roads
+                },
+                [100.0, -100.0, 260.0, 100.0],
+            ),
+        ];
+        for (name, roads, view) in cases {
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (w, h) = (view[2] - view[0], view[3] - view[1]);
+            let mut svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='{} {} {w} {h}' width='1400' height='{}'><rect x='{}' y='{}' width='{w}' height='{h}' fill='#223'/>",
+                view[0],
+                view[1],
+                (1400.0 * h / w) as i32,
+                view[0],
+                view[1]
+            );
+            for (k, band) in made.bands.iter().enumerate() {
+                let colour = match band {
+                    Band::Road => "#888",
+                    Band::Verge => "#a96",
+                    _ => "#4a5",
+                };
+                let corners = made.image.corners(&made.image.faces[k]);
+                let order: Vec<usize> = if corners.len() == 4 {
+                    vec![0, 1, 3, 2]
+                } else {
+                    (0..corners.len()).collect()
+                };
+                let pts: Vec<String> = order
+                    .iter()
+                    .map(|&i| &corners[i])
+                    .map(|p| {
+                        let u = f64::from(UNIT);
+                        format!("{},{}", f64::from(p[0]) / u, f64::from(p[2]) / u)
+                    })
+                    .collect();
+                svg.push_str(&format!(
+                    "<polygon points='{}' fill='{colour}' fill-opacity='0.8' stroke='#000' stroke-width='0.08'/>",
+                    pts.join(" ")
+                ));
+            }
+            svg.push_str("</svg>");
+            std::fs::write(format!("{dir}/{name}.svg"), svg).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_t_with_a_curved_side_road_and_a_crossroads_of_curved_roads_are_laid() {
+        let mut roads = crossroads(&[90.0], 3000);
+        roads[1].0.points = vec![
+            LinePoint::new(160_000, 0),
+            LinePoint::new(163_000, 25_000),
+            LinePoint::new(172_000, 50_000),
+            LinePoint::new(190_000, 80_000),
+        ];
+        roads[1].0.points[0].corner = Some(3000);
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("T: {e}"));
+        assert_eq!(doubled(&made), vec![], "T");
+        let mut roads = crossing(90.0, 0);
+        roads[1].0.points = vec![
+            LinePoint::new(150_000, -100_000),
+            LinePoint::new(158_000, -40_000),
+            LinePoint::new(160_000, 0),
+            LinePoint::new(163_000, 40_000),
+            LinePoint::new(172_000, 100_000),
+        ];
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("crossroads: {e}"));
+        assert_eq!(doubled(&made), vec![], "crossroads");
     }
 
     #[test]
