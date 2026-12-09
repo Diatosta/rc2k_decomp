@@ -38,7 +38,10 @@ struct Disk;
 
 impl Store for Disk {
     fn read(&self, path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-        match std::fs::read(path) {
+        match crate::files::capped_read::read_capped(
+            path,
+            crate::files::capped_read::MOST_SETTINGS_BYTES,
+        ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),

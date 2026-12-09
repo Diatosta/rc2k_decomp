@@ -165,8 +165,19 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
 /// options is refused later by the options' own load, with its own message.
 fn saved_list() -> ModList {
     let path = crate::files::host_path(b"var\\rc2k.toml");
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return ModList::default();
+    let text = match crate::files::capped_read::read_text_capped(
+        &path,
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
+        Ok(text) => text,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log(&format!(
+                    "var/rc2k.toml is not read for the mod list ({e}); no mods are listed from it"
+                ));
+            }
+            return ModList::default();
+        }
     };
     match rc2k_core::options::toml_file::read(&text, &rc2k_core::options::Options::default()) {
         Ok(Some(read)) => read.options.mods,
@@ -178,8 +189,20 @@ fn saved_list() -> ModList {
 /// that is not values is put aside as `.bad` (the next change writes a new one) and said in the log.
 fn read_saved() -> Saved {
     let path = crate::files::host_path(setting_values::FILE.as_bytes());
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Saved::default();
+    let text = match crate::files::capped_read::read_text_capped(
+        &path,
+        crate::files::capped_read::MOST_SETTINGS_BYTES,
+    ) {
+        Ok(text) => text,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log(&format!(
+                    "{} is not read ({e}); every setting has its default",
+                    setting_values::FILE
+                ));
+            }
+            return Saved::default();
+        }
     };
     Saved::parse(&text).unwrap_or_else(|why| {
         let bad = path.with_extension("toml.bad");
