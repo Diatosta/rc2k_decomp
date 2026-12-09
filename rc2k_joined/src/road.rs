@@ -1680,11 +1680,26 @@ const OVER_OPAQUE: u8 = 0xFF;
 /// The alternate a draw of 0 up to 1 picks, each taking its share of the range, the style's own
 /// the rest.
 fn pick_alternate(options: &[Alternate], draw: f64) -> Option<&Alternate> {
+    alternate_index(options, draw).map(|k| &options[k])
+}
+
+/// The place in `options` of the alternate a draw picks (none: the style's own).
+fn alternate_index(options: &[Alternate], draw: f64) -> Option<usize> {
     let mut taken = 0.0;
-    options.iter().find(|a| {
+    options.iter().position(|a| {
         taken += a.share;
         draw < taken
     })
+}
+
+/// The alternate picture of a face in row `row` of a wall's stack, `rows` being each row's
+/// alternates: the stack's rows are pictures of one wall (a trunk row below, its crown above), so
+/// a column of faces takes the same variant in every row. The lowest row's draw picks the variant
+/// (its place among its alternates) and each row above takes the alternate in that place, or its
+/// own style where the row has fewer.
+fn wall_alternate(rows: &[Vec<Alternate>], row: usize, draw: f64) -> Option<&Alternate> {
+    let variant = alternate_index(rows.first()?, draw)?;
+    rows.get(row)?.get(variant)
 }
 
 /// What the road is made from.
@@ -2143,16 +2158,22 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     });
                     return Some((profile, **picked, Some(weights)));
                 }
-                let options = match band {
-                    Band::Verge => profile.alternates.verge.as_slice(),
-                    _ => profile
-                        .alternates
-                        .wall
-                        .get(grid_sections[r][outer].row)
-                        .map_or(&[][..], Vec::as_slice),
-                };
-                let draw = unit(&[seed, ALTERNATE, r as u64, outer as u64, b as u64]);
-                pick_alternate(options, draw).map(|a| (profile, *a, None))
+                if band == Band::Verge {
+                    let draw = unit(&[seed, ALTERNATE, r as u64, outer as u64, b as u64]);
+                    return pick_alternate(profile.alternates.verge.as_slice(), draw)
+                        .map(|a| (profile, *a, None));
+                }
+                // A wall's draw belongs to the column of faces (the row, the side, the wall or its
+                // backdrop), the same in every row of the stack.
+                let draw = unit(&[
+                    seed,
+                    ALTERNATE,
+                    r as u64,
+                    u64::from(grid_sections[r][outer].left > 0.0),
+                    u64::from(band == Band::Back),
+                ]);
+                wall_alternate(&profile.alternates.wall, grid_sections[r][outer].row, draw)
+                    .map(|a| (profile, *a, None))
             });
             // A row of the wall that has no height there (the stage it comes out of has no such
             // row, or no wall) has no face, nor has one that has none at one of its ends: two of
@@ -2951,6 +2972,37 @@ mod tests {
             .map(|s| s.left)
             .collect();
         assert_eq!(on_road, [-4.0, 4.0], "no strips inside the road's edges");
+    }
+
+    #[test]
+    fn a_column_of_a_wall_takes_the_same_variant_in_every_row_of_its_stack() {
+        let alt = |texture: u8, share: f64| Alternate {
+            texture,
+            second: 0,
+            share,
+        };
+        // A trunk row with two variants besides its own and a crown row with the same count, in
+        // other shares: the draws that fall on a share's edge pick other places by shares alone.
+        let rows = vec![
+            vec![alt(51, 0.2), alt(52, 0.3)],
+            vec![alt(45, 0.4), alt(46, 0.1)],
+            vec![alt(60, 0.5)],
+        ];
+        for step in 0..100 {
+            let draw = f64::from(step) / 100.0;
+            let first = alternate_index(&rows[0], draw);
+            for (k, row) in rows.iter().enumerate() {
+                let picked = wall_alternate(&rows, k, draw).map(|a| a.texture);
+                // The variant is the lowest row's pick, in the same place of the row above.
+                assert_eq!(picked, first.and_then(|v| row.get(v)).map(|a| a.texture));
+                // No variant in the lowest row is none in all.
+                assert!(first.is_some() || picked.is_none(), "row {k} at {draw}");
+            }
+        }
+        assert_eq!(wall_alternate(&rows, 1, 0.1).map(|a| a.texture), Some(45));
+        assert_eq!(wall_alternate(&rows, 1, 0.3).map(|a| a.texture), Some(46));
+        assert_eq!(wall_alternate(&rows, 2, 0.3), None);
+        assert_eq!(wall_alternate(&rows, 1, 0.9), None);
     }
 
     #[test]
