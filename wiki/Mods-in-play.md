@@ -118,8 +118,7 @@ from the game's records of the same stages.
   time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
   files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
   change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds,
-  its interface programs or the stage editor's reference pictures (`views.toml`, which no fingerprint
-  holds) keeps the records. (The network's "same mod" check and replays still use the
+  its interface programs or the stage editor's reference pictures (kept on the player's machine and not in a mod; the old `views.toml` of an older version is in no fingerprint) keeps the records. (The network's "same mod" check and replays still use the
   fingerprint of all the files that change play.)
 - A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
   The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the

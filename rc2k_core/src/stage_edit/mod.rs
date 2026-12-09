@@ -47,6 +47,7 @@ pub mod place;
 pub mod placement;
 pub mod rebuild;
 pub mod reference_picture;
+pub mod reference_store;
 pub mod references;
 pub mod road_apply;
 pub mod road_carry;

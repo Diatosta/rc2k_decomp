@@ -473,6 +473,9 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
                 edit_lists: Vec::new(),
             },
             (Some(dir), None) => {
+                // A list of reference pictures an older version kept in the mod is moved out of it
+                // first: a mod may not hold one, and the editor could not open its stage to do it.
+                crate::editor::reference_move::move_lists_out(&dir, &name);
                 let source = Source::Folder(dir);
                 let result = one(&source, &name, base_len);
                 Folder {
