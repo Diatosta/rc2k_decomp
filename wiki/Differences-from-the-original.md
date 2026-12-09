@@ -70,7 +70,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Animated textures move in the stage editor and the join editor** at the game's rate (water, the extended textures' frames), as in a race, where the editors had kept them still.
 - **Mods can draw HUD pieces** over the race for each player (flat shapes, anchored to the screen's corners and edges at any width, switched, scaled and moved on the mod's page): [Racing and the HUD](#racing-and-the-hud).
 - **A rally whose course a mod's program builds from its six stages** may time up to 255 places, keeps what each car crossed, shares the car's wear over the stages (or full damage), counts standing still in a row, can change the tyres for each stage and has its own map, its stages' pictures blended softly where they overlap ([Course sections](Course-sections#a-course-of-several-stages)); the game's own stages and rallies are unchanged.
-- **Mod stages, and the game's stages a mod edits, can be cut into sections** with their own look (sky, light, fog, rain or snow, changing gradually from one place to another) and their own times and progress bar parts: [Course sections](Course-sections).
+- **Mod stages, and the game's stages a mod edits, can be cut into sections** with their own look (sky, light, fog, rain or snow, changing gradually from one place to another) and their own time at the end of each (the progress bar stays divided at the timed gates): [Course sections](Course-sections).
 - **A course a mod's program builds is kept on disk and recorded in replays**: the second start of a rally whose course a program builds reads the kept build instead of running the program (up to half a minute saved), and a replay of such a race plays back on the same course or is refused with the reason: [Mod programs](Program-course-builders#the-kept-build).
 - **Mods can add entries to a page of the mods list** (a message, a change of the mod's own settings, a way to its settings), listed on the mod's page under "menu entries": [Mod programs](Program-interface#places-and-menu-entries).
 - **The stage page of a mod's rally of one drive says what the whole drive is**: its length, time, road surfaces, description and records, not the first stage's; the rally file may have a `description`: [Mods](Mod-rallies-and-cars#course-a-course-a-program-builds).
@@ -424,7 +424,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - The race's **leave question** is drawn at the timer's size on a dark plate, with the pictures of
   the buttons that answer it.
 - A **mod stage may be cut into sections** (a `sections.toml`): each has its own look (sky, light, fog, rain or snow) that changes
-  gradually from one place to another, and its own part of the progress bar and its own time at its end ([Course sections](Course-sections));
+  gradually from one place to another, and its own time at its end (the progress bar stays divided at the timed gates) ([Course sections](Course-sections));
   the game's own stages are one section and unchanged.
 - A **course may be longer** than the game's own stages: up to 24576 checkpoints (the game's
   longest has about 5100), as many replay camera faces to a set as the course has (the game's

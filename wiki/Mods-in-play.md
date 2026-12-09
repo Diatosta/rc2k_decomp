@@ -94,8 +94,9 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
   race starts from it.
 - The arcade has a level for each drive, named "<rally> <n>" ("Connected 1" to "Connected 6"), n counting
   in the arcade's order. Each level is one stage, the whole drive, driven backwards.
-- The progress bar of a race shows a part between every two places the course times, or one part a stage
-  when the course times more than the bar's 64 parts.
+- The progress bar of a race shows a part between every two places the course times (start, splits, finish),
+  whatever its sections. When the course times more places than the bar's 64 parts, the bar keeps each stage's
+  start and finish and spreads the splits evenly over the rest.
 
 ## Records
 
