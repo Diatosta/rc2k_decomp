@@ -89,15 +89,15 @@ targets = ["wales_fwd", "wales_back"]
 
 | Key | Needed | Rule |
 | --- | --- | --- |
-| `id` | yes | Lower-case letters, digits, `_` and `-`; 1 to 32 characters. It is the folder's name, and what options, replays, saved games and records call the mod. |
+| `id` | yes | Lower-case letters, digits, `_` and `-`; 1 to 32 characters; not a Windows device name (`con`, `nul`, `com1` ...: `` id `con`: an id cannot be a Windows device name (`con`, `nul`, `com1`...) ``). It is the folder's name, and what options, replays, saved games and records call the mod. |
 | `name` | yes | 1 to 200 characters, no control character. The mods page has room for 30; a longer one ends with two dots there. |
 | `version` | yes | Three numbers, `major.minor.patch`. Nothing else: no `v`, no `-beta`. |
 | `author` | yes | 1 to 200 characters, no control character. |
 | `description` | no | Up to 200 characters, no control character. The mod's page wraps it into at most three lines. |
 | `game` | no | `">= 0.1"` or `">= 0.1.2"`: the least version of the game. A part left out is 0. |
-| `depends` | no | A table of mod ids, each with `">= major.minor"` or `">= major.minor.patch"`. |
+| `depends` | no | A table of mod ids, each with `">= major.minor"` or `">= major.minor.patch"`; 32 at most. |
 
-**`game`.** The game's version is the number in its `Cargo.toml` (0.1.0 today). A mod that asks for more is
+**`game`.** The game's version is the number in its `Cargo.toml`. A mod that asks for more is
 refused: `the mod needs the game >= 9.0.0, this is the game 0.1.0`. A mod that uses a key of a later
 game says so with `game`, so that an older game names the version instead of the key it does not know.
 
@@ -164,9 +164,12 @@ reads it once and hands its text to the mod's editor mode
 | Key | Needed | Rule |
 | --- | --- | --- |
 | `from` | yes | `"var/<name>"`. The only name there is: `var/rc2k_joins.toml`, the joins of the connected rally. No other file of the player's can be named. |
-| `targets` | yes | 1 to 64 editor targets the file is read for. |
+| `targets` | yes | 1 to 64 editor targets the file is read for, each 1 to 48 characters of `a-z`, `0-9`, `_` and `-`. |
 
 At most 2 tables; the file is read up to 4 MB; the mod must have an interface program.
+
+The file itself is at most 64 KB, and holds at most 16 `[[programs]]` and 80 `[[files_if]]` tables
+(`mod.toml: <list>: at most <n>`).
 
 ## What the game says
 

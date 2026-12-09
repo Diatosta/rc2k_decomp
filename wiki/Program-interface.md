@@ -336,7 +336,7 @@ piece, on the game's thread. The input (`HudFrameIn::parse`) holds:
 | Part | Holds |
 | --- | --- |
 | `view` (`HudView`) | Player (0 to 3), view size in units, the player's part, safe inset, aspect, frame number. |
-| | Milliseconds since the piece was last called, race / replay / pause (`ViewMode`), camera, weather. |
+| | Milliseconds since the piece was last called, race or replay (`ViewMode`; the game never sends its third value, `Paused`), camera, weather. |
 | `viewed` | The slot of the car the view follows. |
 | `screen` (`HudScreen`) | Where the whole screen lies, in the view's units: `left`, `top`, `width`, `height`. |
 | `bar` (`HudBar`) | Where the game's progress bar's parts lie: `left` and `right`, from the view's left edge. |

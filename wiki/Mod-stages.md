@@ -285,7 +285,8 @@ Details of the keys:
 
 | What | Most |
 | --- | --- |
-| The file (the editor reads a list from a file of up to) | 16 777 215 bytes (a larger one: `it is too large`) |
+| The file, as a mod's list | 33 554 432 bytes (32 MB; a larger one: `the edit list is longer than 33554432 bytes`) |
+| The file, opened in the stage editor | 16 777 215 bytes (a larger one: `it is too large`) |
 | `[[remove]]`, `[[move]]`, `[[change]]`, `[[light]]`, `[[opacity]]` entries | 1 048 576 each |
 | `[[add_point]]`, `[[add_face]]` entries | 65 536 each |
 | `[[object_slot]]`, `[[object_skin]]`, `[[object_picture]]` entries | 256 each |

@@ -432,9 +432,9 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
   layers standing on it or under it (a canopy that leans over is not copied).
 - **Wall presets and columns.** A **Wall presets** section at the top of a wall's panel lays a whole look on the wall line in one click.
-  *Ready-made* are the game's own, grouped by what they look like: **Fences** (wooden fence, wire fence), **Stone walls** (stone wall, stone wall
-  block), **Hedges** (hedge, low hedge, mixed hedge, hedge block) and **Tree walls** (pine wall, dense pine wall, spruce wall, low spruce wall,
-  spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
+  *Ready-made* are the game's own, grouped by what they look like: **Fences** (Wooden fence, Wire fence), **Stone walls** (Stone wall, Stone wall
+  block), **Hedges** (Hedge, Hedge low, Hedge mixed, Hedge block) and **Tree walls** (Pine wall, Pine wall dense, Spruce wall, Spruce wall low,
+  Spruce wall white foot, Tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
   give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
   thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block. *Yours* are the looks you saved: type a name and press
   **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
@@ -466,14 +466,14 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   [[preset]]
   name = "Pine wall"
   make = "tree wall"          # fence, wall, stands or tree wall
-  spacing = 8000              # the length of a piece between posts, in millimetres
-  thickness = 0               # millimetres; above 0 the wall is a block this thick
+  spacing = 8000              # the length of a piece between posts, in millimetres (500 to 200000)
+  thickness = 0               # millimetres, 0 to 50000; above 0 the wall is a block this thick
   stands = "centred"          # centred, left or right (only with a thickness)
-  solid = true
+  solid = true                # true when left out
   # top = { texture = "game:2948" }   # a block's top (only with a thickness)
 
   [[preset.layer]]            # from the ground up, 1 to 4 layers
-  height = 10000              # millimetres
+  height = 10000              # millimetres, 1 to 20000
   columns = [{ texture = "game:2021", order = 1 }, { texture = "game:2020", order = 1 }]
 
   [[preset.layer]]
@@ -481,9 +481,12 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order = 1 }]
   ```
 
+  `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred) and `solid` (true) may be left out, and
+  `stands` other than centred and `top` are taken only with a thickness. A name is at most 40 characters, with no space at its start or end;
+  the layers together are less than 20000 millimetres high; the file holds at most 256 presets and 1 MB.
   Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` with an optional `order` (0 to 7, 0 when left
   out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that
-  cannot be read (not this format, an unknown key, a name twice, a spacing, height or order out of range, a texture that is no texture) is left
+  cannot be read (not this format, an unknown key, a name twice, a spacing, thickness, height or order out of range, a texture that is no texture) is left
   as it is and said in the panel with the reason, and nothing is written over it. The wall line's own settings in `lines.toml` hold the
   stage's texture numbers, and a `pattern` table (the columns, the extra columns' textures and the orders) when the wall has a pattern.
 - **A wall line from faces.** "Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners,
@@ -715,7 +718,7 @@ Under the grid, "Use for new faces" and "Show a face with it" act on the texture
 **The picture over a face's own.** A drawn face may carry a second picture, laid over the first the way the first is laid and
 showing by an opacity at each of the face's four corners (0 clear to 255 full; the connected rally's fades between two roads' pictures
 are made so). The section's switch "A texture of the list is put on" chooses which picture a click sets: **Face's picture**
-sets only the face's own (a picture over it stays; a click used to put the texture on both pictures of a face that had two),
+sets only the face's own (a picture over it stays),
 **Picture over it** sets only the second picture of the selected faces (it shows whole at once on a face that showed none:
 full opacity at its corners), as one step. With that choice the section offers the opacity: a slider and **Set**, which gives every
 picked corner (Tab picks corners; with faces selected, every corner of them) that opacity in the faces that use it;
