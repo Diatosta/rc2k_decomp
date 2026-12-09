@@ -486,14 +486,6 @@ mod tests {
 
     /// A tail said to be longer than the archive it ends is refused, not a subtraction that wraps.
     #[test]
-    fn a_tail_longer_than_the_archive_is_refused() {
-        let empty = build(&[], 0, b"");
-        assert!(find_end(&empty, empty.len() as u64).is_ok());
-        let why = find_end(&empty, empty.len() as u64 - 1).unwrap_err();
-        assert!(why.contains("shorter"), "{why}");
-    }
-
-    #[test]
     fn a_tail_longer_than_the_archive_is_said_to_be_is_refused() {
         let empty = build(&[], 0, b"");
         assert!(find_end(&empty, empty.len() as u64).is_ok());
