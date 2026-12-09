@@ -7,7 +7,7 @@
 
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::default_lists::{DefaultList, Facts};
@@ -1845,6 +1845,13 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         .collect();
     if ids.is_empty() {
         ui.text_disabled("No lines yet.");
+        if !editor.lines.poles && !editor.lines.road {
+            {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_disabled("Click the ground to start a wall; choose its look below.");
+            }
+            super::wall_presets::section(ui, editor, None);
+        }
     }
     for (id, label, built) in ids {
         let text = format!(
@@ -1929,6 +1936,27 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
 }
 
 fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
+    // The quick way first: a look chosen by its picture; the settings by hand are under Customise.
+    super::wall_presets::section(ui, editor, Some(fence));
+    if fence.texture == 0 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
+             \"Take the layers from the picked wall\", or click a texture in the Textures list and \
+             press \"Use the chosen texture\".",
+        );
+    }
+    if ui.collapsing_header(
+        "Customise the wall (make, pictures, height, columns)",
+        TreeNodeFlags::empty(),
+    ) {
+        wall_customised(ui, editor, line, fence);
+    }
+}
+
+/// The wall line's settings by hand.
+fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     ui.text("Make it:");
     for preset in WallPreset::ALL {
         ui.same_line();
@@ -1941,16 +1969,6 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
             "The size and make of the wall: Fence is thin (one face seen from both sides), Wall a block \
              0.4 m thick, Stands a tall thick block standing to the right of the line, Tree wall layers \
              of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
-        );
-    }
-    super::wall_presets::section(ui, editor, fence);
-    if fence.texture == 0 {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            "This wall has no picture yet. Pick the wall to copy (Move tool, its faces) and press \
-             \"Take the layers from the picked wall\", or click a texture in the Textures list and \
-             press \"Use the chosen texture\".",
         );
     }
     let thick = fence.thickness > 0;
@@ -2140,14 +2158,17 @@ fn picked_faces(editor: &Editor) -> Vec<u32> {
 
 /// The settings of a new wall line: the look of the wall whose faces are picked when there is one
 /// (said in the second part), else the chosen picture or the new faces' picture.
-fn new_wall(editor: &Editor) -> (Wall, Option<&'static str>) {
+fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
     let plain = Wall {
         texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
         ..Wall::default()
     };
     match wall_taken_from(editor, &picked_faces(editor), plain) {
-        Some(taken) => (taken, Some("it has the look of the picked wall")),
-        None => (plain, None),
+        Some(taken) => (taken, Some("it has the look of the picked wall".to_owned())),
+        None => match super::wall_presets::remembered_on(editor, plain) {
+            Some((laid, said)) => (laid, Some(said)),
+            None => (plain, None),
+        },
     }
 }
 
@@ -2230,7 +2251,7 @@ fn wall_from_faces(editor: &mut Editor) {
     editor.message = format!(
         "wall line {id} made through {count} corner(s) of {} face(s), straight between them (Snap is off); {}",
         faces.len(),
-        took.unwrap_or("choose its picture, then Apply")
+        took.unwrap_or_else(|| "choose its picture, then Apply".to_owned())
     );
 }
 

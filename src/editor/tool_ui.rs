@@ -151,6 +151,10 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
         editor.objects.degrees = degrees.clamp(0, 359) as f32;
     }
     ui.same_line();
+    if ui.small_button("-15") {
+        editor.objects.turn_by(-DEGREES_PER_NOTCH);
+    }
+    ui.same_line();
     if ui.small_button("+15") {
         editor.objects.turn_by(DEGREES_PER_NOTCH);
     }
@@ -277,16 +281,20 @@ pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
     }
     let unreadable = &editor.objects.catalogue.unreadable;
     if !unreadable.is_empty() {
-        let _wrap = ui.push_text_wrap_pos(0.0);
+        // One line; the list is what hovering it shows.
         ui.text_colored(
             WARNING,
             format!(
-                "{} object(s) of the game could not be read (see rc2k.log):",
+                "{} object(s) of the game could not be read (hover; rc2k.log)",
                 unreadable.len()
             ),
         );
-        for line in unreadable {
-            ui.text_disabled(line);
+        if ui.is_item_hovered() {
+            ui.tooltip(|| {
+                for line in unreadable {
+                    ui.text_disabled(line);
+                }
+            });
         }
     }
 }

@@ -382,53 +382,75 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         *LAST
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
-        let new_stage = choice == list::Choice::New;
-        let (stage, target, mod_id, details) = match choice {
-            list::Choice::Game(course) => {
-                LOOK.store(course, Ordering::Relaxed);
-                (course, Target::Edits, None, Default::default())
-            }
-            list::Choice::New => (
-                LOOK.load(Ordering::Relaxed),
-                Target::Edits,
-                None,
-                Default::default(),
-            ),
-            list::Choice::Mod(k) => {
-                let Some(made) = crate::mods::stages().into_iter().nth(k) else {
-                    crate::program_log::log(
-                        "editor: the stage chosen is not among the mods' any more",
-                    );
-                    return Ok(true);
-                };
-                // The mod's course is read where the game's base stage's would be.
-                crate::race::program_course::finish();
-                crate::mods::stage_redirect::select(Some(&made));
-                let target = Target::Stage(StageTarget {
-                    name: made.def.id.clone(),
-                    display: made.def.name.clone(),
-                });
-                (
-                    made.def.base_course,
-                    target,
-                    Some(made.content_id.mod_id.to_string()),
-                    made.def.details.clone(),
-                )
-            }
-        };
-        let looks = if new_stage {
-            look_choices(o, present_courses(o))
+        if let list::Choice::Mode(k) = choice {
+            let Some(target) = list::mode_targets(o).into_iter().nth(k) else {
+                crate::program_log::log("editor: the mode's target chosen is not there any more");
+                return Ok(true);
+            };
+            let request = ProgramRequest {
+                mod_id: target.mod_id,
+                mode: target.mode,
+                target: target.target,
+            };
+            let Some(opening) = program_opening(o, &request) else {
+                return Ok(true);
+            };
+            opening
         } else {
-            Vec::new()
-        };
-        Opening {
-            stage,
-            target,
-            mod_id,
-            new_stage,
-            details,
-            looks,
-            program: None,
+            let new_stage = choice == list::Choice::New;
+            let (stage, target, mod_id, details) = match choice {
+                list::Choice::Game(course) => {
+                    LOOK.store(course, Ordering::Relaxed);
+                    (course, Target::Edits, None, Default::default())
+                }
+                list::Choice::New => (
+                    LOOK.load(Ordering::Relaxed),
+                    Target::Edits,
+                    None,
+                    Default::default(),
+                ),
+                list::Choice::Mode(_) => {
+                    return Err(crate::errors::BadInput(
+                        "a mode's target was taken as a stage of the list",
+                    )
+                    .into());
+                }
+                list::Choice::Mod(k) => {
+                    let Some(made) = crate::mods::stages().into_iter().nth(k) else {
+                        crate::program_log::log(
+                            "editor: the stage chosen is not among the mods' any more",
+                        );
+                        return Ok(true);
+                    };
+                    // The mod's course is read where the game's base stage's would be.
+                    crate::race::program_course::finish();
+                    crate::mods::stage_redirect::select(Some(&made));
+                    let target = Target::Stage(StageTarget {
+                        name: made.def.id.clone(),
+                        display: made.def.name.clone(),
+                    });
+                    (
+                        made.def.base_course,
+                        target,
+                        Some(made.content_id.mod_id.to_string()),
+                        made.def.details.clone(),
+                    )
+                }
+            };
+            let looks = if new_stage {
+                look_choices(o, present_courses(o))
+            } else {
+                Vec::new()
+            };
+            Opening {
+                stage,
+                target,
+                mod_id,
+                new_stage,
+                details,
+                looks,
+                program: None,
+            }
         }
     };
     crate::program_log::log(&format!("editor: stage {} opened", opening.stage));
@@ -2455,7 +2477,17 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 && !super::foreign_mod::held_back(editor, super::foreign_mod::Resume::Create)
             {
                 editor.message = match make_stage(editor) {
-                    Ok(done) => format!("{done}; {}", super::foreign_mod::line(&editor.mod_id)),
+                    Ok(done) => {
+                        // The new stage is shown from behind its car, with the Lines tool up to
+                        // draw its road.
+                        editor.form.show = false;
+                        editor.fresh_blank = true;
+                        editor.tool = Tool::Line;
+                        format!(
+                            "{done}; {}; draw its road with the Lines tool",
+                            super::foreign_mod::line(&editor.mod_id)
+                        )
+                    }
                     Err(why) => format!("not made: {why}"),
                 };
                 crate::program_log::log(&format!("editor: {}", editor.message));

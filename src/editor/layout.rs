@@ -175,6 +175,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }
+    super::stage_ui::window(ui, editor, &frame);
     super::status::window(ui, editor, &frame);
 }
 
@@ -434,6 +435,11 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             ui.text("Mod");
             ui.set_next_item_width(wide);
             ui.input_text("##mod", &mut editor.mod_id).build();
+            if super::stage_ui::form_applies(editor)
+                && ui.button_with_size("New stage...", [wide, 0.0])
+            {
+                editor.form.show = !editor.form.show;
+            }
             let what = match editor.target {
                 Target::Edits => "Save",
                 Target::Stage(_) => "Save stage",

@@ -117,8 +117,11 @@ pub(super) fn draw_toast(ui: &Ui, editor: &mut Editor) {
     let size = ui.current_font_size();
     let mouse = ui.mouse_pos();
     let [width, height] = ui.io().display_size();
-    let wide = size * TOAST_WIDTH;
-    let lines = wrap(ui, &toast.text, wide);
+    let lines = wrap(ui, &toast.text, size * TOAST_WIDTH);
+    let wide = lines
+        .iter()
+        .map(|l| ui.calc_text_size(l)[0])
+        .fold(0.0_f32, f32::max);
     let line_height = ui.text_line_height();
     let high = line_height * lines.len() as f32 + size * 0.8;
     let mut at = [
@@ -156,7 +159,7 @@ pub(super) fn draw_toast(ui: &Ui, editor: &mut Editor) {
 }
 
 /// `text` word-wrapped to `wide` pixels (a draw list has no wrapping of its own).
-fn wrap(ui: &Ui, text: &str, wide: f32) -> Vec<String> {
+pub(super) fn wrap(ui: &Ui, text: &str, wide: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
