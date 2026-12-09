@@ -1625,6 +1625,9 @@ pub struct RoadMade {
     /// How many ground faces lie in a texture fade (over the middle or at an end), those that
     /// could not show both pictures included.
     pub fade_faces: usize,
+    /// The faces of the land beyond the backdrop's foot (their numbers in the course): large
+    /// faces whose pictures `land_pictures` lays again from the world.
+    pub far_land: Vec<usize>,
 }
 
 /// A face laid in its style's own picture that takes another picture its stage has for such a face
@@ -1906,6 +1909,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
     let mut swaps = Vec::new();
     let mut fade_misses = Vec::new();
     let mut fade_faces = 0;
+    let mut far_land = Vec::new();
     for r in 0..=rows {
         let t = ((r as f64 + 0.5) * row_length / total).min(1.0);
         let dominant = if t < 0.5 {
@@ -1963,6 +1967,9 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                         [Some(a), Some(b), Some(c), Some(d)] => Lit::Vertices([[a, b], [c, d]]),
                         _ => Lit::Flat,
                     };
+                    if is_beyond_backdrop(&grid_sections[r], (lo, hi), b, centre_band) {
+                        far_land.push(image.faces.len());
+                    }
                     image.faces.push(face(&dominant.verge, false, quad, lit));
                 }
                 continue;
@@ -2414,6 +2421,7 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
         swaps,
         fade_misses,
         fade_faces,
+        far_land,
     })
 }
 
@@ -2821,6 +2829,18 @@ fn floor_between(stations: &[Station], b: usize, centre_band: usize) -> Option<(
         let foot = (gap + 1..=centre_band).find(|&k| !standing(k))?;
         Some((gap, foot))
     }
+}
+
+/// Whether the floor between the stations `pair` (`floor_between`'s, of band `b`) lies beyond the
+/// backdrop's foot: the station of the pair nearer the road is a gap's, not the land before the wall.
+fn is_beyond_backdrop(
+    stations: &[Station],
+    pair: (usize, usize),
+    b: usize,
+    centre_band: usize,
+) -> bool {
+    let inner = if b > centre_band { pair.0 } else { pair.1 };
+    stations[inner].inward == Band::Gap
 }
 
 /// The cross-section's height above the road at `left` metres, between its stations.

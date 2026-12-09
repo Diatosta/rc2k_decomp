@@ -14,6 +14,7 @@ pub mod cut;
 pub mod foot;
 pub mod inspect;
 pub mod land;
+pub mod land_repeat;
 pub mod map_raster;
 pub mod portable;
 pub mod profile;

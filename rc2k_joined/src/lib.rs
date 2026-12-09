@@ -23,6 +23,7 @@ pub mod join_doc;
 pub mod join_edit;
 pub mod join_frame;
 pub mod joins;
+pub mod land_pictures;
 pub mod laying;
 pub mod layout;
 pub mod over_stage;
@@ -196,6 +197,11 @@ pub struct Report {
     pub swapped_faces: usize,
     /// Why the rally has no map of its own, when its stages have maps that cannot be joined.
     pub map_refused: Option<String>,
+    /// The faces of the land beyond the roads' walls whose pictures repeat at the size of the
+    /// stages' land, and those that kept their picture stretched over the face
+    /// (`land_pictures`).
+    pub land_repeated: usize,
+    pub land_kept: usize,
     /// The joins file's edits of faces applied to the finished course (`join_edit`).
     pub edits: usize,
     /// The points of the builder's given up for another point of the course a hair from them
@@ -314,6 +320,10 @@ impl Report {
             .iter()
             .map(|(stage, n)| format!("{stage}: {n}"))
             .collect();
+        out.push(format!(
+            "  land beyond the walls: {} faces repeat their pictures at the stages' size, {} keep theirs",
+            self.land_repeated, self.land_kept
+        ));
         out.push(format!(
             "  texture entries used by each stage's faces: {} ({} textures in the one table)",
             used.join(", "),
@@ -765,12 +775,14 @@ fn timed_places(
 /// `model_reaches` says how far the model of each object kind reaches from its place, in metres
 /// (`roadside::model_reach` of its file; `prefs::object_kinds` lists the kinds the stages name):
 /// the roads keep the objects they lay off the road by it. A kind the roads need that it does not
-/// hold is refused.
+/// hold is refused. `kinds` holds the game's records of the texture kinds: the land beyond the
+/// roads' walls repeats its pictures at the size the stages' land has (`land_pictures`).
 pub fn build_rally(
     files: &[StageFiles],
     direction: Direction,
     joins: &str,
     model_reaches: &ModelReaches,
+    kinds: &land_pictures::KindRecords,
 ) -> Result<Built, BuildError> {
     if files.len() < 2 {
         return Err(BuildError::new("a rally of fewer than two stages"));
@@ -876,6 +888,7 @@ pub fn build_rally(
         faces: 0..combined.faces.len(),
     }];
     let mut whole: Vec<usize> = chains[0].clone();
+    let mut far_land: Vec<usize> = Vec::new();
     let mut ranges: Vec<(u32, std::ops::Range<usize>)> = vec![(numbers[0], 0..whole.len())];
     // Each road's places in the plan for its map: its stage's last checkpoint, its own, the next
     // stage's first.
@@ -979,6 +992,7 @@ pub fn build_rally(
             faces: road_start..combined.faces.len(),
         });
         swaps_pending.push((i - 1, made.swaps.clone()));
+        far_land.extend(&made.far_land);
         report.roads.push(RoadReport {
             from: numbers[i - 1],
             to: numbers[i],
@@ -1102,7 +1116,12 @@ pub fn build_rally(
     // The one table of textures: each entry the faces read once, the faces naming the table's.
     let banks = entries.banks();
     let mut textures = entries::unify(&banks, &owners, &mut combined.faces)?;
-    let mut texture_records: Vec<(u32, Box<[u8; join_edit::RECORD_BYTES]>)> = Vec::new();
+    // The land beyond the roads' walls repeats its pictures in their own places, mirrored, at the
+    // size of the stages' land (the faces are large; they keep their corners).
+    let laid = land_pictures::lay_again(&mut combined.faces, &far_land, &mut textures, kinds)?;
+    report.land_repeated = laid.faces;
+    report.land_kept = laid.kept;
+    let mut texture_records: Vec<(u32, Box<[u8; join_edit::RECORD_BYTES]>)> = laid.records;
     // The builder's land is laid on the feet of the walls it stands against: a corner a little off
     // a wall's foot leaves a strip the sky shows through.
     let made: Vec<bool> = (0..combined.faces.len())
@@ -1221,6 +1240,10 @@ pub fn build_rally(
         // The textures the entries add (a texture the course lacks, a picture laid another way) are
         // put in the table after the stage's own 256, which the faces then name.
         let mut table = join_edit::TextureTable::of(&kinds);
+        table.owned = std::mem::take(&mut texture_records)
+            .into_iter()
+            .map(|(at, record)| (at as usize, record))
+            .collect();
         table.grow_for(&by_hand.edits);
         let done = join_edit::apply_with(&mut combined, &by_hand.edits, &frame, &table);
         for &number in table.kinds.iter().skip(textures.len()) {
@@ -1428,7 +1451,14 @@ pub(crate) mod tests {
             fenced_stage(42, 7, -1100),
             fenced_stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
         // The stages' own fence faces (they name entry 3 in their stage's table).
         let fences = image
@@ -1486,8 +1516,22 @@ pub(crate) mod tests {
             two_way_stage(42, 7, -1100),
             two_way_stage(43, 6, -1300),
         ];
-        let forward = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
-        let built = build_rally(&files, Direction::Backward, "", &flat(&files)).unwrap();
+        let forward = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
+        let built = build_rally(
+            &files,
+            Direction::Backward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
         let numbers: Vec<u32> = built.report.stages.iter().map(|s| s.number).collect();
         assert_eq!(numbers, [41, 42, 43]);
         assert_eq!(built.report.direction, Direction::Backward);
@@ -1556,7 +1600,14 @@ pub(crate) mod tests {
             called(42, 7, -1100),
             called(43, 6, -1300),
         ];
-        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
         assert_eq!(built.report.finish_calls_dropped, 2);
         let image = CourseImage::parse(&built.course.file()).unwrap();
         let calls_left: Vec<usize> = image
@@ -1584,7 +1635,14 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
         let report = &built.report;
         assert_eq!(report.stages.len(), 3);
         assert_eq!(report.roads.len(), 2);
@@ -1644,7 +1702,14 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
         // Every entry a face names is in the table, once, and is a stage's own texture.
         let mut named = std::collections::BTreeSet::new();
@@ -1676,7 +1741,14 @@ pub(crate) mod tests {
             stage(42, 7, -1100),
             stage(43, 6, -1300),
         ];
-        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
+        let built = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap();
         // No picture is made for the fades: the stages' own are all there is.
         assert_eq!(
             built.extra_pictures.len(),
@@ -1767,7 +1839,8 @@ pub(crate) mod tests {
                 &[stage(41, 6, -1200)],
                 Direction::Forward,
                 "",
-                &ModelReaches::new()
+                &ModelReaches::new(),
+                &land_pictures::KindRecords::none()
             )
             .is_err()
         );
@@ -1810,6 +1883,16 @@ mod real {
             .collect()
     }
 
+    /// The game's records of the texture kinds, read from its info files.
+    fn kind_records(game: &str) -> land_pictures::KindRecords {
+        let read = |name: &str| std::fs::read(format!("{game}/files/{name}")).unwrap_or_default();
+        land_pictures::KindRecords::of_files(
+            &read("a/TEXTINFO"),
+            &read("m/MARKINFO"),
+            &read("b/TEXTINFO"),
+        )
+    }
+
     /// FNV-1a over a face's bytes, the texture bytes of a geometry face left out.
     fn untextured_hash(faces: &[course::FaceBytes]) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -1847,7 +1930,14 @@ mod real {
             })
             .collect();
         let started = std::time::Instant::now();
-        let built = build_rally(&files, direction, joins, &reaches(game, &files)).unwrap();
+        let built = build_rally(
+            &files,
+            direction,
+            joins,
+            &reaches(game, &files),
+            &kind_records(game),
+        )
+        .unwrap();
         eprintln!("built in {:?}", started.elapsed());
         (built, files)
     }
@@ -1979,6 +2069,154 @@ mod real {
             assert!(
                 table(built.prefs.clone()) == table(read(format!("{dir}/localdat.bin"))),
                 "{name}: preferences"
+            );
+        }
+    }
+    /// How many metres of the stages' own land one picture covers (`rc2k_core`'s
+    /// `LAND_PICTURE_METRES`): for each stage the faces of its land's commonest picture, the sides of
+    /// the faces over the picture's size. Prints the medians; asserts they are within a quarter of
+    /// the size the builder lays the land beyond the walls at.
+    #[test]
+    #[ignore = "needs the stages' unpacked courses (RC2K_JOINED_STAGES) and the game (RC2K_JOINED_GAME)"]
+    fn the_stages_land_has_a_picture_every_eight_metres() {
+        let (stages, game) = (
+            std::env::var("RC2K_JOINED_STAGES").expect("RC2K_JOINED_STAGES"),
+            std::env::var("RC2K_JOINED_GAME").expect("RC2K_JOINED_GAME"),
+        );
+        let kinds = kind_records(&game);
+        let mut all = Vec::new();
+        for n in (21..=26)
+            .chain(31..=36)
+            .chain(41..=46)
+            .chain(51..=56)
+            .chain(61..=66)
+            .chain(71..=76)
+        {
+            let Ok(bytes) = std::fs::read(format!("{stages}/cdat_{n}.bin")) else {
+                continue;
+            };
+            let image = CourseImage::parse(&bytes).unwrap();
+            let Ok(chain) = image.chain() else { continue };
+            let prefs = read(format!("{game}/files/levels/LEVEL{n}/LOCALDAT"));
+            let profile = profile::measure(&image, &chain, End::Start, &Default::default());
+            let style = profile.verge;
+            let number = dword(&prefs, prefs::TEXTURES_AT + 4 * usize::from(style.texture));
+            let Some(record) = kinds.record(number) else {
+                continue;
+            };
+            let window = rc2k_core::stage_edit::placement::place_of(&record);
+            let picture = |axis: usize| f64::from(window[1][axis] - window[0][axis]) / 256.0;
+            let _ = picture;
+            let mut sides: Vec<f64> = Vec::new();
+            for f in image.faces.iter().filter(|f| {
+                course::is_geometry(f) && f[1] == style.texture && f[0] & 0xF8 == style.kind & 0xF8
+            }) {
+                let at = |k: usize| image.corner(f, k).map(|v| f64::from(v) / f64::from(UNIT));
+                let d = |a: [f64; 3], b: [f64; 3]| {
+                    ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+                };
+                sides.push(d(at(0), at(1)));
+                sides.push(d(at(0), at(2)));
+            }
+            if sides.is_empty() {
+                continue;
+            }
+            sides.sort_by(f64::total_cmp);
+            let median = sides[sides.len() / 2];
+            eprintln!(
+                "stage {n}: kind {number}, {} faces, median side {median:.2} m, picture {:.0} x {:.0} px",
+                sides.len() / 2,
+                picture(0),
+                picture(1)
+            );
+            all.push(median);
+        }
+        all.sort_by(f64::total_cmp);
+        let median = all[all.len() / 2];
+        eprintln!("median over {} stages: {median:.2} m", all.len());
+        assert!((median - rc2k_roadkit::land_repeat::LAND_PICTURE_METRES).abs() < 2.0);
+    }
+    /// Laying the land's pictures again changes the faces' textures and nothing else: for each
+    /// rally, forwards, the course built with the game's records and the one built with none have
+    /// the same points and faces but for the texture numbers of the faces of the land beyond the
+    /// walls, which name entries added after the first 256.
+    #[test]
+    #[ignore = "needs the stages' unpacked courses (RC2K_JOINED_STAGES) and the game (RC2K_JOINED_GAME)"]
+    fn the_land_pictures_change_textures_only() {
+        let (stages, game) = (
+            std::env::var("RC2K_JOINED_STAGES").expect("RC2K_JOINED_STAGES"),
+            std::env::var("RC2K_JOINED_GAME").expect("RC2K_JOINED_GAME"),
+        );
+        let joins = std::env::var("RC2K_JOINS")
+            .map(|path| String::from_utf8(read(path)).unwrap())
+            .unwrap_or_default();
+        for rally in 2..=7u32 {
+            let files: Vec<StageFiles> = (rally * 10 + 1..=rally * 10 + 6)
+                .map(|n| StageFiles {
+                    number: n,
+                    course: read(format!("{stages}/cdat_{n}.bin")),
+                    map: read(format!("{game}/files/maps/MAP{n}.SQ")),
+                    prefs: {
+                        let mut p = read(format!("{game}/files/levels/LEVEL{n}/LOCALDAT"));
+                        p.resize(PREFS_SIZE, 0);
+                        p
+                    },
+                })
+                .collect();
+            let reaches = reaches(&game, &files);
+            let plain = build_rally(
+                &files,
+                Direction::Forward,
+                &joins,
+                &reaches,
+                &land_pictures::KindRecords::none(),
+            )
+            .unwrap();
+            let laid = build_rally(
+                &files,
+                Direction::Forward,
+                &joins,
+                &reaches,
+                &kind_records(&game),
+            )
+            .unwrap();
+            let (a, b) = (
+                CourseImage::parse(&plain.course.file()).unwrap(),
+                CourseImage::parse(&laid.course.file()).unwrap(),
+            );
+            assert_eq!(a.points, b.points, "rally {rally}: points");
+            assert_eq!(a.faces.len(), b.faces.len(), "rally {rally}: faces");
+            let (mut changed, mut other) = (0, 0);
+            for (x, y) in a.faces.iter().zip(&b.faces) {
+                if x == y {
+                    continue;
+                }
+                let mut rest = (*x, *y);
+                for f in [&mut rest.0, &mut rest.1] {
+                    f[1] = 0;
+                    f[0x21] = 0;
+                    f[course::HIGH_TEXTURES_AT] = 0;
+                }
+                if rest.0 == rest.1 {
+                    changed += 1;
+                } else {
+                    other += 1;
+                }
+            }
+            assert_eq!(
+                other, 0,
+                "rally {rally}: faces changed beyond their textures"
+            );
+            assert_eq!(
+                plain.textures[..],
+                laid.textures[..plain.textures.len()],
+                "rally {rally}: the first entries"
+            );
+            eprintln!(
+                "rally {rally}: {changed} of {} faces take another entry; {} entries added with records; {} land faces kept their pictures",
+                a.faces.len(),
+                laid.texture_records.len(),
+                laid.report.land_kept,
             );
         }
     }
