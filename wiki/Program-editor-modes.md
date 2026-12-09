@@ -1,0 +1,556 @@
+# Editor modes
+
+*Category: [Modding](Modding)*
+
+An editor mode lets a mod's program extend the stage editor: its own kinds of entries kept in a document file, tools,
+commands, panel sections and drawings in the editor's view. The program describes the mode when it starts and answers
+the editor's events; the game keeps the document, checks every answer and keeps undo and redo. This page is the
+reference, with a walk through the smallest real example.
+
+An editor mode is part of an interface program ([Program interface](Program-interface)). The stage editor is in the
+builds that have the debug window (the 64-bit desktop builds); other builds ignore the modes, and `OpenEditor` there
+shows "this build has no stage editor". How the player uses the editor is on [Stage editor](Stage-editor).
+
+## What a mode is
+
+A mode is a course source plus a set of documents and what the editor shows for it.
+
+- The program never holds the document. It asks the game what it needs (queries), and answers with ops (data: add,
+  replace or remove an entry, select, say a line); the game checks and applies them.
+- An entry is one record of a kind the mode declares. Its fields are typed and bounded; there are no floats (a length is
+  a count of thousandths of a metre).
+- A mode on a course a program builds (`course_handler` not 0) has its documents read from and saved to files
+  ([Documents on disk](#documents-on-disk)), and the course is built from them
+  ([Two phases](#two-phases-on-a-built-course)).
+- A mode with no course of its own (`course_handler` 0) works on a stage of the mod's own in the stage editor. The mode
+  works on courses of its own mod only. Its documents live in the session: the game does not write them to a file, and
+  Save is refused when only such a document changed ("the mode's document cannot be written to a file yet; its entries
+  stay in this session").
+
+## Declaring a mode
+
+A program returns its modes in `InitOut::modes` (at most 4). `ModeSpec` has:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `modid:name`: the registering mod's id, a colon, a name. Up to 80 bytes of `a-z 0-9 _ . : / -`. |
+| `label` | The name in the editor, at most 64 characters. |
+| `help` | A help text of at most 1024 bytes (new lines allowed), listed in the editor's help. |
+| `course_handler` | The handler number of the mod's course builder that makes the course (phase one). 0: none. |
+| `edit_handler` | The builder's handler for phase two, or `None`. It differs from `course_handler`. |
+| `handler` | The handler number of the interface program that gets the mode's editor events. |
+| `documents` | At most 4 `DocumentSpec`. |
+| `kinds` | At most 64 `EntryKind`. |
+| `tools` | At most 16 `ToolSpec`. |
+| `commands` | At most 32 `CommandSpec`. |
+| `panels` | At most 8 `PanelSpec`. |
+| `overlays` | At most 8 `OverlaySpec`. |
+| `host_edits` | `HostEdits`: the editor's own edits the mode takes over. |
+
+The handler numbers are the program's choice; the game passes the number back in every call. Keep them apart from the
+numbers of the other registrations. A mode id twice, a document, tool, command, panel or overlay name twice, a kind
+number twice, or a kind naming a document the mode does not have refuses the program at its start.
+
+### Documents
+
+`DocumentSpec { name, template, format, max_bytes }`:
+
+- `name`: letters, digits, `_` and `-`, at most 32 bytes. Entry kinds name the document they live in.
+- `template`: the file's path in the mod, with `{target}` once, for example `markers/{target}.toml`. At most 96 bytes of
+  lower-case letters, digits and `_ - . /`, ending in `.toml`, `.txt` or `.json`, with no empty part and no part that
+  begins with a dot. Two documents may not share a file.
+- `format`: `DocumentFormat::Text` (UTF-8, no NUL).
+- `max_bytes`: 1 to 1 048 576, the most the file may be.
+
+### Entry kinds and fields
+
+`EntryKind { id, name, phase, document, fields, face_refs, max_entries }`:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The kind's number (`u16`), the mod's choice; never reuse a number for another meaning. |
+| `name` | At most 64 characters. |
+| `phase` | `BeforeBuild`: an input of the heavy build. `AfterBuild`: applied to the finished course. |
+| `document` | The name of the document that keeps the kind's entries. |
+| `fields` | At most 32. |
+| `face_refs` | How many faces an entry names (up to 16), so the editor can show them. |
+| `max_entries` | 1 to 8192: the most entries of the kind a document has. |
+
+`Field { tag, key, label, ty, required }`: `tag` is the record tag of the value in a payload (not 0, not twice in a
+kind); `key` is the name in the file (letters, digits, `_` and `-`, at most 32 bytes); `label` at most 64 characters.
+
+| `FieldType` | Holds |
+| --- | --- |
+| `Metres { min, max, decimals }` | A length in thousandths of a metre in `min ..= max`, shown with up to 3 decimals. |
+| `Int { min, max }` | A whole number in `min ..= max`. |
+| `Bool` | true or false. |
+| `Text { max_chars }` | Text of 1 to 256 characters. |
+| `Enum { options }` | One of 1 to 64 different options (up to 64 characters each); written as the option's name. |
+| `FaceRef` | A face of the course, by number. |
+| `CornerRef` | A corner (0 to 3) of a face. |
+| `Place` | Three coordinates in course units (65 536 to a metre). |
+| `Model` | An object kind, 1 to 9999; written as the model's id when a mod added it. |
+| `Pictures` | Up to 256 characters of picture numbers (`3000`, `18:3001`); a mod's pictures are written as ids. |
+
+A payload is at most 4096 bytes, and a document holds at most 8192 entries and 4 MB. A payload is a block of one record
+per field; `encode_payload` and `decode_payload` (`rc2k_program::editor::entry`) write and read it, and `Value` is
+`Milli`, `Int`, `Bool`, `Text`, `Choice`, `Face`, `Corner` or `Place`. A required field must be present.
+
+### Tools, commands, panels and overlays
+
+| Spec | Fields | Notes |
+| --- | --- | --- |
+| `ToolSpec` | `id`, `label`, `key`, `pick`, `hint`, `multi` | One tool is active at a time. |
+| `CommandSpec` | `id`, `label`, `key`, `enabled_when` | A one-shot action. |
+| `PanelSpec` | `id`, `title`, `when`, `order` | A section of the item panel; smaller `order` first. |
+| `OverlaySpec` | `id`, `label`, `default_on`, `valid_for` | A drawing in the view; the player switches it on and off. |
+
+`hint` of a tool is its status line. `multi`: a click may add to what is picked.
+Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
+
+- `PickMode` of a tool: `None`, `Face` (a click picks a face), `CornerPlace` (the place of a face's corner nearest the
+  click), `GroundPoint`, `Edge`.
+- `SelectionRule` of a command: `Anything`, `Faces(n)` (at least n faces), `Places(n)` (at least n corner places) or
+  `Entry` (an entry of the document is chosen). A command is greyed until its rule holds.
+- `PanelWhen`: `Always`, `Faces`, `Places` or `Entry`.
+- `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
+  `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
+- Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
+  keys F1, F9 to F12; the letters W A S D Q E C M R T N G H X Y Z with no modifier but Shift; the digits 1 to 3;
+  Ctrl+S, Z, Y, W and F; Alt+H. A key on one of them, or on two specs of one mode, refuses the program.
+
+### Host edits
+
+`HostEdits` is a set of bits for the editor's own tools. On a built course those tools do not change the course (the
+document does), so a mode that wants a tool to work says it takes the edit over: the game then calls the mode's
+`editor.translate` with the edit and the program answers with ops that make entries of it. A tool whose bit the mode
+does not take is refused with "not changed: this course is built by a mod's program".
+
+| Constant | The edit |
+| --- | --- |
+| `MOVE_CORNERS` | Moving and merging corners, and the Sculpt tool's strokes |
+| `HIDE` | Taking faces away (Del) |
+| `TEXTURE` | Changing a face's texture |
+| `ADD_FACES` | The faces the editor's tools lay (New face, New wall, the line tools) with the switches beside them |
+| `OBJECTS` | Objects put, moved, turned and taken away |
+| `SWITCHES` | The switches of faces (solid wall, no driving, wet surface) |
+| `LIGHT` | The light of corners |
+| `OVER` | The picture over a face's own and its opacity |
+
+`HostEdits(0)` takes none; `HostEdits::ALL` takes all.
+
+## Events
+
+The editor's events are numbered 32 to 41 and are of the presentation class. The handler is the mode's `handler`.
+
+| Event | Code | Given | Answers |
+| --- | --- | --- | --- |
+| `editor.open` | 32 | `OpenIn`: the mode, the target, how many faces the course has | ops |
+| `editor.doc_parse` | 33 | `DocParseIn`: document, target, the text of an old file | the document's entries |
+| `editor.doc_write` | 34 | not called: the game writes every document itself | |
+| `editor.tool` | 35 | `ToolIn`: the tool and `ToolEvent` (Activate, Deactivate, Click, Confirm, Cancel) | ops |
+| `editor.command` | 36 | `CommandIn`: the command, the modifier bits, the entries chosen | ops |
+| `editor.menu_pick` | 37 | `MenuPickIn`: the command, the token of the popup item picked, the entries chosen | ops |
+| `editor.translate` | 38 | `TranslateIn`: a `HostEditIn` | ops |
+| `editor.panel` | 39 | `PanelIn`: the section, the two revisions, the entries chosen | a `Page` |
+| `editor.panel_event` | 40 | `PanelEventIn`: the section, the widget's token, the `PageValue` | ops |
+| `editor.overlay` | 41 | `OverlayIn`: the overlay's id and the three revisions | a drawing |
+
+- The revisions in `PanelIn` and `OverlayIn` count how many times the course, the document and the selection changed.
+- `editor.open` comes once, when the mode opens on a target, after its documents are read.
+- A `ClickIn` holds the face under the cursor (hidden faces are not picked), a place in course units (the point of the
+  face the click met, the ground point, or the corner place, by the tool's `PickMode`), the screen place in pixels and
+  the modifier bits (`SHIFT`, `CTRL`, `ALT`).
+- `editor.doc_parse` is called for a mod's `legacy_import` only ([Documents on disk](#documents-on-disk)); the text it
+  is given is the old file's. A mode that has no `legacy_import` answers it with no entries.
+- Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops. Panel pages are the
+  widgets of [Program interface](Program-interface#pages), under the same limits.
+- `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
+  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `LightTo`, `LightStep`, `Hide`, `Merge`, `MergePairs`,
+  `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
+- A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
+  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time.
+
+### Ops
+
+A reply is a list of ops (`ops_reply(&ops)`), applied in order. An op changes nothing outside the mode: it cannot name a
+path, a file, another mod, the race, a verb or a setting.
+
+| Op | Does |
+| --- | --- |
+| `Add { kind, payload }` | A new entry; the game numbers it. |
+| `Replace { id, payload }` | Replaces an entry's payload. |
+| `Remove { id }` | Removes an entry. |
+| `Move { id, position }` | Moves an entry to a place in the document's order. |
+| `Group { label, ops }` | Ops that are one step of undo. A group does not hold a group, and is not empty. |
+| `Select(Selection)` | Selects faces, corner places or entries of the document. |
+| `FocusCamera(place)` | Looks at a place. |
+| `Status { text, refused }` | A line for the status bar (at most 128 characters); `refused` shows it as a refusal. |
+| `Popup { items }` | A menu at the mouse (1 to 16 items); the pick comes back as `editor.menu_pick`. |
+| `Hide { faces }` | Hides faces for the session, as the editor's own H does. |
+
+An op list that fails any check is refused whole and nothing of it is done. Limits: at most 256 ops a call (a group
+counts its ops too), a group of at most 1 MB, an entry's payload at most 4096 bytes, a selection at most 8192 items, a
+place within 16 384 m either way (`1 << 30` course units).
+
+## Queries
+
+During an editor call the program asks the game about the open course with `rc2k_program::guest::editor_query(&query,
+room)` and reads the answer with `read_answer`. Outside a call of an editor event of the mode a query is refused with
+-4. The topics are 32 to 41; lengths in arguments are whole millimetres, and places in answers are course units.
+
+| Topic | Query | Answers | Limit |
+| --- | --- | --- | --- |
+| 32 | `Info` | The counts of faces and points, the box they lie in, the sources faces come from | |
+| 33 | `Faces { start, count }` | A run of faces by number | 2048 a query |
+| 34 | `Points { start, count }` | A run of points by number | 4096 a query |
+| 35 | `FacesNear { x_mm, z_mm, radius_mm }` | The faces with a corner in a circle | radius to 400 m; 2048 faces |
+| 36 | `FacesOfOrigin { source, number }` | The faces that came from one source's face | |
+| 37 | `Selection` | The faces and corner places selected, the face under the cursor, the active tool | 8192 |
+| 38 | `Camera` | The editor's camera and view of the last frame | "no frame has been drawn yet" (-8) before the first |
+| 39 | `Pick { x, y }` | The faces a line of sight through a screen pixel meets, hidden ones left out | 16 hits |
+| 40 | `Gaps { x_mm, z_mm, radius_mm, rules_mm }` | Edges near a place no face covers | radius to 200 m; 4096 gaps |
+| 41 | `Document { name, start, count }` | A run of a document's entries | 512 a query |
+
+- Each answer starts with a header record: how many times the course, the document and the selection changed, and how
+  many items there are in all.
+- `Gaps` uses the editor's own distances unless `rules_mm` gives four (flat reach, wall drop, tolerance, sample step),
+  each between 0.02 and 8 m.
+- A document that the mode does not have is refused with -3.
+- A refused query gives the program a code and a line in the log: -4 outside an editor call, -6 over the quota, -7 for
+  arguments that are not valid, -8 for what the editor has none of, -5 for an answer past a limit.
+
+| Quota | Value |
+| --- | --- |
+| Queries and bytes of one call | 64, 1 MB |
+| Queries and bytes of one open editor | 4096, 64 MB |
+
+Time the game spends answering counts toward the call's time.
+
+## Overlays
+
+An overlay is a drawing in the course's own space, in metres, projected with the editor's view, drawn under the editor's
+windows and asked for again only when its validity (`valid_for`) is over. `editor.overlay` answers with
+`overlay_reply(&commands)`:
+
+| Command | Does |
+| --- | --- |
+| `Origin([f64; 3])` | The place the offsets after it are from (an `f64`, so a far corner keeps its precision). |
+| `Line { a, b, width, rgba }` | A line, 1 to 8 pixels wide. |
+| `Poly { points, rgba, filled }` | 3 to 16 corners, outline or filled (a fill is meant for a convex polygon). |
+| `Marker { at, shape, size, rgba }` | A cross, square, circle or diamond of 1 to 32 pixels. |
+| `Label { at, text, rgba }` | Text of at most 64 characters. |
+
+- At most 2048 commands and 16 000 vertices (a line counts 2, a polygon its corners, a marker or a label 1).
+- Every number is finite and within 32 768 m of the origin of the course, or the whole drawing is refused.
+- Blending is alpha only. A line or polygon that crosses the near plane is cut there, not dropped.
+- A label, a marker and a short line (up to 5 m: a pole under a marker) are hidden when the course's faces stand
+  between them and the camera (looked at a few labels a frame and again when the camera has moved a metre), and fade out
+  between 60 and 240 m from the camera. One within 3 m of the camera is always shown.
+
+### The time of a call
+
+| Call | Instructions | Wall time |
+| --- | --- | --- |
+| `editor.overlay` | 40 000 000 | 20 ms |
+| The other events (tools, commands, menus, panels) | 100 000 000 | 1000 ms |
+| `editor.doc_parse`, `editor.translate` | 400 000 000 | 2000 ms |
+
+A call that runs out of time (the game says so in milliseconds) is a failure. An overlay that runs out of *time* is
+not held against its handler: that frame's drawing is skipped (the one before stays) and the next frame asks again.
+Running out of instructions or any other failure counts toward the switch-off of 3 in 20. The output of a call is at
+most 256 KB.
+
+## Documents on disk
+
+The game writes and reads every document the same way, as TOML, so a mod needs no codec. Before a file is written the
+game reads the text back and compares it with the entries.
+
+- The file is the document's `template` with `{target}` replaced by the target's key (1 to 48 of `a-z 0-9 _ -`).
+- A mod in a folder is saved into its folder (`mods/<id>/<file>`). A mod in an archive is saved into the player's store,
+  `var/mods/<mod id>/<the same file name>`; the game puts a document there only under the mod's id and only a plain name
+  of a `.toml`, `.txt` or `.json` file up to 1 MB.
+- What a build of that mod reads of its own data (`programs/...`) is the store's copy when there is one, else the mod's
+  file.
+- The old file is kept as `<name>.bak`; the new one is written beside it and moved into place, so a failed save never
+  leaves half a file.
+- "Revert to the mod's file" (a button in the Entries section) asks, then drops the unsaved changes (for a mod in a
+  folder) or takes the store copy away (for an archive), and reads the documents again.
+- A file the mod does not have is a document with no entries.
+
+A document, as the game writes it. The kind's number is first, its name after the `#`; then a key for each field the
+kind has, in the kind's order. Lengths are thousandths of a metre, places are course units, a choice is its option's
+name.
+
+<!-- example: toml -->
+```toml
+# The entries of the document "markers" of the mode markers:course.
+format = 1
+mode = "markers:course"
+document = "markers"
+
+[[entry]]
+kind = 1     # Marker
+name = "Start"
+at = [6553600, 655360, 13107200]
+height = 3000
+colour = "red"
+
+[[entry]]
+kind = 1     # Marker
+name = "Water"
+at = [6881280, 589824, 13369344]
+height = 2500
+colour = "blue"
+```
+
+### Reading an old file once
+
+A mod may name an old file of the player's that it reads once: `[[legacy_import]]` in `mod.toml` with `from =
+"var/<name>"` and the `targets` it is read for (at most 2 files and 64 targets). The file must be one the game lists
+for this ([Mod manifest](Mod-manifest)), and the mod must have an interface program. The first time the editor opens
+one of the mod's modes the game reads the file (up to 4 MB), hands its text to the mode's handler as
+`editor.doc_parse` for each target, checks the entries that come back as it checks any document, keeps them as that
+target's document unless it already has entries, and notes in the store that the file was read. The program never sees
+a path.
+
+## Opening a mode
+
+- **A mode with a course builder** is opened by a menu entry of the mod: the pick returns `Action::OpenEditor { mode,
+  target }`. Only from the pick of a menu entry, only a mode of the mod's own program, a target of `a-z 0-9 _ -` up to
+  48 characters. No race, replay or network game is involved. The game builds the course on the programs' worker (the
+  loading bar shows how far the program says it is, and the window keeps answering the system; **Escape** stops the
+  build and goes back to the menu), keeps the build on disk like a race's, and opens the stage editor on it at the
+  editor's camera.
+- **A mode with no course builder** is chosen in the stage editor's shelf, on a stage of the mod's own. The shelf
+  greys a mode out with the reason when it works on courses of its own mod only, and when another mode's document has
+  unsaved entries.
+- On a course a program builds, a mode is open for the whole session: the editor closes to leave it.
+
+## Two phases on a built course
+
+The course builder (`program!`, see [Program course builders](Program-course-builders)) is called twice over the same
+program. The editor's records are added to its input and read with `EditorBuildIn::parse`: `IN_TARGET` and `IN_HANDLER`,
+the entries (`IN_ENTRY`: phase, kind, id, payload) and, for the second phase, `IN_EDIT_BASE` (the first phase's whole
+output).
+
+The first phase:
+
+- is the heavy build, from the target and the entries of kinds with phase `BeforeBuild`;
+- is kept on disk by the programs' cache (the key holds the target and the entries);
+- may carry an `Origins` part: a table of up to 64 sources (stage, road, ...) with a label of at most 64 bytes and,
+  for each face in the course's order, its source and number there. The editor shows it in the picked face's facts and
+  the queries answer with it.
+
+The second phase:
+
+- is given the first phase's whole output and the entries of kinds with phase `AfterBuild`, and answers with a full
+  result;
+- runs again at every change of such an entry, on the worker, 150 ms after the last change; a newer change cancels the
+  build that is running;
+- must keep the first phase's numbers. A face it takes away keeps its place and is given a type byte nothing draws; a
+  texture or a lift changes the face or its points in place; new faces and points stand after the last;
+- is told, when it is a race's second phase (`pack`), to make the course for the loader instead of keeping the numbers;
+- is run once when the editor opens, with the document's entries, before the stage loads, so the first frame shows the
+  course the document makes (a second phase that fails there leaves the first phase's course; the editor asks again
+  and says why).
+
+What the game does with the second phase's result:
+
+- It reads it as an edit list over the first (`rc2k_core::stage_edit::rebuild`). Looks, moved points and hidden faces
+  change the scene as it is, with the camera and the selection kept; added faces make the scene again at the same
+  camera.
+- A result that does not keep the numbers (or changes the textures past the 256th) is not an edit list: the editor
+  begins again from its course, which costs the selection and a scene made again.
+- A result the game refuses (a trap, a time out, a result that does not check) undoes the document's last step and
+  says why in red; the scene keeps the last course that was good.
+- An entry the program cannot apply (it names a face the builder no longer makes, say) is not a refusal. The program
+  leaves it out, applies the rest and lists it in a `Skipped` part: up to 64 entries, each the entry's number and a
+  reason of one printable line of at most 240 bytes, an entry once. The editor shows such an entry in red in the
+  Entries list, with the reason beside it, and its status line says how many did not apply.
+- The course is shown again at once after each change. Undo and redo take the document's steps and the stage editor's
+  own, in the order they were made.
+- The editor's own tools are refused on such a course unless the mode takes the edit over (`HostEdits`).
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Modes a program registers | 4 |
+| Documents, kinds, tools, commands, panels, overlays of a mode | 4, 64, 16, 32, 8, 8 |
+| Fields of a kind, options of an enum | 32, 64 |
+| Text field, metres decimals | 256 characters, 3 |
+| Mode help, tool hint | 1024 bytes, 128 characters |
+| Document file, template, target | 1 MB, 96 bytes, 48 bytes |
+| Entries of a document, payload of an entry, all of a document | 8192, 4096 bytes, 4 MB |
+| History of a document | 200 steps, 8 MB |
+| Ops of a call, bytes of a group | 256, 1 MB |
+| Status line, selection | 128 characters, 8192 |
+| Popup items | 16 |
+| Output of an editor call | 256 KB |
+| Queries and bytes of a call, of an open editor | 64 and 1 MB, 4096 and 64 MB |
+| Faces, points of a query | 2048, 4096 |
+| Entries of a `Document` query, pick hits, gaps | 512, 16, 4096 |
+| Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |
+| Sources of an origins table | 64 |
+| Skipped entries, reason | 64, 240 bytes |
+| Overlay commands, vertices | 2048, 16 000 |
+| Overlay label, line width, marker size | 64 characters, 8 px, 32 px |
+| Overlay distance from the origin | 32 768 m |
+| Failures that switch a handler off | 3 of the last 20 calls |
+
+The sandbox's limits are on [Program API](Program-API); the interface program's on
+[Program interface](Program-interface#limits).
+
+## A walk through the smallest example
+
+`tools/programs/markers/` is a complete editor mod written in Rust. It is a sample for modders: it is not in `mods/` and
+is not shipped with the game. Its parts:
+
+```text
+tools/programs/markers/
+  Cargo.toml          the crate (cdylib, depends on rc2k_program with the guest feature)
+  build.sh            builds src/ into mod/programs/markers.wasm
+  src/lib.rs          the program (about 600 lines)
+  mod/mod.toml        the mod's manifest; the mod's folder is mod/
+```
+
+What it does: a tool (key K) puts a named marker where a face is clicked; a command (P) puts one at the picked corner;
+another (Ctrl+K) renames the chosen marker from a popup menu; a panel section lists the markers and sets what new ones
+look like; an overlay draws each as a pole with its name.
+
+The manifest, `tools/programs/markers/mod/mod.toml`, lists the interface program and a course builder:
+
+<!-- example: manifest -->
+```toml
+id = "markers"
+name = "Markers"
+version = "1.0.0"
+author = "Sample"
+description = "A sample editor mod: named markers with a tool, commands, a panel section and an overlay."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/markers.wasm"
+api = 2
+kind = "interface"
+
+# The course the editor mode "markers:course" opens on: the course of a stage of the game, made by
+# the same program the rebuild test mod has (tools/programs/rebuild_test), whose second phase
+# leaves a course alone that has no entries of its kinds.
+[[programs]]
+file = "programs/stage_course.wasm"
+api = 1
+kind = "course_builder"
+```
+
+The first mode, `markers:place`, has `course_handler: 0`. The second, `markers:course`, is the same mode with a course
+handler (`COURSE`, 4) and an edit handler (`EDIT`, 5): it opens on the course of a stage of the game, built by
+`stage_course.wasm`.
+
+The entry kind (`src/lib.rs`):
+
+```rust
+fn marker_kind() -> EntryKind {
+    EntryKind {
+        id: KIND_MARKER,
+        name: "Marker".into(),
+        phase: Phase::AfterBuild,
+        document: DOCUMENT.into(),
+        fields: vec![
+            field(F_NAME, "name", "Name", FieldType::Text { max_chars: 24 }, true),
+            field(F_AT, "at", "Place", FieldType::Place, true),
+            field(F_HEIGHT, "height", "Height",
+                  FieldType::Metres { min: 500, max: 20_000, decimals: 2 }, false),
+            field(F_COLOUR, "colour", "Colour", FieldType::Enum { options: /* red, yellow, blue */ }, false),
+        ],
+        face_refs: 0,
+        max_entries: MOST_MARKERS,
+    }
+}
+```
+
+The mode (`src/lib.rs`, shortened): one document, one tool, three commands, one panel section, one overlay.
+
+```rust
+ModeSpec {
+    id: "markers:place".into(),
+    label: "Markers".into(),
+    help: "Put named markers on the stage. K is the Put tool: ...".into(),
+    course_handler: 0,
+    edit_handler: None,
+    handler: EDITOR,
+    documents: vec![DocumentSpec {
+        name: DOCUMENT.into(),
+        template: "markers/{target}.toml".into(),
+        format: DocumentFormat::Text,
+        max_bytes: 64 << 10,
+    }],
+    kinds: vec![marker_kind()],
+    tools: vec![ToolSpec {
+        id: "put".into(), label: "Put a marker".into(), key: Some(Key::plain(b'K')),
+        pick: PickMode::Face, hint: "Click a face to put a marker there".into(), multi: true,
+    }],
+    commands: vec![/* at_corner (P), rename (Ctrl+K), clear */],
+    panels: vec![PanelSpec { id: "list".into(), title: "Markers".into(), when: PanelWhen::Always, order: 1 }],
+    overlays: vec![OverlaySpec {
+        id: "pins".into(), label: "Marker poles".into(), default_on: true,
+        valid_for: OverlayValidity::UntilChange(CHANGE_DOCUMENT),
+    }],
+    host_edits: HostEdits(0),
+}
+```
+
+The registration puts both modes in `InitOut::modes`, and the program also registers a `menu.entries` handler for
+`mods.pages` and a `menu.pick` handler whose answer is `Action::OpenEditor` for the course mode.
+
+The program dispatches every editor event in one function (`answer`):
+
+```rust
+match EditorCallIn::parse(input)? {
+    EditorCallIn::Open(_) => vec![status("K is the Put tool, ...", false)],
+    EditorCallIn::Tool(t) => tool(&t.tool, &t.event),
+    EditorCallIn::DocParse(_) | EditorCallIn::Translate(_) => Vec::new(),
+    EditorCallIn::Command(c) => /* at_corner, rename (a Popup), clear */,
+    EditorCallIn::MenuPick(m) => rename_to(m.token, &m.entries),
+    EditorCallIn::PanelEvent(e) => panel_event(e.token, e.value),
+    EditorCallIn::Panel(_) => /* a Page, written into a BlockWriter */,
+    EditorCallIn::Overlay(_) => return overlay_reply(&pins()?),
+}
+```
+
+To read the document the program asks a query (`EditorQuery::Document { name, start, count }`), reads the records with
+`read_answer(&bytes, EditorTopic::Document, EntryRecord::read)` and decodes each payload with `decode_payload`. To put a
+marker it answers `Op::Add { kind, payload }` with the payload from `encode_payload`, and a `Status` line. The overlay
+turns each marker's place from course units into metres (divide by 65 536) and answers a `Line` (the pole), a `Marker`
+(the top) and a `Label` (the name).
+
+To build it, run `tools/programs/markers/build.sh` (the game's pinned toolchain, `cargo +1.100.0 build --release
+--target wasm32-unknown-unknown`): it writes `mod/programs/markers.wasm`. The course source `stage_course.wasm` is the
+course builder of the second sample, `tools/programs/rebuild_test/`: its `build.sh` builds it and copies it to
+`tools/programs/markers/mod/programs/stage_course.wasm`. The two `.wasm` files are ignored by git. Copy the `mod/`
+folder into the game's `mods` folder as `markers` to try it. `tools/programs/build_mods.sh` builds only the programs
+of the mods in `mods/`, so these samples are built by their own scripts.
+
+### The rebuild test
+
+`tools/programs/rebuild_test/` is the sample for the two phases. One crate builds two programs: `--features builder` is
+the course builder (the course of a stage of the game as the first phase; the second phase applies the document's
+entries) and `--features interface` is the mode that offers the entries. Its mode `rebuild_test:course` has the document
+`edits` (`edits/{target}.toml`) and four kinds, all of phase `AfterBuild`:
+
+| Kind | Number | Command | Does |
+| --- | --- | --- | --- |
+| Hide | 10 | key 4 | Takes the picked faces away |
+| Texture | 11 | key 5 | Gives them a texture |
+| Lift | 12 | key 6 | Lifts them by 1.5 m |
+| Quad | 13 | key 7 | Adds a quad at the picked corner |
+
+Its builder reads the input with `EditorBuildIn::parse`: with `base` set it is the second phase and applies the entries
+to that output, else it is the first phase. The game's test `src/programs/rebuild_test.rs` runs it against an install of
+the game (it is ignored by default; it needs `RC2K_GOLDEN_INSTALL` and `RC2K_REBUILD_WASM`).
+
+Code: `rc2k_program/src/editor/` (`mode.rs`, `entry.rs`, `calls.rs`, `ops.rs`, `query.rs`, `overlay3.rs`, `build_in.rs`,
+`keys.rs`), `rc2k_program/src/limits.rs`, `rc2k_core/src/programs/editor/`, `rc2k_core/src/stage_edit/document/`,
+`src/editor/` (`document_file.rs`, `mod_ui.rs`, `program.rs`, `run.rs`), `src/mods/store.rs`,
+`tools/programs/markers/`, `tools/programs/rebuild_test/`

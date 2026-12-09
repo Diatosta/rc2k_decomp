@@ -1,0 +1,241 @@
+# Mods in play
+
+*Category: [Modding](Modding)*
+
+What the game does with mods once they are on: where a mod's rallies show, where records are kept, what a
+replay and a saved game keep of the mods, and what a network game does with them. A mod's author reads
+this to know what a change to a released mod costs its players.
+
+Everything here follows from one division: a mod's files are **looks** or **behaviour**
+([What goes in a mod folder](Mod-folder#looks-and-behaviour)), and the behaviour files make the mod's
+**fingerprint**.
+
+## The short rules
+
+| A mod with | Replays, saved games | The game's own records | Network game |
+| --- | --- | --- | --- |
+| looks only | play with or without it | in use | stays each player's own, never sent |
+| rallies, stages or a course builder, and nothing else that changes play | need it, with the same fingerprint | in use; its rallies keep their own | the host's is every player's |
+| any other behaviour file, or a setting that changes play | need it, with the same fingerprint | put aside while it is on | the host's is every player's |
+
+Another `version` with the same behaviour files is the same mod to all three. A new texture never spoils a
+replay; a changed rally file, course, car or course builder does.
+
+## Names of content
+
+Content of the original game keeps its numbers. Content of a mod is named `modid:name`: the mod's id, a
+colon and a name inside the mod (a rally's or a car's file name, a stage's folder), up to 48 characters of
+the letters an id has. Replays, saved games and records name content this way, never by a slot. An added
+model or picture is `modid/name`.
+
+## Where a mod's rallies show
+
+- In the stage choice of the **single rally** and of the **time trial**, after the game's six rallies, the
+  same in both stage sets.
+- In the **arcade**: the level choice has an object for each of the first six levels the mods in force
+  make, after the game's six (`--level 7` to `12` on the command line). More than six are in the stage
+  choice but not in the arcade.
+- Not in the **championship**, which is the game's own.
+- In a **network game**, the rallies of the session's mods.
+
+The stage panel's "stage 3/6" is the original stage's own number in its rally. A stage's direction is the
+rally's, not the set's, but for a rally of drives, which goes the set's way.
+
+A stage of a mod is driven as its base stage: its name, weather and pictures are the base's, and its
+description, length, surfaces, temperature and start time too unless its `stage.toml` sets them
+([Stages of a mod](Mod-stages)).
+
+### An arcade level of a mod
+
+- A rally makes one level, named as the rally.
+- The level is open from the start, sets no "level won" mark and gives no secret car.
+- Its stages are played in the order and direction the rally has. The cheat that turns the arcade's stages
+  round turns them round too.
+- Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
+- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in.
+
+### A rally whose course a program builds
+
+The six stages are what the program builds the course from, so the menus show the rally as **one drive**
+([Course builders](Program-course-builders)).
+
+- In the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's).
+- In the arcade it is a level of one race, fought from the back of the field up the whole field, as the
+  last of a level's six stages is.
+- The arcade's clock is one for the whole drive: the first stage's start time, each split's extension of
+  the stage it is in, and for the road between two stages its length at the rate of the stage before it.
+- The build takes 10 to 40 seconds the first time, with the loading bar showing the program's progress.
+
+The stage page says what the whole drive is:
+
+| Row | Shows |
+| --- | --- |
+| Length | The built course's, once it was built in this run of the game; the stages' own lengths added up before that. |
+| Time | The stages' times, with the roads' share at the stages' pace when the length is the course's. |
+| Road surface | The stages' shares, weighted by their lengths. |
+| Description | The rally file's `description`, or a line naming the six stages. |
+| Best time, top speed | The drive's own records; "none" until a drive has been recorded. |
+| Weather | The first stage's. |
+
+### A rally of drives
+
+A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, each a built course.
+
+- The stage set decides the way each drive goes: forwards in the simulation, backwards in the arcade.
+- The file lists the drives in the simulation's order. The arcade and the second stage set list them the
+  other way round (the last drive is stage 1), as the game's own lists go through its rallies. A drive
+  keeps its records, map and pictures wherever it is listed.
+- The menus list a stage by the first of its six stages (its record, pictures and weather), with the
+  drive's name as its heading and its own length, time and road surfaces.
+- The stage page shows the course's map: the tiles the program made for the whole course, fitted into the
+  room the game's maps are drawn in, with the start and finish markers.
+- The page asks for the course when the stage is chosen. The kept build is read; with none the course is
+  built there (a panel says "the route is being built, one moment..."; Escape stops it) and kept, so the
+  race starts from it.
+- The arcade has a level for each drive, named "<rally> <n>" ("Connected 1" to "Connected 6"), n counting
+  in the arcade's order. Each level is one stage, the whole drive, driven backwards.
+- The progress bar of a race shows a part between every two places the course times, or one part a stage
+  when the course times more than the bar's 64 parts.
+
+## Records
+
+### A mod's rallies
+
+`var/rc2k_mods.toml` keeps, for each rally of a mod, under its content id and the mod's fingerprint:
+
+- the ten best times of each stage, in the four tables the stage pages and races use;
+- each stage's two record holders;
+- the ten best arcade scores.
+
+A rally's stage times are its own, shared by the single rally, the time trial and the arcade, and apart
+from the game's records of the same stages.
+
+- A rally whose mod's behaviour files changed starts with fresh made-up records, as the game does at its
+  first run. The log says so: `mods: no records of the rally sample_rally:mixed for this version of its
+  mod: made up`. The old ones are replaced when the new are saved.
+- With other mods that change play in force, a rally keeps its records under its own fingerprint mixed
+  with theirs.
+- A mod's rallies and stages keep their records for each combination of the values of its settings that
+  change play.
+
+**A drive** keeps one set of the four tables, the two holders and the ten scores for the whole drive. With
+each best time of the time trial it keeps the time the drive had at every place the course times (the
+starts, splits and finishes of its stages), so the time trial compares the car at each place with the ten
+best drives. The times made up for a drive are the six stages' made-up times added up. A rally of drives
+keeps this for each of its stages; of its arcade levels the file keeps the scores of the first only.
+
+The game's own `hst.dat` and options are never touched by a mod's rally. The file is written with the
+game's other records.
+
+### The game's own records
+
+A mod **changes the game's own play** when it holds a behaviour file that is not a rally file, a file of
+one of its own stages or a course builder: a car patch, a new car, a course, a table, an edit list, a model
+of a car or of the scenery, an asset pack, any file the game does not know.
+
+While such a mod is in force:
+
+- Nothing is written into the game's own record files (`var/hst.dat` and the record tables of the
+  options).
+- The best times, scores, championship rally times and record holders are the **set's own**, kept in
+  `var/rc2k_mods.toml`: one `[[game]]` table for each set, a set being the mods in force that change play,
+  in order, with their fingerprints.
+- A set that was never played starts with made-up records. A mod whose behaviour files changed is another
+  set. The log says so: `mods: no records of the game's own stages for the mods sample_car as they are
+  now: made up`.
+- The game's own records come back, as they were, when no such mod is in force.
+- Codes of the save-code page carry the game's own records.
+
+A mod that only adds rallies and stages, or changes looks and sounds, leaves the game's records in use.
+The table of a time keeps the car that set it, a new car included.
+
+### The file
+
+`var/rc2k_mods.toml` is text. Its tables of bytes are `z:` and the base 64 of the deflated bytes, or `b:`
+and the base 64 of the bytes when deflating would not make them shorter. One set of the game's records is
+some 260 KB before packing. The file is written whole in one go, and kept with the web build's saves.
+
+## Replays and saved games
+
+A replay or a saved game made with mods keeps them: each mod in force with its id, its version, the
+fingerprint of its behaviour files and the areas it has files in. For a mod with settings that change
+play it keeps their values too. Nothing is kept of a race made with no mod, so those files are as they
+always were.
+
+- A replay or a saved game is played with **exactly its own mods**. The mods it was made with are switched
+  in for it, even if they are off, in the order it has; the player's other mods are
+  switched out. Afterwards the player's own list is back.
+- A replay is watched with the menus as they are; only the files of the race change. A saved game's
+  championship switches the menus too.
+- It is **refused**, with the mod named, only when a mod that changes play is not installed, or its
+  behaviour files differ. A mod of looks only that is not installed is left out.
+- The values of a mod's settings that change play are the replay's own while it is played. A value the
+  installed mod does not allow refuses it, naming the mod and the setting.
+- A replay made on a stage of a mod, or on a stage a mod's edit list changed, is played with that mod in
+  force even if the player's list has another mod that edits the same stage: the other is switched out for
+  the replay.
+- A replay of a race on a built course builds the course again and compares it
+  ([Course builders](Program-course-builders#replays)).
+- A replay of a race with a mod that changes play has the version `0x00020001`, so an older game refuses
+  it. A saved game with one is written in this game's own format only.
+- A race on a mod's rally or stage keeps the content id (`mod:rally`, `mod:stage`).
+- The HUD pieces of mods are not in a replay. It is watched with the HUD of the mods that are on now.
+
+**The checker.** The replay viewer's **mods** button opens it: "Unmodified", or each mod with its version,
+looks or play (and which areas), whether this install has the same one (installed, on or off), the rally
+of a mod it was made in, the values set for it (`set to blue = true for the replay`), and what is missing
+or different.
+
+The bytes are on [Replay files](Replay-files) and [Saved games](Saved-games).
+
+## Network games
+
+A network game is played with **the host's mods that change play**: the mods in force on the host with
+files or settings that decide play, and the mods they need, in the host's order and with the host's
+values of their settings. Mods of looks only stay each player's own and are never sent.
+
+At the join, host and client compare:
+
+| The client | What happens |
+| --- | --- |
+| has the mod with the same fingerprint (any version) | It is switched in for the session. |
+| lacks the mod, or has it with other behaviour files | The host sends it **if the player agrees**: a notice names each mod with its version and size, and asks. Refusing is not joining. |
+| has other mods that change play | They are switched off for the session. |
+
+- What arrives is kept in `mods/.received/<host>/<id>/`, apart from the player's own mods, which are never
+  touched. It is checked like any mod, its fingerprint must be the one the host offered, and it stands in
+  the place of the player's mod of the same id for the session only.
+- A mod received once is not sent again while the host's files are the same. The folders of the eight
+  hosts used last are kept.
+- The player's own set (list, order and values) comes back when the session ends, however it ends.
+- The lobby shows the session's mods ("mods: a, b", or "no mods") above the players' table.
+- The cars the session's mods add are in the network car choice, and the rallies come from the session's
+  set.
+- When the host chooses a stage of a mod, it tells the stage's content id. Each machine puts the mod's
+  course, edit lists and sections in force for the race and takes them away after it.
+- A machine with an older game is refused at the join, with the reason.
+
+Limits, which hold whatever a host says:
+
+| Limit | Value |
+| --- | --- |
+| Mods of a session | 16 |
+| One mod | 32 MB and 2048 files |
+| All mods from one host in one joining | 96 MB |
+| A piece of a transfer | 32 KB |
+| Machines a host sends to at a time | 2 |
+
+A mod over the limits is not sent, and a machine that lacks it cannot join; the notice says so. A file's
+name is checked as a mod's file names are, and nothing is written outside the host's folder. Pieces out of
+order, past the size announced or for a mod not asked for end the transfer.
+
+So a mod that changes play and is meant for network games should stay under 32 MB.
+
+## Mods and the stage editor
+
+A mod saved into by the [stage editor](Stage-editor) is read again when the editor is closed: the saved
+stage is in the stage choice and can be raced from its rally at once.
+
+Code: `rc2k_core/src/mods/` (`record.rs` what replays and saves keep and the check, `play_set.rs` and
+`rally_records.rs` the records, `switch.rs` the mods in force), `rc2k_core/src/net/mod_sync.rs` and
+`src/mods/online.rs` (the network), `src/mods/` (the rest).

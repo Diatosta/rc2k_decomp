@@ -1,0 +1,609 @@
+# Stages of a mod
+
+*Category: [Modding](Modding)*
+
+A mod can add whole **stages** (a folder `stages/<id>/`) and can **edit the game's own stages** (an edit list under
+`srclvls/`). This page is the reference of the files of both: what each file is, every key, every limit and the
+words the game uses to refuse a wrong one. The editor that writes most of them is the [stage editor](Stage-editor);
+every file here can also be written by hand. The sample mod `mods/sample_track` has one small stage.
+
+## The two kinds of stage content
+
+| Kind | Where |
+| --- | --- |
+| A stage of the mod: a new course driven as one of the game's 36 stages (its base) | `stages/<id>/` |
+| An edit of a game stage: faces taken away, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
+| Sections for a game stage | `srclvls/level<NN>/sections.toml`, `<name>.look` |
+| The editor's lines of a stage of the mod | `stage_lines/<id>/lines.base`, `lines.toml` |
+| The editor's reference pictures of a game stage | `srclvls/level<NN>/cdat00c.views.toml` |
+
+`<NN>` is the game stage's course number in two digits (`21` .. `26`, `31` .. `36`, `41` .. `46`, `51` .. `56`,
+`61` .. `66`, `71` .. `76`). All of these files belong to the mod's data files, so they are part of its fingerprint: a
+replay or a saved game made on the stage plays back only with the same files ([Mods in play](Mods-in-play)).
+
+## The stage folder
+
+```text
+mods/my_stages/
+  mod.toml
+  stages/
+    flat/
+      stage.toml        needed
+      cdat00c           needed: the course
+      localdat          optional: the stage's settings over the base stage's
+      map.sq            optional: the stage's own route map
+      sections.toml     optional: the stage cut into sections
+      night.look        optional: a section's look (any number, any names)
+      tx0902.pcx        optional: the stage's own pictures (even numbers 0902 .. 0988)
+```
+
+The folder's name is the stage's **id**. It is 1 to 48 characters of lower-case letters, digits, `_` and `-`
+(the same rule as any content name inside a mod). The game names the stage `my_stages:flat` (the mod's id, a colon,
+the id); a rally of the mod names it as `stage = "flat"`, a rally of another mod as `stage = "my_stages:flat"`
+([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `my_stages:flat (41)`, the base stage's
+number after it.
+
+The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures, co-driver,
+settings (`localdat`: textures, objects, light, fog and sky) and class times are the base stage's. Only the course
+is the stage's own, and what the files below lay over the base.
+
+### What a stage folder may hold
+
+| File | Needed | What it is |
+| --- | --- | --- |
+| `stage.toml` | yes | The stage's name, base and page details. |
+| `cdat00c` | yes | The course, in the game's own file format. |
+| `localdat` | no | Settings laid over the base stage's. |
+| `map.sq` | no | The stage's own route map. |
+| `sections.toml` | no | The sections. |
+| `<name>.look` | no | A look a section names. |
+| `tx0902.pcx` .. `tx0988.pcx` | no | The stage's own pictures. |
+
+Any other file inside `stages/<id>/` refuses the whole mod. `views.toml` is not one of the allowed files, so a
+`views.toml` in a stage's folder is refused like any other. The words:
+
+- A file that is none of the above:
+  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
+- A file directly in `stages/`:
+  `stages/y.txt is not inside a stage's folder (stages/<name>/...)`
+- The folder has no manifest:
+  `the stage flat has no stage.toml`
+- The folder has no course:
+  `the stage flat has no cdat00c`
+
+## `stage.toml`
+
+The keys `name` and `base` are needed; the others are optional and, left out, are the base stage's. An unknown key
+refuses the stage (TOML's own words, for example `unknown field ...`), as does a missing needed key
+(`missing field ...`). Every refusal begins with the file: `stages/flat/stage.toml: `.
+
+| Key | Type | Range | Meaning |
+| --- | --- | --- | --- |
+| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called. |
+| `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
+| `description` | text | 1 to 400 characters; `\n` is a line break | The stage page's text. |
+| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). |
+| `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. |
+| `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
+| `start` | text | `"H:MM"`, hours 0-23, minutes 0-59 | The time of day it starts at (the page's times follow). |
+
+<!-- example: stage mod=my_stages id=flat -->
+
+```toml
+name = "Flat Test"
+base = 41
+description = "A flat test road.\nTwo lines."
+length_m = 960
+surfaces = [90, 10, 0, 0]
+temperature = 12
+start = "16:20"
+```
+
+The words of the refusals:
+
+- The folder's name is not an id (also: `an id cannot be empty`, `a content name is at most 48 characters`):
+  `` the stage's name: ids and names hold only lower-case letters, digits, `_` and `-` ``
+- `name` is blank:
+  `` `name` is empty ``
+- `name` is too long:
+  `` `name` is longer than 28 characters ``
+- A non-ASCII or control character:
+  `` `name` holds a character the game's menus cannot draw (plain ASCII only) ``
+- `base` is not a course number:
+  `` `base` 40 is not one of the game's 36 stages ``
+- A blank description (leave the key out instead):
+  `` `description` is empty ``
+- A long description:
+  `` `description` is longer than 400 characters ``
+- A control character other than the line break:
+  `` `description` holds a control character ``
+- `length_m` out of range:
+  `` `length_m` is 50: a stage is between 100 and 500000 metres long ``
+- Shares that do not add up to 100 (or one over 100):
+  `` `surfaces` (tarmac, gravel, mud, snow, per cent) add up to 90, not 100 ``
+- `temperature` out of range:
+  `` `temperature` is 80: between -40 and 60 degrees Celsius ``
+- `start` is not a time of day:
+  `` `start`: "25:00" is not a time of day (hours:minutes, like 16:20) ``
+
+## `cdat00c`: the course
+
+`stages/<id>/cdat00c` is the stage's course. It is the game's own course format
+([Course files](Course-files)), or, when the stage needs more than 256 textures (up to 1024), the
+[extended course format](Course-files#the-extended-course-format); the two are told apart by the file's first four
+bytes. The stage editor writes the plain format whenever every texture is below 256.
+
+A course is refused (the whole mod is, naming the file) when it is not one the game can run:
+
+- The file is over 15 728 640 bytes:
+  `stages/flat/cdat00c: the course is N bytes, more than the 15728640 the game has room for`
+- The file cannot be read as a course:
+  `stages/flat/cdat00c: not a course file: ...`
+- No faces, or too many:
+  `stages/flat/cdat00c: the course has N faces, the game takes 1 to 524287`
+- A route with no first checkpoint or fewer than two (also for `backwards`):
+  `stages/flat/cdat00c: the route forwards has N checkpoint(s); it needs a first one (marked 1) and a chain of at least two`
+- A route longer than 24 576 checkpoints:
+  `stages/flat/cdat00c: the route forwards has N checkpoints, more than the game's 24576`
+- A route with no timed place:
+  `stages/flat/cdat00c: the route forwards has no timed place (start or finish)`
+- A face names a texture past the first 256 that the course's own table does not list:
+  `stages/flat/cdat00c: face N uses ...`
+- The course lists one of the stage's own pictures that the folder lacks:
+  `stages/flat/cdat00c: the course names the stage's own picture 902, but the stage's folder has no tx0902.pcx`
+
+Each of the two routes (forwards, marker `0x3E`, and backwards, `0x3D`) needs a first checkpoint (byte `0x26` of the
+marker is 1), a chain of at least two and at most 24 576, and a timed place (byte `0x26` is 2) on it. The first 256
+textures of a face's table are the base stage's (`localdat`); textures past 255 must be listed in the extended
+course's `TKND`.
+
+## `localdat`: the settings
+
+`stages/<id>/localdat` is optional. It is the stage's settings file (8300 bytes: textures, objects, light, fog, sky;
+[the layout](Course-files#the-stages-settings-localdat)) and is laid over the base stage's, field by field: a file
+shorter than 8300 bytes sets only the fields it reaches. The stage editor does not write one; a section's look file
+(`.look`) is a copy of the same layout.
+
+## `map.sq`: the route map
+
+`stages/<id>/map.sq` is optional: the route map the race and the overview draw, in the game's packed map format
+(`SQSM`: 128 x 128 tiles of 16 x 16 pixels, only the tiles the route is near kept, each tile's pixels as blue,
+green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
+Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
+course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
+a road line.
+
+## The stage's own pictures
+
+`stages/<id>/tx0902.pcx`, `tx0904.pcx` .. `tx0988.pcx`: the picture numbers 902 to 988, even numbers only, four digits
+in the name. While the stage is selected the game reads `files/a/tx0902.pcx` and the like from the stage's folder (the
+game's own files have no picture with these numbers), so the stage's course can name one of them in a texture's kind
+and list it in `PICS` ([Course files](Course-files#the-extended-course-format)). They are PCX files, checked like any
+other picture of a mod ([Replacement textures](Replacement-textures)). The stage editor makes them from a PCX or PNG
+file ([More than 256 textures](Stage-editor#more-than-256-textures)). A picture the course names and the folder lacks
+refuses the mod (see the table above).
+
+## Sections
+
+`stages/<id>/sections.toml` cuts the stage into sections with their own looks and weather; the format, every key and
+what the game does with it are on [Course sections](Course-sections). The look files are plain copies of `localdat`;
+a look's file name is 1 to 24 characters of lower-case letters, digits, `_` and `-`, then `.look`. A stage with no
+`sections.toml` is one section. A complete pair of files (a second file `night.look` of 8300 bytes goes beside it):
+
+<!-- example: sections id=flat -->
+
+```toml
+[[section]]
+name = "Coast"
+start = 0
+
+[[section]]
+name = "Mountain"
+start = 70
+look = "night.look"
+sky = 2
+blend = [40, 70]
+```
+
+The file and each look it names are checked when the mod is read: a file that is not right, a look that is missing or
+not 8300 bytes, refuses the whole mod, naming the file. A mod that edits a stage of the game keeps its sections beside
+the edit list: `srclvls/level<NN>/sections.toml` and `srclvls/level<NN>/<name>.look`, with the same rules.
+
+## The edit list
+
+An edit list changes one of the game's own stages without replacing its course file: the game applies it as it reads
+the course. It is the file `srclvls/level<NN>/cdat00c.edit.toml` of the mod (`<NN>` the stage's number, two digits,
+all lower case). With the mod off, or with no mod, the stage loads as the game has it, byte for byte. The list is
+**only for the game's stages**: a stage of the mod (`stages/<id>/`) holds its changes in its own course, and while
+one is driven the lists are not applied (a list is for the game's stage of its number).
+
+Face and point numbers are those of the course file as the game holds it. A face belongs to the cell of its first
+corner, and the course's points are shared by the faces that meet at them, so moving a point moves every face that
+uses it. Places are whole numbers of 16.16 fixed point: 65536 is one unit (a metre), y is up, x and z may be negative.
+
+The file is plain TOML and can be written by hand. Every list is checked against the course as it is read, so a list
+only fits the file it was made for: a number that names nothing, or a check that differs, refuses the whole list.
+
+### The tables
+
+The root keys: `format` (must be 1), `stage` (the course number), and, when the list adds faces or points,
+`file_faces` and `file_points` (how many faces and points the stage's own file has). Every other key is in a table.
+An unknown key anywhere in the file refuses it.
+
+- `[[remove]]`: `face`, `kind`, and `object` (markers only). Takes a face away. `kind` is the face's first byte, which
+  must match. For an object (first byte 255) `object` is its second byte, the slot it stands for.
+- `[[move]]`: `point`, `from`, `to`. Moves a point. `from` is where the file has it (x, y, z), which must match.
+- `[[change]]`: `face`, `from`, `to`. Changes a face's look; `from` is the look the file has (below).
+- `[[light]]`: `face`, `from`, `to`. Changes a face's four corner lights (0 to 255 each).
+- `[[opacity]]`: `face`, `from`, `to`. Changes the opacity of a face's second picture at its four corners (0 clear,
+  255 full).
+- `[[add_point]]`: `place`. Adds a point after the file's own, numbered `file_points`, `file_points + 1` ...
+- `[[add_face]]`: `look`, `points`, `lights`, `fog`, `back_lights`, `back_fog` and, for objects, `marker`. Adds a face
+  after the file's own, numbered `file_faces` ...
+- `[[object_slot]]`: `slot`, and `kind` or `model`. Makes a slot of the stage's table of objects hold an object kind.
+- `[[object_skin]]`: `texture_kind`, and `picture` or `asset`. Puts a picture in a place of the stage's picture lists
+  that the stage leaves empty.
+- `[[object_picture]]`: `picture` or `asset`. Lists a picture the stage loads besides its own.
+- `[[texture]]`: `kind`, `record`. Makes a texture of the stage's own, numbered 256, 257 ... in the entries' order.
+- `[[line]]`: see [Lines](#lines). The editor's lines (fences, walls, rows of objects, roads).
+
+Details of the keys:
+
+- A **look** (in `from`, `to` and `look`) is a table `{ kind, texture, switches, second_kind, second_texture }`, all
+  five keys needed. `kind` is the face's type byte (below 16: a drawn face; its low three bits say how the picture
+  lies on the face, bit 3, value 8, makes it two-sided). `texture` and `second_texture` are numbers of the stage's
+  table of textures (the second is the picture over the first). `switches` holds the face's bits: 128 the car does not
+  drive on it, 3072 a solid wall, 4096 a wet surface (values are added).
+- `[[change]]`, `[[light]]` and `[[opacity]]` entries whose `from` and `to` are equal are refused.
+- `[[add_face]]`: `points` are four point numbers, the file's own or added; a triangle names its third corner twice
+  (the fourth equals the third). The four corners of a quad must be at different points. `lights`, `fog`, `back_lights`
+  and `back_fog` are four bytes each. An object standing on the course has a `marker`: the 64 bytes of its record as
+  128 hexadecimal digits (first byte 255, second byte the object's slot, the point it stands at in bytes 4 to 7, its
+  turn in byte 8, the ground face under it in bytes 60 to 63); its first `points` entry is the point it stands at, and
+  its `look` has no part in it.
+- `[[object_slot]]`: `slot` is 2 to 55, `kind` is 1 to 9999. A slot is set once.
+- `[[object_skin]]`: `texture_kind` is 0 to 51, 64 to 111 or 128 to 135 (the kinds the stage's three picture lists
+  give a place), `picture` is 1 to 3999. The picture goes in that place only when the stage leaves it empty. A kind is
+  set once.
+- `[[object_picture]]` names a picture the stage loads: the pictures an added object's model names outright (a face
+  whose texture word has bit 16 set takes the picture of that number, as the game's trees do). A picture is listed once.
+  The stage loads at most 60 pictures this way.
+- `[[texture]]`: `kind` is the game's texture number (its picture times 16, plus the place on it) that the new
+  texture shows; `record` is its 128-byte info record as 256 hexadecimal digits, a copy of the kind's with the picture
+  laid another way ([Object and texture tables](Object-and-texture-tables)). Bytes `0x30` to `0x37` of a record may hold
+  a window the coordinates wrap in. A face's look may name the new texture.
+- `model`, `asset`: the game's own numbers are `kind` (models) and `picture` (pictures). A model or picture a mod
+  adds ([Adding models and pictures](Adding-models-and-pictures)) is named by its id, `model = "mod/id"` or
+  `asset = "mod/id"`, and never by a number; give a key by number or by id, not both and not neither. Numbers 800 to
+  1199 (models) and 3000 to 3999 (pictures) are the added ones, so a list that names one of them by number is refused.
+  The mod that holds the asset must be in force (name it in `depends`).
+- A list that has `[[object_slot]]`, `[[object_skin]]`, `[[object_picture]]` or `[[texture]]` entries makes the stage
+  load from an extended course file made with them.
+
+### Limits
+
+| What | Most |
+| --- | --- |
+| The file (the editor reads a list from a file of up to) | 16 777 215 bytes (a larger one: `it is too large`) |
+| `[[remove]]`, `[[move]]`, `[[change]]`, `[[light]]`, `[[opacity]]` entries | 1 048 576 each |
+| `[[add_point]]`, `[[add_face]]` entries | 65 536 each |
+| `[[object_slot]]`, `[[object_skin]]`, `[[object_picture]]` entries | 256 each |
+| `[[texture]]` entries | 768 (a stage has 1024 textures, 256 of them the base's) |
+| `[[line]]` entries | 256, with at most 4096 points each |
+
+A list over a count is refused with `the edit list names too many faces or points`.
+
+### What refuses a list
+
+A file the reader cannot take refuses the mod that holds it (the reason is on the mods page and in the Console). The
+words begin `the edit list: ` for a file TOML or the keys do not fit (TOML's own words follow, for example
+`unknown field ...`), and then:
+
+- `format` is not 1:
+  `the edit list is of format 2, this program reads format 1`
+- The counts and the added things do not go together:
+  `an edit list that adds says how many faces and points the stage's file has (file_faces and file_points), and one that does not add leaves them out`
+- A face, point, slot or picture named twice (also `moves point`, `changes face`, `lights face`, `sets object slot`,
+  `gives texture kind`, `loads picture`, `has line`):
+  `the edit list removes face 12 twice`
+- A change, light or opacity whose `from` equals its `to` (and a move to the place it has):
+  `the edit list changes face 5 to the look it has`
+- Both keys, or neither (`names no model or picture`):
+  `an entry of the edit list names a model or picture by number and by id`
+- A number in the added range:
+  `the edit list names the number 800, which is one of an added model: name it by its id`
+- An id no mod in force holds (also for `picture`):
+  `the model mod/id is not held by a mod in force`
+- A slot, kind, picture or skin out of range, or listed twice:
+  `the edit list's objects: ...`
+- The list is for another file (for instance, another mod replaced the stage's course):
+  `the edit list for stage 42 adds to a course file of A faces and B points, but the course has C faces and D points`
+- A `kind` that does not match:
+  `the edit list for stage 42 removes face 12 as 0x0003, but the course's face is 0x0000`
+- A point not where `from` says:
+  `the edit list for stage 42 moves point 700 from [..], but the course has it at [..]`
+- A number past the file's end (also for `changes`, `lights`, `moves point`):
+  `the edit list for stage 42 removes face 12, but the course has only N faces`
+- A face that is neither a drawn face nor an object, taken away:
+  `the edit list for stage 42 removes face 12, which is neither a drawn face nor an object`
+- A face of a type byte of 16 or more, added or made by a change (a drawn face is below 16):
+  `the edit list for stage 42 adds face 0 of type 20, which is not a drawn face`
+- A corner past the points (the file's and the added ones):
+  `the edit list for stage 42 adds face 0 with a corner that names a point that is not there`
+- A face whose corners are not three or four different points:
+  `the edit list for stage 42 adds face 0 with two corners at one point`
+
+A list that fails when the stage loads (a course the mod replaced since, a number that no longer fits) does not
+apply: the stage does not load, the game goes back to the menus and the reason is in `rc2k.log`.
+
+The list is applied as the course file is read, before the game takes it apart: the points are added, the faces added,
+the looks, lights and opacities changed, the points moved and the faces taken out; then the cells' records are rebuilt (a
+face belongs to the cell of its first corner, a point to its own) and the faces' and points' numbers made anew, so the
+route's markers keep to their faces.
+
+### Several mods
+
+If several mods hold a list for the same stage, they are all applied, in the mods' order, as long as no two of them
+change the same thing. Every number is the stage file's own, so lists that touch different faces and points give the
+same stage whichever comes first. The mod whose list overlaps an earlier one is **refused whole**, with the reason
+(on the mods page and in the Console):
+
+```text
+its edit list of stage 42 and the mod a's both take away face 12: two mods cannot change the same thing, so the later one is refused
+```
+
+Overlaps: both take away a face, both move a point, both change a face's look, corner lights or opacity, both give an
+object slot different kinds, both give a skin different pictures, and both add faces, points, lines or textures (the
+added ones are numbered after the file's own, so two lists that add would number them alike). A list that adds can sit
+beside lists that only take away, move or change. The mod comes back when the earlier one is switched off.
+
+### A complete example
+
+The assets this list names (a model and a picture of a mod `roadside`, see
+[Adding models and pictures](Adding-models-and-pictures)):
+
+<!-- example: assets mod=roadside files=models/post.ro3,pictures/stripes.pcx -->
+
+```toml
+[[model]]
+name = "post"
+file = "models/post.ro3"
+pictures = ["stripes"]
+
+[[picture]]
+name = "stripes"
+file = "pictures/stripes.pcx"
+```
+
+The list (all the numbers are invented; a list is only good for a course file it was made for):
+
+<!-- example: edits assets=roadside -->
+
+```toml
+format = 1
+stage = 42
+file_faces = 5000
+file_points = 4000
+
+[[remove]]
+face = 1200
+kind = 3
+
+[[remove]]               # an object: its marker's type byte 255 with the object it stands for
+face = 1300
+kind = 255
+object = 25
+
+[[move]]
+point = 700
+from = [2097152, 327680, 4194304]
+to = [2097152, 393216, 4194304]
+
+[[change]]
+face = 1210
+from = { kind = 4, texture = 12, switches = 0, second_kind = 0, second_texture = 0 }
+to = { kind = 4, texture = 30, switches = 4096, second_kind = 0, second_texture = 0 }
+
+[[light]]
+face = 1211
+from = [255, 255, 255, 255]
+to = [255, 120, 255, 255]
+
+[[opacity]]
+face = 1212
+from = [0, 0, 0, 0]
+to = [0, 100, 255, 255]
+
+[[add_point]]            # numbered 4000
+place = [6553600, 0, 13107200]
+
+[[add_point]]            # 4001
+place = [6553600, 65536, 13107200]
+
+[[add_point]]            # 4002
+place = [6684672, 65536, 13107200]
+
+[[add_point]]            # 4003
+place = [6684672, 0, 13107200]
+
+[[add_face]]             # numbered 5000: a quad
+points = [4000, 4001, 4002, 4003]
+lights = [255, 255, 255, 255]
+fog = [0, 0, 0, 0]
+back_lights = [255, 255, 255, 255]
+back_fog = [0, 0, 0, 0]
+[add_face.look]
+kind = 12                # two-sided
+texture = 30
+switches = 128
+second_kind = 0
+second_texture = 0
+
+[[add_face]]             # 5001: a triangle (the fourth corner is the third)
+points = [4000, 4001, 4002, 4002]
+lights = [255, 255, 255, 255]
+fog = [0, 0, 0, 0]
+back_lights = [255, 255, 255, 255]
+back_fog = [0, 0, 0, 0]
+[add_face.look]
+kind = 4
+texture = 30
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[add_face]]             # 5002: an object standing at point 4003
+points = [4003, 4003, 4003, 4003]
+lights = [255, 255, 255, 255]
+fog = [0, 0, 0, 0]
+back_lights = [255, 255, 255, 255]
+back_fog = [0, 0, 0, 0]
+marker = "ff050000a30f00004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+[add_face.look]
+kind = 0
+texture = 0
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[object_slot]]          # slot 5 holds the added model; slot 6 holds the game's object kind 205
+slot = 5
+model = "roadside/post"
+
+[[object_slot]]
+slot = 6
+kind = 205
+
+[[object_skin]]          # the place of texture kind 18 in the picture lists gets picture 311
+texture_kind = 18
+picture = 311
+
+[[object_picture]]       # the stage loads the added picture too
+asset = "roadside/stripes"
+
+[[texture]]              # texture 256: the game's texture number 4000 with a record that windows it
+kind = 4000
+record = "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000400040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+[[line]]                 # a wall line that made faces 5000 and 5001
+id = 1
+kind = "wall"
+texture = 30
+height = 1500
+spacing = 4000
+solid = true
+snap = false
+owned = [[5000, 2]]
+hashes = "0a1b2c3d4e5f6071"
+
+[[line.points]]
+x = 105000
+z = 210000
+
+[[line.points]]
+x = 107000
+z = 210000
+smooth = true
+```
+
+### Lines
+
+A `[[line]]` keeps a line the stage editor's Lines tool made: the points laid on the ground and the settings that
+the faces it built come from. What a line built is in plain `[[add_face]]` entries; the line is data for the editor
+alone and the game builds nothing from it. A game or a program that does not know `[[line]]` refuses the file. Every
+length is in whole millimetres. A line is edited in the editor; writing one by hand is possible but the check numbers
+(`hashes`) of the faces it owns must match what the editor made, or it treats those faces as edited by hand and keeps
+them.
+
+| Key | Meaning |
+| --- | --- |
+| `id` | The line's number, once per list. |
+| `kind` | `"wall"`, `"poles"` or `"road"`: it picks the keys of the kind (below). |
+| `points` | The line's points (`[[line.points]]`), at most 4096. |
+| `owned` | The faces it made, as runs `[first, count]` of added faces' numbers. |
+| `hashes` | The check number of each owned face, in order, eight hexadecimal digits each. |
+| `kept` | Owned faces edited by hand and kept. |
+| `replaced` | Faces of the stage's own file the line cut and took away. |
+| `made_for` | A check number of the points and settings the faces were made from. |
+| `built_from` | A road line: what its stage was last made from (`points` and `road`). |
+| `tie` | A wall or poles line tied to a road: `{ road, side, from, to, distance }` (below). |
+
+Keys of a point (`[[line.points]]`):
+
+| Key | Meaning |
+| --- | --- |
+| `x`, `z` | The place on the ground (needed). |
+| `height` | The height, when the point fixes it; else the ground's height. |
+| `smooth` | The line curves through the point (else a corner). |
+| `radius` | The radius of a bend made through the point (not on the ends). |
+| `corner` | A road's square junction corner, with the kerb's radius (not with `radius`, not on the ends). |
+| `gap` | The line is cut before this point. |
+| `section` | A road: the section that starts here (below). |
+| `ford` | A road: a ford centred on the point (`bottom`, `depth`, `bank`, `water`). |
+
+A `tie` is `{ road, side, from, to, distance }`: `road` is the road line's id, `side` `"right"` or `"left"`, `from`
+and `to` the stretch of road, `distance` 0 to 100000 from the road's edge. A `section` is `{ road, verge, half_width,
+verge_width, sidewalks, ground_right, ground_left }` (the looks and widths from here on); `sidewalks` is
+`{ sides, kerb, width, look, kerb_look }` with `sides` one of `"none"`, `"left"`, `"right"`, `"both"`.
+
+Keys of each kind:
+
+- `"wall"`: `texture`, `height` (1 to 20000), `spacing` (500 to 200000) and `solid` are needed. Optional: `snap`,
+  `reach` (100 to 20000), `thickness` (0: a thin fence, above 0 a block), `top_texture`, `stands` (`"Centred"`,
+  `"Left"` or `"Right"`) and `more` (up to three bands above the first, each `{ height, texture }`).
+- `"poles"`: `object` (the object kind), `spacing` (500 to 200000), `offset` (to the left, up to 100000), `turn`
+  (degrees) and `across`.
+- `"road"`: `road`, `verge` and `ground` (looks), `half_width` (2000 to 10000), `verge_width` (500 to 10000) and
+  `split_every` (at least 100000). Optional: `main` (default true: the stage's main road, with the route; false: a
+  secondary road) and `from_above` (a pair of looks).
+
+The ranges are checked when the editor builds the line, with a reason in its status bar.
+
+## What the stage editor writes into a mod
+
+The editor writes into the mod named in its panel (`mods/<name>/`; a mod kept in a `.zip` is refused, archives are
+never written).
+
+- The manifest, `mod.toml`: when the mod's folder is not there yet. By hand: yes (see below).
+- The edit list of a game stage, `srclvls/level<NN>/cdat00c.edit.toml`: on Save (Ctrl+S); a list with nothing in it
+  removes the file. By hand: yes.
+- A stage's course, `stages/<id>/cdat00c`: "Create the stage in the mod", then "Save the stage". Binary.
+- A stage's manifest, `stages/<id>/stage.toml`: with the course and "Save the details"; a hand-written one is kept
+  unless what it says differs from the editor's. By hand: yes.
+- A road-line stage's map, `stages/<id>/map.sq`: with the course. Binary.
+- A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
+- Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
+  the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
+- Lines of a stage, `stage_lines/<id>/lines.base` and `lines.toml`: with the course, when the stage has lines. Not by
+  hand: the first line of `lines.toml` is a check number of the course.
+- Reference pictures of a game stage, `srclvls/level<NN>/cdat00c.views.toml`: with the edits, when the list of pictures
+  changed. By hand: yes, `format = 1`, then `[[reference]]` entries.
+
+The `mod.toml` the editor makes is:
+
+<!-- example: manifest -->
+
+```toml
+id = "my_stages"
+name = "my_stages"
+version = "0.1.0"
+author = "the stage editor"
+description = "Stage edits made with the stage editor."
+```
+
+It has no `game` key. Change `name` (what the mods page shows), `version`, `author` and `description` to your own, and
+add `game = ">= 0.1"` to say which program versions the mod needs ([Mod manifest](Mod-manifest)). The author line
+`the stage editor` is how the editor knows it made the folder: once it is changed, the editor asks ("Save into it
+anyway", "Choose another name" or "Cancel") before the first save into the mod in a session. A new mod is off until it
+is switched on in the mods list.
+
+The reference pictures file has `format = 1` and `[[reference]]` entries with the keys `side` (`"front"`, `"back"`,
+`"right"`, `"left"`, `"top"` or `"bottom"`), `path` (to the picture, relative to the mod's folder when inside it, at
+most 1024 characters), `centre` (two numbers, metres), `width` (0.01 to 1000000 metres), `rotation` (degrees),
+`opacity` (0 to 1), `visible`, `behind`, `perspective` and `depth`. The file is at most 65536 bytes.
+
+Code: `rc2k_core/src/mods/stage.rs` (the stage folder and `stage.toml`), `rc2k_core/src/mods/id.rs` (ids),
+`rc2k_core/src/mods/sections.rs` (the sections file), `rc2k_core/src/mods/assess.rs` (the checks when a mod is read),
+`rc2k_core/src/stage_edit/` (`edits.rs` the edit list, `merge.rs` several mods' lists, `check.rs` the course check,
+`lines.rs` the lines, `mod_folder.rs` the manifest the editor writes, `references.rs` the pictures),
+`src/editor/save.rs` (what the editor writes).

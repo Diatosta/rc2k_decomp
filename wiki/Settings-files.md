@@ -2,6 +2,9 @@
 
 *Category: [Data formats](Data-formats)*
 
+This page is about the game's own switches. The settings a **mod** offers its players are on
+[Settings and variants](Mod-settings).
+
 `var/ral.cfg` is a small text file of switches that the game reads once at start-up. It is the
 1999 game's way of turning features on and off without a menu: the log, screenshots, the frame
 counter, and a set of physics tuning switches among them. You make and edit it by hand; the only

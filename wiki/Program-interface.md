@@ -1,0 +1,830 @@
+# Interface programs
+
+*Category: [Modding](Modding)*
+
+An interface program is a WebAssembly module that adds to the game's screens: entries in the Mods list, pieces of
+HUD in a race, buttons in the debug window, and (in the stage editor) modes. This page is the reference for the
+events it registers, the answers it gives, the limits the game holds it to, and two complete examples. The sandbox,
+the imports and the block format are on [Program API](Program-API); the first program is on
+[Mod programs](Mod-programs). The editor modes have their own page, [Program editor modes](Program-editor-modes).
+
+## What the game calls today
+
+A program of this kind is presentation only. It cannot change a race, and nothing it says is in a replay.
+
+| What | Event | Where it shows today |
+| --- | --- | --- |
+| A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) |
+| A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
+| A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
+| An editor mode | the editor events | The stage editor, in builds that have it |
+
+The other events of the list below (`page.build`, `page.event`, `profile.*`, `race.*`, `stage.finished`,
+`rally.finished`, `progress.changed`) can be registered and their answers are checked, but the game calls none of
+them. The menus of the other places (`main.modes`, `single.rallies`, `time_trial.rallies`, `arcade.rallies`,
+`options.pages`) keep the game's own screens: an entry a program adds there is not shown.
+
+## The manifest
+
+An interface program is a `[[programs]]` entry with `kind = "interface"` and `api = 2`. A mod has at most one. A
+course builder of the same mod is a second entry (`kind` left out: `course_builder`). The mod folder, the manifest and
+the fingerprint are on [Mod manifest](Mod-manifest) and [Mod folder](Mod-folder).
+
+| Key | Meaning |
+| --- | --- |
+| `file` | The module, a file of the mod ending in `.wasm`. |
+| `api` | `2` for an interface program (`1` is the course builder's). A higher number is refused. |
+| `kind` | `"interface"` or `"course_builder"` (the default). |
+| `hud_inputs` | What the HUD pieces are told of the race, from `damage`, `speed`, `times`, `position`, `course`. |
+
+`hud_inputs` is allowed on an interface program only. The manifest has no key for unlock conditions: a key it does not
+know is refused.
+
+A mod whose programs are all `interface` has the fingerprint of the same mod without them. Its records, replays and
+saved games are the game's own, a replay made with it plays without it, and it does not change who can play
+together. A `course_builder` program is play data and is hashed.
+
+## Writing one
+
+The crate depends on `rc2k_program` with the `guest` feature and ends with one macro:
+
+```rust
+rc2k_program::interface_program!(init, call);
+```
+
+- `init: fn() -> Result<InitOut, Failure>` is called once when the instance is made. It takes no argument. It may
+  ask queries and log. It returns what the program registers.
+- `call: fn(u32, &[u8]) -> Result<Vec<u8>, Failure>` is called for every event. The first argument is the handler
+  number the program registered; the second is the call's input block; the result is the output block. `Err(Failure)`
+  stops the program (the text goes to the log and the notice).
+- The instance lives for the whole session. A `static` or a `thread_local!` keeps state between calls.
+  The state is lost when the instance is made again (see [What stops a program](#what-stops-a-program)).
+
+`InitOut` has three lists:
+
+| Field | Holds |
+| --- | --- |
+| `registrations` | `Registration { event, handler, param }`: the game calls `handler` for `event`. |
+| `resources` | Paths of pictures, numbered in this order (at most 32). See [Texts and pictures](#texts-and-pictures). |
+| `modes` | Editor modes ([Program editor modes](Program-editor-modes)). |
+
+`param` is `Param::None`, `Param::Place(place)` for `menu.entries` or `Param::Piece("id")` for `hud.frame`.
+A registration is refused (the program does not start) for: an event of the other kind of program, a handler number
+twice, the same event with the same place or piece twice, more than 256 registrations, or a picture path that is not
+a relative game path (no drive, no leading slash, no `..`).
+
+The output of a handler is a block built by the helpers of `rc2k_program`: `EntriesOut::block()` and
+`Action::block()` give the bytes, `write_draw_list` fills a `BlockWriter`, `Page::write` and `DebugSection::block()`
+do the same for pages and the debug section. Texts are plain: control characters, direction overrides, invisible
+separators and private-use characters are refused, not cleaned.
+
+## Events
+
+Class `presentation` runs on the one instance of the session, may keep state and can only return presentation.
+Class `play` runs on a fresh instance each time and is the one thing a replay depends on. A tag of the other class
+in an output is refused.
+
+| Event | Code | Class | Registration | Called today |
+| --- | --- | --- | --- | --- |
+| `menu.entries` | 1 | presentation | `Param::Place` | `mods.pages` |
+| `menu.pick` | 2 | presentation | none | `mods.pages` |
+| `page.build` | 3 | presentation | none | never |
+| `page.event` | 4 | presentation | none | never |
+| `hud.frame` | 5 | presentation | `Param::Piece` | every frame, for each piece |
+| `debug.section` | 6 | presentation | none | the Teleport tab |
+| `profile.loaded` | 16 | presentation | none | never |
+| `profile.closing` | 17 | presentation | none | never |
+| `race.started` | 18 | presentation | none | never |
+| `stage.finished` | 19 | presentation | none | never |
+| `race.finished` | 20 | presentation | none | never |
+| `rally.finished` | 21 | presentation | none | never |
+| `progress.changed` | 22 | presentation | none | never |
+| `course.build` | 64 | play | none | when a race or the editor builds a course |
+
+What each is given and what it answers:
+
+| Event | Given | Answers |
+| --- | --- | --- |
+| `menu.entries` | `EntriesIn`: the place, its own rows, `MenuState` | `EntriesOut` |
+| `menu.pick` | `PickIn`: `Pick { place, key, player, page }`, `MenuState` | one verb, required |
+| `page.build` | the page's number | a `Page` |
+| `page.event` | `PageEventIn`: page, widget token, new `PageValue` | one verb, required |
+| `hud.frame` | `HudFrameIn` | a draw list |
+| `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
+| `profile.loaded` | no input record is defined | an optional verb (notices: below) |
+| `stage.finished`, `race.finished` | no input record is defined | an optional verb (notices) |
+| `rally.finished`, `progress.changed` | no input record is defined | an optional verb (notices) |
+| `profile.closing`, `race.started` | no input record is defined | nothing |
+| `course.build` | the build's input | a course |
+
+`course.build` belongs to the other kind of program, the course builder
+([Program course builders](Program-course-builders)); an interface program cannot register it. The event codes never
+change. The editor's events (32 to 41) are in [Program editor modes](Program-editor-modes#events).
+
+## Places and menu entries
+
+A place is a named list the game fills. The place names are the strings in the first column.
+
+| Place | The list | Shown by the game today |
+| --- | --- | --- |
+| `mods.pages` | The mod's own page of the Mods list | Yes |
+| `main.modes` | The main menu's modes | No |
+| `single.rallies` | The rallies of a single rally | No |
+| `time_trial.rallies` | The rallies of a time trial | No |
+| `arcade.rallies` | The rallies of the arcade mode | No |
+| `options.pages` | The pages of the options | No |
+
+The game asks `menu.entries` when a menu opens, not every frame. A mod whose program adds entries at `mods.pages`
+has a row "menu entries" on its page of the Mods list (after its settings and its HUD row), with the number of entries
+as its value. Enter opens the entries, ten to a page; the button under the rows goes on to the next page and Escape goes
+back. A locked entry shows its reason in the value column and cannot be picked. A mod with entries, settings or HUD
+pieces opens its own page; a mod with none of them is switched on and off by Enter.
+
+`EntriesOut` has three lists, each at most 64 entries a call (at most 512 entries from one mod in one place):
+
+| List | Does |
+| --- | --- |
+| `add` | New `Entry { key, label, order, enabled, visibility }`. |
+| `hide` | Keys of the game's own rows to take out of the list. |
+| `replace` | `Replacement { target, entry }`: the game's row `target` shows as `entry`, the mod's name after it. |
+
+- `key`: lower-case letters, digits and `_ . : / -`, at most 48 bytes. The game's id of the entry is `modid:key`.
+- `label`: at most 64 characters, not empty.
+- `order`: `Order::Last`, `Order::Before(key)` or `Order::After(key)` (a key of the game's rows or of the same program;
+  not the entry's own).
+- `visibility`: `Shown`, `Hidden` or `Locked(reason)` (the reason at most 128 characters).
+- `enabled: false` shows the entry greyed.
+
+The game's rows come with the call (`EntriesIn::base`: key and label). The final list is the game's rows with every
+mod's answer put on, in the mods' order. What cannot be hidden or replaced: `main.options`, `options.mods`, and every
+row of `mods.pages`. An answer the game cannot put on the list (a row that is not there, an order key that is not
+there, the same entry key twice, a row hidden or replaced twice) is refused whole: the program is stopped with a
+notice.
+
+## Verbs
+
+A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
+
+| Verb | Carried out today |
+| --- | --- |
+| `Nothing` | Yes: nothing happens. |
+| `ShowMessage { text, kind }` | From `menu.pick`: the game's message box, "mod name: text" (`Info` or `Warning`). |
+| `OpenPage(n)` | No: no screen shows a program's page. |
+| `ClosePage` | From `menu.pick`: nothing happens (no page is open). |
+| `OpenModSettings` | Yes: the mod's own settings page. |
+| `SetOwnSetting { name, value }` | Yes. |
+| `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named (below). |
+| `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
+
+What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
+
+- `ShowMessage`: a text that is empty or over 512 characters.
+- `OpenPage` from `menu.pick`: "asked for OpenPage, which a menu entry cannot do yet".
+- `OpenModSettings`: a mod that has no settings.
+- `SetOwnSetting`: a name that is not one of the mod's own settings, or a value that is not one of its values. The value
+  is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
+- `StartRace`: a description the game cannot start as described (below).
+- `OpenEditor`: see below.
+
+Rights: an event with `ActionRights::None` may return `Nothing` only; `profile.loaded`, `stage.finished`,
+`race.finished`, `rally.finished` and `progress.changed` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
+`menu.pick` and `page.event` may return any verb. A verb outside the rights is refused.
+
+`OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
+of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
+of `a-z 0-9 _ -`. Anything else stops the program ("asked to open the editor on ..., which is not a mode of its
+own"). A build without the stage editor shows "this build has no stage editor". A mode without a course builder
+(`course_handler` 0) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
+modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
+
+A `StartRace` description (`StartSpec`) has room for much: the mode, the course (a rally id, one stage, a list of
+stages, or a course source of the program's own), 1 to 4 players (car id, set-up items, modifiers, a start state), the
+conditions (weather, time of day, surface, laps), opponents, the rules, a records key and a token. The game looks
+every id up again when the race starts, and starts **only what it can run exactly as described**. A race that starts
+is the race the program described; anything else is refused with its reason, never left out:
+
+| Part | What starts | What is refused, and the reason |
+| --- | --- | --- |
+| Mode | `SingleRally`, `TimeTrial` | `Arcade`: "the arcade is started from its levels, not by a description" |
+| Course | `CourseRef::Rally(id)`, a rally of the game (`game:N`) or of a mod (`modid:name`) | a stage, a list of stages, a course source: "only a rally can be started by its id so far ..."; an id that is not there; a rally the mode does not list |
+| Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
+| A player's car | a car id, or empty for the player's own choice | "the car ... is not there" |
+| Set-up, modifiers, start state | left empty, neutral, none | "a car's set-up is not applied yet" (and the like) |
+| Conditions, opponents, rules | left at their defaults | "the weather, time of day, surface and laps are not applied yet", "the opponents are not applied yet", "the rules are not applied yet" |
+| Records key | empty, or the rally's own | "the records key ... is not the rally's own (...)" |
+
+The race starts at the rally's first stage, through the menus' own flow, as the command line's `--mode`, `--stage`
+and `--car` start one: its records and its replay come out as any race's.
+
+## Pages
+
+A page is data: a title and widgets, laid out by the game in its own style under the mod's name. No text input.
+
+| Widget | Fields |
+| --- | --- |
+| `Text` | a paragraph |
+| `List` | items `ListItem { label, value, enabled, token }` |
+| `Choice` | `token`, `options` (1 to 64), `selected` |
+| `Toggle` | `token`, `label`, `on` |
+| `Number` | `token`, `label`, `min`, `max`, `step`, `value`, `decimals` (0 to 6) |
+| `Button` | `token`, `label` |
+| `Fact` | `label`, `value`: a line that cannot be changed |
+
+A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
+page has at most 64 widgets, 512 list items in all and 4096 bytes of text; labels are at most 64 characters; the
+tokens are unique in the page. The game has no screen that shows a page built by an interface program: `page.build`
+and `page.event` are never called, and `OpenPage` from a menu pick stops the program. The same widgets are the stage
+editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
+
+## Queries
+
+A program may ask the game for read-only snapshots with `rc2k_program::guest::query(topic, version, args, room)`
+during `init` and during any call. The answer is a block of records; each record starts with its own version, and a
+newer version only appends fields. The topics:
+
+| Code | Topic | Answers | Arguments |
+| --- | --- | --- | --- |
+| 1 | `Rallies` | yes | ids (none: all) |
+| 2 | `Stages` | yes | ids |
+| 3 | `Cars` | yes | ids |
+| 4 | `Modes` | yes | mode numbers (1 single rally, 2 time trial, 3 arcade) |
+| 5 | `Settings` | yes: the mod's own settings and the gameplay options a start may name | names |
+| 6 | `MenuState` | in `menu.entries` and `menu.pick` calls only | none |
+| 7 | `ProgressRallies` | no: refused with -8 | |
+| 8 | `ProgressRecords` | no: refused with -8 | |
+| 9 | `ProgressChampionship` | no: refused with -8 | |
+| 10 | `Profile` | no: refused with -8 | |
+| 11 | `Stats` | no: refused with -8 | |
+
+Rallies, stages, cars and modes are the game's own with the mods' after them, in the order the menus show them. A
+game row is `game:N` (its place in the game's table, from 0); a mod's is `modid:name`. Lengths are metres, power
+bhp, mass kilograms; a car's class is `class0` to `class3`. `MenuState` holds the page open, the key of the entry the
+player is on, the number of players and the cars chosen so far. A topic the game has no data for is refused with -8,
+never answered empty. Play handlers (the course builder) may ask only topics 1 to 5.
+
+A refused query gives the program a negative code and a line in the log; it never traps the program.
+
+| Code | Meaning |
+| --- | --- |
+| -3 | An id that does not exist |
+| -4 | Not allowed (a topic the class may not ask) |
+| -5 | An answer too big for the room given or the limits |
+| -6 | Over the quota of the call |
+| -7 | Arguments that are not valid |
+| -8 | The game does not keep this now |
+
+## Drawing
+
+`hud.frame` answers with a draw list: commands in HUD units, one record each, drawn in order. The whole list is checked
+before anything is drawn.
+
+| Command | Does |
+| --- | --- |
+| `Anchor` | The origin of what follows: `HAnchor` left, centre, right; `VAnchor` top, middle, bottom of the view. |
+| `Blend` | `Alpha` or `Add` (added to what is behind) for what follows. |
+| `Rect` | A filled rectangle: corner, size, colour `[r, g, b, a]`. |
+| `Line` | A line with a width. |
+| `Poly` | A filled convex polygon, 3 to 16 points. A polygon that is not convex is refused. |
+| `Arc` | A ring segment: centre, two radii, two angles (radians, 0 along +x, growing downwards). |
+| `Sprite` | Part of a picture of the program's list. Checked and counted, not drawn. |
+| `Text` | A line in one of the game's fonts: font, text, point, height, alignment, colour. |
+| `Clip`, `EndClip` | Cut what is between them to a rectangle. Clips nest 4 deep. |
+| `Meta` | How long the list is good for and the rate; at most one. |
+
+Limits of a list:
+
+- Coordinates and sizes are finite numbers within 4096 either way.
+- At most 256 commands and 512 vertices a view (a rectangle costs 4, a text 4 a letter, a polygon its points, a ring
+  segment two for each of its steps plus two; a full turn is 48 steps).
+- The output is at most 16 KB.
+- A list ends with every clip closed.
+
+### Texts and pictures
+
+- `Text` takes font 0 (the race's notice letters) or 1 (the same letters in a brighter palette), a height of 6 to 200
+  units and at most 64 characters. The fonts have capitals, digits and punctuation: a letter is drawn as a capital, and
+  a character that is not ASCII (a letter, digit, punctuation or space) is refused. The letters take the colour and its
+  alpha; the outline stays dark. A text is cut to the view's part and its clips and is drawn over the shapes of every
+  piece, under the game's own notices.
+- Pictures are listed in `InitOut::resources` and drawn with `Sprite`. A `Sprite` is checked (the picture's number
+  must be one of the list, the rectangles must be numbers in range) and counted, but the game does not draw it: the
+  log says so once for each piece. Draw with shapes and text.
+- Shapes are drawn as flat colour with alpha, in order, cut to the player's part of the view.
+
+## HUD pieces
+
+A mod lists its pieces in `mod.toml` and registers one `hud.frame` handler for each. A piece without a handler, or a
+handler for a piece the manifest does not list, stops the program at its start.
+
+| Key of `[[hud_pieces]]` | Meaning |
+| --- | --- |
+| `id` | The piece's id: lower-case letters, digits and `_ . : / -`, at most 32 bytes. |
+| `name` | The name on the HUD page. |
+| `per_player` | `true`: called for each view the piece is on for; `false` (the default): once, over the whole screen. |
+| `default_on` | Whether the piece is on until the player says otherwise (default `true`). |
+| `replaces` | The piece of the game's HUD this one is drawn instead of (below). |
+| `options` | The rows on the HUD page, from `players`, `scale`, `x`, `y`. All four when left out. |
+
+A piece with `replaces` has the `players` row alone when `options` is left out. A mod has at most 3 pieces (the HUD
+page has 12 rows, 4 for each), and no two pieces of one mod replace the same piece of the game.
+
+### What a frame is told
+
+Each frame of a race or a replay, after the game's own HUD and before the cars' notice strips, the game calls each
+piece, on the game's thread. The input (`HudFrameIn::parse`) holds:
+
+| Part | Holds |
+| --- | --- |
+| `view` (`HudView`) | Player (0 to 3), view size in units, the player's part, safe inset, aspect, frame number. |
+| | Milliseconds since the piece was last called, race / replay / pause (`ViewMode`), camera, weather. |
+| `viewed` | The slot of the car the view follows. |
+| `screen` (`HudScreen`) | Where the whole screen lies, in the view's units: `left`, `top`, `width`, `height`. |
+| `bar` (`HudBar`) | Where the game's progress bar's parts lie: `left` and `right`, from the view's left edge. |
+| `cars` (`CarState`) | One record for each car of the race (up to 8), with the parts asked for. |
+| `course` | With the `course` input: the timed places and each car's way along them. |
+
+`screen.left` and `screen.top` are zero or less, measured from the view's left and top edge (whatever the `Anchor`: with
+a centre anchor, take half the view's width off); `width` and `height` reach at least over the view.
+
+`hud_inputs` decides what the car records hold; a part not asked for is empty or zero.
+
+| Input | In `CarState` |
+| --- | --- |
+| `speed` | `speed` (the digits the game's own HUD shows), `rpm`, `gear`, `steering`, `throttle`, `brake` |
+| `damage` | `damage`: the 51 gauges as whole numbers (`rc2k_program::hud::gauge` names the parts) |
+| `times` | `stage_ms`, `penalty_ms`, `splits` (milliseconds, 0 before the start) |
+| `position` | `position`, `lap`, `checkpoint` (`course` tells `checkpoint` too) |
+| `course` | `CourseIn`: the places (stage, role, checkpoint, metres along) and each car's `along` and `figures` |
+
+A `CoursePlace` role is start (1), split (2) or finish (3). A car's `figures` are the figure it made at each place it
+crossed after the first (the place in the field, as the game's split colours are made). None of it depends on a mod: a
+course a program built, a stage of the game and a course of sections give the same. A list that is `UntilChange` of
+`INPUT_COURSE` is called again when a car passes a checkpoint.
+
+### Where things are
+
+The program never learns the real resolution. Each view (the whole screen, or a player's part of a split screen) is
+600 units high; its width follows the part's shape inside the HUD box the player chose (800 at 4:3, about 1067 at
+16:9) and inside the area a phone's notch leaves free. `Anchor` says whether coordinates are measured from the left,
+centre or right and the top, middle or bottom of the view, so a piece keeps to its corner at any width. Nothing is
+drawn outside the player's part. The view may be narrower than the screen (a centred 4:3 box on a 32:9 window):
+`screen` says where the screen lies. A record whose numbers are not finite, or that leave part of the view outside the
+screen, is refused.
+
+### How often
+
+A list says how long it is good for with `Meta`:
+
+| `Valid` | The game calls again |
+| --- | --- |
+| `Static` | never, until the view's size, the player's choices or the mods change |
+| `UntilChange(mask)` | when a figure of the parts in the mask changes |
+| `Frames(n)` | after `n` frames (1 to 3600) |
+| `Every` | every frame |
+
+The mask is an or of `INPUT_DAMAGE`, `INPUT_SPEED`, `INPUT_TIMES`, `INPUT_POSITION` and `INPUT_COURSE`.
+`rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
+over 60 frames. Past 1.5 ms it halves the rate the mod is called at (down to every 8th frame) and shows a notice once.
+
+### The soft cap and the player's choices
+
+The player's choices are on the mod's page in the Mods list (Enter on a mod with pieces, then the row "HUD"): who sees
+the piece (off, all players, or one player), its size (50 to 200 percent) and how far it is moved across and down (up
+to 400 units either way). They are kept in `var/rc2k_mod_hud.toml`, a table for each `mod:piece`; nothing of them is
+in a replay.
+
+### Replays
+
+The HUD is presentation only: it is not in a replay. A replay is watched with the HUD of the mods the list has on,
+whether or not it was made with them. `--render-replay` leaves the mods' HUD out unless `--mod-hud` is given, so a
+render is what it was.
+
+### Replacing a piece of the game's HUD
+
+`replaces = "progress_bar"` is the one piece there is. Where the piece is on for the player, its program has not
+stopped and the mods' HUD is shown, the game does not draw the progress bar (the strip, its parts and the markers on
+it) and the mod's piece is drawn in its place. It applies only on a race of a course a program builds, of the mod
+itself or of a mod that `depends` on it, never on the game's own stages. A piece with `replaces` should read `bar` to
+draw between the same two places as the game's bar; the game's bar keeps its end caps at their size and stretches its
+middle. An id that is none of the game's is refused with the list.
+
+## The debug window's section
+
+In a build with the debug window, a program may register `debug.section` (no parameter). The Teleport tab asks for it,
+once for each race and when the mods change, for every mod in force whose program reaches the race's course (its own
+course, or the course of a mod that depends on it), telling it the timed places (`CourseIn`, without cars). The answer
+(`rc2k_program::debug::DebugSection::block()`) is:
+
+- a title of at most 32 bytes;
+- at most 128 buttons, each a label (at most 40 bytes of plain text) and a checkpoint: the button puts the first
+  player's car on that checkpoint, as the tab's own do;
+- at most 128 marks, each a label, a checkpoint and a colour: a dot on the tab's plan, listed under the section.
+
+A button or mark at a checkpoint the race does not have is left out, with a line in the log. A car put on a checkpoint
+makes the race a teleported one: it does not count and its replay is not saved by itself.
+
+## Calls, allowances and what stops a program
+
+| Call | Instructions | Wall time | Output |
+| --- | --- | --- | --- |
+| Start-up (`rc2k_init`) | 200 million | 5 s | 256 KB |
+| A menu, page or debug call | 20 million | 0.5 s | 256 KB |
+| A HUD frame | 400 000 | 0.1 s | 16 KB |
+
+The instance may grow to 64 MB. Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
+
+### What stops a program
+
+- A trap, memory that runs out, a handler that returns `Err(Failure)`, a start-up that fails, or a reply the checks
+  refuse (in any call but a HUD frame) stops the program at once.
+- A HUD frame that runs over its allowance or draws wrongly is skipped: nothing is drawn for it, and the earlier list is
+  not shown in its place. The third such frame in 120 stops the program.
+- A stopped program is off for the mod until the mods are read again (the rescan on the Mods page, or a change of the
+  mods in force). The player sees a notice that names the mod and the reason, over the race for a few seconds; the log
+  and the debug window's mods table keep it.
+- Reading the mods again keeps an instance whose module and world (the mods and values in force) are the same, and
+  makes the others again at their next call; a stopped program too.
+- `--mod-dev` watches the program files of mods in folders. A file that changes is read, its instance dropped (its
+  memory is lost) and made again from the new file at the next call, in a menu or in a race. A build that does not
+  load shows a notice, and the mod's programs stay off until the file changes again.
+
+### What a call costs
+
+The game's own side of a HUD call: the call itself, the checks of the list and its shapes, with a program that draws
+nothing itself (measured with a stub on a laptop with an Intel i5-1335U).
+
+| List | Call and checks | Shapes |
+| --- | --- | --- |
+| 1 rectangle | 0.5 us | 0.1 us |
+| 40 rectangles | 1.4 us | 3.6 us |
+| 120 rectangles (480 vertices) | 3.4 us | 10.8 us |
+| 40 rectangles, the program spending 20 000 loop turns | 45 us | 3.6 us |
+| the same, 40 000 turns (near the instruction allowance) | 89 us | 3.5 us |
+
+A piece that uses its whole allowance costs about 0.1 ms a call; four views of the heaviest piece stay under the soft
+cap of 1.5 ms.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Registrations | 256 |
+| Pictures listed | 32 |
+| Entries added, hidden or replaced in one call | 64 each |
+| Entries of one mod in one place | 512 |
+| Entry key, id | 48 bytes, 80 bytes |
+| Label | 64 characters |
+| Lock reason | 128 characters |
+| Message text | 512 characters |
+| Setting or HUD piece name | 32 bytes |
+| HUD pieces of a mod | 3 |
+| Page widgets, list items, text bytes | 64, 512, 4096 |
+| Options of a choice | 64 |
+| Query arguments, argument bytes | 8 of each kind, 1024 |
+| Queries a call, bytes a call | 8, 256 KB |
+| Queries at start-up, bytes | 64, 4 MB |
+| Output of a handler, of a HUD call | 256 KB, 16 KB |
+| Draw commands, vertices a view | 256, 512 |
+| Polygon points, clip depth | 3 to 16, 4 |
+| Drawn text | 64 characters, 6 to 200 units high |
+| Coordinate | within 4096 either way |
+| `Frames`, rate divisor | 1 to 3600, 1 to 8 |
+| Cars a HUD call is told of | 8 |
+| Timed places told, damage gauges, splits | 256, 51, 64 |
+| Debug buttons, marks | 128, 128 |
+| Debug title, label | 32 bytes, 40 bytes |
+| Race players, opponents, stages in a list | 4, 7, 32 |
+| Records key | 64 bytes |
+| Memory of the instance | 64 MB |
+
+The sandbox's own limits (memory, tables, instructions, reads) are on [Program API](Program-API).
+
+
+## Example 1: a speed readout
+
+A HUD piece that shows the speedometer's number at the bottom right of each player's view. The crate sits next to a
+clone of the game's repository (the path in `Cargo.toml` is to its `rc2k_program` folder):
+
+```text
+speed_hud/
+  Cargo.toml
+  rust-toolchain.toml
+  src/lib.rs
+  mod/mod.toml        the mod's folder: the built module goes to mod/programs/speed_hud.wasm
+rc2k_decomp/          the clone of the game's repository
+```
+
+`Cargo.toml`:
+
+<!-- example: toml -->
+```toml
+[package]
+name = "speed_hud"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program = { path = "../rc2k_decomp/rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# The crate is its own workspace, not a member of the game's.
+[workspace]
+```
+
+`rust-toolchain.toml` pins the compiler the game's programs are built with and adds the WebAssembly target:
+
+<!-- example: toml -->
+```toml
+[toolchain]
+channel = "1.100.0"
+targets = ["wasm32-unknown-unknown"]
+```
+
+`src/lib.rs`:
+
+```rust
+//! A speed readout: the number the game's own speedometer shows, at the bottom right of each
+//! player's view, on a dim plate with a small label.
+#![deny(unsafe_code)]
+
+use rc2k_program::block::BlockWriter;
+use rc2k_program::draw::{
+    Anchor, DrawCmd, HAnchor, Point, RectF, Rgba, TextAlign, VAnchor, Valid, write_draw_list,
+};
+use rc2k_program::event::Event;
+use rc2k_program::guest::Failure;
+use rc2k_program::hud::{HudFrameIn, INPUT_SPEED};
+use rc2k_program::registration::{InitOut, Param, Registration};
+
+/// The handler number the program chose; the game passes it back in every call.
+const HANDLER: u32 = 1;
+/// The piece's id: the one `[[hud_pieces]]` entry of the manifest.
+const PIECE: &str = "speed";
+/// The game's second font: the race's notice letters in their brighter palette.
+const FONT: u8 = 1;
+const PLATE: Rgba = [0, 0, 0, 120];
+const WHITE: Rgba = [235, 235, 235, 255];
+
+fn init() -> Result<InitOut, Failure> {
+    Ok(InitOut {
+        registrations: vec![Registration {
+            event: Event::HudFrame,
+            handler: HANDLER,
+            param: Param::Piece(PIECE.into()),
+        }],
+        ..Default::default()
+    })
+}
+
+/// One list for the car the view follows. Coordinates are in HUD units from the view's bottom
+/// right corner, so negative numbers lie inside the view.
+fn frame(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let input = HudFrameIn::parse(input).ok_or("the frame's input is not a frame")?;
+    let mut list = vec![
+        // The list stays good until the speed digits change: the game calls again only then.
+        DrawCmd::Meta {
+            valid: Valid::UntilChange(INPUT_SPEED),
+            rate_divisor: 1,
+        },
+        DrawCmd::Anchor(Anchor {
+            h: HAnchor::Right,
+            v: VAnchor::Bottom,
+        }),
+    ];
+    if let Some(car) = input.cars.iter().find(|car| car.slot == input.viewed) {
+        list.push(DrawCmd::Rect {
+            rect: RectF {
+                x: -170.0,
+                y: -60.0,
+                w: 160.0,
+                h: 50.0,
+            },
+            color: PLATE,
+        });
+        list.push(DrawCmd::Text {
+            font: FONT,
+            text: "SPEED".into(),
+            at: Point { x: -162.0, y: -38.0 },
+            size: 14.0,
+            align: TextAlign::Left,
+            color: WHITE,
+        });
+        list.push(DrawCmd::Text {
+            font: FONT,
+            text: format!("{}", car.speed.max(0.0) as u32),
+            at: Point { x: -18.0, y: -54.0 },
+            size: 40.0,
+            align: TextAlign::Right,
+            color: WHITE,
+        });
+    }
+    let mut block = BlockWriter::new();
+    write_draw_list(&list, &mut block).map_err(|e| Failure(format!("{e}")))?;
+    Ok(block.finish())
+}
+
+fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
+    match handler {
+        HANDLER => frame(input),
+        other => Err(Failure(format!("no handler {other}"))),
+    }
+}
+
+rc2k_program::interface_program!(init, call);
+```
+
+`mod/mod.toml`:
+
+<!-- example: manifest -->
+```toml
+id = "speed_hud"
+name = "Speed readout"
+version = "1.0.0"
+author = "Your name"
+description = "The speedometer's number in large digits at the bottom right of each player's view."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/speed_hud.wasm"
+api = 2
+kind = "interface"
+hud_inputs = ["speed"]
+
+[[hud_pieces]]
+id = "speed"
+name = "Speed readout"
+per_player = true
+default_on = true
+```
+
+Build and place it:
+
+```text
+cargo build --release --target wasm32-unknown-unknown
+mkdir -p mod/programs
+cp target/wasm32-unknown-unknown/release/speed_hud.wasm mod/programs/
+```
+
+Then put the `mod` folder in the game's `mods` folder (renamed `speed_hud`, as the id) or zip it
+([Packaging a mod](Packaging-a-mod), [Testing a mod](Testing-a-mod)). The piece is on for every player; the player
+changes it on the mod's page of the Mods list, row "HUD".
+
+What the code does:
+
+- `init` registers one `hud.frame` handler for the piece `speed`, the id of the manifest's `[[hud_pieces]]`.
+- `hud_inputs = ["speed"]` makes `car.speed` carry the digits of the game's speedometer; without it the field is 0.
+- `Valid::UntilChange(INPUT_SPEED)` asks the game to call again only when the digits change.
+- Coordinates are from the bottom right corner (`Anchor`), so the piece keeps to its corner at any aspect.
+
+## Example 2: a menu entry
+
+A program that adds one entry to the mod's page of the Mods list and answers its pick with the game's message box. The
+folder is laid out as in the first example (`hello_menu/`, with `rc2k_decomp/` beside it).
+
+`Cargo.toml`:
+
+<!-- example: toml -->
+```toml
+[package]
+name = "hello_menu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program = { path = "../rc2k_decomp/rc2k_program", features = ["guest"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# The crate is its own workspace, not a member of the game's.
+[workspace]
+```
+
+`rust-toolchain.toml` is the same as in the first example.
+
+`src/lib.rs`:
+
+```rust
+//! A menu-entry program: one entry on the mod's own page of the Mods list, which answers its pick
+//! with the game's message box.
+#![deny(unsafe_code)]
+
+use rc2k_program::action::{Action, MessageKind};
+use rc2k_program::event::Event;
+use rc2k_program::guest::Failure;
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, Order, PickIn, Place, Visibility};
+use rc2k_program::registration::{InitOut, Param, Registration};
+
+/// The handler numbers the program chose; the game passes them back in every call.
+const ENTRIES: u32 = 1;
+const PICK: u32 = 2;
+/// The entry's key: lower-case letters, digits and `_ . : / -`, at most 48 bytes.
+const HELLO: &str = "hello";
+
+fn init() -> Result<InitOut, Failure> {
+    Ok(InitOut {
+        registrations: vec![
+            Registration {
+                event: Event::MenuEntries,
+                handler: ENTRIES,
+                param: Param::Place(Place::ModsPages),
+            },
+            Registration {
+                event: Event::MenuPick,
+                handler: PICK,
+                param: Param::None,
+            },
+        ],
+        ..Default::default()
+    })
+}
+
+/// The game asks for the entries when the mod's page opens.
+fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    EntriesIn::parse(input).ok_or("the entries' input is not a menu call")?;
+    EntriesOut {
+        add: vec![Entry {
+            key: HELLO.into(),
+            label: "Say hello".into(),
+            order: Order::Last,
+            enabled: true,
+            visibility: Visibility::Shown,
+        }],
+        ..Default::default()
+    }
+    .block()
+    .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
+}
+
+/// The player picked an entry the program added: it answers with one verb.
+fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
+    let pick = PickIn::parse(input).ok_or("the pick's input is not a menu call")?;
+    let action = match pick.pick.key.as_str() {
+        HELLO => Action::ShowMessage {
+            text: "Hello from the menu entry.".into(),
+            kind: MessageKind::Info,
+        },
+        _ => Action::Nothing,
+    };
+    action
+        .block()
+        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+}
+
+fn call(handler: u32, input: &[u8]) -> Result<Vec<u8>, Failure> {
+    match handler {
+        ENTRIES => entries(input),
+        PICK => pick(input),
+        other => Err(Failure(format!("no handler {other}"))),
+    }
+}
+
+rc2k_program::interface_program!(init, call);
+```
+
+`mod/mod.toml`:
+
+<!-- example: manifest -->
+```toml
+id = "hello_menu"
+name = "Hello menu"
+version = "1.0.0"
+author = "Your name"
+description = "One entry on the mod's page of the Mods list that shows a message."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/hello_menu.wasm"
+api = 2
+kind = "interface"
+```
+
+Build it as the first example, with the file `mod/programs/hello_menu.wasm`. In the game: on the Mods page, Enter
+on "Hello menu" opens its page; the row "menu entries" opens the list; Enter on "Say hello" shows the message "Hello
+menu: Hello from the menu entry.".
+
+What the code does:
+
+- `menu.entries` is registered for `mods.pages`, the one place the game shows; `menu.pick` takes any pick of the
+  program's entries.
+- The entry's `key` comes back in `PickIn.pick.key`; the answer is one verb. A key the program does not know answers
+  `Nothing`.
+
+Code: `rc2k_program/src/` (`event.rs`, `registration.rs`, `menu.rs`, `action.rs`, `page.rs`, `query.rs`, `draw.rs`,
+`hud.rs`, `debug.rs`, `limits.rs`), `rc2k_core/src/programs/interface/`, `rc2k_core/src/programs/hud/`,
+`rc2k_core/src/mods/manifest.rs`, `src/programs/` (`menus.rs`, `hud.rs`, `debug_section.rs`, `interface.rs`),
+`tools/programs/damage_hud/`
