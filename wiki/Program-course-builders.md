@@ -202,6 +202,8 @@ the stage editor on the built course, and the mode's document changes how it is 
 the build, and entries applied to the finished course in a second, quick call. See
 [Editor modes](Program-editor-modes#two-phases-on-a-built-course).
 
+A race on a course the builder makes first asks the builder for its plan (`IN_RACE_PLAN`). A builder that answers with no target, or an empty one, is built in one call as usual. A builder that fails while giving its plan, or answers with something that is not a plan, is **refused**: the race does not start, and the player is told "The course of <rally> could not be built" with the reason (the reason is in the program log too). The game does not fall back to building the course in one call.
+
 ## The samples
 
 | Source | What it is |
