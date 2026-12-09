@@ -561,34 +561,30 @@ pub(super) fn remembered_on(editor: &Editor, plain: Wall) -> Option<(Wall, Strin
 }
 
 /// The room a look's picture takes, in font sizes, and the room round it.
-const CELL_EMS: f32 = 4.6;
-const NAME_LINES: usize = 2;
+const CELL_EMS: f32 = 3.6;
 const CELL_GAP_EMS: f32 = 0.5;
 const CHOSEN_RIM: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const HOVER_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 
-/// The looks as a grid of pictures with their names under them, wrapping to the panel's width. The
-/// picture of a look is the first column's pictures of its layers piled up, each as tall as its
-/// layer. The one clicked, if any; the look named `last` is rimmed.
+/// The looks as rows: the picture of a look (the first column's pictures of its layers piled up,
+/// each as tall as its layer) with its whole name beside it, wrapped to the panel's width. The one
+/// clicked, if any; the look named `last` is rimmed.
 fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usize> {
     let size = ui.current_font_size();
     let side = size * CELL_EMS;
     let gap = size * CELL_GAP_EMS;
-    let cell_h = side + ui.text_line_height() * NAME_LINES as f32 + gap;
     let total = ui.content_region_avail()[0];
-    let per_row = (((total + gap) / (side + gap)).floor() as usize).max(1);
-    let origin = ui.cursor_screen_pos();
+    let line_height = ui.text_line_height();
     let mut clicked = None;
     for (n, preset) in presets.iter().enumerate() {
-        let pos = [
-            origin[0] + (n % per_row) as f32 * (side + gap),
-            origin[1] + (n / per_row) as f32 * cell_h,
-        ];
+        let lines = super::status::wrap(ui, &preset.name, total - side - gap * 2.0);
+        let row_h = side.max(line_height * lines.len() as f32);
+        let pos = ui.cursor_screen_pos();
         draw_stack(ui, preset, pos, side);
         ui.set_cursor_screen_pos(pos);
         let _id = ui.push_id(n as i32);
-        let pressed = ui.invisible_button("##look", [side, cell_h - gap]);
+        let pressed = ui.invisible_button("##look", [total, row_h]);
         let hovered = ui.is_item_hovered();
         let list = ui.get_window_draw_list();
         let end = [pos[0] + side, pos[1] + side];
@@ -597,12 +593,10 @@ fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usiz
         } else if hovered {
             list.add_rect(pos, end, HOVER_RIM).thickness(1.5).build();
         }
-        for (k, line) in names(ui, &preset.name, side).iter().enumerate() {
+        let top = pos[1] + (row_h - line_height * lines.len() as f32) / 2.0;
+        for (k, line) in lines.iter().enumerate() {
             list.add_text(
-                [
-                    pos[0],
-                    pos[1] + side + 1.0 + k as f32 * ui.text_line_height(),
-                ],
+                [pos[0] + side + gap, top + k as f32 * line_height],
                 [0.9, 0.9, 0.9, 1.0],
                 line,
             );
@@ -617,37 +611,10 @@ fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usiz
         if pressed {
             clicked = Some(n);
         }
+        ui.set_cursor_screen_pos([pos[0], pos[1] + row_h + gap]);
     }
-    let rows = presets.len().div_ceil(per_row);
-    ui.set_cursor_screen_pos([origin[0], origin[1] + rows as f32 * cell_h]);
     ui.dummy([0.0, 0.0]);
     clicked
-}
-
-/// The lines a name is shown in under its picture: wrapped to `wide`, the last cut with dots.
-fn names(ui: &Ui, text: &str, wide: f32) -> Vec<String> {
-    let mut lines = super::status::wrap(ui, text, wide);
-    if lines.len() > NAME_LINES {
-        lines.truncate(NAME_LINES);
-        let last = lines.pop().unwrap_or_default();
-        lines.push(clipped(ui, &format!("{last}.."), wide));
-    }
-    lines.iter().map(|l| clipped(ui, l, wide)).collect()
-}
-
-/// `text` cut with dots to fit `wide` pixels.
-fn clipped(ui: &Ui, text: &str, wide: f32) -> String {
-    if ui.calc_text_size(text)[0] <= wide {
-        return text.to_owned();
-    }
-    let mut cut: Vec<char> = text.chars().collect();
-    while cut.pop().is_some() {
-        let shorter = cut.iter().collect::<String>() + "..";
-        if ui.calc_text_size(&shorter)[0] <= wide {
-            return shorter;
-        }
-    }
-    String::new()
 }
 
 /// A look's picture at `pos`: its layers' first pictures piled up, the top layer at the top.
