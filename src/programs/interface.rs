@@ -219,6 +219,10 @@ pub(crate) struct InterfaceHost {
     programs: Vec<Program>,
     notices: VecDeque<String>,
     last_watch: Option<Instant>,
+    /// Tests only: the shortest time an editor call may have, so a loaded machine does not run a
+    /// quick call out of its few milliseconds (the instruction allowance still applies).
+    #[cfg(test)]
+    editor_time_floor: Duration,
 }
 
 impl InterfaceHost {
@@ -228,7 +232,15 @@ impl InterfaceHost {
             programs: Vec::new(),
             notices: VecDeque::new(),
             last_watch: None,
+            #[cfg(test)]
+            editor_time_floor: Duration::ZERO,
         }
+    }
+
+    /// Tests only: editor calls get at least `floor` of time.
+    #[cfg(test)]
+    pub(crate) fn set_editor_time_floor(&mut self, floor: Duration) {
+        self.editor_time_floor = floor;
     }
 
     /// The mod set changed or the mods were read again: `specs` are the programs now. A program
@@ -555,9 +567,12 @@ impl InterfaceHost {
             );
         };
         let allowance = event.limits();
+        let time = Duration::from_millis(u64::from(allowance.millis));
+        #[cfg(test)]
+        let time = time.max(self.editor_time_floor);
         live.instance.set_limits(Limits {
             fuel: allowance.fuel,
-            time: Duration::from_millis(u64::from(allowance.millis)),
+            time,
             memory: MEMORY_BYTES,
             output: allowance.output_bytes,
         });

@@ -579,7 +579,11 @@ fn the_player_cancels_a_program_that_asks_for_it_by_the_progress_call() {
            (br_if $l (i32.eqz (call $progress (i32.const 1) (i32.const 4)))))
          (i32.const -9)",
     );
-    std::thread::sleep(Duration::from_millis(100));
+    // Wait for the first report instead of a fixed time: a busy machine may start the program late.
+    let deadline = std::time::Instant::now() + Duration::from_secs(50);
+    while running.progress() == 0.0 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(!running.is_finished());
     assert_eq!(running.progress(), 0.25);
     running.cancel();
