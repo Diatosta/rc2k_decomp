@@ -23,8 +23,10 @@ use super::image::{Point, UNIT};
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_hub::{self, Hub, LegSpec, LegStations, STATION_STEP};
-use super::road_line::{Band, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub};
+use super::road_hub::{self, BENT_FAR_CAP, FAR_CAP, Hub, LegSpec, LegStations, STATION_STEP};
+use super::road_line::{
+    Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
+};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -83,6 +85,42 @@ pub(super) struct Plan {
     pub legs: Vec<LegZone>,
     /// The stretches along the road between the near mouths of two of its legs: laid by the hub.
     pub gaps: Vec<(f64, f64)>,
+    /// How wide the ground may be beyond a bent junction's far mouth, where it is not by the
+    /// legs' wedge.
+    pub partings: Vec<Parting>,
+}
+
+/// How wide the ground of a leg of a junction whose roads are drawn bending may be beyond the far
+/// mouth, on a side that faces another leg: the ground stays nearer its own road's centre line
+/// than another leg's, so no two roads' grounds lie on each other.
+#[derive(Clone, Debug)]
+pub(super) struct Parting {
+    pub way: f64,
+    pub forward: bool,
+    pub side: usize,
+    /// The distance along the leg from the junction's centre and the widest the ground may be
+    /// from the centre line there, ascending in the distance.
+    pub widths: Vec<(f64, f64)>,
+}
+
+impl Plan {
+    /// The widest the ground of the leg `z` may be on `side`, at the distance `d` along it, if it
+    /// is limited by the roads' bends and not by the wedge.
+    pub fn parting_width(&self, z: &LegZone, side: usize, d: f64) -> Option<f64> {
+        let p = self
+            .partings
+            .iter()
+            .find(|p| p.side == side && p.forward == z.forward && (p.way - z.way).abs() < 1.0e-9)?;
+        let k = p.widths.partition_point(|w| w.0 <= d);
+        if k == 0 {
+            return p.widths.first().map(|w| w.1);
+        }
+        let a = p.widths[k - 1];
+        let Some(b) = p.widths.get(k) else {
+            return Some(f64::INFINITY);
+        };
+        Some(a.1 + (b.1 - a.1) * (d - a.0) / (b.0 - a.0))
+    }
 }
 
 /// A leg of a hub along a road: the way of the hub's centre along the road, whether the leg runs to
@@ -897,13 +935,170 @@ fn straight_for(prep: &Prep, way: f64, forward: bool, reach: f64, tangent: V2) -
     true
 }
 
+/// Whether some leg of the hub is drawn bending within the hub's reach.
+fn hub_is_crooked(preps: &[Prep], hub: &Hub) -> bool {
+    hub.legs
+        .iter()
+        .zip(&hub.zones)
+        .any(|(leg, z)| !straight_for(&preps[leg.road], leg.way, leg.forward, z.far, leg.tangent))
+}
+
+/// Makes every leg of the hub straight for as far as it reaches (and a little beyond, where the
+/// direction is measured). The reason, naming the road, the junction and the point in the way, when
+/// a point is too near.
+fn straighten_legs(preps: &mut [Prep], hub: &Hub) -> Result<(), String> {
+    // Worked on copies, so that a refusal leaves the roads as drawn.
+    let mut centres: Vec<(usize, Centre)> = Vec::new();
+    for (leg, z) in hub.legs.iter().zip(&hub.zones) {
+        let prep = &preps[leg.road];
+        let at = centres.iter().position(|(r, _)| *r == leg.road);
+        let centre = match at {
+            Some(i) => &mut centres[i].1,
+            None => {
+                centres.push((leg.road, prep.centre.clone()));
+                &mut centres.last_mut().expect("just pushed").1
+            }
+        };
+        let way = leg.way.clamp(0.0, prep.length);
+        let straight = (1..)
+            .map(|k| f64::from(k) * 2.0 - 1.0)
+            .take_while(|&d| d <= z.far)
+            .all(|d| {
+                let t = centre.tangent(if leg.forward { way + d } else { way - d });
+                t[0] * leg.tangent[0] + t[1] * leg.tangent[1] >= 1.0 - STRAIGHT_TOLERANCE
+            });
+        if straight {
+            continue;
+        }
+        let length = z.far + STRAIGHT_MARGIN;
+        centre
+            .straighten(way, leg.forward, length, leg.tangent)
+            .map_err(|b| {
+                let what = b
+                    .point
+                    .map_or("a bend with a radius".to_string(), |k| format!("point {}", k + 1));
+                format!(
+                    "{}: the junction {:.0} m along it needs the road straight for {:.0} m and then a bend into the drawn curve: {what} is {:.0} m from it, so move it at least {:.0} m further away",
+                    prep.label,
+                    way,
+                    length,
+                    b.gap,
+                    b.need - b.gap
+                )
+            })?;
+    }
+    for (road, centre) in centres {
+        preps[road].centre = centre;
+    }
+    Ok(())
+}
+
+/// How far beyond a bent junction's far mouth the widths of the ground are worked out, in metres,
+/// and the metres between two.
+const PARTING_REACH: f64 = 150.0;
+const PARTING_STEP: f64 = 4.0;
+/// The metres the ground keeps off the line where it is as near another leg as its own.
+const PARTING_MARGIN: f64 = 0.5;
+
+/// The distance from `p` to the line through `points`.
+fn near_line(points: &[V2], p: V2) -> f64 {
+    points
+        .windows(2)
+        .map(|w| {
+            let d = sub(w[1], w[0]);
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = if l2 > 0.0 {
+                (((p[0] - w[0][0]) * d[0] + (p[1] - w[0][1]) * d[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            dist(p, [w[0][0] + d[0] * t, w[0][1] + d[1] * t])
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// How wide the ground of the leg `leg` may be on `side` at distances `d` beyond its far mouth: as
+/// far as the places that are nearer the leg's own centre line than another leg's.
+fn parting_widths(
+    preps: &[Prep],
+    hub: &Hub,
+    leg: &LegSpec,
+    z: &road_hub::Zone,
+    side: usize,
+) -> Vec<(f64, f64)> {
+    let line = |l: &LegSpec| -> Vec<V2> {
+        let c = &preps[l.road].centre;
+        let sign = if l.forward { 1.0 } else { -1.0 };
+        (0..=PARTING_REACH as usize + 1)
+            .map(|k| c.at(l.way + sign * k as f64))
+            .collect()
+    };
+    let own = line(leg);
+    let others: Vec<Vec<V2>> = hub
+        .legs
+        .iter()
+        .filter(|l| !(l.road == leg.road && l.forward == leg.forward))
+        .map(line)
+        .collect();
+    let centre = &preps[leg.road].centre;
+    let sign = if leg.forward { 1.0 } else { -1.0 };
+    let lateral = if side == 0 { 1.0 } else { -1.0 };
+    let mut out = Vec::new();
+    let mut d = z.far;
+    while d <= PARTING_REACH {
+        let s = leg.way + sign * d;
+        let p = centre.at(s);
+        let t = centre.tangent(s);
+        let n = [-t[1] * lateral, t[0] * lateral];
+        let mut width = 0.0;
+        loop {
+            let q = [p[0] + n[0] * (width + 1.0), p[1] + n[1] * (width + 1.0)];
+            let theirs = others
+                .iter()
+                .map(|o| near_line(o, q))
+                .fold(f64::INFINITY, f64::min);
+            if width >= 200.0 || near_line(&own, q) + PARTING_MARGIN > theirs {
+                break;
+            }
+            width += 1.0;
+        }
+        out.push((d, width));
+        d += PARTING_STEP;
+    }
+    out
+}
+
+/// The legs' drawn centre lines (the places and the sides of the positive offsets) as the hub
+/// needs them.
+fn curves_of(preps: &[Prep], hub: &Hub) -> Vec<road_hub::LegCurve> {
+    hub.legs
+        .iter()
+        .map(|leg| {
+            let centre = &preps[leg.road].centre;
+            let way = leg.way.clamp(0.0, preps[leg.road].length);
+            let pivot = centre.at(way);
+            let dir = leg.dir();
+            let side = [-leg.tangent[1], leg.tangent[0]];
+            road_hub::LegCurve::new(|s| {
+                // (At the centre the corner's tangent halves the corner: the leg's own is used.)
+                if s <= 0.0 {
+                    return ([pivot[0] + dir[0] * s, pivot[1] + dir[1] * s], side);
+                }
+                let at = if leg.forward { way + s } else { way - s };
+                let t = centre.tangent(at);
+                (centre.at(at), [-t[1], t[0]])
+            })
+        })
+        .collect()
+}
+
 /// The junctions laid as hubs (`road_hub`): every square corner of a road, with the roads that
 /// start or end at it, every road that crosses another (a crossroads: both roads split at the
 /// crossing, which must be straight for as far as the hub reaches, else refused), and every road
 /// that ends on another at a straight stretch of it (the others are laid by claims). Fills in the roads' plans, the hubs and the ranges the side roads are laid
 /// between, and marks the meetings they take.
 fn hubs_of(
-    preps: &[Prep],
+    preps: &mut [Prep],
     found: &mut Vec<Meeting>,
     ranges: &mut [(f64, f64, f64)],
     out: &mut Junctions,
@@ -1025,40 +1220,43 @@ fn hubs_of(
             }
         }
         let crossing = g.arms.iter().any(|&fi| !found[fi].arm_ends);
-        let hub = match Hub::solve(g.centre, legs, &host.label) {
-            Ok(hub) => hub,
-            Err(e) if g.mitre.is_none() && !crossing => {
-                let _ = e;
-                continue;
-            }
-            Err(e) => return Err(e),
+        let host_label = preps[g.host].label.clone();
+        let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
+            g.centre,
+            legs.clone(),
+            &host_label,
+            cap,
+            curves,
+        ) {
+            Ok(hub) => Ok(Some(hub)),
+            Err(_) if g.mitre.is_none() && !crossing => Ok(None),
+            Err(e) => Err(e),
         };
-        // The legs run straight as far as the hub reaches.
-        let crooked = hub.legs.iter().zip(&hub.zones).find(|(leg, z)| {
-            !straight_for(&preps[leg.road], leg.way, leg.forward, z.far, leg.tangent)
-        });
-        let straight = crooked.is_none();
-        if !straight {
-            if g.mitre.is_some() {
-                return Err(EditError::new(format!(
-                    "{}: a square corner {:.0} m along it needs its roads straight for as far as it reaches, and {} is not straight for {:.0} m from it",
-                    host.label,
-                    g.way,
-                    crooked.map_or("a road", |(l, _)| preps[l.road].label.as_str()),
-                    crooked.map_or(0.0, |(_, z)| z.far)
-                )));
-            }
-            if crossing {
-                return Err(EditError::new(format!(
-                    "{}: a crossroads {:.0} m along it needs its roads straight for as far as it reaches, and {} is not straight for {:.0} m from it",
-                    host.label,
-                    g.way.clamp(0.0, host.length),
-                    crooked.map_or("a road", |(l, _)| preps[l.road].label.as_str()),
-                    crooked.map_or(0.0, |(_, z)| z.far)
-                )));
-            }
+        let Some(mut hub) = solve(FAR_CAP, None)? else {
             continue;
+        };
+        // Where the drawn roads bend inside the hub's reach, the road, the verge and the kerb are
+        // laid on straight legs (the centre lines are made straight for that far and blended into
+        // the drawn curve), and the ground beyond follows the bending roads out to its full width:
+        // the lines of two legs meet where the bent roads' lines cross.
+        let narrowed = hub_is_crooked(preps, &hub);
+        if narrowed {
+            let Some(narrow) = solve(BENT_FAR_CAP, None)? else {
+                continue;
+            };
+            if let Err(why) = straighten_legs(preps, &narrow) {
+                if g.mitre.is_none() && !crossing {
+                    continue;
+                }
+                return Err(EditError::new(why));
+            }
+            let curves = curves_of(preps, &narrow);
+            let Some(bent) = solve(FAR_CAP, Some(curves))? else {
+                continue;
+            };
+            hub = bent;
         }
+        let bent = narrowed;
         let far = hub.zones.iter().map(|z| z.far).fold(0.0, f64::max);
         let mut refs = Vec::with_capacity(hub.legs.len());
         for (leg, z) in hub.legs.iter().zip(&hub.zones) {
@@ -1171,6 +1369,21 @@ fn hubs_of(
                 found[fi].zone = far;
             }
         }
+        if bent {
+            for (leg, z) in hub.legs.iter().zip(&hub.zones) {
+                for side in 0..2 {
+                    if z.inside[side] {
+                        let widths = parting_widths(preps, &hub, leg, z, side);
+                        out.plans[leg.road].partings.push(Parting {
+                            way: leg.way,
+                            forward: leg.forward,
+                            side,
+                            widths,
+                        });
+                    }
+                }
+            }
+        }
         out.hubs.push(HubPlan { hub, refs });
     }
     // Two hubs on one road keep their zones apart.
@@ -1197,6 +1410,9 @@ const HUB_MARGIN: f64 = 90.0;
 /// How far from straight a leg may run, as one minus the cosine of the angle (a leg a metre off over
 /// 30 m is within it).
 const STRAIGHT_TOLERANCE: f64 = 1.0e-5;
+/// How far beyond a hub's reach its legs are made straight, in metres (the direction is measured
+/// over a window).
+const STRAIGHT_MARGIN: f64 = 2.0;
 /// The least a side road has left to lay beside a junction, in metres.
 const LEAST_LEG: f64 = 2.0;
 
@@ -2936,6 +3152,7 @@ mod tests {
             mouths: Vec::new(),
             legs: Vec::new(),
             gaps: Vec::new(),
+            partings: Vec::new(),
         };
         assert_eq!(plan.factors(50.0), [1.0, 1.0]);
         assert_eq!(plan.factors(100.0), [0.0, 1.0]);
