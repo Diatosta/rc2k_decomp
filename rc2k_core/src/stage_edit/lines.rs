@@ -1480,28 +1480,10 @@ pub fn wall_follow(
     graph.follow(&points, f64::from(fence.reach) / MM)
 }
 
-/// The posts of a followed line: its places (the ground's corners it runs over, and a point no
-/// corner was within reach of) and, along the stretches that do not run on an edge, where the
-/// ground bends under them (`follow_ground`); none for a spacing.
+/// The posts of a followed line: the ground's corners it runs over, one post at each (none for a
+/// spacing, and the foot is always on an edge between two of them).
 pub fn follow_posts(followed: &super::lines_follow::Followed) -> Vec<[f64; 2]> {
     followed.places.iter().map(|p| p.1).collect()
-}
-
-/// The feet of a followed line: `follow_posts` with the ground's bends under the straight stretches.
-pub fn follow_straights(
-    ground: &Ground,
-    followed: &super::lines_follow::Followed,
-) -> Vec<[f64; 2]> {
-    let places = follow_posts(followed);
-    let mut out: Vec<[f64; 2]> = places.first().copied().into_iter().collect();
-    for (k, pair) in places.windows(2).enumerate() {
-        if followed.on_edge[k + 1] {
-            out.push(pair[1]);
-        } else {
-            out.extend(follow_ground(ground, pair).into_iter().skip(1));
-        }
-    }
-    out
 }
 
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
@@ -1527,6 +1509,20 @@ fn build_wall_run(
             &CornerGraph::new(image, &image.point_users(), cuttable),
         )
     });
+    if let Some(f) = &followed
+        && !f.refused.is_empty()
+    {
+        let why: Vec<String> = f
+            .refused
+            .iter()
+            .map(super::lines_follow::Refused::message)
+            .collect();
+        return Err(EditError::new(format!(
+            "{}: {}",
+            line.label(),
+            why.join("; ")
+        )));
+    }
     let path = match &followed {
         Some(f) => follow_posts(f),
         None => line.path(f64::from(fence.spacing) / MM),
@@ -1542,11 +1538,10 @@ fn build_wall_run(
         point_height(line, ground, p)?;
     }
     // A foot that stands on the ground (no point gives a height) follows its bends between posts.
-    // A snapped line's posts are the ground's corners it runs over, and where it runs straight
-    // the places the ground bends under it (no post for the spacing).
+    // A snapped line's posts are the ground's corners it runs over (no post for the spacing).
     let path = match &followed {
         _ if line.points.iter().any(|p| p.height.is_some()) => path,
-        Some(f) => follow_straights(ground, f),
+        Some(_) => path,
         None => follow_ground(ground, &path),
     };
     if path.len() > MOST_SAMPLES {
@@ -1686,20 +1681,7 @@ fn build_wall_run(
             first,
             &mut made,
         );
-        if let Some(f) = followed.as_ref() {
-            let straight = f.on_edge.iter().skip(1).filter(|e| !**e).count();
-            if cut.faces == 0 {
-                made.notes.push(format!(
-                    "{} runs along no edge of the ground, so it is not solid (a snapped wall never cuts the ground; untick Snap to cut it)",
-                    line.label()
-                ));
-            } else if straight > 0 {
-                made.notes.push(format!(
-                    "{}: {straight} stretch(es) do not run along an edge of the ground and are not solid (a snapped wall never cuts the ground)",
-                    line.label()
-                ));
-            }
-        } else if cut.faces == 0 {
+        if cut.faces == 0 {
             made.notes.push(format!(
                 "{} crosses no ground face it may cut, so it is not solid",
                 line.label()
@@ -2413,6 +2395,7 @@ mod tests {
         let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
+        let f = Wall { snap: false, ..f };
         let none = std::collections::HashSet::new();
         let thin = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         let thick = Wall {
@@ -2516,7 +2499,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snapped_solid_wall_never_cuts_the_ground() {
+    fn a_snapped_solid_wall_never_cuts_the_ground_and_a_stretch_with_no_edges_is_refused() {
         let image = ridge_ground(0.0);
         let ground = Ground::new(&image, |_| true);
         let none = std::collections::HashSet::new();
@@ -2528,12 +2511,24 @@ mod tests {
             solid: true,
             ..base
         };
-        // Across the faces, along no edge: the ground stays as it is and the wall says it is not solid.
-        let mut across = line(&[(1000, 0), (19_000, 0)]);
-        across.spec = Spec::Wall(wall);
-        let made = build_wall(&across, &wall, &ground, &image, &all, &none).unwrap();
-        assert!(made.replaces.is_empty(), "{:?}", made.replaces);
-        assert!(made.notes.iter().any(|n| n.contains("not solid")));
+        // Corner to corner across the faces with no edge near (Reach 0.1 m): refused with the stretch, nothing cut.
+        let narrow = Wall { reach: 100, ..wall };
+        let mut across = line(&[(0, -5000), (20_000, 5000)]);
+        across.spec = Spec::Wall(narrow);
+        let why = build_wall(&across, &narrow, &ground, &image, &all, &none).unwrap_err();
+        assert!(
+            why.0.contains("no ground edges near the line between points 1 and 2: add a point, widen Reach or turn Snap off"),
+            "{}",
+            why.0
+        );
+        // The same with Snap off cuts the ground.
+        let loose = Wall {
+            snap: false,
+            ..wall
+        };
+        across.spec = Spec::Wall(loose);
+        let made = build_wall(&across, &loose, &ground, &image, &all, &none).unwrap();
+        assert!(!made.replaces.is_empty());
         // Along the edge two faces share: they are made again the same, with the wall bits only.
         let mut along = line(&[(10_000, -4000), (10_000, 4000)]);
         along.spec = Spec::Wall(wall);

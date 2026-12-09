@@ -3099,6 +3099,7 @@ mod tests {
         let Spec::Wall(f) = fence.spec else {
             unreachable!()
         };
+        let f = super::super::lines::Wall { snap: false, ..f };
         let none = std::collections::HashSet::new();
         let again = build_wall(&fence, &f, &ground, &made.image, &|_| false, &none)
             .unwrap_or_else(|e| panic!("{e}"));
