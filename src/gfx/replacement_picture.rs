@@ -110,7 +110,8 @@ pub fn replacement_for(
         Place::Archived(bytes) => {
             Replacement::in_memory(bytes, copy.size, picture_size, texture_size, mask)
         }
-    };
+    }
+    .named(mod_label(&path));
     let bigger = is_bigger(replacement.width, replacement.height, texture_size);
     if bigger {
         crate::program_log::log(&format!(
@@ -201,13 +202,27 @@ fn layer_of(path: &[u8]) -> Result<Layer, Refused> {
     if !crate::files::file_exists::file_exists(path)? {
         return Ok(Layer::Missing);
     }
-    let plain = path
-        .strip_prefix(b";3")
-        .or_else(|| path.strip_prefix(b";4"))
-        .unwrap_or(path);
     Ok(crate::files::mod_overlay::get()
-        .and_then(|overlay| overlay.rank(plain))
+        .and_then(|overlay| overlay.rank(unprefixed(path)))
         .map_or(Layer::Game, Layer::Mod))
+}
+
+/// `path` without the prefix that marks a picture of the second kind.
+fn unprefixed(path: &[u8]) -> &[u8] {
+    path.strip_prefix(b";3")
+        .or_else(|| path.strip_prefix(b";4"))
+        .unwrap_or(path)
+}
+
+/// The mod that holds the picture file `path` and the file's name, as a notice names them; none
+/// for a picture of the game's own folders.
+fn mod_label(path: &[u8]) -> Option<String> {
+    let overlay = crate::files::mod_overlay::get()?;
+    let holder = overlay.holder(unprefixed(path))?;
+    Some(rc2k_core::gfx::picture_loss::label(
+        holder.as_str(),
+        &crate::error_dialog::file_name(path),
+    ))
 }
 
 /// Whether the picture file has an alpha of its own.
@@ -253,10 +268,20 @@ fn original_picture_size(original: &[u8]) -> Result<Option<(u32, u32)>, Refused>
 fn damaged(path: &[u8], why: &str) -> Result<Option<Replaced>, Refused> {
     let name = crate::error_dialog::file_name(path);
     crate::program_log::log(&format!("gfx: the picture {name} cannot be used: {why}"));
-    crate::error_dialog::notice_once(
-        &name,
-        &crate::error_dialog::text_with(rc2k_core::strings::own::id::BAD_PICTURE, &name),
-    );
+    match mod_label(path) {
+        // A mod's picture: the notice names the mod, so that the player can switch it off.
+        Some(label) => crate::error_dialog::notice_once(
+            &label,
+            &crate::error_dialog::text_with(
+                rc2k_core::strings::own::id::MOD_PICTURE_LOST,
+                &rc2k_core::gfx::picture_loss::detail(&label, why),
+            ),
+        ),
+        None => crate::error_dialog::notice_once(
+            &name,
+            &crate::error_dialog::text_with(rc2k_core::strings::own::id::BAD_PICTURE, &name),
+        ),
+    }
     Ok(None)
 }
 

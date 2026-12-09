@@ -554,6 +554,14 @@ impl Gles {
         MULTISAMPLING.nearest(samples.max(0) as u32)
     }
 
+    /// The most pixels a side of a texture of the context may have.
+    pub fn max_texture_size(&self) -> u32 {
+        let mut size = 0;
+        // SAFETY: room for the one out-value.
+        unsafe { (self.table.glGetIntegerv)(0x0D33, &raw mut size) };
+        size.max(0) as u32
+    }
+
     /// Whether the context lists one of the extensions `names`.
     pub fn has_extension(&self, names: &[&[u8]]) -> bool {
         let mut count = 0;

@@ -11,6 +11,7 @@
 use super::*;
 use crate::render::hires::{Decoded, Replacement};
 use rc2k_core::gfx::paint_layer::{self, PaintKind};
+use rc2k_core::gfx::picture_loss;
 use std::sync::Arc;
 
 /// The most bytes of big pictures sent to the GL in one part (the first is always sent), so
@@ -154,6 +155,7 @@ impl Gpu {
                 "render: the replacement picture of texture {:#x}.{} is not drawn: {why}",
                 note.pixels.surface, note.pixels.serial
             ));
+            big.report_lost(&picture_loss::failure(big.width, big.height, why));
             big.release_decoded();
             if let Some(state) = gpu.bigs.get_mut(&note.pixels) {
                 state.fallen = true;
@@ -168,9 +170,13 @@ impl Gpu {
             return;
         }
         if !self.make_room_for_big(cost, note.pixels) {
-            return fell(self, "the memory budget is full");
+            return fell(self, "the memory the game may use for big pictures is full");
         }
         let gl = &self.gl;
+        let most = gl.max_texture_size();
+        if picture_loss::exceeds_card(big.width, big.height, most) {
+            return fell(self, &picture_loss::card_cause(most));
+        }
         let (width, height) = (big.width as i32, big.height as i32);
         let name = gl.gen_texture();
         gl.bind_texture(TEXTURE_2D_ARRAY, name);
