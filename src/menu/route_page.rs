@@ -35,7 +35,11 @@ pub fn build_for(
         return Ok(());
     }
     crate::race::program_course::build_for_page(o, &chosen, || {
-        crate::error_dialog::working(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING);
+        let edits = crate::race::program_course::edits_note(&chosen.stages, o.strings);
+        crate::error_dialog::working_with(
+            rc2k_core::strings::own::id::STAGE_PAGE_BUILDING,
+            edits.as_deref().unwrap_or(""),
+        );
     })
 }
 

@@ -38,6 +38,8 @@ use rc2k_core::mods::setting_values::{self, Resolved, Saved};
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
+use rc2k_core::programs::edits::StageEdits;
+use rc2k_core::programs::key::Digest;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
 use std::collections::BTreeMap;
@@ -128,6 +130,8 @@ struct State {
     menus: Vec<String>,
     /// The stages' edit lists of the mods in force, put together.
     edits: BTreeMap<u32, EditList>,
+    /// The ids of the mods whose lists make each stage's edit list, in the mods' order.
+    edit_sources: BTreeMap<u32, Vec<String>>,
     /// The models and pictures the mods in force add, with the numbers the game gives them now.
     assets: Arc<Assets>,
     /// What a network game's set of mods set aside, while one is in force (`online`).
@@ -152,6 +156,7 @@ struct Chosen {
     ids: Vec<String>,
     left_out: Vec<(String, String)>,
     edits: BTreeMap<u32, EditList>,
+    edit_sources: BTreeMap<u32, Vec<String>>,
     assets: Arc<Assets>,
 }
 
@@ -373,6 +378,14 @@ fn choose<'a>(
             ids,
             left_out,
             edits: merged.stages,
+            edit_sources: merged
+                .sources
+                .iter()
+                .map(|(stage, at)| {
+                    let ids = at.iter().map(|p| kept[places[*p]].id.clone()).collect();
+                    (*stage, ids)
+                })
+                .collect(),
             assets: Arc::new(assets),
         };
     }
@@ -604,6 +617,7 @@ pub fn start() {
         aside: None,
         playing: false,
         edits: chosen.edits,
+        edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
     });
@@ -1325,6 +1339,36 @@ pub fn assets() -> Arc<Assets> {
 
 pub fn edit_list(stage: u32) -> Option<EditList> {
     state().as_ref()?.edits.get(&stage).cloned()
+}
+
+/// What the mods in force change in each game stage (ascending): the mods that make its edit list,
+/// by name, and a hash of the list put together. What a course builder's reads of the stages
+/// include (`rc2k_core::programs::edits`).
+pub fn stage_edits() -> Vec<StageEdits> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.edits
+        .iter()
+        .filter_map(|(stage, list)| {
+            let ids = s.edit_sources.get(stage)?;
+            let text = list.to_text_with(&s.assets).ok()?;
+            let mods = ids
+                .iter()
+                .filter_map(|id| {
+                    let place = s.in_force.iter().position(|held| held == id)?;
+                    let accepted = accepted_of(&s.folders, id)?;
+                    Some((place, accepted.manifest.name.clone()))
+                })
+                .collect();
+            Some(StageEdits {
+                stage: *stage,
+                mods,
+                digest: Digest::of(text.as_bytes()).prefix(16),
+            })
+        })
+        .collect()
 }
 
 /// How a stage of a rally is driven: the game's stage it is (a stage of a mod: its base), which
@@ -2147,6 +2191,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         s.in_force = chosen.ids;
         s.left_out = chosen.left_out;
         s.edits = chosen.edits;
+        s.edit_sources = chosen.edit_sources;
         s.assets = chosen.assets;
         // A stage of a mod that is not in force any more cannot be the one selected; one that is
         // is selected again, with the pictures its mod's settings give it now.
@@ -2210,6 +2255,7 @@ pub(crate) fn set_state_for_test(
         aside: None,
         playing: false,
         edits: chosen.edits,
+        edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
     });
@@ -2462,6 +2508,9 @@ pub(crate) mod tests {
             alone.edits[&41].removed.keys().copied().collect::<Vec<_>>(),
             [2, 3]
         );
+        // The mods whose lists make a stage's are known, for the line that names them.
+        assert_eq!(chosen.edit_sources[&41], ["a"]);
+        assert_eq!(alone.edit_sources[&41], ["b"]);
     }
 
     #[test]

@@ -218,6 +218,9 @@ all lower case). With the mod off, or with no mod, the stage loads as the game h
 **only for the game's stages**: a stage of the mod (`stages/<id>/`) holds its changes in its own course, and while
 one is driven the lists are not applied (a list is for the game's stage of its number).
 
+A mod's **course builder program** reads the game's stages with the lists of the mods in force applied, as a race
+sees them, and the stage page names those mods ([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)).
+
 Face and point numbers are those of the course file as the game holds it. A face belongs to the cell of its first
 corner, and the course's points are shared by the faces that meet at them, so moving a point moves every face that
 uses it. Places are whole numbers of 16.16 fixed point: 65536 is one unit (a metre), y is up, x and z may be negative.

@@ -118,9 +118,10 @@ pub fn notice_with(id: u32, with: &str) {
 }
 
 /// The panel with the own text `id` in the language in use and no way on, drawn once, for work
-/// that takes a moment (the page the player was on is drawn again afterwards). Nothing is drawn
+/// that takes a moment (the page the player was on is drawn again afterwards), with `more` (a line
+/// that names the mods whose edits the work includes, or none) under the text. Nothing is drawn
 /// where no dialog can be (`ready`) or another is up; the work goes on all the same.
-pub fn working(id: u32) {
+pub fn working_with(id: u32, more: &str) {
     let Some(o) = ready() else { return };
     if SHOWING.swap(true, Ordering::SeqCst) {
         return;
@@ -129,7 +130,7 @@ pub fn working(id: u32) {
     crate::gfx::surface::unlock_surface(o.gfx);
     if let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) {
         let title = own(o, DIALOG_NOTICE);
-        draw(o, &title, &own(o, id), "", "", &[], 0);
+        draw(o, &title, &own(o, id), more, "", &[], 0);
         drop(locked);
         crate::shell::frame::show_frame_now(o);
     }
@@ -617,7 +618,7 @@ mod tests {
     #[test]
     fn nothing_is_shown_without_a_window() {
         notice("a notice in a test");
-        working(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING);
+        working_with(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING, "");
         fatal("an error in a test");
         assert!(PENDING.lock().unwrap().is_empty());
     }
