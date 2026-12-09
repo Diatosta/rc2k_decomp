@@ -276,6 +276,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     if count == 0 {
         ui.text_disabled("none yet: save the wall's look below.");
     }
+    let mut ask = false;
     for at in 0..count {
         let _id = ui.push_id(1000 + at as i32);
         let preset = panel.loaded().file.presets[at].clone();
@@ -292,8 +293,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
         ui.same_line();
         if ui.small_button("Delete") {
             panel.deleting = Some(at);
-            ui.open_popup("Delete wall preset");
+            ask = true;
         }
+    }
+    // Opened outside the rows' ids, where the popup is made.
+    if ask {
+        ui.open_popup("Delete wall preset");
     }
     if let Some((at, text)) = &mut panel.rename {
         let at = *at;
@@ -436,11 +441,10 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
     }
     if wall.columns() > 1 || wall.pattern.orders.iter().flatten().any(|&o| o != 0) {
         let table = editor.texture_table();
-        for layer in 0..layers.min(LAYERS) {
-            let _layer = ui.push_id(2000 + layer as i32);
-            ui.text(format!("Layer {}", layer + 1));
-            for column in 0..wall.columns() {
-                let _id = ui.push_id(column as i32);
+        for column in 0..wall.columns() {
+            for layer in 0..layers.min(LAYERS) {
+                let _id = ui.push_id((2000 + 10 * column + layer) as i32);
+                ui.text(format!("Column {}, layer {}", column + 1, layer + 1));
                 ui.same_line();
                 let mut number = i32::from(wall.texture_at(layer, column));
                 ui.set_next_item_width(ui.current_font_size() * 5.0);
