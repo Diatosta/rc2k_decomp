@@ -138,7 +138,10 @@ pub(super) fn refresh(editor: &mut Editor) {
                 }
                 Some(Err(why)) => Err(why),
                 None => {
-                    if !jobs.is_running(&inputs, super::road_job::Purpose::Preview) {
+                    // An Apply that is being built is not given up for a preview.
+                    if jobs.apply_progress().is_none()
+                        && !jobs.is_running(&inputs, super::road_job::Purpose::Preview)
+                    {
                         jobs.start(inputs, super::road_job::Purpose::Preview);
                     }
                     return;

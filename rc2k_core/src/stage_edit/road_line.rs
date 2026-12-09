@@ -1408,8 +1408,9 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
 
 /// The share of a build the roads' preparation is.
 const PREPARING: f64 = 0.1;
-/// The share of a build the laying of the roads is (the rest is joining them).
-const LAYING: f64 = 0.8;
+/// The share the roads' joining (where they meet) is, and the laying of the roads.
+const JOINING: f64 = 0.3;
+const LAYING: f64 = 0.5;
 
 /// Why the main road's length is not one a stage has.
 fn main_length_problem(label: &str, length: f64) -> String {
@@ -1729,6 +1730,7 @@ pub(super) fn lay(
     let rise: Vec<f64> = along.iter().map(|&s| profile.at(s)).collect();
     let mut steepest = (0.0f64, 0.0f64);
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let mut grade = profile.slope(s).abs();
         if let Some(&next) = along.get(i + 1) {
             grade = grade.max(((rise[i + 1] - rise[i]) / (next - s)).abs());
@@ -1759,6 +1761,7 @@ pub(super) fn lay(
         .map(|i| in_ford[i].is_some_and(|f| fords[f].level - rise[i] >= WET_FROM))
         .collect();
     for i in 0..n {
+        work.along(i, n)?;
         if in_ford[i].is_some()
             && cross[i]
                 .sides
@@ -1790,6 +1793,7 @@ pub(super) fn lay(
         })
         .collect();
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let k = centre.bend(s);
         let side = usize::from(k < 0.0);
         let at_arc = zone_of[i].is_some_and(|a| {
@@ -1803,6 +1807,7 @@ pub(super) fn lay(
     // Beyond a junction's far mouth the ground on the inside of a sharp corner is no wider than where
     // the two legs' ground meet, so it widens again as the legs part.
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         if in_zone[i].is_some() {
             continue;
         }
@@ -1831,6 +1836,7 @@ pub(super) fn lay(
         }
     }
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
@@ -1852,6 +1858,7 @@ pub(super) fn lay(
     // ground is none, where the ground of the two legs meets, so that the road's inner edge keeps a
     // small arc of its own.
     for (i, &s) in along.iter().enumerate() {
+        work.along(i, n)?;
         let Some(a) = zone_of[i].map(|a| centre.arcs[a]) else {
             continue;
         };
@@ -1889,6 +1896,7 @@ pub(super) fn lay(
     let squares = Squares::new(&places);
     let mid: Vec<f64> = along.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
     for i in 0..n {
+        work.along(i, n)?;
         let reach_most = widest[i] + skirts[i];
         let least_between = 2.0 * (widest[i] + LEAST_GROUND) + 8.0;
         // The nearest other part of the road each side (the side the part lies on has the room cut).
@@ -1929,6 +1937,7 @@ pub(super) fn lay(
     }
     let mut ground = vec![[0.0f64; 2]; n];
     for i in 0..n {
+        work.along(i, n)?;
         for side in 0..2 {
             let (cap, why) = room[i][side];
             let inner = inner[i][side];
@@ -1969,6 +1978,7 @@ pub(super) fn lay(
             inner: &inner,
         },
         &mut ground,
+        work,
     )?;
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
@@ -1982,6 +1992,7 @@ pub(super) fn lay(
     let ground_look = road.from_above.map_or(road.ground, |a| a.0);
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
     for i in 0..n {
+        work.along(i, n)?;
         let a = side_of(ways[i]);
         let (mut inner_i, mut ground_i) = (inner[i], ground[i]);
         if let Some(z) = in_zone[i] {
@@ -2197,6 +2208,7 @@ fn clip_crossings(
     length: f64,
     cuts: &CutLines,
     ground: &mut [[f64; 2]],
+    work: &RoadWork,
 ) -> Result<(), EditError> {
     let CutLines {
         places,
@@ -2225,6 +2237,7 @@ fn clip_crossings(
     // The least length each side of each cut allows, and what limits it.
     let mut limit: Vec<[(f64, Option<usize>); 2]> = vec![[(f64::INFINITY, None); 2]; n];
     for i in 0..n {
+        work.along(i, n)?;
         let a = side_of(ways[i]);
         let mut seen: Vec<usize> = Vec::new();
         for j in squares.near(places[i], 2.0 * reach + 8.0) {
@@ -2447,16 +2460,19 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     let step = length / span as f64;
     let count = RUN_UP + span + RUN_OUT + 1;
     let mut ranges = laying_ranges(&preps, main, step);
+    work.window(PREPARING, PREPARING + JOINING);
     let junctions = if roads.len() > 1 || preps.iter().any(|p| !p.centre.mitres.is_empty()) {
         road_junction::plan(&mut preps, main, &mut ranges, work)?
     } else {
         road_junction::Junctions::none(1)
     };
-    work.reached(PREPARING)?;
+    work.reached(PREPARING + JOINING)?;
     let mut laid: Vec<Laid> = Vec::with_capacity(preps.len());
     let mut laid_faces = 0usize;
     for k in 0..preps.len() {
-        work.reached(PREPARING + LAYING * k as f64 / preps.len() as f64)?;
+        let share = |k: usize| PREPARING + JOINING + LAYING * k as f64 / preps.len() as f64;
+        work.reached(share(k))?;
+        work.window(share(k), share(k + 1));
         let (from, to, step) = ranges[k];
         let road_laid = lay(&preps[k], &junctions.plans[k], from, to, step, work)?;
         laid_faces += road_laid.faces.len();
@@ -2469,7 +2485,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         }
         laid.push(road_laid);
     }
-    work.reached(PREPARING + LAYING)?;
+    work.reached(PREPARING + JOINING + LAYING)?;
     // The rounded corners at the junctions' mouths and the junctions' hubs are laid as roads of their
     // own after the others.
     let roads = laid.len();
@@ -3141,6 +3157,39 @@ mod tests {
             started.elapsed().as_secs() < 5,
             "the refusals took too long"
         );
+    }
+
+    /// A smooth winding road of 266 km (which the build takes half a minute to find too near
+    /// itself) is stopped by a cancel while it is being laid, and its progress shows meanwhile.
+    #[test]
+    fn a_build_that_runs_long_is_stopped_by_a_cancel_and_shows_its_progress() {
+        let mut secondary = settings();
+        secondary.main = false;
+        let mut main = line(&[(-9000, -2000), (0, 2000), (9000, -2000)]);
+        let mut long = zigzag(5, 2);
+        for p in main.points.iter_mut().chain(long.points.iter_mut()) {
+            p.smooth = true;
+        }
+        let work = std::sync::Arc::new(RoadWork::new());
+        let job = {
+            let work = work.clone();
+            std::thread::spawn(move || {
+                let refs: Vec<(&Line, Road)> = vec![(&main, settings()), (&long, secondary)];
+                build_stage_with(&refs, &work).map(|_| ())
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let shown = work.progress();
+        let cancelled_at = std::time::Instant::now();
+        work.cancel();
+        let why = job.join().unwrap().unwrap_err();
+        assert!(super::super::road_work::was_cancelled(&why), "{why}");
+        assert!(
+            cancelled_at.elapsed() < std::time::Duration::from_secs(5),
+            "the cancel took {:?}",
+            cancelled_at.elapsed()
+        );
+        assert!(shown > 0.0, "no progress shown");
     }
 
     /// A road of 100 km (a zigzag across the box) is built, and a build that is cancelled ends
