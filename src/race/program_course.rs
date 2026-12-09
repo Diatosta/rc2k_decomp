@@ -321,6 +321,7 @@ pub fn edits_note(
 }
 
 /// `edits_note` in English: the editor's panels are in English.
+#[cfg(debug_ui)]
 pub fn edits_note_english(stages: &[StageInput]) -> Option<String> {
     edits_note_in(stages, |id| {
         rc2k_core::strings::own::text(id, None)
@@ -347,7 +348,8 @@ fn edits_note_in(stages: &[StageInput], text: impl Fn(u32) -> String) -> Option<
 }
 
 /// The line that names the mods whose edits the chosen course includes (in English), when a course
-/// is chosen and it includes some.
+/// is chosen and it includes some (for the editor's panels).
+#[cfg(debug_ui)]
 pub fn chosen_edits_note() -> Option<String> {
     let stages = state().chosen.as_ref()?.stages.clone();
     edits_note_english(&stages)
