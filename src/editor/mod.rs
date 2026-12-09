@@ -95,6 +95,7 @@ mod thumbs;
 mod tool_ui;
 #[cfg(debug_ui)]
 mod views;
+#[cfg(debug_ui)]
 mod wall_presets;
 
 #[cfg(debug_ui)]
