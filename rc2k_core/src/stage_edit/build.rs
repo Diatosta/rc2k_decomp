@@ -282,13 +282,79 @@ fn foot_of(image: &CourseImage, face: u32) -> Option<[[f64; 2]; 2]> {
 /// The feet of the upright `faces` strung into one line along them: where they stand, in order
 /// from one end of the wall to the other (a closed wall ends where it began). `None` when some
 /// face is not upright or the feet do not make one unbranched line (a wall that forks, or two
-/// walls apart).
+/// walls apart). The feet of end caps and fins (faces standing square across the wall) are left out.
 pub fn wall_foot_line(image: &CourseImage, faces: &[u32]) -> Option<Vec<[f64; 2]>> {
     let mut edges: Vec<[[f64; 2]; 2]> = Vec::new();
     for &f in faces {
         edges.push(foot_of(image, f)?);
     }
-    chain_edges(&edges)
+    chain_edges(&without_caps(edges))
+}
+
+/// The longest an end cap's foot is taken to be, in metres.
+const CAP_LONGEST: f64 = 5.0;
+/// How far from a right angle, as the cosine of the turn, a cap's foot may lie off the wall's.
+const CAP_SQUARE: f64 = 0.17;
+
+/// `edges` (feet of upright faces) without the feet of end caps and fins: an edge with a free end
+/// that stands square (within about ten degrees) across another edge it meets, and is no longer
+/// than that edge nor than `CAP_LONGEST`, is not the wall's foot but a face across it. Taken away
+/// one by one, so a cap on a cap goes too.
+fn without_caps(mut edges: Vec<[[f64; 2]; 2]>) -> Vec<[[f64; 2]; 2]> {
+    let key = |p: [f64; 2]| {
+        (
+            (p[0] * PLAN_MM).round() as i64,
+            (p[1] * PLAN_MM).round() as i64,
+        )
+    };
+    let length =
+        |e: &[[f64; 2]; 2]| ((e[1][0] - e[0][0]).powi(2) + (e[1][1] - e[0][1]).powi(2)).sqrt();
+    // An edge given twice (layers stacked on each other) counts once.
+    let mut seen: Vec<((i64, i64), (i64, i64))> = Vec::new();
+    edges.retain(|e| {
+        let (a, b) = (key(e[0]), key(e[1]));
+        let id = (a.min(b), a.max(b));
+        let new = !seen.contains(&id);
+        seen.push(id);
+        new
+    });
+    loop {
+        let touching = |at: (i64, i64)| {
+            edges
+                .iter()
+                .filter(|e| key(e[0]) == at || key(e[1]) == at)
+                .count()
+        };
+        let cap = edges.iter().position(|e| {
+            // The free end is the end only this edge has; the other end is where it meets the wall.
+            let (free, joined) = if touching(key(e[0])) == 1 {
+                (e[0], e[1])
+            } else if touching(key(e[1])) == 1 {
+                (e[1], e[0])
+            } else {
+                return false;
+            };
+            let across = [joined[0] - free[0], joined[1] - free[1]];
+            edges.iter().any(|w| {
+                if std::ptr::eq(w, e) || (key(w[0]) != key(joined) && key(w[1]) != key(joined)) {
+                    return false;
+                }
+                let other = if key(w[0]) == key(joined) { w[1] } else { w[0] };
+                let along = [other[0] - joined[0], other[1] - joined[1]];
+                let (a, b) = (length(e), length(w));
+                a > 0.0
+                    && b > 0.0
+                    && a <= b.min(CAP_LONGEST)
+                    && ((across[0] * along[0] + across[1] * along[1]) / (a * b)).abs() <= CAP_SQUARE
+            })
+        });
+        match cap {
+            Some(at) if edges.len() > 1 => {
+                edges.remove(at);
+            }
+            _ => return edges,
+        }
+    }
 }
 
 /// `edges` (pairs of places in metres) strung end to end into one line, edges joined where their
@@ -353,6 +419,73 @@ mod tests {
     use super::super::image::FACE;
     use super::super::image::tests::straight;
     use super::*;
+
+    /// An upright face over the foot from `a` to `b` (metres on the plan), 3 m high.
+    fn upright(image: &mut CourseImage, a: [f64; 2], b: [f64; 2]) -> u32 {
+        let unit = f64::from(UNIT);
+        let at = |p: [f64; 2], y: f64| {
+            [
+                (p[0] * unit) as i32,
+                (y * unit) as i32,
+                (p[1] * unit) as i32,
+            ]
+        };
+        let first = image.points.len() as u32;
+        image
+            .points
+            .extend([at(a, 3.0), at(b, 3.0), at(a, 0.0), at(b, 0.0)]);
+        let mut quad = [0u8; FACE];
+        for k in 0..4 {
+            super::super::image::set_dword(&mut quad, 4 + 4 * k, first + k as u32);
+        }
+        image.faces.push(quad);
+        image.faces.len() as u32 - 1
+    }
+
+    #[test]
+    fn a_walls_end_caps_and_fins_do_not_change_its_foot_line() {
+        let mut image = CourseImage {
+            header: [0; super::super::image::HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        // A bent wall of three faces, a cap across each end and a fin across its middle.
+        let wall = [
+            upright(&mut image, [0.0, 0.0], [10.0, 0.0]),
+            upright(&mut image, [10.0, 0.0], [20.0, 2.0]),
+            upright(&mut image, [20.0, 2.0], [30.0, 2.0]),
+        ];
+        let caps = [
+            upright(&mut image, [0.0, 0.0], [0.0, 3.0]),
+            upright(&mut image, [30.0, 2.0], [30.0, 5.0]),
+            upright(&mut image, [10.0, 0.0], [10.0, -3.0]),
+        ];
+        let plain = wall_foot_line(&image, &wall).unwrap();
+        assert_eq!(plain.len(), 4);
+        let all: Vec<u32> = wall.iter().chain(&caps).copied().collect();
+        let with = wall_foot_line(&image, &all).unwrap();
+        let ends = |line: &[[f64; 2]]| [line[0], line[line.len() - 1]];
+        let mut a = ends(&plain);
+        let mut b = ends(&with);
+        a.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        b.sort_by(|p, q| p[0].total_cmp(&q[0]));
+        assert_eq!(with.len(), 4);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn a_long_leg_at_a_right_angle_is_a_wall_not_a_cap() {
+        let mut image = CourseImage {
+            header: [0; super::super::image::HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        let faces = [
+            upright(&mut image, [0.0, 0.0], [10.0, 0.0]),
+            upright(&mut image, [10.0, 0.0], [10.0, 10.0]),
+        ];
+        assert_eq!(wall_foot_line(&image, &faces).unwrap().len(), 3);
+    }
 
     fn ground_look() -> Look {
         Look {
