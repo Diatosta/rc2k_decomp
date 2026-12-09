@@ -176,16 +176,43 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
     wants_edits.0 || wants_edits.1 || parts.light
 }
 
+/// The most faces the mode's light command takes picked at once.
+const MOST_PICKED: usize = 12;
+
+/// The faces picked and the mode asked to light their corners.
+fn ask_light(editor: &mut Editor, faces: Vec<u32>, edit: LightEdit) {
+    editor.mode = Mode::Faces;
+    editor.selected = faces.into_iter().collect();
+    super::mod_overlays::note_selection(editor);
+    editor.ask_mode(match edit {
+        LightEdit::Set(value) => HostEditIn::LightTo(value),
+        LightEdit::Step(by) => HostEditIn::LightStep(by),
+    });
+}
+
+/// The next dozen faces of a light gift the mode has not yet been asked for, once the mode has
+/// answered the one before (called every frame).
+pub(super) fn next_light_chunk(editor: &mut Editor) {
+    if editor.paint.pending_light.is_empty()
+        || !editor.modes.requests.is_empty()
+        || editor.settling.is_some()
+        || !super::program::course_is_current(editor)
+    {
+        return;
+    }
+    let (faces, edit) = editor.paint.pending_light.remove(0);
+    ask_light(editor, faces, edit);
+}
+
 /// The light of the corners of `faces` set or stepped, in every face that uses them.
 fn light(editor: &mut Editor, faces: &[u32], edit: LightEdit) -> bool {
     if editor.mode_takes(HostEdits::LIGHT) {
-        // The mode lights the corners picked: the faces are the pick.
-        editor.mode = Mode::Faces;
-        editor.selected = faces.iter().copied().collect();
-        editor.ask_mode(match edit {
-            LightEdit::Set(value) => HostEditIn::LightTo(value),
-            LightEdit::Step(by) => HostEditIn::LightStep(by),
-        });
+        // The mode lights the corners of the faces picked, a dozen at most: a longer list goes in
+        // dozens, one after the other (`next_light_chunk`), each a step of the mode's document.
+        let mut chunks = faces.chunks(MOST_PICKED).map(<[u32]>::to_vec);
+        let first = chunks.next().unwrap_or_default();
+        editor.paint.pending_light = chunks.map(|c| (c, edit)).collect();
+        ask_light(editor, first, edit);
         return true;
     }
     if editor.program_looks_refused("the corner lights of this course cannot be changed here") {

@@ -99,6 +99,8 @@ pub struct PaintTool {
     /// What the hover was found for: the mouse, the course's revision and the brush's radius (the
     /// search runs over the whole course, so it is made again only when one of them changed).
     found_for: Option<([f32; 2], u32, f32)>,
+    /// Light gifts in a mode's course not yet asked for: a dozen faces each, with the edit.
+    pub pending_light: Vec<(Vec<u32>, rc2k_core::stage_edit::light::LightEdit)>,
     /// The faces the brush would touch where it hovers.
     preview: Vec<u32>,
 }
@@ -116,6 +118,7 @@ impl Default for PaintTool {
             going: None,
             hover: None,
             found_for: None,
+            pending_light: Vec::new(),
             preview: Vec::new(),
         }
     }
@@ -127,6 +130,7 @@ impl PaintTool {
         self.going = None;
         self.hover = None;
         self.found_for = None;
+        self.pending_light.clear();
         self.preview.clear();
         self.taken = None;
         self.armed = false;
@@ -183,6 +187,7 @@ fn under(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<Hover> {
 /// begins a stroke (X held), takes a look (I held) or gives it (the eyedropper up). True when the
 /// frame's mouse work was taken here and the editor's own must not run.
 pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
+    super::give::next_light_chunk(editor);
     let painting = is_down(PAINT_KEY) && !ui.io().key_ctrl();
     let taking = is_down(TAKE_KEY) && !ui.io().key_ctrl();
     if (painting || taking) && !editor.paint.open {

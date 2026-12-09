@@ -699,7 +699,7 @@ look (*picture*, *lay*, *light*, *switches*; the switches start unticked so that
 Each gift is one undo step (the picture, lay, switches and the light together). Ctrl+T, the New face tool's "Copy the picked face's look"
 and this are one code: Ctrl+T is the eyedropper's gift with only the picture ticked. A picture over a face's own stays unless *picture* and
 *lay* are both given. In a mod's mode the lay is given with the picture only, the light is given as the average of the taken face's four
-corners (the faces end up selected, as the Light section needs), and the repeat and mirror of a mod's own texture entries are not carried.
+corners (the faces end up selected, as the Light section needs), and the repeat and mirror of a mod's own texture entries are not carried. The mode's light command takes a dozen picked faces at most, so a light gift (a Lighten or Darken stroke, or the light of a look) over more faces is asked a dozen at a time, one after the other as each rebuild ends, each a step of the document; the faces end up selected. A mode's course is rebuilt after each gift by the mod's program, which takes the time any entry of the document takes (about a second on a quiet machine).
 
 **Paint mode (hold X).** Hold X and press the left button over the course, then sweep: a ring shows the brush (a sphere of the chosen radius
 on the face under the mouse, 0.5 to 100 m; the wheel sets it while X is held, Shift and the wheel in finer steps) and the faces it will

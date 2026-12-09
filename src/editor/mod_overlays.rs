@@ -197,6 +197,14 @@ impl ModOverlays {
     }
 }
 
+/// The selection counted again at once: a selection the editor itself set (a gift to faces) is seen
+/// by the programs asked in the same frame.
+pub(super) fn note_selection(editor: &mut Editor) {
+    let mut state = std::mem::take(&mut editor.mod_overlays);
+    state.watch_selection(editor);
+    editor.mod_overlays = state;
+}
+
 /// The mod overlays for the frame: the ones switched on are asked for if their drawing is not good
 /// any more, then drawn under the windows.
 pub(super) fn draw(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut Editor) {
