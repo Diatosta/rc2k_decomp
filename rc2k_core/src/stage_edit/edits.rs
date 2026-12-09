@@ -920,8 +920,10 @@ impl EditList {
              # whose look changes (checked by the look the file has), and faces and points added\n\
              # after the file's own.\n",
         );
-        // Serialising plain numbers cannot fail.
-        text.push_str(&toml::to_string(&file).unwrap_or_default());
+        text.push_str(
+            &toml::to_string(&file)
+                .map_err(|e| EditError::new(format!("the edit list cannot be written: {e}")))?,
+        );
         Ok(text)
     }
 

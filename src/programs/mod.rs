@@ -8,12 +8,7 @@
 //! An instance of a program lives as long as the session: it is made once, its `rc2k_init` names the
 //! handlers it registers, and the game calls those as often as it has a moment for them. Each call
 //! has its own budget of instructions and of time; the player's cancel ends the call that is running.
-//! Nothing of a program runs during a race.
-
-#![allow(
-    dead_code,
-    reason = "the HUD and menu lanes make the interface calls; only the host, its notices and its watch are wired"
-)]
+//! A program's calls run on the worker thread, also during a race (the mods' HUD pieces, `hud`).
 
 pub(crate) mod answers;
 pub(crate) mod cache;

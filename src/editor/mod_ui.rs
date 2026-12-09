@@ -902,13 +902,16 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
                 match super::document_file::load(editor) {
                     Ok(done) => editor.message = format!("{}: {done}", available.mod_name),
                     Err(why) => editor.refuse(format!(
-                        "{}: the document's files are not read, it starts empty: {why}",
+                        "{}: the document's files are not read, it starts empty and is not saved: {why}",
                         available.mod_name
                     )),
                 }
                 if let Err(why) = super::document_file::load_lines(editor) {
+                    if let Some(open) = editor.modes.open.as_mut() {
+                        open.unread.get_or_insert_with(|| why.clone());
+                    }
                     editor.refuse(format!(
-                        "{}: the lines are not read, there are none: {why}",
+                        "{}: the lines are not read, there are none and they are not saved: {why}",
                         available.mod_name
                     ));
                 }

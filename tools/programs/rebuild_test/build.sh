@@ -4,7 +4,7 @@
 # is also copied to ../markers/mod/programs/stage_course.wasm, the markers sample's course source.
 set -e
 cd "$(dirname "$0")"
-TARGET=${CARGO_TARGET_DIR:-/mnt/discoIII/rc2k_targets/rebuild_wasm}
+TARGET=${CARGO_TARGET_DIR:-$PWD/../../../target/mods_wasm/rebuild_test}
 for pair in builder:rebuild_builder interface:rebuild_modes; do
   feature=${pair%%:*}; out=${pair##*:}
   CARGO_TARGET_DIR=$TARGET cargo +1.100.0 build -j4 --release --target wasm32-unknown-unknown --features $feature

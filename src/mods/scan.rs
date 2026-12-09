@@ -35,6 +35,10 @@ pub struct Archive {
     entries: HashMap<String, zip::Entry>,
 }
 
+/// What an archive's read says of a file it does not have (the one reason a read failing is no
+/// fault: the mod simply has no such file).
+pub const NO_SUCH_FILE: &str = "holds no such file";
+
 impl Archive {
     /// The directory of the archive at `path`.
     fn open(path: &Path) -> Result<Archive, String> {
@@ -89,7 +93,7 @@ impl Archive {
     fn read_up_to(&self, wanted: &[u8], head: Option<usize>) -> Result<Vec<u8>, String> {
         let entry = key(wanted)
             .and_then(|k| self.entries.get(&k))
-            .ok_or_else(|| format!("{} holds no such file", self.path.display()))?;
+            .ok_or_else(|| format!("{} {NO_SUCH_FILE}", self.path.display()))?;
         let io = |e: std::io::Error| format!("{} cannot be read: {e}", self.path.display());
         let mut file = std::fs::File::open(&self.path).map_err(io)?;
         file.seek(SeekFrom::Start(entry.header_at)).map_err(io)?;

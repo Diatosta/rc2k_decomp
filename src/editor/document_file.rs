@@ -60,7 +60,8 @@ fn read_mods_own(mod_id: &str, template: &str, target: &str) -> Result<Option<St
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|_| format!("{file} is not UTF-8 text")),
-            Err(_) => Ok(None),
+            Err(why) if why.contains(crate::mods::NO_SUCH_FILE) => Ok(None),
+            Err(why) => Err(format!("{file}: {why}")),
         },
         Err(_) => Ok(None),
     }
@@ -233,12 +234,22 @@ pub fn load(editor: &mut Editor) -> Result<String, String> {
         return Err("no mode is open".into());
     };
     let schema = open.document.schema().clone();
-    let found = read_documents(&open.mod_id, &open.target, &open.spec, &schema)?;
+    let found = match read_documents(&open.mod_id, &open.target, &open.spec, &schema) {
+        Ok(found) => found,
+        Err(why) => {
+            open.unread = Some(why.clone());
+            return Err(why);
+        }
+    };
+    // All of the documents or none: a failure on a later one puts the first back.
+    let before = open.document.clone();
     let mut count = 0;
     for (name, entries) in &found {
-        open.document
-            .load_document(name, entries, &faces)
-            .map_err(|e| e.0)?;
+        if let Err(e) = open.document.load_document(name, entries, &faces) {
+            open.document = before;
+            open.unread = Some(e.0.clone());
+            return Err(e.0);
+        }
         count += entries.len();
     }
     Ok(format!("{count} entries read from the mod's files"))
@@ -257,6 +268,11 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
     let Some(open) = editor.modes.open.as_mut() else {
         return Err("no mode is open".into());
     };
+    if let Some(why) = &open.unread {
+        return Err(format!(
+            "the mod's files were not read when the mode opened, so nothing is written over them: {why}"
+        ));
+    }
     let (mod_id, target, mode) = (
         open.mod_id.clone(),
         open.target.clone(),

@@ -87,6 +87,7 @@ impl CornerGraph {
     /// ground's own boundary or where more than two faces meet at an edge included: such a corner
     /// has no edges to follow, so a way to or from it is the straight line. For a one-off wall,
     /// which stands on any corner.
+    #[cfg(test)]
     pub fn with_loose_corners(
         image: &CourseImage,
         users: &PointUsers,
@@ -158,6 +159,7 @@ impl CornerGraph {
 
     /// Every corner within `reach` metres, on the ground plan (height ignored), of the stretch from
     /// `from` to `to`: the candidates for `nearest_to_ray`, which then weighs the heights.
+    #[cfg(test)]
     pub fn corners_along(&self, from: [f64; 2], to: [f64; 2], reach: f64) -> Vec<u32> {
         let (low, high) = (
             cell([from[0].min(to[0]) - reach, from[1].min(to[1]) - reach]),

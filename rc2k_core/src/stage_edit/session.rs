@@ -306,6 +306,7 @@ impl Session {
     }
 
     /// Whether a point is somewhere other than the stage's file has it.
+    #[cfg(test)]
     pub fn is_moved(&self, point: u32) -> bool {
         self.list.moved.contains_key(&point)
     }

@@ -12,7 +12,6 @@
 //! while it works (`entries`); the course has one table of at most 1024 textures. The route is one
 //! chain of checkpoints from the first stage's start to the last stage's finish.
 
-pub mod cache;
 pub mod calls;
 pub mod closure;
 pub mod doc_entries;
@@ -26,19 +25,14 @@ pub mod join_frame;
 pub mod joins;
 pub mod laying;
 pub mod layout;
-pub mod locate;
 pub mod over_stage;
 pub mod prefs;
 pub mod program;
 pub mod put_objects;
 pub mod rally_map;
-pub mod reference;
 pub mod road;
 pub mod road_map;
 pub mod sculpt_edit;
-pub mod selection;
-pub mod view;
-pub mod wear;
 
 pub(crate) use rc2k_roadkit::RoadPoint;
 pub(crate) use rc2k_roadkit::cut::CUT_FROM;
@@ -1575,61 +1569,12 @@ pub(crate) mod tests {
         assert_eq!(image.faces[calls_left[0]][0x26], 2);
     }
 
-    /// Three stages' files a rally is built from.
-    pub(crate) fn sample_rally() -> Vec<StageFiles> {
-        vec![
-            fenced_stage(41, 6, -1200),
-            fenced_stage(42, 7, -1100),
-            fenced_stage(43, 6, -1300),
-        ]
-    }
-
     /// Every object kind the files name reaching 2 m.
     pub(crate) fn flat(files: &[StageFiles]) -> ModelReaches {
         prefs::object_kinds(files)
             .into_iter()
             .map(|k| (k, 2.0))
             .collect()
-    }
-
-    #[test]
-    fn a_place_is_found_in_the_stages_own_files() {
-        let files = [
-            stage(41, 6, -1200),
-            stage(42, 7, -1100),
-            stage(43, 6, -1300),
-        ];
-        let built = build_rally(&files, Direction::Forward, "", &flat(&files)).unwrap();
-        let locator = locate::Locator::new(&built).unwrap();
-        // The end of stage 41: the faces there are its own, and the join is the one to stage 42.
-        let end = locator.route_place(built.report.stages[0].last_checkpoint);
-        let spot = locator.spot_at(end).unwrap();
-        assert_eq!(spot.stages, [41, 42]);
-        assert!(
-            spot.metres[0].abs() < 1.0 && spot.metres[1] > 100.0,
-            "{spot:?}"
-        );
-        let found = locator.near(end, 5);
-        assert!(!found.is_empty());
-        let image = CourseImage::parse(&files[0].course).unwrap();
-        for f in found.iter().filter(|f| f.stage == 41) {
-            // The number is the face's in the stage's file, and its type byte the file's.
-            assert_eq!(image.faces[f.face as usize][1], f.kind);
-        }
-        let first = found.iter().find(|f| f.stage == 41).unwrap();
-        let entry = locator.face_entry(first, false);
-        assert!(
-            entry.starts_with("[[join]]\nstages = [41, 42]\n[[join.cut]]\nstage = 41\nface = ")
-        );
-        // What it writes is a file the builder takes: the face is then cut.
-        let again = build_rally(&files, Direction::Forward, &entry, &flat(&files)).unwrap();
-        assert_ne!(again.course.file(), built.course.file());
-        let run = locator.run_entry(&spot);
-        assert!(
-            run.contains("[[join.run]]\nstage = 41\n") && run.contains("from = 0.0\nto = 20.0\n"),
-            "{run}"
-        );
-        assert!(joins::plan(&run, &[], &[], Direction::Forward).is_ok());
     }
 
     #[test]
