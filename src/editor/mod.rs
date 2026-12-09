@@ -73,6 +73,7 @@ mod probe;
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;
+pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
 #[cfg(debug_ui)]

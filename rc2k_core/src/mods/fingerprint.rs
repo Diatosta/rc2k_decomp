@@ -50,11 +50,12 @@ const REFERENCE_LIST_ENDING: &str = ".views.toml";
 /// The folder of what the stage editor keeps for the courses a mod's modes build.
 const EDITOR_FOLDER: &str = "editor/";
 
-/// Whether `key` is one of the stage editor's lists of reference pictures: the pictures the editor
-/// draws behind a stage to trace over, which neither the game nor a mod's program ever reads
-/// (`programs::reads` allows none of these names). It is named by its exact places, so that no
+/// Whether `key` is one of the stage editor's older lists of reference pictures (kept in a mod before
+/// they were moved to the player's machine, `stage_edit::reference_store`): neither the game nor a
+/// mod's program ever reads one (`programs::reads` allows none of these names), and a mod may no
+/// longer hold one (`mods::stage::files_problem`); a list still found is left out of the fingerprints. It is named by its exact places, so that no
 /// other file of a stage is taken for one.
-fn is_reference_list(key: &str) -> bool {
+pub(super) fn is_reference_list(key: &str) -> bool {
     let of_a_stage = key
         .strip_prefix(super::stage::FOLDER)
         .and_then(|rest| rest.split_once('/'))

@@ -14,9 +14,7 @@ every file here can also be written by hand. The sample mod `mods/sample_track` 
 | A stage of the mod: a new course driven as one of the game's 36 stages (its base) | `stages/<id>/` |
 | An edit of a game stage: faces taken away, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
 | Sections for a game stage | `srclvls/level<NN>/sections.toml`, `<name>.look` |
-| The editor's reference pictures of a stage of the mod | `stages/<id>/views.toml` |
 | The editor's lines of a stage of the mod | `stage_lines/<id>/lines.base`, `lines.toml` |
-| The editor's reference pictures of a game stage | `srclvls/level<NN>/cdat00c.views.toml` |
 
 `<NN>` is the game stage's course number in two digits (`21` .. `26`, `31` .. `36`, `41` .. `46`, `51` .. `56`,
 `61` .. `66`, `71` .. `76`). All of these files belong to the mod's data files, so they are part of its fingerprint: a
@@ -56,7 +54,6 @@ is the stage's own, and what the files below lay over the base.
 | `cdat00c` | yes | The course, in the game's own file format. |
 | `localdat` | no | Settings laid over the base stage's. |
 | `map.sq` | no | The stage's own route map. |
-| `views.toml` | no | The stage editor's reference pictures of the stage (the game never reads it). |
 | `sections.toml` | no | The sections. |
 | `<name>.look` | no | A look a section names. |
 | `tx0902.pcx` .. `tx0988.pcx` | no | The stage's own pictures. |
@@ -64,7 +61,7 @@ is the stage's own, and what the files below lay over the base.
 Any other file inside `stages/<id>/` refuses the whole mod. The words:
 
 - A file that is none of the above:
-  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, views.toml, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
+  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
 - A file directly in `stages/`:
   `stages/y.txt is not inside a stage's folder (stages/<name>/...)`
 - The folder has no manifest:
@@ -587,8 +584,16 @@ never written).
 - Lines of a stage, `stage_lines/<id>/lines.base` and `lines.toml`: with the course, when the stage has lines. Not by
   hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
   (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
-- Reference pictures of a game stage, `srclvls/level<NN>/cdat00c.views.toml`: with the edits, when the list of pictures
-  changed. By hand: yes, `format = 1`, then `[[reference]]` entries.
+- Reference pictures are not written into a mod at all: they may hold personal things, so the editor keeps the list and
+  copies of the pictures on your machine, in `var/editor/reference/<mod id>/<place>/` (`references.toml` and the
+  picture files; the place is `stage-<id>`, `level<NN>` or `course-<mode>-<target>`; `game` stands for no mod). A
+  `views.toml` (`stages/<id>/views.toml`, `srclvls/level<NN>/cdat00c.views.toml`, `editor/<mode>/<target>.views.toml`)
+  found in a mod is a refusal: ``<key> is a list of reference pictures, which are kept on the player's machine and not
+  in a mod (they may hold personal things): open the stage in the stage editor, which moves it to
+  var/editor/reference, or take the file out``. The program moves such a list out of a mod's folder by itself when it
+  scans the mods (and the editor does when it opens the stage): the list moves and its pictures are copied there (a list already there is never overwritten: the mod's is saved beside it as `references-from-mod.toml`; a
+  picture that cannot be read is named in the editor's message) and takes the file out of the mod. A picture that
+  lay inside the mod's folder is copied, not moved: take the original out before the mod is shared.
 
 The `mod.toml` the editor makes is:
 
