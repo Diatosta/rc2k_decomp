@@ -97,6 +97,34 @@ the game; both are listed.
 | built-in table | Data that was inside the original program and is now Rust source ([Built-in tables](Built-in-tables)). |
 | u8, u16, u32, i32, f32 | Unsigned 8-, 16- and 32-bit numbers, a signed 32-bit number, a 32-bit float; all little-endian. |
 
+## Mods
+
+| Word | Meaning |
+| --- | --- |
+| mod | A folder or a `.zip` in `mods` whose files stand in for the game's and add to it: [Modding](Modding). |
+| manifest | A mod's `mod.toml`: its id, name, version and what it declares. |
+| id | A mod's name in files: its folder's name. Content of a mod is `modid:name`, an added model or picture `modid/name`. |
+| look | A file that is only drawn or heard: a texture, a sound, a film. It does not change how the game plays. |
+| behaviour | A file that changes how the game plays: a course, a car, a table, a scenery model, any file not known to be a look. |
+| fingerprint | The hash of a mod's behaviour files. Replays, saved games, records and network games tell mods apart by it. |
+| in force | Switched on, accepted, and with every mod it needs in force. |
+| refused | Not accepted by the checks: the whole mod is off, with a reason. |
+| variant | A folder of a mod whose files are used while a setting of the mod has a value. |
+| stage of a mod | A folder `stages/<id>/` with a course of its own, driven as one of the game's stages (its base). |
+| edit list | A file of changes to one of the game's stages: faces taken away, points moved, faces and objects added. |
+| section | A stretch of a stage with its own look and its own time. |
+| look file | The settings of a section: sky, light, fog, weather (`<name>.look`). |
+| asset pack | A mod of added models and pictures for stages to use. |
+| drive | A course a program builds from six stages, raced as one stage. |
+| program | A WebAssembly module of a mod, run in a sandbox. |
+| course builder | A program that builds a course. It is play: its module is in the fingerprint. |
+| interface program | A program that draws HUD, adds menu entries or an editor mode. It is presentation: not in the fingerprint. |
+| handler | A number a program gives one of the things it can be called for. |
+| piece | A part of the HUD an interface program draws, listed in the manifest. |
+| place | A named list of the menus a program may add entries to. |
+| editor mode | A mode of the stage editor that a program brings, with a document of its own. |
+| document | The entries an editor mode keeps for one target, saved as a file. |
+
 ## Sound
 
 | Word | Meaning |
