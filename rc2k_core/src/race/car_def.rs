@@ -276,10 +276,8 @@ impl CarPatch {
                 "the file is named by the car's number, 00 to 33, e.g. cars/07.toml".into(),
             ));
         }
-        let raw: Raw = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            fail(message.lines().next().unwrap_or(message).to_owned())
-        })?;
+        let raw: Raw =
+            toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
         if edits.is_empty() {
             return Err(fail(
@@ -414,10 +412,8 @@ impl NewCar {
                  cars/my_rally_car.toml"
             )));
         }
-        let raw: RawNew = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            fail(message.lines().next().unwrap_or(message).to_owned())
-        })?;
+        let raw: RawNew =
+            toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.car.name;
         if name.is_empty()
             || name.len() > NAME_LENGTH
@@ -446,7 +442,7 @@ impl NewCar {
             })
         {
             return Err(fail(format!(
-                "car.description: at most {DESCRIPTION_LINES} lines of at most {DESCRIPTION_WIDTH}                  printable ASCII characters"
+                "car.description: at most {DESCRIPTION_LINES} lines of at most {DESCRIPTION_WIDTH} printable ASCII characters"
             )));
         }
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;

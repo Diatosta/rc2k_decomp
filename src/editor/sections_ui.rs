@@ -610,7 +610,7 @@ fn list_saved_mod(editor: &mut Editor) {
                 id,
                 archive: false,
                 race_uses: false,
-                why: "the race does not read it yet: switch the mod on in the advanced options (the game sees it when the editor is closed)".to_owned(),
+                why: "the race does not read it yet: switch the mod on in the options menu's mods page (the game sees it when the editor is closed)".to_owned(),
             },
             count,
         }),

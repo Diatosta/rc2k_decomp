@@ -294,8 +294,8 @@ impl References {
         Ok(Self { items })
     }
 
-    /// The file's text.
-    pub fn to_text(&self) -> String {
+    /// The file's text. Refused when it cannot be written (the file is then left as it is).
+    pub fn to_text(&self) -> Result<String, EditError> {
         let file = FileText {
             format: FORMAT,
             reference: self
@@ -315,7 +315,8 @@ impl References {
                 })
                 .collect(),
         };
-        toml::to_string(&file).unwrap_or_default()
+        toml::to_string(&file)
+            .map_err(|e| EditError::new(format!("the reference pictures cannot be written: {e}")))
     }
 }
 
@@ -404,7 +405,7 @@ mod tests {
         top.opacity = 0.6;
         let front = list.entry(Side::Front, [0.0, 50.0]);
         front.visible = false;
-        let text = list.to_text();
+        let text = list.to_text().unwrap();
         assert_eq!(References::parse(&text), Ok(list));
     }
 
@@ -474,12 +475,12 @@ mod tests {
         let read = References::parse(old).unwrap();
         let top = read.get(Side::Top).unwrap();
         assert!(!top.behind && !top.perspective && top.depth == 0.0);
-        assert!(!read.to_text().contains("behind"));
+        assert!(!read.to_text().unwrap().contains("behind"));
         let mut list = References::default();
         let r = list.entry(Side::Right, [3.0, 4.0]);
         r.path = "a.png".to_owned();
         (r.behind, r.perspective, r.depth) = (true, true, -12.5);
-        assert_eq!(References::parse(&list.to_text()), Ok(list));
+        assert_eq!(References::parse(&list.to_text().unwrap()), Ok(list));
     }
 
     #[test]

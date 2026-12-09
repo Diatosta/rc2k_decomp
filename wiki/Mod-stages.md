@@ -14,6 +14,7 @@ every file here can also be written by hand. The sample mod `mods/sample_track` 
 | A stage of the mod: a new course driven as one of the game's 36 stages (its base) | `stages/<id>/` |
 | An edit of a game stage: faces taken away, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
 | Sections for a game stage | `srclvls/level<NN>/sections.toml`, `<name>.look` |
+| The editor's reference pictures of a stage of the mod | `stages/<id>/views.toml` |
 | The editor's lines of a stage of the mod | `stage_lines/<id>/lines.base`, `lines.toml` |
 | The editor's reference pictures of a game stage | `srclvls/level<NN>/cdat00c.views.toml` |
 
@@ -55,15 +56,15 @@ is the stage's own, and what the files below lay over the base.
 | `cdat00c` | yes | The course, in the game's own file format. |
 | `localdat` | no | Settings laid over the base stage's. |
 | `map.sq` | no | The stage's own route map. |
+| `views.toml` | no | The stage editor's reference pictures of the stage (the game never reads it). |
 | `sections.toml` | no | The sections. |
 | `<name>.look` | no | A look a section names. |
 | `tx0902.pcx` .. `tx0988.pcx` | no | The stage's own pictures. |
 
-Any other file inside `stages/<id>/` refuses the whole mod. `views.toml` is not one of the allowed files, so a
-`views.toml` in a stage's folder is refused like any other. The words:
+Any other file inside `stages/<id>/` refuses the whole mod. The words:
 
 - A file that is none of the above:
-  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
+  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, views.toml, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
 - A file directly in `stages/`:
   `stages/y.txt is not inside a stage's folder (stages/<name>/...)`
 - The folder has no manifest:

@@ -10,6 +10,11 @@ use rc2k_core::stage_edit::edits::{EditList, file_name};
 use rc2k_core::stage_edit::line_sidecar::Sidecar;
 use rc2k_core::stage_edit::mod_folder::manifest_text;
 use std::path::PathBuf;
+
+/// A file written whole or not at all, so an interrupted save leaves the old file and not a cut one.
+fn write_atomic(path: &std::path::Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    crate::files::write_file::write_whole_atomic(path, bytes.as_ref())
+}
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether a file of a mod was written or taken away since the mods were last read.
@@ -86,7 +91,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
         }
     } else {
         std::fs::create_dir_all(&folder)
-            .and_then(|()| std::fs::write(&manifest, manifest_text(&id)))
+            .and_then(|()| write_atomic(&manifest, manifest_text(&id)))
             .map_err(|e| format!("mods/{id} cannot be made: {e}"))?;
         made = true;
     }
@@ -101,7 +106,7 @@ pub(super) fn open_mod(mod_id: &str) -> Result<Opened, String> {
 /// What the player is told after a save, about when the game sees it.
 fn seen_note(made: bool) -> &'static str {
     if made {
-        " (a new mod: switch it on in the advanced options; the game sees it when the editor is closed)"
+        " (a new mod: switch it on in the options menu's mods page; the game sees it when the editor is closed)"
     } else {
         " (the game sees it when the editor is closed)"
     }
@@ -126,7 +131,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     let parent = file.parent().ok_or("the edit list has no folder")?;
     let text = list.to_text_with(&crate::mods::assets()).map_err(|e| e.0)?;
     std::fs::create_dir_all(parent)
-        .and_then(|()| std::fs::write(&file, text))
+        .and_then(|()| write_atomic(&file, text))
         .map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
@@ -175,7 +180,6 @@ pub fn save_stage(
         ));
     }
     std::fs::create_dir_all(&stage_folder)
-        .and_then(|()| std::fs::write(stage_folder.join(stage::COURSE), course))
         .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
     // A manifest the player wrote by hand is kept unless what it says differs from the editor's.
     let manifest_file = stage_folder.join(stage::MANIFEST);
@@ -183,15 +187,20 @@ pub fn save_stage(
         .ok()
         .and_then(|text| StageDef::parse(&id, name, &text).ok());
     if held.as_ref() != Some(&wanted) {
-        std::fs::write(&manifest_file, manifest)
+        write_atomic(&manifest_file, manifest)
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
     }
     write_lines(&folder.join(LINES_FOLDER).join(name), lines)?;
     if let Some(map) = map {
         // The stage's own route map (a stage with none is shown the base stage's).
         let file = stage_folder.join(stage::MAP);
-        std::fs::write(&file, map).map_err(|e| format!("{}: {e}", file.display()))?;
+        write_atomic(&file, map).map_err(|e| format!("{}: {e}", file.display()))?;
     }
+    // The course goes last: the lines and the manifest are those that pair with it, so a save that
+    // stops earlier leaves the old course with its old lines, never a new course with old lines
+    // (which applying again would double).
+    let course_file = stage_folder.join(stage::COURSE);
+    write_atomic(&course_file, course).map_err(|e| format!("{}: {e}", course_file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
         "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}{}",
@@ -240,18 +249,18 @@ pub fn save_details(
         ));
     }
     let file = stage_folder.join(stage::MANIFEST);
-    std::fs::write(&file, manifest).map_err(|e| format!("{}: {e}", file.display()))?;
+    write_atomic(&file, manifest).map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!("saved the details of the stage {id}:{name}"))
 }
 
-/// What the lines of a stage are kept in, apart from its course: the course without what they made
-/// and a file that has the edit list over it, after a first line with the check number of the stage's
-/// course.
-/// The folder of the mod they are in (a stage's own folder takes only the files of a stage), by
-/// the stage's name.
+/// The folder of the mod the lines of a stage are kept in (a stage's own folder takes only the
+/// files of a stage), by the stage's name.
 const LINES_FOLDER: &str = "stage_lines";
+/// The course without what the lines made (the lines of a stage are kept apart from it).
 const LINES_BASE: &str = "lines.base";
+/// The file that has the edit list over it, after a first line with the check number of the stage's
+/// course.
 const LINES_FILE: &str = "lines.toml";
 
 /// The lines of a stage written into its folder, or an earlier pair taken away when there are none.
@@ -268,8 +277,8 @@ fn write_lines(stage_folder: &std::path::Path, lines: Option<&Sidecar>) -> Resul
     // The first line is the check number of the course the pair goes with; the rest is the list.
     let text = format!("# check {}\n{}", side.check, side.list);
     std::fs::create_dir_all(stage_folder)
-        .and_then(|()| std::fs::write(&base, &side.base))
-        .and_then(|()| std::fs::write(&file, text))
+        .and_then(|()| write_atomic(&base, &side.base))
+        .and_then(|()| write_atomic(&file, text))
         .map_err(|e| format!("{}: {e}", stage_folder.display()))
 }
 
@@ -338,7 +347,7 @@ pub fn save_stage_picture(
         ));
     }
     let file = stage_folder.join(stage::picture_file(number));
-    std::fs::write(&file, pcx).map_err(|e| format!("{}: {e}", file.display()))?;
+    write_atomic(&file, pcx).map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -406,7 +415,7 @@ pub fn save_sections(
     };
     let write = |file: &str, bytes: &[u8]| -> Result<(), String> {
         let path = stage_folder.join(file);
-        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+        write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
     };
     let line = match saved {
         Some(saved) => {

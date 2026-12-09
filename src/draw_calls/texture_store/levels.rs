@@ -72,7 +72,9 @@ pub(super) fn new_level_id(surface: usize) -> TextureId {
 /// Nothing may write the level, nor let it go, while the slice lives: a noted texture is read
 /// only until the noted drawing is flushed, which locking or releasing it does first.
 pub unsafe fn level_bytes<'a>(id: TextureId) -> Option<&'a [u8]> {
-    let memory = LEVELS_MEMORY.lock().unwrap();
+    let memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let level = memory
         .get(id.surface as usize)?
         .as_ref()
@@ -86,7 +88,9 @@ pub unsafe fn level_bytes<'a>(id: TextureId) -> Option<&'a [u8]> {
 /// A copy of level `id`'s pixels as they are now (its raw bytes, as `level_bytes` reads them),
 /// made under the levels' lock: `None` when the level is gone.
 pub fn level_copy(id: TextureId) -> Option<Vec<u8>> {
-    let memory = LEVELS_MEMORY.lock().unwrap();
+    let memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let level = memory
         .get(id.surface as usize)?
         .as_ref()
@@ -99,7 +103,9 @@ pub fn system_level_id(texture: u32) -> Option<TextureId> {
     if texture >= MOST {
         return None;
     }
-    let memory = LEVELS_MEMORY.lock().unwrap();
+    let memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     memory
         .get(surface_number(0, texture, 0))?
         .as_ref()
@@ -115,7 +121,9 @@ pub fn make_picture_level(width: u32, mut bytes: Vec<u8>) -> TextureId {
     for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    let mut memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if memory.len() < SURFACES {
         memory.resize_with(SURFACES, || None);
     }
@@ -155,7 +163,9 @@ pub fn release_picture_level(id: TextureId) {
     if reads_texture(id) {
         flush();
     }
-    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    let mut memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let held = memory
         .get_mut(id.surface as usize)
         .filter(|slot| slot.as_ref().is_some_and(|l| l.id == id));
@@ -171,7 +181,9 @@ pub fn release_picture_level(id: TextureId) {
 pub fn test_level(bytes: Vec<u8>) -> TextureId {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(SURFACES);
     let surface = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    let mut memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if memory.len() <= surface {
         memory.resize_with(surface + 1, || None);
     }
@@ -189,7 +201,9 @@ pub(crate) fn levels_changes() -> u64 {
 /// Surface `surface`'s level, with the change count as read under the lock (a level made or let go
 /// meanwhile has bumped it).
 pub(crate) fn level_facts(surface: usize) -> (Option<LevelFacts>, u64) {
-    let memory = LEVELS_MEMORY.lock().unwrap();
+    let memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let level = memory
         .get(surface)
         .and_then(|l| l.as_ref())
@@ -232,7 +246,9 @@ pub fn lock_surface(surface: u32, description: &crate::gfx::upload::SurfaceDesc)
     if let Some(system) = system_texture_of(number) {
         crate::render::mirror::written(system);
     }
-    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    let mut memory = LEVELS_MEMORY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match memory.get_mut(number).and_then(|l| l.as_mut()) {
         Some(level) => {
             description

@@ -372,8 +372,14 @@ impl StageTables {
             return Ok(None);
         };
         // The rules read the settings of the mod the rally is in.
-        let values =
-            crate::mods::resolved_settings(mod_rally.rally.id.mod_id.as_str()).unwrap_or_default();
+        let values = crate::mods::resolved_settings(mod_rally.rally.id.mod_id.as_str())
+            .ok_or_else(|| {
+                crate::program_log::log(&format!(
+                    "records::mod_course_of: {}: its mod's settings are not there",
+                    rally.id
+                ));
+                crate::errors::Recover("The rally's mod is no longer in force (see rc2k.log).")
+            })?;
         let rules = drive
             .course
             .rules

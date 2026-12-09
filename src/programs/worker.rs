@@ -5,7 +5,9 @@
 use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime};
 use rc2k_core::programs::control::Control;
 use rc2k_core::programs::host::{Files, Host, LogLine};
-use rc2k_core::programs::key::{Digest, ModuleHash};
+use rc2k_core::programs::key::Digest;
+#[cfg(test)]
+use rc2k_core::programs::key::ModuleHash;
 use rc2k_program::api::log_level;
 use rc2k_program::kind::Kind;
 use std::panic::AssertUnwindSafe;
@@ -31,9 +33,11 @@ pub struct Job {
 #[derive(Debug)]
 pub struct Finished {
     pub output: CallOutput,
-    /// The handlers the program registered.
+    /// The handlers the program registered (what the tests check).
+    #[cfg(test)]
     pub handlers: Vec<Kind>,
-    /// The module's hash.
+    /// The module's hash (what the tests check).
+    #[cfg(test)]
     pub module: ModuleHash,
 }
 
@@ -44,8 +48,8 @@ pub struct Running {
 }
 
 /// The program thread's own stack: the interpreter's dispatch is deep in builds whose code is not
-/// inlined across crates (no link-time optimisation), and a program's long run overflowed the
-/// default 2 MiB there, ending the game; the guest's own calls are bounded by the runtime's limits.
+/// inlined across crates (no link-time optimisation), more than the default 2 MiB; the guest's own
+/// calls are bounded by the runtime's limits.
 const PROGRAM_STACK_BYTES: usize = 64 << 20;
 
 impl Running {
@@ -159,6 +163,9 @@ fn run(
     let module_hash = hash.prefix(8);
     match result {
         Ok((output, handlers)) => {
+            // Only the tests ask which handlers a program registered.
+            #[cfg(not(test))]
+            drop(handlers);
             let s = &output.stats;
             crate::program_log::log(&format!(
                 "program of {mod_id} {module_hash} ran {name}: {} instructions, {} KB of memory, {} reads ({} KB), {} ms",
@@ -170,7 +177,9 @@ fn run(
             ));
             Ok(Finished {
                 output,
+                #[cfg(test)]
                 handlers,
+                #[cfg(test)]
                 module: hash,
             })
         }

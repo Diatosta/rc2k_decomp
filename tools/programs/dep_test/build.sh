@@ -7,4 +7,4 @@ cd "$(dirname "$0")"
 M=../../../mods/connected
 mkdir -p mod/programs
 cp "${1:-$M/programs/connected_builder.wasm}" mod/programs/connected_builder.wasm
-cp -r $M/programs/joins $M/programs/joins.toml mod/programs/
+cp -r "$M/programs/joins" "$M/programs/joins.toml" mod/programs/

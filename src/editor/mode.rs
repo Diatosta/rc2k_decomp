@@ -52,6 +52,10 @@ pub struct OpenMode {
     /// The entries the last build left out because they did not apply, with the program's reason;
     /// the Entries section shows them in red.
     pub skipped: HashMap<u32, String>,
+    /// Why the mod's documents could not be read when the mode opened, when they could not: the
+    /// document then starts empty and is not saved, so the files that could not be read are not
+    /// written over.
+    pub unread: Option<String>,
 }
 
 impl OpenMode {
@@ -78,6 +82,7 @@ impl OpenMode {
             typing: None,
             popup_for: None,
             skipped: HashMap::new(),
+            unread: None,
         })
     }
 

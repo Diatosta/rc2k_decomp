@@ -314,9 +314,9 @@ fn records_field(system: &crate::system::owner::System, table: RecordTable) -> F
         get: Box::new(move || table.rows_bytes(&system.records().stage_tables())),
         set: Box::new(move |bytes| {
             // Only the game's own tables are in the file.
-            table
-                .set_rows_bytes(&mut system.records().stage_tables_mut(), bytes)
-                .expect("the options file's tables are the game's own");
+            if let Err(e) = table.set_rows_bytes(&mut system.records().stage_tables_mut(), bytes) {
+                crate::fatal::raise::end("saves::options_state", e);
+            }
         }),
     }
 }
@@ -379,11 +379,14 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         len: 0x20,
         get: Box::new(move || data.slots.names.player_names.read()[0x20 * n..][..0x20].to_vec()),
         set: Box::new(move |bytes| {
-            data.slots
+            if let Err(e) = data
+                .slots
                 .names
                 .player_names
                 .write_at(0x20 * n, bytes, "a player's name")
-                .expect("the four names lie inside their area");
+            {
+                crate::fatal::raise::end("saves::options_state", e);
+            }
         }),
     };
     [

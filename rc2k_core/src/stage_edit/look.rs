@@ -166,12 +166,9 @@ mod marker_hex {
                 FACE * 2
             )));
         }
-        let mut bytes = [0u8; FACE];
-        for (k, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&text[2 * k..2 * k + 2], 16).map_err(|_| {
-                serde::de::Error::custom("an object's record has a non-hexadecimal digit")
-            })?;
-        }
+        let bytes = rc2k_program::hex::hex_to_array(&text).ok_or_else(|| {
+            serde::de::Error::custom("an object's record has a non-hexadecimal digit")
+        })?;
         Ok(Some(bytes))
     }
 }

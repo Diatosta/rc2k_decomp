@@ -32,10 +32,7 @@ impl Saved {
     /// The values `text` holds, or why it is not a file of values.
     pub fn parse(text: &str) -> Result<Saved, String> {
         let mods: BTreeMap<String, BTreeMap<String, toml::Value>> =
-            toml::from_str(text).map_err(|e| {
-                let message = e.message();
-                message.lines().next().unwrap_or(message).to_owned()
-            })?;
+            toml::from_str(text).map_err(|e| crate::mods::toml_error::first_line(&e))?;
         Ok(Saved { mods })
     }
 
