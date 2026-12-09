@@ -324,6 +324,16 @@ fn is_picture(picture: u32) -> bool {
     (1..=LAST_PICTURE).contains(&picture)
 }
 
+/// The highest texture kind of the game's own: the last place of its last picture.
+pub const LAST_GAME_KIND: u32 = LAST_PICTURE * 16 + 15;
+
+/// Whether a texture kind is one of the game's own: not 0 (no picture), not past the game's
+/// last picture (the kind's upper bits are the picture's number), and so with no mark of an
+/// added asset.
+pub fn texture_kind_is_game(kind: u32) -> bool {
+    (1..=LAST_GAME_KIND).contains(&kind)
+}
+
 /// What a course file holds: the course in the game's layout and what the extended format adds
 /// (nothing for a plain file).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -867,6 +877,15 @@ mod tests {
         short[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
         assert!(split(&short).is_err());
         assert!(join(&[1], &kinds(&vec![1; MOST_EXTRA + 1])).is_err());
+    }
+
+    #[test]
+    fn a_game_texture_kind_has_a_picture_of_the_game_and_no_asset_mark() {
+        assert!(texture_kind_is_game(1));
+        assert!(texture_kind_is_game(LAST_GAME_KIND));
+        for bad in [0, LAST_GAME_KIND + 1, ASSET_FLAG | 1, 4_000_000_000] {
+            assert!(!texture_kind_is_game(bad), "{bad}");
+        }
     }
 
     #[test]

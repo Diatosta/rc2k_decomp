@@ -57,15 +57,15 @@ on the road's wall's foot below it. The stations of that floor stay a face's wid
 join) as the
 backdrop closes on the wall, and the ones it has overtaken meet at its foot with no face: squeezed over the narrowing
 floor they
-were streaks of the picture, a metre across and eight long. Behind a stage's tree wall (one that is no fence's) the
+would be streaks of the picture, a metre across and eight long. Behind a stage's tree wall (one that is no fence's) the
 floor lies from the
-first row, before the road's backdrop that stands behind it from the first metre: it was left out as far as the
+first row, before the road's backdrop that stands behind it from the first metre: left out as far as the
 stage's own wall
-stands, and a hole through which the void showed lay behind it. Behind the one backdrop the land rises in two
+stands, it would leave a hole behind the wall through which the void shows. Behind the one backdrop the land rises in two
 stretches that close the view; there
-is no second backdrop (three sets of trees stood beside the road before). The land beyond the backdrop's foot (the 6 m behind it and the two 40 m stretches that rise) is made of large
-faces, and a face's picture is stretched over the whole face, so those pictures were huge. Their pictures are now laid
-again from the world: each such face names a texture entry of its own (after the stage's own 256, one for each picture
+is no second backdrop. The land beyond the backdrop's foot (the 6 m behind it and the two 40 m stretches that rise) is made of large
+faces, and a face's picture is stretched over the whole face, which would make those pictures huge. Their pictures are
+laid from the world instead: each such face names a texture entry of its own (after the stage's own 256, one for each picture
 and tint) whose record, a copy of the picture's own in the game's texture info, is laid from above at the scale that gives
 **8 m to a picture** (the stages' land is made of faces 8 m across with one picture over each: measured over the 36
 stages, the median side is 7.98 m; every picture is 128 pixels, so 16 pixels a metre) with the picture's own place as its
@@ -412,9 +412,7 @@ new faces and points after the last). A race builds both phases
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries
 as tables of the joins file (the golden test
 `connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.15 to 0.2 s
-whatever the entry (it was 0.5 to 0.6 s: the faces' own pictures were read for
-every stage, the faces were looked through for the made ones before any was named, and the module was compiled again
-for every call; now the pictures
+whatever the entry (the pictures
 are read only for the stages an entry names a face of by its picture, the faces a name needs are looked through when
 it first needs them, and the
 interpreter keeps the last modules it compiled). A corner or merge entry gives a face a point of its own: the editor's

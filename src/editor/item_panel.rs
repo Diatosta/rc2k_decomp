@@ -110,15 +110,16 @@ fn summary(ui: &Ui, editor: &mut Editor) {
     let list = editor.session.list();
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
+        use super::words::count;
         ui.text(format!(
-            "Stage {} - {} taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) and {} light(s) changed",
+            "Stage {} - {} taken away, {} moved, {} and {} added, {} and {} changed",
             editor.stage,
-            list.removed.len(),
-            list.moved.len(),
-            list.added_faces.len(),
-            list.added_points.len(),
-            list.changed.len(),
-            list.lit.len()
+            count(list.removed.len(), "face"),
+            count(list.moved.len(), "point"),
+            count(list.added_faces.len(), "face"),
+            count(list.added_points.len(), "point"),
+            count(list.changed.len(), "look"),
+            count(list.lit.len(), "light")
         ));
     }
     if let Some(line) = super::mod_ui::summary_line(editor) {
@@ -150,7 +151,10 @@ fn turn_section(ui: &Ui, editor: &mut Editor) {
         return;
     };
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text(format!("{} object(s) selected", objects.len()));
+    ui.text(format!(
+        "{} selected",
+        super::words::count(objects.len(), "object")
+    ));
     if let Some(turning) = editor.objects.turning.as_ref().filter(|t| t.of_selection) {
         ui.text_colored(
             NOTICE,
@@ -214,9 +218,9 @@ fn selection(ui: &Ui, editor: &mut Editor) {
     ui.text(match (editor.mode, points.as_slice()) {
         (Mode::Corner, [only]) => format!("Corner: point {only}"),
         (Mode::Faces, _) => format!(
-            "{} face(s): centre of {} point(s)",
-            editor.selected.len(),
-            points.len()
+            "{}: centre of {}",
+            super::words::count(editor.selected.len(), "face"),
+            super::words::count(points.len(), "point")
         ),
         _ => format!("{} corners: their centre", points.len()),
     });
@@ -252,8 +256,8 @@ fn selection(ui: &Ui, editor: &mut Editor) {
         ui.text_colored(
             FOLLOWS,
             format!(
-                "{} other face(s) share these points and move with them (orange): {}{}",
-                followers.len(),
+                "{} share these points and move with them (orange): {}{}",
+                super::words::count(followers.len(), "other face"),
                 list.join(", "),
                 if followers.len() > MOST_LISTED {
                     ", ..."
@@ -266,8 +270,15 @@ fn selection(ui: &Ui, editor: &mut Editor) {
     ui.text_disabled(format!("Centre {}", units_text(centre)));
 }
 
-/// How wide a switch's tooltip is, in font heights.
-const TIP_EMS: f32 = 30.0;
+/// What the Take away / Delete button does (it is Delete when the open mode deletes the faces from
+/// its document, Take away when the stage's edits list them as taken away).
+pub(super) fn take_away_tip(deletes: bool) -> &'static str {
+    if deletes {
+        "Deletes the picked faces from the mod's document; the course is built again without them. Del does the same."
+    } else {
+        "Takes the picked faces out of the stage as an edit (the stage's own file keeps them): Del again puts them back."
+    }
+}
 
 /// The switches of a face the Item panel offers: the name, the bits and what they do.
 const SWITCHES: [(&str, u16, &str); 3] = [
@@ -351,6 +362,9 @@ fn face(ui: &Ui, editor: &mut Editor) {
                 for line in &facts.lines {
                     ui.text(line);
                 }
+                for line in &facts.details {
+                    ui.text_disabled(line);
+                }
             }
             None => ui.text_disabled("Click a face to see what it is."),
         }
@@ -369,6 +383,9 @@ fn face(ui: &Ui, editor: &mut Editor) {
             "Take away (Del)"
         }) {
             toggle_removed(editor);
+        }
+        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            super::hint::tip(ui, take_away_tip(deletes));
         }
         ui.same_line();
         if ui.button("Next face under cursor") {
@@ -404,10 +421,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
         }
         // Also while no face is picked (the switches are then greyed out).
         if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.tooltip(|| {
-                let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * TIP_EMS);
-                ui.text(what);
-            });
+            super::hint::tip(ui, what);
         }
     }
 }
@@ -424,10 +438,14 @@ fn light(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(match range {
             None => "Pick corners (Tab) or faces to light them.".to_owned(),
-            Some((low, high)) if low == high => format!("{} point(s), light {low}", points.len()),
-            Some((low, high)) => {
-                format!("{} point(s), light mixed {low}..{high}", points.len())
-            }
+            Some((low, high)) if low == high => format!(
+                "{}, light {low}",
+                super::words::count(points.len(), "point")
+            ),
+            Some((low, high)) => format!(
+                "{}, light mixed {low}..{high}",
+                super::words::count(points.len(), "point")
+            ),
         });
     }
     // The field shows the light the picked corners have now (the first corner's, when they differ),
@@ -452,38 +470,46 @@ fn light(ui: &Ui, editor: &mut Editor) {
         editor.light_seen = None;
     }
     let _off = ui.begin_disabled_with_cond(range.is_none());
+    // The slider sets the light when it is let go (typing a value with Ctrl+click and Enter too).
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
     ui.slider("Light##value", 0, 255, &mut editor.light_value);
-    ui.same_line();
-    if ui.button("Set") {
+    if ui.is_item_deactivated_after_edit() {
         light_corners(
             editor,
             LightEdit::Set(editor.light_value.clamp(0, 255) as u8),
         );
     }
-    ui.text("Step for Darken / Lighten");
-    ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
-    ui.slider("##step", 1, 128, &mut editor.light_step);
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(STEP_TIP);
+        super::hint::tip(
+            ui,
+            "Sets the light of the picked corners when it is let go (0 is dark, 255 full).",
+        );
     }
     let step = editor.light_step.clamp(1, 128) as i16;
     if ui.button("Darken") {
         light_corners(editor, LightEdit::Step(-step));
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(format!(
-            "Every picked corner's light goes down by the step ({step})."
-        ));
+        super::hint::tip(
+            ui,
+            format!("Every picked corner's light goes down by the step ({step}). Key: [."),
+        );
     }
     ui.same_line();
     if ui.button("Lighten") {
         light_corners(editor, LightEdit::Step(step));
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.tooltip_text(format!(
-            "Every picked corner's light goes up by the step ({step})."
-        ));
+        super::hint::tip(
+            ui,
+            format!("Every picked corner's light goes up by the step ({step}). Key: ]."),
+        );
+    }
+    ui.same_line();
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.6);
+    ui.slider("Step##step", 1, 128, &mut editor.light_step);
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, STEP_TIP);
     }
 }
 

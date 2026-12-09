@@ -88,7 +88,9 @@ pub fn tab(o: &crate::owners::Owners<'static>, race: &Race, ui: &Ui) {
     for section in sections.iter() {
         for mark in &section.section.marks {
             let [r, g, b, a] = mark.color.map(|c| f32::from(c) / 255.0);
-            plot.dot(ui, line[mark.checkpoint as usize], 4.0, [r, g, b, a]);
+            if let Some(place) = place_of(&line, mark.checkpoint) {
+                plot.dot(ui, place, 4.0, [r, g, b, a]);
+            }
         }
     }
     let at = race.shared.car().position.map(|c| c.to_bits() as i32);
@@ -98,7 +100,9 @@ pub fn tab(o: &crate::owners::Owners<'static>, race: &Race, ui: &Ui) {
         .value_at(ui.mouse_pos())
         .and_then(|(px, pz)| nearest_checkpoint(&places, (f64::from(px), f64::from(pz))));
     if let Some(n) = under {
-        plot.dot(ui, line[n as usize], 5.0, [1.0, 0.85, 0.2, 1.0]);
+        if let Some(place) = place_of(&line, n) {
+            plot.dot(ui, place, 5.0, [1.0, 0.85, 0.2, 1.0]);
+        }
         ui.text(format!("Click: checkpoint {n} of {}", places.len()));
         if clicked {
             crate::drive::teleport::request(n);
@@ -155,4 +159,23 @@ pub fn tab(o: &crate::owners::Owners<'static>, race: &Race, ui: &Ui) {
          at rest; time, splits and the co-driver go on from there, but the race gives no time or \
          record.",
     );
+}
+
+/// Where checkpoint `checkpoint` is on the plot's line; none for a checkpoint the line does not
+/// have (a mod's mark made for another course is not drawn).
+fn place_of(line: &[(f32, f32)], checkpoint: u32) -> Option<(f32, f32)> {
+    line.get(usize::try_from(checkpoint).ok()?).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place_of;
+
+    #[test]
+    fn a_mark_past_the_line_has_no_place() {
+        let line = [(0.0, 0.0), (1.0, 2.0)];
+        assert_eq!(place_of(&line, 1), Some((1.0, 2.0)));
+        assert_eq!(place_of(&line, 2), None);
+        assert_eq!(place_of(&line, u32::MAX), None);
+    }
 }

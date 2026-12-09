@@ -94,8 +94,9 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
   race starts from it.
 - The arcade has a level for each drive, named "<rally> <n>" ("Connected 1" to "Connected 6"), n counting
   in the arcade's order. Each level is one stage, the whole drive, driven backwards.
-- The progress bar of a race shows a part between every two places the course times, or one part a stage
-  when the course times more than the bar's 64 parts.
+- The progress bar of a race shows a part between every two places the course times (start, splits, finish),
+  whatever its sections. When the course times more places than the bar's 64 parts, the bar keeps each stage's
+  start and finish and spreads the splits evenly over the rest.
 
 ## Records
 
@@ -113,8 +114,9 @@ from the game's records of the same stages.
 - A rally keeps its records under the mod's **race fingerprint**, a hash of only the files that decide what a
   time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
   files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
-  change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds or
-  its interface programs keeps the records. (The network's "same mod" check and replays still use the
+  change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds,
+  its interface programs or the stage editor's reference pictures (`views.toml`, which no fingerprint
+  holds) keeps the records. (The network's "same mod" check and replays still use the
   fingerprint of all the files that change play.)
 - A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
   The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the

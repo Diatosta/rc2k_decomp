@@ -126,7 +126,10 @@ pub(super) fn finish(
         Mode::Faces => {
             editor.selected = combine.apply(&editor.selected, &took);
             editor.drop_picks();
-            editor.message = format!("box: {} face(s) chosen", editor.selected.len());
+            editor.message = format!(
+                "box: {} chosen",
+                super::words::count(editor.selected.len(), "face")
+            );
         }
         Mode::Corner => {
             let found: Vec<Corner> = took

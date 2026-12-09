@@ -26,7 +26,6 @@ pub fn take_wrote() -> bool {
     WROTE.swap(false, Ordering::Relaxed)
 }
 
-/// The folder the mods are in.
 /// The most bytes of a mod's own file of play data the editor reads whole (a course).
 pub(super) const MOST_FILE_BYTES: u64 = rc2k_core::programs::limits::MAX_FILE_BYTES;
 
@@ -59,6 +58,7 @@ pub(super) fn read_text_limited(path: &std::path::Path, most: u64) -> std::io::R
     })
 }
 
+/// The folder the mods are in.
 pub(super) fn mods_root() -> Result<PathBuf, String> {
     let unmodded = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| format!("the mods folder is not known: {}", e.0))?;

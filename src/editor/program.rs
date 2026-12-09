@@ -172,7 +172,11 @@ impl ProgramCourse {
         let origins = self.origins.as_ref()?;
         let &(source, number) = origins.faces.get(face as usize)?;
         let label = origins.sources.get(usize::from(source))?;
-        Some(format!("from {label}, face {number}"))
+        let mut label = label.clone();
+        if let Some(first) = label.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        Some(format!("{label} (its face {number})"))
     }
 }
 
@@ -396,13 +400,7 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
     }
     editor.settling = None;
     editor.points_stale = true;
-    let undone = editor
-        .modes
-        .open
-        .as_ref()
-        .is_some_and(|m| m.document.can_undo());
-    if undone {
-        super::mod_ui::undo_document(editor);
+    if super::mod_ui::undo_newest_document(editor) {
         editor.refuse(format!(
             "the last edit makes the build fail, so it was undone: {why}"
         ));
@@ -548,7 +546,6 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
     list.lines.clone_from(&old.lines);
     editor.session = Session::new(list, Base::of(&base));
     editor.modes.timeline.forget(Owner::Stage);
-    editor.modes.stage_steps = 0;
     editor.users = image.point_users();
     editor.image = image;
     super::host_edits::pick_followed(editor);

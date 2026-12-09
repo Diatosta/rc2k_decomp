@@ -361,7 +361,9 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     };
     let Some(tie) = line.tie else {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Tie the line to a road line to keep it beside the road.",
             "Tie the line to a road line and it stays beside the road: when the road is applied again the \
              line is made again along the new road. Its points are then worked out, not yours; the line \
              is cut where a road meets the road and at a ford.",
@@ -429,7 +431,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         );
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "How far the line is from the edge of the road, or from the outer edge of its sidewalk where it has one.",
         );
     }

@@ -71,6 +71,8 @@ pub struct Replacement {
     pub height: u32,
     /// The file sits in the corner of a bigger page (a picture smaller than its texture).
     in_corner: bool,
+    /// The size of the file's picture as it was read when the page was worked out.
+    file_size: (u32, u32),
     file: Source,
     /// The alpha a texture whose transparency is a second picture takes, for a file with no alpha
     /// of its own.
@@ -108,36 +110,31 @@ impl Replacement {
         texture: (u32, u32),
     ) -> Result<Self, rc2k_core::Invalid> {
         let size = rc2k_core::gfx::big_picture::size_of(&file)?;
-        Ok(Self::with_source(
-            Source::Bytes(file.into()),
-            size,
-            picture,
-            texture,
-            None,
-        ))
+        Self::with_source(Source::Bytes(file.into()), size, picture, texture, None)
     }
 
     /// A replacement from the file at `path`, whose picture is `size` big (as the cache or the
-    /// file's head tells), for a texture as `new`'s.
+    /// file's head tells), for a texture as `new`'s; refused when its page would be more than a
+    /// picture may be.
     pub fn on_disk(
         path: std::path::PathBuf,
         size: (u32, u32),
         picture: (u32, u32),
         texture: (u32, u32),
         mask: Option<Arc<AlphaMask>>,
-    ) -> Self {
+    ) -> Result<Self, rc2k_core::Invalid> {
         Self::with_source(Source::Path(path), size, picture, texture, mask)
     }
 
     /// A replacement from a file's bytes already read (out of a mod's archive), `size` big as
-    /// the cache or the file's head tells, for a texture as `new`'s.
+    /// the cache or the file's head tells, for a texture as `new`'s; refused as `on_disk`.
     pub fn in_memory(
         bytes: Arc<[u8]>,
         size: (u32, u32),
         picture: (u32, u32),
         texture: (u32, u32),
         mask: Option<Arc<AlphaMask>>,
-    ) -> Self {
+    ) -> Result<Self, rc2k_core::Invalid> {
         Self::with_source(Source::Bytes(bytes), size, picture, texture, mask)
     }
 
@@ -147,12 +144,13 @@ impl Replacement {
         picture: (u32, u32),
         texture: (u32, u32),
         mask: Option<Arc<AlphaMask>>,
-    ) -> Self {
+    ) -> Result<Self, rc2k_core::Invalid> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
-        let (width, height) = rc2k_core::gfx::big_picture::page_size(size, picture, texture);
-        Self {
+        let (width, height) = rc2k_core::gfx::big_picture::page_size(size, picture, texture)?;
+        Ok(Self {
             width,
             height,
+            file_size: size,
             in_corner: picture != texture,
             file,
             mask,
@@ -161,7 +159,7 @@ impl Replacement {
             speckled: AtomicBool::new(false),
             decoding: Mutex::new(Decoding::Idle),
             label: None,
-        }
+        })
     }
 
     /// The replacement of the picture `label` names (a mod's).
@@ -174,11 +172,7 @@ impl Replacement {
     /// picture of the game's own folders is only logged by the caller.
     pub fn report_lost(&self, reason: &str) {
         let Some(label) = &self.label else { return };
-        crate::error_dialog::notice_own_once(
-            label,
-            rc2k_core::strings::own::id::MOD_PICTURE_LOST,
-            &rc2k_core::gfx::picture_loss::detail(label, reason),
-        );
+        crate::error_dialog::notice_picture_lost(label, reason);
     }
 
     /// The file's picture as it is (its alpha, or the mask's where it has none).
@@ -193,13 +187,19 @@ impl Replacement {
     }
 
     /// The picture's pixels as it is drawn: on its page, when it sits in the corner of one.
+    /// Refused when the file no longer holds a picture of the size the page was worked out
+    /// from (the file was changed since, or what was remembered of it is stale): the pixels
+    /// would not be the count the renderer was told.
     pub fn decode(&self) -> Result<BigPicture, rc2k_core::Invalid> {
         let picture = self.decode_file()?;
-        Ok(if self.in_corner {
+        if (picture.width, picture.height) != self.file_size {
+            return Err(rc2k_core::Invalid(FILE_CHANGED));
+        }
+        if self.in_corner {
             rc2k_core::gfx::big_picture::on_page(picture, (self.width, self.height))
         } else {
-            picture
-        })
+            Ok(picture)
+        }
     }
 
     /// The bytes of the picture as drawn.
@@ -272,10 +272,22 @@ impl Replacement {
 /// The queue to the decoding threads, started with the first picture asked for.
 struct Workers {
     queue: std::sync::mpsc::Sender<Arc<Replacement>>,
+    /// How many decoding threads were started.
+    threads: usize,
 }
+
+/// Why a picture is not decoded when no decoding thread could be started.
+const NO_DECODING_THREAD: &str = "no decoding thread could be started";
+
+/// Why a picture whose file is not of the size its page was worked out from is not drawn.
+const FILE_CHANGED: &str = "a picture file changed since its size was read";
 
 impl Workers {
     fn send(&self, big: Arc<Replacement>) -> Result<(), String> {
+        // With no thread the picture would wait for good.
+        if self.threads == 0 {
+            return Err(NO_DECODING_THREAD.to_string());
+        }
         self.queue
             .send(big)
             .map_err(|_| "the decoding threads have ended".to_string())
@@ -304,6 +316,7 @@ fn workers() -> &'static Workers {
     WORKERS.get_or_init(|| {
         let (queue, jobs) = std::sync::mpsc::channel::<Arc<Replacement>>();
         let jobs = Arc::new(Mutex::new(jobs));
+        let mut threads = 0;
         for n in 0..decoding_threads() {
             let jobs = jobs.clone();
             let started = std::thread::Builder::new()
@@ -335,11 +348,14 @@ fn workers() -> &'static Workers {
                         }
                     }
                 });
-            if let Err(why) = started {
-                crate::program_log::log(&format!("render: a decoding thread did not start: {why}"));
+            match started {
+                Ok(_) => threads += 1,
+                Err(why) => crate::program_log::log(&format!(
+                    "render: a decoding thread did not start: {why}"
+                )),
             }
         }
-        Workers { queue }
+        Workers { queue, threads }
     })
 }
 
@@ -556,5 +572,46 @@ mod tests {
         assert_eq!(picture.pixels.len(), 256);
         assert_eq!(big.gpu_bytes(), 16 * 16 * 4 * 4 / 3);
         assert!(Replacement::new(b"not a picture at all".to_vec(), (1, 1), (1, 1)).is_err());
+    }
+
+    /// A small file of a large declared size over a picture in the corner of its texture is
+    /// refused before any page is made for it.
+    #[test]
+    fn a_replacement_whose_page_is_past_the_pixel_limit_is_refused() {
+        let refused = Replacement::in_memory(
+            Arc::from(Vec::new()),
+            (8192, 8192),
+            (64, 64),
+            (256, 256),
+            None,
+        );
+        assert_eq!(
+            refused.err(),
+            Some(rc2k_core::Invalid(
+                rc2k_core::gfx::big_picture::PAGE_TOO_LARGE
+            ))
+        );
+    }
+
+    /// A file that holds a picture of another size than was remembered of it is not decoded
+    /// into pixels of a count the renderer does not expect.
+    #[test]
+    fn a_file_of_another_size_than_planned_is_refused() {
+        let rgb = vec![0x40u8; 8 * 8 * 3];
+        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &rgb);
+        let big =
+            Replacement::in_memory(Arc::from(file), (16, 16), (16, 16), (16, 16), None).unwrap();
+        assert_eq!(big.decode().err(), Some(rc2k_core::Invalid(FILE_CHANGED)));
+    }
+
+    /// With no decoding thread a picture fails with the reason instead of waiting for good.
+    #[test]
+    fn a_queue_with_no_thread_refuses_a_picture() {
+        let (queue, _jobs) = std::sync::mpsc::channel();
+        let idle = Workers { queue, threads: 0 };
+        assert_eq!(
+            idle.send(replacement(2, 2)),
+            Err(NO_DECODING_THREAD.to_string())
+        );
     }
 }

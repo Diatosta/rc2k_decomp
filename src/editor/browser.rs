@@ -247,15 +247,13 @@ impl Browser {
                 .to_owned();
             return;
         }
-        let path = sets_path();
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        if let Err(e) = std::fs::write(&temporary, self.sets.to_text())
-            .and_then(|()| std::fs::rename(&temporary, &path))
-        {
-            crate::program_log::log(&format!("editor: var/rc2k_texture_sets.toml: {e}"));
-            self.note = format!("the lists were not written: {e}");
+        let written = self.sets.to_text().map_err(|e| e.0).and_then(|text| {
+            crate::files::write_file::write_whole_atomic(&sets_path(), text.as_bytes())
+                .map_err(|e| e.to_string())
+        });
+        if let Err(why) = written {
+            crate::program_log::log(&format!("editor: var/rc2k_texture_sets.toml: {why}"));
+            self.note = format!("the lists were not written: {why}");
         }
     }
 
@@ -423,11 +421,14 @@ fn none_button(ui: &Ui, editor: &mut Editor) {
         }
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(if over {
-            "Takes the picture over the face's own off the selected faces (one undo step)."
-        } else {
-            "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
-        });
+        super::hint::tip(
+            ui,
+            if over {
+                "Takes the picture over the face's own off the selected faces (one undo step)."
+            } else {
+                "Takes the face's own picture off the selected faces: only the picture over it is drawn, as the game's water faces are (one undo step)."
+            },
+        );
     }
 }
 
@@ -475,7 +476,7 @@ fn source_words(editor: &Editor, face: u32, kind: u32) -> String {
     }
     match program.origin_of(face) {
         Some((label, number)) => {
-            format!("Source: picture {picture:04} of {label} (the face is its face {number})")
+            format!("Source: picture {picture:04}; {label} (its face {number})")
         }
         None => {
             format!("Source: picture {picture:04}, a game picture (the face's source is not known)")
@@ -689,9 +690,12 @@ enum Click {
 fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     b.refresh_shown();
     ui.text(format!(
-        "{} of {} texture(s)",
+        "{} of {}",
         b.shown.len(),
-        b.catalogue.as_ref().map_or(0, |c| c.entries.len())
+        super::words::count(
+            b.catalogue.as_ref().map_or(0, |c| c.entries.len()),
+            "texture"
+        )
     ));
     let scale = ui.current_font_size() / 13.0;
     let side = b.side * scale;
@@ -775,7 +779,9 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
         }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Click a texture to put it on the selected faces.",
         "Click a texture to put it on the selected faces (a texture the stage's table lacks is added \
          to it). The star makes a favourite; right-click for the collections.",
     );
@@ -1165,8 +1171,11 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
         return;
     }
     ui.text(format!(
-        "{} texture(s) in the stage's table ({} past the first {})",
-        editor.texture_table().iter().filter(|&&k| k != 0).count(),
+        "{} in the stage's table ({} past the first {})",
+        super::words::count(
+            editor.texture_table().iter().filter(|&&k| k != 0).count(),
+            "texture"
+        ),
         editor.extras.textures.len(),
         rc2k_core::race::faces::BYTE_TEXTURES
     ));
@@ -1198,7 +1207,9 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
         editor.add_picture = Some(editor.picture_path.clone());
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Your own picture becomes a texture of a stage of the mod.",
         "Your own picture (a PCX or PNG, at most 256 x 256, named as given or inside the mod's folder) \
          becomes a texture of a stage of the mod, with the surface of the texture chosen above. \
          A stage of a mod may have more than 256 textures (it is then saved in the extended course \

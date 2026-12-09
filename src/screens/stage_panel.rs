@@ -129,7 +129,7 @@ pub(super) fn draw_stage_body_in(
     use rc2k_core::screens::stage_panel::{Entry, Font};
     // The two markers on the map.
     let tables = &o.system.records().stage_tables();
-    let calls = match crate::menu::route_page::picture_of(tables, record, group)
+    let calls = match crate::menu::route_page::picture_of(tables, record, group)?
         .and_then(|route| route.markers)
     {
         // A course a program built starts and finishes where its own map puts the markers.
@@ -274,9 +274,7 @@ fn drive_page(
     }
     fault.check()?;
     let built = stages
-        .mod_course_of(record, group)
-        .ok()
-        .flatten()
+        .mod_course_of(record, group)?
         .and_then(|chosen| crate::race::course_splits::built_length(&chosen.course_key()))
         .map(hundredths_of_a_mile);
     let text = match view.description {

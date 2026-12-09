@@ -39,7 +39,7 @@ impl Files for ModFiles {
         if !key.starts_with(OWN_FOLDER) {
             return GameFiles.load(key, most);
         }
-        let bytes = (self.own)(key).map_err(|_| FileError::NotFound)?;
+        let bytes = (self.own)(key).map_err(own_error)?;
         if bytes.len() as u64 > most {
             return Err(FileError::TooBig);
         }
@@ -47,18 +47,34 @@ impl Files for ModFiles {
     }
 }
 
+/// A failed read of a mod's own file as the program's host takes it: only a file the mod does not
+/// have is "not found"; any other failure keeps its reason and ends the program's call.
+pub(crate) fn own_error(e: crate::mods::OwnError) -> FileError {
+    match e {
+        crate::mods::OwnError::NotThere => FileError::NotFound,
+        crate::mods::OwnError::Failed(why) => FileError::Failed(why),
+    }
+}
+
 /// The folder of a mod's own program files.
 pub const OWN_FOLDER: &str = "programs/";
 
-/// The whole file the game would open as `key`.
+/// The whole file the game would open as `key`. Only a path no file answers to is "not found"; a
+/// file that is there and cannot be read fails with its reason.
 fn load_whole(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
     let game_path = key.replace('/', "\\");
     let resolved = crate::files::resolve_path::resolve_for_read(game_path.as_bytes())
-        .map_err(|_| FileError::NotFound)?;
+        .map_err(|e| FileError::Failed(e.0.to_owned()))?;
+    let failed = |why: &dyn std::fmt::Display| {
+        FileError::Failed(format!("{}: {why}", crate::files::shown_path(&resolved)))
+    };
     // A file on the disk is measured before it is read.
     if !crate::mods::read_archived_is(&resolved) {
-        let meta = std::fs::metadata(crate::files::host_path(&resolved))
-            .map_err(|_| FileError::NotFound)?;
+        let meta = match std::fs::metadata(crate::files::host_path(&resolved)) {
+            Ok(meta) => meta,
+            Err(e) if crate::files::is_no_such_file(&e) => return Err(FileError::NotFound),
+            Err(e) => return Err(failed(&e)),
+        };
         if !meta.is_file() {
             return Err(FileError::NotFound);
         }
@@ -66,7 +82,7 @@ fn load_whole(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
             return Err(FileError::TooBig);
         }
     }
-    let bytes = crate::files::read_game_file(&resolved).map_err(|_| FileError::NotFound)?;
+    let bytes = crate::files::read_game_file(&resolved).map_err(|e| failed(&e))?;
     if bytes.len() as u64 > most {
         return Err(FileError::TooBig);
     }
@@ -86,11 +102,7 @@ fn packed_copy(key: &str) -> Option<String> {
 fn load_unpacked(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
     let packed = load_whole(key, most)?;
     let corrupt = |e: rc2k_core::Invalid| {
-        crate::program_log::log(&format!(
-            "programs: the packed file {key} is damaged: {}",
-            e.0
-        ));
-        FileError::NotFound
+        FileError::Failed(format!("the packed file {key} is damaged: {}", e.0))
     };
     let header = packed.get(..0x10).ok_or(FileError::NotFound)?;
     if u32::from_le_bytes([header[0], header[1], header[2], header[3]]) != packed::MAGIC {
@@ -131,12 +143,24 @@ mod tests {
             if key == "programs/data" {
                 Ok(vec![1, 2, 3])
             } else {
-                Err("none".to_owned())
+                Err(crate::mods::OwnError::NotThere)
             }
         }));
         assert_eq!(files.load("programs/data", 10), Ok(vec![1, 2, 3]));
         assert_eq!(files.load("programs/data", 2), Err(FileError::TooBig));
         assert_eq!(files.load("programs/other", 10), Err(FileError::NotFound));
+    }
+
+    /// A failed read of the program's own file keeps its reason: it is never "not found".
+    #[test]
+    fn an_own_file_that_cannot_be_read_fails_with_its_reason() {
+        let mut files = ModFiles::new(Box::new(|_| {
+            Err(crate::mods::OwnError::Failed("joins.toml: no leave".into()))
+        }));
+        assert_eq!(
+            files.load("programs/joins.toml", 10),
+            Err(FileError::Failed("joins.toml: no leave".into()))
+        );
     }
     use rc2k_core::mods::id::ModId;
     use rc2k_core::mods::overlay::Overlay;

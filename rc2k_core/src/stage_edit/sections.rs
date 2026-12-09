@@ -298,6 +298,11 @@ impl SectionsDoc {
         !self.undo.is_empty()
     }
 
+    /// How many steps can be undone.
+    pub fn steps(&self) -> usize {
+        self.undo.len()
+    }
+
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
