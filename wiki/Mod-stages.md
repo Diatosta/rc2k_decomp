@@ -222,6 +222,14 @@ Face and point numbers are those of the course file as the game holds it. A face
 corner, and the course's points are shared by the faces that meet at them, so moving a point moves every face that
 uses it. Places are whole numbers of 16.16 fixed point: 65536 is one unit (a metre), y is up, x and z may be negative.
 
+The numbers are found with the [stage editor](Stage-editor), which writes the list, or by reading the course
+file: unpack `files/levels/LEVELnn/CDAT00C.SQ` ([Packed files (.SQ)](Packed-files-SQ)); face `n` is the 64
+bytes at `0x100` + cells x `0x20` + `n` x `0x40`, point `n` the 12 bytes after the last face at `n` x 12
+([Course files](Course-files#overall-layout)). A face's `kind` is its byte 0, `texture` its byte 1, `switches`
+the 16 bits at 2, `second_kind` and `second_texture` its bytes `0x20` and `0x21`; an object's `object` is its
+byte 1. When the stage loads, `rc2k.log` says what the lists did: `editor: stage 41: by the mods' edit lists 6
+face(s) taken away, 2 point(s) moved, 0 face(s) and 0 point(s) added, 15 face(s) changed`.
+
 The file is plain TOML and can be written by hand. Every list is checked against the course as it is read, so a list
 only fits the file it was made for: a number that names nothing, or a check that differs, refuses the whole list.
 

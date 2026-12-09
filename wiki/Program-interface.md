@@ -388,7 +388,7 @@ over 60 frames. Past 1.5 ms it halves the rate the mod is called at (down to eve
 
 ### The soft cap and the player's choices
 
-The player's choices are on the mod's page in the Mods list (Enter on a mod with pieces, then the row "HUD"): who sees
+The player's choices are on the mod's page in the Mods list (Enter on a mod with pieces, then the row "HUD pieces"): who sees
 the piece (off, all players, or one player), its size (50 to 200 percent) and how far it is moved across and down (up
 to 400 units either way). They are kept in `var/rc2k_mod_hud.toml`, a table for each `mod:piece`; nothing of them is
 in a replay.
@@ -675,7 +675,7 @@ cp target/wasm32-unknown-unknown/release/speed_hud.wasm mod/programs/
 
 Then put the `mod` folder in the game's `mods` folder (renamed `speed_hud`, as the id) or zip it
 ([Packaging a mod](Packaging-a-mod), [Testing a mod](Testing-a-mod)). The piece is on for every player; the player
-changes it on the mod's page of the Mods list, row "HUD".
+changes it on the mod's page of the Mods list, row "HUD pieces".
 
 What the code does:
 
