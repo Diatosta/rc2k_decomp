@@ -167,11 +167,10 @@ pub const EDITOR_FUEL_OVERLAY: u64 = 40_000_000;
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 pub const EDITOR_FUEL_CODEC: u64 = 400_000_000;
 pub const EDITOR_MILLIS_CODEC: u32 = 2000;
-/// The most queries and bytes of answers one editor call, and one open session, may have.
+/// The most queries and bytes of answers one editor call may have (the allowance starts again with
+/// every call; there is none over a whole session).
 pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 64;
 pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 1 << 20;
-pub const MAX_EDITOR_QUERIES_PER_OPEN: u32 = 4096;
-pub const MAX_EDITOR_QUERY_BYTES_PER_OPEN: usize = 64 << 20;
 /// A handler that fails this many of its last `EDITOR_FAILURE_WINDOW` calls is switched off.
 pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 pub const EDITOR_FAILURE_WINDOW: u32 = 20;

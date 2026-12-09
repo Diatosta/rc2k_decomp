@@ -223,8 +223,7 @@ room)` and reads the answer with `read_answer`. Outside a call of an editor even
 
 | Quota | Value |
 | --- | --- |
-| Queries and bytes of one call | 64, 1 MB |
-| Queries and bytes of one open editor | 4096, 64 MB |
+| Queries and bytes of one call | 64, 1 MB (the allowance starts again with every call; nothing is counted over a whole session) |
 
 Time the game spends answering counts toward the call's time.
 
@@ -389,7 +388,7 @@ What the game does with the second phase's result:
 | Status line, selection | 128 characters, 8192 |
 | Popup items | 16 |
 | Output of an editor call | 256 KB |
-| Queries and bytes of a call, of an open editor | 64 and 1 MB, 4096 and 64 MB |
+| Queries and bytes of a call | 64 and 1 MB |
 | Faces, points of a query | 2048, 4096 |
 | Entries of a `Document` query, pick hits, gaps | 512, 16, 4096 |
 | Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |
