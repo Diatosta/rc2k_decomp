@@ -137,9 +137,12 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::sculpt::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
+        super::status::draw_rings(ui, &screen, editor);
     }
     super::details_ui::refresh_base(o, editor);
+    super::status::track(editor);
     windows(ui, editor);
+    super::status::draw_toast(ui, editor);
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
     super::mod_panel::revert_question(ui, editor);
@@ -172,6 +175,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }
+    super::status::window(ui, editor, &frame);
 }
 
 /// The tool shelf: the tools, the edits and views, the mod to save into.
@@ -631,7 +635,7 @@ fn tool_keys(editor: &Editor) -> String {
 }
 
 /// The status bar along the bottom: the last message (a refusal in red) and the tool's keys.
-fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
+fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     let flags = WindowFlags::NO_TITLE_BAR
         | WindowFlags::NO_RESIZE
         | WindowFlags::NO_MOVE
@@ -655,14 +659,34 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
                 None => (editor.message.as_str(), STATUS),
             };
             let line = if line.is_empty() { "Ready" } else { line };
+            let mark = "unsaved *";
+            let room = if editor.unsaved() {
+                wide - ui.calc_text_size(mark)[0] - ui.current_font_size()
+            } else {
+                wide
+            };
+            let shown = fitted(ui, line, room);
+            ui.text_colored(colour, &shown);
+            // The whole line on hover when it was cut; a click opens the history.
+            if ui.is_item_hovered() {
+                let cut = shown != line;
+                let full = line.to_owned();
+                ui.tooltip(|| {
+                    let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * 40.0);
+                    if cut {
+                        ui.text(&full);
+                        ui.separator();
+                    }
+                    ui.text_disabled("Click: the messages so far");
+                });
+            }
+            let opened = ui.is_item_clicked();
             if editor.unsaved() {
-                let mark = "unsaved *";
-                let room = wide - ui.calc_text_size(mark)[0] - ui.current_font_size();
-                ui.text_colored(colour, fitted(ui, line, room));
                 ui.same_line_with_pos(wide - ui.calc_text_size(mark)[0]);
                 ui.text_colored(UNSAVED, mark);
-            } else {
-                ui.text_colored(colour, fitted(ui, line, wide));
+            }
+            if opened {
+                editor.status.window = !editor.status.window;
             }
             // The place under the mouse and the chosen road point at the right, the keys in the rest.
             let place = super::hover::text(editor);

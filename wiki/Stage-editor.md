@@ -61,8 +61,13 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
-- **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
-  not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
+- **The status bar along the bottom**: the last thing said (a step's own words stay: the scene being made again after it
+  does not replace them), a refusal in red, "unsaved *" at its right while edits are
+  not saved. A line too long for the bar is cut with dots: hover it for the whole text. A click on it opens the
+  **Messages window**, the last 60 things said, newest first, each with its time of day (refusals in red).
+  Undo and redo say what they took back or did again ("undone: 3 point(s) moved"). A refusal is also shown for four
+  seconds in a box beside the mouse, and when it is about a line (an Apply that is refused) the line's points are ringed
+  in red in the view. Sizes of files saved go to the log, not the line. Under it are the keys of the tool that is up, on one line. At the right of that line, in every tool, the
   **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
   tool with one point of the road line chosen, also that point's height (marked "fixed" when it is typed), the road's width
   there, how far along the road it is and its sidewalks.

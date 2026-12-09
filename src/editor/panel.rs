@@ -196,11 +196,13 @@ pub(super) fn undo(editor: &mut Editor) {
         return;
     }
     let did = editor.session.undo(&mut editor.image);
+    let did_something = did.is_some();
     editor.modes.stage_steps = editor.session.steps();
     if did.is_none() && super::lines::undo_apply(editor) {
         return;
     }
     said(editor, did, "nothing to undo");
+    told_back(editor, "undone", did_something);
 }
 
 pub(super) fn redo(editor: &mut Editor) {
@@ -215,11 +217,20 @@ pub(super) fn redo(editor: &mut Editor) {
         return;
     }
     let did = editor.session.redo(&mut editor.image);
+    let did_something = did.is_some();
     editor.modes.stage_steps = editor.session.steps();
     if did.is_none() && super::lines::redo_apply(editor) {
         return;
     }
     said(editor, did, "nothing to redo");
+    told_back(editor, "redone", did_something);
+}
+
+/// The line a stage step's undo or redo left says what it was that was undone or redone.
+fn told_back(editor: &mut Editor, verb: &str, did: bool) {
+    if did {
+        editor.message = format!("{verb}: {}", editor.message);
+    }
 }
 
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the

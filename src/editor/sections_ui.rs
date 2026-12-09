@@ -426,9 +426,9 @@ pub(super) fn undo_sections(editor: &mut Editor, redo: bool) -> bool {
     let did = editor.sections.undo(redo);
     if did {
         editor.message = if redo {
-            "sections: step done again".to_owned()
+            "redone: the last step of the sections".to_owned()
         } else {
-            "sections: step taken back".to_owned()
+            "undone: the last step of the sections".to_owned()
         };
     }
     did

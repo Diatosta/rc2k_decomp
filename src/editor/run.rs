@@ -811,6 +811,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         map: None,
         map_cache: None,
         refusal: None,
+        status: super::status::Status::default(),
         wheel_sum: 0.0,
         views: super::views::Views::new(),
         refs: super::reference_images::State::new(),
@@ -956,10 +957,16 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
                 .open
                 .as_ref()
                 .map_or(0, |open| open.skipped.len());
-            editor.message = match super::program::skipped_note(skipped) {
+            let rebuilt = match super::program::skipped_note(skipped) {
                 Some(note) => format!("the scene was made again with the edits; {note}"),
                 None => "the scene was made again with the edits".to_owned(),
             };
+            // What the player's step said stays on the line; this goes to the history only.
+            if editor.message.is_empty() || skipped > 0 {
+                editor.message = rebuilt;
+            } else {
+                editor.status.noted(&rebuilt);
+            }
         }
     } else {
         let mut editor = begin(race, opening)?;

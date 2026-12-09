@@ -1339,8 +1339,21 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
     Ok((made, tables, notes))
 }
 
-/// Apply: line `id` is built again from its points and settings (one step).
+/// Apply: line `id` is built again from its points and settings (one step). A refusal rings the
+/// line's points in the view.
 pub(super) fn apply(editor: &mut Editor, id: u32) {
+    let refusals = editor.status.refusals;
+    apply_built(editor, id);
+    if editor.status.refusals != refusals
+        && let Some(points) = editor.session.line(id).map(|l| l.points.clone())
+    {
+        let ground = ground_of(editor);
+        let places = points.iter().map(|p| world(&ground, p, 0.15)).collect();
+        super::status::ring(editor, places);
+    }
+}
+
+fn apply_built(editor: &mut Editor, id: u32) {
     if super::host_edits::takes_faces(editor) {
         // A mode that takes the faces tools add lays what the line builds as entries of its document.
         super::host_edits::apply_line(editor, id);
@@ -1725,7 +1738,7 @@ pub(super) fn undo_apply(editor: &mut Editor) -> bool {
     go_to(
         editor,
         before,
-        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again)",
+        "undone: the road line's Apply; the stage is as it was (Ctrl+Y does it again)",
     );
     true
 }
@@ -1745,7 +1758,7 @@ pub(super) fn redo_apply(editor: &mut Editor) -> bool {
     go_to(
         editor,
         after,
-        "the road line's Apply is done again (Ctrl+Z takes it back)",
+        "redone: the road line's Apply (Ctrl+Z takes it back)",
     );
     true
 }

@@ -126,8 +126,8 @@ pub(super) fn undo_props(editor: &mut Editor, redo: bool) -> bool {
     let changed = done.is_some();
     if let Some(id) = done {
         editor.message = format!(
-            "{id}: properties {}",
-            if redo { "done again" } else { "taken back" }
+            "{}: {id} properties",
+            if redo { "redone" } else { "undone" }
         );
     }
     changed

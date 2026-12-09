@@ -179,7 +179,7 @@ pub(super) fn redo_document(editor: &mut Editor) -> bool {
             editor.modes.timeline.redo();
             editor.drop_picks();
             let said = match editor.modes.open.as_mut().and_then(|m| m.document.redo()) {
-                Some(step) => format!("done again: {}", step.label),
+                Some(step) => format!("redone: {}", step.label),
                 None => "nothing to redo".to_owned(),
             };
             editor.message = said;
