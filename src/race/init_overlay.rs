@@ -29,18 +29,13 @@ pub(super) fn init_overlay(race: &Race, scene: &crate::scene::owner::Scene) -> R
         // Logic in `rc2k_core::race::panel::{overlay_parts, half_length, OVERLAY_SIZES,
         // OVERLAY_CLEARED}`; the miles the x87's.
         use rc2k_core::race::panel::{OVERLAY_CLEARED, OVERLAY_SIZES, half_length, overlay_parts};
-        // A course made of sections has a part for each of them, from the first place the engine
-        // times to the finish; the others the stretches between the places the engine lists.
-        let first = race.physics.split_tables().checkpoints[0];
         // A built course has a part between the places it times (each stage's start, splits and
-        // finish); a course made of sections one for each of them; the others the stretches
-        // between the places the engine lists.
+        // finish); every other course (the game's stages, a mod's, with sections or none) the
+        // stretches between the places the engine lists, which are the same gates.
         let sections = if (race.shared.vars().checkpoint_count.wrapping_sub(2) as i32) < 0 {
             None
-        } else if let Some(spans) = crate::race::course_splits::bar_spans(race)? {
-            Some(spans)
         } else {
-            crate::race::sections::part_spans(race, first)?
+            crate::race::course_splits::bar_spans(race)?
         };
         let (found, parts) = match &sections {
             Some(spans) => (Some(spans.len() as u32), Some(spans.len() as u32)),

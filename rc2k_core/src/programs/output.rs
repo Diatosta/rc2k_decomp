@@ -12,6 +12,7 @@ use super::limits::{
 };
 use crate::race::extended_course;
 use crate::race::faces::BYTE_TEXTURES;
+use crate::race::sections::SKY_SLOTS;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
@@ -238,8 +239,6 @@ pub struct Place {
 #[derive(Clone, Copy, Debug)]
 pub struct ResultContext<'a> {
     pub course: CourseContext<'a>,
-    /// How many sky slots a bank may name (below this).
-    pub sky_slots: u32,
 }
 
 /// A course builder's result, checked.
@@ -348,9 +347,11 @@ pub fn decode_course_result(
                     "has a bank of more than its {PREFS_SIZE} bytes of preferences"
                 )));
             }
-            if sky_slot >= context.sky_slots {
+            if !SKY_SLOTS.contains(&sky_slot) {
                 return Err(bad(format!(
-                    "has a bank with sky {sky_slot}, which the game has not"
+                    "has a bank with sky {sky_slot}: an object slot from {} to {}",
+                    SKY_SLOTS.start(),
+                    SKY_SLOTS.end()
                 )));
             }
             Ok(Bank {
@@ -675,7 +676,6 @@ mod tests {
 
     const CONTEXT: ResultContext<'static> = ResultContext {
         course: CourseContext::GAME,
-        sky_slots: 4,
     };
 
     /// What a result is made of, each part replaceable.
@@ -711,7 +711,7 @@ mod tests {
     fn good() -> Parts {
         Parts {
             course: Some(good_course(6)),
-            banks: vec![bank(0, PREFS_SIZE), bank(3, PREFS_SIZE)],
+            banks: vec![bank(1, PREFS_SIZE), bank(3, PREFS_SIZE)],
             sections: Some(sections(&[[0, 2, 0], [3, 5, 1]])),
             places: Some(places(&[(0, 0), (1, 2), (2, 5)])),
             report: Some(b"built\nfine\n".to_vec()),
@@ -810,7 +810,7 @@ mod tests {
         assert!(refused(|p| p.sections = None).contains("sections"));
         assert!(refused(|p| p.places = None).contains("places"));
         assert!(refused(|p| p.banks.clear()).contains("0 banks"));
-        assert!(refused(|p| p.banks = vec![bank(0, PREFS_SIZE); MOST_BANKS + 1]).contains("banks"));
+        assert!(refused(|p| p.banks = vec![bank(1, PREFS_SIZE); MOST_BANKS + 1]).contains("banks"));
         let mut bytes = block(&good());
         let mut w = BlockWriter::new();
         w.record(tag::OUT_REPORT, b"x").unwrap();
@@ -831,10 +831,11 @@ mod tests {
 
     #[test]
     fn a_bank_must_be_exact_and_use_a_sky_the_game_has() {
-        assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE - 1)).contains("bank"));
-        assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE + 1)).contains("more than"));
+        assert!(refused(|p| p.banks[0] = bank(1, PREFS_SIZE - 1)).contains("bank"));
+        assert!(refused(|p| p.banks[0] = bank(1, PREFS_SIZE + 1)).contains("more than"));
         assert!(refused(|p| p.banks[0] = vec![1, 2]).contains("sky"));
-        assert!(refused(|p| p.banks[0] = bank(4, PREFS_SIZE)).contains("sky 4"));
+        assert!(refused(|p| p.banks[0] = bank(64, PREFS_SIZE)).contains("sky 64"));
+        assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE)).contains("sky 0"));
     }
 
     #[test]

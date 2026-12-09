@@ -108,7 +108,7 @@ tables.
 | Record | Tag | Holds |
 | --- | --- | --- |
 | `OUT_COURSE` | `0x0181` | The course: a [course file](Course-files), plain or [extended](Course-files#the-extended-course-format). Up to 64 MB. |
-| `OUT_BANK` | `0x0182` | Once for each bank, in the bank's number: a `u32` sky slot, then stage preferences (a `localdat`, its exact size). A bank is a look. |
+| `OUT_BANK` | `0x0182` | Once for each bank, in the bank's number: a `u32` sky slot (1 to 63, as a section's `sky`: slot 0 is refused), then stage preferences (a `localdat`, its exact size). A bank is a look. |
 | `OUT_SECTIONS` | `0x0183` | A `u32` count, then for each section three `u32`: first checkpoint, last checkpoint, bank. |
 | `OUT_PLACES` | `0x0184` | The timed places: a `u32` count, then for each a `u8` role (0 start, 1 split, 2 finish) and a `u32` checkpoint. |
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
@@ -151,8 +151,8 @@ What the game makes of a good result:
 - The race is a **single stage** on the built course. Its best times are the rally's own.
 - The sections go to [Course sections](Course-sections): each stretch has its bank's look, which holds for
   three quarters of the stretch and changes into the next one's over the rest.
-- The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part for
-  each section, not for each place: a result of one section has a bar of one part.
+- The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part
+  between every two (its sections do not cut it), as far as its 64 parts reach: [Mods in play](Mods-in-play).
 - The stage page shows the route's map when the result has one.
 - The course may be longer than a course file's room: it is held in memory, up to 64 MB.
 
