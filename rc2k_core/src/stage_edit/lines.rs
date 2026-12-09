@@ -2341,6 +2341,8 @@ mod tests {
         let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
+        // The cut is what is tested: the points stay where they are.
+        let f = Wall { snap: false, ..f };
         let none = std::collections::HashSet::new();
         let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         // The line lies inside one quad and cuts it, and no other.
@@ -2461,6 +2463,8 @@ mod tests {
         let Spec::Wall(f) = l.spec else {
             unreachable!()
         };
+        // The cut is what is tested: the points stay where they are.
+        let f = Wall { snap: false, ..f };
         let none = std::collections::HashSet::new();
         let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
         // The corner is a place of the wall.

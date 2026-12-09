@@ -78,22 +78,23 @@ pub struct Followed {
 }
 
 impl CornerGraph {
-    /// The graph of the ground of `image`; `usable` says which faces may carry a wall bit.
+    /// The graph of the ground of `image`; `usable` says which faces may carry a wall bit. Every
+    /// corner of a usable ground face can be snapped to, one on the ground's own boundary (the foot
+    /// of an existing wall, say) or where more than two faces meet at an edge included: such a
+    /// corner has no edges to follow, so a way to or from it is the straight line.
     pub fn new(image: &CourseImage, users: &PointUsers, usable: &dyn Fn(u32) -> bool) -> Self {
-        Self::build(image, users, usable, false)
+        Self::build(image, users, usable, true)
     }
 
-    /// Like `new`, but every corner of a usable ground face can also be snapped to, one on the
-    /// ground's own boundary or where more than two faces meet at an edge included: such a corner
-    /// has no edges to follow, so a way to or from it is the straight line. For a one-off wall,
-    /// which stands on any corner.
+    /// Like `new`, but only the corners that edges join (two usable faces on each) can be snapped
+    /// to.
     #[cfg(test)]
-    pub fn with_loose_corners(
+    pub fn with_edge_corners_only(
         image: &CourseImage,
         users: &PointUsers,
         usable: &dyn Fn(u32) -> bool,
     ) -> Self {
-        Self::build(image, users, usable, true)
+        Self::build(image, users, usable, false)
     }
 
     fn build(
@@ -331,8 +332,8 @@ mod tests {
     fn a_corner_on_the_grounds_boundary_is_snapped_to_by_the_loose_graph_only() {
         let image = grid(3, 3);
         let users = image.point_users();
-        let tight = graph(&image);
-        let loose = CornerGraph::with_loose_corners(&image, &users, &|_| true);
+        let tight = CornerGraph::with_edge_corners_only(&image, &users, &|_| true);
+        let loose = graph(&image);
         // The grid's corner at the origin has only boundary edges.
         assert_eq!(tight.corner_near([0.5, 0.5], 3.0), None);
         assert_eq!(
@@ -347,6 +348,18 @@ mod tests {
         let origin = loose.corner_near([0.0, 0.0], 1.0).unwrap().0;
         let inner = loose.corner_near([10.0, 10.0], 1.0).unwrap().0;
         assert_eq!(loose.route(origin, inner), None);
+    }
+
+    #[test]
+    fn a_line_between_two_boundary_corners_snaps_both_ends_and_runs_straight() {
+        // The corners at (0, 0) and (30, 30) are on the ground's boundary (no edge joins two faces
+        // there), as the feet of a wall built beside the ground are.
+        let image = grid(3, 3);
+        let g = graph(&image);
+        let followed = g.follow(&[[1.0, 1.5], [29.0, 28.5]], 3.0);
+        assert_eq!(followed.points, vec![Some([0.0, 0.0]), Some([30.0, 30.0])]);
+        assert_eq!(followed.places.first().map(|p| p.1), Some([0.0, 0.0]));
+        assert_eq!(followed.places.last().map(|p| p.1), Some([30.0, 30.0]));
     }
 
     #[test]

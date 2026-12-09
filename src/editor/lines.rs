@@ -39,7 +39,12 @@ const REACH: f32 = 11.0;
 const LEAST_DRAG: f32 = 4.0;
 /// The colours: the line being edited, the others, a chosen point, the faces kept after hand edits.
 const CURRENT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
-const OTHER: [f32; 4] = [0.75, 0.75, 0.75, 0.6];
+const OTHER: [f32; 4] = [0.55, 0.85, 1.0, 1.0];
+/// The dark edge drawn under the lines not being edited, so that they stand out over a light
+/// scene or reference picture as well as a dark one.
+const OUTLINE: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
+/// How much wider the dark edge is than the line, in pixels at the base font size.
+const OUTLINE_EXTRA: f32 = 3.0;
 const CHOSEN: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const FLAGGED: [f32; 4] = [1.0, 0.15, 0.15, 1.0];
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
@@ -599,6 +604,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 if let Some(before) = last
                     && let Some((a, b)) = screen.segment(before, here)
                 {
+                    if !mine {
+                        list.add_line(a, b, OUTLINE)
+                            .thickness((2.0 + OUTLINE_EXTRA) * scale)
+                            .build();
+                    }
                     list.add_line(a, b, colour).thickness(2.0 * scale).build();
                 }
                 last = Some(here);
@@ -632,6 +642,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             } else {
                 colour
             };
+            if !mine {
+                list.add_rect([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], OUTLINE)
+                    .thickness(2.0 + OUTLINE_EXTRA)
+                    .build();
+            }
             list.add_rect([at[0] - r, at[1] - r], [at[0] + r, at[1] + r], tone)
                 .filled(chosen)
                 .thickness(2.0)
@@ -712,7 +727,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             .first()
             .and_then(|p| on_window(screen, &ground, p))
         {
-            list.add_text([at[0] + r * 1.4, at[1] + r], colour, line.label());
+            let label = [at[0] + r * 1.4, at[1] + r];
+            if !mine {
+                list.add_text([label[0] + 1.0, label[1] + 1.0], OUTLINE, line.label());
+            }
+            list.add_text(label, colour, line.label());
         }
     }
     // The handles take the draw list themselves.
@@ -2454,7 +2473,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         chosen.len(),
         first
             .filter(|_| chosen.len() == 1)
-            .map(|p| format!(": {}", units_text([fixed_point(p.x), 0, fixed_point(p.z)])))
+            .map(|p| format!(": {}", units_text(world(&ground_of_ref(editor), &p, 0.0))))
             .unwrap_or_default()
     ));
     let road = matches!(line.spec, Spec::Road(_));
