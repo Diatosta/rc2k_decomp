@@ -103,15 +103,6 @@ impl LegSpec {
         let s = self.side();
         usize::from(s[0] * ccw[0] + s[1] * ccw[1] <= 0.0)
     }
-
-    /// How far beyond the road's edge line `l` (0 the edge itself) is, on a side of the road.
-    fn offset(&self, side: usize, l: usize) -> f64 {
-        if l == 0 {
-            0.0
-        } else {
-            self.reach[side][(l - 1).min(LINES - 1)]
-        }
-    }
 }
 
 /// What a gap between two legs is.
@@ -153,7 +144,6 @@ pub(super) struct Hub {
     pub centre: V2,
     pub legs: Vec<LegSpec>,
     pub zones: Vec<Zone>,
-    order: Vec<usize>,
     gaps: Vec<Gap>,
 }
 
@@ -294,7 +284,6 @@ impl Hub {
             centre,
             legs,
             zones,
-            order,
             gaps,
         })
     }

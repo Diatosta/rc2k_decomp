@@ -502,9 +502,6 @@ fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
 /// A road meets a square corner of the host when its centre is this near the corner, in metres.
 const CORNER_AT: f64 = 2.0;
 
-/// The sine under which a leg is taken to be in line with a road.
-const COLLINEAR: f64 = 0.17;
-
 /// The meetings of the roads' centre lines, with which road is the host of which.
 fn meetings(
     preps: &[Prep],
@@ -883,7 +880,7 @@ fn straight_for(prep: &Prep, way: f64, forward: bool, reach: f64, tangent: V2) -
     let mut d = 1.0;
     while d <= reach {
         let t = prep.centre.tangent(if forward { way + d } else { way - d });
-        if t[0] * tangent[0] + t[1] * tangent[1] < 1.0 - 1.0e-9 {
+        if t[0] * tangent[0] + t[1] * tangent[1] < 1.0 - STRAIGHT_TOLERANCE {
             return false;
         }
         d += 2.0;
@@ -1013,17 +1010,18 @@ fn hubs_of(
             Err(e) => return Err(e),
         };
         // The legs run straight as far as the hub reaches.
-        let straight = hub.legs.iter().zip(&hub.zones).all(|(leg, z)| {
-            let prep = &preps[leg.road];
-            straight_for(prep, leg.way, leg.forward, z.far, leg.tangent)
+        let crooked = hub.legs.iter().zip(&hub.zones).find(|(leg, z)| {
+            !straight_for(&preps[leg.road], leg.way, leg.forward, z.far, leg.tangent)
         });
+        let straight = crooked.is_none();
         if !straight {
             if g.mitre.is_some() {
                 return Err(EditError::new(format!(
-                    "{}: a square corner {:.0} m along it needs its roads straight for {:.0} m either side of it",
+                    "{}: a square corner {:.0} m along it needs its roads straight for as far as it reaches, and {} is not straight for {:.0} m from it",
                     host.label,
                     g.way,
-                    hub.zones.iter().map(|z| z.far).fold(0.0, f64::max)
+                    crooked.map_or("a road", |(l, _)| preps[l.road].label.as_str()),
+                    crooked.map_or(0.0, |(_, z)| z.far)
                 )));
             }
             continue;
@@ -1063,6 +1061,20 @@ fn hubs_of(
             }
         }
         for road in std::iter::once(g.host).chain(hub.legs.iter().skip(2).map(|l| l.road)) {
+            // What the junction takes of a road, for what is tied to it (a wall stops short of it).
+            let way = hub
+                .legs
+                .iter()
+                .find(|l| l.road == road)
+                .map_or(0.0, |l| l.way);
+            let reach = hub
+                .legs
+                .iter()
+                .zip(&hub.zones)
+                .filter(|(l, _)| l.road == road)
+                .map(|(_, z)| z.far)
+                .fold(0.0, f64::max);
+            out.plans[road].mouths.push((way, reach));
             if preps[road].sections.has_sidewalks() {
                 let reach = hub
                     .legs
@@ -1094,7 +1106,7 @@ fn hubs_of(
     }
     // Two hubs on one road keep their zones apart.
     for (k, plan) in out.plans.iter().enumerate() {
-        let mut zones: Vec<(f64, f64)> = plan.legs.iter().map(|z| z.range()).collect();
+        let mut zones: Vec<(f64, f64)> = plan.legs.iter().map(LegZone::range).collect();
         zones.sort_by(|a, b| a.0.total_cmp(&b.0));
         for w in zones.windows(2) {
             if w[1].0 < w[0].1 - 1.0e-6 && w[1].0 > w[0].0 + 1.0e-6 {
@@ -1113,6 +1125,9 @@ fn hubs_of(
 
 /// How far beyond a leg's far mouth its ground is laid as the junction's own, in metres.
 const HUB_MARGIN: f64 = 90.0;
+/// How far from straight a leg may run, as one minus the cosine of the angle (a leg a metre off over
+/// 30 m is within it).
+const STRAIGHT_TOLERANCE: f64 = 1.0e-5;
 /// The least a side road has left to lay beside a junction, in metres.
 const LEAST_LEG: f64 = 2.0;
 

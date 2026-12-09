@@ -2661,8 +2661,11 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         "A square junction corner is laid as a T, not a curve: the road runs straight to the point \
          and meets there with a square outer corner (the route alone takes a small arc, so cars \
          can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds \
-         the corner's inside (0 for none); on the first point of a side road it rounds the two \
-         corners at the side road's mouth. A side road may not leave into a rounded inside corner.",
+         the corner's inside (0 for none); on the first point of a side road it rounds the corners \
+         at the side road's mouth (each corner of the junction takes the radius of the road that \
+         starts or ends there; between the main road's own legs, the corner's). Two side roads \
+         starting at one point, one each side, make a crossroads. Every wedge between two roads \
+         at the point needs at least 40 degrees.",
     );
 }
 

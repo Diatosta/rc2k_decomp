@@ -4468,6 +4468,31 @@ mod tests {
     }
 
     #[test]
+    fn a_side_road_that_bends_inside_the_junction_is_refused_naming_it() {
+        let mut main = line(&[
+            (-60, 10),
+            (60, 10),
+            (180, 10),
+            (300, 10),
+            (300, 110),
+            (300, 200),
+        ]);
+        main.points[3].corner = Some(1500);
+        let mut arm = line(&[(300, 10), (330, -52), (360, -104), (400, -173)]);
+        arm.id = 2;
+        arm.points[0].corner = Some(3000);
+        let mut road = settings();
+        road.main = false;
+        arm.spec = Spec::Road(road);
+        let made = stage_of(&[(main, settings()), (arm, road)]);
+        let why = made.unwrap_err().0;
+        assert!(
+            why.contains("Secondary road line 2") && why.contains("is not straight"),
+            "{why}"
+        );
+    }
+
+    #[test]
     fn a_square_corner_is_a_mitre_with_the_route_rounded() {
         for turn in [90.0, 60.0, 120.0] {
             let roads = square_t(turn, 0, None);
