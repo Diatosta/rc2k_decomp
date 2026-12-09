@@ -61,6 +61,10 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
+- **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
+  edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
+  are taken back one step at a time in the reverse of the order they were made, and done again in that order, whatever
+  window has the focus. The status line says what was undone ("undone: ..." / "done again: ...").
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
   **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
@@ -902,7 +906,7 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   thick and passing from one colour to the next, the sections' starts with a name, the camera's checkpoint in white.
 - **The preview**: "Show the look at the camera" makes the scene wear the look in force at the checkpoint nearest the
   camera (the same look the race puts on at a car's place), and the sky of the section; off, the stage's own look.
-- **Undo and Redo** buttons of the window (Ctrl+Z and Ctrl+Y while the window is the one in use) take back steps; dragging a slider is one step.
+- **Undo and Redo** buttons of the window are the editor's own Ctrl+Z / Ctrl+Y: a change of the sections is a step on the editor's one timeline, taken back in the order it was made among the stage's edits, the object properties and a mode's document, whichever window has the focus; dragging a slider is one step.
 - **Several mods with sections for a game stage**: when more than one mod, in force or only installed, keeps sections for the stage,
   the window lists them ("Mods with sections for this stage": the mod's name, its number of sections, and which one the race uses;
   hover for why). Clicking one loads its sections for editing (after the open ones are saved or undone) and makes it the mod

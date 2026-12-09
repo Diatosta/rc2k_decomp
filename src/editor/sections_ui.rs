@@ -332,8 +332,6 @@ pub struct State {
     pushed: Option<bool>,
     /// A click on the route picks a checkpoint for the new section.
     picking: bool,
-    /// The window has the focus: undo and redo are the sections'.
-    pub(super) focused: bool,
     selected: usize,
     new_start: i32,
     new_name: String,
@@ -379,7 +377,6 @@ impl State {
             stale: true,
             pushed: None,
             picking: false,
-            focused: false,
             selected: 0,
             new_start: 0,
             new_name: String::new(),
@@ -403,11 +400,8 @@ impl State {
         self.picking = false;
     }
 
-    /// The sections' own undo, while the window has the focus. True: it was the sections' step.
+    /// The sections' step taken back (or done again). True: there was one.
     pub fn undo(&mut self, redo: bool) -> bool {
-        if !self.focused {
-            return false;
-        }
         let did = if redo {
             self.doc.redo()
         } else {
@@ -421,14 +415,14 @@ impl State {
     }
 }
 
-/// Undo or redo of the sections, when their window has the focus.
+/// Undo or redo of the sections: the step made (or taken back) last. False: there was none.
 pub(super) fn undo_sections(editor: &mut Editor, redo: bool) -> bool {
     let did = editor.sections.undo(redo);
     if did {
         editor.message = if redo {
-            "sections: step done again".to_owned()
+            "done again: a change of the sections".to_owned()
         } else {
-            "sections: step taken back".to_owned()
+            "undone: a change of the sections".to_owned()
         };
     }
     did
@@ -795,7 +789,6 @@ fn said(editor: &mut Editor, result: Result<String, String>) {
 
 /// The window's contents.
 pub(super) fn body(ui: &Ui, editor: &mut Editor) {
-    editor.sections.focused = ui.is_window_focused();
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_wrapped(match editor.target {
         Target::Stage(_) => {
@@ -812,18 +805,16 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     ui.checkbox("Show the look at the camera", &mut editor.sections.preview);
     ui.same_line();
     {
-        let _off = ui.begin_disabled_with_cond(!editor.sections.doc.can_undo());
+        let _off = ui.begin_disabled_with_cond(!editor.can_undo());
         if ui.button("Undo") {
-            editor.sections.focused = true;
-            undo_sections(editor, false);
+            super::panel::undo(editor);
         }
     }
     ui.same_line();
     {
-        let _off = ui.begin_disabled_with_cond(!editor.sections.doc.can_redo());
+        let _off = ui.begin_disabled_with_cond(!editor.can_redo());
         if ui.button("Redo") {
-            editor.sections.focused = true;
-            undo_sections(editor, true);
+            super::panel::redo(editor);
         }
     }
     chooser(ui, editor);

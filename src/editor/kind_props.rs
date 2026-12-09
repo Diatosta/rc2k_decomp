@@ -21,9 +21,6 @@ const FILE: &str = rc2k_core::mods::added::FILE;
 
 /// One change to a model's named properties.
 struct Step {
-    /// How many steps the stage's edits had when it was made: it is the newest step while the
-    /// stage has this many again (the stage's own newer steps are undone first).
-    at: usize,
     id: String,
     before: Overrides,
     after: Overrides,
@@ -52,21 +49,10 @@ impl State {
             .any(|(id, now)| self.saved.get(id) != Some(now))
     }
 
-    /// Whether the newest step made is a property step (the stage has as many steps as it had then).
-    pub fn can_undo(&self, stage_steps: usize) -> bool {
-        self.undo.last().is_some_and(|s| s.at == stage_steps)
-    }
-
-    /// Whether the step undone last is a property step that is next to be done again.
-    pub fn can_redo(&self, stage_steps: usize) -> bool {
-        self.redo.last().is_some_and(|s| s.at == stage_steps)
-    }
-
-    /// A stage step made after property steps were undone ends their redo.
-    fn forget_stale_redo(&mut self, stage_steps: usize) {
-        if self.redo.last().is_some_and(|s| s.at < stage_steps) {
-            self.redo.clear();
-        }
+    /// How many steps can be undone (the editor's timeline tells where they stand among the
+    /// other kinds of step).
+    pub fn depth(&self) -> usize {
+        self.undo.len()
     }
 
     fn declared(&mut self, model: &ModelAsset) -> Overrides {
@@ -76,14 +62,13 @@ impl State {
         })
     }
 
-    fn change(&mut self, model: &ModelAsset, after: Overrides, stage_steps: usize) {
+    fn change(&mut self, model: &ModelAsset, after: Overrides) {
         let before = self.declared(model);
         if before == after {
             return;
         }
         self.now.insert(model.id.clone(), after);
         self.undo.push(Step {
-            at: stage_steps,
             id: model.id.clone(),
             before,
             after,
@@ -110,27 +95,16 @@ impl State {
     }
 }
 
-/// Undo or redo of the properties, when theirs is the newest step. True: it was.
+/// Undo or redo of the properties: the step made (or taken back) last. False: there was none.
 pub(super) fn undo_props(editor: &mut Editor, redo: bool) -> bool {
-    let steps = editor.session.steps();
-    editor.kind_props.forget_stale_redo(steps);
-    let ready = if redo {
-        editor.kind_props.can_redo(steps)
-    } else {
-        editor.kind_props.can_undo(steps)
-    };
-    if !ready {
+    let Some(id) = editor.kind_props.step(redo) else {
         return false;
-    }
-    let done = editor.kind_props.step(redo);
-    let changed = done.is_some();
-    if let Some(id) = done {
-        editor.message = format!(
-            "{id}: properties {}",
-            if redo { "done again" } else { "taken back" }
-        );
-    }
-    changed
+    };
+    editor.message = format!(
+        "{} properties of {id}",
+        if redo { "done again:" } else { "undone:" }
+    );
+    true
 }
 
 /// The game's records, read the first time they are asked for (the race's files).
@@ -139,9 +113,6 @@ pub(super) fn sync(
     scene: &crate::scene::owner::Scene,
     editor: &mut Editor,
 ) {
-    // Looked at each frame, so that a stage step made after property steps were undone is seen.
-    let steps = editor.session.steps();
-    editor.kind_props.forget_stale_redo(steps);
     if editor.kind_props.records.is_some() || editor.kind_props.unread.is_some() {
         return;
     }
@@ -281,8 +252,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         Some(m) if writable => {
             if next != props {
                 let after = overrides_for(base, next);
-                let steps = editor.session.steps();
-                editor.kind_props.change(m, after, steps);
+                editor.kind_props.change(m, after);
             }
             ui.text_disabled(format!(
                 "Written into {FILE} of the mod {} when saved (Ctrl+S); the race uses it once the editor is closed.",
@@ -404,28 +374,20 @@ mod tests {
     }
 
     #[test]
-    fn property_steps_and_stage_steps_undo_and_redo_in_the_order_made() {
+    fn property_steps_undo_and_redo_and_a_new_step_ends_redo() {
         let m = model();
         let mut s = State::default();
-        // Stage step 1, property step, stage step 2.
-        s.change(&m, named(Hit::Solid), 1);
-        assert!(s.can_undo(1) && !s.can_undo(2));
-        // The stage step 2 is the newest: the caller undoes it (steps 1), then the property.
-        assert!(s.can_undo(1));
+        s.change(&m, named(Hit::Solid));
+        assert_eq!(s.depth(), 1);
         assert_eq!(s.step(false).as_deref(), Some("m/a"));
         assert_eq!(s.now["m/a"], Overrides::default());
-        // Redo: the property step is next once the stage is back at 1.
-        assert!(s.can_redo(1) && !s.can_redo(0));
+        assert_eq!(s.depth(), 0);
         assert_eq!(s.step(true).as_deref(), Some("m/a"));
         assert_eq!(s.now["m/a"], named(Hit::Solid));
         // A property step made after an undone one ends its redo.
         s.step(false);
-        s.change(&m, named(Hit::Falls), 1);
-        assert!(!s.can_redo(1));
-        // A stage step made while a property step was undone: its redo is forgotten.
-        s.step(false);
-        assert!(s.can_redo(1));
-        s.forget_stale_redo(2);
-        assert!(!s.can_redo(1));
+        s.change(&m, named(Hit::Falls));
+        assert_eq!(s.step(true), None);
+        assert_eq!(s.depth(), 1);
     }
 }

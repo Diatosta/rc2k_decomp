@@ -22,6 +22,7 @@ use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
+use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_core::stage_edit::view::Projection;
 use rc2k_core::stage_edit::weld::{MergeKind, Place, merge_rungs, pair_picks, strip_places};
 use rc2k_program::editor::calls::HostEditIn;
@@ -183,43 +184,106 @@ pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
     faces
 }
 
-/// Undo: the step made last, of the stage's edits or of an open mode's document.
-pub(super) fn undo(editor: &mut Editor) {
-    editor.sculpt.give_up();
-    if super::kind_props::undo_props(editor, false) {
-        return;
-    }
-    if super::sections_ui::undo_sections(editor, false) {
-        return;
-    }
-    if super::mod_ui::undo_document(editor) {
-        return;
-    }
-    let did = editor.session.undo(&mut editor.image);
-    editor.modes.stage_steps = editor.session.steps();
-    if did.is_none() && super::lines::undo_apply(editor) {
-        return;
-    }
-    said(editor, did, "nothing to undo");
+/// Notes the steps each history has made since the last look, so that the timeline has them in
+/// the order they were made (looked at each frame and before every undo and redo).
+pub(super) fn sync_timeline(editor: &mut Editor) {
+    let timeline = &mut editor.modes.timeline;
+    timeline.see(Owner::Stage, editor.session.steps());
+    timeline.see(Owner::Sections, editor.sections.doc.steps());
+    timeline.see(Owner::Props, editor.kind_props.depth());
 }
 
+/// Undo: the step made last of any kind (the stage's edits, the sections, the object properties,
+/// an open mode's document, the road line's Apply), whatever window has the focus.
+pub(super) fn undo(editor: &mut Editor) {
+    step_back_or_forward(editor, false);
+}
+
+/// Redo: the step taken back last, of any kind.
 pub(super) fn redo(editor: &mut Editor) {
+    step_back_or_forward(editor, true);
+}
+
+fn step_back_or_forward(editor: &mut Editor, redo: bool) {
     editor.sculpt.give_up();
-    if super::kind_props::undo_props(editor, true) {
-        return;
+    sync_timeline(editor);
+    loop {
+        let next = if redo {
+            editor.modes.timeline.next_redo()
+        } else {
+            editor.modes.timeline.next_undo()
+        };
+        let Some(owner) = next else {
+            editor.message = if redo {
+                "nothing to redo".to_owned()
+            } else {
+                "nothing to undo".to_owned()
+            };
+            return;
+        };
+        let moved = if redo {
+            editor.modes.timeline.redo()
+        } else {
+            editor.modes.timeline.undo()
+        };
+        debug_assert_eq!(moved, Some(owner));
+        let did = match owner {
+            Owner::Stage => step_stage(editor, redo),
+            Owner::Document => super::mod_ui::step_document(editor, redo),
+            Owner::Sections => super::sections_ui::undo_sections(editor, redo),
+            Owner::Props => super::kind_props::undo_props(editor, redo),
+            Owner::Apply => {
+                let did = if redo {
+                    super::lines::redo_apply(editor)
+                } else {
+                    super::lines::undo_apply(editor)
+                };
+                if !did && editor.rebase.is_some() {
+                    // The stage is still being made again: the step stays for the next press.
+                    if redo {
+                        editor.modes.timeline.undo();
+                    } else {
+                        editor.modes.timeline.redo();
+                    }
+                    return;
+                }
+                did
+            }
+        };
+        settle_timeline(editor);
+        if did {
+            return;
+        }
+        // The history had no such step (it was started again): the entry is dropped, the next one
+        // is tried.
     }
-    if super::sections_ui::undo_sections(editor, true) {
-        return;
+}
+
+/// The depths the histories have after one of them stepped on its own.
+fn settle_timeline(editor: &mut Editor) {
+    let timeline = &mut editor.modes.timeline;
+    timeline.settle(Owner::Stage, editor.session.steps());
+    timeline.settle(Owner::Sections, editor.sections.doc.steps());
+    timeline.settle(Owner::Props, editor.kind_props.depth());
+}
+
+/// The stage's newest edit taken back (or done again), said in a line. False: there was none.
+fn step_stage(editor: &mut Editor, redo: bool) -> bool {
+    let did = if redo {
+        editor.session.redo(&mut editor.image)
+    } else {
+        editor.session.undo(&mut editor.image)
+    };
+    let did_any = did.is_some();
+    said(editor, did, "nothing to undo");
+    if did_any {
+        editor.message = format!(
+            "{}: {}",
+            if redo { "done again" } else { "undone" },
+            editor.message
+        );
     }
-    if super::mod_ui::redo_document(editor) {
-        return;
-    }
-    let did = editor.session.redo(&mut editor.image);
-    editor.modes.stage_steps = editor.session.steps();
-    if did.is_none() && super::lines::redo_apply(editor) {
-        return;
-    }
-    said(editor, did, "nothing to redo");
+    did_any
 }
 
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
