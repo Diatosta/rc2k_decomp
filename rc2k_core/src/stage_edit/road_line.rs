@@ -4353,6 +4353,9 @@ mod tests {
                         continue;
                     }
                 };
+                for h in holes_round_the_junction(&made, 22.0, 0.7).iter().take(3) {
+                    problems.push(format!("{case}: hole at {h:?}"));
+                }
                 for o in doubled(&made).iter().take(4) {
                     problems.push(format!(
                         "{case}: {:?} over {:?} {:.2} m2 at {:.1},{:.1}",
@@ -4379,6 +4382,42 @@ mod tests {
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
+    /// The places round the junction at (160, 0), within `reach` metres of it, no face of the road covers
+    /// (a hole in the ground), on a grid of `step` metres.
+    fn holes_round_the_junction(made: &Built, reach: f64, step: f64) -> Vec<[f64; 2]> {
+        let unit = f64::from(UNIT);
+        let faces: Vec<([[f64; 2]; 4], bool)> = made
+            .bands
+            .iter()
+            .enumerate()
+            .map(|(k, _)| {
+                let pts = made.image.corners(&made.image.faces[k]);
+                let at = |i: usize| {
+                    let p = pts[i.min(pts.len() - 1)];
+                    [f64::from(p[0]) / unit, f64::from(p[2]) / unit]
+                };
+                ([at(0), at(1), at(2), at(3)], pts.len() < 4)
+            })
+            .collect();
+        let mut holes = Vec::new();
+        let n = (2.0 * reach / step) as i32;
+        for i in 0..=n {
+            for j in 0..=n {
+                let at = [
+                    160.0 - reach + f64::from(i) * step,
+                    -reach + f64::from(j) * step,
+                ];
+                if !faces
+                    .iter()
+                    .any(|(c, triangle)| super::road_junction::covers(c, *triangle, at))
+                {
+                    holes.push(at);
+                }
+            }
+        }
+        holes
+    }
+
     #[test]
     fn a_mouth_wider_than_the_verge_has_the_verge_round_its_arc() {
         for (turn, leave) in [(90.0, 270.0), (90.0, 0.0), (-90.0, 60.0)] {
@@ -4386,6 +4425,10 @@ mod tests {
             let case = format!("turn {turn} side {leave}");
             let made = stage_of(&roads).unwrap_or_else(|e| panic!("{case}: {e}"));
             assert_eq!(doubled(&made), vec![], "{case}: faces on faces");
+            assert!(
+                holes_round_the_junction(&made, 22.0, 0.7).is_empty(),
+                "{case}: holes"
+            );
             let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 20.0)
                 .into_iter()
                 .filter(|g| {
@@ -4406,6 +4449,10 @@ mod tests {
         let roads = square_t_with(-90.0, 1500, 3000, Some(60.0));
         let made = stage_of(&roads).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(doubled(&made), vec![]);
+        assert!(
+            holes_round_the_junction(&made, 22.0, 0.7).is_empty(),
+            "holes"
+        );
         let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 30.0)
             .into_iter()
             .filter(|g| {

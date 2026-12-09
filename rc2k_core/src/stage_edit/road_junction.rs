@@ -164,7 +164,7 @@ impl Patch {
                 points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
             }
             faces.push(LaidFace {
-                corners: [first, first + 1, first + 3, first + 2],
+                corners: [first, first + 1, first + 2, first + 3],
                 look: self.verge_look,
                 band: Band::Verge,
             });
