@@ -1960,7 +1960,10 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
             );
         }
     }
-    ui.text_disabled("The picture, solid and snap stay when the kind changes.");
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled("The picture, solid and snap stay when the kind changes.");
+    }
     super::wall_presets::section(ui, editor, fence);
     if fence.texture == 0 {
         let _wrap = ui.push_text_wrap_pos(0.0);
