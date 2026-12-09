@@ -240,10 +240,12 @@ mod tests {
             let ours = land_repeat::repeated_over_land(&own, LAND_PICTURE_METRES).unwrap();
             let place = editor::place_of(&own);
             let (mapping, _) = editor::mapping_near(f64::from(size) / LAND_PICTURE_METRES);
-            let theirs =
-                editor::with_mirrored(editor::laid_from_above(own, mapping, place), true, place);
+            let laid = editor::laid_from_above(own, mapping, place);
+            let across = editor::with_mirrored(laid, editor::MirrorAxis::Across, true, place);
+            let theirs = editor::with_mirrored(across, editor::MirrorAxis::UpDown, true, place);
             assert_eq!(ours, theirs, "{size}");
-            assert!(editor::is_mirrored(&ours));
+            assert!(editor::is_mirrored(&ours, editor::MirrorAxis::Across));
+            assert!(editor::is_mirrored(&ours, editor::MirrorAxis::UpDown));
             assert_eq!(editor::pixels_per_metre(&ours), Some(u32::from(size) / 8));
         }
     }
@@ -252,7 +254,7 @@ mod tests {
     /// and one across it 8 m wide, as the renderers lay a face's corners from the world.
     #[test]
     fn a_large_face_takes_the_picture_as_often_as_it_is_long() {
-        use rc2k_core::draw_calls::texture_window::{self, MIRROR_BIT};
+        use rc2k_core::draw_calls::texture_window::{self, MIRROR_U_BIT, MIRROR_V_BIT};
         use rc2k_core::race::faces::{TextureInfo, texture_coordinates};
         let record = land_repeat::repeated_over_land(&picture(128, 128, 128), 8.0).unwrap();
         let dword =
@@ -262,14 +264,15 @@ mod tests {
             size: info.values[0],
             mapping: info.bytes[1] as i8,
             place: info.place,
-            mirrored: info.mirror & 1 != 0,
+            mirror: info.mirror,
         };
         // The scene's x and z are 16.16 metres.
         let metre = |m: u32| m << 16;
         let corners = [(0, 0), (metre(40), 0), (0, metre(8)), (metre(40), metre(8))];
         let coordinates = texture_coordinates(info, [(0, 0); 4], |k| corners[k]);
         let window = coordinates.window.expect("the picture has its own place");
-        assert_eq!(window.0[2] & MIRROR_BIT, MIRROR_BIT);
+        assert_eq!(window.0[2] & MIRROR_U_BIT, MIRROR_U_BIT);
+        assert_eq!(window.0[3] & MIRROR_V_BIT, MIRROR_V_BIT);
         let along = coordinates.uv[2] - coordinates.uv[0];
         let across = coordinates.uv[5] - coordinates.uv[1];
         assert_eq!(along, 5 * across);
