@@ -363,7 +363,7 @@ pub fn build(
             progress.mark(100)?;
             (result, output, "read from the kept build".to_owned())
         }
-        None => match split_of(&chosen) {
+        None => match split_of(&chosen).map_err(&refuse)? {
             Some(split) => {
                 let (Built { result, output, .. }, reads) = build_in_phases(
                     o,
@@ -544,7 +544,8 @@ pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
         Some(output) => output,
         // The first phase of a course built in two phases has the same map.
         None => {
-            let split = split_of(chosen)?;
+            // A refused plan is told by the build that follows.
+            let split = split_of(chosen).ok()??;
             let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
             cache::lookup(&split.first_key, &mut BuilderFiles { own: program.own })?
         }
@@ -584,7 +585,7 @@ pub fn build_for_page(
         }
     };
     // A course built in two phases keeps its first phase, which is the map's.
-    if let Some(split) = split_of(chosen) {
+    if let Some(split) = split_of(chosen).map_err(&refuse)? {
         build_first_phase(o, chosen, &split, &refuse, &mut |_| Ok(()), &mut announce)?;
         return Ok(());
     }
@@ -662,18 +663,20 @@ struct Split {
 }
 
 /// The two phases of the build of `chosen`, when the program tells which document its build reads
-/// (it is asked for its plan) and the course is not the editor's. `None`: the course is built in one
-/// go (the program has no document for it, or does not know the plan).
-fn split_of(chosen: &Chosen) -> Option<Split> {
+/// (it is asked for its plan) and the course is not the editor's. `Ok(None)`: the course is built in
+/// one go (the program has no document for it, or chooses not to plan). Err: the program failed
+/// to give its plan or gave one the game refuses, in words: the course is not built.
+fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
     if chosen.editor.is_some() {
-        return None;
+        return Ok(None);
     }
     let started = std::time::Instant::now();
-    let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
+    let program = crate::mods::course_builder(&chosen.mod_id)?;
     let module = Digest::of(&program.module);
     let api = program.api;
     let settings = settings_of(chosen);
-    let ask = course_builder_plan_input(HOST_REVISION, &chosen.stages, &settings).ok()?;
+    let ask = course_builder_plan_input(HOST_REVISION, &chosen.stages, &settings)
+        .map_err(|e| format!("the plan cannot be asked for: {}", e.0))?;
     let limits = Limits {
         fuel: PLAN_FUEL,
         ..Limits::standard()
@@ -688,26 +691,9 @@ fn split_of(chosen: &Chosen) -> Option<Split> {
         limits,
     )
     .and_then(course_build::Building::finish_raw);
-    let bytes = match answer {
-        Ok((bytes, _)) => bytes,
-        Err(why) => {
-            crate::program_log::log(&format!(
-                "race::program_course: {}: no plan, the course is built in one go: {why}",
-                chosen.rally
-            ));
-            return None;
-        }
-    };
-    let plan = match RacePlan::read(&bytes) {
-        Ok(Some(plan)) if !plan.target.is_empty() => plan,
-        Ok(_) => return None,
-        Err(why) => {
-            crate::program_log::log(&format!(
-                "race::program_course: {}: the plan is refused, the course is built in one go: {why}",
-                chosen.rally
-            ));
-            return None;
-        }
+    let (bytes, _) = answer.map_err(|why| format!("the program gave no plan: {why}"))?;
+    let Some(plan) = read_plan(&bytes)? else {
+        return Ok(None);
     };
     let (mut before, mut after) = (Vec::new(), Vec::new());
     for e in &plan.entries {
@@ -723,7 +709,8 @@ fn split_of(chosen: &Chosen) -> Option<Split> {
             after.push(entry);
         }
     }
-    let first_input = first_phase_input(plan.target, &before).ok()?;
+    let first_input = first_phase_input(plan.target, &before)
+        .map_err(|e| format!("the plan's first phase is refused: {}", e.0))?;
     let first_key = key::inputs_key(Kind::CourseBuilder, api, &module, &first_input);
     crate::program_log::log(&format!(
         "race::program_course: {}: plan of {} ({} entries before the build, {} after it) in {} ms",
@@ -733,13 +720,23 @@ fn split_of(chosen: &Chosen) -> Option<Split> {
         after.len(),
         started.elapsed().as_millis()
     ));
-    Some(Split {
+    Ok(Some(Split {
         target: plan.target.to_owned(),
         first_input,
         first_key,
         after,
         reads: plan_reads.reads(),
-    })
+    }))
+}
+
+/// The plan in the program's answer. `Ok(None)`: the program chose not to plan (no plan, or one
+/// with no target). Err: the answer is not a plan the game takes.
+fn read_plan(bytes: &[u8]) -> Result<Option<RacePlan<'_>>, String> {
+    match RacePlan::read(bytes) {
+        Ok(Some(plan)) if !plan.target.is_empty() => Ok(Some(plan)),
+        Ok(_) => Ok(None),
+        Err(why) => Err(format!("the program's plan is refused: {why}")),
+    }
 }
 
 /// The first phase of `split`: read from the kept build, or built (`working` is run just before the
@@ -948,4 +945,38 @@ pub fn rally_id() -> Option<(String, usize)> {
 /// The rules of play on the chosen course.
 pub fn rules() -> Option<rc2k_core::mods::rally::ResolvedRules> {
     state().chosen.as_ref().map(|c| c.rules)
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::read_plan;
+    use rc2k_program::editor::build_in::RacePlan;
+
+    #[test]
+    fn a_plan_with_a_target_is_taken() {
+        let bytes = RacePlan {
+            target: "wales",
+            entries: Vec::new(),
+        }
+        .write()
+        .unwrap();
+        assert_eq!(read_plan(&bytes).unwrap().unwrap().target, "wales");
+    }
+
+    #[test]
+    fn a_program_that_does_not_plan_is_not_refused() {
+        let empty = RacePlan {
+            target: "",
+            entries: Vec::new(),
+        }
+        .write()
+        .unwrap();
+        assert!(read_plan(&empty).unwrap().is_none());
+    }
+
+    #[test]
+    fn an_answer_that_is_no_plan_is_refused_with_its_reason() {
+        let why = read_plan(&[1, 2, 3]).unwrap_err();
+        assert!(why.starts_with("the program's plan is refused: "), "{why}");
+    }
 }
