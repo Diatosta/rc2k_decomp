@@ -67,9 +67,12 @@ pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
     count
 }
 
+/// Two corners of an upright face: an edge, its places sorted.
+type Edge = [[i32; 3]; 2];
+
 /// The two lowest and the two highest corners of an upright face (by place), as its foot and its
 /// top: the foot's pair is of the lower corners, the top's of the higher.
-fn foot_and_top(image: &CourseImage, face: &[u8; FACE]) -> ([[i32; 3]; 2], [[i32; 3]; 2]) {
+fn foot_and_top(image: &CourseImage, face: &[u8; FACE]) -> (Edge, Edge) {
     let mut corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
     corners.sort_by_key(|c| (c[1], c[0], c[2]));
     let sorted = |a: [i32; 3], b: [i32; 3]| if a <= b { [a, b] } else { [b, a] };
@@ -84,8 +87,8 @@ fn foot_and_top(image: &CourseImage, face: &[u8; FACE]) -> ([[i32; 3]; 2], [[i32
 /// and would stand in the air over a row that is gone. A face goes when its foot is the top of
 /// one that goes, and so on up the stack.
 fn drop_stacked_on_gone(image: &CourseImage, made: &[bool], gone: &mut [bool]) {
-    let mut tops: std::collections::HashSet<[[i32; 3]; 2]> = std::collections::HashSet::new();
-    let mut upright: Vec<(usize, [[i32; 3]; 2], [[i32; 3]; 2])> = Vec::new();
+    let mut tops: std::collections::HashSet<Edge> = std::collections::HashSet::new();
+    let mut upright: Vec<(usize, Edge, Edge)> = Vec::new();
     for (n, face) in image.faces.iter().enumerate() {
         if !made[n] || !is_geometry(face) {
             continue;
