@@ -380,8 +380,13 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
                 }
             }
             None => {
+                let why = if file.of_other_race(&id, table.rally.fingerprint) {
+                    "the files that decide its races changed since they were set"
+                } else {
+                    "none kept"
+                };
                 crate::program_log::log(&format!(
-                    "mods: no records of the rally {id} for this version of its mod: made up"
+                    "mods: no records of the rally {id} for this version of its mod ({why}): made up"
                 ));
                 made_up(&o, k, table)?;
                 made_up_scores(&o, k)?;

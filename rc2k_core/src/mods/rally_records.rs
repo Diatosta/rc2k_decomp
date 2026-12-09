@@ -2,9 +2,11 @@
 //!
 //! The game's own record files hold the 36 stages and nothing more, so the best times of a
 //! rally a mod adds are kept here, by the rally's content id (`mod:rally`) and the fingerprint
-//! it was set with (the mod's, mixed with the other mods that change play, `play_set`). A rally
-//! whose mod has other behaviour files now starts with fresh records (the old ones are replaced
-//! when the new are saved, never read).
+//! it was set with (the race fingerprint of the mod, `fingerprint::race_fingerprint`, mixed with
+//! those of the other mods that change play, `play_set`). It covers the files that decide a race's
+//! times only (courses, car and scenery models, data tables, course programs), so changing a
+//! picture, sound, text or menu keeps the records. A rally whose mod has other such files now
+//! starts with fresh records (the old ones are replaced when the new are saved, never read).
 //!
 //! While mods that change the game's own play are in force (`play_set::PlaySet`), the game's own
 //! records (its best times, scores, rally times and record holders) are not touched either: the
@@ -493,12 +495,20 @@ impl RecordsFile {
         toml::to_string(&raw).expect("plain values serialise")
     }
 
-    /// The records of rally `id` as set with a mod of this `fingerprint`: none when there are
-    /// none or they were set with other behaviour files.
+    /// The records of rally `id` as set with a mod of this race `fingerprint`: none when there are
+    /// none or they were set with other files that decide the times.
     pub fn of(&self, id: &str, fingerprint: Fingerprint) -> Option<&RallyRecords> {
         self.rallies
             .iter()
             .find(|r| r.id == id && r.fingerprint == fingerprint)
+    }
+
+    /// Whether records of rally `id` are kept but were set with other race files than those of
+    /// `fingerprint`: they are replaced, not read, when the new are saved.
+    pub fn of_other_race(&self, id: &str, fingerprint: Fingerprint) -> bool {
+        self.rallies
+            .iter()
+            .any(|r| r.id == id && r.fingerprint != fingerprint)
     }
 
     /// The game's records as `set` left them.
@@ -726,6 +736,10 @@ mod tests {
         assert!(file.of("a:one", Fingerprint(1)).is_some());
         assert!(file.of("a:one", Fingerprint(2)).is_none());
         assert!(file.of("a:two", Fingerprint(1)).is_none());
+        // The player's log can tell "set with other race files" from "never kept".
+        assert!(file.of_other_race("a:one", Fingerprint(2)));
+        assert!(!file.of_other_race("a:one", Fingerprint(1)));
+        assert!(!file.of_other_race("a:two", Fingerprint(2)));
         // Saving the new ones replaces the old and keeps the others.
         file.put(records("b:two", 9, 3));
         file.put(records("a:one", 2, 4));

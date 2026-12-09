@@ -110,10 +110,17 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 A rally's stage times are its own, shared by the single rally, the time trial and the arcade, and apart
 from the game's records of the same stages.
 
-- A rally whose mod's behaviour files changed starts with fresh made-up records, as the game does at its
-  first run. The log says so: `mods: no records of the rally sample_rally:mixed for this version of its
-  mod: made up`. The old ones are replaced when the new are saved.
-- With other mods that change play in force, a rally keeps its records under its own fingerprint mixed
+- A rally keeps its records under the mod's **race fingerprint**, a hash of only the files that decide what a
+  time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
+  files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
+  change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds or
+  its interface programs keeps the records. (The network's "same mod" check and replays still use the
+  fingerprint of all the files that change play.)
+- A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
+  The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the
+  files that decide its races changed since they were set): made up`. The old ones are replaced when the
+  new are saved.
+- With other mods that change play in force, a rally keeps its records under its own race fingerprint mixed
   with theirs.
 - A mod's rallies and stages keep their records for each combination of the values of its settings that
   change play.

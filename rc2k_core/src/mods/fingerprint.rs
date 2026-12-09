@@ -117,6 +117,16 @@ impl Area {
         )
     }
 
+    /// Whether a file of this kind decides what a time on the road means: the courses, the
+    /// models a car hits or loses parts of, the data tables, the programs that build courses. It
+    /// is `changes_play` less the pictures a mod adds, which are only drawn: the records of a mod's
+    /// rallies are kept under the files of these kinds, so changing a picture leaves the best times
+    /// valid. A kind is left out by name only, so a new kind can only reset records, never keep times
+    /// that no longer mean the same.
+    pub fn decides_times(self) -> bool {
+        self.changes_play() && !matches!(self, Area::AddedPictures)
+    }
+
     /// What the mods page calls them, in the plural.
     pub fn plural(self) -> &'static str {
         match self {
@@ -188,9 +198,22 @@ pub fn combined<'a>(
 /// The fingerprint of `files`, each a key and its bytes; only the behaviour files count, in
 /// any order. A mod with none has the fingerprint of nothing.
 pub fn fingerprint<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Fingerprint {
+    hash_of(files, Area::changes_play)
+}
+
+/// The fingerprint of the files that decide a race's times only (`Area::decides_times`): what the
+/// records of a mod's rallies are kept under. The same hash as `fingerprint`, over fewer files.
+pub fn race_fingerprint<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Fingerprint {
+    hash_of(files, Area::decides_times)
+}
+
+fn hash_of<'a>(
+    files: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+    counts: fn(Area) -> bool,
+) -> Fingerprint {
     let mut counted: Vec<(&str, &[u8])> = files
         .into_iter()
-        .filter(|(key, _)| Area::of(key).changes_play())
+        .filter(|(key, _)| counts(Area::of(key)))
         .collect();
     counted.sort_by_key(|(key, _)| *key);
     let mut hash = Fnv(Fnv::OFFSET);
@@ -307,6 +330,57 @@ mod tests {
         ] {
             assert_eq!(base, fingerprint([A, (key, b"shape")]), "{key}");
         }
+    }
+
+    /// The kinds the records survive a change of, by name: everything else that changes play
+    /// resets them.
+    #[test]
+    fn the_times_are_decided_by_a_named_list_of_kinds() {
+        let decide = [
+            Area::Courses,
+            Area::CarModels,
+            Area::SceneryModels,
+            Area::Tables,
+            Area::Programs,
+        ];
+        for area in Area::ALL {
+            assert_eq!(area.decides_times(), decide.contains(&area), "{area:?}");
+            assert!(!area.decides_times() || area.changes_play(), "{area:?}");
+        }
+    }
+
+    #[test]
+    fn the_race_fingerprint_ignores_looks_and_follows_what_decides_times() {
+        let base = race_fingerprint([A, B]);
+        for (key, bytes) in [
+            ("files/a/tx0001.pcx", b"pixels".as_slice()),
+            ("files/d/snd/x.wav", b"s"),
+            ("files/music/01.wav", b"m"),
+            ("files/fmv/intro.mpg", b"f"),
+            ("files/locale/english.loc", b"text"),
+            ("files/maps/map05.sq", b"map"),
+            ("files/g/frnt/obj0601.ro3", b"menu"),
+            ("pictures/new.png", b"added"),
+        ] {
+            assert_eq!(base, race_fingerprint([A, B, (key, bytes)]), "{key}");
+        }
+        for (key, bytes) in [
+            ("srclvls/level01/cdat00c", b"other".as_slice()),
+            ("files/a/textinfo", b"tablf"),
+            ("files/a/obj0012.ro3", b"shape"),
+            ("files/b/obj0400.ro3", b"shape"),
+            ("programs/build.wasm", b"code"),
+            ("unknown", b"x"),
+        ] {
+            let changed: Vec<(&str, &[u8])> = [A, B]
+                .into_iter()
+                .filter(|(k, _)| *k != key)
+                .chain([(key, bytes)])
+                .collect();
+            assert_ne!(base, race_fingerprint(changed), "{key}");
+        }
+        assert_eq!(race_fingerprint([]), fingerprint([]));
+        assert_eq!(race_fingerprint([A, B]), fingerprint([A, B]));
     }
 
     #[test]

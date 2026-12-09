@@ -106,7 +106,8 @@ the game; both are listed.
 | id | A mod's name in files: its folder's name. Content of a mod is `modid:name`, an added model or picture `modid/name`. |
 | look | A file that is only drawn or heard: a texture, a sound, a film. It does not change how the game plays. |
 | behaviour | A file that changes how the game plays: a course, a car, a table, a scenery model, any file not known to be a look. |
-| fingerprint | The hash of a mod's behaviour files. Replays, saved games, records and network games tell mods apart by it. |
+| fingerprint | The hash of a mod's behaviour files. Replays, saved games and network games tell mods apart by it. |
+| race fingerprint | The hash of only the files that decide a race's times (courses, data tables, car and scenery models, course programs). A mod's rally records are kept under it, so a changed picture or text keeps them. |
 | in force | Switched on, accepted, and with every mod it needs in force. |
 | refused | Not accepted by the checks: the whole mod is off, with a reason. |
 | variant | A folder of a mod whose files are used while a setting of the mod has a value. |
