@@ -26,6 +26,8 @@ mod greyed;
 #[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
+mod hint;
+#[cfg(debug_ui)]
 mod host_edits;
 #[cfg(debug_ui)]
 mod hover;
@@ -61,6 +63,8 @@ mod overlaps;
 #[cfg(debug_ui)]
 mod overview;
 #[cfg(debug_ui)]
+mod overview_map;
+#[cfg(debug_ui)]
 mod paint;
 #[cfg(debug_ui)]
 mod panel;
@@ -77,6 +81,7 @@ mod probe;
 mod program;
 #[cfg(debug_ui)]
 mod reference_images;
+pub mod reference_move;
 #[cfg(debug_ui)]
 mod reference_scene;
 #[cfg(debug_ui)]
@@ -101,6 +106,8 @@ mod tool_ui;
 mod views;
 #[cfg(debug_ui)]
 mod wall_presets;
+#[cfg(debug_ui)]
+mod words;
 
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;
@@ -163,12 +170,14 @@ fn main_view(
 pub fn feed_thumbnails(context: &mut crate::platform::ffi::imgui::ui::Context) {
     thumbs::feed(context);
     reference_images::feed(context);
+    overview_map::feed(context);
 }
 /// The thumbnails and reference pictures forgotten when the debug UI's context is made again.
 #[cfg(debug_ui)]
 pub fn forget_thumbnail_pages() {
     thumbs::forget_pages();
     reference_images::forget_pages();
+    overview_map::forget();
 }
 
 /// The program's window was closed: while the editor is open it asks to close (about unsaved edits

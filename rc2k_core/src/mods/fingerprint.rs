@@ -19,8 +19,8 @@ pub enum Area {
     SceneryModels,
     /// The menu's models (`files/g/frnt`): only drawn.
     Models,
-    /// Files the game never opens (the `.lwo` and `.ro4` copies of models): they change
-    /// nothing.
+    /// Files the game never opens (the `.lwo` and `.ro4` copies of models, the stage editor's
+    /// lists of reference pictures): they change nothing.
     Unread,
     /// Textures, sprites, screens, fonts.
     Pictures,
@@ -40,6 +40,29 @@ pub enum Area {
     /// The pictures of a mod's added models and pictures (`pictures/`): drawn only, but a replay is
     /// played with exactly the same ones, so they are hashed.
     AddedPictures,
+}
+
+/// The ending of the stage editor's list of reference pictures kept beside a game stage's edit
+/// list (`srclvls/level41/cdat00c.views.toml`) or for a mode's course
+/// (`editor/<mode>/<target>.views.toml`).
+const REFERENCE_LIST_ENDING: &str = ".views.toml";
+
+/// The folder of what the stage editor keeps for the courses a mod's modes build.
+const EDITOR_FOLDER: &str = "editor/";
+
+/// Whether `key` is one of the stage editor's older lists of reference pictures (kept in a mod before
+/// they were moved to the player's machine, `stage_edit::reference_store`): neither the game nor a
+/// mod's program ever reads one (`programs::reads` allows none of these names), and a mod may no
+/// longer hold one (`mods::stage::files_problem`); a list still found is left out of the fingerprints. It is named by its exact places, so that no
+/// other file of a stage is taken for one.
+pub(super) fn is_reference_list(key: &str) -> bool {
+    let of_a_stage = key
+        .strip_prefix(super::stage::FOLDER)
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(name, file)| !name.is_empty() && file == super::stage::VIEWS);
+    of_a_stage
+        || (key.ends_with(REFERENCE_LIST_ENDING)
+            && (key.starts_with("srclvls/") || key.starts_with(EDITOR_FOLDER)))
 }
 
 impl Area {
@@ -72,7 +95,9 @@ impl Area {
     pub fn of(key: &str) -> Area {
         let under = |folder: &str| key.starts_with(folder);
         let ext = key.rsplit_once('.').map_or("", |(_, e)| e);
-        if under("srclvls/") || under("files/levels/") || under(super::stage::FOLDER) {
+        if is_reference_list(key) {
+            Area::Unread
+        } else if under("srclvls/") || under("files/levels/") || under(super::stage::FOLDER) {
             Area::Courses
         } else if under("files/music/") {
             Area::Music
@@ -255,8 +280,32 @@ mod tests {
             ("files/s/data/ldata", Area::Tables),
             ("files/s/time/times.0", Area::Tables),
             ("whatever", Area::Tables),
+            ("stages/hill/cdat00c", Area::Courses),
+            ("stages/hill/views.toml", Area::Unread),
+            ("srclvls/level41/cdat00c.views.toml", Area::Unread),
+            ("editor/joins/wales.views.toml", Area::Unread),
+            // Only the editor's own places: a file of that name elsewhere is what it is there.
+            ("stages/hill/deep/views.toml", Area::Courses),
+            ("stages/views.toml", Area::Courses),
+            ("files/levels/level41/views.toml", Area::Courses),
+            ("programs/joins.views.toml", Area::Tables),
         ] {
             assert_eq!(Area::of(key), area, "{key}");
+        }
+    }
+
+    /// The reference pictures the stage editor keeps in a mod are no race file: adding one neither
+    /// starts the mod's rally records afresh nor refuses its replays.
+    #[test]
+    fn the_editors_reference_pictures_change_no_fingerprint() {
+        for key in [
+            "stages/hill/views.toml",
+            "srclvls/level01/cdat00c.views.toml",
+            "editor/joins/wales.views.toml",
+        ] {
+            let with = [A, B, (key, b"[[picture]]".as_slice())];
+            assert_eq!(fingerprint([A, B]), fingerprint(with), "{key}");
+            assert_eq!(race_fingerprint([A, B]), race_fingerprint(with), "{key}");
         }
     }
 

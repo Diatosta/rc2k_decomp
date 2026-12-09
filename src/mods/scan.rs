@@ -4,6 +4,7 @@
 //! (`Source`). Nothing here keeps a file open or in memory afterwards, except the directory
 //! of an archive, which the program keeps to read its files out of it.
 
+use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
 use rc2k_core::mods::assess::{Accepted, Found, assess, is_clutter};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
@@ -16,8 +17,6 @@ use std::path::{Path, PathBuf};
 
 /// The manifest's name inside a mod's folder.
 const MANIFEST: &str = "mod.toml";
-/// How deep a mod's folders go (a mod's tree is a few levels; this stops a runaway).
-const MOST_DEPTH: usize = 16;
 
 /// A folder or an archive of `mods` and what became of it.
 pub struct Folder {
@@ -57,6 +56,10 @@ impl Archive {
         file.read_exact(&mut directory).map_err(io)?;
         let mut entries = HashMap::new();
         for entry in zip::directory(&directory, &end)? {
+            // As deep as a folder's files may be: a mod sent to another machine is written out.
+            if entry.name.split('/').count() > MOST_DEPTH + 1 {
+                return Err(format!("folders more than {MOST_DEPTH} deep"));
+            }
             let Some(k) = key(entry.name.as_bytes()) else {
                 // Litter is left out; any other name the game could not ask for refuses the
                 // archive, as it refuses a folder holding such a file.
@@ -88,6 +91,11 @@ impl Archive {
             .collect();
         names.sort();
         names
+    }
+
+    /// Whether the archive holds a file whose key is `wanted`.
+    pub fn holds(&self, wanted: &[u8]) -> bool {
+        key(wanted).is_some_and(|k| self.entries.contains_key(&k))
     }
 
     /// The file whose key is `wanted` (`overlay::key`), unpacked.
@@ -143,7 +151,17 @@ impl Source {
     fn read(&self, path: &str, head: Option<usize>) -> Result<Vec<u8>, String> {
         match self {
             Source::Folder(dir) => {
-                let file = std::fs::File::open(dir.join(path)).map_err(|e| e.to_string())?;
+                let place = dir.join(path);
+                // Only a file of the folder itself is opened: a link could lead anywhere, and a
+                // pipe or a device would never end.
+                let kind = std::fs::symlink_metadata(&place).map_err(|e| e.to_string())?;
+                if !kind.is_file() {
+                    return Err(format!(
+                        "{} is a link or another special file, which a mod cannot hold",
+                        place.display()
+                    ));
+                }
+                let file = std::fs::File::open(place).map_err(|e| e.to_string())?;
                 let mut bytes = Vec::new();
                 file.take(head.map_or(u64::MAX, |n| n as u64))
                     .read_to_end(&mut bytes)
@@ -303,10 +321,9 @@ fn measure_source(source: &Source) -> Result<(u64, usize), String> {
 /// The most files a mod in `mods` may hold: a sanity bound far above any real pack (the hires
 /// pack has under a thousand), so that a listing cannot run away.
 const LOCAL_FILES_MOST: usize = 65_536;
-/// The most bytes of play data (the files `assess` holds in memory to fingerprint) a mod may
-/// have. Pictures, sounds and films are never held: only their heads are read, so a mod's
-/// total size is not limited.
-const PLAY_BYTES_MOST: u64 = 256 << 20;
+/// The most bytes of play data a mod may have (the core's: its files are read within it, this
+/// check refuses by the sizes alone, before any read, where the paths tell enough).
+const PLAY_BYTES_MOST: u64 = rc2k_core::mods::assess::MOST_PLAY_BYTES;
 
 /// Why a mod of these files (path, size) holds too much to be read, if it does.
 fn size_problem(files: &[(String, u64)]) -> Option<String> {
@@ -393,7 +410,9 @@ pub fn read_all(root: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, Strin
     let mut total = 0usize;
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
-        let bytes = source.read(&path, None)?;
+        // One byte past what is left of the most: a longer file is told without being held.
+        let left = (BUNDLE_BYTES_MOST as usize).saturating_sub(total);
+        let bytes = source.read(&path, Some(left.saturating_add(1)))?;
         total += bytes.len();
         if total > BUNDLE_BYTES_MOST as usize {
             return Err(format!("more than {} MB", BUNDLE_BYTES_MOST >> 20));
@@ -454,6 +473,9 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
                 edit_lists: Vec::new(),
             },
             (Some(dir), None) => {
+                // A list of reference pictures an older version kept in the mod is moved out of it
+                // first: a mod may not hold one, and the editor could not open its stage to do it.
+                crate::editor::reference_move::move_lists_out(&dir, &name);
                 let source = Source::Folder(dir);
                 let result = one(&source, &name, base_len);
                 Folder {
@@ -491,28 +513,31 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(super) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rc2k_mods_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    fn manifest(id: &str) -> String {
+    pub(super) fn manifest(id: &str) -> String {
         format!("id = \"{id}\"\nname = \"N\"\nversion = \"1.0.0\"\nauthor = \"A\"\n")
     }
 
     /// The head of a PCX picture the game can take.
-    fn pcx_head() -> Vec<u8> {
+    pub(super) fn pcx_head() -> Vec<u8> {
         let mut head = vec![0u8; 0x80];
         (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
         head
     }
 
-    fn write(path: &Path, text: &[u8]) {
+    pub(super) fn write(path: &Path, text: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
@@ -541,7 +566,7 @@ mod tests {
     }
 
     /// A zip of `files` stored whole, as an archiver would write it.
-    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(super) fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
         let (mut out, mut directory) = (Vec::new(), Vec::new());
         for (name, data) in files {
             let at = out.len() as u32;

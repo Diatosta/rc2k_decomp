@@ -187,8 +187,12 @@ impl Chosen {
     /// program, its arguments and the stages.
     pub fn course_key(&self) -> String {
         format!(
-            "{}|{}|{:?}|{:?}",
-            self.rally, self.mod_id, self.args, self.stages
+            "{}|{}|{:?}|{:?}|{}",
+            self.rally,
+            self.mod_id,
+            self.args,
+            self.stages,
+            rc2k_core::programs::edits::key(&edits_of(&self.stages))
         )
     }
 }
@@ -263,7 +267,7 @@ pub(crate) struct BuilderFiles {
 impl Files for BuilderFiles {
     fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
         if key.starts_with("programs/") {
-            let bytes = (self.own)(key).map_err(|_| FileError::NotFound)?;
+            let bytes = (self.own)(key).map_err(crate::programs::game_files::own_error)?;
             let bytes = if key.ends_with(".toml") {
                 numbered_document(bytes)
             } else {
@@ -275,8 +279,78 @@ impl Files for BuilderFiles {
                 Ok(bytes)
             };
         }
-        crate::programs::game_files::GameFiles.load(key, most)
+        let loaded = crate::programs::game_files::GameFiles.load(key, most)?;
+        // A stage's course is read as it will be raced: with the edit lists of the mods in force.
+        let Some(stage) = rc2k_core::programs::edits::course_stage(key) else {
+            return Ok(loaded);
+        };
+        let edited = crate::editor::load::raced_course(stage, loaded).map_err(|why| {
+            crate::program_log::log(&format!(
+                "race::program_course: the edit lists of stage {stage} do not fit its course: {why}"
+            ));
+            FileError::NotFound
+        })?;
+        if edited.len() as u64 > most {
+            return Err(FileError::TooBig);
+        }
+        Ok(edited)
     }
+}
+
+/// What the mods in force change in the stages `stages`: the edits a build of them includes.
+pub fn edits_of(stages: &[StageInput]) -> Vec<rc2k_core::programs::edits::StageEdits> {
+    rc2k_core::programs::edits::included(
+        &crate::mods::stage_edits(),
+        stages.iter().map(|s| s.place),
+    )
+}
+
+/// The line that names the mods whose edits a build of `stages` includes (the stage page's, the
+/// editor's) in the player's language: none when it includes none.
+pub fn edits_note(
+    stages: &[StageInput],
+    strings: &crate::strings::owner::Strings,
+) -> Option<String> {
+    edits_note_in(stages, |id| {
+        // The own texts are in the game's single-byte characters.
+        crate::strings::append_string_by_id::own_text(strings, id)
+            .into_iter()
+            .map(char::from)
+            .collect()
+    })
+}
+
+/// `edits_note` in English: the editor's panels are in English.
+pub fn edits_note_english(stages: &[StageInput]) -> Option<String> {
+    edits_note_in(stages, |id| {
+        rc2k_core::strings::own::text(id, None)
+            .map(|t| String::from_utf8_lossy(t).into_owned())
+            .unwrap_or_default()
+    })
+}
+
+fn edits_note_in(stages: &[StageInput], text: impl Fn(u32) -> String) -> Option<String> {
+    use rc2k_core::strings::own::id;
+    let (lead, one, many) = (
+        text(id::BUILT_EDITS),
+        text(id::BUILT_EDITS_STAGE),
+        text(id::BUILT_EDITS_STAGES),
+    );
+    rc2k_core::programs::edits::note(
+        &edits_of(stages),
+        &rc2k_core::programs::edits::Words {
+            lead: &lead,
+            one: &one,
+            many: &many,
+        },
+    )
+}
+
+/// The line that names the mods whose edits the chosen course includes (in English), when a course
+/// is chosen and it includes some.
+pub fn chosen_edits_note() -> Option<String> {
+    let stages = state().chosen.as_ref()?.stages.clone();
+    edits_note_english(&stages)
 }
 
 /// Waits for `building` while the window's events are taken, so that the system never sees the game
@@ -456,6 +530,9 @@ pub fn build(
         result.parts.sheets.len(),
         result.parts.textures.as_ref().map_or(0, Vec::len),
     ));
+    if let Some(note) = edits_note(&chosen.stages, o.strings) {
+        crate::program_log::log(&format!("race::program_course: {}: {note}", chosen.rally));
+    }
     // An entry of the rally's document that did not apply is left out of the build, not a failure.
     for left_out in &result.parts.skipped {
         crate::program_log::log(&format!(

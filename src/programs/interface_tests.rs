@@ -224,6 +224,10 @@ fn sources(_: &str) -> Result<Arc<Sources>, String> {
     )))
 }
 
+/// The time editor calls get in the tests: far more than their allowances of milliseconds, so a busy
+/// machine never decides a test (the instruction allowance still does).
+const EDITOR_TEST_TIME: Duration = Duration::from_secs(120);
+
 fn host(id: &str, wasm: Vec<u8>) -> InterfaceHost {
     let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
     host.reload(vec![spec(id, wasm)]);
@@ -1125,7 +1129,9 @@ mod editor_overlay {
     }
 
     fn host_of(wasm: Vec<u8>) -> InterfaceHost {
-        host("ovl", wasm)
+        let mut host = host("ovl", wasm);
+        host.set_editor_time_floor(EDITOR_TEST_TIME);
+        host
     }
 
     fn call(host: &mut InterfaceHost, snap: EditorSnapshot) -> OverlayResult {
@@ -1249,13 +1255,12 @@ mod editor_overlay {
         let body = "(loop $l (br $l)) (i32.const 0)";
         let template = overlay_reply(&[]).unwrap();
         let mut host = host_of(module_with(&init_block(&m), &template, None, "", body));
-        // Out of its instructions; or, on a slow build or a busy machine, out of its time first
-        // (the overlay's wall-time limit is short): either way the call fails and the program
+        // Out of its instructions (the host gives the test a long time, so the overlay's short
+        // wall-time limit does not decide it on a busy machine): the call fails and the program
         // runs on.
         match call(&mut host, snapshot([0; 3])) {
             OverlayResult::Refused(why) => assert!(why.contains("instructions"), "{why}"),
-            OverlayResult::Skipped(why) => assert!(why.contains("too long"), "{why}"),
-            _ => panic!("refused or skipped"),
+            _ => panic!("refused"),
         }
         assert_eq!(host.status("ovl"), Some(Status::Running));
     }
@@ -1661,6 +1666,7 @@ mod editor_markers {
         fn new() -> Rig {
             let wasm = super::super::tests::built_program("markers");
             let mut host = host("markers", wasm);
+            host.set_editor_time_floor(EDITOR_TEST_TIME);
             let mode = host
                 .editor_modes("markers", &mut sources)
                 .pop()

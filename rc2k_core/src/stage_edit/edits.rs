@@ -557,8 +557,12 @@ impl EditList {
     pub fn parse_with(text: &str, assets: &Assets) -> Result<Self, EditError> {
         crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the edit list")
             .map_err(EditError::new)?;
-        let file: FileText =
-            toml::from_str(text).map_err(|e| EditError::new(format!("the edit list: {e}")))?;
+        let file: FileText = toml::from_str(text).map_err(|e| {
+            EditError::new(format!(
+                "the edit list: {}",
+                crate::mods::toml_error::located(&e, text)
+            ))
+        })?;
         if file.format != FORMAT {
             return Err(EditError::new(format!(
                 "the edit list is of format {}, this program reads format {FORMAT}",

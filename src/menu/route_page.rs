@@ -27,26 +27,33 @@ pub fn build_for(
     group: u32,
 ) -> Result<(), crate::errors::Refused> {
     let stages = &*o.system.records().stage_tables();
-    let Some(chosen) = stages.mod_course_of(record, group).ok().flatten() else {
+    let Some(chosen) = stages.mod_course_of(record, group)? else {
         return Ok(());
     };
     // The page was shown before: its map is kept.
-    if picture_of(stages, record, group).is_some() {
+    if picture_of(stages, record, group)?.is_some() {
         return Ok(());
     }
     crate::race::program_course::build_for_page(o, &chosen, || {
-        crate::error_dialog::working(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING);
+        let edits = crate::race::program_course::edits_note(&chosen.stages, o.strings);
+        crate::error_dialog::working_with(
+            rc2k_core::strings::own::id::STAGE_PAGE_BUILDING,
+            edits.as_deref().unwrap_or(""),
+        );
     })
 }
 
 /// The map picture of the stage `record`, driven in stage group `group`, when its course is one a
-/// program built and the build is kept.
+/// program built and the build is kept. Refused when the course cannot be worked out (its rules
+/// read settings the mod no longer has): the page is never shown without its map and no reason.
 pub fn picture_of(
     stages: &StageTables,
     record: RecordRef,
     group: u32,
-) -> Option<Arc<RoutePicture>> {
-    let chosen = stages.mod_course_of(record, group).ok().flatten()?;
+) -> Result<Option<Arc<RoutePicture>>, crate::errors::Recover> {
+    let Some(chosen) = stages.mod_course_of(record, group)? else {
+        return Ok(None);
+    };
     let key = chosen.course_key();
     let builds = crate::race::program_course::builds();
     let mut made = MADE
@@ -56,7 +63,7 @@ pub fn picture_of(
     if let Some(at) = known {
         let (_, picture, then) = &made[at];
         if *then == builds {
-            return picture.clone();
+            return Ok(picture.clone());
         }
     }
     let picture = crate::race::program_course::kept_map(&chosen)
@@ -78,5 +85,5 @@ pub fn picture_of(
             made.push((key, picture.clone(), builds));
         }
     }
-    picture
+    Ok(picture)
 }

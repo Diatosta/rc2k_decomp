@@ -1,7 +1,8 @@
 //! The reference pictures of the orthographic views (`rc2k_core::stage_edit::references`): the
 //! pictures of one editing session, the panel that names them and sets where they lie, their
-//! drawing over the 3D scene (under the editor's windows), the files they are read from, and the
-//! list's file beside the edits it belongs to.
+//! drawing over the 3D scene (under the editor's windows), the copies they are read from, and the
+//! list that says what lies where. Both are kept on the player's machine under `var` (one folder
+//! for each place the editor works on), never in a mod, where they could be shared by accident.
 //!
 //! A picture is read between frames (`feed`), as the texture browser's thumbnails are, and kept as a
 //! texture of the debug UI and as a level the 3D scene draws from; a picture of more than 4096
@@ -18,6 +19,7 @@ use crate::render::TextureId;
 use rc2k_core::gfx::big_picture::{self, BigPicture};
 use rc2k_core::stage_edit::ortho::Side;
 use rc2k_core::stage_edit::reference_picture::{MOST_SIDE, fitted};
+use rc2k_core::stage_edit::reference_store::{LIST_FILE, Slot as Place, is_copy_name};
 use rc2k_core::stage_edit::references::{LEAST_WIDTH, MOST_PATH, Reference, References};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -26,9 +28,6 @@ use std::time::{Duration, Instant};
 
 /// The longest a frame's picture-making takes before the rest is left for the next frames.
 const BUDGET: Duration = Duration::from_millis(40);
-
-/// The most bytes of a picture file read (a larger one is refused: it is not a map to trace).
-const MOST_FILE: u64 = 192 << 20;
 
 /// The most pixels a side of a JPEG may have (the decoder's own limit is 65535).
 const MOST_JPEG_SIDE: usize = 16384;
@@ -177,7 +176,7 @@ fn make(context: &mut Context, file: &Path) -> Result<Slot, String> {
     let size = std::fs::metadata(file)
         .map_err(|e| format!("{}: {e}", file.display()))?
         .len();
-    if size > MOST_FILE {
+    if size > super::reference_move::MOST_FILE {
         return Err(format!("the file is {} MB: too large", size >> 20));
     }
     let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -262,52 +261,49 @@ impl State {
     }
 }
 
-/// The path of the list's file under the mod's folder, as the parts of a relative path: beside the
-/// edit list of a stage, in the stage's own folder, or in the mod's `editor` folder for the mode's
-/// course.
-fn file_parts(editor: &Editor) -> Vec<String> {
-    let clean = |name: &str| -> String {
-        name.chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
-    };
+/// The place the editor's reference pictures belong to: the stage of the mod, the game's stage
+/// edited by a list of edits, or the course a mode's program builds.
+fn slot_of(editor: &Editor) -> Place {
     match (&editor.target, &editor.program) {
-        (Target::Program, Some(program)) => vec![
-            "editor".to_owned(),
-            clean(&program.mode),
-            format!("{}.views.toml", clean(&program.target)),
-        ],
-        (Target::Stage(stage), _) => vec![
-            "stages".to_owned(),
-            clean(&stage.name),
-            rc2k_core::mods::stage::VIEWS.to_owned(),
-        ],
-        _ => {
-            let edits = rc2k_core::stage_edit::edits::file_name(editor.stage);
-            let named = edits.replace(".edit.toml", ".views.toml");
-            named.split('/').map(str::to_owned).collect()
-        }
+        (Target::Program, Some(program)) => Place::Course {
+            mode: program.mode.clone(),
+            target: program.target.clone(),
+        },
+        (Target::Stage(stage), _) => Place::Stage(stage.name.clone()),
+        _ => Place::Level(editor.stage),
     }
 }
 
-fn file_of(editor: &Editor) -> Result<PathBuf, String> {
+/// The folder of this place's list and pictures, on this machine under `var` (never in a mod).
+fn folder_of(editor: &Editor) -> PathBuf {
+    super::reference_move::folder_for(&editor.mod_id, &slot_of(editor))
+}
+
+/// Where an older version kept this place's list: inside the mod's folder.
+fn old_file_of(editor: &Editor) -> Result<PathBuf, String> {
     let mut path = super::save::mods_root()?.join(&editor.mod_id);
-    path.extend(file_parts(editor));
+    path.extend(slot_of(editor).old_file());
     Ok(path)
 }
 
-/// The list read from its file, when the mod's folder has one (the editor was opened).
+/// The list read from this place's folder. A list an older version kept in the mod is moved here
+/// first (`move_out_of_the_mod`); what it did is told in the editor's message.
 pub(super) fn load(editor: &mut Editor) {
     editor.refs = State::new();
-    let Ok(file) = file_of(editor) else {
-        return;
-    };
+    let moved = old_file_of(editor).ok().and_then(|old| {
+        let mod_folder = super::save::mods_root().ok()?.join(&editor.mod_id);
+        super::reference_move::move_old_list(&old, &folder_of(editor), &mod_folder)
+    });
+    if let Some(told) = moved {
+        crate::program_log::log(&format!("editor: {told}"));
+        editor.message = if editor.message.is_empty() {
+            told
+        } else {
+            format!("{}; {told}", editor.message)
+        };
+        editor.keep_message = true;
+    }
+    let file = folder_of(editor).join(LIST_FILE);
     match super::save::read_text_limited(
         &file,
         rc2k_core::stage_edit::references::MOST_BYTES as u64,
@@ -327,7 +323,7 @@ pub(super) fn load(editor: &mut Editor) {
     }
 }
 
-/// The list written beside the edits, when it changed: the line to add to the save's message.
+/// The list written to this place's folder, when it changed: the line to add to the save's message.
 pub(super) fn save(editor: &mut Editor) -> Option<String> {
     if !editor.refs.dirty {
         return None;
@@ -341,15 +337,14 @@ pub(super) fn save(editor: &mut Editor) -> Option<String> {
         }
     }
     Some(match result {
-        Ok(()) => "reference pictures saved".to_owned(),
+        Ok(()) => "reference pictures saved on this machine (not in the mod)".to_owned(),
         Err(why) => format!("reference pictures not saved: {why}"),
     })
 }
 
 fn save_file(editor: &Editor) -> Result<(), String> {
-    let opened = super::save::open_mod(&editor.mod_id)?;
-    let mut file = opened.folder;
-    file.extend(file_parts(editor));
+    let folder = folder_of(editor);
+    let file = folder.join(LIST_FILE);
     if editor.refs.list.is_empty() {
         // Nothing to keep: an old file is taken away.
         return match std::fs::remove_file(&file) {
@@ -358,45 +353,53 @@ fn save_file(editor: &Editor) -> Result<(), String> {
             Err(e) => Err(format!("{}: {e}", file.display())),
         };
     }
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    }
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let text = editor.refs.list.to_text().map_err(|e| e.0)?;
     crate::files::write_file::write_whole_atomic(&file, text.as_bytes())
-        .map_err(|e| format!("{}: {e}", file.display()))?;
-    super::save::set_wrote();
-    Ok(())
+        .map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// A picture's file as the list keeps it: relative to the mod's folder when it lies inside it.
-fn kept_path(editor: &Editor, typed: &str) -> String {
-    let typed = typed.trim();
-    let inside = super::save::mods_root()
-        .ok()
-        .map(|root| root.join(&editor.mod_id))
-        .and_then(|folder| {
-            Path::new(typed)
-                .strip_prefix(&folder)
-                .ok()
-                .map(Path::to_owned)
-        });
-    match inside {
-        Some(relative) => relative.to_string_lossy().replace('\\', "/"),
-        None => typed.to_owned(),
+/// The copy a list's path names in this place's folder: the list holds plain names only.
+pub(super) fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
+    if !is_copy_name(path) {
+        return Err(format!("{path} is not a picture copy's name"));
+    }
+    let file = folder_of(editor).join(path);
+    if file.is_file() {
+        Ok(file)
+    } else {
+        Err(format!(
+            "not copied: {path} - choose the picture again (Choose...) to copy it"
+        ))
     }
 }
 
-/// The file a list's path names: as it is given, else inside the mod's folder.
-pub(super) fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
-    let as_given = PathBuf::from(path);
-    let in_mod = super::save::mods_root()
-        .ok()
-        .map(|root| root.join(&editor.mod_id).join(path));
-    [Some(as_given), in_mod]
-        .into_iter()
-        .flatten()
-        .find(|p| p.is_file())
-        .ok_or_else(|| format!("{path} is not a file (tried as given and inside the mod's folder)"))
+/// The copy `name` taken away when no side of the list uses it any more (nor another list kept in
+/// the folder), so that pictures the player is done with do not pile up.
+fn drop_unused(editor: &Editor, name: &str) {
+    if !is_copy_name(name)
+        || Side::ALL
+            .iter()
+            .any(|&s| editor.refs.list.get(s).is_some_and(|r| r.path == name))
+    {
+        return;
+    }
+    let folder = folder_of(editor);
+    let other_list_uses = std::fs::read_dir(&folder).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            file.ends_with(".toml")
+                && file != LIST_FILE
+                && std::fs::read_to_string(entry.path()).is_ok_and(|t| t.contains(name))
+        })
+    });
+    if other_list_uses {
+        return;
+    }
+    let file = folder.join(name);
+    forget(&file);
+    let _ = std::fs::remove_file(file);
 }
 
 /// The plane coordinates of what the orthographic view looks at, for a side, and how far along the
@@ -464,7 +467,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     if own.is_none() {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Every side's picture is set here, from any view.",
             "Every side's picture is set here, from any view. A view along an axis (keypad 1, 3, 7; Ctrl: opposite side) shows its side's picture.",
         );
     }
@@ -496,9 +501,13 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     editor.refs.opened_for = own;
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(format!(
-        "Saved with the edits (Ctrl+S). Least width {LEAST_WIDTH} m. Drag the right box of a figure (Shift finer, Alt faster); Ctrl+click it to type."
-    ));
+    super::hint::note(
+        ui,
+        "Saved on this machine with the edits (Ctrl+S), never in the mod.",
+        format!(
+            "Saved on this machine with the edits (Ctrl+S), never in the mod. Least width {LEAST_WIDTH} m. Drag the right box of a figure (Shift finer, Alt faster); Ctrl+click it to type."
+        ),
+    );
 }
 
 /// One side's picture: its file, and where and how it lies. `own`: the view is on this side.
@@ -520,20 +529,14 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     ui.same_line();
     {
         let _off = ui.begin_disabled_with_cond(!has);
-        if ui.button("Read again")
-            && let Some(file) = editor
-                .refs
-                .list
-                .get(side)
-                .and_then(|r| resolve(editor, &r.path).ok())
-        {
-            forget(&file);
-        }
-        ui.same_line();
         if ui.button("Remove") {
+            let old = editor.refs.list.get(side).map(|r| r.path.clone());
             editor.refs.list.remove(side);
             editor.refs.dirty = true;
             editor.refs.path_text[at].clear();
+            if let Some(old) = old {
+                drop_unused(editor, &old);
+            }
         }
     }
     if editor.refs.note_side == Some(side) && !editor.refs.note.is_empty() {
@@ -542,8 +545,10 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     }
     let Some(entry) = editor.refs.list.get(side).cloned() else {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "Name a file and press Load: the picture is laid on this side's plane, at the middle of the view, and stays where it is in the course.",
+        super::hint::note(
+            ui,
+            "Name a file and press Load.",
+            "Name a file and press Load: a copy of the picture is kept on this machine (not in the mod), laid on this side's plane at the middle of the view, and stays where it is in the course.",
         );
         return;
     };
@@ -567,19 +572,24 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
         changed.behind = false;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Drawn over the scene, under the windows (in this side's own view).");
+        super::hint::tip(
+            ui,
+            "Drawn over the scene, under the windows (in this side's own view).",
+        );
     }
     if ui.radio_button_bool("Behind the faces", changed.behind) {
         changed.behind = true;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Drawn in the 3D scene at the far end of this side's view: seen where no face of the stage is (the sky's place), hidden by the faces. With the wireframe (Z) on it is seen between the lines.",
         );
     }
     ui.checkbox("Also in perspective", &mut changed.perspective);
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Also drawn in the perspective views, on its plane in the world (\"Plane at\"), hidden by the faces before it.",
         );
     }
@@ -616,7 +626,8 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     );
     figure(ui, "Plane at (m)", &mut changed.depth, LENGTH_SPEED, width);
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "How far along the side's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
         );
     }
@@ -653,22 +664,36 @@ fn load_picture(editor: &mut Editor, side: Side) {
         editor.refs.note = "the path is too long".to_owned();
         return;
     }
-    let path = kept_path(editor, &typed);
-    let file = match resolve(editor, &path) {
-        Ok(file) => file,
-        Err(why) => {
-            editor.refs.note = why;
-            return;
+    let typed = typed.trim();
+    let folder = folder_of(editor);
+    // A copy's own name chooses that copy again; anything else is a picture to copy in.
+    let name = if is_copy_name(typed) && folder.join(typed).is_file() {
+        typed.to_owned()
+    } else {
+        let copied = super::save::mods_root()
+            .map(|root| root.join(&editor.mod_id))
+            .and_then(|mod_folder| super::reference_move::resolve_source(&mod_folder, typed))
+            .and_then(|(source, _)| super::reference_move::copy_into(&folder, &source));
+        match copied {
+            Ok(name) => name,
+            Err(why) => {
+                editor.refs.note = why;
+                return;
+            }
         }
     };
-    forget(&file);
+    forget(&folder.join(&name));
+    let old = editor.refs.list.get(side).map(|r| r.path.clone());
     // In a perspective view the middle is what an orthographic view from here would look at.
     let (here, depth) = plane_at(editor.views.looked_at(&editor.camera), side);
     let entry = editor.refs.list.entry(side, here);
-    entry.path = path.clone();
+    entry.path = name.clone();
     entry.depth = depth;
-    editor.refs.path_text[side_index(side)] = path;
+    editor.refs.path_text[side_index(side)] = name;
     editor.refs.dirty = true;
+    if let Some(old) = old {
+        drop_unused(editor, &old);
+    }
 }
 
 /// The picture the view shows: the side's own, in an orthographic view of that side.

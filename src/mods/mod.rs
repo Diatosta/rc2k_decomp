@@ -16,8 +16,6 @@ pub mod online;
 pub mod pick;
 mod reload;
 mod scan;
-#[cfg(debug_ui)]
-pub(crate) use scan::NO_SUCH_FILE;
 pub mod stage_redirect;
 pub mod store;
 
@@ -38,6 +36,8 @@ use rc2k_core::mods::setting_values::{self, Resolved, Saved};
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
+use rc2k_core::programs::edits::StageEdits;
+use rc2k_core::programs::key::Digest;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
 use std::collections::BTreeMap;
@@ -128,6 +128,8 @@ struct State {
     menus: Vec<String>,
     /// The stages' edit lists of the mods in force, put together.
     edits: BTreeMap<u32, EditList>,
+    /// The ids of the mods whose lists make each stage's edit list, in the mods' order.
+    edit_sources: BTreeMap<u32, Vec<String>>,
     /// The models and pictures the mods in force add, with the numbers the game gives them now.
     assets: Arc<Assets>,
     /// What a network game's set of mods set aside, while one is in force (`online`).
@@ -152,6 +154,7 @@ struct Chosen {
     ids: Vec<String>,
     left_out: Vec<(String, String)>,
     edits: BTreeMap<u32, EditList>,
+    edit_sources: BTreeMap<u32, Vec<String>>,
     assets: Arc<Assets>,
 }
 
@@ -373,6 +376,14 @@ fn choose<'a>(
             ids,
             left_out,
             edits: merged.stages,
+            edit_sources: merged
+                .sources
+                .iter()
+                .map(|(stage, at)| {
+                    let ids = at.iter().map(|p| kept[places[*p]].id.clone()).collect();
+                    (*stage, ids)
+                })
+                .collect(),
             assets: Arc::new(assets),
         };
     }
@@ -604,6 +615,7 @@ pub fn start() {
         aside: None,
         playing: false,
         edits: chosen.edits,
+        edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
     });
@@ -903,15 +915,34 @@ fn module_loader(
     )
 }
 
+/// Why a mod's own file is not given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnError {
+    /// The mod has no such file.
+    NotThere,
+    /// The file is there and is not read (the reason): a link, too large, a failed read. Never to
+    /// be taken for a file that is not there.
+    Failed(String),
+}
+
+impl std::fmt::Display for OwnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotThere => f.write_str("the mod has no such file"),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 /// Reads files of a mod's own folder (or archive): what a course builder's `programs/` keys are.
-pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
+pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, OwnError> + Send>;
 
 /// Where the mod's own files are read from, so as to make a reader of them for each program run.
 #[derive(Clone)]
 struct OwnPlace {
     id: String,
     archive: Option<scan::Archive>,
-    /// The mod's folder, when it is not an archive.
+    /// The mod's folder, when it is not an archive and the mods folder is known.
     root: Option<std::path::PathBuf>,
 }
 
@@ -919,26 +950,39 @@ impl OwnPlace {
     /// The mod's own file `key`. What the player's editor saved for an archive mod stands before
     /// the archive's file of that name; a saved file that cannot be read is an error, never the
     /// archive's file in its place. A folder's file is measured, and refused when it is a link or
-    /// too large, before it is read.
-    fn read(&self, key: &str) -> Result<Vec<u8>, String> {
+    /// too large, before it is read. Only a file that is in neither place is "not there".
+    fn read(&self, key: &str) -> Result<Vec<u8>, OwnError> {
         if let Some(archive) = &self.archive {
-            return match store::read(&self.id, key)? {
+            return match store::read(&self.id, key).map_err(OwnError::Failed)? {
                 Some(saved) => Ok(saved),
-                None => archive.read(key.as_bytes()),
+                None if archive.holds(key.as_bytes()) => {
+                    archive.read(key.as_bytes()).map_err(OwnError::Failed)
+                }
+                None => Err(OwnError::NotThere),
             };
         }
-        let root = self.root.as_ref().ok_or("the mods folder is not known")?;
+        let root = self
+            .root
+            .as_ref()
+            .ok_or_else(|| OwnError::Failed("the mods folder is not known".to_owned()))?;
         let path = root.join(key);
-        let fail = |e: std::io::Error| format!("{}: {e}", path.display());
-        let meta = std::fs::symlink_metadata(&path).map_err(fail)?;
+        let fail = |e: std::io::Error| OwnError::Failed(format!("{}: {e}", path.display()));
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if crate::files::is_no_such_file(&e) => return Err(OwnError::NotThere),
+            Err(e) => return Err(fail(e)),
+        };
         if !meta.is_file() {
-            return Err(format!("{} is not a plain file", path.display()));
+            return Err(OwnError::Failed(format!(
+                "{} is not a plain file",
+                path.display()
+            )));
         }
         if meta.len() > rc2k_core::programs::limits::MAX_FILE_BYTES {
-            return Err(format!(
+            return Err(OwnError::Failed(format!(
                 "{} is larger than a program may read",
                 path.display()
-            ));
+            )));
         }
         std::fs::read(&path).map_err(fail)
     }
@@ -949,12 +993,14 @@ impl OwnPlace {
     }
 }
 
-/// The place of `folder`'s own files.
-fn own_place(folder: &Folder) -> Result<OwnPlace, String> {
+/// The place of `folder`'s own files. When the mods folder is not known a folder mod's place has
+/// no root, and each read of it fails with that reason.
+fn own_place(folder: &Folder) -> OwnPlace {
     let root = if folder.archive.is_some() {
         None
     } else {
-        let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+        crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+            .ok()
             .map(|root| {
                 let mut path = crate::files::host_path(&root);
                 if !folder.under.is_empty() {
@@ -963,18 +1009,12 @@ fn own_place(folder: &Folder) -> Result<OwnPlace, String> {
                 path.push(&folder.id);
                 path
             })
-            .map_err(|_| "the mods folder is not known".to_owned())?;
-        Some(root)
     };
-    Ok(OwnPlace {
+    OwnPlace {
         id: folder.id.clone(),
         archive: folder.archive.clone(),
         root,
-    })
-}
-
-fn own_reader(folder: &Folder) -> Result<OwnReader, String> {
-    own_place(folder).map(|place| place.reader())
+    }
 }
 
 /// A mod's course builder, ready to run: its module, the API it was built for and the reader of
@@ -1033,7 +1073,7 @@ pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
             program.file
         ));
     }
-    let own = own_reader(folder)?;
+    let own = own_place(folder).reader();
     Ok(BuilderProgram {
         module,
         api: program.api,
@@ -1068,9 +1108,7 @@ fn interface_specs(
         };
         // A mod's program reads its own `programs/` files from its own mod, not from whichever mod
         // in force holds that name first.
-        let Ok(place) = own_place(folder) else {
-            continue;
-        };
+        let place = own_place(folder);
         for program in accepted
             .programs
             .iter()
@@ -1325,6 +1363,36 @@ pub fn assets() -> Arc<Assets> {
 
 pub fn edit_list(stage: u32) -> Option<EditList> {
     state().as_ref()?.edits.get(&stage).cloned()
+}
+
+/// What the mods in force change in each game stage (ascending): the mods that make its edit list,
+/// by name, and a hash of the list put together. What a course builder's reads of the stages
+/// include (`rc2k_core::programs::edits`).
+pub fn stage_edits() -> Vec<StageEdits> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.edits
+        .iter()
+        .filter_map(|(stage, list)| {
+            let ids = s.edit_sources.get(stage)?;
+            let text = list.to_text_with(&s.assets).ok()?;
+            let mods = ids
+                .iter()
+                .filter_map(|id| {
+                    let place = s.in_force.iter().position(|held| held == id)?;
+                    let accepted = accepted_of(&s.folders, id)?;
+                    Some((place, accepted.manifest.name.clone()))
+                })
+                .collect();
+            Some(StageEdits {
+                stage: *stage,
+                mods,
+                digest: Digest::of(text.as_bytes()).prefix(16),
+            })
+        })
+        .collect()
 }
 
 /// How a stage of a rally is driven: the game's stage it is (a stage of a mod: its base), which
@@ -2147,6 +2215,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         s.in_force = chosen.ids;
         s.left_out = chosen.left_out;
         s.edits = chosen.edits;
+        s.edit_sources = chosen.edit_sources;
         s.assets = chosen.assets;
         // A stage of a mod that is not in force any more cannot be the one selected; one that is
         // is selected again, with the pictures its mod's settings give it now.
@@ -2210,6 +2279,7 @@ pub(crate) fn set_state_for_test(
         aside: None,
         playing: false,
         edits: chosen.edits,
+        edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
     });
@@ -2236,15 +2306,49 @@ pub(crate) mod tests {
             archive: None,
             root: Some(dir.clone()),
         };
+        let failed = |key: &str| match place.read(key) {
+            Err(OwnError::Failed(why)) => why,
+            other => panic!("{key}: {other:?}"),
+        };
         assert_eq!(place.read("programs/data"), Ok(b"abc".to_vec()));
-        assert!(place.read("programs/big").unwrap_err().contains("larger"));
-        assert!(place.read("programs/missing").is_err());
+        assert!(failed("programs/big").contains("larger"));
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(dir.join("programs/data"), dir.join("programs/link"))
                 .unwrap();
-            assert!(place.read("programs/link").unwrap_err().contains("plain"));
+            assert!(failed("programs/link").contains("plain"));
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Only a file the mod does not have is "not there": one that is there and cannot be read
+    /// (here: a folder where the file should be, a file under a file, a mods folder that is not
+    /// known) fails with its reason, so that no program takes it for an absent file.
+    #[test]
+    fn an_own_file_that_cannot_be_read_is_not_a_missing_one() {
+        let dir = std::env::temp_dir().join(format!("rc2k_own_failed_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("programs/joins.toml")).unwrap();
+        std::fs::write(dir.join("programs/data"), b"abc").unwrap();
+        let place = OwnPlace {
+            id: "m".to_owned(),
+            archive: None,
+            root: Some(dir.clone()),
+        };
+        assert_eq!(place.read("programs/missing"), Err(OwnError::NotThere));
+        assert_eq!(place.read("programs/data/under"), Err(OwnError::NotThere));
+        assert!(matches!(
+            place.read("programs/joins.toml"),
+            Err(OwnError::Failed(why)) if why.contains("plain")
+        ));
+        let unknown = OwnPlace {
+            id: "m".to_owned(),
+            archive: None,
+            root: None,
+        };
+        assert!(matches!(
+            unknown.read("programs/data"),
+            Err(OwnError::Failed(why)) if why.contains("not known")
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
     use rc2k_core::mods::assess::{Found, assess};
@@ -2462,6 +2566,9 @@ pub(crate) mod tests {
             alone.edits[&41].removed.keys().copied().collect::<Vec<_>>(),
             [2, 3]
         );
+        // The mods whose lists make a stage's are known, for the line that names them.
+        assert_eq!(chosen.edit_sources[&41], ["a"]);
+        assert_eq!(alone.edit_sources[&41], ["b"]);
     }
 
     #[test]

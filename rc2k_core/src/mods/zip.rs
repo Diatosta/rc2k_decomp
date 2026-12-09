@@ -78,7 +78,9 @@ pub fn find_end(tail: &[u8], archive_len: u64) -> Result<End, String> {
     }
     // The directory ends where its end record begins: a record that is only text in the
     // comment of another one (and says where a directory lies elsewhere) does not.
-    let record_at = archive_len - (tail.len() - at) as u64;
+    let record_at = archive_len
+        .checked_sub((tail.len() - at) as u64)
+        .ok_or_else(|| bad("its end record is longer than the archive is said to be"))?;
     if u64::from(from) + u64::from(len) != record_at {
         return Err(bad("its directory does not end at its end record"));
     }
@@ -236,14 +238,19 @@ pub fn unpack(entry: &Entry, packed: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The first `limit` bytes of a file (all of a shorter one) from its packed bytes. Only the
-/// part of the data that makes them is unpacked, so the directory's checksum cannot be
-/// checked: `unpack` does that when the whole file is read.
+/// The first `limit` bytes of a file from its packed bytes. A file no longer than `limit` is
+/// read whole and checked as `unpack` checks it (its length and checksum against the
+/// directory's): a caller that asks for a head large enough to hold the file has the file, and
+/// must not get one the directory lies about. Of a longer file only the part of the data that
+/// makes the head is unpacked, so its checksum cannot be checked.
 pub fn unpack_head(entry: &Entry, packed: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     use miniz_oxide::inflate::TINFLStatus;
     use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
     use miniz_oxide::inflate::core::{DecompressorOxide, decompress};
-    let wanted = usize::try_from(entry.len).unwrap_or(usize::MAX).min(limit);
+    if entry.len <= limit as u64 {
+        return unpack(entry, packed);
+    }
+    let wanted = limit;
     if wanted == 0 {
         return Ok(Vec::new());
     }
@@ -394,6 +401,50 @@ mod tests {
     }
 
     #[test]
+    fn a_head_that_holds_the_whole_file_is_checked_like_the_file() {
+        let data = vec![7u8; 5000];
+        let zip = build(&[("a.dat", &data, true)], 0, b"");
+        let tail = &zip[zip.len().saturating_sub(MOST_END_SEARCH)..];
+        let end = find_end(tail, zip.len() as u64).unwrap();
+        let from = end.directory_at as usize;
+        let entry = directory(&zip[from..from + end.directory_len as usize], &end)
+            .unwrap()
+            .remove(0);
+        let at = entry.header_at as usize
+            + data_offset(&zip[entry.header_at as usize..]).unwrap() as usize;
+        let packed = &zip[at..at + entry.packed_len as usize];
+        assert_eq!(unpack_head(&entry, packed, 5000).unwrap(), data);
+        assert_eq!(unpack_head(&entry, packed, 100).unwrap(), data[..100]);
+        // The directory says less than the data makes, more, or another checksum: a head as
+        // long as the file said is refused; the data is never unpacked past what was said.
+        let shorter = Entry {
+            len: 16,
+            ..entry.clone()
+        };
+        assert!(unpack_head(&shorter, packed, 1 << 20).is_err());
+        let longer = Entry {
+            len: 100_000,
+            ..entry.clone()
+        };
+        assert!(unpack_head(&longer, packed, 1 << 20).is_err());
+        let other = Entry {
+            crc: entry.crc ^ 1,
+            ..entry.clone()
+        };
+        assert!(unpack_head(&other, packed, 5000).is_err());
+        // A stored file: the same.
+        let stored = Entry {
+            packing: Packing::Stored,
+            packed_len: 4,
+            len: 4,
+            crc: 0,
+            ..entry
+        };
+        assert!(unpack_head(&stored, b"abcd", 4).is_err());
+        assert_eq!(unpack_head(&stored, b"abcd", 2).unwrap(), b"ab");
+    }
+
+    #[test]
     fn a_wrong_checksum_or_length_is_refused() {
         let mut zip = build(&[("a", b"hello", false)], 0, b"");
         let at = LOCAL_LEN + 1;
@@ -480,6 +531,15 @@ mod tests {
         assert!(find_end(&cut, cut.len() as u64).is_err());
         let plain = build(&[("a", b"hello", false)], 0, b"a comment");
         assert!(read_all(&plain).is_ok());
+    }
+
+    /// A tail said to be longer than the archive it ends is refused, not a subtraction that wraps.
+    #[test]
+    fn a_tail_longer_than_the_archive_is_said_to_be_is_refused() {
+        let empty = build(&[], 0, b"");
+        assert!(find_end(&empty, empty.len() as u64).is_ok());
+        let why = find_end(&empty, 0).unwrap_err();
+        assert!(why.contains("longer than the archive"), "{why}");
     }
 
     #[test]

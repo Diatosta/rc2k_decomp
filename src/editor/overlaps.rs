@@ -52,7 +52,10 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wide: f32) {
         return;
     }
     let count = editor.overlap_all.as_ref().map_or(0, Vec::len);
-    ui.text_disabled(format!("{count} overlapping pair(s)"));
+    ui.text_disabled(format!(
+        "{} overlapping",
+        super::words::count(count, "pair")
+    ));
     let half = (wide - ui.clone_style().item_spacing()[0]) * 0.5;
     let _off = ui.begin_disabled_with_cond(count == 0);
     if ui.button_with_size("Prev (,)", [half, 0.0]) {
@@ -120,8 +123,8 @@ pub(super) fn pick_uppers(editor: &mut Editor) {
         )
     } else {
         format!(
-            "{} overlapping face(s) picked (Delete takes them away)",
-            editor.selected.len()
+            "{} picked (Delete takes them away)",
+            super::words::count(editor.selected.len(), "overlapping face")
         )
     };
 }

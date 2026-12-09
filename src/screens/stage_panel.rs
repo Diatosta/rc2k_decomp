@@ -129,7 +129,7 @@ pub(super) fn draw_stage_body_in(
     use rc2k_core::screens::stage_panel::{Entry, Font};
     // The two markers on the map.
     let tables = &o.system.records().stage_tables();
-    let calls = match crate::menu::route_page::picture_of(tables, record, group)
+    let calls = match crate::menu::route_page::picture_of(tables, record, group)?
         .and_then(|route| route.markers)
     {
         // A course a program built starts and finishes where its own map puts the markers.
@@ -238,7 +238,7 @@ fn drive_page(
     record: RecordRef,
     group: u32,
 ) -> Result<Option<DrivePage>, Refused> {
-    use rc2k_core::mods::drive_figures::{StageFigures, combine, description_text};
+    use rc2k_core::mods::drive_figures::{StageFigures, combine, description_with_note};
     let stages = &o.system.records().stage_tables();
     let Some((table, place)) = stages.drive_of(record) else {
         return Ok(None);
@@ -274,9 +274,7 @@ fn drive_page(
     }
     fault.check()?;
     let built = stages
-        .mod_course_of(record, group)
-        .ok()
-        .flatten()
+        .mod_course_of(record, group)?
         .and_then(|chosen| crate::race::course_splits::built_length(&chosen.course_key()))
         .map(hundredths_of_a_mile);
     let text = match view.description {
@@ -293,9 +291,15 @@ fn drive_page(
             line
         }
     };
+    // The mods whose edits the course is built with are named under the description.
+    let note = stages
+        .mod_course_of(record, group)
+        .ok()
+        .flatten()
+        .and_then(|chosen| crate::race::program_course::edits_note(&chosen.stages, o.strings));
     Ok(Some(DrivePage {
         figures: combine(&figures, built),
-        description: description_text(&text),
+        description: description_with_note(&text, note.as_deref()),
     }))
 }
 

@@ -65,6 +65,9 @@ pub enum Request {
     Sound,
     /// The editor's state in a line or two.
     Info,
+    /// The map window opened (`Some(true)`) or closed, and what it holds: where its picture lies
+    /// on the window (pixels), the view, the camera's place on it.
+    Map(Option<bool>),
     /// The camera put behind a checkpoint of the route, looking along the route, for the sections'
     /// preview; the answer is where the checkpoint is (metres).
     Checkpoint(u32),
@@ -189,6 +192,12 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
         Some("sound") => Ok(Request::Sound),
         Some("car") => Ok(Request::Car),
         Some("info") => Ok(Request::Info),
+        Some("map") => match words.get(1).copied() {
+            None => Ok(Request::Map(None)),
+            Some("open") => Ok(Request::Map(Some(true))),
+            Some("close") => Ok(Request::Map(Some(false))),
+            Some(other) => Err(format!("map: open or close expected, not {other}")),
+        },
         Some("checkpoint") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -674,6 +683,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 so.place, so.distance, so.volume_factor, so.revs, so.state
             )
         }
+        Request::Map(open) => super::overview_map::ask(editor, *open),
         Request::Info => {
             let c = editor.camera;
             let tool = match editor.tool {

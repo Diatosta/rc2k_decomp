@@ -1,7 +1,6 @@
 //! A race on a course made of sections (`rc2k_core::race::sections`): the look of the race (light,
 //! fog, sun, lamps, rain or snow) follows the first player's place along the course, the sky each
-//! view shows follows its own car's, and the time of every car at the end of each section is kept
-//! for the progress bar's parts.
+//! view shows follows its own car's, and the time of every car at the end of each section is kept.
 //!
 //! The table comes from the mod stage being driven (`stages/<id>/sections.toml` and the looks it
 //! names), from the sections a mod in force gives a stage of the game
@@ -18,7 +17,7 @@ use crate::race::owner::Race;
 use rc2k_core::mods::sections::SectionsDef;
 use rc2k_core::race::look::Skies;
 pub use rc2k_core::race::sections::OWN_SKY_SLOT;
-use rc2k_core::race::sections::{Crossing, Ledger, Look, Mix, Section, Sections};
+use rc2k_core::race::sections::{Ledger, Look, Mix, Section, Sections};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -409,25 +408,4 @@ pub fn after_tick(race: &Race) -> Result<(), Refused> {
         }
     }
     Ok(())
-}
-
-/// What car `car` crossed so far, in order.
-pub fn crossings(car: usize) -> Vec<Crossing> {
-    state().ledger.crossings(car).to_vec()
-}
-
-/// The progress bar's parts: the lengths of the sections in the course's own distances, from the
-/// first place the engine times. `None` for a race with no sections.
-pub fn part_spans(race: &Race, first: u32) -> Result<Option<Vec<u32>>, Refused> {
-    let Some(table) = table() else {
-        return Ok(None);
-    };
-    let checkpoints = race.checkpoints();
-    let spans = rc2k_core::race::sections::part_lengths(&table, first, |checkpoint| {
-        checkpoints.read(|tables| tables.distances.get(checkpoint as usize).copied())
-    })
-    .ok_or(crate::errors::BadInput(
-        "a section's end past the course's checkpoints",
-    ))?;
-    Ok(Some(spans))
 }
