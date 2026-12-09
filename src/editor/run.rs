@@ -105,6 +105,7 @@ pub(super) mod key {
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
     pub const X: usize = 0x2D;
+    pub const I: usize = 0x17;
     pub const ENTER: usize = 0x1C;
     pub const ALT: usize = 0x38;
     pub const KEYPAD_PLUS: usize = 0x4E;
@@ -819,6 +820,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         lines: super::lines::LineTool::default(),
         hover: super::hover::Hover::default(),
         sculpt: super::sculpt::SculptTool::default(),
+        paint: super::paint::PaintTool::default(),
         prefs_bytes: prefs_bytes(race),
         new_look: Look::default(),
         light_value: DEFAULT_LIGHT,
@@ -1638,6 +1640,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.drop_picks();
     editor.drag = None;
     editor.sculpt.reset();
+    editor.paint.reset();
     editor.new_corners.clear();
     editor.reload = false;
     editor.stale = false;
@@ -2013,6 +2016,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::lines::escape(editor);
         } else if editor.placing {
             super::place_car::toggle(editor);
+        } else if super::paint::escape(editor) {
+            // A paint stroke given up, or the eyedropper put down.
         } else if editor.sculpt.is_stroking() {
             super::sculpt::cancel(editor);
         } else if editor.drag.is_some() {

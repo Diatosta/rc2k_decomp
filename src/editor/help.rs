@@ -375,6 +375,14 @@ const TOPICS: [Topic; 20] = [
                     "the face clicked last gives its picture to the other selected faces",
                 ),
                 (
+                    "Hold X, left button",
+                    "paint mode: sweep over faces to give them the chosen picture, the taken look or a step of light (one undo step; wheel: brush radius)",
+                ),
+                (
+                    "Hold I, click",
+                    "the eyedropper: take a face's look; the clicks after give it (Esc puts it down)",
+                ),
+                (
                     "Esc",
                     "lets go (a drag, a grab, the selection, the tool); with nothing selected, closes the editor",
                 ),

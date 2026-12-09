@@ -1293,6 +1293,7 @@ mod tests {
             key::V,
             key::B,
             key::O,
+            key::I,
             key::ONE,
             key::TWO,
             key::THREE,

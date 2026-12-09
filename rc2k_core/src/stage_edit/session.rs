@@ -13,7 +13,7 @@ use super::lines::{Line, Made, Owned, face_hash};
 use super::look::{AddedFace, Look, is_object, lights_of, object_yaw, put_lights, turned_object};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 use crate::race::extended_course::{ExtraTexture, Extras};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -713,6 +713,71 @@ impl Session {
         Ok(self.push(image, Step::Group(steps)))
     }
 
+    /// The steps `change` makes of the looks of `faces`; refused, with the reason, when a face is not
+    /// a drawn face that is there or a look is out of range (no steps: nothing changes).
+    fn look_steps(
+        &self,
+        image: &CourseImage,
+        faces: &[u32],
+        change: impl Fn(u32, &FaceBytes, Look) -> Result<Look, EditError>,
+    ) -> Result<Vec<LookStep>, EditError> {
+        let mut steps = Vec::new();
+        let mut seen = HashSet::new();
+        for &face in faces {
+            let Some(bytes) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!("face {face} is not in the course")));
+            };
+            if !is_drawn(bytes) || self.is_removed(face) {
+                return Err(EditError::new(format!(
+                    "face {face} is not a drawn face that is there"
+                )));
+            }
+            let before = Look::of(bytes);
+            let after = change(face, bytes, before)?;
+            if after.kind >= 0x10 {
+                return Err(EditError::new("a drawn face's type byte stays below 0x10"));
+            }
+            if before != after && seen.insert(face) {
+                steps.push(LookStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+        }
+        Ok(steps)
+    }
+
+    /// The steps that give faces the lights listed; refused, with the reason, when a face is not a
+    /// drawn face that is there (no steps: nothing changes).
+    fn light_steps(
+        &self,
+        image: &CourseImage,
+        lights: &[(u32, [u8; 4])],
+    ) -> Result<Vec<LightStep>, EditError> {
+        let mut steps: Vec<LightStep> = Vec::new();
+        let mut seen = HashSet::new();
+        for &(face, after) in lights {
+            let Some(bytes) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!("face {face} is not in the course")));
+            };
+            if !is_drawn(bytes) || self.is_removed(face) {
+                return Err(EditError::new(format!(
+                    "face {face} is not a drawn face that is there"
+                )));
+            }
+            let before = lights_of(bytes);
+            if before != after && seen.insert(face) {
+                steps.push(LightStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+        }
+        Ok(steps)
+    }
+
     /// Changes faces' looks together (one step), each by `change` of its present look. Refused,
     /// with nothing changed: a face that is not a drawn face of the course or is taken away, or
     /// nothing that changes.
@@ -746,30 +811,7 @@ impl Session {
         textures: &[ExtraTexture],
         change: impl Fn(u32, &FaceBytes, Look) -> Result<Look, EditError>,
     ) -> Result<Changed, EditError> {
-        let mut steps = Vec::new();
-        let mut seen = HashSet::new();
-        for &face in faces {
-            let Some(bytes) = image.faces.get(face as usize) else {
-                return Err(EditError::new(format!("face {face} is not in the course")));
-            };
-            if !is_drawn(bytes) || self.is_removed(face) {
-                return Err(EditError::new(format!(
-                    "face {face} is not a drawn face that is there"
-                )));
-            }
-            let before = Look::of(bytes);
-            let after = change(face, bytes, before)?;
-            if after.kind >= 0x10 {
-                return Err(EditError::new("a drawn face's type byte stays below 0x10"));
-            }
-            if before != after && seen.insert(face) {
-                steps.push(LookStep {
-                    face,
-                    before,
-                    after,
-                });
-            }
-        }
+        let steps = self.look_steps(image, faces, change)?;
         if steps.is_empty() {
             return Err(EditError::new("nothing changes"));
         }
@@ -786,6 +828,33 @@ impl Session {
         ))
     }
 
+    /// Changes faces' looks and their corner lights in one step: `looks` each face with the look it
+    /// is to have, `lights` each face with its four lights (either may be empty, not both
+    /// unchanged). Refused, with nothing changed, as `change_looks` and `set_lights` are.
+    pub fn give_looks_and_lights(
+        &mut self,
+        image: &mut CourseImage,
+        looks: &[(u32, Look)],
+        lights: &[(u32, [u8; 4])],
+    ) -> Result<Changed, EditError> {
+        let faces: Vec<u32> = looks.iter().map(|&(f, _)| f).collect();
+        let wanted: HashMap<u32, Look> = looks.iter().copied().collect();
+        let look_steps = self.look_steps(image, &faces, |face, _, _| Ok(wanted[&face]))?;
+        let light_steps = self.light_steps(image, lights)?;
+        let mut steps = Vec::new();
+        if !look_steps.is_empty() {
+            steps.push(Step::Looks(look_steps));
+        }
+        if !light_steps.is_empty() {
+            steps.push(Step::Lights(light_steps));
+        }
+        match steps.len() {
+            0 => Err(EditError::new("nothing changes")),
+            1 => Ok(self.push(image, steps.remove(0))),
+            _ => Ok(self.push(image, Step::Group(steps))),
+        }
+    }
+
     /// Sets faces' four corner lights together (one step): each face with the lights it is to have.
     /// Refused, with nothing changed: a face that is not a drawn face of the course or is taken
     /// away, or nothing that changes.
@@ -794,26 +863,7 @@ impl Session {
         image: &mut CourseImage,
         lights: &[(u32, [u8; 4])],
     ) -> Result<Changed, EditError> {
-        let mut steps: Vec<LightStep> = Vec::new();
-        let mut seen = HashSet::new();
-        for &(face, after) in lights {
-            let Some(bytes) = image.faces.get(face as usize) else {
-                return Err(EditError::new(format!("face {face} is not in the course")));
-            };
-            if !is_drawn(bytes) || self.is_removed(face) {
-                return Err(EditError::new(format!(
-                    "face {face} is not a drawn face that is there"
-                )));
-            }
-            let before = lights_of(bytes);
-            if before != after && seen.insert(face) {
-                steps.push(LightStep {
-                    face,
-                    before,
-                    after,
-                });
-            }
-        }
+        let steps = self.light_steps(image, lights)?;
         if steps.is_empty() {
             return Err(EditError::new("nothing changes"));
         }
@@ -1602,6 +1652,33 @@ mod tests {
         assert_eq!(lights_of(&fresh.faces[2]), dim);
         s.remove(&mut image, 4).unwrap();
         assert!(s.set_lights(&mut image, &[(4, file)]).is_err());
+    }
+
+    #[test]
+    fn a_look_and_its_lights_given_together_are_one_step() {
+        let (mut image, mut s) = session();
+        let (look2, lights2) = (Look::of(&image.faces[2]), lights_of(&image.faces[2]));
+        let new_look = look2.with_texture(look2.texture ^ 1);
+        let dim = [1, 2, 3, 4];
+        assert!(s.give_looks_and_lights(&mut image, &[], &[]).is_err());
+        s.give_looks_and_lights(&mut image, &[(2, new_look)], &[(2, dim)])
+            .unwrap();
+        assert_eq!(Look::of(&image.faces[2]), new_look);
+        assert_eq!(lights_of(&image.faces[2]), dim);
+        assert_eq!(s.steps(), 1);
+        s.undo(&mut image).unwrap();
+        assert_eq!(Look::of(&image.faces[2]), look2);
+        assert_eq!(lights_of(&image.faces[2]), lights2);
+        // Either part alone is a step too; a face that is not drawn refuses the whole.
+        s.give_looks_and_lights(&mut image, &[], &[(2, dim)])
+            .unwrap();
+        assert_eq!(s.steps(), 1);
+        let marker = image.faces.iter().position(|f| !is_drawn(f)).unwrap() as u32;
+        assert!(
+            s.give_looks_and_lights(&mut image, &[(marker, new_look)], &[(2, lights2)])
+                .is_err()
+        );
+        assert_eq!(lights_of(&image.faces[2]), dim);
     }
 
     #[test]

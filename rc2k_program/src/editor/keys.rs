@@ -93,7 +93,7 @@ impl Key {
 const RESERVED_FUNCTION_KEYS: [u8; 5] = [1, 9, 10, 11, 12];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
 /// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift.
-pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBO";
+pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOI";
 /// The digits of the editor's own tool keys (Move, Face, Object, Lines, Sculpt).
 pub const RESERVED_DIGITS: &[u8] = b"12345";
 /// The Ctrl combinations the editor keeps (save, undo, redo, close, find, copy a picture).
@@ -162,6 +162,7 @@ mod tests {
         assert!(reserved_by(&Key::with(KeyCode::Char(b'S'), CTRL)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'H'), ALT)).is_some());
         assert!(reserved_by(&Key::plain(b'2')).is_some());
+        assert!(reserved_by(&Key::plain(b'I')).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Function(1), 0)).is_some());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'J'), CTRL)).is_none());
         assert!(reserved_by(&Key::plain(b'J')).is_none());

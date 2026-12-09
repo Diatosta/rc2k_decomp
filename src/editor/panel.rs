@@ -15,6 +15,7 @@ use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
+use rc2k_core::stage_edit::dropper::{Parts, Taken};
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
@@ -2085,6 +2086,18 @@ pub(super) fn looks_to_change(editor: &Editor) -> Vec<u32> {
         .collect()
 }
 
+/// The faces of `faces` that a look can be changed on (drawn, there).
+pub(super) fn looks_to_change_in(editor: &Editor, faces: &[u32]) -> Vec<u32> {
+    faces
+        .iter()
+        .copied()
+        .filter(|&f| {
+            !editor.session.is_removed(f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        })
+        .collect()
+}
+
 /// The switches `set` put on the selected faces and `clear` taken off them.
 pub(super) fn switch_selected(editor: &mut Editor, set: u16, clear: u16) {
     let faces = looks_to_change(editor);
@@ -2157,13 +2170,7 @@ pub(super) fn copy_picture(editor: &mut Editor) {
         .into_iter()
         .filter(|&f| f != source)
         .collect();
-    let Some(texture) = editor
-        .image
-        .faces
-        .get(source as usize)
-        .filter(|f| is_drawn(f))
-        .map(rc2k_core::race::faces::texture_of)
-    else {
+    let Some(taken) = editor.image.faces.get(source as usize).and_then(Taken::of) else {
         editor.refuse("not changed: the picked face is not a drawn face");
         return;
     };
@@ -2173,28 +2180,11 @@ pub(super) fn copy_picture(editor: &mut Editor) {
                 .to_owned();
         return;
     }
-    if editor.mode_takes(HostEdits::TEXTURE) {
-        let Some(kind) = editor.texture_kind(usize::from(texture)) else {
-            editor.refuse(format!("not changed: the course has no texture {texture}"));
-            return;
-        };
-        editor.ask_mode(HostEditIn::Texture {
-            texture,
-            kind,
-            faces,
-        });
-        return;
-    }
-    if editor.program_looks_refused("a picture cannot be given to faces in this course") {
-        return;
-    }
-    match editor
-        .session
-        .change_looks(&mut editor.image, &faces, |l| l.with_first_texture(texture))
-    {
-        Ok(changed) => said(editor, Some(changed), ""),
-        Err(why) => editor.message = format!("not changed: {why}"),
-    }
+    super::give::give(
+        editor,
+        &faces,
+        super::give::Gift::Look(taken, Parts::PICTURE_ONLY),
+    );
 }
 
 /// The light of the corners picked (the points the move tool would move) set or stepped, in every

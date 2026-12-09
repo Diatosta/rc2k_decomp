@@ -6,8 +6,6 @@ use super::panel::{make_new, units_text};
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::Corner;
-use rc2k_core::stage_edit::image::is_drawn;
-use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::thick_wall::Stands;
 
 /// The smallest step or height an input may be set to.
@@ -51,8 +49,8 @@ fn new_look_copy(ui: &Ui, editor: &mut Editor) {
     let picked = editor
         .picked_face()
         .and_then(|f| editor.image.faces.get(f as usize))
-        .filter(|f| is_drawn(f))
-        .map(Look::of);
+        .and_then(rc2k_core::stage_edit::dropper::Taken::of)
+        .map(|taken| taken.look);
     let _off = ui.begin_disabled_with_cond(picked.is_none());
     if ui.button("Copy the picked face's look")
         && let Some(l) = picked
