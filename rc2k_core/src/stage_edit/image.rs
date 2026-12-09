@@ -243,6 +243,19 @@ impl CourseImage {
             .filter(|&p| (p as usize) < self.points.len())
     }
 
+    /// Whether a drawn face names, among the corners it has (three for a triangle, four for a
+    /// quad), a point the course does not have: `corner_numbers` then gives fewer than the face
+    /// has.
+    pub fn has_missing_corner(&self, face: &FaceBytes) -> bool {
+        let named = |k: usize| dword(face, 4 + 4 * k) as usize;
+        let count = if named(3) == named(2) || named(3) >= self.points.len() {
+            3
+        } else {
+            4
+        };
+        (0..count).any(|k| named(k) >= self.points.len())
+    }
+
     /// A drawn face's corners: three for a triangle, four for a quad.
     pub fn corners(&self, face: &FaceBytes) -> Vec<Point> {
         self.corner_numbers(face)

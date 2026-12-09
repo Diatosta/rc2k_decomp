@@ -238,10 +238,11 @@ pub fn raise_points(line: &mut Line, heights: &[(usize, i32)], lift: f64, road: 
     }
 }
 
-/// What is said when `count` points were raised or lowered by `lift` metres.
-pub fn raised_message(count: usize, lift: f64) -> String {
+/// What is said when points (`counted`: their count in words, "2 points") were raised or lowered by
+/// `lift` metres.
+pub fn raised_message(counted: &str, lift: f64) -> String {
     format!(
-        "{count} point(s) {} {:.2} m (Apply builds the line again)",
+        "{counted} {} {:.2} m (Apply builds the line again)",
         if lift > 0.0 {
             "raised by"
         } else {
@@ -788,7 +789,7 @@ mod tests {
         let mut fixed = on;
         fixed.height = Some(12_500);
         assert_eq!(world(&ground, &fixed, 0.0)[1], fixed_point(12_500));
-        let off = LinePoint::new(-900_000_0, 0);
+        let off = LinePoint::new(-9_000_000, 0);
         assert_eq!(world(&ground, &off, 0.0)[1], 3 * UNIT);
         let at = [f64::from(x) / 1000.0, f64::from(z) / 1000.0];
         assert_eq!(draped(&ground, at)[1], level + fixed_point(DRAWN_ABOVE));
@@ -840,12 +841,12 @@ mod tests {
         raise_points(&mut line, &heights, 1.0e7, false);
         assert_eq!(line.points[2].height, Some(i32::MAX / 2));
         assert_eq!(
-            raised_message(2, 1.5),
-            "2 point(s) raised by 1.50 m (Apply builds the line again)"
+            raised_message("2 points", 1.5),
+            "2 points raised by 1.50 m (Apply builds the line again)"
         );
         assert_eq!(
-            raised_message(1, -0.25),
-            "1 point(s) lowered by 0.25 m (Apply builds the line again)"
+            raised_message("1 point", -0.25),
+            "1 point lowered by 0.25 m (Apply builds the line again)"
         );
     }
 

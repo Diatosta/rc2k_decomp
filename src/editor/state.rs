@@ -217,7 +217,10 @@ pub struct Camera {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub face: u32,
+    /// What the face is, in words.
     pub lines: Vec<String>,
+    /// The bytes behind it (type, textures, switches), for a second, dim line.
+    pub details: Vec<String>,
 }
 
 /// What the editor's edits are saved as.
@@ -357,6 +360,9 @@ pub struct Editor {
     /// How the mirrored repeat stands over the selected faces' pictures, across and up/down (kept by
     /// each frame, which has the race to read the textures' records from, for the Picture section).
     pub picture_mirror: [super::item_panel::Stand; 2],
+    /// The Picture section's buttons that cannot work on the selected faces, each with the reason
+    /// (made by each frame, as `picture_mirror` is).
+    pub picture_why: Vec<(super::picture_ui::Op, String)>,
     /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
     /// on the selected faces): chosen when the course built again has it.
     pub choose_after_build: Option<(u32, bool)>,
@@ -1005,6 +1011,19 @@ impl Editor {
         ) == 1;
         self.sync_corners();
         added
+    }
+
+    /// Whether anything is picked: faces, corners or the face under the cursor.
+    pub fn has_selection(&self) -> bool {
+        !self.selected.is_empty() || !self.merge_picks.is_empty() || self.picked_face().is_some()
+    }
+
+    /// Lets go of everything picked: the faces, the corners and the face under the cursor.
+    pub fn let_go_selection(&mut self) {
+        self.selected.clear();
+        self.hits.clear();
+        self.picked = 0;
+        self.drop_picks();
     }
 
     /// Nothing picked.

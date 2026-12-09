@@ -45,12 +45,17 @@ pub const MISSING: Digest = Digest([0; 32]);
 /// What a file read that failed hashes as: the file was longer than the host loads.
 pub const TOO_BIG: Digest = Digest([0xFF; 32]);
 
+/// What a file read that failed hashes as: the file is there and could not be read. No kept build
+/// holds it (a run that meets such a file is refused), so a kept build never agrees with it.
+pub const UNREADABLE: Digest = Digest([0xFE; 32]);
+
 /// The hash a game file's read stands for: its bytes' hash, or the mark of why it gave none.
 pub fn read_digest(read: &Result<Vec<u8>, FileError>) -> Digest {
     match read {
         Ok(bytes) => Digest::of(bytes),
         Err(FileError::NotFound) => MISSING,
         Err(FileError::TooBig) => TOO_BIG,
+        Err(FileError::Failed(_)) => UNREADABLE,
     }
 }
 
@@ -382,6 +387,10 @@ mod tests {
     fn a_failed_read_hashes_as_its_mark() {
         assert_eq!(read_digest(&Err(FileError::NotFound)), MISSING);
         assert_eq!(read_digest(&Err(FileError::TooBig)), TOO_BIG);
+        assert_eq!(
+            read_digest(&Err(FileError::Failed("no leave".into()))),
+            UNREADABLE
+        );
         assert_eq!(read_digest(&Ok(b"x".to_vec())), Digest::of(b"x"));
     }
 

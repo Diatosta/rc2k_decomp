@@ -14,9 +14,8 @@ use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::ops::ParsedEntry;
 use std::path::PathBuf;
 
-/// The suffixes of the file kept before a save and of the one written first.
+/// The suffix of the file kept before a save.
 const BACKUP: &str = ".bak";
-const TEMPORARY: &str = ".tmp";
 
 /// The path of a document's file under the mod's folder: the template with the target in it, both
 /// checked again here (a plain relative path that cannot climb out of the mod's folder).
@@ -60,8 +59,8 @@ fn read_mods_own(mod_id: &str, template: &str, target: &str) -> Result<Option<St
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|_| format!("{file} is not UTF-8 text")),
-            Err(why) if why.contains(crate::mods::NO_SUCH_FILE) => Ok(None),
-            Err(why) => Err(format!("{file}: {why}")),
+            Err(crate::mods::OwnError::NotThere) => Ok(None),
+            Err(crate::mods::OwnError::Failed(why)) => Err(format!("{file}: {why}")),
         },
         Err(_) => Ok(None),
     }
@@ -374,12 +373,10 @@ pub(super) fn write_file(path: &std::path::Path, text: &str) -> Result<(), Strin
         name.push(suffix);
         path.with_file_name(name)
     };
-    let temporary = beside(TEMPORARY);
-    std::fs::write(&temporary, text).map_err(fail)?;
     if path.exists() {
         std::fs::copy(path, beside(BACKUP)).map_err(fail)?;
     }
-    std::fs::rename(&temporary, path).map_err(fail)
+    crate::files::write_file::write_whole_atomic(path, text.as_bytes()).map_err(fail)
 }
 
 #[cfg(test)]
@@ -413,7 +410,8 @@ mod tests {
             std::fs::read_to_string(path.with_file_name("plain.toml.bak")).unwrap(),
             "first"
         );
-        assert!(!path.with_file_name("plain.toml.tmp").exists());
+        // The file and its backup, and nothing the write was made through.
+        assert_eq!(std::fs::read_dir(dir.join("edits")).unwrap().count(), 2);
         // A file that cannot be made (a folder is in its place) is told, and the old one stays.
         let blocked = dir.join("edits").join("blocked.toml");
         std::fs::create_dir_all(&blocked).unwrap();

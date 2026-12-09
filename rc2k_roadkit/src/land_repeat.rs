@@ -22,9 +22,12 @@ const MAPPING_AT: usize = 0x25;
 /// Where the record keeps the picture's own place: four u16 (least u, least v, most u, most v),
 /// 8.8 pixels as the picture's corners (the first sixteen bytes) are; 0 in the game's records.
 const PLACE_AT: usize = 0x30;
-/// Where the record keeps whether the picture repeats mirrored: bit 0 of a dword, 0 in the game's
+/// Where the record keeps which axes the picture repeats mirrored on: a dword, 0 in the game's
 /// records.
 const MIRROR_AT: usize = 0x38;
+/// The bits of that dword for the mirrored repeat across (u) and up and down (v): the land takes
+/// both, so no picture shows a seam either way.
+const MIRROR_BOTH_AXES: u8 = 0b11;
 
 /// The metres of land a picture covers on the stages' ground: the land beside the ground is made
 /// of faces 8 m across with one whole picture over each (measured on the stages' faces).
@@ -128,7 +131,7 @@ pub fn repeated_over_land(record: &Record, metres: f64) -> Result<Record, NotRep
     for (n, value) in [u0, v0, u1, v1].into_iter().enumerate() {
         laid[PLACE_AT + 2 * n..PLACE_AT + 2 * n + 2].copy_from_slice(&value.to_le_bytes());
     }
-    laid[MIRROR_AT] = 1;
+    laid[MIRROR_AT] = MIRROR_BOTH_AXES;
     Ok(laid)
 }
 
@@ -170,7 +173,7 @@ mod tests {
         let record = repeated_over_land(&picture(128, 0, 128), LAND_PICTURE_METRES).unwrap();
         assert_eq!(record[MAPPING_AT], 2);
         assert_eq!(metres_per_picture(&record), Some([8.0, 8.0]));
-        assert_eq!(record[MIRROR_AT], 1);
+        assert_eq!(record[MIRROR_AT], MIRROR_BOTH_AXES);
         // The place is the picture's own.
         assert_eq!(
             own_place(&record),

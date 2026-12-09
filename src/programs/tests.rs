@@ -16,7 +16,7 @@ use rc2k_program::tags::course_builder::OUT_REPORT;
 use std::sync::Arc;
 use std::time::Duration;
 
-const LEVEL: &str = "files/levels/level41/localdat";
+pub(super) const LEVEL: &str = "files/levels/level41/localdat";
 const LEVEL_BYTES: &[u8] = b"the stage's own settings";
 
 /// A game with one file.
@@ -34,17 +34,26 @@ impl Files for OneFile {
     }
 }
 
+/// A game whose every file is there and cannot be read.
+struct NoLeave;
+
+impl Files for NoLeave {
+    fn load(&mut self, _: &str, _: u64) -> Result<Vec<u8>, FileError> {
+        Err(FileError::Failed("permission denied".into()))
+    }
+}
+
 /// The handlers' list a program registers: the course builder, as the block `rc2k_init` answers.
-const HANDLERS: &str =
+pub(super) const HANDLERS: &str =
     r#"(data (i32.const 2048) "RC2P\01\00\00\00\81\00\04\00\00\00\01\00\00\00")"#;
 
 /// A module with the API's imports and exports, a bump allocator and the given `init` and `call`
 /// bodies (`$in`, `$len`, `$out`; `call` also has `$handler`). `extra` is more of the module.
-fn module(init: &str, call: &str, extra: &str) -> Vec<u8> {
+pub(super) fn module(init: &str, call: &str, extra: &str) -> Vec<u8> {
     module_with(1, "(memory (export \"memory\") 2)", init, call, extra)
 }
 
-fn module_with(api: u32, memory: &str, init: &str, call: &str, extra: &str) -> Vec<u8> {
+pub(super) fn module_with(api: u32, memory: &str, init: &str, call: &str, extra: &str) -> Vec<u8> {
     let text = format!(
         r#"(module
   (import "rc2k" "read" (func $read (param i32 i32 i64 i32 i32) (result i32)))
@@ -73,31 +82,34 @@ fn module_with(api: u32, memory: &str, init: &str, call: &str, extra: &str) -> V
 }
 
 /// The set-up that registers the course builder.
-const INIT_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
+pub(super) const INIT_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
     (i32.store offset=4 (local.get $out) (i32.const 18))
     (i32.const 0)";
 
 /// A call that answers with the handlers' block again (any bytes would do).
-const CALL_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
+pub(super) const CALL_OK: &str = "(i32.store (local.get $out) (i32.const 2048))
     (i32.store offset=4 (local.get $out) (i32.const 18))
     (i32.const 0)";
 
-fn host_with(control: Arc<Control>) -> Host {
+pub(super) fn host_with(control: Arc<Control>) -> Host {
     Host::new(Box::new(OneFile), control)
 }
 
-fn instance(wasm: &[u8], limits: Limits) -> Result<Box<dyn ProgramInstance>, ProgramError> {
+pub(super) fn instance(
+    wasm: &[u8],
+    limits: Limits,
+) -> Result<Box<dyn ProgramInstance>, ProgramError> {
     Interpreter::new().instantiate(wasm, 1, host_with(Arc::new(Control::new())), limits)
 }
 
 /// A module's first call as the course builder, set-up included.
-fn run(wasm: &[u8], input: &[u8], limits: Limits) -> Result<CallOutput, ProgramError> {
+pub(super) fn run(wasm: &[u8], input: &[u8], limits: Limits) -> Result<CallOutput, ProgramError> {
     let mut instance = instance(wasm, limits)?;
     instance.init()?;
     instance.call(Kind::CourseBuilder, input)
 }
 
-fn quick() -> Limits {
+pub(super) fn quick() -> Limits {
     Limits {
         fuel: 400_000_000,
         time: Duration::from_secs(20),
@@ -154,6 +166,45 @@ fn a_program_that_registers_a_handler_the_game_has_not_is_refused() {
         panic!("not refused")
     };
     assert!(why.contains("99"), "{why}");
+}
+
+/// A program that treats "not found" as "nothing there" (as the connected builder does with its
+/// saved joins) is not let work on when the file is there and cannot be read: the call ends with
+/// the file and the reason, for a read and for a size alike.
+#[test]
+fn a_file_that_cannot_be_read_ends_the_call_with_the_reason() {
+    // Answers well whatever the read or the size said.
+    let reading = "(drop (call $read (local.get $in) (local.get $len) (i64.const 0) (i32.const 16384) (i32.const 4096)))
+      (i32.store (local.get $out) (i32.const 2048))
+      (i32.store offset=4 (local.get $out) (i32.const 18))
+      (i32.const 0)";
+    let sizing = "(drop (call $size (local.get $in) (local.get $len)))
+      (i32.store (local.get $out) (i32.const 2048))
+      (i32.store offset=4 (local.get $out) (i32.const 18))
+      (i32.const 0)";
+    for call in [reading, sizing] {
+        let wasm = module(INIT_OK, call, "");
+        // A file that is not there is the program's to deal with.
+        run(&wasm, b"programs/joins.toml", quick()).unwrap();
+        let host = Host::new(Box::new(NoLeave), Arc::new(Control::new()));
+        let mut instance = Interpreter::new()
+            .instantiate(&wasm, 1, host, quick())
+            .unwrap();
+        instance.init().unwrap();
+        let why = instance
+            .call(Kind::CourseBuilder, b"programs/joins.toml")
+            .unwrap_err();
+        assert_eq!(
+            why,
+            ProgramError::Unreadable(
+                "programs/joins.toml could not be read: permission denied".into()
+            )
+        );
+        assert_eq!(
+            why.to_string(),
+            "was stopped: programs/joins.toml could not be read: permission denied"
+        );
+    }
 }
 
 #[test]

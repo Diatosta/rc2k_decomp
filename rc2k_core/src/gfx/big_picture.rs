@@ -403,6 +403,10 @@ fn pcx_head(file: &[u8]) -> Result<(usize, usize, usize, usize), Invalid> {
     Ok((width, height, planes, line))
 }
 
+/// The most bytes of a row one byte of a PCX's data can stand for (a run's count has six bits,
+/// and its value is a second byte: this bound is the looser, simpler one).
+const PCX_MOST_RUN: usize = 63;
+
 /// A PCX file read and keyed (magenta transparent).
 pub fn decode_pcx(file: &[u8]) -> Result<BigPicture, Invalid> {
     let (width, height, planes, line) = pcx_head(file)?;
@@ -419,8 +423,17 @@ pub fn decode_pcx(file: &[u8]) -> Result<BigPicture, Invalid> {
         None => file.len(),
     };
     let data = &file[super::pcx::HEADER_LEN..data_end.max(super::pcx::HEADER_LEN)];
+    // A row may be longer than the picture is wide (the header says both), so the rows' bytes
+    // are bounded apart from the pixels: by the pixel limit, and by what the file's data can
+    // make at all, before any room is taken for them.
+    checked_pixels(line as u32, height as u32)?;
     let total = line * planes * height;
-    let mut raw = Vec::with_capacity(total);
+    if total > data.len().saturating_mul(PCX_MOST_RUN) {
+        return Err(Invalid("a PCX that ends before its rows"));
+    }
+    let mut raw: Vec<u8> = Vec::new();
+    raw.try_reserve_exact(total)
+        .map_err(|_| Invalid("a picture too large for the memory there is"))?;
     let mut bytes = data.iter().copied();
     while raw.len() < total {
         let byte = bytes
@@ -561,23 +574,42 @@ pub fn is_bigger(width: u32, height: u32, texture: (u32, u32)) -> bool {
 /// top-left corner (a dial of 128 x 128 in a texture of 256 x 256), so the big picture, at the
 /// same scale, takes the same share of a page as much bigger than itself as the texture is than
 /// the game's picture.
-pub fn page_size(file: (u32, u32), picture: (u32, u32), texture: (u32, u32)) -> (u32, u32) {
+///
+/// Refused when the page would be of more pixels than a picture may have (`MOST_PIXELS`): a small
+/// file of a large declared size over a picture in the corner of its texture would otherwise ask
+/// for a page many times the file's own size.
+pub fn page_size(
+    file: (u32, u32),
+    picture: (u32, u32),
+    texture: (u32, u32),
+) -> Result<(u32, u32), Invalid> {
     let scaled = |file: u32, picture: u32, texture: u32| {
-        (u64::from(file) * u64::from(texture)).div_ceil(u64::from(picture.max(1))) as u32
+        (u64::from(file) * u64::from(texture)).div_ceil(u64::from(picture.max(1)))
     };
-    (
-        scaled(file.0, picture.0, texture.0),
-        scaled(file.1, picture.1, texture.1),
-    )
+    let width = scaled(file.0, picture.0, texture.0);
+    let height = scaled(file.1, picture.1, texture.1);
+    match (u32::try_from(width), u32::try_from(height)) {
+        (Ok(width), Ok(height)) if u64::from(width) * u64::from(height) <= MOST_PIXELS => {
+            Ok((width, height))
+        }
+        _ => Err(Invalid(PAGE_TOO_LARGE)),
+    }
 }
 
+/// Why a big picture whose page is past `MOST_PIXELS` is refused.
+pub const PAGE_TOO_LARGE: &str =
+    "a picture that, at the scale of the game's own, needs a page of more pixels than are taken";
+
 /// `picture` put in the top-left corner of a page of `page` size (what the game leaves outside
-/// its picture in the texture is blank: transparent black).
-pub fn on_page(picture: BigPicture, page: (u32, u32)) -> BigPicture {
+/// its picture in the texture is blank: transparent black). Refused when the page is past the
+/// pixel limit or the memory for it cannot be had.
+pub fn on_page(picture: BigPicture, page: (u32, u32)) -> Result<BigPicture, Invalid> {
     if (picture.width, picture.height) == page {
-        return picture;
+        return Ok(picture);
     }
-    let mut pixels = vec![0u32; page.0 as usize * page.1 as usize];
+    let count = checked_pixels(page.0, page.1).map_err(|_| Invalid(PAGE_TOO_LARGE))?;
+    let mut pixels = pixel_room(count)?;
+    pixels.resize(count, 0u32);
     let width = picture.width.min(page.0) as usize;
     for (y, row) in picture
         .pixels
@@ -587,11 +619,11 @@ pub fn on_page(picture: BigPicture, page: (u32, u32)) -> BigPicture {
     {
         pixels[y * page.0 as usize..][..width].copy_from_slice(&row[..width]);
     }
-    BigPicture {
+    Ok(BigPicture {
         width: page.0,
         height: page.1,
         pixels,
-    }
+    })
 }
 
 /// A picture made into what the game keeps of a texture (`width` x `height`, its own size):
@@ -770,17 +802,52 @@ mod tests {
 
     #[test]
     fn a_picture_smaller_than_its_texture_sits_in_the_corner_of_a_scaled_page() {
-        assert_eq!(page_size((512, 512), (128, 128), (256, 256)), (1024, 1024));
-        assert_eq!(page_size((512, 512), (256, 256), (256, 256)), (512, 512));
-        assert_eq!(page_size((300, 100), (100, 50), (200, 50)), (600, 100));
+        assert_eq!(
+            page_size((512, 512), (128, 128), (256, 256)),
+            Ok((1024, 1024))
+        );
+        assert_eq!(
+            page_size((512, 512), (256, 256), (256, 256)),
+            Ok((512, 512))
+        );
+        assert_eq!(page_size((300, 100), (100, 50), (200, 50)), Ok((600, 100)));
         let picture = BigPicture {
             width: 2,
             height: 1,
             pixels: vec![7, 8],
         };
-        let page = on_page(picture, (3, 2));
+        let page = on_page(picture, (3, 2)).unwrap();
         assert_eq!((page.width, page.height), (3, 2));
         assert_eq!(page.pixels, [7, 8, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_page_of_more_pixels_than_a_picture_may_have_is_refused() {
+        // A file within the pixel limit over a picture in the corner of its texture: the page
+        // would be sixteen times the file.
+        assert_eq!(
+            page_size((8192, 8192), (64, 64), (256, 256)),
+            Err(Invalid(PAGE_TOO_LARGE))
+        );
+        // A side past what a width can say.
+        assert_eq!(
+            page_size((u32::MAX, 1), (1, 1), (256, 1)),
+            Err(Invalid(PAGE_TOO_LARGE))
+        );
+        // The largest page taken is still given.
+        assert_eq!(
+            page_size((8192, 8192), (128, 128), (256, 256)),
+            Ok((16384, 16384))
+        );
+        let picture = BigPicture {
+            width: 1,
+            height: 1,
+            pixels: vec![1],
+        };
+        assert_eq!(
+            on_page(picture, (32768, 32768)).map(|page| page.width),
+            Err(Invalid(PAGE_TOO_LARGE))
+        );
     }
 
     #[test]
@@ -877,6 +944,59 @@ mod tests {
             f.extend_from_slice(p);
         }
         f
+    }
+
+    #[test]
+    fn a_pcx_whose_header_asks_for_more_than_its_data_holds_is_refused_before_room_is_taken() {
+        // 65535 bytes a row of three planes, 65535 rows, one pixel wide: 12 GB of rows from a
+        // file of a few bytes.
+        let mut file = pcx(1, 0xFFFF, 3, &[0xFF, 0], None);
+        file[0x42..0x44].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        assert_eq!(size_of(&file), Ok((1, 0xFFFF)));
+        assert!(decode(&file).is_err());
+        // Rows within the pixel limit that the data still cannot fill.
+        let mut file = pcx(1, 4096, 3, &[0xFF, 0], None);
+        file[0x42..0x44].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        assert_eq!(
+            decode(&file),
+            Err(Invalid("a PCX that ends before its rows"))
+        );
+        // The widest and tallest a header can say, with a palette.
+        let file = pcx(0xFFFF, 0xFFFF, 1, &[0xFF, 0], Some(&[0; 0x300]));
+        assert!(decode(&file).is_err());
+        // A header of no size at all, and coordinates the wrong way round.
+        let mut file = pcx(1, 1, 1, &[0], Some(&[0; 0x300]));
+        file[4..12].copy_from_slice(&[9, 0, 9, 0, 0, 0, 0, 0]);
+        assert!(decode(&file).is_err());
+    }
+
+    #[test]
+    fn a_png_whose_header_asks_for_more_than_is_taken_is_refused_by_its_head_alone() {
+        for (width, height) in [
+            (u32::MAX, u32::MAX),
+            (0x8000_0000, 1),
+            (1, 0x8000_0000),
+            (0x1_0000, 0x1_0000),
+            (0, 0),
+            (0, 16),
+        ] {
+            let file = png(width, height, 6, &[0], &[]);
+            assert!(check_png_header(&file[..PNG_HEADER_BYTES]).is_err());
+            assert!(decode(&file).is_err(), "{width} x {height}");
+        }
+        // The largest picture taken, with no data to speak of: refused without its pixels' room.
+        let file = png(1 << 14, 1 << 14, 6, &[0], &[]);
+        assert!(check_png_header(&file[..PNG_HEADER_BYTES]).is_ok());
+        assert!(decode(&file).is_err());
+        // Chunks that say they are longer than the file, and a file of nothing but its signature.
+        let mut long = png(1, 1, 6, &[0, 1, 2, 3, 4], &[]);
+        long[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(decode(&long).is_err());
+        // The walk over the chunks ends at the one that reaches past the file.
+        assert!(has_alpha(&long));
+        assert!(decode(&crate::gfx::png::SIGNATURE).is_err());
+        // A palette picture whose pixels point past its palette.
+        assert!(decode(&png(1, 1, 3, &[0, 200], &[chunk(b"PLTE", &[1, 2, 3])])).is_err());
     }
 
     #[test]

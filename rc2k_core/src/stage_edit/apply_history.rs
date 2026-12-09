@@ -76,27 +76,21 @@ impl<T: Weigh> History<T> {
         self.trim()
     }
 
-    /// Takes the last Apply back: the stage before it. `now` is the stage as it is (to do the Apply
-    /// again); with `None` (it could not be made) nothing can be done again. With it, what was let
-    /// go to keep within the budget. `None` when there is none to take back.
-    pub fn undo(&mut self, now: Option<T>) -> Option<(T, Dropped)> {
+    /// Takes the last Apply back: the stage before it. `now` is the stage as it is, kept to do the
+    /// Apply again. With it, what was let go to keep within the budget. `None` (and `now` not kept)
+    /// when there is none to take back.
+    pub fn undo(&mut self, now: T) -> Option<(T, Dropped)> {
         let before = self.undo.pop_back()?;
-        match now {
-            Some(now) => self.redo.push_back(now),
-            None => self.redo.clear(),
-        }
+        self.redo.push_back(now);
         Some((before, self.trim()))
     }
 
-    /// Does the last Apply taken back again: the stage after it. `now` is the stage as it is (to
-    /// take it back once more); with `None` nothing can be taken back. With it, what was let go to
-    /// keep within the budget. `None` when there is none to do again.
-    pub fn redo(&mut self, now: Option<T>) -> Option<(T, Dropped)> {
+    /// Does the last Apply taken back again: the stage after it. `now` is the stage as it is, kept
+    /// to take it back once more. With it, what was let go to keep within the budget. `None` (and
+    /// `now` not kept) when there is none to do again.
+    pub fn redo(&mut self, now: T) -> Option<(T, Dropped)> {
         let after = self.redo.pop_back()?;
-        match now {
-            Some(now) => self.undo.push_back(now),
-            None => self.undo.clear(),
-        }
+        self.undo.push_back(now);
         Some((after, self.trim()))
     }
 
@@ -190,20 +184,21 @@ mod tests {
             assert_eq!(h.applied(Stage(n, 10)), NONE);
         }
         assert_eq!((h.undoable(), h.redoable(), h.bytes()), (4, 0, 40));
-        assert_eq!(h.undo(Some(Stage(4, 10))), Some((Stage(3, 10), NONE)));
-        assert_eq!(h.undo(Some(Stage(3, 10))), Some((Stage(2, 10), NONE)));
+        assert_eq!(h.undo(Stage(4, 10)), Some((Stage(3, 10), NONE)));
+        assert_eq!(h.undo(Stage(3, 10)), Some((Stage(2, 10), NONE)));
         assert_eq!((h.undoable(), h.redoable()), (2, 2));
-        assert_eq!(h.redo(Some(Stage(2, 10))), Some((Stage(3, 10), NONE)));
-        assert_eq!(h.redo(Some(Stage(3, 10))), Some((Stage(4, 10), NONE)));
-        assert_eq!(h.redo(Some(Stage(4, 10))), None);
+        assert_eq!(h.redo(Stage(2, 10)), Some((Stage(3, 10), NONE)));
+        assert_eq!(h.redo(Stage(3, 10)), Some((Stage(4, 10), NONE)));
+        assert_eq!(h.redo(Stage(4, 10)), None);
         assert_eq!((h.undoable(), h.redoable(), h.dropped()), (4, 0, 0));
         // A new Apply leaves nothing to do again.
-        h.undo(Some(Stage(4, 10)));
+        h.undo(Stage(4, 10));
         assert_eq!(h.applied(Stage(9, 10)), NONE);
         assert_eq!(h.redoable(), 0);
         let mut empty: History<Stage> = History::default();
         assert_eq!(empty.budget(), MOST_BYTES);
-        assert_eq!(empty.undo(None), None);
+        assert_eq!(empty.undo(Stage(0, 1)), None);
+        assert_eq!((empty.redoable(), empty.bytes()), (0, 0));
     }
 
     #[test]
@@ -220,8 +215,8 @@ mod tests {
         );
         assert_eq!((h.undoable(), h.bytes(), h.dropped()), (1, 90, 3));
         // Every Apply kept can still be taken back.
-        assert_eq!(h.undo(Some(Stage(4, 5))), Some((Stage(3, 90), NONE)));
-        assert_eq!(h.undo(Some(Stage(3, 5))), None);
+        assert_eq!(h.undo(Stage(4, 5)), Some((Stage(3, 90), NONE)));
+        assert_eq!(h.undo(Stage(3, 5)), None);
     }
 
     #[test]
@@ -230,7 +225,7 @@ mod tests {
         assert_eq!(h.applied(Stage(0, 500)), NONE);
         assert_eq!(h.undoable(), 1);
         assert_eq!(h.applied(Stage(1, 500)), undone(1));
-        assert_eq!(h.undo(None), Some((Stage(1, 500), NONE)));
+        assert_eq!(h.undo(Stage(2, 1)), Some((Stage(1, 500), NONE)));
     }
 
     #[test]
@@ -240,18 +235,11 @@ mod tests {
         h.applied(Stage(1, 30));
         h.applied(Stage(2, 30));
         // The stage as it is now is large: the oldest to undo goes to make room.
-        assert_eq!(h.undo(Some(Stage(3, 50))), Some((Stage(2, 30), undone(1))));
+        assert_eq!(h.undo(Stage(3, 50)), Some((Stage(2, 30), undone(1))));
         assert_eq!((h.undoable(), h.redoable(), h.bytes()), (1, 1, 80));
         // Doing it again from a larger stage still: the older one to undo goes.
-        assert_eq!(h.redo(Some(Stage(2, 80))), Some((Stage(3, 50), undone(1))));
+        assert_eq!(h.redo(Stage(2, 80)), Some((Stage(3, 50), undone(1))));
         assert_eq!((h.undoable(), h.redoable(), h.bytes()), (1, 0, 80));
-        // A stage that could not be kept leaves nothing on the other side.
-        h.applied(Stage(5, 10));
-        assert_eq!(h.undo(None).map(|u| u.0), Some(Stage(5, 10)));
-        assert_eq!(h.redoable(), 0);
-        h.undo(Some(Stage(6, 10)));
-        assert_eq!(h.redo(None).map(|u| u.0), Some(Stage(6, 10)));
-        assert_eq!(h.undoable(), 0);
     }
 
     #[test]
@@ -259,19 +247,19 @@ mod tests {
         let mut h = History::with_budget(100);
         h.applied(Stage(0, 60));
         h.applied(Stage(1, 30));
-        assert_eq!(h.undo(Some(Stage(2, 60))), Some((Stage(1, 30), undone(1))));
+        assert_eq!(h.undo(Stage(2, 60)), Some((Stage(1, 30), undone(1))));
         assert_eq!((h.undoable(), h.redoable(), h.bytes()), (0, 1, 60));
         // Two to redo over the budget: the furthest goes, and is told.
         let mut h = History::with_budget(100);
         h.applied(Stage(0, 10));
         h.applied(Stage(1, 10));
-        h.undo(Some(Stage(2, 60)));
+        h.undo(Stage(2, 60));
         assert_eq!(
-            h.undo(Some(Stage(1, 60))),
+            h.undo(Stage(1, 60)),
             Some((Stage(0, 10), Dropped { undo: 0, redo: 1 }))
         );
         assert_eq!((h.redoable(), h.dropped()), (1, 1));
-        assert_eq!(h.redo(None).map(|u| u.0), Some(Stage(1, 60)));
+        assert_eq!(h.redo(Stage(0, 10)).map(|u| u.0), Some(Stage(1, 60)));
     }
 
     #[test]

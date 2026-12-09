@@ -660,8 +660,8 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 83784,
-                check: 593_210_903,
+                bytes: 76848,
+                check: 3_338_280_600,
                 message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
             }
         );

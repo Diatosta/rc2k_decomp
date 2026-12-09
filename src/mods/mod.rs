@@ -16,8 +16,6 @@ pub mod online;
 pub mod pick;
 mod reload;
 mod scan;
-#[cfg(debug_ui)]
-pub(crate) use scan::NO_SUCH_FILE;
 pub mod stage_redirect;
 pub mod store;
 
@@ -903,15 +901,34 @@ fn module_loader(
     )
 }
 
+/// Why a mod's own file is not given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnError {
+    /// The mod has no such file.
+    NotThere,
+    /// The file is there and is not read (the reason): a link, too large, a failed read. Never to
+    /// be taken for a file that is not there.
+    Failed(String),
+}
+
+impl std::fmt::Display for OwnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotThere => f.write_str("the mod has no such file"),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 /// Reads files of a mod's own folder (or archive): what a course builder's `programs/` keys are.
-pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
+pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, OwnError> + Send>;
 
 /// Where the mod's own files are read from, so as to make a reader of them for each program run.
 #[derive(Clone)]
 struct OwnPlace {
     id: String,
     archive: Option<scan::Archive>,
-    /// The mod's folder, when it is not an archive.
+    /// The mod's folder, when it is not an archive and the mods folder is known.
     root: Option<std::path::PathBuf>,
 }
 
@@ -919,26 +936,39 @@ impl OwnPlace {
     /// The mod's own file `key`. What the player's editor saved for an archive mod stands before
     /// the archive's file of that name; a saved file that cannot be read is an error, never the
     /// archive's file in its place. A folder's file is measured, and refused when it is a link or
-    /// too large, before it is read.
-    fn read(&self, key: &str) -> Result<Vec<u8>, String> {
+    /// too large, before it is read. Only a file that is in neither place is "not there".
+    fn read(&self, key: &str) -> Result<Vec<u8>, OwnError> {
         if let Some(archive) = &self.archive {
-            return match store::read(&self.id, key)? {
+            return match store::read(&self.id, key).map_err(OwnError::Failed)? {
                 Some(saved) => Ok(saved),
-                None => archive.read(key.as_bytes()),
+                None if archive.holds(key.as_bytes()) => {
+                    archive.read(key.as_bytes()).map_err(OwnError::Failed)
+                }
+                None => Err(OwnError::NotThere),
             };
         }
-        let root = self.root.as_ref().ok_or("the mods folder is not known")?;
+        let root = self
+            .root
+            .as_ref()
+            .ok_or_else(|| OwnError::Failed("the mods folder is not known".to_owned()))?;
         let path = root.join(key);
-        let fail = |e: std::io::Error| format!("{}: {e}", path.display());
-        let meta = std::fs::symlink_metadata(&path).map_err(fail)?;
+        let fail = |e: std::io::Error| OwnError::Failed(format!("{}: {e}", path.display()));
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if crate::files::is_no_such_file(&e) => return Err(OwnError::NotThere),
+            Err(e) => return Err(fail(e)),
+        };
         if !meta.is_file() {
-            return Err(format!("{} is not a plain file", path.display()));
+            return Err(OwnError::Failed(format!(
+                "{} is not a plain file",
+                path.display()
+            )));
         }
         if meta.len() > rc2k_core::programs::limits::MAX_FILE_BYTES {
-            return Err(format!(
+            return Err(OwnError::Failed(format!(
                 "{} is larger than a program may read",
                 path.display()
-            ));
+            )));
         }
         std::fs::read(&path).map_err(fail)
     }
@@ -949,12 +979,14 @@ impl OwnPlace {
     }
 }
 
-/// The place of `folder`'s own files.
-fn own_place(folder: &Folder) -> Result<OwnPlace, String> {
+/// The place of `folder`'s own files. When the mods folder is not known a folder mod's place has
+/// no root, and each read of it fails with that reason.
+fn own_place(folder: &Folder) -> OwnPlace {
     let root = if folder.archive.is_some() {
         None
     } else {
-        let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+        crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+            .ok()
             .map(|root| {
                 let mut path = crate::files::host_path(&root);
                 if !folder.under.is_empty() {
@@ -963,18 +995,12 @@ fn own_place(folder: &Folder) -> Result<OwnPlace, String> {
                 path.push(&folder.id);
                 path
             })
-            .map_err(|_| "the mods folder is not known".to_owned())?;
-        Some(root)
     };
-    Ok(OwnPlace {
+    OwnPlace {
         id: folder.id.clone(),
         archive: folder.archive.clone(),
         root,
-    })
-}
-
-fn own_reader(folder: &Folder) -> Result<OwnReader, String> {
-    own_place(folder).map(|place| place.reader())
+    }
 }
 
 /// A mod's course builder, ready to run: its module, the API it was built for and the reader of
@@ -1033,7 +1059,7 @@ pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
             program.file
         ));
     }
-    let own = own_reader(folder)?;
+    let own = own_place(folder).reader();
     Ok(BuilderProgram {
         module,
         api: program.api,
@@ -1068,9 +1094,7 @@ fn interface_specs(
         };
         // A mod's program reads its own `programs/` files from its own mod, not from whichever mod
         // in force holds that name first.
-        let Ok(place) = own_place(folder) else {
-            continue;
-        };
+        let place = own_place(folder);
         for program in accepted
             .programs
             .iter()
@@ -2236,15 +2260,49 @@ pub(crate) mod tests {
             archive: None,
             root: Some(dir.clone()),
         };
+        let failed = |key: &str| match place.read(key) {
+            Err(OwnError::Failed(why)) => why,
+            other => panic!("{key}: {other:?}"),
+        };
         assert_eq!(place.read("programs/data"), Ok(b"abc".to_vec()));
-        assert!(place.read("programs/big").unwrap_err().contains("larger"));
-        assert!(place.read("programs/missing").is_err());
+        assert!(failed("programs/big").contains("larger"));
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(dir.join("programs/data"), dir.join("programs/link"))
                 .unwrap();
-            assert!(place.read("programs/link").unwrap_err().contains("plain"));
+            assert!(failed("programs/link").contains("plain"));
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Only a file the mod does not have is "not there": one that is there and cannot be read
+    /// (here: a folder where the file should be, a file under a file, a mods folder that is not
+    /// known) fails with its reason, so that no program takes it for an absent file.
+    #[test]
+    fn an_own_file_that_cannot_be_read_is_not_a_missing_one() {
+        let dir = std::env::temp_dir().join(format!("rc2k_own_failed_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("programs/joins.toml")).unwrap();
+        std::fs::write(dir.join("programs/data"), b"abc").unwrap();
+        let place = OwnPlace {
+            id: "m".to_owned(),
+            archive: None,
+            root: Some(dir.clone()),
+        };
+        assert_eq!(place.read("programs/missing"), Err(OwnError::NotThere));
+        assert_eq!(place.read("programs/data/under"), Err(OwnError::NotThere));
+        assert!(matches!(
+            place.read("programs/joins.toml"),
+            Err(OwnError::Failed(why)) if why.contains("plain")
+        ));
+        let unknown = OwnPlace {
+            id: "m".to_owned(),
+            archive: None,
+            root: None,
+        };
+        assert!(matches!(
+            unknown.read("programs/data"),
+            Err(OwnError::Failed(why)) if why.contains("not known")
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
     use rc2k_core::mods::assess::{Found, assess};

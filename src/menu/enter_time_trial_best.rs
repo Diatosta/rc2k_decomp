@@ -47,8 +47,7 @@ pub(super) fn enter_time_trial_best(
     };
     with_stage_times(menus, system, tables, |list| list[9].enter(&best))?;
     crate::menu::rank_time_trial_best::rank_time_trial_best(menus, system, tables, data)?;
-    keep_drive(menus, system, tables, p.get().time);
-    Ok(())
+    keep_drive(menus, system, tables, p.get().time)
 }
 
 /// A drive of a rally whose course a program builds keeps its time at every place the course
@@ -58,22 +57,15 @@ fn keep_drive(
     system: &crate::system::owner::System,
     tables: &crate::saves::best_times::BestTables,
     time: u32,
-) {
-    let Ok(record) = stage_record(menus, system) else {
-        return;
-    };
-    let Some(slot) = record
-        .record(&system.records().stage_tables())
-        .ok()
-        .map(crate::records::stages_store::Record::event_slot)
-    else {
-        return;
-    };
+) -> Result<(), Refused> {
+    let slot = stage_record(menus, system)?
+        .record(&system.records().stage_tables())?
+        .event_slot();
     let car = menus.screens.event.read().current_player as usize;
     let times: Vec<u32> = crate::race::course_splits::crossings(car)
         .iter()
         .map(|c| c.time)
         .collect();
     let set = usize::from(menus.screens.event.read().stage.group == 1) + 2;
-    crate::saves::mod_records::enter_run_of_slot(tables, set, slot, time, times);
+    crate::saves::mod_records::enter_run_of_slot(tables, set, slot, time, times)
 }

@@ -140,8 +140,7 @@ declare that setting in its `mod.toml` ([Mod settings](Mod-settings)); the mod i
 
 The setting's id after `@` follows the id rule (up to 48 characters). Other refusals:
 
-- `` `course.rules.damage` "x" is neither "stage" nor "full" nor `@setting` `` (it names two of the four values;
-  `third` and `half` are accepted too)
+- `` `course.rules.damage` "x" is none of "stage", "third", "half", "full" or `@setting` ``
 - `` `course.rules.tyres` "x" is neither true nor false nor `@setting` ``
 
 A setting that decides play is kept with a replay or a saved game and counts in the fingerprint.

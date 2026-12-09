@@ -65,6 +65,27 @@ title cannot be changed. A spec key that is not in the table is refused.
 | `shows_parts` | true or false | its parts show (and so can fall off) |
 | `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with |
 
+## The cars' numbers
+
+The 34 cars of the game, by the title of their spec record. The menus show a longer name for some (07 is the
+"Mitsubishi Lancer Evo V", 22 the "Mitsubishi Lancer Evo IV"), and `--car` on the command line takes the menus'
+name ([Running and options](Running-and-options)).
+
+| `NN` | Car | `NN` | Car | `NN` | Car |
+| --- | --- | --- | --- | --- | --- |
+| 00 | Renault Maxi Megane | 12 | Honda Civic | 24 | MF Boyota |
+| 01 | Vauxhall Astra | 13 | Nissan Micra | 25 | Pug 309 |
+| 02 | Seat Cordoba | 14 | Peugeot 206 | 26 | Skip |
+| 03 | Hyundai Coupe | 15 | Ford Escort RS2000 | 27 | Potato |
+| 04 | Subaru Impreza | 16 | Skoda Octavia | 28 | Cow |
+| 05 | Peugeot 106 | 17 | Seat Ibiza | 29 | Sheep |
+| 06 | Citroen Maxo | 18 | Skoda Felicia | 30 | RC Ibiza |
+| 07 | Mitsubishi Lancer | 19 | Proton Compact | 31 | Volvo Estate |
+| 08 | VW Golf | 20 | Ford Maxi | 32 | Local Shop |
+| 09 | Nissan Almera | 21 | Ford Puma | 33 | Renault Sport Clio |
+| 10 | Proton Wira | 22 | Mitsubishi EVO 4 | | |
+| 11 | Citroen Saxo | 23 | MF Supercar | | |
+
 ## New cars
 
 A file `cars/<id>.toml` whose name is an id and not two digits adds a car after the game's 34. The id is lower-case

@@ -24,6 +24,51 @@ pub fn label(mod_id: &str, picture: &str) -> String {
     format!("{mod_id} ({picture})")
 }
 
+/// The mod a `label` names.
+pub fn mod_of(label: &str) -> &str {
+    label.split_once(" (").map_or(label, |(mod_id, _)| mod_id)
+}
+
+/// The most notices a run shows for one mod's pictures that cannot be held, each naming its
+/// picture: a mod with hundreds of such pictures would otherwise be hundreds of panels to answer.
+pub const MOST_NOTICES_A_MOD: usize = 3;
+
+/// The reason of the one notice that follows a mod's last picture notice.
+pub const REST_IN_LOG: &str =
+    "more of its pictures cannot be held; the rest are listed in the program's log only";
+
+/// What the player is shown for one more picture of a mod that cannot be held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Telling {
+    /// A notice naming the picture.
+    Picture,
+    /// One notice saying that the rest are only in the log (`REST_IN_LOG`).
+    Rest,
+    /// Nothing more on the screen: the log has it.
+    LogOnly,
+}
+
+/// How many pictures of each mod the player was told of in this run.
+#[derive(Debug, Default)]
+pub struct Told(std::collections::BTreeMap<String, usize>);
+
+impl Told {
+    pub const fn new() -> Self {
+        Self(std::collections::BTreeMap::new())
+    }
+
+    /// What to show for one more picture of `mod_id` that cannot be held.
+    pub fn next(&mut self, mod_id: &str) -> Telling {
+        let count = self.0.entry(mod_id.to_owned()).or_insert(0);
+        *count = count.saturating_add(1);
+        match (*count).cmp(&(MOST_NOTICES_A_MOD + 1)) {
+            std::cmp::Ordering::Less => Telling::Picture,
+            std::cmp::Ordering::Equal => Telling::Rest,
+            std::cmp::Ordering::Greater => Telling::LogOnly,
+        }
+    }
+}
+
 /// The text a notice is given: the label and the reason.
 pub fn detail(label: &str, reason: &str) -> String {
     format!("{label}: {reason}")
@@ -38,6 +83,27 @@ mod tests {
         assert!(!exceeds_card(8192, 8192, 8192));
         assert!(exceeds_card(8193, 100, 8192));
         assert!(exceeds_card(100, 16384, 8192));
+    }
+
+    #[test]
+    fn a_mod_with_many_lost_pictures_is_a_few_notices_and_one_for_the_rest() {
+        let mut told = Told::new();
+        let shown: Vec<Telling> = (0..300).map(|_| told.next("big_skins")).collect();
+        assert!(
+            shown[..MOST_NOTICES_A_MOD]
+                .iter()
+                .all(|t| *t == Telling::Picture)
+        );
+        assert_eq!(shown[MOST_NOTICES_A_MOD], Telling::Rest);
+        assert!(
+            shown[MOST_NOTICES_A_MOD + 1..]
+                .iter()
+                .all(|t| *t == Telling::LogOnly)
+        );
+        // Another mod is told of on its own count.
+        assert_eq!(told.next("other"), Telling::Picture);
+        assert_eq!(mod_of(&label("big_skins", "SKY (2).png")), "big_skins");
+        assert_eq!(mod_of("plain"), "plain");
     }
 
     #[test]

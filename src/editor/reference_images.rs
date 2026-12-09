@@ -464,7 +464,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     if own.is_none() {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Every side's picture is set here, from any view.",
             "Every side's picture is set here, from any view. A view along an axis (keypad 1, 3, 7; Ctrl: opposite side) shows its side's picture.",
         );
     }
@@ -496,9 +498,13 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     }
     editor.refs.opened_for = own;
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(format!(
-        "Saved with the edits (Ctrl+S). Least width {LEAST_WIDTH} m. Drag the right box of a figure (Shift finer, Alt faster); Ctrl+click it to type."
-    ));
+    super::hint::note(
+        ui,
+        "Saved with the edits (Ctrl+S).",
+        format!(
+            "Saved with the edits (Ctrl+S). Least width {LEAST_WIDTH} m. Drag the right box of a figure (Shift finer, Alt faster); Ctrl+click it to type."
+        ),
+    );
 }
 
 /// One side's picture: its file, and where and how it lies. `own`: the view is on this side.
@@ -542,7 +548,9 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     }
     let Some(entry) = editor.refs.list.get(side).cloned() else {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Name a file and press Load.",
             "Name a file and press Load: the picture is laid on this side's plane, at the middle of the view, and stays where it is in the course.",
         );
         return;
@@ -567,19 +575,24 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
         changed.behind = false;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Drawn over the scene, under the windows (in this side's own view).");
+        super::hint::tip(
+            ui,
+            "Drawn over the scene, under the windows (in this side's own view).",
+        );
     }
     if ui.radio_button_bool("Behind the faces", changed.behind) {
         changed.behind = true;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Drawn in the 3D scene at the far end of this side's view: seen where no face of the stage is (the sky's place), hidden by the faces. With the wireframe (Z) on it is seen between the lines.",
         );
     }
     ui.checkbox("Also in perspective", &mut changed.perspective);
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Also drawn in the perspective views, on its plane in the world (\"Plane at\"), hidden by the faces before it.",
         );
     }
@@ -616,7 +629,8 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     );
     figure(ui, "Plane at (m)", &mut changed.depth, LENGTH_SPEED, width);
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "How far along the side's axis the picture's plane is: the height of a top view's, the distance of a front view's. Only a perspective view shows it.",
         );
     }

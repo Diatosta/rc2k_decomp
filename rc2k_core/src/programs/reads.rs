@@ -132,4 +132,18 @@ mod tests {
             assert!(!may_read(Kind::CourseBuilder, key), "{key}");
         }
     }
+
+    /// The stage editor's lists of reference pictures are read by no program, which is why the
+    /// mods' fingerprints leave them out (`mods::fingerprint`).
+    #[test]
+    fn no_program_reads_the_editors_reference_pictures() {
+        for key in [
+            "stages/hill/views.toml",
+            "srclvls/level41/cdat00c.views.toml",
+            "editor/joins/wales.views.toml",
+        ] {
+            assert!(!may_read(Kind::CourseBuilder, key), "{key}");
+            assert!(!may_read(Kind::Interface, key), "{key}");
+        }
+    }
 }
