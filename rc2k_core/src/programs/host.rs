@@ -378,11 +378,12 @@ impl Host {
     ) -> Result<usize, HostError> {
         let args = guest_range(memory.len(), args.0, args.1)?;
         let dst = guest_range(memory.len(), dst.0, dst.1)?;
-        let args = memory[args].to_vec();
         let Some(queries) = &mut self.queries else {
             return Err(HostError::NotAllowed);
         };
-        let answer = match queries.query(topic, version, &args) {
+        // The arguments are read where they lie: the program chooses their length (up to its whole
+        // memory), and the answerer refuses a long one by its length alone.
+        let answer = match queries.query(topic, version, &memory[args]) {
             Ok(answer) => answer,
             Err(QueryFailure { error, why }) => {
                 self.note(log_level::WARN, format!("the game refused a query: {why}"));

@@ -69,9 +69,12 @@ pub fn write(
 pub fn read(text: &str, assets: &Assets) -> Result<(Vec<Line>, Built), EditError> {
     crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the lines file")
         .map_err(EditError::new)?;
-    let table: toml::Table = text
-        .parse()
-        .map_err(|e: toml::de::Error| EditError::new(format!("is not TOML: {e}")))?;
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        EditError::new(format!(
+            "is not TOML: {}",
+            crate::mods::toml_error::located(&e, text)
+        ))
+    })?;
     if table.get("format").and_then(toml::Value::as_integer) != Some(FORMAT) {
         return Err(EditError::new("is of a format this game does not read"));
     }

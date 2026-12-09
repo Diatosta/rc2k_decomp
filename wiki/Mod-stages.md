@@ -306,8 +306,8 @@ A list over a count is refused with `the edit list names too many faces or point
 ### What refuses a list
 
 A file the reader cannot take refuses the mod that holds it (the reason is on the mods page and in the Console). The
-words begin `the edit list: ` for a file TOML or the keys do not fit (TOML's own words follow, for example
-`unknown field ...`), and then:
+words begin `the edit list: ` for a file TOML or the keys do not fit (the line of the file and the first line of
+TOML's own words follow, for example `line 12: unknown field ...`), and then:
 
 - `format` is not 1:
   `the edit list is of format 2, this program reads format 1`

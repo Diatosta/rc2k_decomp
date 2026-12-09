@@ -749,6 +749,30 @@ mod tests {
     }
 
     #[test]
+    fn a_field_that_inflates_to_far_more_than_a_table_is_refused_without_being_inflated() {
+        let mut file = RecordsFile::default();
+        file.put(records("a:one", 1, 1));
+        let good = file.to_text();
+        // Sixty-four megabytes of nothing in a field of a few kilobytes.
+        let bomb = miniz_oxide::deflate::compress_to_vec(&vec![0; 64 << 20], 9);
+        assert!(bomb.len() < 200_000);
+        let field = format!("z:{}", base64(&bomb));
+        assert_eq!(unpack(&field), None);
+        let at = good.find("scores = \"").unwrap() + "scores = \"".len();
+        let end = at + good[at..].find('"').unwrap();
+        let hostile = format!("{}{field}{}", &good[..at], &good[end..]);
+        let started = std::time::Instant::now();
+        let why = RecordsFile::parse(&hostile).unwrap_err();
+        assert!(why.len() < 300, "{}", why.len());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        // Fields that are no field: not base 64, not hexadecimal, cut in a digit.
+        for field in ["z:!!!!", "b:A", "z:", "zz", "0", "b:\u{e9}\u{e9}"] {
+            let hostile = format!("{}{field}{}", &good[..at], &good[end..]);
+            assert!(RecordsFile::parse(&hostile).is_err(), "{field}");
+        }
+    }
+
+    #[test]
     fn a_damaged_file_is_refused_with_the_reason() {
         let mut file = RecordsFile::default();
         file.put(records("a:one", 1, 1));

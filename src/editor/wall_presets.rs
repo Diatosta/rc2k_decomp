@@ -61,7 +61,14 @@ fn path() -> PathBuf {
 }
 
 fn read() -> Loaded {
-    let text = match std::fs::read_to_string(path()) {
+    // One byte past the most the file may be: enough for the reader to refuse it by its size.
+    let most = rc2k_core::stage_edit::wall_preset::MOST_BYTES as u64 + 1;
+    let opened = std::fs::File::open(path()).and_then(|file| {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::Read::take(file, most), &mut text)?;
+        Ok(text)
+    });
+    let text = match opened {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Loaded {

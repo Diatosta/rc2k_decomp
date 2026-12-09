@@ -103,7 +103,7 @@ A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin 
 | `the files <a> and <b> differ only in case: the game cannot tell them apart` | Two files whose names differ only by capitals. The game looks files up without case. |
 | `folders more than 16 deep` | Folders nested deeper than 16 levels. |
 | `<path> is a link or another special file, which a mod cannot hold` | A symbolic link or a device in a folder mod. Copy the real file. |
-| `the file <path> has a character a game file name cannot have ...` (device names) | Also a part named like a Windows device (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com0` to `com9`, `lpt0` to `lpt9`), with or without an extension and with or without spaces before the dot (`con .txt`); a mod id may not be one either. |
+| `the file <path> has a character a game file name cannot have ...` (device names) | Also a part named like a Windows device (`con`, `prn`, `aux`, `nul`, `conin$`, `conout$`, `com0` to `com9`, `lpt0` to `lpt9`), with or without an extension, also with spaces before the extension (`nul .txt`); a mod id may not be one either. |
 | `the name <name> is not text` | A file name that is not valid text. |
 | `the folder <path> cannot be listed: <reason>` | The system refused to list a folder (a permission, a broken folder). |
 | `the file <path> cannot be read: <reason>` | The file exists but could not be read. |
@@ -137,10 +137,9 @@ A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or d
 | `a file's local header is broken` or `a file's local header is cut short` | The zip is damaged. |
 | `<path> holds no such file` | A file the game asked of the zip is not in it. |
 
-A zip entry whose name has a character a game file name cannot have (see the folder rows above) refuses the archive
-with that file's message, as the same name refuses a folder. Only litter (an entry with a part whose name starts with a
-dot, such as `__MACOSX/._x` or `.DS_Store`, `Thumbs.db`, `desktop.ini`) is left out. The other checks apply to a zip as
-to a folder.
+A zip entry whose name has a character a game file name cannot have (see the folder rows above) refuses the zip, as
+the same name refuses a folder; only litter (names starting with a dot, `Thumbs.db`, `desktop.ini`) is skipped. A zip's
+folders may be 16 deep, as a folder's. The other checks apply to a zip as to a folder.
 
 ## Pictures, sounds and models
 
@@ -220,7 +219,7 @@ stage's loading and writes the reason in the log (see the end of this section).
 | Message | Cause and fix |
 | --- | --- |
 | `the file <key> cannot be read: <reason>` | The file could not be read, or `it is not UTF-8 text`. |
-| `the file <key>: the edit list: <TOML message>` | Not valid TOML, a missing key (`format` and `stage` are needed) or an unknown one: the format has no spare keys. |
+| `the file <key>: the edit list: line <n>: <TOML message>` | Not valid TOML, a missing key (`format` and `stage` are needed) or an unknown one: the format has no spare keys. |
 | `the file <key>: the edit list is of format <n>, this program reads format 1` | `format` must be 1. |
 | `the file <key> is an edit list of stage <n>, not of stage <m>` | The `stage` in the file is not the one in its folder's name. |
 | `the file <key>: the edit list names too many faces or points` | Over 1048576 removals, moves, changes, lights or opacities, or over 65536 added faces or points. |

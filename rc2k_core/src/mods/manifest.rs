@@ -447,7 +447,8 @@ impl Manifest {
     /// The manifest `text` holds; the reason in words when it is not one this program accepts.
     pub fn parse(text: &str) -> Result<Manifest, String> {
         super::check_text_size(text, super::MOST_MANIFEST_BYTES, "mod.toml")?;
-        let raw: Raw = toml::from_str(text).map_err(|e| format!("mod.toml: {}", one_line(&e)))?;
+        let raw: Raw = toml::from_str(text)
+            .map_err(|e| format!("mod.toml: {}", super::toml_error::first_line(&e)))?;
         let id = ModId::new(&raw.id)
             .map_err(|e| format!("mod.toml: id `{}`: {e}", super::clip(&raw.id)))?;
         plain(&raw.name, "name")?;
@@ -583,15 +584,6 @@ impl Manifest {
             hud_pieces,
             legacy_imports,
         })
-    }
-}
-
-/// The parser's message on one line (it quotes the file's text under a line number).
-fn one_line(e: &toml::de::Error) -> String {
-    let message = e.message();
-    match e.span() {
-        Some(_) => message.lines().next().unwrap_or(message).to_owned(),
-        None => message.to_owned(),
     }
 }
 

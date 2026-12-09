@@ -528,8 +528,12 @@ impl PresetFile {
         if text.len() > MOST_BYTES {
             return Err(EditError::new("the wall presets file is too large"));
         }
-        let file: FileText = toml::from_str(text)
-            .map_err(|e| EditError::new(format!("the wall presets file: {e}")))?;
+        let file: FileText = toml::from_str(text).map_err(|e| {
+            EditError::new(format!(
+                "the wall presets file: {}",
+                crate::mods::toml_error::located(&e, text)
+            ))
+        })?;
         if file.format != FORMAT {
             return Err(EditError::new(format!(
                 "the wall presets file is of format {}, this program reads format {FORMAT}",
