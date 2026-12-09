@@ -23,7 +23,9 @@ use super::image::{Point, UNIT};
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_line::{Band, Laid, LaidFace, Prep, Profile, V2, dist, side_of, sub};
+use super::road_line::{
+    Band, Laid, LaidFace, Mitre, Prep, Profile, V2, dist, fixed_point, side_of, sub,
+};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -125,12 +127,83 @@ impl Plan {
     }
 }
 
+/// A rounded corner at a junction's mouth: the road surface between a side road's edge, the host's
+/// edge and the kerb's arc, as triangles, and the height and look it is laid with.
+#[derive(Clone, Debug)]
+pub(super) struct Patch {
+    pub triangles: Vec<[V2; 3]>,
+    /// The verge round the kerb's arc, as quads (the arc's points, then the same angles at the
+    /// verge's width in from it).
+    pub verge: Vec<[V2; 4]>,
+    pub level: f64,
+    pub look: Look,
+    pub verge_look: Look,
+    /// The roads the patch is at: the verges of both are cut by it.
+    pub roads: [usize; 2],
+}
+
+impl Patch {
+    /// The patch as a road of its own, to be put together with the others.
+    pub fn laid(&self) -> Laid {
+        let mut points: Vec<Point> = Vec::new();
+        let mut faces: Vec<LaidFace> = Vec::new();
+        // The faces face up as the road's own do: their outline runs clockwise seen from above
+        // (x to the right, z up).
+        let clockwise = |ring: &[V2]| {
+            let n = ring.len();
+            (0..n)
+                .map(|k| ring[k][0] * ring[(k + 1) % n][1] - ring[(k + 1) % n][0] * ring[k][1])
+                .sum::<f64>()
+                <= 0.0
+        };
+        for t in &self.triangles {
+            let t = if clockwise(t) { *t } else { [t[0], t[2], t[1]] };
+            let first = points.len() as u32;
+            for v in &t {
+                points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
+            }
+            faces.push(LaidFace {
+                corners: [first, first + 1, first + 2, first + 2],
+                look: self.look,
+                band: Band::Road,
+            });
+        }
+        for q in &self.verge {
+            // The outline of a quad runs through its corners 0, 1, 3, 2.
+            let q = if clockwise(&[q[0], q[1], q[3], q[2]]) {
+                *q
+            } else {
+                [q[1], q[0], q[3], q[2]]
+            };
+            let first = points.len() as u32;
+            for v in &q {
+                points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
+            }
+            faces.push(LaidFace {
+                corners: [first, first + 1, first + 2, first + 3],
+                look: self.verge_look,
+                band: Band::Verge,
+            });
+        }
+        Laid {
+            points,
+            faces,
+            road_face: Vec::new(),
+            along: Vec::new(),
+            water_points: Vec::new(),
+            water_faces: Vec::new(),
+        }
+    }
+}
+
 /// What the roads' junctions make: the plan of each road, and which road is the host of which
 /// (`hosts[h][a]`: road `h` continues where road `a` ends or crosses it).
 #[derive(Clone, Debug)]
 pub(super) struct Junctions {
     pub plans: Vec<Plan>,
     pub hosts: Vec<Vec<bool>>,
+    /// The rounded corners at the mouths of the side roads whose end has a kerb radius.
+    pub patches: Vec<Patch>,
 }
 
 impl Junctions {
@@ -138,6 +211,7 @@ impl Junctions {
         Self {
             plans: vec![Plan::default(); roads],
             hosts: vec![vec![false; roads]; roads],
+            patches: Vec::new(),
         }
     }
 }
@@ -156,15 +230,26 @@ struct Meeting {
     zone: f64,
 }
 
+/// How far past its end a segment still touches another, as a share of its length.
+const TOUCH: f64 = 1.0e-9;
+/// The metres two bounding boxes may be apart and still be tried for a meeting.
+const NEAR: f64 = 1.0e-6;
+
 /// A road's centre sampled: the way along and the place, from `from` to `to`.
 fn sample(prep: &Prep, from: f64, to: f64) -> Vec<(f64, V2)> {
     let n = ((to - from) / SAMPLE).ceil().max(1.0) as usize;
-    (0..=n)
-        .map(|k| {
-            let s = if k == n { to } else { from + k as f64 * SAMPLE };
-            (s, prep.centre.at(s))
-        })
-        .collect()
+    let mut ways: Vec<f64> = (0..=n)
+        .map(|k| if k == n { to } else { from + k as f64 * SAMPLE })
+        .collect();
+    // A square corner is a sample of its own, so that the line goes through it and not across it.
+    for m in &prep.centre.mitres {
+        if m.way > from && m.way < to {
+            ways.push(m.way);
+        }
+    }
+    ways.sort_by(f64::total_cmp);
+    ways.dedup();
+    ways.into_iter().map(|s| (s, prep.centre.at(s))).collect()
 }
 
 /// Where the segment `a0 .. a1` meets `b0 .. b1`: the shares of the way along each.
@@ -177,7 +262,9 @@ fn segments_meet(a0: V2, a1: V2, b0: V2, b1: V2) -> Option<(f64, f64)> {
     let d = sub(b0, a0);
     let t = (d[0] * db[1] - d[1] * db[0]) / cross;
     let u = (d[0] * da[1] - d[1] * da[0]) / cross;
-    ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
+    // The ends touch within rounding: a road that starts at a square corner of the other.
+    let range = -TOUCH..=1.0 + TOUCH;
+    (range.contains(&t) && range.contains(&u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
 /// Every place the polyline `a` meets `b`: the way along each and the place.
@@ -189,14 +276,18 @@ fn polylines_meet(a: &[(f64, V2)], b: &[(f64, V2)]) -> Vec<(f64, f64, V2)> {
             [wa[0].1[0].min(wa[1].1[0]), wa[0].1[1].min(wa[1].1[1])],
             [wa[0].1[0].max(wa[1].1[0]), wa[0].1[1].max(wa[1].1[1])],
         );
-        if hi[0] < lo_b[0] || lo[0] > hi_b[0] || hi[1] < lo_b[1] || lo[1] > hi_b[1] {
+        if hi[0] < lo_b[0] - NEAR
+            || lo[0] > hi_b[0] + NEAR
+            || hi[1] < lo_b[1] - NEAR
+            || lo[1] > hi_b[1] + NEAR
+        {
             continue;
         }
         for wb in b.windows(2) {
-            if wb[0].1[0].max(wb[1].1[0]) < lo[0]
-                || wb[0].1[0].min(wb[1].1[0]) > hi[0]
-                || wb[0].1[1].max(wb[1].1[1]) < lo[1]
-                || wb[0].1[1].min(wb[1].1[1]) > hi[1]
+            if wb[0].1[0].max(wb[1].1[0]) < lo[0] - NEAR
+                || wb[0].1[0].min(wb[1].1[0]) > hi[0] + NEAR
+                || wb[0].1[1].max(wb[1].1[1]) < lo[1] - NEAR
+                || wb[0].1[1].min(wb[1].1[1]) > hi[1] + NEAR
             {
                 continue;
             }
@@ -261,6 +352,63 @@ fn nearest(line: &[(f64, V2)], p: V2) -> (f64, f64) {
     best
 }
 
+/// A road meets a square corner of the host when its centre is this near the corner, in metres.
+const CORNER_AT: f64 = 2.0;
+
+/// A side road leaving a square corner of the host: the three legs (the host's two and the side
+/// road's) must leave a wedge of at least `LEAST_ANGLE` degrees between each two next to each other.
+/// Returns the sine of the angle that sets how far the junction reaches along the roads: the
+/// smallest of the side road's line angles to the host's legs (a leg it is in line with makes no
+/// mouth and is left out).
+fn corner_sine(arm: &Prep, way_arm: f64, mitre: &Mitre, host: &Prep) -> Result<f64, EditError> {
+    let t = arm.centre.tangent(way_arm.clamp(0.0, arm.length));
+    let out = if way_arm < arm.length / 2.0 {
+        t
+    } else {
+        [-t[0], -t[1]]
+    };
+    let legs = [[-mitre.tin[0], -mitre.tin[1]], mitre.tout, out];
+    let mut angles: Vec<f64> = legs.iter().map(|d| portable::atan2(d[1], d[0])).collect();
+    angles.sort_by(f64::total_cmp);
+    let turn = std::f64::consts::TAU;
+    let wedges = [
+        angles[1] - angles[0],
+        angles[2] - angles[1],
+        turn - (angles[2] - angles[0]),
+    ];
+    let narrowest = wedges
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min)
+        .to_degrees();
+    if narrowest < LEAST_ANGLE {
+        return Err(EditError::new(format!(
+            "{} leaves {} at a square corner {:.0} m along it leaving a wedge of {narrowest:.0} degrees between two roads: a junction needs at least {LEAST_ANGLE:.0}",
+            arm.label, host.label, mitre.way
+        )));
+    }
+    // The corner's inside is rounded by its kerb: a road leaving into it would run into the kerb.
+    let angle = |a: V2, b: V2| {
+        portable::atan2((a[0] * b[1] - a[1] * b[0]).abs(), a[0] * b[0] + a[1] * b[1])
+    };
+    if mitre.kerb > 0.0
+        && (angle(legs[0], out) + angle(out, legs[1]) - angle(legs[0], legs[1])).abs() < 1.0e-9
+    {
+        return Err(EditError::new(format!(
+            "{} leaves {} into the inside of its square corner {:.0} m along it, which has a kerb radius of {:.1} m: give that corner point a kerb radius of 0, or start the side road on the other side",
+            arm.label, host.label, mitre.way, mitre.kerb
+        )));
+    }
+    let sines = [legs[0], legs[1]].map(|d| (out[0] * d[1] - out[1] * d[0]).abs());
+    Ok(sines
+        .into_iter()
+        .filter(|&v| v > COLLINEAR)
+        .fold(1.0, f64::min))
+}
+
+/// The sine under which a leg is taken to be in line with a road.
+const COLLINEAR: f64 = 0.17;
+
 /// The meetings of the roads' centre lines, with which road is the host of which.
 fn meetings(
     preps: &[Prep],
@@ -323,18 +471,29 @@ fn meetings(
                         _ => (i, j),
                     }
                 };
-                let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
-                let degrees = portable::atan2(sine, cosine).to_degrees();
-                if degrees < LEAST_ANGLE {
-                    return Err(EditError::new(format!(
-                        "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0}",
-                        preps[arm].label,
-                        preps[host].label,
-                        (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length),
-                        degrees
-                    )));
-                }
                 let (way_host, way_arm) = if host == i { (wi, wj) } else { (wj, wi) };
+                let corner = preps[host]
+                    .centre
+                    .mitres
+                    .iter()
+                    .find(|m| (way_host - m.way).abs() <= CORNER_AT);
+                let sine = match corner {
+                    Some(mitre) => corner_sine(&preps[arm], way_arm, mitre, &preps[host])?,
+                    None => {
+                        let cosine = (ti[0] * tj[0] + ti[1] * tj[1]).abs();
+                        let degrees = portable::atan2(sine, cosine).to_degrees();
+                        if degrees < LEAST_ANGLE {
+                            return Err(EditError::new(format!(
+                                "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0}",
+                                preps[arm].label,
+                                preps[host].label,
+                                (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length),
+                                degrees
+                            )));
+                        }
+                        sine
+                    }
+                };
                 let zone = (claim(&preps[host], way_host.clamp(0.0, preps[host].length))
                     + claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)))
                     / sine;
@@ -525,11 +684,234 @@ pub(super) fn plan(
             out.plans[m.host].cuts.extend(more);
         }
     }
+    for m in &found {
+        let arm = &preps[m.arm];
+        let end = usize::from(m.way_arm >= arm.length / 2.0);
+        let Some(radius) = arm.mouth[end] else {
+            continue;
+        };
+        let host = &preps[m.host];
+        let way = m.way_arm.clamp(0.0, arm.length);
+        let (triangles, verge) = mouth_faces(host, arm, m, radius)?;
+        out.patches.push(Patch {
+            triangles,
+            verge,
+            level: host.profile.at(m.way_host.clamp(0.0, host.length)),
+            look: arm.sections.at(way, way).road,
+            verge_look: arm.sections.at(way, way).verge,
+            roads: [m.host, m.arm],
+        });
+    }
     for p in &mut out.plans {
         p.cuts.sort_by(f64::total_cmp);
         p.cuts.dedup_by(|a, b| (*a - *b).abs() < SAME_CUT);
     }
     Ok(out)
+}
+
+/// The metres between two points of a mouth's kerb arc.
+const ARC_STEP: f64 = 1.0;
+/// How far from the arm's end its edge is looked for on the host's edges, in metres.
+const MOUTH_REACH: f64 = 20.0;
+/// A point is on a road's edge when it is within this, in metres.
+const ON_ROAD_EDGE: f64 = 0.02;
+/// How far along the host's edge from a corner it must run, in metres, to be one.
+const EDGE_PROBE: f64 = 0.2;
+
+/// The place of the host's edge at the way `s`, `lateral` (-1 or 1) its side: round a square corner
+/// the edge meets at the mitre.
+fn host_edge_at(host: &Prep, s: f64, lateral: f64) -> V2 {
+    let at = s.clamp(0.0, host.length);
+    let half = host.sections.at(at, at).half;
+    let p = host.centre.at(s);
+    let (a, reach) = match host
+        .centre
+        .mitres
+        .iter()
+        .find(|m| (s - m.way).abs() < 1.0e-9)
+    {
+        Some(m) => (side_of(m.bisector()), half / portable::cos(m.turn / 2.0)),
+        None => (side_of(host.centre.tangent(s)), half),
+    };
+    [p[0] + a[0] * lateral * reach, p[1] + a[1] * lateral * reach]
+}
+
+/// The triangles of a mouth's road and the quads of its verge.
+type MouthFaces = (Vec<[V2; 3]>, Vec<[V2; 4]>);
+
+/// The rounded corners at the mouth of the arm where it leaves the host: for each side of the arm,
+/// the road surface between the arm's edge, the host's edge and the arc of radius `radius` that is
+/// tangent to both, as triangles fanning from where the two edges meet.
+fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<MouthFaces, EditError> {
+    let at_arm = m.way_arm.clamp(0.0, arm.length);
+    let tangent = arm.centre.tangent(at_arm);
+    let out = if m.way_arm < arm.length / 2.0 {
+        tangent
+    } else {
+        [-tangent[0], -tangent[1]]
+    };
+    let across = side_of(out);
+    let start = arm.centre.at(at_arm);
+    let half_arm = claim_road(arm, at_arm);
+    // The host's edges, both sides, as polylines along it.
+    let from = (m.way_host - MOUTH_REACH - m.zone).max(0.0);
+    let to = (m.way_host + MOUTH_REACH + m.zone).min(host.length);
+    let ways: Vec<f64> = sample(host, from, to).into_iter().map(|(w, _)| w).collect();
+    let edges: Vec<Vec<(f64, V2)>> = [1.0, -1.0]
+        .iter()
+        .map(|&lateral| {
+            ways.iter()
+                .map(|&w| (w, host_edge_at(host, w, lateral)))
+                .collect()
+        })
+        .collect();
+    let on_edge = |p: V2| {
+        edges.iter().any(|edge| {
+            edge.windows(2).any(|w| {
+                let d = sub(w[1].1, w[0].1);
+                let len2 = d[0] * d[0] + d[1] * d[1];
+                let t = if len2 == 0.0 {
+                    0.0
+                } else {
+                    (((p[0] - w[0].1[0]) * d[0] + (p[1] - w[0].1[1]) * d[1]) / len2).clamp(0.0, 1.0)
+                };
+                dist(p, [w[0].1[0] + d[0] * t, w[0].1[1] + d[1] * t]) < ON_ROAD_EDGE
+            })
+        })
+    };
+    let mut out_triangles: Vec<[V2; 3]> = Vec::new();
+    let mut verge_quads: Vec<[V2; 4]> = Vec::new();
+    let verge = host
+        .sections
+        .at(
+            m.way_host.clamp(0.0, host.length),
+            m.way_host.clamp(0.0, host.length),
+        )
+        .verge_width
+        .min(arm.sections.at(at_arm, at_arm).verge_width);
+    for side in [1.0f64, -1.0] {
+        let base = [
+            start[0] + across[0] * side * half_arm,
+            start[1] + across[1] * side * half_arm,
+        ];
+        let ray = [
+            (
+                0.0,
+                [
+                    base[0] - out[0] * MOUTH_REACH,
+                    base[1] - out[1] * MOUTH_REACH,
+                ],
+            ),
+            (
+                1.0,
+                [
+                    base[0] + out[0] * MOUTH_REACH,
+                    base[1] + out[1] * MOUTH_REACH,
+                ],
+            ),
+        ];
+        // Where the arm's edge meets the host's edges: the one farthest out along the arm.
+        let mut best: Option<(f64, V2, V2)> = None;
+        for edge in &edges {
+            for w in edge.windows(2) {
+                if let Some((t, u)) = segments_meet(ray[0].1, ray[1].1, w[0].1, w[1].1) {
+                    let along = t * 2.0 * MOUTH_REACH;
+                    if best.is_none_or(|(b, _, _)| along > b) {
+                        let d = sub(w[1].1, w[0].1);
+                        let at = [w[0].1[0] + d[0] * u, w[0].1[1] + d[1] * u];
+                        best = Some((along, at, unit_of(d)));
+                    }
+                }
+            }
+        }
+        let Some((_, x, along_host)) = best else {
+            continue;
+        };
+        // The host's edge runs from there toward the side of the arm this corner is on.
+        let toward = if along_host[0] * across[0] * side + along_host[1] * across[1] * side >= 0.0 {
+            along_host
+        } else {
+            [-along_host[0], -along_host[1]]
+        };
+        // No corner where the host's edge does not run on that side of the arm (its end or a bend).
+        if !on_edge([x[0] + toward[0] * EDGE_PROBE, x[1] + toward[1] * EDGE_PROBE]) {
+            continue;
+        }
+        let sine = (out[0] * toward[1] - out[1] * toward[0]).abs();
+        let cosine = out[0] * toward[0] + out[1] * toward[1];
+        let wedge = portable::atan2(sine, cosine);
+        if !(0.05..=std::f64::consts::PI - 0.05).contains(&wedge) {
+            continue;
+        }
+        let reach = radius / portable::tan(wedge / 2.0);
+        let (on_arm, on_host) = (
+            [x[0] + out[0] * reach, x[1] + out[1] * reach],
+            [x[0] + toward[0] * reach, x[1] + toward[1] * reach],
+        );
+        if !on_edge(on_host) {
+            return Err(EditError::new(format!(
+                "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: the radius is too big for the edge of the road where the arc would touch it (the host's edge is not straight that far): make it smaller",
+                arm.label,
+                host.label,
+                m.way_host.clamp(0.0, host.length)
+            )));
+        }
+        let bisector = unit_of([out[0] + toward[0], out[1] + toward[1]]);
+        let centre_at = radius / portable::sin(wedge / 2.0);
+        let centre = [
+            x[0] + bisector[0] * centre_at,
+            x[1] + bisector[1] * centre_at,
+        ];
+        let first = portable::atan2(on_host[1] - centre[1], on_host[0] - centre[0]);
+        let last = portable::atan2(on_arm[1] - centre[1], on_arm[0] - centre[0]);
+        let mut sweep = last - first;
+        while sweep > std::f64::consts::PI {
+            sweep -= std::f64::consts::TAU;
+        }
+        while sweep < -std::f64::consts::PI {
+            sweep += std::f64::consts::TAU;
+        }
+        let steps = ((radius * sweep.abs() / ARC_STEP).ceil() as usize).max(2);
+        let arc: Vec<V2> = (0..=steps)
+            .map(|k| {
+                if k == 0 {
+                    on_host
+                } else if k == steps {
+                    on_arm
+                } else {
+                    let angle = first + sweep * k as f64 / steps as f64;
+                    [
+                        centre[0] + radius * portable::cos(angle),
+                        centre[1] + radius * portable::sin(angle),
+                    ]
+                }
+            })
+            .collect();
+        for pair in arc.windows(2) {
+            out_triangles.push([x, pair[0], pair[1]]);
+            // The verge wraps the arc at its full width where the arc is wider than the verge.
+            if radius > verge {
+                let in_from = |p: V2| {
+                    let k = (radius - verge) / radius;
+                    [
+                        centre[0] + (p[0] - centre[0]) * k,
+                        centre[1] + (p[1] - centre[1]) * k,
+                    ]
+                };
+                verge_quads.push([pair[0], pair[1], in_from(pair[0]), in_from(pair[1])]);
+            }
+        }
+    }
+    Ok((out_triangles, verge_quads))
+}
+
+fn unit_of(v: V2) -> V2 {
+    let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if n == 0.0 {
+        [1.0, 0.0]
+    } else {
+        [v[0] / n, v[1] / n]
+    }
 }
 
 /// The sides of the host (positive offsets first) the arm lies on near the meeting.
@@ -836,6 +1218,23 @@ fn footprint(corners: [u32; 4], points: &[Point]) -> Vec<Vec<P2>> {
         at(corners[3]),
         at(corners[2]),
     ];
+    // Two corners at one place (a band with no width at a square corner) make a triangle.
+    let mut distinct: Vec<P2> = Vec::with_capacity(4);
+    for p in ring {
+        if distinct.last() != Some(&p) {
+            distinct.push(p);
+        }
+    }
+    if distinct.len() > 1 && distinct.first() == distinct.last() {
+        distinct.pop();
+    }
+    if distinct.len() < 4 {
+        return keep(if distinct.len() == 3 {
+            vec![ccw(distinct)]
+        } else {
+            Vec::new()
+        });
+    }
     if is_convex(&ring) {
         keep(vec![ccw(ring.to_vec())])
     } else {
@@ -1011,7 +1410,12 @@ impl Places {
 }
 
 /// The faces of the roads put together (see the module). One road is its own faces as they are.
-pub(super) fn resolve(laid: &[Laid], hosts: &[Vec<bool>]) -> Result<Resolved, EditError> {
+/// `roads` of the laid ones are roads; the rest are the corners at the junctions' mouths.
+pub(super) fn resolve(
+    laid: &[Laid],
+    hosts: &[Vec<bool>],
+    roads: usize,
+) -> Result<Resolved, EditError> {
     if laid.len() == 1 {
         return Ok(Resolved {
             points: laid[0].points.clone(),
@@ -1085,6 +1489,15 @@ pub(super) fn resolve(laid: &[Laid], hosts: &[Vec<bool>]) -> Result<Resolved, Ed
         let mut over: Vec<usize> = Vec::new();
         if !polys.is_empty() {
             let bb = extent(&polys);
+            if e.road >= roads {
+                // The edges of a mouth's corner meet the roads' faces along it: their points are looked for.
+                hot.extend(squares([
+                    bb[0] - 1.0,
+                    bb[1] - 1.0,
+                    bb[2] + 1.0,
+                    bb[3] + 1.0,
+                ]));
+            }
             for cell in squares(bb) {
                 for &c in grid.get(&cell).into_iter().flatten() {
                     let (k, _, cb) = &claims[c];
@@ -1420,11 +1833,17 @@ fn triangles(
                     let y: f64 = (0..3).map(|j| v.b[j] * ms[j][1]).sum();
                     places.point([fixed(v.p[0]), fixed(y), fixed(v.p[1])])
                 });
-        if corner.last().is_none_or(|c| c.0 != id) {
+        // Points of one place (two roads' corners meeting at a square corner) are one corner.
+        let same =
+            |a: u32, b: u32| a == b || places.points[a as usize] == places.points[b as usize];
+        if corner.last().is_none_or(|c| !same(c.0, id)) {
             corner.push((id, *v));
         }
     }
-    while corner.len() > 1 && corner[0].0 == corner[corner.len() - 1].0 {
+    while corner.len() > 1 && {
+        let (a, b) = (corner[0].0, corner[corner.len() - 1].0);
+        a == b || places.points[a as usize] == places.points[b as usize]
+    } {
         corner.pop();
     }
     if corner.len() < 3 {
@@ -1474,9 +1893,38 @@ fn triangles(
             _ => Some((k, f.0)),
         })
         .map(|(k, _)| k);
-    if let Some(best) = best {
-        let fan = fans.swap_remove(best).1;
-        for t in fan {
+    // A part with points along two of its edges has no fan of triangles that all have an area: its
+    // corners are cut off one at a time instead.
+    let tris: Vec<[usize; 3]> = match best {
+        Some(best) => fans.swap_remove(best).1,
+        None => {
+            let ids: Vec<u32> = corner.iter().map(|c| c.0).collect();
+            clip_corners(&ids, |a, b, c| twice(places, a, b, c) / 2.0)
+        }
+    };
+    {
+        // Every piece faces the way the face it comes from does (a thin piece of a part with nearly
+        // straight edges must not come out the other way round).
+        let turn =
+            |a: V2, b: V2, c: V2| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let source = turn(
+            [ms[0][0], ms[0][2]],
+            [ms[1][0], ms[1][2]],
+            [ms[2][0], ms[2][2]],
+        );
+        for t in tris {
+            let t = {
+                let (a, b, c) = (
+                    at(places, corner[t[0]].0),
+                    at(places, corner[t[1]].0),
+                    at(places, corner[t[2]].0),
+                );
+                if turn(a, b, c) * source < 0.0 {
+                    [t[0], t[2], t[1]]
+                } else {
+                    t
+                }
+            };
             let vs = [corner[t[0]].1, corner[t[1]].1, corner[t[2]].1];
             let n3 = [corner[t[0]].0, corner[t[1]].0, corner[t[2]].0];
             let wanted: Vec<[f64; 2]> = vs
@@ -1515,6 +1963,28 @@ fn triangles(
             ));
         }
     }
+}
+
+/// The triangles of a convex polygon (its corners' point numbers in order, some of them on a
+/// straight edge), each with an area: a corner of the polygon is cut off, and so on until three are
+/// left. `area` is the area of the triangle of three points.
+fn clip_corners(ids: &[u32], area: impl Fn(u32, u32, u32) -> f64) -> Vec<[usize; 3]> {
+    let mut left: Vec<usize> = (0..ids.len()).collect();
+    let mut out = Vec::with_capacity(ids.len().saturating_sub(2));
+    while left.len() > 3 {
+        let n = left.len();
+        let ear = (0..n).find(|&k| {
+            let (a, b, c) = (left[(k + n - 1) % n], left[k], left[(k + 1) % n]);
+            area(ids[a], ids[b], ids[c]) >= LEAST_AREA
+        });
+        let Some(k) = ear else { return out };
+        out.push([left[(k + n - 1) % n], left[k], left[(k + 1) % n]]);
+        left.remove(k);
+    }
+    if left.len() == 3 && area(ids[left[0]], ids[left[1]], ids[left[2]]) >= LEAST_AREA {
+        out.push([left[0], left[1], left[2]]);
+    }
+    out
 }
 
 #[cfg(test)]
