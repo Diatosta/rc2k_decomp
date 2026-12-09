@@ -6,6 +6,9 @@ The game has no specification except the 1999 program, so the tests are built ar
 question: does it still behave exactly as it did? This page lists the kinds of test, the tools
 in the repository that drive the game automatically, and what to run before sending a change.
 
+How to test a mod (the mods page, the log, replays, `--mod-dev`, the tests of mods) is on
+[Testing a mod](Testing-a-mod).
+
 ## Unit tests
 
 ```sh

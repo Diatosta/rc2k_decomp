@@ -196,7 +196,12 @@ fn fill_record(out: &mut [u32; 16], t: &rc2k_core::race::stage::TextureInfo) {
         out[k] = value;
     }
     out[10] = t.marked;
+    out[PLACE_WORDS..PLACE_WORDS + 2].copy_from_slice(&t.place);
 }
+
+/// Where a texture's record keeps its own place: two dwords, the least and the most of the
+/// picture's u (u16 each), then of its v (`rc2k_core::stage_edit::placement::own_place`).
+pub(crate) const PLACE_WORDS: usize = 12;
 
 /// Resets `grid_x` and `grid_z`, the course grid's corner (each view keeps its own,
 /// `race::view_grid`), so every view makes its grid again.

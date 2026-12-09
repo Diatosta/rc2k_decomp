@@ -29,3 +29,16 @@ vec4 fogged(vec4 colour, float fog, vec4 fog_colour, int flags) {
     float kept = clamp(fog, 0.0, 1.0);
     return vec4(colour.rgb * kept + fog_colour.rgb * (1.0 - kept), colour.a);
 }
+
+// Where a coordinate lands when a picture repeats in a place of its own (`window`: the least u and
+// v, then the first u and v past the place) instead of the whole page: wrapped into the place, and
+// held half a texel inside it so that the filter never reads the picture next to it. A window
+// with nothing in it (`window.zw <= window.xy`) leaves the coordinate as it is.
+highp vec2 wrapped_in_window(highp vec2 at, highp vec4 window, highp vec2 texels) {
+    highp vec2 size = window.zw - window.xy;
+    if (size.x <= 0.0 || size.y <= 0.0) return at;
+    highp vec2 from = at - window.xy;
+    highp vec2 inside = window.xy + from - size * floor(from / size);
+    highp vec2 margin = min(vec2(0.5) / texels, size * 0.5);
+    return clamp(inside, window.xy + margin, window.zw - margin);
+}

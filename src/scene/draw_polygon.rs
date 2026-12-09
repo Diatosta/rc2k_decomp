@@ -337,6 +337,33 @@ fn choose_texture(
     poly.scalars.borrow_mut().polygon_texture = texture.unwrap_or(NO_TEXTURE);
 }
 
+/// The place the picture of the pass's texture wraps in, when it has one of its own: the window the
+/// face's coordinates were made with, while the texture word is still the face's.
+fn pass_window(
+    poly: &crate::scene::polygon_work_store::PolygonWork,
+    set: Set,
+) -> Option<rc2k_core::race::faces::Window> {
+    let scalars = poly.scalars.borrow();
+    let index = match set {
+        Set::A => 0,
+        Set::B => 1,
+    };
+    scalars.texture_windows[index]
+        .filter(|&(texture, _)| texture == scalars.polygon_textures[index])
+        .map(|(_, window)| window)
+}
+
+/// The draw's texture window states set to `window` (`None`: the whole page repeats).
+fn set_window(outside: &mut dyn Outside, window: Option<rc2k_core::race::faces::Window>) {
+    let words = window.map_or([0; 4], |window| window.0);
+    for (state, word) in rc2k_core::scene::render_states::TEXTURE_WINDOW
+        .into_iter()
+        .zip(words)
+    {
+        outside.state(state, word);
+    }
+}
+
 /// Clears a switch by what the entries' `amount` bytes hold.
 fn clear_a_switch(
     tables: crate::scene::polygon_store::PolygonTablesRef,
@@ -512,6 +539,10 @@ pub fn draw_polygon(
             for &(state, value) in pass.states {
                 outside.state(state, value);
             }
+            let window = pass_window(poly, pass.set);
+            if window.is_some() {
+                set_window(outside, window);
+            }
             submit_polygon(
                 poly,
                 buffer,
@@ -519,6 +550,9 @@ pub fn draw_polygon(
                 reads.object_tables.d3d_drawing_on() != 0,
                 screen,
             );
+            if window.is_some() {
+                set_window(outside, None);
+            }
             if pass.as_mode.is_some() {
                 face.borrow_mut().polygon_mode = mode_word;
             }

@@ -342,6 +342,7 @@ pub(super) fn values_of(state: &DrawState, texture: Option<&TextureNote>) -> Pix
         },
         mixing: i32::from(state.mixing.code()),
         flags,
+        window: state.window().unwrap_or([0.0; 4]),
     }
 }
 
@@ -914,6 +915,7 @@ impl Batches {
                     alpha_function: 0,
                     mixing: 0,
                     flags: 0,
+                    window: [0.0; 4],
                 },
                 texture: None,
                 linear: false,

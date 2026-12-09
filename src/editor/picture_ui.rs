@@ -272,14 +272,12 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
                     if mapped {
                         return Err(format!("texture {texture} is laid from above already"));
                     }
-                    if !placement::fills_page(place_of_texture(race, editor, texture)?) {
-                        return Err(placement::PLACE_IS_PART_OF_PAGE.to_owned());
-                    }
                     let here = placement::pixels_here(look.kind & 7, corners, &record)
                         .ok_or("a face with no length or width has no picture to place")?;
-                    Some(placement::with_mapping(
+                    Some(placement::laid_from_above(
                         record,
                         placement::mapping_near(here).0,
+                        place_of_texture(race, editor, texture)?,
                     ))
                 }
                 Op::Repeat(times) => Some(
@@ -596,12 +594,13 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
                 if placement::pixels_per_metre(&record).is_some() {
                     return Err(format!("texture {texture} is laid from above already"));
                 }
-                if !placement::fills_page(place_of_texture(race, editor, texture)?) {
-                    return Err(placement::PLACE_IS_PART_OF_PAGE.to_owned());
-                }
                 let here = placement::pixels_here(look.kind & 7, corners, &record)
                     .ok_or("a face with no length or width has no picture to place")?;
-                placement::with_mapping(record, placement::mapping_near(here).0)
+                placement::laid_from_above(
+                    record,
+                    placement::mapping_near(here).0,
+                    place_of_texture(race, editor, texture)?,
+                )
             }
             Op::Repeat(times) => if placement::pixels_per_metre(&record).is_some() {
                 placement::world_scaled(record, times)

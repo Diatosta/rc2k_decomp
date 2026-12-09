@@ -40,6 +40,7 @@ fn values(alpha_function: i32, mixing: i32, flags: i32) -> PixelValues {
         alpha_function,
         mixing,
         flags,
+        window: [0.0; 4],
     }
 }
 

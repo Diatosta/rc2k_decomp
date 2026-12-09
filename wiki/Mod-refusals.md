@@ -1,0 +1,443 @@
+# Why a mod is refused
+
+*Category: [Modding](Modding)*
+
+A mod that does not pass the game's checks is refused: it is off, and the game says why in words. This page lists the
+reasons by cause, with the message exactly as the game writes it, what it means and what to change. Where a message has
+a part that varies, the part is written between `<` and `>`.
+
+## What a refusal is
+
+- **The whole mod is off.** None of its files is looked at: not the pictures, not the rallies, not the program. There
+  is no half-loaded mod.
+- **Where the reason shows.**
+  - The mods page: the row says `refused` and the reason is written under the rows ([Mods](Mods)).
+  - The debug window's Console tab: the state `refused` and the reason in the table, and the program's log under it
+    ([The debug window](The-debug-window); not every build has the window).
+  - `rc2k.log`: one line for each mod when the game starts, for example `mods: wales refused: <reason>`
+    ([Log files](Log-files)).
+- **When the checks run.** When the game starts, and each time the mods are read again: the page's row "look in the
+  mods folder again", or a mod added or removed from the page. Nothing watches the folder: a fix is seen after that row. See [Testing a mod](Testing-a-mod).
+- **A mod can be refused twice.** First on its own (a folder, a manifest, a file). Then, once it is switched on, as a
+  member of the set of mods in force: it is "left out" when it needs a mod that is not in force, when its rallies do not
+  fit after the mods before it, and so on. Both show as `refused` with the reason.
+- **Not looked at.** Names that begin with a dot, `Thumbs.db` and `desktop.ini` (any case) are skipped everywhere in a
+  mod: they are not files of the mod and are never refused.
+- **The messages are in English** whatever the game's language is.
+
+## The manifest
+
+`mod.toml` is read first. Its messages begin `mod.toml:` ([mod.toml reference](Mod-manifest)).
+
+| Message | Cause and fix |
+| --- | --- |
+| `mod.toml cannot be read: <reason>` | There is no `mod.toml` at the top of the folder (the reason is the system's, for example `No such file or directory (os error 2)`), or at the top of the zip (`<zip path> holds no such file`: a zip made of a folder holds the folder, not the files; zip the folder's content), or it is not UTF-8 text (`it is not UTF-8 text`). |
+| `mod.toml: <TOML message>` | The file is not valid TOML, a key is missing, or a key is not one the game knows. The words are the TOML reader's, for example `unknown field` with the key's name, or `missing field` with it. `id`, `name`, `version` and `author` are needed. An unknown key refuses the whole mod, so a mod written for a later game is never half read. Remove or correct the key. |
+| `mod.toml: id `<id>`: an id cannot be empty` | The `id` is empty. |
+| `mod.toml: id `<id>`: an id is at most 32 characters` | The `id` is longer than 32. |
+| `` mod.toml: id `<id>`: ids and names hold only lower-case letters, digits, `_` and `-` `` | The `id` has a capital, a space or another character. Use `my-mod`, not `My Mod`. |
+| `` mod.toml: the version `<text>` is not major.minor.patch (three numbers) `` | `version` must be `1.2.3`: three whole numbers, digits only. |
+| `` `<field>` is empty `` | `name` or `author` is empty (or `description` is spaces only; it may be left out or empty). |
+| `` `<field>` is longer than 200 characters `` | `name`, `author` or `description` is over 200 characters. |
+| `` `<field>` holds a control character `` | A tab, a line break or another control character is in `name`, `author` or `description`. |
+| `` mod.toml: game: the requirement `<text>` is not `>= major.minor` or `>= major.minor.patch` (at least that version) `` | `game` is written `">= 0.1"` or `">= 0.1.2"`; no other comparison exists. |
+| `mod.toml: depends: id `<id>`: <id message>` | A key of `depends` is not a valid id (same rules as `id`). |
+| `mod.toml: depends: a mod cannot depend on itself` | The mod's own id is in its `depends`. |
+| `` mod.toml: depends: `<id>`: the requirement `<text>` is not `>= major.minor` or `>= major.minor.patch` (at least that version) `` | A value of `depends` is not `">= 1.0"` or `">= 1.0.0"`. |
+| `` mod.toml: programs: `<file>` is listed twice as <kind> `` | The same file is listed twice with one kind. |
+| `mod.toml: programs: a mod has one interface program` | Two `[[programs]]` have `kind = "interface"`. |
+| `` mod.toml: programs: `<file>`: a program's file ends with .wasm `` | The `file` of a program does not end with `.wasm`. |
+| `` mod.toml: programs: `<file>`: api <n> is not one this game runs (it runs 1..=2) `` | The `api` is not 1 or 2. See [Program API](Program-API). |
+| `` mod.toml: programs: `<file>`: `kind` is `<kind>`, which is none of course_builder or interface `` | The `kind` is not one of the two. Left out, it is `course_builder`. |
+| `` mod.toml: programs: `<file>`: an interface program is built for api 2 or later `` | An `interface` program with `api = 1`. |
+| `` mod.toml: programs: `<file>`: `hud_inputs` has `<name>`, which is none of damage, speed, times, position or course `` | A name in `hud_inputs` is not one of these five. |
+| `` mod.toml: programs: `<file>`: only an interface program has `hud_inputs` `` | `hud_inputs` on a course builder. |
+| `` mod.toml: hud_pieces: `<id>`: <reason> `` | A `[[hud_pieces]]` entry is wrong: the id is not 1 to 32 lower-case letters, digits and `_ . : / -`, the name is empty or too long, `replaces` is not one of the game's pieces (the message lists them), `options` names something other than players, scale, x or y (`options: <name> is none of players, scale, x or y`), twice (`options: <name> is listed twice`) or nothing (`options: the list is empty (the piece needs a row)`). See [Program interface](Program-interface). |
+| `` mod.toml: hud_pieces: `<id>` is listed twice `` | Two pieces have one id. |
+| `` mod.toml: hud_pieces: two pieces replace `<id>` `` | Two pieces replace the same piece of the game's HUD. |
+| `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | `[[hud_pieces]]` without an interface program in `[[programs]]`. |
+| `mod.toml: hud_pieces: the HUD page has room for 3 pieces and 12 rows; the mod lists <n> pieces of <r> rows` | More than 3 pieces, or more than 12 rows in all (each piece has up to 4: players, scale, x, y). |
+| `mod.toml: the mod's page has room for 12 rows; its <n> settings and the HUD row need <r>` | The mod's page holds 12 rows: one for the switch, one for each setting and one for the HUD pieces. |
+| `` mod.toml: legacy_import: `<from>`: <reason> `` | `[[legacy_import]]` is for the connected rally's old file only: `from` must be `var/<name>` of the game's short list, 1 to 64 `targets`, at most 2 files, none twice, and an interface program that reads it. |
+
+## Settings and variants
+
+A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin `mod.toml:`.
+
+| Message | Cause and fix |
+| --- | --- |
+| `mod.toml: a mod declares at most 5 settings` | Six or more `[[settings]]`. |
+| `` mod.toml: the setting `<id>` is declared twice `` | Two settings have one id. |
+| `` mod.toml: setting `<id>`: <id message> `` | The setting's `id` is empty, over 48 characters or has a character other than lower-case letters, digits, `_` and `-`. |
+| `` mod.toml: setting `<id>`: the label is empty `` | The `label` is empty or blank. |
+| `` mod.toml: setting `<id>`: the label is too long or holds a control character `` | A `label` over 200 characters, or with a control character (a choice's label gives `a choice's label` instead of `the label`). |
+| `` mod.toml: setting `<id>`: the kind `<kind>` is not known (switch, slider or choice) `` | `kind` is something else. |
+| `` mod.toml: setting `<id>`: `<field>` is not a field of a <kind> setting `` | A field the kind does not have: `min`, `max`, `step` or `choices` on a switch; `choices` on a slider; `min`, `max` or `step` on a choice. |
+| `` mod.toml: setting `<id>`: `default` must be true or false `` | A switch's `default` is not a boolean. |
+| `` mod.toml: setting `<id>`: `default` must be a whole number `` | A slider's `default` is not an integer. |
+| `` mod.toml: setting `<id>`: `default` must be the id of a choice `` | A choice's `default` is not a string. |
+| `` mod.toml: setting `<id>`: a slider needs `min` and `max` `` | One of them is missing. |
+| `` mod.toml: setting `<id>`: a slider needs min < max (within 1000000 of zero) and a step of 1 or more `` | The range is empty, too wide, or `step` is below 1. |
+| `` mod.toml: setting `<id>`: `max` is not a whole number of steps of <step> from `min` `` | `max - min` is not a multiple of `step`. |
+| `` mod.toml: setting `<id>`: a choice needs `choices` `` | A choice without `[[settings.choices]]`. |
+| `` mod.toml: setting `<id>`: a choice has 2 to 16 choices `` | One choice, or more than 16. |
+| `` mod.toml: setting `<id>`: choice `<choice>`: <id message> `` | A choice's `id` breaks the id rules. |
+| `` mod.toml: setting `<id>`: the choice `<choice>` is there twice `` | Two choices have one id. |
+| `` mod.toml: setting `<id>`: the default `<value>` is not one of its values `` | The default is outside the range, not on a step, or not one of the choices. |
+| `` mod.toml: files_if `<folder>`: the mod has no setting `<setting>` `` | A `[[files_if]]` names a setting the mod does not declare. |
+| `` mod.toml: files_if `<folder>`: `value` is not of the kind of the setting `<setting>` `` | A boolean for a switch, a whole number for a slider, a string for a choice. |
+| `` mod.toml: files_if `<folder>`: `<value>` is not a value of the setting `<setting>` `` | The value is not one the setting can have. |
+| `` mod.toml: files_if `<folder>`: `folder` is not a plain folder path (lower case, `/`) `` | `folder` has a capital, a backslash, `..` or another character a file name cannot have. |
+| `` mod.toml: files_if `<folder>`: the folder is the same as or inside the folder `<other>` of another `` | Two variants' folders overlap. |
+| `` the file <path> in the folder of the variant `<folder>` stands for `<key>`, which is not a file the game reads (files/.., srclvls/.. or a picture of one of the mod's stages) `` | A file in a variant folder, taken without the folder's name, is not a file of the game's (`files/...`, `srclvls/...`) or a picture (`stages/<id>/tx0902.pcx` ...) of one of the mod's stages. A variant stands in for a game file; it cannot add a new kind of file. |
+
+## Folder, names and files
+
+| Message | Cause and fix |
+| --- | --- |
+| `the folder is named <folder> but the manifest's id is <id>: the folder is named by the id` | The folder (or the zip, without `.zip`) must be named exactly the `id`. Rename it. On Linux the case counts too. |
+| `the mod holds no files besides its manifest` | Only `mod.toml` is there (or only skipped files). |
+| `` the file <path> has a character a game file name cannot have (letters, digits, space and ._-+=,()[]!#$&'@~ only) `` | A name has a letter with an accent, a `:`, a `*` and so on, an empty part, `.` or `..`, a part that begins with a space or ends with a space or a dot. Rename the file. |
+| `the file <path> is in a folder of the player's own saves and settings, which a mod cannot replace` | The file is under `var/` or `savedata/`. A mod never writes there. |
+| `the file <path> has a name too long for the game's path buffer (<n> characters, <room> at most)` | The game's paths hold 256 characters in all, and the mod's own folder name and the game's folder come first, so a deep install folder and a long mod id lower `<room>`. Shorten the file's path or the id. |
+| `the files <a> and <b> differ only in case: the game cannot tell them apart` | Two files whose names differ only by capitals. The game looks files up without case. |
+| `folders more than 16 deep` | Folders nested deeper than 16 levels. |
+| `<path> is a link or another special file, which a mod cannot hold` | A symbolic link or a device in a folder mod. Copy the real file. |
+| `the name <name> is not text` | A file name that is not valid text. |
+| `the folder <path> cannot be listed: <reason>` | The system refused to list a folder (a permission, a broken folder). |
+| `the file <path> cannot be read: <reason>` | The file exists but could not be read. |
+| `both the folder <id> and the archive <id>.zip are there: the program does not choose between them; remove one` | `mods/<id>` and `mods/<id>.zip` both exist. Both are refused until one is removed. |
+
+## A zip
+
+A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or deflated are read; nothing else is.
+
+| Message | Cause and fix |
+| --- | --- |
+| `<path> cannot be read: <reason>` | The system could not open or read the zip. |
+| `not a usable zip archive: too short` | The file is too small to be a zip. |
+| `not a usable zip archive: no end record` | Not a zip, or cut short (a download that did not finish). |
+| `not a usable zip archive: in several parts` | A split archive. Make one file. |
+| `not a usable zip archive: in the 64-bit form, which is not read` | The zip64 form (more than 65534 entries or 4 GB). Pack fewer or smaller files. |
+| `not a usable zip archive: its directory is past its end` | The zip is damaged. |
+| `not a usable zip archive: a directory entry is broken` | The zip is damaged. |
+| `not a usable zip archive: cut short` | The zip is damaged. |
+| `not a usable zip archive: a file is in the 64-bit form, which is not read` | An entry too big for the ordinary form. |
+| `the archive holds <what>: "<name>"` | An entry whose name could leave the mod. `<what>` is `an empty name`, `a name with \ (archives use /)`, `an absolute name` or `a name with ..`. Repack with `/` separators and relative names. |
+| `the file <name> is encrypted` | A password-protected entry. |
+| `the file <name> is packed by method <n>, which is not read` | Only stored (0) and deflated (8) are read. Repack with the ordinary method. |
+| `the file <name> is larger than 268435456 bytes unpacked` | An entry over 256 MB. |
+| `the files <name> and another differ only in case` | Two entries whose names differ only by capitals. |
+| `the file <name> cannot be unpacked: <status>` | The compressed data is damaged. |
+| `the file <name> is not the length the directory says` | The zip is damaged. |
+| `the file <name> fails its checksum` | The zip is damaged. |
+| `a file's local header is broken` or `a file's local header is cut short` | The zip is damaged. |
+| `<path> holds no such file` | A file the game asked of the zip is not in it. |
+
+A zip entry whose name has a character a game file name cannot have (see the folder rows above) is not listed at all:
+it is skipped, not refused. In a folder the same name is refused. The other checks apply to a zip as to a folder.
+
+## Pictures, sounds and models
+
+The game looks at each picture, sound and model of a mod when the mod is looked at, so that a bad file is found with its
+name and not as a missing picture, a silence or a stop later. All of these messages begin
+`the file <key> cannot be used:`, where `<key>` is the file's path in lower case. See [Mod folder](Mod-folder).
+
+| The reason after the colon | Cause and fix |
+| --- | --- |
+| `it is not a PCX picture (the first byte is not 10)` | A `.pcx` that is not a PCX (a renamed PNG, for example). |
+| `a PCX picture has <n> bits a pixel and the game reads 8 (a palette) or 8 in each of 3 planes` | Save it as 8 bits a pixel, with a palette or in full colour. |
+| `a PCX picture has <n> planes and the game reads 1 (a palette) or 3 (full colour)` | Other plane counts are not read. |
+| `a PCX picture whose right or bottom edge is before its left or top` | A damaged header. |
+| `a PCX picture needs a head of 128 bytes` | The file is shorter than a PCX header. |
+| `it is not a PNG picture (no PNG signature)` | A `.png` that is not a PNG. |
+| `a PNG picture with no header` or `a PNG picture with no data` | A damaged PNG. |
+| `a PNG picture of <w> x <h> pixels, and the game takes at most 800 x 600` | A PNG screen (any `.png` whose name is not `tx<digits>.png`) over 800 x 600. |
+| `an interlaced PNG picture` | Save it without interlacing. |
+| `a PNG colour type the original takes for one byte a pixel` | A PNG screen with an alpha channel (colour types 4 and 6). Save it as a palette, grey or RGB PNG without alpha. |
+| `a PNG picture without width or height` | A screen narrower than 2 pixels or with no height. |
+| `a PNG picture too big for the picture buffer` | More pixels than the game's picture buffer holds. |
+| `a file that is not a PNG`, `a PNG that does not begin with its header` | A texture's PNG (`tx<digits>.png`) with a bad head. |
+| `a PNG bit depth other than 8` | A texture's PNG must have 8 bits a channel ([Replacement textures](Replacement-textures)). |
+| `an interlaced PNG` | A texture's PNG must not be interlaced. |
+| `a PNG colour type that is not known` | A texture's PNG with an unusual colour type. |
+| `a picture without width or height`, `a picture of more pixels than are taken` | A texture's PNG with a size of 0 or too many pixels. |
+| `it is not a WAVE sound (the game would play it as raw samples)` | A `.wav` that is not a RIFF/WAVE file. |
+| `` no `fmt ` chunk in the first 4 KB `` | The format chunk must come in the first 4096 bytes. Re-export without extra chunks before it. |
+| `` a `data` chunk before the `fmt ` chunk `` | Chunks out of order. |
+| `` a `fmt ` chunk cut short `` | A damaged header. |
+| `a sound with format tag <n>: the game plays PCM (tag 1) only` | Export as uncompressed PCM. |
+| `a sound of <c> channels and <b> bits: the game plays 1 or 2 channels of 8 or 16 bits` | Other formats (24 bit, 6 channels) are not played. |
+| `an object file of <n> bytes, and the game's room for one is 262144` | A `.ro3` model over 256 KB. |
+| `<shape message>` | A `.ro3` whose counts do not fit its length: the shape reader's own words. Export the model again. |
+
+Only `.pcx`, `.png`, `.wav` and `.ro3` files are looked at. Other kinds are not checked here.
+
+## Stages
+
+A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](Course-files),
+[Course sections](Course-sections)).
+
+| Message | Cause and fix |
+| --- | --- |
+| `<key> is not inside a stage's folder (stages/<name>/...)` | A file directly in `stages/`. |
+| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
+| `the stage <id> has no stage.toml` | A stage folder without its manifest. |
+| `the stage <id> has no cdat00c` | A stage folder without its course. |
+| `stages/<id>/stage.toml: the stage's name: <id message>` | The folder's name is not a valid content name (lower-case letters, digits, `_` and `-`, at most 48). |
+| `stages/<id>/stage.toml: <TOML message>` | The file is not valid TOML, a key is missing (`name` and `base` are needed) or unknown. |
+| `` stages/<id>/stage.toml: `name` is empty `` | The name is empty. |
+| `` stages/<id>/stage.toml: `name` is longer than 28 characters `` | Over 28 characters. |
+| `` stages/<id>/stage.toml: `name` holds a character the game's menus cannot draw (plain ASCII only) `` | A letter with an accent or another non-ASCII character. |
+| `` stages/<id>/stage.toml: `base` <n> is not one of the game's 36 stages `` | `base` must be the number of one of the game's stages. |
+| `` stages/<id>/stage.toml: `length_m` is <n>: a stage is between 100 and 500000 metres long `` | Out of range. |
+| `` stages/<id>/stage.toml: `surfaces` (tarmac, gravel, mud, snow, per cent) add up to <n>, not 100 `` | The four numbers must add up to 100, none over 100. |
+| `` stages/<id>/stage.toml: `temperature` is <n>: between -40 and 60 degrees Celsius `` | Out of range. |
+| `` stages/<id>/stage.toml: `start`: "<text>" is not a time of day (hours:minutes, like 16:20) `` | `start` is written `"16:20"`. |
+| `` stages/<id>/stage.toml: `description` is longer than 400 characters `` | Also `` `description` is empty `` and `` `description` holds a control character ``. |
+| `<course key>: <course problem>` | The course file cannot be run as a stage: `not a course file: <reason>`, `the course is <n> bytes, more than the 15728640 the game has room for`, `the course has <n> faces, the game takes 1 to <max>`, `the route forwards|backwards has <n> checkpoint(s); it needs a first one (marked 1) and a chain of at least two`, `... has <n> checkpoints, more than the game's 24576`, `... has no timed place (start or finish)`, or a face that uses a texture the stage's table does not have (`face <n> uses texture <t>, which the stage's texture table has no entry for`). |
+| `<course key>: the course names the stage's own picture <n>, but the stage's folder has no tx<n>.pcx` | The course uses a stage picture (even, 902 to 988) that is not in the folder. Add the file. |
+| `stages/<id>/sections.toml: <reason>` | A sections file that is wrong: not TOML, a section's `name` empty or over 28 characters, `look` not a file name of lower-case letters, digits, `_`, `-` ending `.look`, `sky` outside 1 to 63, or the places do not follow each other (`the first section starts at checkpoint 0`, `section <n> starts at checkpoint <c>, not after section <m> (<s>)`, `<n> sections: a course has at most 64`, and the blend rules). |
+| `<sections key>: the folder has no <file>` | The sections name a look file that is not in the stage's folder. |
+| `<look key>: <n> bytes; a look is a stage's settings file of 8300` | A look file of another size. |
+| `<sections key> is not UTF-8 text` | Save the file as UTF-8. |
+
+The same checks apply to a `srclvls/level<NN>/sections.toml`, which gives sections to a stage of the game; its
+messages begin `stages/stage <NN>/sections.toml:`.
+
+### The edit list
+
+An edit list `srclvls/level<NN>/cdat00c.edit.toml` changes a stage of the game
+([Stage editor](Stage-editor)). It is read when the mods are put in force, and applied when the stage is loaded. A list
+refused at the first moment leaves its mod out, with a reason on the mod's row. A list refused at the second ends the
+stage's loading and writes the reason in the log (see the end of this section).
+
+| Message | Cause and fix |
+| --- | --- |
+| `the file <key> cannot be read: <reason>` | The file could not be read, or `it is not UTF-8 text`. |
+| `the file <key>: the edit list: <TOML message>` | Not valid TOML, a missing key (`format` and `stage` are needed) or an unknown one: the format has no spare keys. |
+| `the file <key>: the edit list is of format <n>, this program reads format 1` | `format` must be 1. |
+| `the file <key> is an edit list of stage <n>, not of stage <m>` | The `stage` in the file is not the one in its folder's name. |
+| `the file <key>: the edit list names too many faces or points` | Over 1048576 removals, moves, changes, lights or opacities, or over 65536 added faces or points. |
+| `the file <key>: an edit list that adds says how many faces and points the stage's file has (file_faces and file_points), and one that does not add leaves them out` | `file_faces` and `file_points` go together, and only with additions. |
+| `the file <key>: the edit list has line <id> twice` | Two `[[line]]` with one id. |
+| `the file <key>: the edit list changes face <n> twice` | The same for lights (`lights face <n> twice`), opacity (`sets the opacity of face <n> twice`), `removes face <n> twice`, `moves point <n> twice`, `sets object slot <n> twice`, `loads picture <n> twice`, `gives texture kind <n> a picture twice`. One entry for one thing. |
+| `the file <key>: the edit list changes face <n> to the look it has` | A change whose `from` equals its `to` (also for lights, opacity and moves: `lights face <n> as it is`, `gives face <n> the opacity it has`, `moves point <n> to the place it has`). Leave out entries that change nothing. |
+| `the file <key>: an entry of the edit list names no model or picture` | A `[[object_slot]]`, `[[object_skin]]` or `[[object_picture]]` needs a number or an asset. |
+| `the file <key>: an entry of the edit list names a model or picture by number and by id` | Give one of the two. |
+| `the file <key>: the edit list names the number <n>, which is one of an added <model|picture>: name it by its id` | Numbers 800 to 1199 (models) and 3000 to 3999 (pictures) are for added assets, named by `model = "mod/name"` or `asset = "mod/name"`. |
+| `the file <key>: the edit list's objects: <reason>` | The object slots, skins and pictures together do not fit the game's tables. |
+| `the file <key>: the edit list has too many lines` | Over 256 `[[line]]`. |
+| `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | See the clash rows below. |
+
+The `<overlap>` part reads `both take away face <n>`, `both move point <n>`, `both change the look of face <n>`,
+`both change the corner lights of face <n>`, `both change the opacity of face <n>'s second picture`,
+`both make object slot <n> hold a kind, different ones`,
+`both put different pictures in the picture lists' place of kind <n>` or `both add faces, points or textures`. The later
+mod in the list is left out. Put the other first, or change something else.
+
+When the stage loads, the list is applied to the game's course. If it does not fit, the stage is not loaded: the game
+says `The edit list of the stage does not fit its course file (see rc2k.log).` and `rc2k.log` has the line
+`editor: the edit list of stage <n>: <reason>`. The reasons name the list and the stage, for example `the edit list for stage <n> removes face <f>, but the course has only <c> faces`, `... moves point <p> from
+<place>, but the course has it at <place>`, `... changes face <f> from <look>, but the course's face is <look>`,
+`... adds to a course file of <f> faces and <p> points, but the course has <f2> faces and <p2> points`. An edit list
+checks the faces and points it names against the course it was made for, so it refuses a course that is not that one.
+Make the list again on the stage's course.
+
+## Rallies
+
+A rally is `rallies/<id>.toml` ([Mod rallies and cars](Mod-rallies-and-cars)). Only a file straight in `rallies/` is
+a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.toml:`.
+
+| Message after the file name | Cause and fix |
+| --- | --- |
+| `the rally's name: <id message>` | The file's name is not a valid content name. |
+| `<TOML message>` | Not valid TOML, a key missing (`name`) or unknown. |
+| `` `name` is empty ``, `` `name` is longer than 28 characters ``, `` `name` holds a character the game's menus cannot draw (plain ASCII only) `` | The `name` rules, as for a stage. |
+| `a rally has 6 stages; this one has <n>` | Count the `[[stage]]` tables: six. |
+| `` stage <n>: it has either `course` (a stage of the game) or `stage` (a stage of a mod), not both and not neither `` | One of the two on each stage. |
+| `stage <n>: course <c> is not one of the game's 36 stages` | The number is not a stage of the game. |
+| `` stage <n>: the stage `<name>`: <id message> `` | The name of a mod's stage is not a valid content name. |
+| `` stage <n>: direction `<d>` is neither `forward` nor `reverse` `` | `direction` is one of the two. |
+| `` stage <n>: the mod has no stage `<name>` `` | The rally names a stage of its own mod that is not in `stages/`. |
+| `stage <n>: the stage <mod>:<name> is not in a mod in force` | The rally names a stage of another mod, which is not in force (off, refused, or not installed). Switch it on, or add it to `depends`. |
+| `` a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both `` | A rally of drives has no stages of its own. |
+| `` a rally of drives has 6 `[[drive]]`s; this one has <n> `` | Six drives. |
+| `drive <n>: stage <k>: a drive joins stages of the game's own` | A drive's stages are the game's, not a mod's. |
+| `` drive <n>: stage <k>: a stage of a drive has no `direction`: the stage set decides the way `` | Remove `direction` from a drive's stage. |
+| `` `description` is for a rally with a course program (the others show their stages' own) `` | `description` is only for a rally with `[course]`. Also `` `description` is empty `` and `` `description` is longer than 400 characters ``. |
+| `stage <n>: a rally with a course program joins stages of the game's own` | With `[course]` all six stages are the game's. |
+| `a rally with a course program has its stages all go one way` | All `direction`s equal. |
+| `` `program` "<text>" is not `<mod>:<kind>` `` | `program = "my_mod:course_builder"`. |
+| `` `program` "<text>": only a course builder builds a rally's course `` | The kind is `course_builder`. |
+| `` `course.args` has <n> arguments, at most 16 `` | Also `` `course.args` name "<name>" is not a short name of lower-case letters, digits and `_` `` (at most 64) and `` `course.args` "<name>" is neither a number nor a switch (true / false) ``. |
+| `` `course.rules.damage` "<text>" is neither "stage" nor "full" nor `@setting` `` | Also `` `course.rules.tyres` ... is neither true nor false nor `@setting` ``. |
+| `` `course.rules.<rule>` is bound to `@<id>`, which the mod does not declare `` | The `@setting` must be one of the mod's settings, and of the right kind: a switch for `tyres`, a choice among `stage`, `third`, `half` and `full` for `damage`. |
+
+See [Program course builders](Program-course-builders) for the course arguments.
+
+## Cars
+
+Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits (`00` to `33`) patches one of the game's
+34 cars. Any other name is a new car. All the messages begin `cars/<name>.toml:`.
+
+| Message after the file name | Cause and fix |
+| --- | --- |
+| `the file is named by the car's number, 00 to 33, e.g. cars/07.toml` | A file with a two-character name that is not a car number (a patch). |
+| `` the file changes nothing: it has no `[spec]` or `[flags]` to set `` | A patch with nothing in it. |
+| `a new car's file is named by an id of lower-case letters, digits, _ and - (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml` | A new car's file name is not a valid id. |
+| `car.name: 1 to 21 printable ASCII characters, none of them a space at either end` | The name is empty, over 21 characters, not ASCII, or has a space at an end. |
+| `car.model: <n> is not an original car's number, 0 to 33` | The model of the new car is one of the game's. |
+| `car.description: at most 7 lines of at most 48 printable ASCII characters` | The description is a list of at most 7 lines. |
+| `spec.<name> is not a field of a car's spec (the fields are <list>)` | An unknown field in `[spec]`; the message lists the real ones. |
+| `spec.<name>: <reason>` | The value is wrong: `a whole number is expected`, `a number is expected`, `one number is expected, not a list`, `a list of <n> numbers is expected, this has <m>`, `<n> is not between <low> and <high>`. |
+| `flags.<name>: is not a flag of a car (the flags are has_views, gets_mud, hit_sounds, shows_parts, lights)` | An unknown flag. |
+| `` flags.<name>: `true` or `false` is expected `` | A flag is a boolean. |
+| `flags.lights: a car's number is expected` or `flags.lights: <n> is not a car's number, 0 to 33` | `lights` is the number of one of the game's cars. |
+| `<TOML message>` | Not valid TOML, a missing key or an unknown one. |
+
+Also `cars/<name>.toml is not UTF-8 text`. At most 14 new cars can be in force together (see the limits below).
+
+## assets.toml and asset packs
+
+`assets.toml` lists a mod's added models and pictures ([Adding models and pictures](Adding-models-and-pictures)). The
+messages begin `assets.toml:`.
+
+| Message | Cause and fix |
+| --- | --- |
+| `assets.toml: <TOML message>` | Not valid TOML, a missing or unknown key. |
+| `assets.toml: more than 256 models or pictures` | At most 256 of each in one mod. |
+| `assets.toml: the picture <name>: <id message>` | Also for `the model <name>`: the name is not a valid content name. |
+| `assets.toml: the picture <name> is listed twice` | Also `the model <name> is listed twice`. |
+| `assets.toml: the picture <name>: <path> is no file name` | The `file` is not a valid path. |
+| `assets.toml: the picture <name> names <path>, which is not a file of the mod` | Also for models. The default file is `pictures/<name>.pcx` and `models/<name>.ro3`. |
+| `assets.toml: the model <name> lists the picture <id> twice` | A picture twice in a model's `pictures`. |
+| `assets.toml: the model <name> lists too many pictures` | More than 32768. |
+| `assets.toml: the model <name> behaves like object kind <k>, which is not one of the game's (below 800)` | `behaves_like` must be one of the game's kinds. |
+| `assets.toml: the model <name>: sound <v> is past the game's sounds (0 to <n>)` | Also `fades_at <v> is past <n>`. |
+| `<key> is in a folder for added models and pictures, and the mod has no assets.toml` | A file in `models/` or `pictures/` with no `assets.toml`. |
+| `assets.toml: the file <key> is in a folder for added models and pictures, and the list names no model or picture with it` | A file in `models/` or `pictures/` that `assets.toml` does not list. List it, or move it out of those folders. |
+| `assets.toml is not UTF-8 text` | Save as UTF-8. |
+
+When the mods are put in force, the added assets are numbered together:
+
+| Message | Cause and fix |
+| --- | --- |
+| `adds <models|pictures> past the <400|1000> the game has numbers for (the mods in force that add some: <ids>)` | All mods in force together may add 400 models and 1000 pictures. Switch a pack off. |
+| `holds <mod>/<name>, which <other> holds too` | Two mods in force hold the same asset id. |
+| `the model <id> is drawn with the picture <id>, which no mod in force holds` | A model uses a picture from a pack that is off or missing. Add the pack to `depends`. |
+
+## Programs
+
+A program is a WebAssembly module ([Mod programs](Mod-programs), [Program API](Program-API)). Some refusals are at the
+scan, some when the program is first used, some while it runs.
+
+At the scan, with the mod:
+
+| Message | Cause and fix |
+| --- | --- |
+| `the program <file> is not a file of the mod` | `[[programs]]` names a file that is not there. |
+| `the program <file> is <n> bytes, more than the 67108864 the game loads` | A module over 64 MB. |
+
+When the program is started (the mod is refused, or its interface program is stopped). A stopped interface program
+shows `interface, stopped: <reason>` on the mods page, a notice `The mod <name>'s program stopped: <reason>. It stays off
+until the mods are read again.` over the race and in the log `mods: <id>: interface program stopped: <reason>`. The
+reasons:
+
+| Reason | Cause and fix |
+| --- | --- |
+| `it is not a module this game runs: <why>` | The bytes are not a valid WebAssembly module, or use a feature the interpreter does not run, or the module is over the limits (`<n> bytes, more than the 67108864 the game loads`, `declares memory of more than 1024 MB`). Build for the plain core WebAssembly the SDK targets. |
+| `it imports <module>::<name>, which the game does not give` | The module imports a function the game's API does not have, or has it with another signature (`... (not with the signature the API gives it)`). Only the `rc2k` module's functions of the api the manifest names may be imported. |
+| `it does not export <name> as the API says` | A required export is missing or has the wrong type: `memory`, `rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init`, `rc2k_call`. |
+| `it was built for api <n> but the mod's manifest says api <m>` | The module's `rc2k_api` and the manifest's `api` differ. Make them agree. |
+| `it needed more memory than the <n> MB allowed` | The module's memory is over the limit. |
+| `its module is not the one the mod was accepted with (read the mods again)` | The file changed after the scan. Choose "look in the mods folder again". |
+| `its module cannot be read: <reason>` | The file is gone or unreadable. |
+| `it did not start: it <reason>` | `rc2k_init` trapped or failed. |
+| `it registered what the game does not take: it <reason>` | The program registered a handler the game does not have, or twice. |
+| `` it registered a HUD handler for the piece `<id>`, which the mod's manifest does not list `` | The program and `[[hud_pieces]]` disagree. |
+| `` the mod's manifest lists the HUD piece `<id>`, which the program has no handler for `` | Same, the other way. |
+
+While it runs, a call that fails stops the program with `its <handler> ` and one of these (`<handler>` is the
+call's name, for example `hud.frame`):
+
+| Reason | Cause and fix |
+| --- | --- |
+| `stopped: <trap>` | The program trapped (an out-of-bounds access, an unreachable instruction, a stack overflow). |
+| `ran more instructions than a call may` | A call used more instructions than a call is given. |
+| `took too long (limit <n> ms)` | A call took longer than its time limit. |
+| `gave up (<status>): <reason>` | The program returned an error status of its own. |
+| `gave up (<status>) without a reason` | The same, with no text. |
+
+A HUD frame that runs over or draws wrongly is only skipped (nothing is drawn for it); the third such frame among the
+last 120 stops the program. A stopped program stays off until the mods are read again.
+
+A course builder is read again from its file each time it builds, and the file must be the one the mod was accepted
+with: if it changed, the build fails with `the file <file> of the mod <id> changed since the mod was accepted`. Choose
+"look in the mods folder again".
+
+## Dependencies and version
+
+| Message | Cause and fix |
+| --- | --- |
+| `the mod needs the game >= <v>, this is the game <g>` | `game` asks for a newer game than this one (the number in the program's `Cargo.toml`). Update the game, or lower `game` if the mod does not need it. |
+| `needs the mod <id> (>= <v>), which is not installed` | `depends` names a mod that is not in the mods folder. Add it. |
+| `needs the mod <id> (>= <v>), which is off` | The mod is installed and off. Switch it on. |
+| `needs the mod <id> (>= <v>), which is left out (<reason>)` | The needed mod is on but left out for the reason. Fix that first. |
+| `needs the mod <id> (>= <v>), which is left out` | It is wanted but left out. |
+| `needs the mod <id> (>= <v>), which is refused (<reason>)` | The needed mod is refused for the reason. |
+| `needs the mod <id> (>= <v>), but its version is <v2>` | The installed version is lower than asked. Update it. |
+| `is in a cycle of dependencies: <a> -> <b> -> <a>` | Mods that need each other in a ring are all left out. |
+
+A mod left out for a need comes back when the need is met. A mod is loaded after the mods it needs, whatever the list's
+order is.
+
+## Adding a mod from the page
+
+"add a mod" and "add a mod folder" check the file before copying it. A refusal shows a notice,
+`The mod was not added: <reason>`, and nothing is copied. All the reasons of the mod above can come up, and these:
+
+| Reason | Cause and fix |
+| --- | --- |
+| `<path> is not a folder` | "add a mod folder" was given a file. |
+| `it is not a zip file that can be read (<reason>)` | The file is not a zip, or one of the zip messages above. |
+| `it is not a mod: the zip file has no readable mod.toml at its top (<reason>)` | Also `the folder has no readable mod.toml at its top`. The zip holds a folder that holds the mod, or none. |
+| `mod.toml is not right: <manifest message>` | The manifest is refused. |
+| `it holds more than 2048 files` | A mod added from the page holds at most 2048 files. |
+| `it holds more than 32 MB` | And at most 32 MB (unpacked). |
+| `it needs the mod <id> (>= <v>), which is not installed: add that mod first` | Add the needed mod first. |
+| `it needs the mod <id> (>= <v>), but the version installed is <v2>` | Update the needed mod first. |
+| `copying into <folder> failed: <reason>` | The copy to the mods folder failed (no room, no permission). |
+| `there is no window to show the dialog over` | The file dialog could not open. |
+| `<name> could not be kept: <reason>` | In the web build, the chosen file could not be stored. |
+
+If a mod with the same id is installed, the game asks first: `A mod with this id is installed already:`, then
+`<id>: installed <v1>, offered <v2> (newer | the same version | older)`, then `Replace it with the one picked?`. While a
+game or a replay is played with its own mods, the page says `Mods cannot be added or removed while a game or a replay is
+played with its own mods. Finish or leave it first.`
+
+The 2048 files and 32 MB are also what a host sends over the network ([Mods in play](Mods-in-play)).
+
+## Limits when several mods are on
+
+These leave the mod out with the reason, once it is switched on. The mods before it in the list (and the mods it needs)
+count first.
+
+| Message | Cause and fix |
+| --- | --- |
+| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
+| `its <n> new cars do not fit: the mods before it add <m> and the game has room for 14 in all` | At most 14 new cars together. |
+| `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |
+| `its sections of stage <n> and the mod <other>'s: a stage has one set of sections, so the later mod is refused` | Two mods give sections to one stage of the game. |
+| `rallies/<id>.toml: stage <n>: the stage <mod>:<name> is not in a mod in force` | A rally names a stage no mod in force has. |
+| `adds <models|pictures> past the <room> ...` | See the assets rows. |
+
+## Replays, saved games and network games
+
+A replay or a saved game made with mods, and a network game, can refuse for mod reasons too: a mod that changes play is
+not installed, or has other files. Those messages are in [Mods in play](Mods-in-play).
+
+Code: `rc2k_core/src/mods/` (`manifest.rs`, `setting_def.rs`, `assess.rs`, `overlay.rs`, `looks.rs`, `zip.rs`,
+`stage.rs`, `sections.rs`, `rally.rs`, `added.rs`, `depends.rs`, `switch.rs`, `install.rs`, `id.rs`, `record.rs`),
+`rc2k_core/src/race/car_def.rs`, `rc2k_core/src/stage_edit/` (`edits.rs`, `merge.rs`, `check.rs`), `src/mods/`
+(`scan.rs`, `install.rs`, `mod.rs`), `src/programs/` (`interpreter.rs`, `interface.rs`, `runtime.rs`)
