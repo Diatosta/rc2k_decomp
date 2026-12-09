@@ -103,11 +103,21 @@ impl Session {
         self.lock().mods_failure.clone()
     }
 
-    /// A joined machine takes the host's `MODS` frame.
+    /// A joined machine takes the host's `MODS` frame. One longer than a list of mods may be is not
+    /// kept, and the player is told why the host's mods are given up.
     pub(super) fn take_mods_offer(&self, offer: Vec<u8>) {
+        let mut s = self.lock();
         if offer.len() <= mod_sync::OFFER_BYTES_MOST {
-            self.lock().host_offer = Some(offer);
+            s.host_offer = Some(offer);
+            return;
         }
+        let why = format!(
+            "the host's list of mods is {} bytes, more than the {} a list may be",
+            offer.len(),
+            mod_sync::OFFER_BYTES_MOST
+        );
+        crate::program_log::log(&format!("net: the host's mods are given up: {why}"));
+        s.mods_failure = Some(why);
     }
 
     /// A joined machine takes a piece of a mod.
@@ -149,15 +159,20 @@ impl Session {
             return;
         };
         // Only mods of the offer are sent, each once: no thread is made for any other name.
-        let offered: Vec<String> = mod_sync::Offer::decode(&host.offer())
-            .map(|offer| {
-                offer
-                    .mods
-                    .iter()
-                    .map(|m| m.record.id.as_str().to_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let offered: Vec<String> = match mod_sync::Offer::decode(&host.offer()) {
+            Ok(offer) => offer
+                .mods
+                .iter()
+                .map(|m| m.record.id.as_str().to_owned())
+                .collect(),
+            Err(why) => {
+                // The host's own list: no mod of it can be told from any other name, so none is sent.
+                crate::program_log::log(&format!(
+                    "net: no mod is sent to machine {machine}: the host's own list is not read: {why}"
+                ));
+                return;
+            }
+        };
         let mut wanted: Vec<String> = Vec::new();
         for id in ids {
             if offered.contains(&id) && !wanted.contains(&id) {

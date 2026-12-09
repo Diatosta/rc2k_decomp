@@ -137,8 +137,10 @@ A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or d
 | `a file's local header is broken` or `a file's local header is cut short` | The zip is damaged. |
 | `<path> holds no such file` | A file the game asked of the zip is not in it. |
 
-A zip entry whose name has a character a game file name cannot have (see the folder rows above) is not listed at all:
-it is skipped, not refused. In a folder the same name is refused. The other checks apply to a zip as to a folder.
+A zip entry whose name has a character a game file name cannot have (see the folder rows above) refuses the archive
+with that file's message, as the same name refuses a folder. Only litter (an entry with a part whose name starts with a
+dot, such as `__MACOSX/._x` or `.DS_Store`, `Thumbs.db`, `desktop.ini`) is left out. The other checks apply to a zip as
+to a folder.
 
 ## Pictures, sounds and models
 
@@ -184,7 +186,7 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | Message | Cause and fix |
 | --- | --- |
 | `<key> is not inside a stage's folder (stages/<name>/...)` | A file directly in `stages/`. |
-| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
+| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, views.toml, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
 | `the stage <id> has no stage.toml` | A stage folder without its manifest. |
 | `the stage <id> has no cdat00c` | A stage folder without its course. |
 | `stages/<id>/stage.toml: the stage's name: <id message>` | The folder's name is not a valid content name (lower-case letters, digits, `_` and `-`, at most 48). |
@@ -274,7 +276,7 @@ a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.to
 | `` `program` "<text>" is not `<mod>:<kind>` `` | `program = "my_mod:course_builder"`. |
 | `` `program` "<text>": only a course builder builds a rally's course `` | The kind is `course_builder`. |
 | `` `course.args` has <n> arguments, at most 16 `` | Also `` `course.args` name "<name>" is not a short name of lower-case letters, digits and `_` `` (at most 64) and `` `course.args` "<name>" is neither a number nor a switch (true / false) ``. |
-| `` `course.rules.damage` "<text>" is neither "stage" nor "full" nor `@setting` `` | Also `` `course.rules.tyres` ... is neither true nor false nor `@setting` ``. |
+| `` `course.rules.damage` "<text>" is none of "stage", "third", "half", "full" or `@setting` `` | Also `` `course.rules.tyres` ... is neither true nor false nor `@setting` ``. |
 | `` `course.rules.<rule>` is bound to `@<id>`, which the mod does not declare `` | The `@setting` must be one of the mod's settings, and of the right kind: a switch for `tyres`, a choice among `stage`, `third`, `half` and `full` for `damage`. |
 
 See [Program course builders](Program-course-builders) for the course arguments.
@@ -315,7 +317,7 @@ messages begin `assets.toml:`.
 | `assets.toml: the picture <name>: <path> is no file name` | The `file` is not a valid path. |
 | `assets.toml: the picture <name> names <path>, which is not a file of the mod` | Also for models. The default file is `pictures/<name>.pcx` and `models/<name>.ro3`. |
 | `assets.toml: the model <name> lists the picture <id> twice` | A picture twice in a model's `pictures`. |
-| `assets.toml: the model <name> lists too many pictures` | More than 32768. |
+| `assets.toml: the model <name> lists too many pictures` | More than 256. |
 | `assets.toml: the model <name> behaves like object kind <k>, which is not one of the game's (below 800)` | `behaves_like` must be one of the game's kinds. |
 | `assets.toml: the model <name>: sound <v> is past the game's sounds (0 to <n>)` | Also `fades_at <v> is past <n>`. |
 | `<key> is in a folder for added models and pictures, and the mod has no assets.toml` | A file in `models/` or `pictures/` with no `assets.toml`. |
@@ -369,6 +371,7 @@ call's name, for example `hud.frame`):
 | `stopped: <trap>` | The program trapped (an out-of-bounds access, an unreachable instruction, a stack overflow). |
 | `ran more instructions than a call may` | A call used more instructions than a call is given. |
 | `took too long (limit <n> ms)` | A call took longer than its time limit. |
+| `was stopped: <path> could not be read: <reason>` | A file the program asked for is there and could not be read (a file of the mod's `programs/` folder that is a link or too large, the player's saved copy of it, a damaged zip entry, a damaged packed file of the game). The call ends there: the program is never answered "not found" for such a file, so it cannot build or draw as if the file were missing. |
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
 
@@ -410,7 +413,7 @@ order is.
 | `it holds more than 32 MB` | And at most 32 MB (unpacked). A mod put in `mods` by hand has no total size limit (texture packs are large), only the bounds below. |
 | `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
 | `its files that decide play hold more than 256 MB` | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them. |
-| `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 1 MB for other text files of a mod. |
+| `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 32 MB for a stage's edit list and its lines file, 1 MB for other text files of a mod. |
 | `mod.toml: <list>: at most <n>` | More `depends` (32), `programs` (16), `hud_pieces`, `settings` or `files_if` (80) than allowed. |
 | `it needs the mod <id> (>= <v>), which is not installed: add that mod first` | Add the needed mod first. |
 | `it needs the mod <id> (>= <v>), but the version installed is <v2>` | Update the needed mod first. |

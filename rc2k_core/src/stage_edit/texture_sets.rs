@@ -198,8 +198,9 @@ impl TextureSets {
         })
     }
 
-    /// The file's text.
-    pub fn to_text(&self) -> String {
+    /// The file's text. An error is returned, never an empty text that would be written over the
+    /// player's file.
+    pub fn to_text(&self) -> Result<String, EditError> {
         let file = FileText {
             format: FORMAT,
             favourites: self.favourites.iter().map(ToString::to_string).collect(),
@@ -214,9 +215,10 @@ impl TextureSets {
         };
         let mut text =
             String::from("# The stage editor's favourite textures and collections of textures.\n");
-        // Serialising plain strings and numbers cannot fail.
-        text.push_str(&toml::to_string(&file).unwrap_or_default());
-        text
+        let body = toml::to_string(&file)
+            .map_err(|e| EditError::new(format!("the lists cannot be written as text: {e}")))?;
+        text.push_str(&body);
+        Ok(text)
     }
 
     pub fn is_favourite(&self, id: &TextureId) -> bool {
@@ -372,10 +374,10 @@ mod tests {
         sets.make_collection("Gravel and dust").unwrap();
         assert!(sets.add_to_collection(tarmac, &game(16)).unwrap());
         assert!(sets.add_to_collection(tarmac, &game(17)).unwrap());
-        let text = sets.to_text();
+        let text = sets.to_text().unwrap();
         assert_eq!(TextureSets::parse(&text).unwrap(), sets);
         assert_eq!(
-            TextureSets::parse(&TextureSets::default().to_text()).unwrap(),
+            TextureSets::parse(&TextureSets::default().to_text().unwrap()).unwrap(),
             TextureSets::default()
         );
     }
@@ -455,7 +457,7 @@ mod tests {
         });
         assert_eq!(shown, [(game(16), true), (modded(), false)]);
         // The file keeps it through a round trip.
-        let again = TextureSets::parse(&sets.to_text()).unwrap();
+        let again = TextureSets::parse(&sets.to_text().unwrap()).unwrap();
         assert_eq!(again.collections[c].textures.len(), 2);
     }
 }

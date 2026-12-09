@@ -1709,19 +1709,34 @@ fn go_to(editor: &mut Editor, snapshot: super::state::ApplySnapshot, message: &s
     editor.message = message.to_owned();
 }
 
+/// The stage could not be kept for the other history, so an Apply is neither taken back nor done
+/// again: both histories stay as they are and the player is told why.
+fn history_refused(editor: &mut Editor, what: &str, why: &str) {
+    let line = format!(
+        "the road line's Apply is not {what}: the stage as it is now cannot be kept ({why})"
+    );
+    crate::program_log::log(&format!("editor: {line}"));
+    editor.message = line;
+}
+
 /// Undo when the session has no step left: the road line's Apply before it, if there is one, is taken
-/// back (the stage as it was, with all its edits). False where there is none.
+/// back (the stage as it was, with all its edits). False where there is none. When the stage as it
+/// is now cannot be kept for Ctrl+Y, nothing is taken back and no history is lost.
 pub(super) fn undo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some() {
+    if editor.rebase.is_some() || editor.apply_undo.is_empty() {
         return false;
     }
+    let now = match snapshot_of(editor) {
+        Ok(now) => now,
+        Err(why) => {
+            history_refused(editor, "taken back", &why);
+            return true;
+        }
+    };
     let Some(before) = editor.apply_undo.pop() else {
         return false;
     };
-    match snapshot_of(editor) {
-        Ok(now) => editor.apply_redo.push(now),
-        Err(_) => editor.apply_redo.clear(),
-    }
+    editor.apply_redo.push(now);
     go_to(
         editor,
         before,
@@ -1730,18 +1745,23 @@ pub(super) fn undo_apply(editor: &mut Editor) -> bool {
     true
 }
 
-/// Redo when the session has no step to redo: the road line's Apply taken back is done again.
+/// Redo when the session has no step to redo: the road line's Apply taken back is done again. When
+/// the stage as it is now cannot be kept for Ctrl+Z, nothing is done again and no history is lost.
 pub(super) fn redo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some() || editor.session.steps() != 0 {
+    if editor.rebase.is_some() || editor.session.steps() != 0 || editor.apply_redo.is_empty() {
         return false;
     }
+    let now = match snapshot_of(editor) {
+        Ok(now) => now,
+        Err(why) => {
+            history_refused(editor, "done again", &why);
+            return true;
+        }
+    };
     let Some(after) = editor.apply_redo.pop() else {
         return false;
     };
-    match snapshot_of(editor) {
-        Ok(now) => editor.apply_undo.push(now),
-        Err(_) => editor.apply_undo.clear(),
-    }
+    editor.apply_undo.push(now);
     go_to(
         editor,
         after,

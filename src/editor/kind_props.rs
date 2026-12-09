@@ -339,25 +339,20 @@ pub(super) fn save(editor: &mut Editor) -> Option<String> {
     Some(lines.join("; "))
 }
 
-/// `text` written as the file `path`: first beside it and then moved into its place, so a failed
-/// save never leaves half a file, and nothing else is left in the mod's folder.
+/// `text` written as the file `path`, whole or not at all (`write_whole_atomic`), so a failed save
+/// never leaves half a file, and nothing else is left in the mod's folder.
 fn write_beside(path: &std::path::Path, text: &str) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
-    let temporary = path.with_file_name(name);
-    std::fs::write(&temporary, text).map_err(fail)?;
-    std::fs::rename(&temporary, path).map_err(|e| {
-        let _ = std::fs::remove_file(&temporary);
-        fail(e)
-    })
+    crate::files::write_file::write_whole_atomic(path, text.as_bytes())
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn write_model(id: &str, wanted: &Overrides) -> Result<(), String> {
     let (mod_id, name) = id.split_once('/').ok_or("an id without a slash")?;
     let opened = super::save::open_mod(mod_id)?;
     let path = opened.folder.join(FILE);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Measured before it is read: the mod's file is its author's, and may be of any size.
+    let text = super::save::read_text_limited(&path, rc2k_core::mods::MOST_TEXT_BYTES as u64)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     let written = rc2k_core::mods::added::set_model_props(&text, name, wanted)?;
     write_beside(&path, &written)?;
     super::save::set_wrote();

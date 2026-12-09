@@ -23,7 +23,7 @@ A game built from the source has its `mods` folder filled with the [sample mods]
 
 ## 2. Make the folder and the manifest
 
-A mod's folder is named by its id: lower-case letters, digits, `_` and `-`, at most 32 characters.
+A mod's folder is named by its id: lower-case letters, digits, `_` and `-`, at most 32 characters, and not a Windows device name such as `con` or `nul`.
 
 ```
 mods/

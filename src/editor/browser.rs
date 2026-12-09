@@ -247,15 +247,13 @@ impl Browser {
                 .to_owned();
             return;
         }
-        let path = sets_path();
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        if let Err(e) = std::fs::write(&temporary, self.sets.to_text())
-            .and_then(|()| std::fs::rename(&temporary, &path))
-        {
-            crate::program_log::log(&format!("editor: var/rc2k_texture_sets.toml: {e}"));
-            self.note = format!("the lists were not written: {e}");
+        let written = self.sets.to_text().map_err(|e| e.0).and_then(|text| {
+            crate::files::write_file::write_whole_atomic(&sets_path(), text.as_bytes())
+                .map_err(|e| e.to_string())
+        });
+        if let Err(why) = written {
+            crate::program_log::log(&format!("editor: var/rc2k_texture_sets.toml: {why}"));
+            self.note = format!("the lists were not written: {why}");
         }
     }
 

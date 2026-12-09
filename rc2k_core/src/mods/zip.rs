@@ -78,7 +78,9 @@ pub fn find_end(tail: &[u8], archive_len: u64) -> Result<End, String> {
     }
     // The directory ends where its end record begins: a record that is only text in the
     // comment of another one (and says where a directory lies elsewhere) does not.
-    let record_at = archive_len - (tail.len() - at) as u64;
+    let record_at = archive_len
+        .checked_sub((tail.len() - at) as u64)
+        .ok_or_else(|| bad("shorter than its own end"))?;
     if u64::from(from) + u64::from(len) != record_at {
         return Err(bad("its directory does not end at its end record"));
     }
@@ -480,6 +482,15 @@ mod tests {
         assert!(find_end(&cut, cut.len() as u64).is_err());
         let plain = build(&[("a", b"hello", false)], 0, b"a comment");
         assert!(read_all(&plain).is_ok());
+    }
+
+    /// A tail said to be longer than the archive it ends is refused, not a subtraction that wraps.
+    #[test]
+    fn a_tail_longer_than_the_archive_is_refused() {
+        let empty = build(&[], 0, b"");
+        assert!(find_end(&empty, empty.len() as u64).is_ok());
+        let why = find_end(&empty, empty.len() as u64 - 1).unwrap_err();
+        assert!(why.contains("shorter"), "{why}");
     }
 
     #[test]

@@ -34,6 +34,15 @@ impl Files for OneFile {
     }
 }
 
+/// A game whose every file is there and cannot be read.
+struct NoLeave;
+
+impl Files for NoLeave {
+    fn load(&mut self, _: &str, _: u64) -> Result<Vec<u8>, FileError> {
+        Err(FileError::Failed("permission denied".into()))
+    }
+}
+
 /// The handlers' list a program registers: the course builder, as the block `rc2k_init` answers.
 const HANDLERS: &str =
     r#"(data (i32.const 2048) "RC2P\01\00\00\00\81\00\04\00\00\00\01\00\00\00")"#;
@@ -154,6 +163,45 @@ fn a_program_that_registers_a_handler_the_game_has_not_is_refused() {
         panic!("not refused")
     };
     assert!(why.contains("99"), "{why}");
+}
+
+/// A program that treats "not found" as "nothing there" (as the connected builder does with its
+/// saved joins) is not let work on when the file is there and cannot be read: the call ends with
+/// the file and the reason, for a read and for a size alike.
+#[test]
+fn a_file_that_cannot_be_read_ends_the_call_with_the_reason() {
+    // Answers well whatever the read or the size said.
+    let reading = "(drop (call $read (local.get $in) (local.get $len) (i64.const 0) (i32.const 16384) (i32.const 4096)))
+      (i32.store (local.get $out) (i32.const 2048))
+      (i32.store offset=4 (local.get $out) (i32.const 18))
+      (i32.const 0)";
+    let sizing = "(drop (call $size (local.get $in) (local.get $len)))
+      (i32.store (local.get $out) (i32.const 2048))
+      (i32.store offset=4 (local.get $out) (i32.const 18))
+      (i32.const 0)";
+    for call in [reading, sizing] {
+        let wasm = module(INIT_OK, call, "");
+        // A file that is not there is the program's to deal with.
+        run(&wasm, b"programs/joins.toml", quick()).unwrap();
+        let host = Host::new(Box::new(NoLeave), Arc::new(Control::new()));
+        let mut instance = Interpreter::new()
+            .instantiate(&wasm, 1, host, quick())
+            .unwrap();
+        instance.init().unwrap();
+        let why = instance
+            .call(Kind::CourseBuilder, b"programs/joins.toml")
+            .unwrap_err();
+        assert_eq!(
+            why,
+            ProgramError::Unreadable(
+                "programs/joins.toml could not be read: permission denied".into()
+            )
+        );
+        assert_eq!(
+            why.to_string(),
+            "was stopped: programs/joins.toml could not be read: permission denied"
+        );
+    }
 }
 
 #[test]

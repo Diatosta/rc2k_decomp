@@ -104,15 +104,13 @@ impl PresetPanel {
                 .to_owned();
             return;
         }
-        let path = path();
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        if let Err(e) = std::fs::write(&temporary, loaded.file.to_text())
-            .and_then(|()| std::fs::rename(&temporary, &path))
-        {
-            crate::program_log::log(&format!("editor: var/rc2k_wall_presets.toml: {e}"));
-            self.note = format!("the presets were not written: {e}");
+        let written = loaded.file.to_text().map_err(|e| e.0).and_then(|text| {
+            crate::files::write_file::write_whole_atomic(&path(), text.as_bytes())
+                .map_err(|e| e.to_string())
+        });
+        if let Err(why) = written {
+            crate::program_log::log(&format!("editor: var/rc2k_wall_presets.toml: {why}"));
+            self.note = format!("the presets were not written: {why}");
         }
     }
 }
