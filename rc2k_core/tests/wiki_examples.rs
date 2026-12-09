@@ -1,0 +1,273 @@
+//! The wiki's example files are read by the game's own readers.
+//!
+//! A page of the wiki marks an example with a comment on the line before its fence:
+//!
+//! ```text
+//! <!-- example: rally mod=sample_rally id=mixed -->
+//! ```
+//!
+//! followed by a block fenced as `toml`. The word after `example:` is the kind of file (the table
+//! in `KINDS`), the `key=value` pairs what its reader needs to know besides the text. Every block
+//! fenced as `toml` in the wiki has a mark, so an example cannot be added without being read here;
+//! a part of a file, which no reader would take alone, is marked `part` and only read as TOML is
+//! where it can stand alone (`part` blocks may be cut off rows of a table).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rc2k_core::mods::added::{Added, Assets};
+use rc2k_core::mods::id::ModId;
+use rc2k_core::mods::manifest::Manifest;
+use rc2k_core::mods::rally::Rally;
+use rc2k_core::mods::rally_records::RecordsFile;
+use rc2k_core::mods::sections::SectionsDef;
+use rc2k_core::mods::setting_values::Saved;
+use rc2k_core::mods::stage::StageDef;
+use rc2k_core::race::car_def::CarFile;
+use rc2k_core::stage_edit::edits::EditList;
+
+/// The kinds of example a mark may name, with what each is read as.
+const KINDS: &[(&str, &str)] = &[
+    ("manifest", "a mod's `mod.toml`"),
+    ("rally", "a mod's `rallies/<id>.toml` (`mod=`, `id=`)"),
+    ("stage", "a mod's `stages/<id>/stage.toml` (`mod=`, `id=`)"),
+    ("sections", "a stage's `sections.toml` (`id=`)"),
+    (
+        "edits",
+        "an edit list, `cdat00c.edit.toml` (`assets=` the mod of an `assets` example of the page)",
+    ),
+    (
+        "assets",
+        "a mod's `assets.toml` (`mod=`, `files=` its models and pictures, with commas)",
+    ),
+    (
+        "car",
+        "a mod's `cars/<name>.toml` (`name=` the file's name without `.toml`)",
+    ),
+    ("values", "the players' `var/rc2k_mod_settings.toml`"),
+    ("records", "the mods' records file, `var/rc2k_mods.toml`"),
+    (
+        "toml",
+        "a whole file no reader of `rc2k_core` owns: read as TOML",
+    ),
+    (
+        "part",
+        "a part of a file, shown beside the whole one: not read",
+    ),
+];
+
+const MARK: &str = "<!-- example:";
+const FENCE: &str = "```toml";
+
+/// One marked block of a page.
+struct Example {
+    page: String,
+    /// The line of the mark, from 1.
+    line: usize,
+    kind: String,
+    args: BTreeMap<String, String>,
+    text: String,
+}
+
+impl Example {
+    fn at(&self) -> String {
+        format!("{}:{} ({})", self.page, self.line, self.kind)
+    }
+
+    fn arg(&self, key: &str) -> Result<&str, String> {
+        self.args
+            .get(key)
+            .map(String::as_str)
+            .ok_or_else(|| format!("the mark has no `{key}=`"))
+    }
+
+    fn mod_id(&self) -> Result<ModId, String> {
+        let text = self.arg("mod")?;
+        ModId::new(text).map_err(|e| format!("`mod={text}`: {e:?}"))
+    }
+}
+
+fn wiki_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../wiki")
+}
+
+/// The marked examples of `text`, the page `page`, and the lines of the `toml` fences that have no
+/// mark.
+fn examples_of(page: &str, text: &str) -> (Vec<Example>, Vec<usize>) {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut found, mut unmarked) = (Vec::new(), Vec::new());
+    let mut pending: Option<(usize, String, BTreeMap<String, String>)> = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i].trim();
+        if let Some(rest) = line.strip_prefix(MARK) {
+            let rest = rest.trim_end_matches("-->").trim();
+            let mut words = rest.split_whitespace();
+            let kind = words.next().unwrap_or_default().to_owned();
+            let args = words
+                .filter_map(|w| w.split_once('='))
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+            pending = Some((i + 1, kind, args));
+        } else if line == FENCE {
+            let start = i + 1;
+            let mut end = start;
+            while end < lines.len() && lines[end].trim() != "```" {
+                end += 1;
+            }
+            // A block inside a list is indented: the indent of the fence is taken off each line.
+            let indent = lines[i].len() - lines[i].trim_start().len();
+            let body: Vec<&str> = lines[start..end]
+                .iter()
+                .map(|l| l.get(indent..).unwrap_or(l.trim_start()))
+                .collect();
+            match pending.take() {
+                Some((line, kind, args)) => found.push(Example {
+                    page: page.to_owned(),
+                    line,
+                    kind,
+                    args,
+                    text: body.join("\n") + "\n",
+                }),
+                None => unmarked.push(i + 1),
+            }
+            i = end;
+        } else if !line.is_empty() {
+            // A mark belongs to the fence right after it (blank lines apart).
+            pending = None;
+        }
+        i += 1;
+    }
+    (found, unmarked)
+}
+
+/// Reads `example` with its reader; the reason when the reader refuses it or the mark is wrong.
+fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result<(), String> {
+    let text = example.text.as_str();
+    match example.kind.as_str() {
+        "manifest" => Manifest::parse(text).map(drop),
+        "rally" => Rally::parse(&example.mod_id()?, example.arg("id")?, text).map(drop),
+        "stage" => StageDef::parse(&example.mod_id()?, example.arg("id")?, text).map(drop),
+        "sections" => SectionsDef::parse(example.arg("id")?, text).map(drop),
+        "edits" => {
+            let assets = match example.args.get("assets") {
+                None => Assets::default(),
+                Some(owner) => assets_of_page.get(owner).cloned().ok_or_else(|| {
+                    format!("`assets={owner}`: the page has no `assets` example with `mod={owner}`")
+                })?,
+            };
+            EditList::parse_with(text, &assets)
+                .map(drop)
+                .map_err(|e| e.to_string())
+        }
+        "assets" => assets_example(example).map(drop),
+        "car" => CarFile::parse(example.arg("name")?, text).map(drop),
+        "values" => Saved::parse(text).map(drop),
+        "records" => RecordsFile::parse(text).map(drop),
+        "toml" => text
+            .parse::<toml::Table>()
+            .map(drop)
+            .map_err(|e| e.to_string()),
+        "part" => Ok(()),
+        other => {
+            let known: Vec<&str> = KINDS.iter().map(|(name, _)| *name).collect();
+            Err(format!(
+                "`{other}` is not a kind of example ({})",
+                known.join(", ")
+            ))
+        }
+    }
+}
+
+/// The `assets.toml` of an `assets` example, read for the mod and the files its mark names.
+fn assets_example(example: &Example) -> Result<(ModId, Added), String> {
+    let id = example.mod_id()?;
+    let files: Vec<&str> = example.arg("files")?.split(',').collect();
+    let added = Added::parse(&id, &example.text, &files)?;
+    Ok((id, added))
+}
+
+/// The numbered assets each `assets` example of a page gives, by its mod: what an edit list of the
+/// page that names `mod/id` is read against.
+fn assets_by_mod(examples: &[Example]) -> BTreeMap<String, Assets> {
+    let mut by_mod = BTreeMap::new();
+    for example in examples.iter().filter(|e| e.kind == "assets") {
+        // A refused example is reported by `check`.
+        if let Ok((id, added)) = assets_example(example)
+            && let Ok(assets) = Assets::build(&[(&id, &added)])
+        {
+            by_mod.insert(id.as_str().to_owned(), assets);
+        }
+    }
+    by_mod
+}
+
+#[test]
+fn every_example_of_the_wiki_is_read_by_its_reader() {
+    let mut pages: Vec<PathBuf> = fs::read_dir(wiki_folder())
+        .expect("the wiki's folder is beside the crate")
+        .map(|entry| entry.expect("a folder entry").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "md"))
+        .collect();
+    pages.sort();
+
+    let (mut problems, mut read, mut by_kind) = (Vec::new(), 0usize, BTreeMap::new());
+    for path in &pages {
+        let page = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = fs::read_to_string(path).expect("a page is text");
+        let (examples, unmarked) = examples_of(&page, &text);
+        for line in unmarked {
+            problems.push(format!(
+                "{page}:{line}: a `toml` block with no `{MARK} <kind> -->` mark before it"
+            ));
+        }
+        let assets = assets_by_mod(&examples);
+        for example in &examples {
+            match check(example, &assets) {
+                Ok(()) => {
+                    read += 1;
+                    *by_kind.entry(example.kind.clone()).or_insert(0usize) += 1;
+                }
+                Err(why) => problems.push(format!("{}: {why}", example.at())),
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} of the wiki's examples are not what the game reads:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+    // The pages of the modding section hold far more than this; a count this low means the marks
+    // were not found at all.
+    assert!(read >= 20, "only {read} examples were found: {by_kind:?}");
+    for kind in [
+        "manifest", "rally", "stage", "sections", "edits", "assets", "car",
+    ] {
+        assert!(
+            by_kind.contains_key(kind),
+            "the wiki has no example of the kind `{kind}`: {by_kind:?}"
+        );
+    }
+}
+
+#[test]
+fn a_mark_and_its_block_are_found_and_an_unmarked_block_is_named() {
+    let page = "text\n<!-- example: rally mod=m id=r -->\n\n```toml\nname = \"x\"\n```\n\n- item\n  ```toml\n  a = 1\n  ```\n";
+    let (examples, unmarked) = examples_of("Page.md", page);
+    assert_eq!(examples.len(), 1);
+    assert_eq!(examples[0].kind, "rally");
+    assert_eq!(examples[0].line, 2);
+    assert_eq!(examples[0].arg("id"), Ok("r"));
+    assert_eq!(examples[0].text, "name = \"x\"\n");
+    assert_eq!(unmarked, vec![9]);
+}
+
+#[test]
+fn an_example_the_reader_refuses_is_reported_with_its_reason() {
+    let page = "<!-- example: rally mod=m id=r -->\n```toml\nname = \"One stage\"\n[[stage]]\ncourse = 41\n```\n";
+    let (examples, _) = examples_of("Page.md", page);
+    let why = check(&examples[0], &BTreeMap::new()).expect_err("a rally of one stage is refused");
+    assert!(why.contains("6 stages"), "{why}");
+}

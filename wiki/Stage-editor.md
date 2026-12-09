@@ -1,6 +1,6 @@
 # Stage editor
 
-*Category: Getting started*
+*Category: [Modding](Modding)*
 
 The stage editor opens one of the game's stages with the car on the start line, a free camera and
 no race: no clock, no computer drivers, no results, and none of the race's HUD (countdown, clock,
@@ -11,6 +11,9 @@ those faces gone, those points moved, those faces and walls added and those text
 mod off, or with no mod, it loads as the game has it, byte for byte. It can also make a **new stage** into a
 mod, flat ground with a straight road or a copy of a stage, and open and save the stages a mod has, as whole
 courses ([New stages](#new-stages)).
+
+This page is the manual of the tool. The files it writes (the stage folder, `stage.toml`, the edit list, sections)
+are described on [Stages of a mod](Mod-stages).
 
 The editor's steps are taking faces and objects away, moving faces and corners, adding faces
 and walls, changing textures, and new stages. The editor is part of the builds that have the
@@ -38,6 +41,8 @@ program builds (the connected rally's join editor). A mode that has a command on
 
 The editor lays its windows out as Blender does, inside the game's window (800 by 600 as well as wide ones):
 
+### The item panel
+
 - **The Item panel on the right** (N shows and hides it). Its top section, "Item", has the selection's coordinates, typed in
   place: for one corner its x, y (up) and z, for several corners their centre (a change moves them all by it); several selected faces have no one position, so the section only says how many they are.
   A value is taken when the field is left (Enter, Tab or a click elsewhere) and is one step of the session, with undo.
@@ -50,6 +55,9 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   the browser (the faces' places are not typed). Then
   "Light" (below), "Textures" (the
   [texture browser](#the-texture-browser)), the options of the tool that is up, and the stage of a mod with the new stage form.
+
+### The shelf, the status bar and the rest
+
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
@@ -75,8 +83,8 @@ The Tools panel shows the camera's place and the way it looks, live every frame 
 The windows keep to the size of the game's window: they start inside it, and a window dragged past an edge stops at the edge (it never shows outside, and does not jump back when it is let go); when the game's window was made smaller since, a window found outside it is brought inside and one larger than it is cut to it, and a display of another size puts them at their first places. Drag a window by its title to move it, and its edge to size it; the places
 are remembered with the debug window's own (`var/imgui.ini`). Each of the three has a close button, and N, T and F1 bring them back.
 
-1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
-   in force, then "new stage") and choose one.
+1. **Open it.** Press Enter on the "stage editor" row of the advanced options ([Opening it](#opening-it)) for the list of
+   stages (the game's, then those of the mods in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed (shown in the panel); the mouse wheel moves the camera forward and back along the view, a step a notch scaled by the speed; hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
 4. **Pick.** Click a face: the Item panel says what it is. A click without Shift or Ctrl picks that one item and lets go of the others (a face, or in corner mode a corner), Shift+click adds to the selection, dragging a box chooses every face inside it that faces the camera and is not hidden behind other faces; picking corners, a box picks every corner place inside it, those at a face's surface and those up to a metre behind it (Shift+drag adds the places not picked yet, Ctrl+drag takes places away, a plain drag starts the picks again; Escape or a right click gives the box up), the box (dragged any way) is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go; Alt+click again at the same place picks the next face under the cursor, Tab switches between picking faces and corners. **Ctrl+click picks a row** (as Blender's "pick shortest path"): with a face picked, Ctrl+click another face picks every face on the shortest way between the two over the edges faces share (the way is the one whose faces' centres lie nearest; faces taken away and hidden ones are not on it); with a corner picked, in corner mode, Ctrl+click another corner picks every corner on the shortest way between them along the edges of the faces. Shift+Ctrl+click adds the row to what is picked instead of replacing it. Nothing is picked, and the status line says why, when no row of shared edges joins the two (or no face or corner is under the click).
@@ -97,7 +105,8 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
 
 ## Opening it
 
-Options, Advanced, the first part: the last row, "stage editor". Enter (or the left or right key, or a tap) shows
+In the game's menus choose Options, then "advanced": the first page's last row is "stage editor" (the builds that have no
+editor have no such row). Enter (or the left or right key, or a tap) shows
 the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
 game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
 stages the mods in force have (`Flat (sample)`: the stage and its mod), then "new stage". The up and down keys, the
@@ -293,13 +302,21 @@ The same words and keys as the join editor's.
 | Ctrl+Shift+J | Opens the menu that merges two rows of picked corners in pairs (see Merging in pairs) |
 | Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step |
 
-**Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
+### Gaps
 
-**Overlaps.** Two drawn faces overlap when they face the same way, every corner of each lies within 5 cm of the other's plane (so they are nearly in one plane, at an angle of no more than about 11 degrees), and the part of the plane they share is at least a tenth of a square metre (a sliver along a shared edge is not counted); a quad is taken as its two triangles, and faces back to back (the two sides of a fence) are not looked at, as one of them is always culled. The game draws faces with a depth test, so two faces that close fight over each pixel, and which one shows can change with the camera. The pairs are found over the whole stage and found again after every edit while the overlay is on (the faces taken away and the hidden ones are left out); the ones within 90 m of the camera are drawn. "Pick overlapping faces" selects the upper face of every pair (the one with the higher number; the lower of a pair stays unless it is the upper of another), so that Delete takes them away in one undo step (while a mod's mode is open, at most 96 at a time, the most its program takes in one deletion: press the button again once they are gone). It works the same in a mod's mode and on a course a program built, which are the same image of faces.
+A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge (an upright face with an edge along the edge's line, within a quarter of a metre, that reaches at least 0.3 m lower; a face that only lies near it does not close it); an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
 
-**Corners at one place.** A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (two corners already at one place are refused). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
+### Overlaps
 
-**Merging corners.** With corners being picked, click the first corner, then Shift+click the second; both are marked on screen
+Two drawn faces overlap when they face the same way, every corner of each lies within 5 cm of the other's plane (so they are nearly in one plane, at an angle of no more than about 11 degrees), and the part of the plane they share is at least a tenth of a square metre (a sliver along a shared edge is not counted); a quad is taken as its two triangles, and faces back to back (the two sides of a fence) are not looked at, as one of them is always culled. The game draws faces with a depth test, so two faces that close fight over each pixel, and which one shows can change with the camera. The pairs are found over the whole stage and found again after every edit while the overlay is on (the faces taken away and the hidden ones are left out); the ones within 90 m of the camera are drawn. "Pick overlapping faces" selects the upper face of every pair (the one with the higher number; the lower of a pair stays unless it is the upper of another), so that Delete takes them away in one undo step (while a mod's mode is open, at most 96 at a time, the most its program takes in one deletion: press the button again once they are gone). It works the same in a mod's mode and on a course a program built, which are the same image of faces.
+
+### Corners at one place
+
+A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (two corners already at one place are refused). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
+
+### Merging corners
+
+With corners being picked, click the first corner, then Shift+click the second; both are marked on screen
 and numbered 1 and 2 (a plain click picks that corner alone, Shift+click adds more corners, numbered on). Ctrl+J opens a small menu at the mouse: "At first" (the corner picked first), "At last" (the one picked last) and
 "At middle" (the centre of the corners picked; halfway for two) say where the merged corner goes. Escape or a click outside closes it. The choice is one step of the session
 (one undo): all the points move to the merged place, and every face that uses either of them follows, so the faces meet
@@ -307,7 +324,9 @@ exactly there. (The points stay points of the course, at one place.) When all th
 and are the ends of their vertical edges (the end edges of walls), the whole edges are merged: tops together and feet
 together, whichever of their corners were picked. Corners that are one point are refused, with the reason.
 
-**Merging in pairs and collapsing a strip.** A leftover strip of faces between two rows of corners is taken away in one step instead of one Ctrl+J for each pair. *Merge in pairs* (Ctrl+Shift+J, or the button of the Edit section): pick the corners of both rows (a box does it; the order does not matter, the corner picked first says which row is "first") and choose "Onto the row picked first", "Onto the row picked second" or "To the middle": each corner of the first row meets the corner of the other row nearest it along the rows, and the faces left with no area are taken away, all one undo step. The rows must be of the same number of corners (an even number, four or more) and each corner's partner must be its nearest in the other row; otherwise the merge is refused with the reason. *Collapse the faces* (the button; the strip of faces picked first): each of the strip's shorter edges collapses ("Onto the top", "Onto the bottom" or "To the middle" of the edge) and the strip's faces are taken away, the faces beside it kept joined. The faces must be one strip (a face whose sides are as long as each other, or faces that do not close together, are refused). While the mouse is on the button or on a menu entry the pairs that would meet are drawn as lines in the view. In a mod's mode (the connected rally's join editor) the same buttons and keys make *Merge corners* and *Delete a face* entries of the document (as many pairs as the call's 64 queries allow (about 29 pairs)).
+### Merging in pairs and collapsing a strip
+
+A leftover strip of faces between two rows of corners is taken away in one step instead of one Ctrl+J for each pair. *Merge in pairs* (Ctrl+Shift+J, or the button of the Edit section): pick the corners of both rows (a box does it; the order does not matter, the corner picked first says which row is "first") and choose "Onto the row picked first", "Onto the row picked second" or "To the middle": each corner of the first row meets the corner of the other row nearest it along the rows, and the faces left with no area are taken away, all one undo step. The rows must be of the same number of corners (an even number, four or more) and each corner's partner must be its nearest in the other row; otherwise the merge is refused with the reason. *Collapse the faces* (the button; the strip of faces picked first): each of the strip's shorter edges collapses ("Onto the top", "Onto the bottom" or "To the middle" of the edge) and the strip's faces are taken away, the faces beside it kept joined. The faces must be one strip (a face whose sides are as long as each other, or faces that do not close together, are refused). While the mouse is on the button or on a menu entry the pairs that would meet are drawn as lines in the view. In a mod's mode (the connected rally's join editor) the same buttons and keys make *Merge corners* and *Delete a face* entries of the document (as many pairs as the call's 64 queries allow (about 29 pairs)).
 
 ## Adding faces
 
@@ -332,9 +351,9 @@ it by a step (Darken, Lighten). A corner is a point, and every face that uses th
 the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
 are saved in the edit list as `[[light]]` tables, one for each face (`face`, `from`: the four lights the file has, `to`: the four it
 gets), checked against the file as a look is; a list without any is read as before. In a mod's mode that builds the course the mode has its own
-entry kind (see [Mod programs](Mod-programs#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
+entry kind (see [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
-**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Mod-programs#the-connected-rallys-join-editor) has the entries.
+**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor) has the entries.
 
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
@@ -652,7 +671,7 @@ the corners; and **Remove picture over it**, which takes the second picture and 
 opacity of the fourth corner shares its byte with the face's direction flags, so it can be a few below what is asked (249 at
 most). Each is one undo step. They are saved as `[[change]]` entries (`second_texture`, and `second_kind`, the face's own turn) and `[[opacity]]` entries of the
 [edit list](#the-edit-list); in a course a mod's program builds they are made by the program's mode (the connected rally's join
-editor keeps them as entries of its document: [Mod programs](Mod-programs#the-connected-rallys-join-editor)).
+editor keeps them as entries of its document: [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor)).
 
 ## Textures and surfaces
 
@@ -704,7 +723,7 @@ used as they are); its tint comes with it.
 
 **Your own picture.** In a stage of a mod, choose a texture in the browser (the new one is to be like it: its surface), open "By number, or
 from a file", type the name of a PCX or PNG file in "Picture file" (a path, or a file inside the mod's folder, at most 256 x 256 pixels; the **Choose...** button under the box picks it with the system's file picker) and press "Add it as a texture".
-The picture is made a PCX in the stage's folder (`stages/<name>/tx0902.pcx`, 0904 ... up to 0988: [a stage's own pictures](Mods)), the texture
+The picture is made a PCX in the stage's folder (`stages/<name>/tx0902.pcx`, 0904 ... up to 0988: [a stage's own pictures](Mod-stages#the-stages-own-pictures)), the texture
 is the whole picture, and it is listed as the next texture. The stage has to be saved in the mod first (a new stage is, as it is made).
 
 **What is saved.** "Save the stage" writes the course in the plain format whenever every texture of its faces is below 256
@@ -756,36 +775,23 @@ points moved, faces and points added, looks changed. A point added for a face th
 out of the saved list (the others numbered anew), and a face that uses a texture the stage's table has no entry
 for is refused when saved and when the stage loads.
 
-If several mods hold an edit list for the same stage they are all applied, in the mods' order,
-as long as no two of them change the same thing: every face number and point number is the stage
-file's own, so lists that touch different faces and points give the same stage whichever comes
-first. A mod whose list takes away a face, or moves a point, that an earlier mod's list already
-does is **refused whole** at start, with the reason on the Mods page and in the Console ("its edit
-list of stage 41 and the mod a's both take away face 12 ..."): there is no silent first-wins. The same
-holds for a face whose look two lists both change, and for two lists that both **add** faces or points (the
-added ones are numbered after the file's own, so two lists that add would number them alike): the later mod
-is refused. A list that adds can sit beside lists that only take away, move or change. The
-editor itself starts from the list of the one mod it saves into.
+If several mods hold an edit list for the same stage they are all applied in the mods' order; a mod whose list changes
+what an earlier one's does is refused, with the reason on the mods page. The rules are in
+[Several mods](Mod-stages#several-mods). The editor itself starts from the list of the one mod it saves into. The
+mod's `mod.toml` that the editor makes, and what it writes where, are in
+[What the stage editor writes into a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod).
 
 ## New stages
 
-A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod holds
+A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod holds its `stage.toml`, its course
+(`cdat00c`) and, optionally, its settings, route map, sections and pictures ([the folder](Mod-stages#the-stage-folder)).
+The new stage is driven **as its base stage**: only the course is the mod's. A stage of a mod is raced from a
+[rally of the mod](Mod-rallies-and-cars) that names it (`stage = "name"`, or `stage = "mod:name"` for another mod's),
+or opened again in the editor (the stage choice lists the stages of the mods after the game's courses,
+`mod:name (41)`). The files are part of the mod's fingerprint: a replay made on the stage says so, and the replay checker
+names the stage.
 
-| File | What it is |
-| --- | --- |
-| `stage.toml` | `name = "Flat Test"` (what the stage is called, at most 28 plain ASCII characters) and `base = 41`, one of the game's 36 stages. |
-| `cdat00c` | The course, unpacked, in the game's own file format ([Course files](Course-files)). |
-| `localdat` | (Optional.) Settings laid over the base stage's, as `srclvls/levelNN/localdat` is. |
-
-The new stage is driven **as its base stage**: its texts, map (unless the stage has its own `map.sq`, as a road line's stage does), pictures, co-driver, class times, light, fog,
-sky, textures and objects (`localdat`) are the base stage's, and only the course is the mod's. A
-stage of a mod is raced from a [rally of the mod](Mods#rallies-made-of-the-games-stages) that names it
-(`stage = "name"`, or `stage = "mod:name"` for another mod's), or opened again in the editor (the stage choice
-lists the stages of the mods after the game's courses, `mod:name (41)`). The files are the mod's data
-files, so they belong to its fingerprint: a replay or a saved game made on the stage is played back only with the
-same stage, and a replay made on one says so (the replay checker names the stage).
-
-**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
+**Making one.** Choose "new stage" in the list of stages ([Opening it](#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
@@ -800,15 +806,13 @@ The stage is written into the mod (a mod that is not there is made, off until it
 on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
 stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
 
-**What a saved stage must be.** The course must be one the game can run: a course file of up to 15 MB
-(the room a file has; a course that is larger is refused with the reason),
-both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a chain of at least two and at most
-24576 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
-is refused whole at start, naming the file, when its stage is not.
+**What a saved stage must be.** The course must be one the game can run: both routes, a first checkpoint and a chain,
+a timed place on each, every texture in the table, a size within the game's room. The rules and the refusals are in
+[the course](Mod-stages#cdat00c-the-course); the mod is refused whole at start, naming the file, when its stage is not.
 
 ### Stage details
 
-The Tools window's **Stage details** button (under "Extras") opens a window with what a stage of a mod sets itself over its base stage's, kept in its `stage.toml` ([Mods](Mods#a-stages-manifest)):
+The Tools window's **Stage details** button (under "Extras") opens a window with what a stage of a mod sets itself over its base stage's, kept in its `stage.toml` ([the keys and ranges](Mod-stages#stagetoml)):
 
 - **Description**: the stage page's text (up to 400 characters, shown on the page in at most five lines; the box wraps its lines and is as tall as those five); left empty, the base stage's.
 - **Length** in metres (100 to 500000; the page shows it in the player's units), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
@@ -852,8 +856,8 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   reason when it is not a mod's or an installed mod (folder or archive) has it. Ctrl+S makes the mod (as the shelf's mod is made) and saves
   the sections into it, and the mod then appears in the list. Saving into a new mod is allowed while another mod in force gives the stage
   sections: the race reads the first in force and leaves the later one out until the other is switched off.
-- **Saving** (Ctrl+S) writes `sections.toml` and the look files (`<name>.look`, a copy of the stage's own settings
-  with the look's fields) into the stage's folder, which the race reads as it reads a hand-written file; a stage with no
+- **Saving** (Ctrl+S) writes `sections.toml` and the look files into the stage's folder, which the race reads as it
+  reads a hand-written file ([the files](Mod-stages#sections), [the format](Course-sections)); a stage with no
   sections (one section with the stage's own look) has neither file. A stage of the game is edited as an
   edit list: its sections are saved beside the list in the mod's folder (`srclvls/level<NN>/sections.toml` and the looks),
   and the race plays them on that stage while the mod is on (off, the stage's own look); they are opened again with the
@@ -863,108 +867,12 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
 
 ## The edit list
 
-`srclvls/levelNN/cdat00c.edit.toml` in the mod (`NN` the stage's two digits), beside where the
-stage's own course file is read from:
-
-```toml
-format = 1
-stage = 41
-
-[[remove]]
-face = 40775
-kind = 8
-
-[[remove]]               # an object: its marker's type byte 255 with the object it stands for
-face = 40805
-kind = 255
-object = 25
-
-[[move]]
-point = 8123
-from = [99877888, 3247276, 90234880]
-to = [99877888, 3378348, 90234880]
-
-[[light]]                # a face's four corner lights, checked by the lights the file has
-face = 40763
-from = [255, 255, 255, 255]
-to = [255, 120, 255, 255]
-
-[[opacity]]              # a face's second picture's opacity at its four corners (0 clear .. 255 full), checked by the file's
-face = 40763
-from = [0, 0, 0, 0]
-to = [0, 100, 255, 249]
-
-[[change]]               # a face's look, checked by the look the file has
-face = 40763
-from = { kind = 4, texture = 85, switches = 0, second_kind = 3, second_texture = 0 }
-to = { kind = 4, texture = 8, switches = 2048, second_kind = 3, second_texture = 0 }
-
-file_faces = 41502       # when the list adds: the file's own counts
-file_points = 47185
-
-[[add_point]]            # numbered 47185, 47186 ...
-place = [99910409, 3533108, 90123741]
-
-[[add_face]]             # numbered 41502, 41503 ...
-points = [47185, 47186, 1610, 46367]   # four corners; a triangle names its third corner twice
-lights = [255, 255, 255, 255]
-fog = [0, 0, 0, 0]
-back_lights = [255, 255, 255, 255]
-back_fog = [0, 0, 0, 0]
-[add_face.look]
-kind = 12                # bit 3: two-sided
-texture = 85
-switches = 128
-second_kind = 3
-second_texture = 0
-
-[[object_slot]]          # the stage's table of objects: this slot holds this object kind
-slot = 12
-kind = 205
-
-[[object_skin]]          # a place of the stage's picture lists, left empty by the stage, given a picture
-texture_kind = 18
-picture = 311
-
-[[texture]]              # a texture of the stage's own, numbered 256, 257 ... in the order of the entries: the game's kind 10020
-kind = 10020             # with its info record (128 bytes in hexadecimal) changed to lay the picture another way
-record = "0000ffff..."
-```
-
-`face` is the face's number in the course file (as the game or the mod's own `cdat00c` holds it),
-`kind` its first byte, which is how the list refuses a stage it was not written for: a face that is
-not there, whose first byte differs, or that is not a drawn face refuses the whole list, and the
-stage does not load (the game goes back to the menus and the reason is in `rc2k.log`). `point` is a
-point's number in the course file and `from` its place there (x, y, z as the file's 16.16 whole
-numbers: 65536 is one unit, y is up, x and z may be negative), the same kind of check: a point that
-is not there, or not at `from`, refuses the list. `to` is where it goes. A list with `[[move]]` only,
-or `[[remove]]` only, is as good. A marker's entry also names the object (`object`), as the
-face's first byte alone does not tell objects apart. `[[change]]` checks the face's whole look (type
-byte, texture, switches, the second triangle's type and texture) as the file has it and refuses the list when
-another look is there. An `[[add_face]]` that has a `marker` (the record's 64 bytes in hexadecimal) is an object: its record is an
-object's (first byte 255, second byte a slot), its first corner is the point it stands at, and it has no look; a new object is
-a copy of the record of an object of its kind that stands in a stage of the game, with its slot, its point, its turn (byte 8) and its
-ground face (the dword at byte 60) set. `[[object_slot]]` makes a slot of the stage's table of objects hold an object kind (a slot from 2 to
-55, a kind from 1 to 9999; the stage's own table is `LOCALDAT`'s), and `[[object_skin]]` puts a picture (1 to 3999) in the place of the stage's
-picture lists that texture kind has (the first list's kinds 0 to 51, the second's 64 to 111, the third's 128 to 134), when the stage leaves
-the place empty (a place with a picture keeps it). `[[texture]]` makes a texture of the stage's own (numbered from 256 in the entries' order, at most 768; a look may name it; its kind's picture is loaded with the stage; two lists that both have such entries overlap and the later mod is refused): the Picture section of the Item panel makes them. `[[object_picture]]` lists a picture the stage loads besides its own (the pictures an added object's model names outright: a face whose texture word has bit 16 set takes the picture of that number, as the trees' do; at most 60). A list that has any of these makes the stage load from an extended course file
-made with them; two lists that set one slot to different kinds, or one place to different pictures, overlap and the later mod is refused. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
-the list's order; a corner names the file's points or the added ones. A list that adds names the counts of the file it
-is for (`file_faces`, `file_points`) and refuses a stage whose file has other counts (a mod that replaced the stage's
-file); an added face must be a drawn face (type byte below 16) with corners at different points that are there. The file is
-in the course area of a mod, so it counts in the mod's fingerprint: a replay made with it is played
-back only with the same edit.
-
-A `[[line]]` (the Lines tool's) keeps a line: `id`, `kind` (`"wall"`, `"poles"` or `"road"`), the settings of the kind (a road: `road`, `verge` and `ground` (looks), `half_width`, `verge_width`, `split_every` in millimetres; a wall: `texture`, `height`,
-`spacing`, `thickness` and `top_texture` in millimetres or texture numbers, `solid`, `snap`, `reach`, `stands` and `more` (the layers above the first); poles: `object` (the object kind), `spacing`, `offset`, `turn`, `across`), its `points` (`x`, `z` in whole millimetres,
-`height` in millimetres when fixed, `smooth`, `gap`: the line is cut before the point), `tie` (`road`, `side`, `from`, `to`, `distance` in millimetres: the road line a wall or pole line is tied to), the faces it made as `owned` runs (first number, count) with a `hashes` string (eight hexadecimal
-digits of check number a face), `kept` (faces edited by hand that were kept), `replaced` (the stage's own faces a solid fence cut and took away) and `made_for` (a number of the points and settings the faces are of).
-A game or an older program that does not know `[[line]]` refuses the file; the line's faces themselves are plain `[[add_face]]`s. The line is only data for the editor: the game builds nothing from it.
-
-The list is applied as the course file is read, before the game takes it apart: the points are
-added, the faces added, the looks changed, the points moved, the faces taken out, the cells' records rebuilt (a face belongs to the cell of its first
-corner, a point to its own) and the faces' and points' numbers made anew, so the route's markers keep
-to their faces. A stage with no list is not touched.
+What the editor saves for one of the game's stages is an **edit list**: the file `srclvls/levelNN/cdat00c.edit.toml` of
+the mod, applied as the stage's course is read. Its tables, keys, limits, refusals and a complete example are on
+[the edit list](Mod-stages#the-edit-list) of [Stages of a mod](Mod-stages); the rules of several mods' lists for one
+stage are in [Several mods](Mod-stages#several-mods). The list is applied before the game takes the course apart (the
+points added, the faces added, the looks changed, the points moved, the faces taken out, the cells' records rebuilt), so
+the route's markers keep to their faces. A stage with no list is not touched.
 
 Code: `rc2k_core/src/stage_edit/` (the rules: the course file in lists, the edit list, undo and redo,
 several mods' lists put together (`merge`), the move handle's geometry (`handle`), the gamepad's

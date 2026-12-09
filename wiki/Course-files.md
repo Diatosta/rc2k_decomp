@@ -23,7 +23,7 @@ File names are matched without regard to case.
 The file is packed with the scheme on [Packed files (.SQ)](Packed-files-SQ). Everything
 below describes the unpacked bytes. (If an unpacked copy exists at
 `srclvls\LEVELnn\CDAT00C`, the game reads that instead. A [mod](Mods) may add a whole stage of its own (`stages/<name>/cdat00c`, the same file, [Stage editor](Stage-editor#new-stages)) or an edit list beside it,
-`srclvls\LEVELnn\CDAT00C.EDIT.TOML`, which takes faces away, moves points, changes faces' looks and adds faces and points as the course loads: [Stage editor](Stage-editor).)
+`srclvls\LEVELnn\CDAT00C.EDIT.TOML`, which takes faces away, moves points, changes faces' looks and adds faces and points as the course loads: [the edit list](Mod-stages#the-edit-list).)
 
 ### Overall layout
 
@@ -240,7 +240,7 @@ and each may be there once:
 | `PICS` | A u32 count (at most 60) and that many picture numbers (1 to `0xF9F`, each once): the pictures the stage loads besides those its `LOCALDAT` lists. The game puts each that is not listed in the first free place of the stage's first two picture lists (a free place is 0 or -1) before the stage's textures are set up; a stage with no free place left is refused. |
 | `TINF` | A u32 count, then for each a u32 (which of the textures in `TKND`, counting from 0, in rising order) and `0x80` bytes: the texture's own record as [`TEXTINFO`](Object-and-texture-tables) has it (corners, surface kinds of its four cells ...). A texture without one takes the record of its kind from the game's `TEXTINFO`; a picture of a stage's own has none there. Bytes `0x30` .. `0x37` of a record may hold the picture's own place (u16 least u, least v, most u, most v), the window its coordinates wrap in; 0 in the game's records (the whole page repeats). |
 | `OBJS` | A u32 count (at most 256) and for each a u32 slot (2 to 55) and a u32 object kind (1 to 9999): the slots of the stage's table of objects (`LOCALDAT` `0x0500`) made to hold that kind when the stage loads, over what `LOCALDAT` has. Each slot once. |
-| `SKIN` | A u32 count (at most 256) and for each a u32 texture kind (0 to 51, 64 to 111 or 128 to 134: the kinds the three picture lists of `LOCALDAT` give a place) and a u32 picture number (1 to `0xF9F`): the picture is put in that kind's place when the place is empty (0 or -1), before the pictures are set up; a place with a picture keeps it. Each kind once. |
+| `SKIN` | A u32 count (at most 256) and for each a u32 texture kind (0 to 51, 64 to 111 or 128 to 135: the kinds the three picture lists of `LOCALDAT` give a place) and a u32 picture number (1 to `0xF9F`): the picture is put in that kind's place when the place is empty (0 or -1), before the pictures are set up; a place with a picture keeps it. Each kind once. |
 | `TANI` | A u32 count (that of `TKND`), then for each texture a tint (u32), a speed (u16, 0 for none, at most 255, as the stage's table of speeds) and eight frames (u16 each): the textures shown in turn, any of the stage's, past 255 or not. Written only when a texture has a tint or an animation. |
 
 A section the program does not know, one met twice, one cut short, bytes after the last section, an animation naming a
@@ -250,7 +250,7 @@ The byte `0x26` was chosen because no drawn face of the game's own 36 stages use
 course stays in the game's own layout and every reader finds a face's texture in the face. A marker face keeps its check
 byte there and is read as before. The textures past 255 are animated and tinted as the others, from `TANI` (the stage's own
 256 by the tables of `LOCALDAT`). Their pictures are the stage's lists' or the ones `PICS` adds: a texture from another game
-stage names that stage's picture, a picture of the stage's own is a [`tx<number>.pcx` in the stage's folder](Mods#a-stages-own-pictures).
+stage names that stage's picture, a picture of the stage's own is a [`tx<number>.pcx` in the stage's folder](Mod-stages#the-stages-own-pictures).
 
 ## A made-up example
 
