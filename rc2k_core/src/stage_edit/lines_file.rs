@@ -67,6 +67,8 @@ pub fn write(
 /// The lines a file holds and the marks of the entries each made. Refused, in words: text that is
 /// not TOML, a file of another format, edits that do not read.
 pub fn read(text: &str, assets: &Assets) -> Result<(Vec<Line>, Built), EditError> {
+    crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the lines file")
+        .map_err(EditError::new)?;
     let table: toml::Table = text
         .parse()
         .map_err(|e: toml::de::Error| EditError::new(format!("is not TOML: {e}")))?;

@@ -48,6 +48,23 @@ pub fn identity(path: &Path) -> Option<Identity> {
     })
 }
 
+/// The bytes of the picture file at `path`, after its size on the disk and (for a PNG) the size its
+/// header declares have been checked: a file that is too large, or a tiny one that declares a
+/// huge picture, is refused before anything is read or made for it.
+pub fn read_picture(path: &Path) -> Result<Vec<u8>, Invalid> {
+    let unreadable = |_| Invalid("a picture file that cannot be read");
+    let bytes = std::fs::metadata(path).map_err(unreadable)?.len();
+    if bytes > big_picture::MOST_PICTURE_FILE_BYTES {
+        return Err(Invalid("a picture file larger than the game takes"));
+    }
+    if let Some(head) = head_of(path)
+        && head.starts_with(&rc2k_core::gfx::png::SIGNATURE)
+    {
+        big_picture::check_png_header(&head)?;
+    }
+    std::fs::read(path).map_err(unreadable)
+}
+
 /// The first bytes of the file at `path`.
 pub fn head_of(path: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
@@ -201,8 +218,7 @@ fn warm(job: &Job) {
     };
     // Nothing is made for a file the game cannot take; it says so when it asks.
     let _ = copy_for(&key, || {
-        let bytes =
-            std::fs::read(&job.png).map_err(|_| Invalid("a picture file that cannot be read"))?;
+        let bytes = read_picture(&job.png)?;
         make_copy(&bytes, target, None)
     });
 }
@@ -322,6 +338,34 @@ pub fn start_warming() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture file is measured and its header looked at before it is read: a huge file, and a
+    /// small PNG that declares an enormous picture, are refused.
+    #[test]
+    fn a_picture_file_too_large_or_declaring_too_much_is_refused_before_it_is_read() {
+        let dir = std::env::temp_dir().join(format!("rc2k_read_picture_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = dir.join("ok.png");
+        std::fs::write(&ok, rc2k_core::gfx::png_write::encode_rgb(2, 2, &[7; 12])).unwrap();
+        assert!(read_picture(&ok).is_ok());
+        let mut bomb = rc2k_core::gfx::png::SIGNATURE.to_vec();
+        bomb.extend(13u32.to_be_bytes());
+        bomb.extend(b"IHDR");
+        bomb.extend(40_000u32.to_be_bytes());
+        bomb.extend(40_000u32.to_be_bytes());
+        bomb.extend([8, 6, 0, 0, 0]);
+        let declared = dir.join("declared.png");
+        std::fs::write(&declared, &bomb).unwrap();
+        assert!(read_picture(&declared).is_err());
+        let large = dir.join("large.png");
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(big_picture::MOST_PICTURE_FILE_BYTES + 1)
+            .unwrap();
+        assert!(read_picture(&large).is_err());
+        assert!(read_picture(&dir.join("missing.png")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A copy is the picture shrunk to the target, with its own size told; a picture with no
     /// alpha of its own takes the mask's.

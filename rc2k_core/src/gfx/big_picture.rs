@@ -107,6 +107,20 @@ fn be(bytes: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
+/// The most bytes of a picture file read whole (a PNG that large holds a picture the game's
+/// pixel limit already bounds; this stops a file read before its header is looked at).
+pub const MOST_PICTURE_FILE_BYTES: u64 = 256 << 20;
+
+/// An empty list with room for `count` pixels, or why the room cannot be had (a picture of
+/// the size the limits allow can still be more than a 32-bit program can hold).
+fn pixel_room(count: usize) -> Result<Vec<u32>, Invalid> {
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(count)
+        .map_err(|_| Invalid("a picture too large for the memory there is"))?;
+    Ok(pixels)
+}
+
 fn checked_pixels(width: u32, height: u32) -> Result<usize, Invalid> {
     if width == 0 || height == 0 {
         return Err(Invalid("a picture without width or height"));
@@ -316,7 +330,7 @@ pub fn decode_png(file: &[u8]) -> Result<BigPicture, Invalid> {
     };
     // A PNG without alpha is keyed as a PCX is: magenta is the picture's transparent colour.
     let opaque = transparency.is_empty();
-    let mut pixels = Vec::with_capacity(count);
+    let mut pixels = pixel_room(count)?;
     for row in raw.chunks_exact(stride) {
         let row = &row[1..];
         match colour_type {
@@ -422,7 +436,7 @@ pub fn decode_pcx(file: &[u8]) -> Result<BigPicture, Invalid> {
             raw.push(byte);
         }
     }
-    let mut pixels = Vec::with_capacity(count);
+    let mut pixels = pixel_room(count)?;
     for y in 0..height {
         let row = &raw[y * line * planes..(y + 1) * line * planes];
         for x in 0..width {

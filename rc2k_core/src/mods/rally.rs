@@ -579,6 +579,7 @@ impl Rally {
         let file = format!("{FOLDER}{id}{ENDING}");
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the rally's name: {e}")))?;
+        super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
         let raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.name.trim().to_owned();

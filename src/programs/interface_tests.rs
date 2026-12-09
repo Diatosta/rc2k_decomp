@@ -203,7 +203,7 @@ fn spec(id: &str, wasm: Vec<u8>) -> Spec {
         hash: Digest::of(&wasm),
         load: Box::new(move || Ok(wasm.clone())),
         world: 0,
-        files: || Box::new(NoFiles),
+        files: Box::new(|| Box::new(NoFiles)),
         watch: None,
         // The manifest of the tests' mods lists the piece their programs register, if any (its
         // name is in the module's registration data).

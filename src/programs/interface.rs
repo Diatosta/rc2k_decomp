@@ -75,7 +75,7 @@ pub(crate) struct Spec {
     /// from that world).
     pub world: u64,
     /// Where its reads come from.
-    pub files: fn() -> Box<dyn Files>,
+    pub files: Box<dyn Fn() -> Box<dyn Files> + Send>,
     /// The file to watch for changes (a developer's reload), if it is a plain file.
     pub watch: Option<PathBuf>,
     /// The HUD pieces the mod's manifest lists: the program registers a `hud.frame` handler for

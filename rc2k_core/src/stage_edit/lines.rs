@@ -40,6 +40,11 @@ pub const MOST_HEIGHT: i32 = 20_000;
 pub const MOST_OFFSET: i32 = 100_000;
 /// The most samples (posts, poles) a line may make.
 pub const MOST_SAMPLES: usize = 60_000;
+/// The furthest a point of a line may lie from the stage's origin on either axis, in millimetres
+/// (the stages are a few kilometres across; a file's point further away is a mistake or an attack).
+pub const MOST_DISTANCE: i32 = 50_000_000;
+/// The most samples the curve makes along one segment or arc (a longer one is sampled more coarsely).
+const MOST_SEGMENT_STEPS: usize = 4096;
 /// How far apart the curve is first sampled, in metres.
 const CURVE_STEP: f64 = 0.25;
 /// How far apart the line is sampled for cutting the ground, in metres.
@@ -535,6 +540,14 @@ impl Line {
                 self.label()
             ));
         }
+        if let Some(p) = self.points.iter().find(|p| out_of_reach(p)) {
+            return Some(format!(
+                "{}: the point at {} mm, {} mm is further than {MOST_DISTANCE} mm from the origin",
+                self.label(),
+                p.x,
+                p.z
+            ));
+        }
         if let Some(spacing) = self.spec.spacing()
             && !(LEAST_SPACING..=MOST_SPACING).contains(&spacing)
         {
@@ -754,6 +767,12 @@ fn catmull(p: [[f64; 2]; 4], s: f64) -> [f64; 2] {
     mix(b1, b2, (t2 - t) / (t2 - t1), (t - t1) / (t2 - t1))
 }
 
+/// Whether a point lies further from the origin than `MOST_DISTANCE`.
+fn out_of_reach(p: &LinePoint) -> bool {
+    p.x.unsigned_abs() > MOST_DISTANCE.unsigned_abs()
+        || p.z.unsigned_abs() > MOST_DISTANCE.unsigned_abs()
+}
+
 /// The points of a line as a fine polyline: straight between corners, curved through smooth points.
 /// Points on top of each other count once.
 pub fn curve(points: &[LinePoint]) -> Vec<[f64; 2]> {
@@ -785,7 +804,7 @@ pub fn curve_tagged(points: &[LinePoint]) -> (Vec<[f64; 2]>, Vec<usize>) {
             mix(p2, p1, 2.0, -1.0)
         };
         let chord = distance(p1, p2);
-        let steps = ((chord / CURVE_STEP).ceil() as usize).max(1);
+        let steps = ((chord / CURVE_STEP).ceil() as usize).clamp(1, MOST_SEGMENT_STEPS);
         for k in 1..steps {
             out.push(catmull([p0, p1, p2, p3], k as f64 / steps as f64));
             tags.push(n1);
@@ -912,7 +931,8 @@ fn with_fillets(places: &[Place]) -> Vec<Place> {
             continue;
         };
         let first = portable::atan2(f.from[1] - f.centre[1], f.from[0] - f.centre[0]);
-        let steps = ((f.radius * f.sweep.abs() / CURVE_STEP).ceil() as usize).max(2);
+        let steps =
+            ((f.radius * f.sweep.abs() / CURVE_STEP).ceil() as usize).clamp(2, MOST_SEGMENT_STEPS);
         for k in 0..=steps {
             let at = if k == 0 {
                 f.from
@@ -1908,6 +1928,7 @@ impl LineText {
                 self.hashes.len()
             )));
         }
+        let kept: std::collections::HashSet<u32> = self.kept.iter().copied().collect();
         let mut owned = Vec::with_capacity(count as usize);
         let mut digits = self.hashes.as_bytes().chunks(8);
         for &(first, n) in &self.owned {
@@ -1931,13 +1952,19 @@ impl LineText {
                 owned.push(Owned {
                     face,
                     hash,
-                    kept: self.kept.contains(&face),
+                    kept: kept.contains(&face),
                 });
             }
         }
         if self.points.len() > MOST_POINTS {
             return Err(EditError::new(format!(
                 "the edit list's line {} has more than {MOST_POINTS} points",
+                self.id
+            )));
+        }
+        if self.points.iter().any(out_of_reach) {
+            return Err(EditError::new(format!(
+                "the edit list's line {} has a point further than {MOST_DISTANCE} mm from the origin",
                 self.id
             )));
         }
@@ -1970,6 +1997,18 @@ mod tests {
         );
         line.points = points.iter().map(|&(x, z)| LinePoint::new(x, z)).collect();
         line
+    }
+
+    #[test]
+    fn a_far_point_is_refused_and_a_long_segment_samples_coarsely() {
+        let far = line(&[(0, 0), (i32::MAX, i32::MAX)]);
+        assert!(far.problem().unwrap().contains("further"));
+        let mut ok = line(&[(0, 0), (MOST_DISTANCE, MOST_DISTANCE)]);
+        assert!(ok.problem().is_none());
+        // 70 km at a step of 0.25 m would be 280 000 samples; the segment is capped.
+        assert!(curve(&ok.points).len() <= MOST_SEGMENT_STEPS + 1);
+        ok.points[1].smooth = true;
+        assert!(curve(&ok.points).len() <= MOST_SEGMENT_STEPS + 1);
     }
 
     #[test]
@@ -2357,7 +2396,7 @@ mod tests {
             .sum();
         assert!((pieces - cut).abs() < 1.0e-3, "{pieces} against {cut}");
         // Off the ground it is refused with the place.
-        let off = line(&[(900_000_000, 0), (900_008_000, 0)]);
+        let off = line(&[(40_000_000, 0), (40_008_000, 0)]);
         assert!(
             build_wall(&off, &f, &ground, &image, &all, &none)
                 .unwrap_err()

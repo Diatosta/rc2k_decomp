@@ -87,6 +87,11 @@ impl ModId {
     /// The id `text` names.
     pub fn new(text: &str) -> Result<Self, BadName> {
         checked(text, Kind::ModId)?;
+        if super::overlay::is_device_name(text) {
+            return Err(BadName(
+                "an id cannot be a Windows device name (`con`, `nul`, `com1`...)",
+            ));
+        }
         Ok(Self(text.to_owned()))
     }
 
@@ -165,6 +170,14 @@ mod tests {
                 .too_long_message()
                 .contains(&MOST_NAME_LEN.to_string())
         );
+    }
+
+    #[test]
+    fn a_windows_device_name_is_not_an_id() {
+        for bad in ["con", "nul", "aux", "prn", "com1", "lpt9"] {
+            assert!(ModId::new(bad).is_err(), "{bad}");
+        }
+        assert!(ModId::new("com10").is_ok());
     }
 
     #[test]

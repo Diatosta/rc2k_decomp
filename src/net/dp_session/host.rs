@@ -258,6 +258,10 @@ impl Session {
                         let Some(id) = r.str() else { break };
                         ids.push(id);
                     }
+                    // A list cut short is a broken frame: the machine is let go, nothing is sent.
+                    if ids.len() != count as usize {
+                        break;
+                    }
                     self.send_mods(machine, ids);
                 }
                 // A kind this host does not know is passed over.

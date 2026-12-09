@@ -22,6 +22,34 @@ impl Files for GameFiles {
     }
 }
 
+/// The files a mod's interface program reads: its own `programs/` files from its own mod only, any
+/// other allowed key as the game would open it.
+pub struct ModFiles {
+    own: crate::mods::OwnReader,
+}
+
+impl ModFiles {
+    pub fn new(own: crate::mods::OwnReader) -> Self {
+        Self { own }
+    }
+}
+
+impl Files for ModFiles {
+    fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+        if !key.starts_with(OWN_FOLDER) {
+            return GameFiles.load(key, most);
+        }
+        let bytes = (self.own)(key).map_err(|_| FileError::NotFound)?;
+        if bytes.len() as u64 > most {
+            return Err(FileError::TooBig);
+        }
+        Ok(bytes)
+    }
+}
+
+/// The folder of a mod's own program files.
+pub const OWN_FOLDER: &str = "programs/";
+
 /// The whole file the game would open as `key`.
 fn load_whole(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
     let game_path = key.replace('/', "\\");
@@ -94,6 +122,22 @@ fn load_unpacked(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program's own `programs/` files come from its own mod's reader, measured against what it
+    /// may read, and never from the game's files in force.
+    #[test]
+    fn a_programs_own_files_come_from_its_own_reader() {
+        let mut files = ModFiles::new(Box::new(|key| {
+            if key == "programs/data" {
+                Ok(vec![1, 2, 3])
+            } else {
+                Err("none".to_owned())
+            }
+        }));
+        assert_eq!(files.load("programs/data", 10), Ok(vec![1, 2, 3]));
+        assert_eq!(files.load("programs/data", 2), Err(FileError::TooBig));
+        assert_eq!(files.load("programs/other", 10), Err(FileError::NotFound));
+    }
     use rc2k_core::mods::id::ModId;
     use rc2k_core::mods::overlay::Overlay;
 

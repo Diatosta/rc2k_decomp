@@ -103,6 +103,7 @@ A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin 
 | `the files <a> and <b> differ only in case: the game cannot tell them apart` | Two files whose names differ only by capitals. The game looks files up without case. |
 | `folders more than 16 deep` | Folders nested deeper than 16 levels. |
 | `<path> is a link or another special file, which a mod cannot hold` | A symbolic link or a device in a folder mod. Copy the real file. |
+| `the file <path> has a character a game file name cannot have ...` (device names) | Also a part named like a Windows device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`), with or without an extension; a mod id may not be one either. |
 | `the name <name> is not text` | A file name that is not valid text. |
 | `the folder <path> cannot be listed: <reason>` | The system refused to list a folder (a permission, a broken folder). |
 | `the file <path> cannot be read: <reason>` | The file exists but could not be read. |
@@ -120,6 +121,8 @@ A zip is read in place ([Packaging a mod](Packaging-a-mod)). Entries stored or d
 | `not a usable zip archive: in several parts` | A split archive. Make one file. |
 | `not a usable zip archive: in the 64-bit form, which is not read` | The zip64 form (more than 65534 entries or 4 GB). Pack fewer or smaller files. |
 | `not a usable zip archive: its directory is past its end` | The zip is damaged. |
+| `not a usable zip archive: its end record is not at its end` / `... its directory does not end at its end record` | Bytes after the comment, or an end record inside the comment. Repack. |
+| `the file <name> reaches into or past the directory` / `the stored file <name> has two lengths` | The entry's sizes do not fit the archive. The zip is damaged or made on purpose. |
 | `not a usable zip archive: a directory entry is broken` | The zip is damaged. |
 | `not a usable zip archive: cut short` | The zip is damaged. |
 | `not a usable zip archive: a file is in the 64-bit form, which is not read` | An entry too big for the ordinary form. |
@@ -404,7 +407,11 @@ order is.
 | `it is not a mod: the zip file has no readable mod.toml at its top (<reason>)` | Also `the folder has no readable mod.toml at its top`. The zip holds a folder that holds the mod, or none. |
 | `mod.toml is not right: <manifest message>` | The manifest is refused. |
 | `it holds more than 2048 files` | A mod added from the page holds at most 2048 files. |
-| `it holds more than 32 MB` | And at most 32 MB (unpacked). |
+| `it holds more than 32 MB` | And at most 32 MB (unpacked). A mod put in `mods` by hand has no total size limit (texture packs are large), only the bounds below. |
+| `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
+| `its files that decide play hold more than 256 MB` | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them. |
+| `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 1 MB for other text files of a mod. |
+| `mod.toml: <list>: at most <n>` | More `depends` (32), `programs` (16), `hud_pieces`, `settings` or `files_if` (80) than allowed. |
 | `it needs the mod <id> (>= <v>), which is not installed: add that mod first` | Add the needed mod first. |
 | `it needs the mod <id> (>= <v>), but the version installed is <v2>` | Update the needed mod first. |
 | `copying into <folder> failed: <reason>` | The copy to the mods folder failed (no room, no permission). |

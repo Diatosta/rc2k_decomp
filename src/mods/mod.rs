@@ -906,6 +906,77 @@ fn module_loader(
 /// Reads files of a mod's own folder (or archive): what a course builder's `programs/` keys are.
 pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send>;
 
+/// Where the mod's own files are read from, so as to make a reader of them for each program run.
+#[derive(Clone)]
+struct OwnPlace {
+    id: String,
+    archive: Option<scan::Archive>,
+    /// The mod's folder, when it is not an archive.
+    root: Option<std::path::PathBuf>,
+}
+
+impl OwnPlace {
+    /// The mod's own file `key`. What the player's editor saved for an archive mod stands before
+    /// the archive's file of that name; a saved file that cannot be read is an error, never the
+    /// archive's file in its place. A folder's file is measured, and refused when it is a link or
+    /// too large, before it is read.
+    fn read(&self, key: &str) -> Result<Vec<u8>, String> {
+        if let Some(archive) = &self.archive {
+            return match store::read(&self.id, key)? {
+                Some(saved) => Ok(saved),
+                None => archive.read(key.as_bytes()),
+            };
+        }
+        let root = self.root.as_ref().ok_or("the mods folder is not known")?;
+        let path = root.join(key);
+        let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+        let meta = std::fs::symlink_metadata(&path).map_err(fail)?;
+        if !meta.is_file() {
+            return Err(format!("{} is not a plain file", path.display()));
+        }
+        if meta.len() > rc2k_core::programs::limits::MAX_FILE_BYTES {
+            return Err(format!(
+                "{} is larger than a program may read",
+                path.display()
+            ));
+        }
+        std::fs::read(&path).map_err(fail)
+    }
+
+    fn reader(&self) -> OwnReader {
+        let place = self.clone();
+        Box::new(move |key| place.read(key))
+    }
+}
+
+/// The place of `folder`'s own files.
+fn own_place(folder: &Folder) -> Result<OwnPlace, String> {
+    let root = if folder.archive.is_some() {
+        None
+    } else {
+        let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
+            .map(|root| {
+                let mut path = crate::files::host_path(&root);
+                if !folder.under.is_empty() {
+                    path.push(&folder.under);
+                }
+                path.push(&folder.id);
+                path
+            })
+            .map_err(|_| "the mods folder is not known".to_owned())?;
+        Some(root)
+    };
+    Ok(OwnPlace {
+        id: folder.id.clone(),
+        archive: folder.archive.clone(),
+        root,
+    })
+}
+
+fn own_reader(folder: &Folder) -> Result<OwnReader, String> {
+    own_place(folder).map(|place| place.reader())
+}
+
 /// A mod's course builder, ready to run: its module, the API it was built for and the reader of
 /// the mod's own files.
 pub struct BuilderProgram {
@@ -962,32 +1033,7 @@ pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {
             program.file
         ));
     }
-    let own: OwnReader = match folder.archive.clone() {
-        // What the player's editor saved for the mod stands before the mod's own file of that name.
-        Some(archive) => {
-            let id = folder.id.clone();
-            Box::new(move |key| match store::read(&id, key) {
-                Ok(Some(saved)) => Ok(saved),
-                Ok(None) | Err(_) => archive.read(key.as_bytes()),
-            })
-        }
-        None => {
-            let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
-                .map(|root| {
-                    let mut path = crate::files::host_path(&root);
-                    if !folder.under.is_empty() {
-                        path.push(&folder.under);
-                    }
-                    path.push(&folder.id);
-                    path
-                })
-                .map_err(|_| "the mods folder is not known".to_owned())?;
-            Box::new(move |key| {
-                let path = root.join(key);
-                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
-            })
-        }
-    };
+    let own = own_reader(folder)?;
     Ok(BuilderProgram {
         module,
         api: program.api,
@@ -1020,12 +1066,18 @@ fn interface_specs(
         let Ok(accepted) = &folder.result else {
             continue;
         };
+        // A mod's program reads its own `programs/` files from its own mod, not from whichever mod
+        // in force holds that name first.
+        let Ok(place) = own_place(folder) else {
+            continue;
+        };
         for program in accepted
             .programs
             .iter()
             .filter(|p| p.kind == rc2k_program::kind::Kind::Interface)
         {
             let (load, watch) = module_loader(folder, &program.file);
+            let place = place.clone();
             specs.push(crate::programs::interface::Spec {
                 mod_id: id.clone(),
                 mod_name: accepted.manifest.name.clone(),
@@ -1034,7 +1086,9 @@ fn interface_specs(
                 hash: program.hash,
                 load,
                 world,
-                files: || Box::new(crate::programs::game_files::GameFiles),
+                files: Box::new(move || {
+                    Box::new(crate::programs::game_files::ModFiles::new(place.reader()))
+                }),
                 watch,
                 pieces: accepted
                     .manifest
@@ -2136,6 +2190,34 @@ pub(crate) fn set_state_for_test(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A folder mod's own files are plain files within the size a program may read: a link (made
+    /// after the scan) or a file too large is refused before a byte is read.
+    #[test]
+    fn a_folder_mods_own_file_is_measured_and_a_link_refused() {
+        let dir = std::env::temp_dir().join(format!("rc2k_own_place_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("programs")).unwrap();
+        std::fs::write(dir.join("programs/data"), b"abc").unwrap();
+        std::fs::File::create(dir.join("programs/big"))
+            .unwrap()
+            .set_len(rc2k_core::programs::limits::MAX_FILE_BYTES + 1)
+            .unwrap();
+        let place = OwnPlace {
+            id: "m".to_owned(),
+            archive: None,
+            root: Some(dir.clone()),
+        };
+        assert_eq!(place.read("programs/data"), Ok(b"abc".to_vec()));
+        assert!(place.read("programs/big").unwrap_err().contains("larger"));
+        assert!(place.read("programs/missing").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("programs/data"), dir.join("programs/link"))
+                .unwrap();
+            assert!(place.read("programs/link").unwrap_err().contains("plain"));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     use rc2k_core::mods::assess::{Found, assess};
     use rc2k_core::mods::fingerprint::Fingerprint;
 

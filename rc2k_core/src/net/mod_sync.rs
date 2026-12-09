@@ -476,6 +476,30 @@ mod tests {
         }
     }
 
+    /// The largest offer a host of this game can make is one a machine reads: the limit is
+    /// made from what the encoder can write.
+    #[test]
+    fn the_largest_offer_is_within_the_limit_a_machine_reads() {
+        let long = |n: usize, c: char| c.to_string().repeat(n);
+        let mods = (0..MODS_MOST)
+            .map(|n| {
+                let mut r = record(&format!("{}{n:02}", long(id::MOST_ID_LEN - 2, 'm')), 1, &[]);
+                r.settings = (0..SETTINGS_MOST)
+                    .map(|k| {
+                        (
+                            format!("{}{k}", long(id::MOST_NAME_LEN - 1, 's')),
+                            long(VALUE_LEN_MOST, 'v'),
+                        )
+                    })
+                    .collect();
+                offered(r, 1)
+            })
+            .collect();
+        let bytes = Offer { mods }.encode();
+        assert!(bytes.len() <= OFFER_BYTES_MOST, "{} bytes", bytes.len());
+        assert!(Offer::decode(&bytes).is_ok());
+    }
+
     #[test]
     fn an_offer_round_trips() {
         let offer = offer();

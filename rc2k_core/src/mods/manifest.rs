@@ -157,7 +157,12 @@ pub struct LegacyImport {
 
 impl RawLegacyImport {
     fn checked(self) -> Result<LegacyImport, String> {
-        let bad = |why: &str| format!("mod.toml: legacy_import: `{}`: {why}", self.from);
+        let bad = |why: &str| {
+            format!(
+                "mod.toml: legacy_import: `{}`: {why}",
+                super::clip(&self.from)
+            )
+        };
         let Some(file) = self.from.strip_prefix("var/") else {
             return Err(bad(
                 "the file is one of the game's `var` folder: `var/<name>`",
@@ -253,7 +258,7 @@ pub const MOST_HUD_PIECES: usize = crate::options::advanced::ROW_SLOTS / HUD_ROW
 
 impl RawHudPiece {
     fn checked(self) -> Result<HudPieceDef, String> {
-        let bad = |why: &str| format!("mod.toml: hud_pieces: `{}`: {why}", self.id);
+        let bad = |why: &str| format!("mod.toml: hud_pieces: `{}`: {why}", super::clip(&self.id));
         crate::programs::interface::text::check_id("piece id", &self.id, MOST_PIECE_ID_BYTES)
             .map_err(|e| bad(&e.to_string()))?;
         plain(&self.name, "hud_pieces name")?;
@@ -300,7 +305,7 @@ impl RawHudPiece {
 
 impl RawProgram {
     fn checked(self) -> Result<ProgramDef, String> {
-        let bad = |why: &str| format!("mod.toml: programs: `{}`: {why}", self.file);
+        let bad = |why: &str| format!("mod.toml: programs: `{}`: {why}", super::clip(&self.file));
         let file = checked_key(&self.file).map_err(|e| bad(&e.to_string()))?;
         if !file.ends_with(".wasm") {
             return Err(bad("a program's file ends with .wasm"));
@@ -415,11 +420,15 @@ impl Manifest {
     }
 }
 
+/// The most mods a mod may need, programs it may hold.
+pub const MOST_DEPENDS: usize = 32;
+pub const MOST_PROGRAMS: usize = 16;
+
 /// The longest name, author and description kept (a page shows them in a line).
 pub const MOST_TEXT_LEN: usize = 200;
 
 /// Control characters have no place in a name shown on a page or written to a log.
-fn plain(text: &str, field: &str) -> Result<(), String> {
+pub(super) fn plain(text: &str, field: &str) -> Result<(), String> {
     if text.trim().is_empty() {
         return Err(format!("`{field}` is empty"));
     }
@@ -437,8 +446,10 @@ fn plain(text: &str, field: &str) -> Result<(), String> {
 impl Manifest {
     /// The manifest `text` holds; the reason in words when it is not one this program accepts.
     pub fn parse(text: &str) -> Result<Manifest, String> {
+        super::check_text_size(text, super::MOST_MANIFEST_BYTES, "mod.toml")?;
         let raw: Raw = toml::from_str(text).map_err(|e| format!("mod.toml: {}", one_line(&e)))?;
-        let id = ModId::new(&raw.id).map_err(|e| format!("mod.toml: id `{}`: {e}", raw.id))?;
+        let id = ModId::new(&raw.id)
+            .map_err(|e| format!("mod.toml: id `{}`: {e}", super::clip(&raw.id)))?;
         plain(&raw.name, "name")?;
         plain(&raw.author, "author")?;
         if !raw.description.is_empty() {
@@ -450,10 +461,22 @@ impl Manifest {
             .map(|text| text.parse::<Requirement>())
             .transpose()
             .map_err(|e| format!("mod.toml: game: {e}"))?;
+        // Counts first: every list below is walked against itself or the mod's files.
+        for (count, most, what) in [
+            (raw.depends.len(), MOST_DEPENDS, "depends"),
+            (raw.programs.len(), MOST_PROGRAMS, "programs"),
+            (raw.hud_pieces.len(), MOST_HUD_PIECES, "hud_pieces"),
+            (raw.settings.len(), setting_def::MOST_SETTINGS, "settings"),
+            (raw.files_if.len(), setting_def::MOST_VARIANTS, "files_if"),
+        ] {
+            if count > most {
+                return Err(format!("mod.toml: {what}: at most {most}"));
+            }
+        }
         let mut depends = Vec::new();
         for (other, text) in &raw.depends {
-            let named =
-                ModId::new(other).map_err(|e| format!("mod.toml: depends: id `{other}`: {e}"))?;
+            let named = ModId::new(other)
+                .map_err(|e| format!("mod.toml: depends: id `{}`: {e}", super::clip(other)))?;
             if named == id {
                 return Err("mod.toml: depends: a mod cannot depend on itself".into());
             }

@@ -127,22 +127,26 @@ fn picture_png(file: &[u8]) -> Result<(), String> {
 /// never what a mod means.
 fn sound(head: &[u8]) -> Result<(), String> {
     let dword = |at: usize| {
-        head.get(at..at + 4)
+        head.get(at..at.checked_add(4)?)
             .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
     };
     let word = |at: usize| {
-        head.get(at..at + 2)
+        head.get(at..at.checked_add(2)?)
             .map(|b| u16::from_le_bytes([b[0], b[1]]))
     };
     if head.len() < 12 || head.get(..4) != Some(b"RIFF") || head.get(8..12) != Some(b"WAVE") {
         return Err("it is not a WAVE sound (the game would play it as raw samples)".into());
     }
-    let mut at = 12;
+    let mut at: usize = 12;
     loop {
-        let (Some(id), Some(length)) = (head.get(at..at + 4), dword(at + 4)) else {
+        // `at` is a file's chunk length added up: it may be anywhere in the address space.
+        let (Some(id), Some(length), Some(body)) = (
+            at.checked_add(4).and_then(|end| head.get(at..end)),
+            at.checked_add(4).and_then(dword),
+            at.checked_add(8),
+        ) else {
             return Err("no `fmt ` chunk in the first 4 KB".into());
         };
-        let body = at + 8;
         match id {
             b"fmt " => {
                 let (Some(tag), Some(channels), Some(bits)) =

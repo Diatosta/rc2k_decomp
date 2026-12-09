@@ -119,8 +119,11 @@ fn put_settings(records: &mut [ModRecord], text: &[u8]) -> Option<()> {
 /// The records of `bytes` (`to_bytes`'s); none when they are not whole and well made.
 pub fn from_bytes(bytes: &[u8]) -> Option<Vec<ModRecord>> {
     let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+    if count > MOST_RECORDS {
+        return None;
+    }
     let end = 4 + RECORD_LEN * count;
-    if count > MOST_RECORDS || bytes.len() < end {
+    if bytes.len() < end {
         return None;
     }
     let all_areas = Area::ALL.iter().fold(0, |bits, a| bits | a.bit());
