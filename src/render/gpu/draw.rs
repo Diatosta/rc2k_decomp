@@ -251,6 +251,13 @@ impl Gpu {
     /// draw the game's copy is given an upload of it.
     fn stage_big_pictures(&mut self, flush: &mut Flush) {
         self.flushes += 1;
+        // Every texture of this flush is noted as drawn before any picture is brought up: room
+        // made for one picture must never take a picture a later batch of the same flush draws.
+        for note in &flush.batches.textures {
+            if let Some(held) = self.flusher.textures.get_mut(&note.pixels) {
+                held.gpu.used = self.flushes;
+            }
+        }
         let mut big_sent = 0u64;
         for note in &flush.batches.textures {
             let wanted = if crate::render::hires::wanted() {
@@ -259,10 +266,11 @@ impl Gpu {
             } else {
                 None
             };
-            let held_big = self.flusher.textures.get_mut(&note.pixels).map(|held| {
-                held.gpu.used = self.flushes;
-                held.gpu.big
-            });
+            let held_big = self
+                .flusher
+                .textures
+                .get(&note.pixels)
+                .map(|held| held.gpu.big);
             let upload_at = |uploads: &[(TextureNote, Vec<u8>)]| {
                 uploads.iter().position(|(n, _)| n.pixels == note.pixels)
             };

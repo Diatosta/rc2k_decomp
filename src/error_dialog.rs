@@ -189,15 +189,44 @@ fn queue_item(item: Queued) {
 
 /// Whether `key` is new in this run.
 fn first_time(key: &str) -> bool {
-    static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut told = TOLD
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if told.iter().any(|k| k == key) {
-        return false;
+    static TOLD: Mutex<std::collections::BTreeSet<String>> =
+        Mutex::new(std::collections::BTreeSet::new());
+    TOLD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(key.to_string())
+}
+
+/// The player told that the picture `label` names (a mod's) cannot be held, and why: once for a
+/// picture, and for one mod only as many notices as `picture_loss` allows, then one that says
+/// the rest are in the log. From any thread.
+pub(super) fn notice_picture_lost(label: &str, reason: &str) {
+    use rc2k_core::gfx::picture_loss::{self, Telling, Told};
+    static TOLD: Mutex<Told> = Mutex::new(Told::new());
+    if !first_time(label) {
+        return;
     }
-    told.push(key.to_string());
-    true
+    let mod_id = picture_loss::mod_of(label);
+    let telling = TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .next(mod_id);
+    let with = match telling {
+        Telling::Picture => picture_loss::detail(label, reason),
+        Telling::Rest => picture_loss::detail(mod_id, picture_loss::REST_IN_LOG),
+        Telling::LogOnly => {
+            crate::program_log::log(&format!(
+                "notice (not shown, the mod has had its notices): {}",
+                picture_loss::detail(label, reason)
+            ));
+            return;
+        }
+    };
+    let id = rc2k_core::strings::own::id::MOD_PICTURE_LOST;
+    if OWNERS.with(Cell::get).is_some() {
+        notice(&text_with(id, &with));
+    } else {
+        notice_own_each_time(id, &with);
+    }
 }
 
 /// `notice`, once for each `key` in the run: a file that fails every time it is asked for (a

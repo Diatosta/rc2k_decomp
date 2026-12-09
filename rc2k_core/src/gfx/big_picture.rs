@@ -561,23 +561,42 @@ pub fn is_bigger(width: u32, height: u32, texture: (u32, u32)) -> bool {
 /// top-left corner (a dial of 128 x 128 in a texture of 256 x 256), so the big picture, at the
 /// same scale, takes the same share of a page as much bigger than itself as the texture is than
 /// the game's picture.
-pub fn page_size(file: (u32, u32), picture: (u32, u32), texture: (u32, u32)) -> (u32, u32) {
+///
+/// Refused when the page would be of more pixels than a picture may have (`MOST_PIXELS`): a small
+/// file of a large declared size over a picture in the corner of its texture would otherwise ask
+/// for a page many times the file's own size.
+pub fn page_size(
+    file: (u32, u32),
+    picture: (u32, u32),
+    texture: (u32, u32),
+) -> Result<(u32, u32), Invalid> {
     let scaled = |file: u32, picture: u32, texture: u32| {
-        (u64::from(file) * u64::from(texture)).div_ceil(u64::from(picture.max(1))) as u32
+        (u64::from(file) * u64::from(texture)).div_ceil(u64::from(picture.max(1)))
     };
-    (
-        scaled(file.0, picture.0, texture.0),
-        scaled(file.1, picture.1, texture.1),
-    )
+    let width = scaled(file.0, picture.0, texture.0);
+    let height = scaled(file.1, picture.1, texture.1);
+    match (u32::try_from(width), u32::try_from(height)) {
+        (Ok(width), Ok(height)) if u64::from(width) * u64::from(height) <= MOST_PIXELS => {
+            Ok((width, height))
+        }
+        _ => Err(Invalid(PAGE_TOO_LARGE)),
+    }
 }
 
+/// Why a big picture whose page is past `MOST_PIXELS` is refused.
+pub const PAGE_TOO_LARGE: &str =
+    "a picture that, at the scale of the game's own, needs a page of more pixels than are taken";
+
 /// `picture` put in the top-left corner of a page of `page` size (what the game leaves outside
-/// its picture in the texture is blank: transparent black).
-pub fn on_page(picture: BigPicture, page: (u32, u32)) -> BigPicture {
+/// its picture in the texture is blank: transparent black). Refused when the page is past the
+/// pixel limit or the memory for it cannot be had.
+pub fn on_page(picture: BigPicture, page: (u32, u32)) -> Result<BigPicture, Invalid> {
     if (picture.width, picture.height) == page {
-        return picture;
+        return Ok(picture);
     }
-    let mut pixels = vec![0u32; page.0 as usize * page.1 as usize];
+    let count = checked_pixels(page.0, page.1).map_err(|_| Invalid(PAGE_TOO_LARGE))?;
+    let mut pixels = pixel_room(count)?;
+    pixels.resize(count, 0u32);
     let width = picture.width.min(page.0) as usize;
     for (y, row) in picture
         .pixels
@@ -587,11 +606,11 @@ pub fn on_page(picture: BigPicture, page: (u32, u32)) -> BigPicture {
     {
         pixels[y * page.0 as usize..][..width].copy_from_slice(&row[..width]);
     }
-    BigPicture {
+    Ok(BigPicture {
         width: page.0,
         height: page.1,
         pixels,
-    }
+    })
 }
 
 /// A picture made into what the game keeps of a texture (`width` x `height`, its own size):
@@ -770,17 +789,52 @@ mod tests {
 
     #[test]
     fn a_picture_smaller_than_its_texture_sits_in_the_corner_of_a_scaled_page() {
-        assert_eq!(page_size((512, 512), (128, 128), (256, 256)), (1024, 1024));
-        assert_eq!(page_size((512, 512), (256, 256), (256, 256)), (512, 512));
-        assert_eq!(page_size((300, 100), (100, 50), (200, 50)), (600, 100));
+        assert_eq!(
+            page_size((512, 512), (128, 128), (256, 256)),
+            Ok((1024, 1024))
+        );
+        assert_eq!(
+            page_size((512, 512), (256, 256), (256, 256)),
+            Ok((512, 512))
+        );
+        assert_eq!(page_size((300, 100), (100, 50), (200, 50)), Ok((600, 100)));
         let picture = BigPicture {
             width: 2,
             height: 1,
             pixels: vec![7, 8],
         };
-        let page = on_page(picture, (3, 2));
+        let page = on_page(picture, (3, 2)).unwrap();
         assert_eq!((page.width, page.height), (3, 2));
         assert_eq!(page.pixels, [7, 8, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_page_of_more_pixels_than_a_picture_may_have_is_refused() {
+        // A file within the pixel limit over a picture in the corner of its texture: the page
+        // would be sixteen times the file.
+        assert_eq!(
+            page_size((8192, 8192), (64, 64), (256, 256)),
+            Err(Invalid(PAGE_TOO_LARGE))
+        );
+        // A side past what a width can say.
+        assert_eq!(
+            page_size((u32::MAX, 1), (1, 1), (256, 1)),
+            Err(Invalid(PAGE_TOO_LARGE))
+        );
+        // The largest page taken is still given.
+        assert_eq!(
+            page_size((8192, 8192), (128, 128), (256, 256)),
+            Ok((16384, 16384))
+        );
+        let picture = BigPicture {
+            width: 1,
+            height: 1,
+            pixels: vec![1],
+        };
+        assert_eq!(
+            on_page(picture, (32768, 32768)).map(|page| page.width),
+            Err(Invalid(PAGE_TOO_LARGE))
+        );
     }
 
     #[test]
