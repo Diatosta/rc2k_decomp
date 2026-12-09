@@ -71,6 +71,15 @@ pub fn read_game_file(resolved: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Whether `e` says that no file answers to the path (none of that name, or a part of the path
+/// that is no folder), as against a file that is there and could not be opened or read.
+pub fn is_no_such_file(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 /// Where `resolved` is, for a log line or a message: the disk path, or the archive's path
 /// inside it for a file in a mod's archive.
 pub fn shown_path(resolved: &[u8]) -> String {

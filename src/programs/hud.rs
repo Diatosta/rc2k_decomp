@@ -417,8 +417,21 @@ pub(crate) fn draw(
                     },
                     cars: cars.clone(),
                 };
-                let Ok(input) = input.block() else {
-                    continue;
+                let input = match input.block() {
+                    Ok(input) => input,
+                    // The game's own input does not fit its block (not the program's doing): the
+                    // piece is not drawn, as when its view cannot be told, and the log says so once.
+                    Err(why) => {
+                        let note = format!("input {}:{}:{player}", piece.mod_id, piece.def.id);
+                        if engine.said.insert(note) {
+                            log(&format!(
+                                "the piece {}:{} in view {player} is not called: its input does not fit a block ({why:?})",
+                                piece.mod_id, piece.def.id
+                            ));
+                        }
+                        engine.entries.remove(&slot);
+                        continue;
+                    }
                 };
                 let started = Instant::now();
                 let result = super::session::call(

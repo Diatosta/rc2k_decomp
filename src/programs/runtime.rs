@@ -91,6 +91,9 @@ pub enum ProgramError {
     Cancelled,
     /// The module reported that it could not do what it was asked.
     Failed { status: i32, reason: Option<String> },
+    /// A file the module asked for is there and could not be read (the file and the reason): the
+    /// call ended there, so that the module never works on as if the file were missing.
+    Unreadable(String),
     /// The module registered, asked for or gave what the API does not allow.
     Misbehaved(String),
     /// A bug in the host (a panic in the interpreter): the program's fault is not known.
@@ -128,6 +131,7 @@ impl fmt::Display for ProgramError {
                 status,
                 reason: None,
             } => write!(f, "gave up ({status}) without a reason"),
+            Self::Unreadable(what) => write!(f, "was stopped: {what}"),
             Self::Misbehaved(what) => write!(f, "{what}"),
             Self::Internal(what) => write!(f, "met an internal error of the program host: {what}"),
         }

@@ -92,12 +92,10 @@ pub fn write(mod_id: &str, relative: &str, bytes: &[u8]) -> Result<(), String> {
         path.with_file_name(name)
     };
     std::fs::create_dir_all(path.parent().ok_or("the store file has no folder")?).map_err(fail)?;
-    let temporary = beside(".tmp");
-    std::fs::write(&temporary, bytes).map_err(fail)?;
     if path.exists() {
         std::fs::copy(&path, beside(".bak")).map_err(fail)?;
     }
-    std::fs::rename(&temporary, &path).map_err(fail)
+    crate::files::write_file::write_whole_atomic(&path, bytes).map_err(fail)
 }
 
 #[cfg(test)]

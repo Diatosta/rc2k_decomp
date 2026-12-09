@@ -263,7 +263,7 @@ pub(crate) struct BuilderFiles {
 impl Files for BuilderFiles {
     fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
         if key.starts_with("programs/") {
-            let bytes = (self.own)(key).map_err(|_| FileError::NotFound)?;
+            let bytes = (self.own)(key).map_err(crate::programs::game_files::own_error)?;
             let bytes = if key.ends_with(".toml") {
                 numbered_document(bytes)
             } else {

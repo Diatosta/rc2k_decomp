@@ -90,6 +90,11 @@ impl Archive {
         names
     }
 
+    /// Whether the archive holds a file whose key is `wanted`.
+    pub fn holds(&self, wanted: &[u8]) -> bool {
+        key(wanted).is_some_and(|k| self.entries.contains_key(&k))
+    }
+
     /// The file whose key is `wanted` (`overlay::key`), unpacked.
     pub fn read(&self, wanted: &[u8]) -> Result<Vec<u8>, String> {
         self.read_up_to(wanted, None)

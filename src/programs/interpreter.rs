@@ -285,6 +285,18 @@ fn with_host<T>(
     f(&mut state.host, bytes)
 }
 
+/// What ends a call whose file is there and could not be read; the reason stays in the host.
+const UNREADABLE_FILE: &str = "a file could not be read";
+
+/// `answer` for the program, unless the host met a file that is there and could not be read: the
+/// call then ends here (the reason is the host's), for the answer would say the file is missing.
+fn unless_unreadable<T>(caller: &Caller<'_, State>, answer: T) -> Result<T, Error> {
+    if caller.data().host.met_unreadable() {
+        return Err(Error::new(UNREADABLE_FILE));
+    }
+    Ok(answer)
+}
+
 fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     let bad = |e: wasmi::errors::LinkerError| ProgramError::Internal(e.to_string());
     let no_memory = rc2k_program::api::HostError::BadRange.code();
@@ -298,10 +310,11 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
                   offset: u64,
                   dst: u32,
                   dst_len: u32|
-                  -> i32 {
-                with_host(&mut caller, no_memory, |host, memory| {
+                  -> Result<i32, Error> {
+                let answer = with_host(&mut caller, no_memory, |host, memory| {
                     host.read(memory, (path, path_len), offset, (dst, dst_len))
-                })
+                });
+                unless_unreadable(&caller, answer)
             },
         )
         .map_err(bad)?;
@@ -309,10 +322,11 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
         .func_wrap(
             IMPORT_MODULE,
             api::SIZE,
-            move |mut caller: Caller<'_, State>, path: u32, path_len: u32| -> i64 {
-                with_host(&mut caller, i64::from(no_memory), |host, memory| {
+            move |mut caller: Caller<'_, State>, path: u32, path_len: u32| -> Result<i64, Error> {
+                let answer = with_host(&mut caller, i64::from(no_memory), |host, memory| {
                     host.size(memory, (path, path_len))
-                })
+                });
+                unless_unreadable(&caller, answer)
             },
         )
         .map_err(bad)?;
@@ -446,6 +460,18 @@ impl Running {
         self.budget.slice = 0;
     }
 
+    /// The refusal of a call the host ended for a file that is there and could not be read.
+    fn unreadable(&mut self) -> Option<ProgramError> {
+        let why = self.store.data_mut().host.take_unreadable()?;
+        Some(ProgramError::Unreadable(why))
+    }
+
+    /// Why a call that did not finish stopped: the unreadable file the host ended it for, else the
+    /// program's own trap.
+    fn stopped(&mut self, e: &Error) -> ProgramError {
+        self.unreadable().unwrap_or_else(|| map_error(e))
+    }
+
     /// Runs `func` to its end within the call's budget.
     fn invoke<P, R>(&mut self, func: &TypedFunc<P, R>, params: P) -> Result<R, ProgramError>
     where
@@ -455,7 +481,7 @@ impl Running {
         self.refuel(0)?;
         let mut call = func
             .call_resumable(&mut self.store, params)
-            .map_err(|e| map_error(&e))?;
+            .map_err(|e| self.stopped(&e))?;
         loop {
             match call {
                 TypedResumableCall::Finished(result) => {
@@ -466,12 +492,17 @@ impl Running {
                 TypedResumableCall::OutOfFuel(paused) => {
                     self.settle(0);
                     self.refuel(paused.required_fuel())?;
-                    call = paused.resume(&mut self.store).map_err(|e| map_error(&e))?;
+                    call = paused
+                        .resume(&mut self.store)
+                        .map_err(|e| self.stopped(&e))?;
                 }
                 TypedResumableCall::HostTrap(_) => {
-                    return Err(ProgramError::Internal(
-                        "a host function trapped, which none does".into(),
-                    ));
+                    // The one thing a host function ends a call for is a file it could not read.
+                    return Err(self.unreadable().unwrap_or_else(|| {
+                        ProgramError::Internal(
+                            "a host function ended the call without a reason".into(),
+                        )
+                    }));
                 }
             }
         }

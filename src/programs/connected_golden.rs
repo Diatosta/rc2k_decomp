@@ -39,6 +39,7 @@ impl Source for Native {
         self.0.load(key, MAX_FILE_BYTES).map_err(|e| match e {
             FileError::NotFound => ReadError::NotFound,
             FileError::TooBig => ReadError::Failed("too large".into()),
+            FileError::Failed(why) => ReadError::Failed(why),
         })
     }
 

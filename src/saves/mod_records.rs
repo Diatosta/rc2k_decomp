@@ -110,28 +110,27 @@ fn gather(
 /// A drive of the rally whose best times slots start at the one holding `slot` made the ten best
 /// times of table `set` at `slot` with `time`: the time it had at each place is kept with it, and
 /// the drives of that slot that left the list are dropped. Only a stage whose course a program
-/// builds has any; the others' are never asked for.
+/// builds has any; the others' are never asked for. A slot of the game's own stages is no rally's.
+/// Refused, with every kept drive left as it is, when the table of times cannot be read or has no
+/// such slot: an unread list must never pass for an empty one, which would drop the slot's drives.
 pub fn enter_run_of_slot(
     best: &crate::saves::best_times::BestTables,
     set: usize,
     slot: u32,
     time: u32,
     times: Vec<u32>,
-) {
+) -> Result<(), Refused> {
     let Some((k, stage)) = slot
         .checked_sub(crate::records::mod_rallies::FIRST_SLOT)
         .map(|past| (past as usize / STAGES, past as usize % STAGES))
     else {
-        return;
+        return Ok(());
     };
-    let Some(table) = sets_of(best).get(set).copied() else {
-        return;
-    };
-    let list: Times = table
-        .with(|t| t.at(slot as usize).copied())
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let table = sets_of(best)
+        .get(set)
+        .copied()
+        .ok_or(BadInput("a drive's times are of none of the four tables"))?;
+    let list: Times = table.with(|t| ten_at(t, slot as usize))??;
     let listed = |key: u32| list.iter().any(|e| e.head.key == key);
     let mut kept = drives();
     kept.retain(|(of, d)| *of != k || d.stage != stage || d.set != set || listed(d.time));
@@ -153,6 +152,7 @@ pub fn enter_run_of_slot(
         ));
     }
     kept.sort_by_key(|(of, d)| (*of, d.stage, d.set, d.time));
+    Ok(())
 }
 
 /// What the best drives of rally `k` crossed.
@@ -436,15 +436,10 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
         file.put_game(game);
     }
     let path = crate::files::host_path(PATH);
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = std::path::PathBuf::from(temporary);
-    std::fs::write(&temporary, file.to_text())
-        .and_then(|()| std::fs::rename(&temporary, &path))
-        .map_err(|e| {
-            crate::program_log::log(&format!("mods: var/rc2k_mods.toml was not written: {e}"));
-            BadInput("var/rc2k_mods.toml could not be written").into()
-        })
+    crate::files::write_file::write_whole_atomic(&path, file.to_text().as_bytes()).map_err(|e| {
+        crate::program_log::log(&format!("mods: var/rc2k_mods.toml was not written: {e}"));
+        BadInput("var/rc2k_mods.toml could not be written").into()
+    })
 }
 
 #[cfg(test)]
@@ -497,9 +492,9 @@ mod tests {
             stages: vec![Times::default(); FIRST_SLOT as usize],
             made,
         });
-        enter_run_of_slot(&best, 2, slot, 7_300, vec![3_000, 7_300]);
+        enter_run_of_slot(&best, 2, slot, 7_300, vec![3_000, 7_300]).unwrap();
         // The slot before it (the rally's second stage) has no such time: not kept.
-        enter_run_of_slot(&best, 2, slot - 1, 7_300, vec![3_000, 7_300]);
+        enter_run_of_slot(&best, 2, slot - 1, 7_300, vec![3_000, 7_300]).unwrap();
         let kept = drives_of(1);
         assert_eq!(kept.len(), 1);
         assert_eq!((kept[0].stage, kept[0].set), (2, 2));
@@ -514,13 +509,13 @@ mod tests {
         let ten: [u32; 10] = std::array::from_fn(|n| 9_000 + 1000 * n as u32);
         listing(&best, ten);
         // Rally 0's drives; a time not among the ten is not kept.
-        enter_run_of_slot(&best, 2, slot, 12_000, vec![4_000, 8_000, 12_000]);
-        enter_run_of_slot(&best, 2, slot, 5_555, vec![1, 2, 5_555]);
+        enter_run_of_slot(&best, 2, slot, 12_000, vec![4_000, 8_000, 12_000]).unwrap();
+        enter_run_of_slot(&best, 2, slot, 5_555, vec![1, 2, 5_555]).unwrap();
         let kept = drives_of(0);
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].times, [4_000, 8_000, 12_000]);
         // The same drive entered again is kept once.
-        enter_run_of_slot(&best, 2, slot, 12_000, vec![4_000, 8_000, 12_000]);
+        enter_run_of_slot(&best, 2, slot, 12_000, vec![4_000, 8_000, 12_000]).unwrap();
         assert_eq!(drives_of(0).len(), 1);
         // What the records file says of it reads back, and a rally of one drive keeps its route.
         let mut file = RecordsFile::default();
@@ -544,12 +539,40 @@ mod tests {
         let mut pushed = ten;
         pushed[3] = 1;
         listing(&best, pushed);
-        enter_run_of_slot(&best, 2, slot, 1, vec![1]);
+        enter_run_of_slot(&best, 2, slot, 1, vec![1]).unwrap();
         let kept = drives_of(0);
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].time, 1);
         // A slot of the game's own stages is no rally's.
-        enter_run_of_slot(&best, 2, 3, 1, vec![1]);
+        enter_run_of_slot(&best, 2, 3, 1, vec![1]).unwrap();
         assert_eq!(drives_of(0).len(), 1);
+    }
+
+    /// A table of times that has no such slot (or cannot be read) is no empty list: the drive is
+    /// refused and the drives kept for that slot stay.
+    #[test]
+    fn a_table_that_cannot_be_read_drops_no_kept_drive() {
+        let best = BestTables::new();
+        // The fifth rally's first stage, which no other test uses.
+        let rally = 4;
+        let slot = FIRST_SLOT + (rally * STAGES) as u32;
+        let mut list = Times::default();
+        list[0].head.key = 6_000;
+        let mut made = vec![Times::default(); rally * STAGES + 1];
+        made[rally * STAGES] = list;
+        best.time_trial_times.set(StageTimes {
+            stages: vec![Times::default(); FIRST_SLOT as usize],
+            made,
+        });
+        enter_run_of_slot(&best, 2, slot, 6_000, vec![2_000, 6_000]).unwrap();
+        assert_eq!(drives_of(rally).len(), 1);
+        // The table loses the slot: the next drive is refused and the kept one stays.
+        best.time_trial_times.set(StageTimes {
+            stages: vec![Times::default(); FIRST_SLOT as usize],
+            made: Vec::new(),
+        });
+        assert!(enter_run_of_slot(&best, 2, slot, 5_000, vec![5_000]).is_err());
+        assert!(enter_run_of_slot(&best, 9, slot, 5_000, vec![5_000]).is_err());
+        assert_eq!(drives_of(rally).len(), 1);
     }
 }
