@@ -348,6 +348,9 @@ pub struct Editor {
     /// How the mirrored repeat stands over the selected faces' pictures, across and up/down (kept by
     /// each frame, which has the race to read the textures' records from, for the Picture section).
     pub picture_mirror: [super::item_panel::Stand; 2],
+    /// The Picture section's buttons that cannot work on the selected faces, each with the reason
+    /// (made by each frame, as `picture_mirror` is).
+    pub picture_why: Vec<(super::picture_ui::Op, String)>,
     /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
     /// on the selected faces): chosen when the course built again has it.
     pub choose_after_build: Option<(u32, bool)>,

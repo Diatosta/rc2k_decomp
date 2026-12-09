@@ -736,6 +736,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         add_picture: None,
         picture_op: None,
         picture_mirror: [super::item_panel::Stand::Off; 2],
+        picture_why: Vec::new(),
         choose_after_build: None,
         image,
         session: Session::new(list, base),
@@ -2482,6 +2483,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             super::lines::note_records(race, editor);
             super::picture_ui::note_mirror(race, editor);
+            super::picture_ui::note_refusals(race, editor);
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
