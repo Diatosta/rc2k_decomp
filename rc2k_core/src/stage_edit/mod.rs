@@ -5,6 +5,7 @@
 //! a mod's editor document, kept by the game (`document`). The program (`rc2k_decomp::editor`) shows the
 //! stage and reads and writes the files.
 
+pub mod apply_history;
 pub mod build;
 pub mod camera_view;
 pub mod check;
@@ -19,6 +20,7 @@ pub mod handle;
 pub mod image;
 pub mod light;
 pub mod line_sidecar;
+pub mod line_tool;
 pub mod lines;
 pub mod lines_cut;
 pub mod lines_file;
@@ -45,11 +47,13 @@ pub mod placement;
 pub mod rebuild;
 pub mod reference_picture;
 pub mod references;
+pub mod road_apply;
 pub mod road_carry;
 pub mod road_ford;
 pub mod road_hub;
 pub mod road_junction;
 pub mod road_line;
+pub mod road_looks;
 pub mod road_sections;
 pub mod route_map;
 pub mod sculpt;

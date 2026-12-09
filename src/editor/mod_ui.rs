@@ -139,7 +139,7 @@ impl Editor {
             || self.session.can_undo()
             || self.sections.doc.can_undo()
             || self.kind_props.depth() > 0
-            || !self.apply_undo.is_empty()
+            || self.apply_history.undoable() > 0
     }
 
     /// Whether redo has a step to do again.
@@ -147,7 +147,7 @@ impl Editor {
         self.modes.timeline.next_redo().is_some()
             || self.session.can_redo()
             || self.sections.doc.can_redo()
-            || !self.apply_redo.is_empty()
+            || self.apply_history.redoable() > 0
     }
 }
 

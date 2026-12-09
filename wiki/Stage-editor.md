@@ -647,6 +647,8 @@ map's 19 km, or when the course would hold more faces than the game does. A stag
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
 The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
 step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The
+stages kept for this take memory (each is a whole stage): the editor keeps up to 256 MB of them and then lets the oldest go, saying in the message line and in
+the road line's panel how many Applies can no longer be taken back; the Apply just made can always be taken back. The
 line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
 (`stage_lines`) and writes `map.sq` beside the course.
 
