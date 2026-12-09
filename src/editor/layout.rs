@@ -22,7 +22,7 @@ const SHELF_WIDTH: f32 = 190.0;
 const ITEM_SHARE: f32 = 0.42;
 const SHELF_SHARE: f32 = 0.26;
 /// The look of the window's background.
-const BACKGROUND: f32 = 0.82;
+const BACKGROUND: f32 = 0.92;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
 const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
@@ -139,6 +139,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::boxsel::draw(ui, &screen, editor);
     }
     super::details_ui::refresh_base(o, editor);
+    super::overview_map::prepare(o, editor);
     windows(ui, editor);
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
@@ -168,6 +169,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     }
     if editor.details.open {
         details(ui, editor, &frame, refit);
+    }
+    if editor.overview_map.open {
+        super::overview_map::window(ui, editor, &frame);
     }
     if editor.panels.help {
         help::window(ui, editor, &frame);
@@ -240,6 +244,9 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 ) {
                     toggle_removed(editor);
                 }
+                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                    super::hint::tip(ui, super::item_panel::take_away_tip(deletes));
+                }
                 if ui.button_with_size("Hide (H)", [wide, 0.0]) {
                     editor.asks.hide = Some(true);
                 }
@@ -260,7 +267,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
                     super::panel::show_pairs(editor, MergeKind::Pairs);
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
                     );
                 }
@@ -272,7 +279,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
                     super::panel::show_pairs(editor, MergeKind::Collapse);
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
                     );
                 }
@@ -283,7 +290,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     super::panel::copy_picture(editor);
                 }
                 if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                    ui.tooltip_text(
+                    super::hint::tip(ui,
                         "The face clicked last gives its own picture to the other selected faces.",
                     );
                 }
@@ -335,6 +342,16 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 [wide, 0.0],
             ) {
                 editor.toggle_map();
+            }
+            if ui.button_with_size(
+                if editor.overview_map.open {
+                    "Close the map window (Shift+M)"
+                } else {
+                    "Map window (Shift+M)"
+                },
+                [wide, 0.0],
+            ) {
+                editor.overview_map.toggle();
             }
             view_buttons(ui, editor);
             super::reference_images::section(ui, editor);
@@ -451,6 +468,9 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             }
             if ui.button_with_size("Help (F1)", [wide, 0.0]) {
                 editor.panels.help = !editor.panels.help;
+                if editor.panels.help {
+                    editor.panels.help_topic = super::help::topic_of_tool(editor);
+                }
             }
         });
     editor.panels.shelf_at.collapsed = drawn.is_none();
@@ -513,9 +533,6 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             super::sections_ui::body(ui, editor);
         });
     editor.panels.sections_at.collapsed = drawn.is_none();
-    if drawn.is_none() {
-        editor.sections.focused = false;
-    }
     editor.sections.open = open;
     if !open {
         editor.sections.cancel_picking();
@@ -574,14 +591,14 @@ fn view_buttons(ui: &Ui, editor: &mut Editor) {
     }
     let wide = ui.content_region_avail()[0];
     let label = if editor.views.is_ortho() {
-        "Perspective (5)"
+        "Perspective (keypad 5)"
     } else {
-        "Orthographic (5)"
+        "Orthographic (keypad 5)"
     };
     if ui.button_with_size(label, [wide, 0.0]) {
         editor.views.toggle(&mut editor.camera);
     }
-    if ui.button_with_size("Opposite side (9)", [wide, 0.0]) {
+    if ui.button_with_size("Opposite side (keypad 9)", [wide, 0.0]) {
         editor.views.flip(&mut editor.camera);
     }
 }
@@ -612,7 +629,7 @@ fn tool_keys(editor: &Editor) -> String {
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows, Page Up / Down nudge (Shift: ten) | Ctrl+J merge | F1 help"
+            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows, Page Up / Down nudge (Shift: ten) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
@@ -674,7 +691,12 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
             ui.text_disabled(fitted(ui, &tool_keys(editor), room));
             if !place.is_empty() {
                 ui.same_line_with_pos((wide - ui.calc_text_size(&place)[0]).max(0.0));
-                ui.text_colored(STATUS, place);
+                // The place is the view's: with the mouse over a window it is only the last one.
+                if ui.io().want_capture_mouse() {
+                    ui.text_disabled(place);
+                } else {
+                    ui.text_colored(STATUS, place);
+                }
             }
         });
 }

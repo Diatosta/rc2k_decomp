@@ -1,0 +1,1347 @@
+//! The Lines tool's rules that need no window: where a line's points are shown and how they are
+//! chosen, moved, raised, put in and taken away, the settings a new line starts with, what a line
+//! builds on the stage as the editor holds it, and what the tool says. The program
+//! (`rc2k_decomp::editor::lines`) reads the mouse, draws, and calls these.
+
+use super::build::PickedBands;
+use super::default_lists::{DefaultList, Facts};
+use super::image::{CourseImage, FaceBytes, MARKER, Point, UNIT, dword, is_drawn};
+use super::lines::{
+    Ground, Line, LinePoint, MORE_BANDS, MOST_POINTS, Made, Poles, Spec, Wall, WallBand,
+    build_poles, build_wall, nearest_segment, run_through,
+};
+use super::lines_follow::CornerGraph;
+use super::look::Look;
+use super::new_stage;
+use super::road_line::{self, Road};
+use super::road_sections::{RoadSection, Sides};
+use super::session::{Applied, Session};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// Millimetres in a metre.
+const MM: f64 = 1000.0;
+/// How far above the ground a line's curve is drawn, in millimetres.
+pub const DRAWN_ABOVE: i32 = 150;
+/// How far apart the curve is drawn, in metres.
+pub const DRAWN_STEP: f64 = 1.0;
+/// The most samples of one line drawn.
+pub const MOST_DRAWN: usize = 6000;
+/// The most a length typed in metres is taken for, in millimetres.
+const MOST_TYPED: f64 = 1.0e9;
+/// The height a layer added to a wall starts with, in millimetres.
+pub const NEW_LAYER: i32 = 1000;
+/// The way a new sidewalk's pictures are laid: along the road.
+const ALONG_THE_ROAD: u8 = 4;
+
+/// The number a new line takes: one past the highest among `lines`.
+pub fn next_id(lines: &[Line]) -> u32 {
+    lines.iter().map(|l| l.id).max().unwrap_or(0) + 1
+}
+
+/// Millimetres as the course's fixed-point units.
+pub fn fixed_point(mm: i32) -> i32 {
+    (i64::from(mm) * i64::from(UNIT) / 1000) as i32
+}
+
+/// The course's fixed-point units as whole millimetres.
+pub fn millimetres(fixed: i32) -> i32 {
+    (i64::from(fixed) * 1000 / i64::from(UNIT)) as i32
+}
+
+/// Metres typed in a field as millimetres.
+pub fn typed_millimetres(metres: f64) -> i32 {
+    (metres * MM).round().clamp(-MOST_TYPED, MOST_TYPED) as i32
+}
+
+/// A bend radius typed in metres as millimetres (none below 0).
+pub fn typed_radius(metres: f64) -> i32 {
+    (metres * MM).round().clamp(0.0, MOST_TYPED) as i32
+}
+
+/// A kerb radius typed in metres as millimetres (none below 0).
+pub fn typed_kerb(metres: f64) -> i32 {
+    (metres.max(0.0) * MM).round().min(MOST_TYPED) as i32
+}
+
+/// Where the bend radius slider rests when dragged to `dragged` metres on a road whose least radius
+/// is `least`: between none and the least it rests at the least (a smaller radius is refused).
+pub fn slider_rest(dragged: f32, least: f32) -> f32 {
+    if dragged > 0.0 && dragged < least {
+        least
+    } else {
+        dragged
+    }
+}
+
+/// The step, in metres, the curve of a line `length` metres long is drawn with.
+pub fn drawn_step(length: f64) -> f64 {
+    DRAWN_STEP.max(length / MOST_DRAWN as f64)
+}
+
+/// A height in millimetres lifted by `lift` metres.
+pub fn lifted(mm: i32, lift: f64) -> i32 {
+    (f64::from(mm) + lift * MM)
+        .round()
+        .clamp(f64::from(i32::MIN / 2), f64::from(i32::MAX / 2)) as i32
+}
+
+/// The place of a point of a line in the course's units, `lift` metres above where it stands: at
+/// its fixed height, else on the ground, else on the ground's floor.
+pub fn world(ground: &Ground, p: &LinePoint, lift: f64) -> Point {
+    let [x, z] = p.metres();
+    let y = p
+        .height
+        .map(|h| f64::from(h) / MM)
+        .or_else(|| ground.at(x, z).map(|g| g.0))
+        .unwrap_or(ground.floor());
+    let unit = f64::from(UNIT);
+    [
+        (x * unit).round() as i32,
+        ((y + lift) * unit).round() as i32,
+        (z * unit).round() as i32,
+    ]
+}
+
+/// The place `p` (metres) on the ground, a little above it, for drawing.
+pub fn draped(ground: &Ground, p: [f64; 2]) -> Point {
+    let y = ground.at(p[0], p[1]).map_or_else(
+        || (ground.floor() * f64::from(UNIT)).round() as i32,
+        |g| (g.0 * f64::from(UNIT)).round() as i32,
+    );
+    [
+        (p[0] * f64::from(UNIT)).round() as i32,
+        y.saturating_add(fixed_point(DRAWN_ABOVE)),
+        (p[1] * f64::from(UNIT)).round() as i32,
+    ]
+}
+
+/// Where a line of sight from `origin` along `direction` (metres) meets the level plane at
+/// `height`, in whole millimetres; `None` when it looks away from it or along it.
+pub fn on_plane(origin: [f64; 3], direction: [f64; 3], height: f64) -> Option<[i32; 2]> {
+    let t = (height - origin[1]) / direction[1];
+    if !t.is_finite() || t <= 0.0 {
+        return None;
+    }
+    let mm = |v: f64| (v * MM).round() as i32;
+    Some([
+        mm(origin[0] + direction[0] * t),
+        mm(origin[2] + direction[2] * t),
+    ])
+}
+
+/// Line `line`'s wall settings when it is a wall that snaps to the ground's corners.
+pub fn snapping(line: &Line) -> Option<Wall> {
+    match line.spec {
+        Spec::Wall(f) if f.snap => Some(f),
+        _ => None,
+    }
+}
+
+/// The place (millimetres) of the corner of the ground nearest to `at` within the wall's reach.
+pub fn corner_of(graph: &CornerGraph, wall: &Wall, at: [i32; 2]) -> Option<[i32; 2]> {
+    let metres = [f64::from(at[0]) / MM, f64::from(at[1]) / MM];
+    let (_, c) = graph.corner_near(metres, f64::from(wall.reach) / MM)?;
+    Some([(c[0] * MM).round() as i32, (c[1] * MM).round() as i32])
+}
+
+/// The point (by its place in the line) whose place on the window, among `places`, is nearest to
+/// `at` within `reach` pixels.
+pub fn nearest_within(
+    places: impl IntoIterator<Item = (usize, [f32; 2])>,
+    at: [f32; 2],
+    reach: f32,
+) -> Option<usize> {
+    places
+        .into_iter()
+        .filter_map(|(k, w)| {
+            let d = ((w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)).sqrt();
+            (d <= reach).then_some((k, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| k)
+}
+
+/// A press on point `k`: with Shift it is chosen or let go beside the others; without, it becomes
+/// the only one chosen unless it is among the chosen already (which a drag then moves together).
+pub fn press_point(selected: &mut BTreeSet<usize>, k: usize, shift: bool) {
+    if shift {
+        if !selected.remove(&k) {
+            selected.insert(k);
+        }
+    } else if !selected.contains(&k) {
+        *selected = BTreeSet::from([k]);
+    }
+}
+
+/// A drag of points in progress: the points moved with their places (millimetres) when it began
+/// and how far the mouse has taken them, or the heights (millimetres) they were shown at and the
+/// lift in metres.
+#[derive(Clone, Copy, Debug)]
+pub struct Dragged<'a> {
+    pub points: &'a [(usize, [i32; 2])],
+    pub offset: [i32; 2],
+    pub heights: Option<(&'a [(usize, i32)], f64)>,
+}
+
+/// `points` as they are shown while `drag` moves some of them.
+pub fn shown_points(points: &[LinePoint], drag: &Dragged) -> Vec<LinePoint> {
+    let mut points = points.to_vec();
+    for &(k, [x, z]) in drag.points {
+        if let Some(p) = points.get_mut(k) {
+            p.x = x.saturating_add(drag.offset[0]);
+            p.z = z.saturating_add(drag.offset[1]);
+        }
+    }
+    if let Some((heights, lift)) = drag.heights {
+        for &(k, mm) in heights {
+            if let Some(p) = points.get_mut(k) {
+                p.height = Some(lifted(mm, lift));
+            }
+        }
+    }
+    points
+}
+
+/// The points `moved` (each with the place it had) of `line` put `offset` further; on a wall that
+/// snaps (`snap`: the ground's corners and the wall's settings) each goes to the corner near it.
+pub fn move_points(
+    line: &mut Line,
+    moved: &[(usize, [i32; 2])],
+    offset: [i32; 2],
+    snap: Option<(&CornerGraph, &Wall)>,
+) {
+    for &(k, [x, z]) in moved {
+        if let Some(p) = line.points.get_mut(k) {
+            p.x = x.saturating_add(offset[0]);
+            p.z = z.saturating_add(offset[1]);
+            if let Some((graph, wall)) = snap
+                && let Some([x, z]) = corner_of(graph, wall, [p.x, p.z])
+            {
+                p.x = x;
+                p.z = z;
+            }
+        }
+    }
+}
+
+/// The points of `heights` (each with the height it was shown at, millimetres) fixed `lift` metres
+/// higher; a road's points keep to the heights a road may have.
+pub fn raise_points(line: &mut Line, heights: &[(usize, i32)], lift: f64, road: bool) {
+    for &(k, from) in heights {
+        if let Some(p) = line.points.get_mut(k) {
+            let mut now = lifted(from, lift);
+            if road {
+                now = now.clamp(*road_line::HEIGHTS.start(), *road_line::HEIGHTS.end());
+            }
+            p.height = Some(now);
+        }
+    }
+}
+
+/// What is said when points (`counted`: their count in words, "2 points") were raised or lowered by
+/// `lift` metres.
+pub fn raised_message(counted: &str, lift: f64) -> String {
+    format!(
+        "{counted} {} {:.2} m (Apply builds the line again)",
+        if lift > 0.0 {
+            "raised by"
+        } else {
+            "lowered by"
+        },
+        lift.abs()
+    )
+}
+
+/// Where in `points` a point clicked at `at` (metres) goes: after the segment's first point when the
+/// click is within `wide` metres of the curve, else (`None`) at the line's end.
+pub fn place_in_line(points: &[LinePoint], at: [f64; 2], wide: f64) -> Option<usize> {
+    nearest_segment(points, at)
+        .filter(|&(_, d)| d <= wide)
+        .map(|(k, _)| k + 1)
+}
+
+/// `point` put into `line` at `inside` (its end when `None`) and made the one chosen; what is said.
+pub fn put_point(
+    line: &mut Line,
+    selected: &mut BTreeSet<usize>,
+    point: LinePoint,
+    inside: Option<usize>,
+) -> String {
+    let count = line.points.len();
+    let k = inside.unwrap_or(count);
+    line.points.insert(k, point);
+    *selected = BTreeSet::from([k]);
+    match inside {
+        Some(k) => format!("point {} put into the line", k + 1),
+        None => format!("point {} added at the line's end", count + 1),
+    }
+}
+
+/// The line other than `current` whose curve is nearest to `at` (metres) within `wide`; none when
+/// the current line's own curve is within it (the click is that line's).
+pub fn line_by_curve(lines: &[Line], current: Option<u32>, at: [f64; 2], wide: f64) -> Option<u32> {
+    let near = |l: &Line| nearest_segment(&l.points, at).is_some_and(|(_, d)| d <= wide);
+    if lines
+        .iter()
+        .find(|l| Some(l.id) == current)
+        .is_some_and(near)
+    {
+        return None;
+    }
+    lines
+        .iter()
+        .filter(|l| Some(l.id) != current)
+        .filter_map(|l| Some((l.id, nearest_segment(&l.points, at)?.1)))
+        .filter(|&(_, d)| d <= wide)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
+/// The chosen points are taken out of `line`; none is chosen after.
+pub fn remove_points(line: &mut Line, selected: &mut BTreeSet<usize>) {
+    let keep: Vec<LinePoint> = line
+        .points
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !selected.contains(k))
+        .map(|(_, p)| *p)
+        .collect();
+    line.points = keep;
+    selected.clear();
+}
+
+/// Each chosen point of `line` changed by `change`.
+pub fn each_chosen(line: &mut Line, selected: &BTreeSet<usize>, change: impl Fn(&mut LinePoint)) {
+    for &k in selected {
+        if let Some(p) = line.points.get_mut(k) {
+            change(p);
+        }
+    }
+}
+
+/// The chosen points are corners (`false`) or curve smoothly (`true`).
+pub fn set_smooth(line: &mut Line, selected: &BTreeSet<usize>, smooth: bool) {
+    each_chosen(line, selected, |p| p.smooth = smooth);
+}
+
+/// The chosen points' heights are fixed at `height` millimetres, or follow the ground (`None`).
+pub fn set_height(line: &mut Line, selected: &BTreeSet<usize>, height: Option<i32>) {
+    each_chosen(line, selected, |p| p.height = height);
+}
+
+/// The chosen points of a road line bend with a radius of `mm` millimetres (0 is none). A point is
+/// a bend or a square corner, not both.
+pub fn set_radius(line: &mut Line, selected: &BTreeSet<usize>, mm: i32) {
+    each_chosen(line, selected, |p| {
+        p.radius = (mm > 0).then_some(mm);
+        if mm > 0 {
+            p.corner = None;
+        }
+    });
+}
+
+/// The chosen points of a road line are square junction corners with a kerb radius of `mm`
+/// millimetres (`on`), or are not. A point is a bend or a square corner, not both.
+pub fn set_corner(line: &mut Line, selected: &BTreeSet<usize>, on: bool, mm: i32) {
+    each_chosen(line, selected, |p| {
+        p.corner = on.then_some(mm);
+        if on {
+            p.radius = None;
+        }
+    });
+}
+
+/// The section in force at point `k` of a road line: the last one that starts at or before it, else
+/// the line's own settings.
+pub fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
+    line.points
+        .iter()
+        .take(k + 1)
+        .rev()
+        .find_map(|p| p.section)
+        .unwrap_or_else(|| RoadSection::of_road(&road))
+}
+
+/// `section` given sidewalks on `sides`. The first time a sidewalk is asked for (`first`) its
+/// picture runs along the road, and it takes `pictures` (the kerb's face, the sidewalk's top) when
+/// the stage has them.
+pub fn set_sidewalks(
+    section: &mut RoadSection,
+    sides: Sides,
+    first: bool,
+    pictures: Option<(u16, u16)>,
+) {
+    section.sidewalks.sides = sides;
+    if first {
+        section.sidewalks.look.kind = ALONG_THE_ROAD;
+        if let Some((kerb, top)) = pictures {
+            section.sidewalks.look.texture = top;
+            section.sidewalks.kerb_look = Some(Look {
+                kind: ALONG_THE_ROAD,
+                texture: kerb,
+                ..Look::default()
+            });
+        }
+    }
+}
+
+/// Whether giving `section` sidewalks on `sides` is the first time it has any.
+pub fn first_sidewalk(section: &RoadSection, sides: Sides) -> bool {
+    sides != Sides::None && section.sidewalks.look.texture == 0
+}
+
+/// Road line `id` made the stage's main road and every other road line a secondary road.
+pub fn set_main(lines: &mut [Line], id: u32) {
+    for l in lines {
+        if let Spec::Road(r) = l.spec {
+            l.spec = Spec::Road(Road {
+                main: l.id == id,
+                ..r
+            });
+        }
+    }
+}
+
+/// The settings a new road line starts with on the stage `image` that has `lines`: the looks of the
+/// stage's road, its verge and its ground; the first road line of a stage is its main road, the
+/// next ones are secondary roads.
+pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
+    let mut road = Road::default();
+    if let Some((r, v, g)) = new_stage::looks_of_three(image) {
+        (road.road, road.verge, road.ground) = (r, v, g);
+    }
+    road.main = !lines
+        .iter()
+        .any(|l| matches!(l.spec, Spec::Road(r) if r.main));
+    road
+}
+
+/// A new secondary road line `id` with the settings `road`, its first point where `point` is.
+pub fn side_road(id: u32, road: Road, point: &LinePoint) -> Line {
+    let mut side = Line::new(
+        id,
+        Spec::Road(Road {
+            main: false,
+            ..road
+        }),
+    );
+    side.points.push(LinePoint::new(point.x, point.z));
+    side
+}
+
+/// The texture number typed as `number`, when the stage's table (`table`, the kinds by number) has
+/// such a texture.
+pub fn listed_texture(table: &[u32], number: i32) -> Option<u16> {
+    u16::try_from(number)
+        .ok()
+        .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&kind| kind != 0))
+}
+
+/// The stage's textures of the Trees list (`table`: the kinds by number), the chosen texture first
+/// when it is one: what a tree wall takes its layers from.
+pub fn trees_first(table: &[u32], chosen: Option<u16>) -> Vec<u16> {
+    let mut trees: Vec<u16> = table
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|&(_, &kind)| kind != 0 && DefaultList::Trees.has(kind, &Facts::default()))
+        .map(|(n, _)| n as u16)
+        .collect();
+    if let Some(chosen) = chosen
+        && let Some(at) = trees.iter().position(|&t| t == chosen)
+    {
+        trees.rotate_left(at);
+    }
+    trees
+}
+
+/// The wall `found` in the course made into the settings a wall line is given: its height, picture
+/// and layers, as a thin wall (a wall of the game is a row of thin faces, never a block). `base`
+/// keeps the rest.
+pub fn wall_taken_from(found: &PickedBands, base: Wall) -> Wall {
+    let mm = |m: f64| (m * MM).round() as i32;
+    let mut now = base;
+    now.height = mm(found.height).max(1);
+    now.texture = found.look.texture;
+    now.thickness = 0;
+    now.pattern = Default::default();
+    now.more = [WallBand::default(); MORE_BANDS];
+    for (slot, b) in now.more.iter_mut().zip(&found.more) {
+        *slot = WallBand {
+            height: mm(b.height).max(1),
+            texture: b.texture,
+        };
+    }
+    now
+}
+
+/// `wall` with the height of its layer `k` above the first set to `mm` millimetres (at least 1).
+pub fn with_layer_height(mut wall: Wall, k: usize, mm: i32) -> Wall {
+    wall.more[k].height = mm.max(1);
+    wall
+}
+
+/// `wall` with the texture of its layer `k` above the first set.
+pub fn with_layer_texture(mut wall: Wall, k: usize, texture: u16) -> Wall {
+    wall.more[k].texture = texture;
+    wall
+}
+
+/// `wall` without its layer `k` above the first: the ones above it come down.
+pub fn without_layer(mut wall: Wall, k: usize) -> Wall {
+    for j in k..wall.more.len() - 1 {
+        wall.more[j] = wall.more[j + 1];
+    }
+    let last = wall.more.len() - 1;
+    wall.more[last] = WallBand::default();
+    wall
+}
+
+/// `wall` with a layer added as its layer `used` above the first, `NEW_LAYER` high.
+pub fn with_layer_added(mut wall: Wall, used: usize, texture: u16) -> Wall {
+    wall.more[used] = WallBand {
+        height: NEW_LAYER,
+        texture,
+    };
+    wall
+}
+
+/// The faces among `picked` that are drawn and not taken away.
+pub fn standing_faces(
+    image: &CourseImage,
+    session: &Session,
+    picked: impl IntoIterator<Item = u32>,
+) -> Vec<u32> {
+    picked
+        .into_iter()
+        .filter(|&f| !session.is_removed(f) && image.faces.get(f as usize).is_some_and(is_drawn))
+        .collect()
+}
+
+/// The way through the feet of `faces` that are not one wall: the lowest corner of each place (a
+/// point is where `shown` has it), in the order `run_through` gives, in metres.
+pub fn feet_run(
+    image: &CourseImage,
+    faces: &[u32],
+    shown: impl Fn(u32) -> Option<Point>,
+) -> Vec<[f64; 2]> {
+    let unit = f64::from(UNIT);
+    let mut feet: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+    for &f in faces {
+        let Some(bytes) = image.faces.get(f as usize) else {
+            continue;
+        };
+        for n in image.face_points(bytes) {
+            if let Some([x, y, z]) = shown(n) {
+                let low = feet.entry((x, z)).or_insert(y);
+                *low = (*low).min(y);
+            }
+        }
+    }
+    let corners: Vec<[f64; 2]> = feet
+        .keys()
+        .map(|&(x, z)| [f64::from(x) / unit, f64::from(z) / unit])
+        .collect();
+    run_through(&corners)
+}
+
+/// Why no wall line is made through fewer than two corners.
+pub const NO_TWO_CORNERS: &str =
+    "no line made: the faces selected have no two corners in different places";
+
+/// A new wall line `id` through the corners `run` (metres) of picked faces. The corners are the
+/// faces' own: the line runs straight between them (corners, not a curve) and stays off the ground's
+/// edges, which would lead it round other corners. Refused with the reason.
+pub fn line_through(id: u32, wall: Wall, run: &[[f64; 2]]) -> Result<Line, String> {
+    if run.len() < 2 {
+        return Err(NO_TWO_CORNERS.to_owned());
+    }
+    let wall = Wall {
+        snap: false,
+        ..wall
+    };
+    let mut line = Line::new(id, Spec::Wall(wall));
+    line.points = run
+        .iter()
+        .map(|c| {
+            let mut point = LinePoint::new((c[0] * MM).round() as i32, (c[1] * MM).round() as i32);
+            point.smooth = false;
+            point
+        })
+        .collect();
+    if line.points.len() > MOST_POINTS {
+        return Err(format!(
+            "no line made: {} corners, a line has {MOST_POINTS} points at most",
+            line.points.len()
+        ));
+    }
+    Ok(line)
+}
+
+/// What is said when wall line `line` was made through the corners of `faces` faces; `took` says
+/// where its look came from when it was taken from a picked wall.
+pub fn line_through_message(line: &Line, faces: usize, took: Option<&str>) -> String {
+    format!(
+        "wall line {} made through {} corner(s) of {faces} face(s), straight between them (Snap is off); {}",
+        line.id,
+        line.points.len(),
+        took.unwrap_or("choose its picture, then Apply")
+    )
+}
+
+/// The ground as line `line` finds it to build on: what the line cut is as it was before, and
+/// what the line made stands aside.
+pub fn ground_for(image: &CourseImage, session: &Session, line: &Line) -> Ground {
+    let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
+    let owned: HashSet<u32> = line.owned.iter().map(|o| o.face).collect();
+    Ground::new(image, |f| {
+        !owned.contains(&f) && (!session.is_removed(f) || replaced.contains(&f))
+    })
+}
+
+/// Whether a face of the course may be cut by line `line` (and so carry a wall bit for it): a face of
+/// the stage's file that is drawn and not taken away, or taken away by the line itself.
+pub fn cuttable<'a>(
+    image: &'a CourseImage,
+    session: &'a Session,
+    line: &Line,
+) -> impl Fn(u32) -> bool + 'a {
+    let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
+    let base = session.base().faces;
+    move |face: u32| {
+        face < base
+            && image.faces.get(face as usize).is_some_and(is_drawn)
+            && (!session.is_removed(face) || replaced.contains(&face))
+    }
+}
+
+/// What wall line `line` (its settings `wall`) makes on the stage as the editor holds it.
+pub fn wall_made(
+    image: &CourseImage,
+    session: &Session,
+    line: &Line,
+    wall: &Wall,
+) -> Result<Made, String> {
+    let ground = ground_for(image, session, line);
+    let cuttable = cuttable(image, session, line);
+    let named: HashSet<u32> = image
+        .faces
+        .iter()
+        .filter(|b| b[0] == MARKER)
+        .map(|b| dword(b, 0x3C))
+        .collect();
+    build_wall(line, wall, &ground, image, &cuttable, &named).map_err(|e| e.0)
+}
+
+/// What line `line` of poles (its settings `poles`, its object's marker `record`) makes on the
+/// stage as the editor holds it.
+pub fn poles_made(
+    image: &CourseImage,
+    session: &Session,
+    line: &Line,
+    poles: &Poles,
+    record: &FaceBytes,
+) -> Result<Made, String> {
+    let ground = ground_for(image, session, line);
+    build_poles(line, poles, &ground, image, record).map_err(|e| e.0)
+}
+
+/// Why a road line is not built as faces.
+pub const ROAD_BUILDS_A_STAGE: &str = "a road line builds a stage, not faces";
+
+/// What is said when the line named `label` was built: what it made and replaced, the faces edited
+/// by hand that were kept, and the builder's notes.
+pub fn built_message(label: &str, applied: &Applied, notes: &[String]) -> String {
+    let kept = if applied.kept.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; {} face(s) you edited by hand were kept and are flagged in red",
+            applied.kept.len()
+        )
+    };
+    let notes = if notes.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", notes.join("; "))
+    };
+    format!(
+        "{label} built: {} made, {} replaced{kept}{notes} (Ctrl+Z takes it back)",
+        applied.made, applied.replaced
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::edits::{Base, EditList};
+    use super::super::line_sidecar::check_number;
+    use super::super::lines_follow::MOST_REACH;
+    use super::super::new_stage::FlatSpec;
+    use super::super::wall_preset::{Slot, built_in};
+    use super::*;
+
+    fn look(texture: u16) -> Look {
+        Look {
+            kind: 4,
+            texture,
+            ..Look::default()
+        }
+    }
+
+    /// A flat stage as New stage makes it.
+    fn stage() -> (CourseImage, Session) {
+        let image = new_stage::flat(FlatSpec {
+            road: look(0x44),
+            ground: look(0x57),
+            span: 40,
+        })
+        .unwrap();
+        let session = Session::new(EditList::new(3), Base::of(&image));
+        (image, session)
+    }
+
+    fn wall_line(wall: Wall, points: &[(i32, i32)]) -> Line {
+        let mut line = Line::new(1, Spec::Wall(wall));
+        line.points = points.iter().map(|&(x, z)| LinePoint::new(x, z)).collect();
+        line
+    }
+
+    /// A wall that does not snap to the ground's corners.
+    fn plain() -> Wall {
+        Wall {
+            texture: 0x50,
+            snap: false,
+            ..Wall::default()
+        }
+    }
+
+    /// The numbers of what a line made: points, faces, faces cut, notes, and a check number of all.
+    fn pin(made: &Made) -> (usize, usize, usize, usize, u32) {
+        (
+            made.points.len(),
+            made.faces.len(),
+            made.replaces.len(),
+            made.notes.len(),
+            check_number(format!("{made:?}").as_bytes()),
+        )
+    }
+
+    /// Where the flat stage has ground beside its road, off the edges of its faces: a place past
+    /// its start and to the side, in millimetres.
+    fn beside() -> (i32, i32) {
+        let [x, _, z] = new_stage::start_place();
+        (millimetres(x) + 21_300, millimetres(z) + 13_700)
+    }
+
+    #[test]
+    fn a_new_line_takes_the_next_number() {
+        assert_eq!(next_id(&[]), 1);
+        let lines = [
+            Line::new(4, Spec::Wall(plain())),
+            Line::new(2, Spec::Wall(plain())),
+        ];
+        assert_eq!(next_id(&lines), 5);
+    }
+
+    #[test]
+    fn lengths_are_converted_as_the_fields_take_them() {
+        assert_eq!(fixed_point(1000), UNIT);
+        assert_eq!(fixed_point(150), UNIT * 150 / 1000);
+        assert_eq!(millimetres(UNIT), 1000);
+        assert_eq!(millimetres(fixed_point(2500)), 2500);
+        assert_eq!(typed_millimetres(1.2345), 1235);
+        assert_eq!(typed_millimetres(-2.0), -2000);
+        assert_eq!(typed_millimetres(1.0e12), 1_000_000_000);
+        assert_eq!(typed_radius(-3.0), 0);
+        assert_eq!(typed_radius(12.5), 12_500);
+        assert_eq!(typed_kerb(-1.0), 0);
+        assert_eq!(typed_kerb(2.25), 2250);
+        assert_eq!(typed_kerb(1.0e12), 1_000_000_000);
+        assert_eq!(lifted(1000, 0.5), 1500);
+        assert_eq!(lifted(1000, -2.0), -1000);
+        assert_eq!(lifted(i32::MAX, 1.0e9), i32::MAX / 2);
+        assert_eq!(slider_rest(0.0, 6.0), 0.0);
+        assert_eq!(slider_rest(2.0, 6.0), 6.0);
+        assert_eq!(slider_rest(8.0, 6.0), 8.0);
+        assert_eq!(drawn_step(100.0), DRAWN_STEP);
+        assert_eq!(drawn_step(12_000.0), 2.0);
+    }
+
+    #[test]
+    fn a_line_of_sight_meets_the_plane_ahead_of_it_only() {
+        assert_eq!(
+            on_plane([0.0, 20.0, 0.0], [1.0, -1.0, 0.5], 10.0),
+            Some([10_000, 5000])
+        );
+        assert_eq!(on_plane([0.0, 20.0, 0.0], [1.0, 1.0, 0.0], 10.0), None);
+        assert_eq!(on_plane([0.0, 20.0, 0.0], [1.0, 0.0, 0.0], 10.0), None);
+    }
+
+    #[test]
+    fn a_point_stands_at_its_height_or_on_the_ground_or_the_floor() {
+        let (image, _) = stage();
+        let ground = Ground::new(&image, |_| true).with_floor(3.0);
+        let (x, z) = beside();
+        let on = LinePoint::new(x, z);
+        let level = new_stage::HEIGHT * UNIT;
+        assert_eq!(world(&ground, &on, 0.0)[1], level);
+        assert_eq!(world(&ground, &on, 0.5)[1], level + UNIT / 2);
+        let mut fixed = on;
+        fixed.height = Some(12_500);
+        assert_eq!(world(&ground, &fixed, 0.0)[1], fixed_point(12_500));
+        let off = LinePoint::new(-9_000_000, 0);
+        assert_eq!(world(&ground, &off, 0.0)[1], 3 * UNIT);
+        let at = [f64::from(x) / 1000.0, f64::from(z) / 1000.0];
+        assert_eq!(draped(&ground, at)[1], level + fixed_point(DRAWN_ABOVE));
+        assert_eq!(
+            draped(&ground, [-9000.0, 0.0])[1],
+            3 * UNIT + fixed_point(DRAWN_ABOVE)
+        );
+    }
+
+    #[test]
+    fn a_press_chooses_and_shift_adds_or_lets_go() {
+        let mut chosen = BTreeSet::from([1, 2]);
+        press_point(&mut chosen, 2, false);
+        assert_eq!(chosen, BTreeSet::from([1, 2]), "kept: a drag moves both");
+        press_point(&mut chosen, 5, false);
+        assert_eq!(chosen, BTreeSet::from([5]));
+        press_point(&mut chosen, 3, true);
+        assert_eq!(chosen, BTreeSet::from([3, 5]));
+        press_point(&mut chosen, 5, true);
+        assert_eq!(chosen, BTreeSet::from([3]));
+        let places = [(0, [10.0, 10.0]), (1, [14.0, 10.0]), (2, [40.0, 40.0])];
+        assert_eq!(nearest_within(places, [13.0, 10.0], 5.0), Some(1));
+        assert_eq!(nearest_within(places, [25.0, 25.0], 5.0), None);
+    }
+
+    #[test]
+    fn points_dragged_are_shown_moved_and_then_are() {
+        let mut line = wall_line(plain(), &[(0, 0), (1000, 0), (2000, 0)]);
+        let moved = [(1usize, [1000, 0]), (9, [0, 0])];
+        let heights = [(2usize, 500)];
+        let shown = shown_points(
+            &line.points,
+            &Dragged {
+                points: &moved,
+                offset: [10, -20],
+                heights: Some((&heights, 1.5)),
+            },
+        );
+        assert_eq!((shown[1].x, shown[1].z), (1010, -20));
+        assert_eq!(shown[2].height, Some(2000));
+        assert_eq!(shown[0], line.points[0]);
+        move_points(&mut line, &moved, [10, -20], None);
+        assert_eq!((line.points[1].x, line.points[1].z), (1010, -20));
+        raise_points(&mut line, &heights, 1.5, false);
+        assert_eq!(line.points[2].height, Some(2000));
+        // A road's points keep to the heights a road may have.
+        raise_points(&mut line, &heights, 1.0e6, true);
+        assert_eq!(line.points[2].height, Some(*road_line::HEIGHTS.end()));
+        raise_points(&mut line, &heights, 1.0e7, false);
+        assert_eq!(line.points[2].height, Some(i32::MAX / 2));
+        assert_eq!(
+            raised_message("2 points", 1.5),
+            "2 points raised by 1.50 m (Apply builds the line again)"
+        );
+        assert_eq!(
+            raised_message("1 point", -0.25),
+            "1 point lowered by 0.25 m (Apply builds the line again)"
+        );
+    }
+
+    #[test]
+    fn a_point_of_a_snapping_wall_goes_to_the_corner_within_its_reach() {
+        let (image, session) = stage();
+        let wall = Wall {
+            snap: true,
+            reach: MOST_REACH,
+            ..plain()
+        };
+        let (x, z) = beside();
+        let mut line = wall_line(wall, &[(x, z)]);
+        assert_eq!(snapping(&line), Some(wall));
+        assert_eq!(snapping(&wall_line(plain(), &[])), None);
+        let graph = CornerGraph::new(
+            &image,
+            &image.point_users(),
+            &cuttable(&image, &session, &line),
+        );
+        let corner = corner_of(&graph, &wall, [x + 700, z - 400]).expect("a corner near");
+        // The corner found is one of the stage's points.
+        assert!(
+            image
+                .points
+                .iter()
+                .any(|p| { millimetres(p[0]) == corner[0] && millimetres(p[2]) == corner[1] })
+        );
+        let far = Wall { reach: 1, ..wall };
+        assert_eq!(corner_of(&graph, &far, [x + 700, z - 400]), None);
+        move_points(
+            &mut line,
+            &[(0, [x, z])],
+            [700, -400],
+            Some((&graph, &wall)),
+        );
+        assert_eq!([line.points[0].x, line.points[0].z], corner);
+        move_points(&mut line, &[(0, [x, z])], [700, -400], Some((&graph, &far)));
+        assert_eq!([line.points[0].x, line.points[0].z], [x + 700, z - 400]);
+    }
+
+    #[test]
+    fn a_click_near_the_curve_puts_the_point_into_it_and_elsewhere_at_the_end() {
+        let mut line = wall_line(plain(), &[(0, 0), (10_000, 0), (20_000, 0)]);
+        for p in &mut line.points {
+            p.smooth = false;
+        }
+        assert_eq!(place_in_line(&line.points, [14.0, 0.3], 0.5), Some(2));
+        assert_eq!(place_in_line(&line.points, [14.0, 3.0], 0.5), None);
+        assert_eq!(place_in_line(&[], [0.0, 0.0], 0.5), None);
+        let mut chosen = BTreeSet::from([0]);
+        let said = put_point(&mut line, &mut chosen, LinePoint::new(14_000, 300), Some(2));
+        assert_eq!(said, "point 3 put into the line");
+        assert_eq!(
+            (line.points[2].x, chosen.clone()),
+            (14_000, BTreeSet::from([2]))
+        );
+        let said = put_point(&mut line, &mut chosen, LinePoint::new(30_000, 0), None);
+        assert_eq!(said, "point 5 added at the line's end");
+        assert_eq!((line.points[4].x, chosen), (30_000, BTreeSet::from([4])));
+    }
+
+    #[test]
+    fn a_click_on_another_lines_curve_chooses_it_unless_it_is_on_the_current_lines() {
+        let a = wall_line(plain(), &[(0, 0), (10_000, 0)]);
+        let mut b = wall_line(plain(), &[(0, 2000), (10_000, 2000)]);
+        b.id = 2;
+        let mut c = wall_line(plain(), &[(0, 2600), (10_000, 2600)]);
+        c.id = 3;
+        let lines = [a, b, c];
+        assert_eq!(line_by_curve(&lines, Some(1), [5.0, 2.2], 0.5), Some(2));
+        assert_eq!(line_by_curve(&lines, Some(1), [5.0, 2.4], 0.5), Some(3));
+        assert_eq!(
+            line_by_curve(&lines, Some(1), [5.0, 0.2], 3.0),
+            None,
+            "its own curve"
+        );
+        assert_eq!(line_by_curve(&lines, Some(1), [5.0, 9.0], 0.5), None);
+        assert_eq!(line_by_curve(&lines, None, [5.0, 0.2], 0.5), Some(1));
+    }
+
+    #[test]
+    fn the_chosen_points_are_taken_away_or_changed() {
+        let mut line = wall_line(plain(), &[(0, 0), (1, 0), (2, 0), (3, 0)]);
+        let mut chosen = BTreeSet::from([1, 3, 9]);
+        set_smooth(&mut line, &chosen, false);
+        assert_eq!(
+            line.points.iter().map(|p| p.smooth).collect::<Vec<_>>(),
+            vec![true, false, true, false]
+        );
+        set_height(&mut line, &chosen, Some(700));
+        assert_eq!(line.points[1].height, Some(700));
+        assert_eq!(line.points[0].height, None);
+        set_height(&mut line, &chosen, None);
+        assert_eq!(line.points[1].height, None);
+        set_corner(&mut line, &chosen, true, 0);
+        assert_eq!(line.points[1].corner, Some(0));
+        set_radius(&mut line, &chosen, 9000);
+        assert_eq!(
+            (line.points[1].radius, line.points[1].corner),
+            (Some(9000), None)
+        );
+        set_corner(&mut line, &chosen, true, 1500);
+        assert_eq!(
+            (line.points[3].radius, line.points[3].corner),
+            (None, Some(1500))
+        );
+        set_radius(&mut line, &chosen, 0);
+        assert_eq!(
+            (line.points[3].radius, line.points[3].corner),
+            (None, Some(1500))
+        );
+        set_corner(&mut line, &chosen, false, 1500);
+        assert_eq!(line.points[3].corner, None);
+        remove_points(&mut line, &mut chosen);
+        assert_eq!(
+            line.points.iter().map(|p| p.x).collect::<Vec<_>>(),
+            vec![0, 2]
+        );
+        assert!(chosen.is_empty());
+    }
+
+    #[test]
+    fn the_section_in_force_is_the_last_started_and_a_first_sidewalk_takes_its_pictures() {
+        let road = Road {
+            road: look(1),
+            verge: look(2),
+            ground: look(3),
+            ..Road::default()
+        };
+        let mut line = Line::new(1, Spec::Road(road));
+        line.points = (0..4).map(|k| LinePoint::new(k * 1000, 0)).collect();
+        let own = RoadSection::of_road(&road);
+        assert_eq!(section_in_force(&line, road, 3), own);
+        let town = RoadSection {
+            half_width: own.half_width + 500,
+            ..own
+        };
+        line.points[1].section = Some(town);
+        assert_eq!(section_in_force(&line, road, 0), own);
+        assert_eq!(section_in_force(&line, road, 1), town);
+        assert_eq!(section_in_force(&line, road, 3), town);
+        let mut section = own;
+        assert!(!first_sidewalk(&section, Sides::None));
+        assert!(first_sidewalk(&section, Sides::Both));
+        set_sidewalks(&mut section, Sides::Both, true, Some((7, 8)));
+        assert_eq!(section.sidewalks.sides, Sides::Both);
+        assert_eq!(
+            (section.sidewalks.look.kind, section.sidewalks.look.texture),
+            (4, 8)
+        );
+        assert_eq!(
+            section.sidewalks.kerb_look.map(|l| (l.kind, l.texture)),
+            Some((4, 7))
+        );
+        assert!(!first_sidewalk(&section, Sides::Left));
+        set_sidewalks(&mut section, Sides::Left, false, None);
+        assert_eq!(
+            (section.sidewalks.sides, section.sidewalks.look.texture),
+            (Sides::Left, 8)
+        );
+        // The stage has no pictures for it: the way they are laid is set, the picture is not.
+        let mut bare = own;
+        set_sidewalks(&mut bare, Sides::Right, true, None);
+        assert_eq!(
+            (bare.sidewalks.look.kind, bare.sidewalks.look.texture),
+            (4, 0)
+        );
+        assert_eq!(bare.sidewalks.kerb_look, None);
+    }
+
+    #[test]
+    fn the_first_road_line_is_the_main_road_and_one_is_at_a_time() {
+        let (image, _) = stage();
+        let first = new_road(&image, &[]);
+        assert!(first.main);
+        assert_eq!((first.road, first.ground), (look(0x44), look(0x57)));
+        let mut lines = vec![
+            Line::new(1, Spec::Road(first)),
+            Line::new(2, Spec::Wall(plain())),
+        ];
+        let second = new_road(&image, &lines);
+        assert!(!second.main);
+        let side = side_road(3, first, &LinePoint::new(5, 6));
+        assert!(matches!(side.spec, Spec::Road(r) if !r.main && r.road == first.road));
+        assert_eq!(side.points, vec![LinePoint::new(5, 6)]);
+        lines.push(side);
+        set_main(&mut lines, 3);
+        let mains: Vec<bool> = lines
+            .iter()
+            .filter_map(|l| match l.spec {
+                Spec::Road(r) => Some(r.main),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(mains, vec![false, true]);
+        assert!(matches!(lines[1].spec, Spec::Wall(_)));
+    }
+
+    #[test]
+    fn a_texture_typed_must_be_in_the_stages_list() {
+        let table = [0, 5, 0, 7];
+        assert_eq!(listed_texture(&table, 1), Some(1));
+        assert_eq!(listed_texture(&table, 3), Some(3));
+        assert_eq!(listed_texture(&table, 0), None);
+        assert_eq!(listed_texture(&table, 2), None, "no kind");
+        assert_eq!(listed_texture(&table, 4), None);
+        assert_eq!(listed_texture(&table, -1), None);
+        assert_eq!(listed_texture(&table, 70_000), None);
+    }
+
+    #[test]
+    fn a_walls_layers_are_set_added_and_taken_away() {
+        let wall = with_layer_added(with_layer_added(plain(), 0, 9), 1, 10);
+        assert_eq!(
+            wall.more[0],
+            WallBand {
+                height: NEW_LAYER,
+                texture: 9
+            }
+        );
+        let wall = with_layer_height(wall, 1, 0);
+        assert_eq!(wall.more[1].height, 1);
+        let wall = with_layer_texture(wall, 1, 11);
+        assert_eq!(wall.more[1].texture, 11);
+        let wall = without_layer(wall, 0);
+        assert_eq!(
+            wall.more[0],
+            WallBand {
+                height: 1,
+                texture: 11
+            }
+        );
+        assert_eq!(wall.more[1], WallBand::default());
+        assert_eq!(wall.more[MORE_BANDS - 1], WallBand::default());
+        let found = PickedBands {
+            look: look(0x33),
+            height: 2.5,
+            more: vec![super::super::thick_wall::Band {
+                height: 0.0001,
+                texture: 0x34,
+            }],
+            cut: false,
+            faces: Vec::new(),
+            foot: [0, 1],
+        };
+        let base = Wall {
+            thickness: 400,
+            solid: false,
+            more: wall.more,
+            ..plain()
+        };
+        let taken = wall_taken_from(&found, base);
+        assert_eq!(
+            (taken.height, taken.texture, taken.thickness),
+            (2500, 0x33, 0)
+        );
+        assert_eq!(
+            taken.more[0],
+            WallBand {
+                height: 1,
+                texture: 0x34
+            }
+        );
+        assert_eq!(taken.more[1], WallBand::default());
+        assert!(!taken.solid, "the rest is the base's");
+    }
+
+    #[test]
+    fn a_line_through_corners_is_straight_between_them_with_snap_off() {
+        let wall = Wall {
+            snap: true,
+            ..plain()
+        };
+        let line = line_through(4, wall, &[[1.0, 2.0], [3.0004, 2.0]]).unwrap();
+        assert!(matches!(line.spec, Spec::Wall(w) if !w.snap && w.texture == 0x50));
+        assert_eq!(
+            line.points
+                .iter()
+                .map(|p| (p.x, p.z, p.smooth))
+                .collect::<Vec<_>>(),
+            vec![(1000, 2000, false), (3000, 2000, false)]
+        );
+        assert_eq!(
+            line_through(4, wall, &[[1.0, 2.0]]).err().unwrap(),
+            NO_TWO_CORNERS
+        );
+        let many = vec![[0.0, 0.0]; MOST_POINTS + 1];
+        assert_eq!(
+            line_through(4, wall, &many).err().unwrap(),
+            format!(
+                "no line made: {} corners, a line has {MOST_POINTS} points at most",
+                MOST_POINTS + 1
+            )
+        );
+        assert_eq!(
+            line_through_message(&line, 3, None),
+            "wall line 4 made through 2 corner(s) of 3 face(s), straight between them (Snap is off); choose its picture, then Apply"
+        );
+        assert!(
+            line_through_message(&line, 3, Some("it has the look of the picked wall"))
+                .ends_with("; it has the look of the picked wall")
+        );
+    }
+
+    #[test]
+    fn the_feet_of_picked_faces_are_the_lowest_corner_of_each_place() {
+        let image = super::super::image::tests::straight(2, 0, 0);
+        let (first, second) = (image.faces[0], image.faces[1]);
+        let _ = (first, second);
+        // The second face's points are shown 3 units lower at one corner: the place is one foot.
+        let run = feet_run(&image, &[0, 1, 99], |n| {
+            image.points.get(n as usize).copied()
+        });
+        let mut places: Vec<(i64, i64)> = run
+            .iter()
+            .map(|c| {
+                (
+                    (c[0] * 1000.0).round() as i64,
+                    (c[1] * 1000.0).round() as i64,
+                )
+            })
+            .collect();
+        places.sort_unstable();
+        places.dedup();
+        // Two quads side by side share two corners: six places.
+        assert_eq!((run.len(), places.len()), (6, 6));
+        assert!(feet_run(&image, &[0], |_| None).is_empty());
+    }
+
+    #[test]
+    fn the_trees_of_the_stage_come_with_the_chosen_one_first() {
+        let kinds: Vec<u32> = (1..4000u32)
+            .filter(|&k| DefaultList::Trees.has(k, &Facts::default()))
+            .take(3)
+            .collect();
+        assert_eq!(kinds.len(), 3, "the Trees list has kinds");
+        let other = (1..4000u32)
+            .find(|&k| !DefaultList::Trees.has(k, &Facts::default()))
+            .unwrap();
+        let table = [kinds[0], kinds[0], other, kinds[1], 0, kinds[2]];
+        assert_eq!(
+            trees_first(&table, None),
+            vec![1, 3, 5],
+            "slot 0 is no texture"
+        );
+        assert_eq!(trees_first(&table, Some(3)), vec![3, 5, 1]);
+        assert_eq!(trees_first(&table, Some(2)), vec![1, 3, 5], "not a tree");
+    }
+
+    #[test]
+    fn faces_taken_away_or_not_drawn_are_not_standing() {
+        let (mut image, mut session) = stage();
+        let drawn: Vec<u32> = image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| is_drawn(f))
+            .map(|(n, _)| n as u32)
+            .take(2)
+            .collect();
+        let marker = image.faces.iter().position(|f| f[0] == MARKER).unwrap() as u32;
+        session.remove(&mut image, drawn[1]).unwrap();
+        assert_eq!(
+            standing_faces(&image, &session, [drawn[0], drawn[1], marker, u32::MAX]),
+            vec![drawn[0]]
+        );
+    }
+
+    #[test]
+    fn a_line_builds_on_the_ground_without_what_it_made_and_with_what_it_cut() {
+        let (mut image, mut session) = stage();
+        let (x, z) = beside();
+        let ground = Ground::new(&image, |_| true);
+        let (_, under) = ground
+            .at(f64::from(x) / 1000.0, f64::from(z) / 1000.0)
+            .expect("ground beside the road");
+        session.remove(&mut image, under).unwrap();
+        let mut line = wall_line(plain(), &[(x, z), (x + 9000, z + 500)]);
+        let at = |line: &Line| {
+            ground_for(&image, &session, line)
+                .at(f64::from(x) / 1000.0, f64::from(z) / 1000.0)
+                .map(|g| g.1)
+        };
+        assert!(session.is_removed(under));
+        assert_eq!(at(&line), None, "taken away by hand");
+        assert!(!cuttable(&image, &session, &line)(under));
+        line.replaced.push(under);
+        assert_eq!(at(&line), Some(under), "cut by the line itself");
+        assert!(cuttable(&image, &session, &line)(under));
+        assert!(!cuttable(&image, &session, &line)(session.base().faces));
+        let marker = image.faces.iter().position(|f| f[0] == MARKER).unwrap() as u32;
+        assert!(!cuttable(&image, &session, &line)(marker));
+    }
+
+    #[test]
+    fn a_plain_wall_is_built_as_it_was() {
+        let (image, session) = stage();
+        let (x, z) = beside();
+        let line = wall_line(
+            plain(),
+            &[(x, z), (x + 9000, z + 500), (x + 15_000, z + 6000)],
+        );
+        let made = wall_made(&image, &session, &line, &plain()).unwrap();
+        assert_eq!(pin(&made), (45, 67, 3, 0, 1_729_446_383));
+    }
+
+    #[test]
+    fn a_wall_of_a_preset_with_columns_is_built_as_it_was() {
+        let (image, session) = stage();
+        let (x, z) = beside();
+        // The first of the game's looks that lays more than one column of pictures.
+        let preset = built_in()
+            .into_iter()
+            .map(|b| b.preset)
+            .find(|p| p.layers.iter().any(|l| l.columns.len() > 1))
+            .expect("a preset with columns");
+        let mut table = vec![Slot {
+            kind: 0,
+            record: None,
+        }];
+        for picture in preset.pictures() {
+            table.push(Slot {
+                kind: picture.kind().unwrap(),
+                record: picture.record,
+            });
+        }
+        let wall = preset.laid_on(plain(), &table).unwrap();
+        assert!(wall.pattern.count() > 1);
+        let line = wall_line(wall, &[(x, z), (x + 9000, z + 500), (x + 15_000, z + 6000)]);
+        let made = wall_made(&image, &session, &line, &wall).unwrap();
+        assert_eq!(pin(&made), (45, 66, 3, 0, 327_000_401));
+    }
+
+    #[test]
+    fn a_thick_solid_wall_and_a_snapped_wall_are_built_as_they_were() {
+        let (image, session) = stage();
+        let (x, z) = beside();
+        let block = Wall {
+            thickness: 400,
+            ..plain()
+        };
+        let line = wall_line(block, &[(x, z), (x + 9000, z + 500)]);
+        let made = wall_made(&image, &session, &line, &block).unwrap();
+        assert_eq!(pin(&made), (21, 24, 2, 0, 2_979_854_171));
+        let snapped = Wall {
+            snap: true,
+            reach: MOST_REACH,
+            ..plain()
+        };
+        let line = wall_line(snapped, &[(x + 300, z - 200), (x + 17_000, z + 8300)]);
+        let made = wall_made(&image, &session, &line, &snapped).unwrap();
+        // A snapped wall follows the ground's edges (nothing cut; the faces beside them are laid again).
+        assert_eq!(pin(&made), (8, 8, 5, 0, 13_581_527));
+    }
+
+    #[test]
+    fn poles_stand_along_the_line_as_they_did() {
+        let (image, session) = stage();
+        let (x, z) = beside();
+        let poles = Poles {
+            kind: 5,
+            ..Poles::default()
+        };
+        let mut line = Line::new(2, Spec::Poles(poles));
+        line.points = vec![LinePoint::new(x, z), LinePoint::new(x + 30_000, z + 2000)];
+        let mut record = [0u8; super::super::image::FACE];
+        record[0] = MARKER;
+        record[1] = 5;
+        let made = poles_made(&image, &session, &line, &poles, &record).unwrap();
+        assert_eq!(pin(&made), (2, 2, 0, 0, 2_829_341_066));
+    }
+
+    #[test]
+    fn what_a_built_line_says() {
+        let applied = Applied {
+            changed: super::super::session::Changed::Face {
+                face: 0,
+                removed: false,
+            },
+            made: 12,
+            replaced: 3,
+            kept: Vec::new(),
+        };
+        assert_eq!(
+            built_message("wall line 2", &applied, &[]),
+            "wall line 2 built: 12 made, 3 replaced (Ctrl+Z takes it back)"
+        );
+        let kept = Applied {
+            kept: vec![4, 5],
+            ..applied
+        };
+        assert_eq!(
+            built_message("wall line 2", &kept, &["a".to_owned(), "b".to_owned()]),
+            "wall line 2 built: 12 made, 3 replaced; 2 face(s) you edited by hand were kept and are flagged in red; a; b (Ctrl+Z takes it back)"
+        );
+    }
+}

@@ -39,7 +39,7 @@ mods/
 | a `.wasm` file a `[[programs]]` table names | a program | a course builder: behaviour; an interface program: neither | [Mod programs](Mod-programs) |
 | other files under `programs/` | data a program of the mod reads, and the documents of its editor modes | behaviour | [Editor modes](Program-editor-modes) |
 | the folder of a `[[files_if]]` table | files that stand for the mod's own while a setting has a value | as the file each stands for | [Settings and variants](Mod-settings) |
-| `stage_lines/...`, `*.views.toml` | what the stage editor keeps of its own work | see the page | [Stages of a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod) |
+| `stage_lines/...` | what the stage editor keeps of its own work (its reference pictures are not kept in a mod: `*.views.toml` is refused) | see the page | [Stages of a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod) |
 
 Not allowed:
 
@@ -57,13 +57,15 @@ whose name begins with a dot, which is not looked at.
 ## Names
 
 - **The mod's id**, which is the folder's name: lower-case letters, digits, `_` and `-`, 1 to 32
-  characters.
+  characters, and not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
+  `lpt9`).
 - **Content names** (a stage's folder, a rally's and a new car's file name, a setting's id, an added
   model's or picture's name): the same letters, 1 to 48 characters. A new car's name is not all digits. A look
   file's name is at most 24 characters before `.look`.
 - **Files**: ASCII letters, digits, space and `._-+=,()[]!#$&'@~`. No other character: not a letter with
   an accent, and none of `: * ? " < > |`. A part of a path does not start with a space, does not end with a
-  space or a dot, and is not empty, `.` or `..`.
+  space or a dot, and is not empty, `.` or `..`. No part is a Windows device name, with or without an
+  extension (`con`, `nul.txt`, `COM1`; the names as for the id).
 - **Case** does not matter, and `/` and `\` are the same: the game matches names as it matches its own.
   Two files of a mod that differ only in case are refused, since the game could not tell them apart.
 - **Length**: a file's path, with the game's folder and `mods/<id>/` in front, must fit the game's path
@@ -97,7 +99,7 @@ and whether the game's own records stay in use ([Mods in play](Mods-in-play)).
 
 | Kind | Where | Counts as | On the mods page |
 | --- | --- | --- | --- |
-| Textures, sprites, fonts | `.pcx`, `.png`, `.bun` anywhere but `pictures/` | look | pictures |
+| Textures, sprites, fonts | `.pcx`, `.png`, `.bun` anywhere but `pictures/` and the course folders (`stages/`, `srclvls/`, `files/levels/`: a file there is a course file, behaviour) | look | pictures |
 | Menu screens, stage maps, slides | `files/g/graphics/screens`, `files/g/slides` `.png` | look | pictures |
 | Sounds and speech | `.wav` outside `files/music` | look | sounds |
 | Music | `files/music/**` | look | tunes |
@@ -203,14 +205,18 @@ document of a zipped mod is kept in the player's own store, `var/mods/<id>/`
 | --- | --- |
 | A mod added from the mods page, or sent to another player in a network game | 32 MB and 2048 files |
 | A file in a zip, unpacked | 256 MB |
+| A mod put into `mods` by hand | 65 536 files; 256 MB of the files that decide play (pictures, sounds and films do not count) |
+| `mod.toml` | 64 KB |
+| A stage's edit list, its lines file, an editor mode's document | 32 MB |
+| Any other text file of a mod (`.toml`) | 1 MB |
 | A program's module | 64 MB |
 | An object file | 262144 bytes |
 | Rallies of all mods in force | 256 |
 | New cars of all mods in force | 14 |
 | Added models and pictures of all mods in force | 400 and 1000 |
 
-A mod copied into `mods` by hand may be bigger than 32 MB (a set of large textures is); it then cannot be
-added from the page or sent by a host.
+A mod copied into `mods` by hand may be bigger than 32 MB (a set of large textures is), within the bounds
+of the table; it then cannot be added from the page or sent by a host.
 
 Code: `rc2k_core/src/mods/` (`overlay.rs` names, `assess.rs` the checks of a whole mod, `looks.rs`
 pictures, sounds and models, `fingerprint.rs` kinds and the hash, `play_set.rs` what puts the game's

@@ -841,6 +841,20 @@ fn the_host_sends_the_mods_asked_for_in_pieces() {
     host.close();
 }
 
+/// A list of mods longer than one may be is not kept, and the player is told so: it is never as
+/// if the host had offered nothing.
+#[test]
+fn a_list_of_mods_that_is_too_long_is_given_up_with_the_reason() {
+    let (host, port) = wire_host();
+    let guest = joined_guest(port);
+    let long = vec![0xA5; rc2k_core::net::mod_sync::OFFER_BYTES_MOST + 1];
+    guest.take_mods_offer(long.clone());
+    assert_ne!(guest.host_offer(), Some(long));
+    assert!(guest.mods_failure().unwrap().contains("more than"));
+    guest.close();
+    host.close();
+}
+
 #[test]
 fn a_piece_nobody_asked_for_ends_the_receiving() {
     // A host that sends a mod the machine did not ask for.

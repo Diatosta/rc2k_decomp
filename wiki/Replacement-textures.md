@@ -124,9 +124,8 @@ that does not fit at all is drawn from the game's copy too, and a line in `rc2k.
 `hires = false` under `[display]` in `var/rc2k.toml` (see [Options files](Options-files)) makes
 the GPU draw the game's copies, as the other renderers do. The files are still read for those.
 On the handheld the big pictures are off unless `hires = true` is written there: its memory is
-shared with the game's own pictures, and the figure of what a stage's pictures take there (a
-1024 x 1024 one is 5.5 MB with its smaller levels) has not been measured yet; `hires_memory` caps
-what they may take.
+shared with the game's own pictures (a 1024 x 1024 picture is 5.5 MB with its smaller levels);
+`hires_memory` caps what they may take.
 
 ## Load time: the cache of copies
 

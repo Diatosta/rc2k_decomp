@@ -13,12 +13,12 @@
 //!   checkpoint and, for the last section, at the finish.
 //!
 //! Everything is a function of the car's checkpoint, so it is the same on every machine and in a
-//! replay; it changes how the race looks and where the bars' parts end, never how a car drives
+//! replay; it changes how the race looks, never how a car drives
 //! (but for the rain or snow a look holds, which the surface under the tyres reads).
 
 use super::look::{Fall, Skies, Sky, mix_skies};
 
-/// The most sections a course may have: the parts of the progress bar.
+/// The most sections a course may have.
 pub const MOST_SECTIONS: usize = 0x40;
 /// The object slot of the sky in a stage's own table, and in a section that names none.
 pub const OWN_SKY_SLOT: u32 = 1;
@@ -274,9 +274,8 @@ impl Sections {
     }
 }
 
-/// What a car crossed a section's end with: its stage time, and a figure for the bar's colour
-/// (higher is better: the cars not ahead of it there, so a part shows as gained when the car is
-/// higher in the field than at the end of the section before).
+/// What a car crossed a section's end with: its stage time, and its place in the field there
+/// as a figure (higher is better: the cars not ahead of it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Crossing {
     pub time: u32,
@@ -330,24 +329,6 @@ impl Ledger {
             crossed += 1;
         }
     }
-}
-
-/// The part of the progress bar each section takes: the lengths of the stretches between the
-/// section ends, from the first place `first`, as figures of the course's own distances
-/// (`distance(checkpoint)`). Nothing when a section is empty.
-pub fn part_lengths(
-    sections: &Sections,
-    first: u32,
-    distance: impl Fn(u32) -> Option<u32>,
-) -> Option<Vec<u32>> {
-    let mut at = distance(first)?;
-    let mut out = Vec::with_capacity(sections.len());
-    for n in 0..sections.len() {
-        let end = distance(sections.end_of(n))?;
-        out.push(end.wrapping_sub(at));
-        at = end;
-    }
-    Some(out)
 }
 
 #[cfg(test)]
@@ -522,13 +503,5 @@ mod tests {
         assert_eq!(ledger.observe(&s, 0, 5000, 3000), 0);
         assert_eq!(ledger.observe(&s, CARS, 5000, 3000), 0);
         assert!(ledger.crossings(CARS).is_empty());
-    }
-
-    #[test]
-    fn the_parts_are_the_stretches_between_section_ends() {
-        let s = three();
-        let distance = |cp: u32| Some(cp * 8);
-        assert_eq!(part_lengths(&s, 0, distance), Some(vec![3200, 3200, 1600]));
-        assert_eq!(part_lengths(&s, 0, |cp| (cp < 900).then_some(cp)), None);
     }
 }

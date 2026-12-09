@@ -21,8 +21,10 @@ pub(crate) struct Section {
     pub section: DebugSection,
 }
 
-/// What the sections were made for: the mods and programs as they were, and the race's places.
-type Key = (u64, usize);
+/// What the sections were made for: the mods and programs as they were, the race's places, and
+/// how many checkpoints the marks and buttons were cut to (a list of places made again where
+/// an earlier one was is not the same course).
+type Key = (u64, usize, u32);
 
 static KEPT: Mutex<Option<(Key, Arc<Vec<Section>>)>> = Mutex::new(None);
 
@@ -37,6 +39,7 @@ pub(crate) fn sections(o: Owners<'static>, checkpoints: u32) -> Arc<Vec<Section>
     let key: Key = (
         super::session::generation(),
         places.as_ref().map_or(0, |p| Arc::as_ptr(p) as usize),
+        checkpoints,
     );
     if let Some((kept, sections)) = KEPT.lock().unwrap_or_else(PoisonError::into_inner).as_ref()
         && *kept == key

@@ -144,7 +144,7 @@ A setting **changes play** when:
 It is worked out from the files; the manifest does not say it. A setting whose folders hold only textures,
 sounds and films is a look.
 
-A setting that changes play counts three ways:
+A setting that changes play counts four ways:
 
 | Where | What happens |
 | --- | --- |

@@ -248,13 +248,17 @@ fn field(ui: &Ui, label: &str, text: &mut String, base: Option<&str>) {
 pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(0.0);
     let own = matches!(editor.target, Target::Stage(_));
-    ui.text_disabled(format!(
-        "A stage of a mod is driven as its base stage (stage {}): its name, map, weather and \
+    super::hint::note(
+        ui,
+        "A stage of a mod is driven as its base stage.",
+        format!(
+            "A stage of a mod is driven as its base stage (stage {}): its name, map, weather and \
          pictures are the base's. The boxes hold what the stage page shows: the base's values, \
          and in colour what this stage sets itself. A value left as the base's is not saved \
          (blank is the base's too).",
-        editor.stage
-    ));
+            editor.stage
+        ),
+    );
     ui.separator();
     let base = editor.details.base.clone().map(|(_, b)| b);
     let basis = base.as_ref();

@@ -23,7 +23,7 @@ A game built from the source has its `mods` folder filled with the [sample mods]
 
 ## 2. Make the folder and the manifest
 
-A mod's folder is named by its id: lower-case letters, digits, `_` and `-`, at most 32 characters.
+A mod's folder is named by its id: lower-case letters, digits, `_` and `-`, at most 32 characters, and not a Windows device name such as `con` or `nul`.
 
 ```
 mods/
@@ -53,9 +53,14 @@ Under the mod's folder the tree is the game's own. The game's picture `files/a/T
 mod's `files/a/TX0740.PCX`: the same path, with the mod's folder in front. Names are matched whatever their
 case.
 
-1. Copy `files/a/TX0740.PCX` out of the game's folder into `mods/my_reskin/files/a/`. It is the plate over
-   the start of the first stage of Wales.
+1. Copy `files/a/TX0740.PCX` out of the game's folder into `mods/my_reskin/files/a/`. It is the picture of
+   the two small forest signs that stand at either side of the road some 15 m past the start line of the
+   first stage of Wales (the first stage of the first rally).
 2. Open the copy in a paint program, change it, and save it as a PCX of the same size.
+
+Pure magenta (red 255, green 0, blue 255) is not a colour of a texture: it is the part that is see-through
+(the signs' picture is magenta around the board). Paint with any other colour, or what was painted is not
+seen ([Textures (PCX)](Textures-PCX#see-through-textures)).
 
 The picture must be a PCX the game takes: 8 bits a pixel with a palette, or 24 bits. A picture the game
 could not use refuses the whole mod, with the file's name and the reason
@@ -70,7 +75,8 @@ A PNG works too, at any size and with its own transparency: save it as `files/a/
 2. Open the options and their last item before "back": **mods**.
 3. The row reads `My reskin` on the left and `1.0.0 - off` on the right. Press Enter on it: `1.0.0 - on`.
    The change counts at once.
-4. Start the first stage of Wales and look at the start.
+4. Start the first stage of Wales (a single rally, the first rally's first stage; from a command line
+   `rc2k --stage 1-1`) and look at the two signs ahead of the car.
 
 With the game already running, the mods page's row **look in the mods folder again** finds a mod copied in
 by hand, and reads a changed mod again. There is no watcher: after changing a file, choose that row or

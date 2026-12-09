@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -22,6 +22,7 @@ use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
+use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_core::stage_edit::view::Projection;
 use rc2k_core::stage_edit::weld::{MergeKind, Place, merge_rungs, pair_picks, strip_places};
 use rc2k_program::editor::calls::HostEditIn;
@@ -59,6 +60,8 @@ const AXIS_COLOURS: [[f32; 4]; 3] = [
     [0.35, 0.55, 1.0, 1.0],
 ];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
+/// The dark plate behind the view's name and the picking mode.
+const MARK_PLATE: [f32; 4] = [0.05, 0.07, 0.09, 0.78];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub(super) const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const NEW: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
@@ -87,8 +90,8 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.scene_stale = true;
             editor.course_changed();
             editor.message = format!(
-                "{} face(s) {}",
-                faces.len(),
+                "{} {}",
+                super::words::count(faces.len(), "face"),
                 if removed { "taken away" } else { "put back" }
             );
         }
@@ -97,9 +100,9 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.touched.extend(points.iter().copied());
             editor.message = format!(
-                "{} point(s) moved ({} other face(s) follow)",
-                points.len(),
-                editor.followers().len()
+                "{} moved ({} follow)",
+                super::words::count(points.len(), "point"),
+                super::words::count(editor.followers().len(), "other face")
             );
         }
         Some(change @ (Changed::Structure | Changed::Reshaped(_))) => {
@@ -183,43 +186,106 @@ pub(super) fn faces_to_act_on(editor: &Editor) -> Vec<u32> {
     faces
 }
 
-/// Undo: the step made last, of the stage's edits or of an open mode's document.
-pub(super) fn undo(editor: &mut Editor) {
-    editor.sculpt.give_up();
-    if super::kind_props::undo_props(editor, false) {
-        return;
-    }
-    if super::sections_ui::undo_sections(editor, false) {
-        return;
-    }
-    if super::mod_ui::undo_document(editor) {
-        return;
-    }
-    let did = editor.session.undo(&mut editor.image);
-    editor.modes.stage_steps = editor.session.steps();
-    if did.is_none() && super::lines::undo_apply(editor) {
-        return;
-    }
-    said(editor, did, "nothing to undo");
+/// Notes the steps each history has made since the last look, so that the timeline has them in
+/// the order they were made (looked at each frame and before every undo and redo).
+pub(super) fn sync_timeline(editor: &mut Editor) {
+    let timeline = &mut editor.modes.timeline;
+    timeline.see(Owner::Stage, editor.session.steps());
+    timeline.see(Owner::Sections, editor.sections.doc.steps());
+    timeline.see(Owner::Props, editor.kind_props.depth());
 }
 
+/// Undo: the step made last of any kind (the stage's edits, the sections, the object properties,
+/// an open mode's document, the road line's Apply), whatever window has the focus.
+pub(super) fn undo(editor: &mut Editor) {
+    step_back_or_forward(editor, false);
+}
+
+/// Redo: the step taken back last, of any kind.
 pub(super) fn redo(editor: &mut Editor) {
+    step_back_or_forward(editor, true);
+}
+
+fn step_back_or_forward(editor: &mut Editor, redo: bool) {
     editor.sculpt.give_up();
-    if super::kind_props::undo_props(editor, true) {
-        return;
+    sync_timeline(editor);
+    loop {
+        let next = if redo {
+            editor.modes.timeline.next_redo()
+        } else {
+            editor.modes.timeline.next_undo()
+        };
+        let Some(owner) = next else {
+            editor.message = if redo {
+                "nothing to redo".to_owned()
+            } else {
+                "nothing to undo".to_owned()
+            };
+            return;
+        };
+        let moved = if redo {
+            editor.modes.timeline.redo()
+        } else {
+            editor.modes.timeline.undo()
+        };
+        debug_assert_eq!(moved, Some(owner));
+        let did = match owner {
+            Owner::Stage => step_stage(editor, redo),
+            Owner::Document => super::mod_ui::step_document(editor, redo),
+            Owner::Sections => super::sections_ui::undo_sections(editor, redo),
+            Owner::Props => super::kind_props::undo_props(editor, redo),
+            Owner::Apply => {
+                let did = if redo {
+                    super::lines::redo_apply(editor)
+                } else {
+                    super::lines::undo_apply(editor)
+                };
+                if !did && editor.rebase.is_some() {
+                    // The stage is still being made again: the step stays for the next press.
+                    if redo {
+                        editor.modes.timeline.undo();
+                    } else {
+                        editor.modes.timeline.redo();
+                    }
+                    return;
+                }
+                did
+            }
+        };
+        settle_timeline(editor);
+        if did {
+            return;
+        }
+        // The history had no such step (it was started again): the entry is dropped, the next one
+        // is tried.
     }
-    if super::sections_ui::undo_sections(editor, true) {
-        return;
+}
+
+/// The depths the histories have after one of them stepped on its own.
+fn settle_timeline(editor: &mut Editor) {
+    let timeline = &mut editor.modes.timeline;
+    timeline.settle(Owner::Stage, editor.session.steps());
+    timeline.settle(Owner::Sections, editor.sections.doc.steps());
+    timeline.settle(Owner::Props, editor.kind_props.depth());
+}
+
+/// The stage's newest edit taken back (or done again), said in a line. False: there was none.
+fn step_stage(editor: &mut Editor, redo: bool) -> bool {
+    let did = if redo {
+        editor.session.redo(&mut editor.image)
+    } else {
+        editor.session.undo(&mut editor.image)
+    };
+    let did_any = did.is_some();
+    said(editor, did, "nothing to undo");
+    if did_any {
+        editor.message = format!(
+            "{}: {}",
+            if redo { "done again" } else { "undone" },
+            editor.message
+        );
     }
-    if super::mod_ui::redo_document(editor) {
-        return;
-    }
-    let did = editor.session.redo(&mut editor.image);
-    editor.modes.stage_steps = editor.session.steps();
-    if did.is_none() && super::lines::redo_apply(editor) {
-        return;
-    }
-    said(editor, did, "nothing to redo");
+    did_any
 }
 
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
@@ -557,8 +623,8 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         "nothing there".to_owned()
     } else {
         format!(
-            "{} face(s) under the cursor (Alt+click again for the next)",
-            hits.len()
+            "{} under the cursor (Alt+click again for the next)",
+            super::words::count(hits.len(), "face")
         )
     };
     editor.hits = hits;
@@ -628,12 +694,28 @@ pub(super) fn outline(
     face: &FaceBytes,
     colour: [f32; 4],
 ) {
+    outline_of_width(ui, screen, editor, face, colour, OUTLINE_WIDTH);
+}
+
+/// The width of the picked faces' outlines, in pixels; the faces that follow a move are thinner.
+const OUTLINE_WIDTH: f32 = 2.0;
+const FOLLOWER_WIDTH: f32 = 1.0;
+
+/// `outline` with a line `width` pixels wide.
+fn outline_of_width(
+    ui: &Ui,
+    screen: &Screen,
+    editor: &Editor,
+    face: &FaceBytes,
+    colour: [f32; 4],
+    width: f32,
+) {
     let list = ui.get_background_draw_list();
     if face[0] < 0x10 {
         let corners = editor.shown_corners(face);
         for (a, b) in closed_segments(&corners) {
             if let Some((a, b)) = screen.segment(a, b) {
-                list.add_line(a, b, colour).thickness(2.0).build();
+                list.add_line(a, b, colour).thickness(width).build();
             }
         }
         return;
@@ -647,10 +729,10 @@ pub(super) fn outline(
     };
     let r = ui.current_font_size() * 0.6;
     list.add_line([at[0] - r, at[1]], [at[0] + r, at[1]], colour)
-        .thickness(2.0)
+        .thickness(width)
         .build();
     list.add_line([at[0], at[1] - r], [at[0], at[1] + r], colour)
-        .thickness(2.0)
+        .thickness(width)
         .build();
 }
 
@@ -807,7 +889,7 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     }
     for face in editor.followers() {
         if let Some(bytes) = editor.image.faces.get(face as usize) {
-            outline(ui, screen, editor, bytes, FOLLOWS);
+            outline_of_width(ui, screen, editor, bytes, FOLLOWS, FOLLOWER_WIDTH);
         }
     }
     let chosen: Vec<u32> = match editor.mode {
@@ -1142,11 +1224,14 @@ fn hide_faces(editor: &mut Editor, hide: bool) {
         editor.picked = 0;
         editor.sync_corners();
         editor.message = format!(
-            "{} face(s) hidden from view (Alt+H shows them)",
-            faces.len()
+            "{} hidden from view (Alt+H shows them)",
+            super::words::count(faces.len(), "face")
         );
     } else {
-        editor.message = format!("{} face(s) shown again", editor.view_hidden.len());
+        editor.message = format!(
+            "{} shown again",
+            super::words::count(editor.view_hidden.len(), "face")
+        );
         editor.view_hidden.clear();
     }
     editor.scene_stale = true;
@@ -1316,20 +1401,48 @@ pub(super) fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
     let list = ui.get_background_draw_list();
     let size = ui.current_font_size();
     let [w, _] = ui.io().display_size();
-    list.add_text(
-        [size * 0.8, size * 0.5],
-        STATUS,
-        editor.views.name(&editor.camera),
-    );
-    list.add_text(
-        [w - size * 28.0, size * 0.5],
-        STATUS,
-        match (editor.placing, editor.mode) {
-            (true, _) => "Placing the car: click the ground (P or Esc leaves)",
-            (false, Mode::Faces) => "Picking: faces (Tab for corners)",
-            (false, Mode::Corner) => "Picking: corners (Tab for faces)",
-        },
-    );
+    // Each on a dark plate: the sky and the ground behind are often as pale as the text.
+    let plated = |at: [f32; 2], text: String| {
+        let wide = ui.calc_text_size(&text)[0];
+        let pad = size * 0.3;
+        list.add_rect(
+            [at[0] - pad, at[1] - pad * 0.5],
+            [at[0] + wide + pad, at[1] + size + pad * 0.5],
+            MARK_PLATE,
+        )
+        .filled(true)
+        .rounding(pad)
+        .build();
+        list.add_text(at, STATUS, text);
+    };
+    plated([size * 0.8, size * 0.5], editor.views.name(&editor.camera));
+    let doing = if editor.placing {
+        "Placing the car: click the ground (P or Esc leaves)".to_owned()
+    } else {
+        match editor.tool {
+            Tool::Move => match editor.mode {
+                Mode::Faces => "Picking: faces (Tab for corners)".to_owned(),
+                Mode::Corner => "Picking: corners (Tab for faces)".to_owned(),
+            },
+            Tool::Face => format!(
+                "New face: {}",
+                super::words::count(editor.new_corners.len(), "corner")
+            ),
+            Tool::Object => "New object: click the ground".to_owned(),
+            Tool::Sculpt => "Sculpt the ground".to_owned(),
+            Tool::Line => match super::lines::current(editor) {
+                Some(line) => format!(
+                    "Lines: {}, {}",
+                    line.label(),
+                    super::words::count(line.points.len(), "point")
+                ),
+                None => "Lines: click the ground to start a line".to_owned(),
+            },
+            Tool::Mod => super::mod_ui::tool_name(editor),
+        }
+    };
+    let wide = ui.calc_text_size(&doing)[0];
+    plated([(w - size * 28.0).max(w - wide - size), size * 0.5], doing);
     for pair in &editor.preview {
         if let [Some(a), Some(b)] = pair.map(|p| screen.on_window(p)) {
             list.add_line(a, b, CORNER_CHOSEN).thickness(3.0).build();
@@ -2128,6 +2241,45 @@ pub(super) fn units_text(p: Point) -> String {
     format!("{:.3}, {:.3}, {:.3}", u(p[0]), u(p[1]), u(p[2]))
 }
 
+/// What is not saved and where it goes, for the question asked before the editor closes.
+fn unsaved_words(editor: &Editor) -> String {
+    use super::words::count;
+    let list = editor.session.list();
+    let edits = list.removed.len()
+        + list.moved.len()
+        + list.added_faces.len()
+        + list.added_points.len()
+        + list.changed.len()
+        + list.lit.len();
+    let mut parts = Vec::new();
+    if editor.session.changed() {
+        parts.push(count(edits, "stage edit"));
+    }
+    if editor.modes.document_dirty() {
+        parts.push("the mod mode's document".to_owned());
+    }
+    if editor.refs.dirty {
+        parts.push("the reference pictures".to_owned());
+    }
+    if editor.sections.unsaved() {
+        parts.push("the sections".to_owned());
+    }
+    if editor.kind_props.unsaved() {
+        parts.push("object properties".to_owned());
+    }
+    let what = if parts.is_empty() {
+        "edits".to_owned()
+    } else {
+        parts.join(", ")
+    };
+    let into = if editor.mod_id.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" (into the mod {})", editor.mod_id.trim())
+    };
+    format!("Stage {}: {what} not saved{into}.", editor.stage)
+}
+
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save
 /// (close) or Cancel (stay; Escape is Cancel too).
 pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
@@ -2138,13 +2290,16 @@ pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
     }
     let mut answer = None;
     let asked = editor.confirm_close;
-    ui.modal_popup(TITLE, || {
+    let unsaved = unsaved_words(editor);
+    // Not remembered from a session ago: it opens in the middle of the window.
+    let flags = WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE;
+    if let Some(_open) = ui.begin_modal_popup_config(TITLE).flags(flags).begin() {
         if !asked {
             // Escape answered it (Cancel) elsewhere: the popup goes.
             ui.close_current_popup();
             return;
         }
-        ui.text("The stage has edits that are not saved.");
+        ui.text(unsaved);
         if ui.button("Save") {
             answer = Some(Answer::Save);
         }
@@ -2159,7 +2314,7 @@ pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
         if answer.is_some() {
             ui.close_current_popup();
         }
-    });
+    }
     if editor.confirm_close && answer.is_none() && !ui.is_popup_open(TITLE) {
         // Closed by the popup's own Escape.
         answer = Some(Answer::Cancel);

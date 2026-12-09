@@ -18,6 +18,9 @@ pub const LEAST_REACH: i32 = 100;
 pub const MOST_REACH: i32 = 20_000;
 /// The cell of the corner index, in metres.
 const CELL: f64 = 8.0;
+/// The millimetres in a metre.
+const MM_IN_METRE: f64 = 1000.0;
+
 /// The corner of `corners` (number and place in metres) that a line of sight passes nearest to, within
 /// `reach` metres of the line, among those `seen` says can be seen from the eye (a corner behind or
 /// under the ground the line meets is not one): what a click on a corner means, whatever the height
@@ -177,13 +180,19 @@ impl CornerGraph {
         graph
     }
 
-    /// The nearest corner within `reach` metres of `from`.
+    /// The nearest corner within `reach` metres of `from`. No corner is looked for further than
+    /// the most reach a line may have (`MOST_REACH`), whatever `reach` says: the cells looked at
+    /// grow with its square.
     pub fn corner_near(&self, from: [f64; 2], reach: f64) -> Option<(u32, [f64; 2])> {
+        if reach.is_nan() || reach < 0.0 {
+            return None;
+        }
+        let reach = reach.min(f64::from(MOST_REACH) / MM_IN_METRE);
         let span = (reach / CELL).ceil() as i32;
         let (cx, cz) = cell(from);
         let mut best: Option<(f64, u32)> = None;
-        for i in cx - span..=cx + span {
-            for j in cz - span..=cz + span {
+        for i in cx.saturating_sub(span)..=cx.saturating_add(span) {
+            for j in cz.saturating_sub(span)..=cz.saturating_add(span) {
                 for &k in self.index.get(&(i, j)).into_iter().flatten() {
                     let d = distance(self.at[&k], from);
                     if d <= reach && best.is_none_or(|b| d < b.0 || (d == b.0 && k < b.1)) {
@@ -488,6 +497,26 @@ mod tests {
                 .message()
                 .starts_with("no ground edges near the line between points 1 and 2:")
         );
+    }
+
+    /// A reach far past the most a line may have looks no further than that most (and ends).
+    #[test]
+    fn a_reach_past_the_most_looks_no_further_than_the_most() {
+        let mut graph = CornerGraph {
+            at: HashMap::new(),
+            next: HashMap::new(),
+            rim: HashMap::new(),
+            index: HashMap::new(),
+        };
+        graph.at.insert(7, [30.0, 0.0]);
+        graph.index.entry(cell([30.0, 0.0])).or_default().push(7);
+        assert_eq!(graph.corner_near([0.0, 0.0], 2.0e6), None);
+        assert_eq!(
+            graph.corner_near([11.0, 0.0], 2.0e6),
+            Some((7, [30.0, 0.0]))
+        );
+        assert_eq!(graph.corner_near([30.0, 0.0], f64::NAN), None);
+        assert_eq!(graph.corner_near([30.0, 0.0], -1.0), None);
     }
 
     #[test]

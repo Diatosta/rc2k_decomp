@@ -84,11 +84,17 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
   is off ([Mods in play](Mods-in-play#the-games-own-records)).
 - A picture's `.png` beside its `.pcx` (the big picture) is checked as a screen's PNG is when the mod is found: 8 bits
   a channel, no alpha, not interlaced, at most 800 x 600.
-- A big picture may be as large as 16384 x 16384, and what the PC can hold is up to the PC. When it cannot be held (the
-  memory for its pixels cannot be had, the graphics card's textures are smaller than the picture, or the memory the game
-  may use for big pictures is full), the game does not stop and does not draw it white: it draws its own smaller copy of
+- A big picture may be as large as 16384 x 16384 (268 435 456 pixels), and what the PC can hold is up to the PC. Where
+  the game's own picture sits in the corner of a larger texture (a dial of 128 x 128 in a texture of 256 x 256), the big
+  picture is drawn on a page as much larger than itself as the texture is than the game's picture, and it is that page
+  that has the limit: a file whose page would be more is not used (the game's picture is loaded as always) and the
+  notice says so. When a picture cannot be held (the
+  memory for its pixels cannot be had, the graphics card's textures are smaller than the picture, the memory the game
+  may use for big pictures is full, or the file is no longer of the size it had when the game looked at it), the game
+  does not stop and does not draw it white: it draws its own smaller copy of
   the picture and shows a notice once that names the mod, the picture and the reason, so that the mod can be switched
-  off in the mods menu or its picture made smaller.
+  off in the mods menu or its picture made smaller. A mod gets at most three such notices in a run and then one that
+  says the rest are listed in the program's log (`rc2k.log`) only.
 
 ## In the editor
 
@@ -113,6 +119,76 @@ The texture browser lists the pictures, one collection a mod ("Show: the mod"). 
 to the stage: put a picture on the faces of a stage of a mod, where it is added to the stage's table of textures like a
 picture of another mod's stage, or use a model that carries it. A stage that names an id no mod in force holds does not
 load, and the log names the id.
+
+## A sky of your own
+
+A sky is an object like any other: a dome of faces the game draws around the camera, from the object slot a stage (or
+a [section](Course-sections)) names as its sky. So a mod can add one: a model with a picture of its own, put in a free
+slot of a stage's table, and a section whose `sky` names that slot. Three files besides the model and the picture
+make a complete mod (a mod of this shape was raced for this page: the sky changes over the second half of a stage of
+the game, between checkpoints 200 and 400, and the bar along the top stays as it is).
+
+1. **The model** is a dome seen from inside: its faces wind the way the game's own sky's do (a corner order that
+   looks clockwise from inside), a fan of triangles round the apex and rings of quads below it, the last ring
+   below the horizon so that the ground never shows a gap. The game's own skies have a radius of 1.5 units; a model of that size fills the
+   view the same way. Faces name the mod's picture by place, as every added
+   model's do (above). `behaves_like` names the sky kind of the stage you mean to put it in: the stage's `LOCALDAT`
+   holds that kind in object slot 1 (the stage's own sky), and the record of the kind says how the sky is lit and
+   drawn.
+2. **The slot**: the edit list of the stage names a slot of the stage's table that the stage leaves free (2 to 55), the
+   model, and the picture, which a game stage does not load by itself: `[[object_picture]]`. Without it the sky draws
+   white.
+3. **The section**: `sky` names the slot.
+
+<!-- example: assets mod=dusk_sky files=models/dusk.ro3,pictures/glow.pcx -->
+```toml
+[[model]]
+name = "dusk"
+title = "Dusk sky"
+file = "models/dusk.ro3"
+pictures = ["glow"]
+behaves_like = 115          # the sky kind of the stage it goes in
+
+[[picture]]
+name = "glow"               # a name is used by one model or picture only
+title = "Dusk glow"
+file = "pictures/glow.pcx"
+```
+
+The edit list, `srclvls/level41/cdat00c.edit.toml`; slot 31 is free in that stage:
+
+<!-- example: edits assets=dusk_sky -->
+```toml
+format = 1
+stage = 41
+
+[[object_slot]]
+slot = 31
+model = "dusk_sky/dusk"
+
+[[object_picture]]
+asset = "dusk_sky/glow"
+```
+
+And `srclvls/level41/sections.toml`:
+
+<!-- example: sections id=flat -->
+```toml
+[[section]]
+name = "Day"
+start = 0
+
+[[section]]
+name = "Dusk"
+start = 400
+sky = 31
+blend = [200, 400]
+```
+
+Between checkpoints 200 and 400 the game's sky fades out under the new one, which is whole from 400 on. Free slots are
+found by reading the stage's `LOCALDAT` (`0x0500`, one dword a slot; 0 is free: [Course files](Course-files)).
+The script that made the sky's model and picture, `tools/test_assets/make_sky.py`, is a worked example of writing
+them without Blender (`python3 tools/test_assets/make_sky.py <repository> <mod folder>`).
 
 ## Making the model files: the Blender add-on
 

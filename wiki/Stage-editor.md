@@ -23,7 +23,7 @@ the 32-bit Windows build.
 
 ## How to
 
-The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables.
+The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables. F1 (or the Help button) opens on the topic of the tool that is up: Move, Add a face or a wall, New objects, Sculpt the ground, Lines (a wall line opens "Lines: walls and presets", a road line "Lines: roads and junctions") or the topic of the mod mode's tool. The long explanations of the Item panel live there: the panel keeps one dim line, marked (?), for each, and hovering it shows the rest. Every tooltip wraps at one width.
 
 ## Placing the car
 
@@ -61,6 +61,10 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 - **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
   3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
   behind the car, the whole stage), and the mod to save into with Save, Close and Help.
+- **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
+  edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
+  are taken back one step at a time in the reverse of the order they were made, and done again in that order, whatever
+  window has the focus. The status line says what was undone ("undone: ..." / "done again: ...").
 - **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
   not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
   **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
@@ -76,7 +80,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
   that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
-- **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
+- **The help window** (F1, or the shelf's Help button; it opens on the topic of the tool that is up): the steps of "How to", the tools (New objects, Lines, walls and presets, roads and junctions), the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
 The Tools panel shows the camera's place and the way it looks, live every frame as the camera flies ("View (x y z yaw pitch)": metres, then yaw and pitch in degrees, yaw 0 looking along +z). **Copy view** puts those five numbers on the clipboard; **Go to view** puts the camera at the view typed or pasted in the field above it (the clipboard's, when the field is empty), so a view someone shares can be reproduced exactly. `tools/remote.py editorcam "x y z yaw pitch"` does the same from a test.
 
@@ -153,11 +157,13 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
-The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic (keypad 5), Opposite side (keypad 9)) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
 
 ## Reference pictures
 
-A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from. The shelf's "Reference pictures" section lists every side, in any view, one fold-out each (the side the view is on comes first and opens by itself, and the others stay as they were), so that several pictures can be lined up from the perspective view too. A side's fold-out takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path (as given or inside the mod's folder) or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that side: its middle (metres to the right and up of the view), its width in metres, its turn in degrees, its opacity and the place of its plane are set in the fold-out; "Middle at the view's" (in a view of that side) puts its middle at what the view looks at. The width, the turn, the middle and the plane each have a typed field and a drag box beside it: drag the box to change the figure live (0.05 m per pixel, 0.5 degree for the turn; Shift finer, Alt faster), Ctrl+click or double-click it to type, and the opacity is a slider; every view shows the change at once. A picture stays where it is in the course: in the view of its side it moves and zooms with the view, and it is not shown in another side's view (or in perspective, unless the switch below asks). "Shown" hides it, "Read again" reads the file again (after it was changed) and "Remove" takes it off.
+A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from. The shelf's "Reference pictures" section lists every side, in any view, one fold-out each (the side the view is on comes first and opens by itself, and the others stay as they were), so that several pictures can be lined up from the perspective view too. A side's fold-out takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that side: its middle (metres to the right and up of the view), its width in metres, its turn in degrees, its opacity and the place of its plane are set in the fold-out; "Middle at the view's" (in a view of that side) puts its middle at what the view looks at. The width, the turn, the middle and the plane each have a typed field and a drag box beside it: drag the box to change the figure live (0.05 m per pixel, 0.5 degree for the turn; Shift finer, Alt faster), Ctrl+click or double-click it to type, and the opacity is a slider; every view shows the change at once. A picture stays where it is in the course: in the view of its side it moves and zooms with the view, and it is not shown in another side's view (or in perspective, unless the switch below asks). "Shown" hides it and "Remove" takes it off.
+
+**Where they are kept**: a picture may hold personal things, so reference pictures are never saved inside a mod, and no path of your machine is saved in one. When a picture is loaded the editor copies it (at most 192 MB) into this machine's own folder `var/editor/reference/<mod id, or game>/<place>/`, under a safe name (letters, digits, `-`, `_` and `.`; a taken name gets a number), and the list of what lies where (`references.toml`) is saved there with the edits (Ctrl+S). The place is `stage-<id>` for a stage of the mod, `level<NN>` for an edit of a game stage and `course-<mode>-<target>` for a mode's course. To read a changed picture again, load it again; removing a picture takes its copy away. A list an older version kept in a mod (`views.toml`) is moved there, with copies of the pictures that lie inside the mod's folder (a picture elsewhere on a machine is never read without your choice: its entry says "not copied" and Choose... copies it), when the stage is opened (or when the program scans the mods folder, which is why such a mod is not stuck refused), and taken out of the mod; the editor's message says what moved, names a picture that could not be read, and keeps a list already in the folder (the mod's is saved beside it as `references-from-mod.toml`).
 
 A picture is drawn one of two ways, chosen in the section. **In front of the scene** draws it over the 3D scene and under the editor's windows (an overlay in the view of its side). **Behind the faces** draws it in the 3D scene itself, as a textured polygon at the far end of the view with the depth test: the stage's faces hide it and it is seen where no face is (where the sky would be), and with the wireframe (Z) on it is seen over the faces, between the lines. **Also in perspective** lays the picture on its plane in the world (the "Plane at" field, the plane's place along the view's axis: the height of a top view's, the distance of a front view's) in the perspective views; the faces before the plane hide it, and with the wireframe on it is seen through them. The opacity counts in all of these. Both ways work with the GPU and the software renderers, and only in the editor (a race never draws them). The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
 
@@ -185,6 +191,28 @@ the scenery and then the ground are left out, and the caption at the bottom says
 | M | Back to the camera |
 
 Picking, moving and the other editing wait for the camera.
+
+### The map window
+
+Shift+M, or the shelf's "Map window" button, opens a small window with the whole stage (in a mod's mode, the whole
+course the mod's program built, the connected rally's included) seen from above, beside the 3D view, so that the
+camera keeps working while the map is there. It is drawn in the same flat colours as the whole-stage view, once, into a
+texture: it is drawn again only after the course changed and was left alone for a third of a second, so a drag does not
+redraw it every frame (the log says how long a drawing took). Over it are drawn the camera as a red dot with a wedge for
+the way it looks, the selected and the picked faces outlined in yellow, the Lines tool's lines (the one being edited in
+orange), and the outline of the top reference picture while it is shown.
+
+| Input | Does |
+| --- | --- |
+| Wheel | Zoom about the cursor (the picture is 2048 texels on its long side, so far in it is blurred) |
+| Left mouse button held, mouse moved | Pan |
+| Left mouse click (no move) | Move the camera over that place, as high over the ground as it was over the ground under it (kept between 2 and 150 units; 8 when it had none), with its heading and tilt kept; a place with no ground of the stage is refused, with the reason in the window |
+| Double click | Put the camera 40 units behind that place (along its heading) and 24 over the ground, looking at it, and zoom the map to it (about 160 units across) |
+| "Fit" | Fit the whole stage in the window again |
+| Shift+M | Close it (the window's own close button too) |
+
+The window is moved by its title bar and resized by its corner like the others, and stays inside the display. Whether it
+is open is kept between runs in `var/rc2k_editor_map.toml`, its place and size in the debug UI's own settings.
 
 ### Gamepad
 
@@ -279,7 +307,7 @@ The same words and keys as the join editor's.
 | Key | Does |
 | --- | --- |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
-| Esc, the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
+| Esc (with nothing selected), the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
 | Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
@@ -295,6 +323,15 @@ The same words and keys as the join editor's.
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
+| Ctrl+Y, Ctrl+Shift+Z | Redo |
+| Escape | Lets go of a box, a turn, a grab, a drag, a place mode, the line being edited; then, with faces or corners selected, the selection (the status line says Escape again closes the editor); with nothing selected it closes the editor |
+| [ and ] | With the Move tool: darkens / lightens the picked corners (or the corners of the selected faces) by the step |
+| L, Shift+L | With the Move tool: lays the picture from above / along the longest edge (the Picture section's buttons) |
+| , and . | With the Move tool: turns the picture left / right (while the overlaps are shown they jump to the previous and next overlap instead) |
+| Ctrl+, and Ctrl+. | With the Move tool: repeats the picture half as often / twice as often |
+| Ctrl+arrows | With the Move tool: shifts the picture's window by a quarter |
+| F | With the Move tool: puts the camera in front of the picked face |
+| Alt+A | Lets go of the selection |
 | 1, 2, 3, 4, 5 | The Move, New face, New object, Lines and Sculpt tools; Enter makes the new face (with the Lines tool it applies the line) |
 | R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
@@ -345,7 +382,7 @@ away is not picked), and shows what is picked in green. Walls are made with the 
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
 with, which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the light of the
-corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider and Set), or darkens or lightens
+corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider, which sets it when it is let go; keys [ and ] darken and lighten), or darkens or lightens
 it by a step (Darken, Lighten). A corner is a point, and every face that uses the point takes the change at its own corner there
 (the front light; the back light of a face drawn from both sides is not changed), so the shade stays even across the faces that meet;
 the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
@@ -404,7 +441,7 @@ tables in its extended course file (`OBJS` and `SKIN`: [Course files](Course-fil
 The **Lines** tool (key 4, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners lays only the faces beside the edges it runs along, the same but for the wall bits, and cuts nothing) lays
 a line of points on the ground and builds a wall (a fence, a wall, stands or a tree wall) or a row of objects (poles) along it.
 
-- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "New lines are:" first for a row of objects),
+- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "The next click starts:" first for a row of objects),
   each next click adds a point at its end. A click on the line's curve puts a point into it, there. Drag a point to move it
   (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
   **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
@@ -432,9 +469,9 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
   layers standing on it or under it (a canopy that leans over is not copied).
 - **Wall presets and columns.** A **Wall presets** section at the top of a wall's panel lays a whole look on the wall line in one click.
-  *Ready-made* are the game's own, grouped by what they look like: **Fences** (wooden fence, wire fence), **Stone walls** (stone wall, stone wall
-  block), **Hedges** (hedge, low hedge, mixed hedge, hedge block) and **Tree walls** (pine wall, dense pine wall, spruce wall, low spruce wall,
-  spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
+  *Ready-made* are the game's own, grouped by what they look like: **Fences** (Wooden fence, Wire fence), **Stone walls** (Stone wall, Stone wall
+  block), **Hedges** (Hedge, Hedge low, Hedge mixed, Hedge block) and **Tree walls** (Pine wall, Pine wall dense, Spruce wall, Spruce wall low,
+  Spruce wall white foot, Tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
   give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
   thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block. *Yours* are the looks you saved: type a name and press
   **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
@@ -466,14 +503,14 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   [[preset]]
   name = "Pine wall"
   make = "tree wall"          # fence, wall, stands or tree wall
-  spacing = 8000              # the length of a piece between posts, in millimetres
-  thickness = 0               # millimetres; above 0 the wall is a block this thick
+  spacing = 8000              # the length of a piece between posts, in millimetres (500 to 200000)
+  thickness = 0               # millimetres, 0 to 50000; above 0 the wall is a block this thick
   stands = "centred"          # centred, left or right (only with a thickness)
-  solid = true
+  solid = true                # true when left out
   # top = { texture = "game:2948" }   # a block's top (only with a thickness)
 
   [[preset.layer]]            # from the ground up, 1 to 4 layers
-  height = 10000              # millimetres
+  height = 10000              # millimetres, 1 to 20000
   columns = [{ texture = "game:2021", order = 1 }, { texture = "game:2020", order = 1 }]
 
   [[preset.layer]]
@@ -481,9 +518,12 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order = 1 }]
   ```
 
-  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` with an optional `order` (0 to 7, 0 when left
+  `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred) and `solid` (true) may be left out, and
+  `stands` other than centred and `top` are taken only with a thickness. A name is at most 40 characters, with no space at its start or end;
+  the layers together are less than 20000 millimetres high; the file holds at most 256 presets and 1 MB.
+  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` (a texture kind of the game's own, 1 to 63999; any other number refuses the file) with an optional `order` (0 to 7, 0 when left
   out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that
-  cannot be read (not this format, an unknown key, a name twice, a spacing, height or order out of range, a texture that is no texture) is left
+  cannot be read (not this format, an unknown key, a name twice, a spacing, thickness, height or order out of range, a texture that is no texture) is left
   as it is and said in the panel with the reason, and nothing is written over it. The wall line's own settings in `lines.toml` hold the
   stage's texture numbers, and a `pattern` table (the columns, the extra columns' textures and the orders) when the wall has a pattern.
 - **A wall line from faces.** "Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners,
@@ -540,7 +580,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
 
 ### The road line
 
-In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *New lines are* and lay a line of points: it is the
+In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *The next click starts* and lay a line of points: it is the
 middle of the stage's road, laid on the stage's plane even beyond the ground the new stage has (that is only a strip). The tool draws the road's
 edge and its verge's along the line. **Apply makes the whole stage again around the line**:
 
@@ -556,7 +596,7 @@ edge and its verge's along the line. **Apply makes the whole stage again around 
 
 **Bends: the bend radius.** A road line always **curves smoothly through its points** (so *Corners* and *Curves* (they make the chosen points corners or curves; a wall that snaps is straight between its posts either way), which are for fences and poles, are not shown for a road line). To make a **corner** or any bend of a set shape, choose the point and give it a **Bend radius (m)** in the Item panel, typed or dragged on the slider beside the number (0 is none; the slider goes to 100 m, the field further): the road then runs **straight** from the point before to where an arc of that radius touches the line, **round the arc**, and **straight** on to the point after; the point itself stays where it was (it is the corner the arc rounds). So a 90 degree corner is two straights and an arc. The least radius is the road's half width plus 1 m (5 m for the defaults; the panel states it), and the arc needs a straight of the arc's tangent length (the radius times the tangent of half the turn) each side of the point, both stated in the refusal when they are missing; two bends next to each other share the straight between them. Inside a bend tighter than the verge and the ground need, the verge ends, and the ground is none, where the grounds of the two legs meet (as at a street corner of the game's stages), so the inner kerb corner keeps a small arc and no face lies on another. A hairpin needs more room: its ground between the legs may show a gap at the least radius. The bend radius is saved in the line's document (`radius` of the point, millimetres); a document without it is unchanged.
 
-**A square junction corner (a T).** Instead of a bend radius a point may be a **Square junction corner**, a checkbox in the Item panel beside the bend radius (it clears the bend radius, and the other way round): the road runs **straight** to the point and meets there at a **square corner**: the outer edge of the road, its verge and its ground turn at a sharp mitre, so a side road that starts at the point makes a literal **T** (the stem of the T is a leg of the road, the crossing road runs straight across), not a curve. The bend radius rule (the road's half width plus 1 m) does not apply at such a point, any turn up to about 137 degrees is laid, and the legs next to the point are made straight for as far as the corner reaches (about the road's half width, its verge, the kerb radius and a few metres): you may draw them curving, the corner straightens the centre line there and blends it into the drawn curve without a kink, and a point of the line nearer than that straight stretch and a blend of 4 m at the least is refused, naming the point and how many metres further away it must be. The **Kerb radius (m)** beside the checkbox rounds the corner's **inside**: 0 leaves it sharp, and a radius rounds it with an arc (the verge and the ground go round it by their own widths: along the arc where the radius is wider than they are, and with a sharp corner of their own where it is not). On the **first point of a side road** the same field is the radius of the kerbs at the side road's **mouth** (each corner where its edges meet the other road's edge is rounded by an arc of that radius); a corner between two of the main road's own legs takes the main road's point, a corner next to a side road that side road's first point. So the main road's point gives the corner between its own two legs, and the side road's first point the corners at its mouth. The junction is laid as one **hub**: the road between the roads' mouths is one polygon, the kerb arcs and the verge and the ground round it are bands of faces between lines that run round the corners (quadrilaterals, with a few triangles where two lines have no point to match), and the roads' own strips begin at the mouths (the road's edge, where it leaves the arc). On a sharp wedge the ground beside it is narrowed at the junction and widens again as the roads part. Every wedge between two roads next to each other at the point must be at least 40 degrees. Where a road is drawn bending near the junction, its road, verge and kerb are laid on a straight leg (about 12 m for an 8 m road, the corner's own reach for them) blended into the drawn curve, and its ground beyond follows the bending road out to its full width: the grounds of two legs meet along the line between them (a corner of the lines where the offset lines of the bending roads cross), so the wedge between two legs is filled and no ground is cut away. A **crossroads** is two side roads starting at one point of a road, one on each side (at any angles, each wedge at least 40 degrees), or a side road at a square corner. A road drawn as one line **across** another road (not ending on it) is a crossroads too, with no checkbox: the crossing is a hub of four legs, both roads split at it, laid exactly as above (a clean junction, the kerb radius of the crossing road's first point for its corners, each wedge at least 40 degrees, both roads made straight for as far as the hub reaches, a point too near refused with the metres it must move); the crossing must be at the roads' middles and not at a square corner, and the next junction on either road needs room for both hubs' stretches (about 70 m between two junctions with 34 m of ground). The route (the cars, the cameras and the map) does not run the sharp corner: it takes a small arc of 8 m (less where the legs are short) round it on the centre line only. A side road leaving a straight stretch at a point with the checkbox is the same square T; a side road at a point with a bend radius is still the street corner on the arc, below. The corner is saved in the line's document (`corner` of the point, millimetres of the kerb radius; a document without it is unchanged).
+**A square junction corner (a T).** Instead of a bend radius a point may be a **Square junction corner**, a checkbox in the Item panel beside the bend radius (it clears the bend radius, and the other way round): the road runs **straight** to the point and meets there at a **square corner**: the outer edge of the road, its verge and its ground turn at a sharp mitre, so a side road that starts at the point makes a literal **T** (the stem of the T is a leg of the road, the crossing road runs straight across), not a curve. The bend radius rule (the road's half width plus 1 m) does not apply at such a point, any turn up to about 137 degrees is laid, and the legs next to the point are made straight for as far as the corner reaches (about the road's half width, its verge, the kerb radius and a few metres): you may draw them curving, the corner straightens the centre line there and blends it into the drawn curve without a kink, and a point of the line nearer than that straight stretch and a blend of 4 m at the least is refused, naming the point and how many metres further away it must be. The **Kerb radius (m)** beside the checkbox rounds the corner's **inside**: 0 leaves it sharp, and a radius rounds it with an arc (the verge and the ground go round it by their own widths: along the arc where the radius is wider than they are, and with a sharp corner of their own where it is not). On the **first point of a side road** the same field is the radius of the kerbs at the side road's **mouth** (each corner where its edges meet the other road's edge is rounded by an arc of that radius); a corner between two of the main road's own legs takes the main road's point, a corner next to a side road that side road's first point. So the main road's point gives the corner between its own two legs, and the side road's first point the corners at its mouth. A kerb's arc is laid with as few chords as keep it within 0.45 m of the circle (two for a 3 m kerb at a right angle, four for a 6 m one, always an even number), so that the faces beside it stay well shaped; a corner whose arc would cut less than 12 cm off it, or turn less than about 29 degrees, is left sharp. The junction is laid as one **hub** of clean faces: the road between the roads' mouths is laid in parts (each road's own, from its mouth to the line between its two corners, and the core between those lines), nearly all quadrilaterals, and the verge and the ground round each corner are bands between lines that run round it, with their points at the same places along a road in every line (the cuts across the road, which are also made abeam of each line's corner), so a band is quadrilaterals from cut to cut and turns its corner with one more; triangles are left only where a band meets cuts made for the road's other side. Where the two mouths of a road are nearly but not quite abeam of each other (roads that cross a little off the square), the road's own strip begins 2 m further out, so that no sliver of a face lies between them. The junction's road takes the **look** most of the road round it has: every road leaving the junction counts with its width (a road that goes on through it counts twice), and on a tie the road the others meet gives its look; the verge and the ground beside each road have that road's own looks, and round a corner those of the road that gave the junction its look. The roads' own strips begin at the mouths (the road's edge, where it leaves the arc). On a sharp wedge the ground beside it is narrowed at the junction and widens again as the roads part. Every wedge between two roads next to each other at the point must be at least 40 degrees. Where a road is drawn bending near the junction, its road, verge and kerb are laid on a straight leg (about 12 m for an 8 m road, the corner's own reach for them) blended into the drawn curve, and its ground beyond follows the bending road out to its full width: the grounds of two legs meet along the line between them (a corner of the lines where the offset lines of the bending roads cross), so the wedge between two legs is filled and no ground is cut away. A **crossroads** is two side roads starting at one point of a road, one on each side (at any angles, each wedge at least 40 degrees), or a side road at a square corner. A road drawn as one line **across** another road (not ending on it) is a crossroads too, with no checkbox: the crossing is a hub of four legs, both roads split at it, laid exactly as above (a clean junction, the kerb radius of the crossing road's first point for its corners, each wedge at least 40 degrees, both roads made straight for as far as the hub reaches, a point too near refused with the metres it must move); the crossing must be at the roads' middles and not at a square corner, and the next junction on either road needs room for both hubs' stretches (about 70 m between two junctions with 34 m of ground). The route (the cars, the cameras and the map) does not run the sharp corner: it takes a small arc of 8 m (less where the legs are short) round it on the centre line only. A side road leaving a straight stretch at a point with the checkbox is the same square T; a side road at a point with a bend radius is still the street corner on the arc, below. The corner is saved in the line's document (`corner` of the point, millimetres of the kerb radius; a document without it is unchanged).
 
 **A side road from a point.** Choose a road line's point and press **Start a side road here**: a new secondary road line starts there and the clicks that follow add its points. A secondary road that starts (or ends) at a point of another road that has a bend radius (within 1 m of it, so a point put down with the mouse will do) **starts on the bend's arc, in its middle** (the mouth of the side road is on the outside of the corner; the junction is made as for any side road). The usual junction rules hold: the side road meets the road's middle at the angle between its direction and the road's direction at the arc's middle, which is half the bend's turn when it goes straight on, so a bend of less than 80 degrees (a side road straight on at less than 40 degrees) is refused with the angle; the road is level and near the flat ground there. A corner with a sidewalk needs room for it inside the arc.
 
@@ -624,13 +664,15 @@ height inside a junction that is not the other road's, when a road **runs along*
 preview shows the whole stage's roads together. What was done by hand on the stage is kept across Apply as it is for one road.
 
 Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
-point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
+point is 64 m to 32 km long; a secondary road is at most 32 km long too, and all the roads of a stage together at most 64 km. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
 width plus its verge (about 10 m for the defaults)**, when it **comes within about twice that of another part of itself** (a hairpin's two arms need
 about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
 map's 19 km, or when the course would hold more faces than the game does. A stage has one **main road** and any number of **secondary roads** (below). Road lines are only for stages made with New
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
 The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
 step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The
+stages kept for this take memory (each is a whole stage): the editor keeps up to 256 MB of them and then lets the oldest go, saying in the message line and in
+the road line's panel how many Applies can no longer be taken back; the Apply just made can always be taken back. The
 line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
 (`stage_lines`) and writes `map.sq` beside the course.
 
@@ -715,7 +757,7 @@ Under the grid, "Use for new faces" and "Show a face with it" act on the texture
 **The picture over a face's own.** A drawn face may carry a second picture, laid over the first the way the first is laid and
 showing by an opacity at each of the face's four corners (0 clear to 255 full; the connected rally's fades between two roads' pictures
 are made so). The section's switch "A texture of the list is put on" chooses which picture a click sets: **Face's picture**
-sets only the face's own (a picture over it stays; a click used to put the texture on both pictures of a face that had two),
+sets only the face's own (a picture over it stays),
 **Picture over it** sets only the second picture of the selected faces (it shows whole at once on a face that showed none:
 full opacity at its corners), as one step. With that choice the section offers the opacity: a slider and **Set**, which gives every
 picked corner (Tab picks corners; with faces selected, every corner of them) that opacity in the faces that use it;
@@ -752,6 +794,8 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 | Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks, and past its own place on the page it repeats inside the place |
 | Mirror across, Mirror up/down (tick boxes) | Each repeated copy of the picture is flipped against its neighbour along the picture's u (across: sideways) or along its v (up and down), so the edges meet on that axis and a picture that does not tile shows no seam; across alone keeps trees upright. The boxes show their state for the selected faces (ticked when every face's picture has it, marked "mixed" when only some do; a click on a mixed box ticks all). They show only once the picture repeats (Repeat x2). A picture that is a whole page mirrors over the page, one that is a part of a page inside its own place |
 | Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, and a picture shifted past its place wraps round inside it |
+
+A button that cannot work on the faces selected (Repeat x2 on a picture that is a whole page, Shift or Turn on a picture laid from above, and so on) is greyed out before the click, and hovering it gives the reason the click would be refused with; the rule is the same one.
 
 A texture of its own may carry a **place**: four u16 (least u, least v, most u, most v, 8.8 pixels) at byte `0x30` of its 0x80-byte info record (always 0 in the game's own records, which repeat the whole page). Every renderer wraps the texture coordinates of such a texture inside the place, holding them half a texel inside so the filter never reads the neighbouring picture (the smaller mip levels still mix a little at the place's edge). A texture's record may also ask for the **mirrored repeat**: bit 0 of the u32 at byte `0x38` mirrors across (along u), bit 1 up and down (along v), each alone or both (0 in the game's own records, a plain repeat); every renderer follows it by flipping each copy of the place against its neighbour on those axes (the same rule on the GPU, GL ES and software renderers). A picture mirrored on an axis moves by two places along it where a plain one moves by one, so Shift and Repeat keep what is drawn. The record travels as it is in the extended course's `TINF`, the edit list's `[[texture]]` and a mod program's entries, so old files read the same and need no new section; a program older than this change ignores the place and shows the neighbours as before. Repeats are limited by the record's 255.99 pixels (a 64 pixel place repeats up to 3 times, a 128 pixel one twice).
 
@@ -899,7 +943,7 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   thick and passing from one colour to the next, the sections' starts with a name, the camera's checkpoint in white.
 - **The preview**: "Show the look at the camera" makes the scene wear the look in force at the checkpoint nearest the
   camera (the same look the race puts on at a car's place), and the sky of the section; off, the stage's own look.
-- **Undo and Redo** buttons of the window (Ctrl+Z and Ctrl+Y while the window is the one in use) take back steps; dragging a slider is one step.
+- **Undo and Redo** buttons of the window are the editor's own Ctrl+Z / Ctrl+Y: a change of the sections is a step on the editor's one timeline, taken back in the order it was made among the stage's edits, the object properties and a mode's document, whichever window has the focus; dragging a slider is one step.
 - **Several mods with sections for a game stage**: when more than one mod, in force or only installed, keeps sections for the stage,
   the window lists them ("Mods with sections for this stage": the mod's name, its number of sections, and which one the race uses;
   hover for why). Clicking one loads its sections for editing (after the open ones are saved or undone) and makes it the mod

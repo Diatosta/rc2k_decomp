@@ -64,6 +64,12 @@ In Rust (`rc2k_program::guest`):
 
 A code a later game might add is `Error::Unexpected` to a program built today.
 
+`NotFound` is only for a path no file answers to. A file that is there and cannot be read (a link or
+an oversized file in the mod's `programs/` folder, the player's saved copy that fails to read, a
+damaged zip entry or packed file) gives no code: `read` and `size` do not return, the call ends, and
+the game refuses it with `was stopped: <path> could not be read: <reason>`
+([Mod refusals](Mod-refusals)). A program may therefore take `NotFound` to mean "there is none".
+
 ### What a program may read
 
 `read` and `size` take a **game path**: `files/levels/level41/localdat`, with `/`. The path is checked the
@@ -182,7 +188,9 @@ has run away. Between a course build's slices the game looks at the clock and at
 | Banks (a look: preferences and sky) | 64 |
 | Sections | 4096 |
 | Timed places | 256 |
-| Extra object slots, extra pictures, fade sheets | 256 each |
+| Extra object slots | 256 |
+| Extra pictures | 192 |
+| Fade sheets (one a sheet picture, 2000 to 2047) | 48 |
 | Map tiles along a side | 1023 |
 
 The limits of what an interface program answers (entries, pages, drawing commands) are on

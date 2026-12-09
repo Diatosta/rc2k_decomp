@@ -1,7 +1,8 @@
 #![no_main]
 
-// The text files of a mod (its manifest, rallies, stages, sections, added assets, records, a
-// stage's edit list and lines file) as an author may write them: whatever the text, each parser
+// The text files of a mod (its manifest, rallies, stages, sections, added assets, cars, records, a
+// stage's edit list and lines file) and the editor's own beside them (wall presets, texture sets,
+// saved settings) as an author may write them: whatever the text, each parser
 // gives a value or a reason and does not panic or run long.
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     use rc2k_core::mods::added::Added;
@@ -27,4 +28,11 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = EditList::parse(text);
     let _ = References::parse(text);
     let _ = lines_file::read(text, &Default::default());
+    let _ = rc2k_core::stage_edit::wall_preset::PresetFile::parse(text);
+    let _ = rc2k_core::stage_edit::texture_sets::TextureSets::parse(text);
+    let _ = rc2k_core::race::car_def::CarPatch::parse("01", text);
+    let _ = rc2k_core::race::car_def::CarFile::parse("01", text);
+    let _ = rc2k_core::race::car_def::NewCar::parse("fast", text);
+    let _ = rc2k_core::mods::setting_values::Saved::parse(text);
+    let _ = rc2k_core::programs::hud::options::Saved::parse(text);
 });

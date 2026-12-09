@@ -10,26 +10,24 @@ use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
-use rc2k_core::stage_edit::default_lists::{DefaultList, Facts};
 use rc2k_core::stage_edit::handle::{self, Axis};
-use rc2k_core::stage_edit::image::{MARKER, Point, UNIT, dword, is_drawn};
+use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::line_tool::{self, Dragged, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
-    Ground, Line, LinePoint, MOST_POINTS, Made, Poles, RoadMade, Spec, Wall, WallPreset,
-    build_poles, build_wall, nearest_segment, resample, runs, wall_follow,
+    Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, resample, runs, wall_follow,
 };
 use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
-use rc2k_core::stage_edit::lines_tie::retie;
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
-use rc2k_core::stage_edit::placement::MAPPING_AT;
-use rc2k_core::stage_edit::road_carry;
+use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_line::{self, Road};
+use rc2k_core::stage_edit::road_looks::{self, Textures};
 use rc2k_core::stage_edit::road_sections::{GROUNDS, KERBS, RoadSection, SIDEWALKS, Sides};
 use rc2k_core::stage_edit::selection::{Combine, Rect};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// How near the mouse must be to a point, or a curve, to take it, in pixels at the standard font
@@ -54,10 +52,6 @@ const SECTION: [f32; 4] = [1.0, 0.45, 0.9, 1.0];
 /// The colour of a point that makes a ford.
 const FORD: [f32; 4] = [0.3, 0.6, 1.0, 1.0];
 const SNAPPED: [f32; 4] = [0.25, 0.9, 1.0, 1.0];
-/// How far apart the curve is drawn, in metres.
-const DRAWN_STEP: f64 = 1.0;
-/// The most samples of one line drawn.
-const MOST_DRAWN: usize = 6000;
 
 /// A press on a point that may become a drag of the chosen points.
 #[derive(Clone, Debug)]
@@ -124,24 +118,15 @@ pub struct LineTool {
 /// race at hand, every frame (a read of three small records).
 pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor) {
     // The textures of every road line of the stage (its looks and those of its sections).
-    let mut wanted: Vec<u16> = Vec::new();
-    for l in road_lines(editor) {
-        let Spec::Road(road) = l.spec else {
-            continue;
-        };
-        let sections = l
-            .points
-            .iter()
-            .filter_map(|p| p.section.map(|s| s.road.texture));
-        for t in [road.road.texture, road.verge.texture, road.ground.texture]
-            .into_iter()
-            .chain(sections)
-        {
-            if !wanted.contains(&t) {
-                wanted.push(t);
-            }
-        }
-    }
+    let wanted =
+        road_looks::road_textures(
+            road_lines(editor)
+                .into_iter()
+                .filter_map(|l| match &l.spec {
+                    Spec::Road(road) => Some((road, &l.points[..])),
+                    _ => None,
+                }),
+        );
     if wanted.is_empty() {
         return;
     }
@@ -164,134 +149,7 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
 /// Whether the picture of texture `texture` is laid from the world's x and z (as far as the record
 /// is known).
 fn world_mapped(editor: &Editor, texture: u16) -> bool {
-    editor
-        .lines
-        .records
-        .iter()
-        .find(|(n, _)| *n == texture)
-        .is_some_and(|(_, r)| (r[MAPPING_AT] as i8) > 0)
-}
-
-/// `road` with a road picture laid from the world's x and z (which does not turn with the road)
-/// replaced by a texture of the stage's own with the same picture laid by the face's corners, made
-/// when it is not there already. The verge and the ground keep their pictures: they tile.
-fn turned_road(editor: &mut Editor, road: Road) -> Road {
-    Road {
-        road: turned_look(editor, road.road),
-        ..road
-    }
-}
-
-/// `road` with its ground and verge laid from the world's x and z (`Road::from_above`), for a stage
-/// with several roads: the faces a junction cuts the ground into then tile with the ones beside them.
-fn laid_from_above(editor: &mut Editor, road: Road) -> Road {
-    let ground = above_look(editor, road.ground);
-    let verge = above_look(editor, road.verge);
-    Road {
-        from_above: Some((ground, verge)),
-        ..road
-    }
-}
-
-/// `look` with its picture laid from the world's x and z at about the scale it has on a face of a
-/// road's ground (16 by 8 metres); a texture laid so already is as it is.
-fn above_look(editor: &mut Editor, look: Look) -> Look {
-    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
-    use rc2k_core::stage_edit::placement;
-    let texture = look.texture;
-    let Some(record) = editor
-        .lines
-        .records
-        .iter()
-        .find(|(n, _)| *n == texture)
-        .map(|(_, r)| *r)
-    else {
-        return look;
-    };
-    if placement::pixels_per_metre(&record).is_some() {
-        return look;
-    }
-    let at = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
-    let corners = [at(0, 0), at(16, 0), at(0, 8), at(16, 8)];
-    let Some(here) = placement::pixels_here(look.kind & 7, corners, &record) else {
-        return look;
-    };
-    let record = Box::new(placement::with_mapping(
-        record,
-        placement::mapping_near(here).0,
-    ));
-    let Some(kind) = editor.texture_kind(usize::from(texture)) else {
-        return look;
-    };
-    let index = editor
-        .extras
-        .textures
-        .iter()
-        .position(|t| t.kind == kind && t.record.as_deref() == Some(&*record))
-        .unwrap_or_else(|| {
-            editor.extras.textures.push(ExtraTexture {
-                kind,
-                record: Some(record),
-                traits: Traits::default(),
-            });
-            editor.extras.textures.len() - 1
-        });
-    Look {
-        texture: (index + rc2k_core::race::faces::BYTE_TEXTURES) as u16,
-        ..look
-    }
-}
-
-/// The points of a road line with the road looks of their sections turned as `turned_road` does.
-fn turned_points(editor: &mut Editor, points: &[LinePoint]) -> Vec<LinePoint> {
-    points
-        .iter()
-        .map(|p| LinePoint {
-            section: p.section.map(|s| RoadSection {
-                road: turned_look(editor, s.road),
-                ..s
-            }),
-            ..*p
-        })
-        .collect()
-}
-
-/// `look` with its picture laid by the face's corners if it is laid from the world's x and z.
-fn turned_look(editor: &mut Editor, look: Look) -> Look {
-    use rc2k_core::race::extended_course::{ExtraTexture, Traits};
-    let texture = look.texture;
-    let Some((_, record)) = editor
-        .lines
-        .records
-        .iter()
-        .find(|(n, _)| *n == texture)
-        .filter(|_| world_mapped(editor, texture))
-    else {
-        return look;
-    };
-    let mut record = Box::new(*record);
-    record[MAPPING_AT] = 0;
-    let Some(kind) = editor.texture_kind(usize::from(texture)) else {
-        return look;
-    };
-    let at = editor
-        .extras
-        .textures
-        .iter()
-        .position(|t| t.kind == kind && t.record.as_deref() == Some(&*record))
-        .unwrap_or_else(|| {
-            editor.extras.textures.push(ExtraTexture {
-                kind,
-                record: Some(record),
-                traits: Traits::default(),
-            });
-            editor.extras.textures.len() - 1
-        });
-    let number = (at + rc2k_core::race::faces::BYTE_TEXTURES) as u16;
-    Look {
-        texture: number,
-        ..look
-    }
+    road_looks::world_mapped(&editor.lines.records, texture)
 }
 
 /// The ground of the course as the editor holds it: the faces drawn that are not taken away or
@@ -309,24 +167,9 @@ pub(super) fn ground_of(editor: &mut Editor) -> Arc<Ground> {
     ground
 }
 
-/// The ground as line `line` finds it to build on: what the line cut is as it was before, and
-/// what the line made stands aside.
-fn ground_for(editor: &Editor, line: &Line) -> Ground {
-    let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
-    let owned: HashSet<u32> = line.owned.iter().map(|o| o.face).collect();
-    Ground::new(&editor.image, |f| {
-        !owned.contains(&f) && (!editor.session.is_removed(f) || replaced.contains(&f))
-    })
-}
-
 /// The stage's road lines: the main road and the secondary roads.
 pub(super) fn road_lines(editor: &Editor) -> Vec<&Line> {
-    editor
-        .session
-        .lines()
-        .iter()
-        .filter(|l| matches!(l.spec, Spec::Road(_)))
-        .collect()
+    road_apply::road_lines(editor.session.lines())
 }
 
 /// Whether the tool works on the road line's plane: the line being edited is the road line, or a
@@ -370,13 +213,7 @@ pub(super) fn current(editor: &Editor) -> Option<&Line> {
 /// Whether a face of the course may be cut by line `line` (and so carry a wall bit for it): a face of
 /// the stage's file that is drawn and not taken away, or taken away by the line itself.
 fn cuttable<'a>(editor: &'a Editor, line: &Line) -> impl Fn(u32) -> bool + 'a {
-    let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
-    let base = editor.session.base().faces;
-    move |face: u32| {
-        face < base
-            && editor.image.faces.get(face as usize).is_some_and(is_drawn)
-            && (!editor.session.is_removed(face) || replaced.contains(&face))
-    }
+    line_tool::cuttable(&editor.image, &editor.session, line)
 }
 
 /// The corners and edges of the ground line `line` may snap to, found again after an edit.
@@ -394,24 +231,6 @@ fn graph_of(editor: &mut Editor, line: &Line) -> Arc<CornerGraph> {
     ));
     editor.lines.graph = Some((editor.course_revision, line.id, graph.clone()));
     graph
-}
-
-/// Line `line`'s fence settings when it is a fence that snaps to the ground's corners.
-fn snapping(line: &Line) -> Option<Wall> {
-    match line.spec {
-        Spec::Wall(f) if f.snap => Some(f),
-        _ => None,
-    }
-}
-
-/// The place (millimetres) of the corner of the ground nearest to `at` within the fence's reach.
-fn corner_of(graph: &CornerGraph, fence: &Wall, at: [i32; 2]) -> Option<[i32; 2]> {
-    let metres = [f64::from(at[0]) / 1000.0, f64::from(at[1]) / 1000.0];
-    let (_, c) = graph.corner_near(metres, f64::from(fence.reach) / 1000.0)?;
-    Some([
-        (c[0] * 1000.0).round() as i32,
-        (c[1] * 1000.0).round() as i32,
-    ])
 }
 
 /// Makes the lines `after` (one step).
@@ -436,25 +255,13 @@ pub(super) fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTre
     set_lines(editor, lines);
 }
 
-fn fixed_point(mm: i32) -> i32 {
-    (i64::from(mm) * i64::from(UNIT) / 1000) as i32
-}
-
 /// The ground place under a place of the game's screen, in whole millimetres.
 pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<[i32; 2]> {
     let ray = screen.projection.ray(game_place(screen, at))?;
     if road_mode(editor) {
         // The road's stage is flat and the road may be laid anywhere on its plane, beyond the
         // ground it has before the line is applied.
-        let t = (f64::from(HEIGHT) - ray.origin[1]) / ray.direction[1];
-        if !t.is_finite() || t <= 0.0 {
-            return None;
-        }
-        let mm = |v: f64| (v * 1000.0).round() as i32;
-        return Some([
-            mm(ray.origin[0] + ray.direction[0] * t),
-            mm(ray.origin[2] + ray.direction[2] * t),
-        ]);
+        return line_tool::on_plane(ray.origin, ray.direction, f64::from(HEIGHT));
     }
     let hits = pick(&editor.image, &ray, |f| {
         !editor.session.is_removed(f)
@@ -467,8 +274,10 @@ pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Op
     });
     let hit = hits.first()?;
     let place = along(&ray, hit.distance);
-    let mm = |v: i32| (i64::from(v) * 1000 / i64::from(UNIT)) as i32;
-    Some([mm(place[0]), mm(place[2])])
+    Some([
+        line_tool::millimetres(place[0]),
+        line_tool::millimetres(place[2]),
+    ])
 }
 
 /// The window's pixels of a point of a line (on the ground, or at its fixed height).
@@ -476,50 +285,23 @@ fn on_window(screen: &Screen, ground: &Ground, p: &LinePoint) -> Option<[f32; 2]
     screen.on_window(world(ground, p, 0.0))
 }
 
-pub(super) fn world(ground: &Ground, p: &LinePoint, lift: f64) -> Point {
-    let [x, z] = p.metres();
-    let y = p
-        .height
-        .map(|h| f64::from(h) / 1000.0)
-        .or_else(|| ground.at(x, z).map(|g| g.0))
-        .unwrap_or(ground.floor());
-    let unit = f64::from(UNIT);
-    [
-        (x * unit).round() as i32,
-        ((y + lift) * unit).round() as i32,
-        (z * unit).round() as i32,
-    ]
-}
+pub(super) use line_tool::world;
 
 /// The points of a line as they are shown: the chosen ones moved by the drag in progress.
 fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
-    let mut points = line.points.clone();
-    if let Some(drag) = &editor.lines.drag
-        && drag.moving
-        && Some(line.id) == editor.lines.current
-    {
-        for &(k, [x, z]) in &drag.points {
-            if let Some(p) = points.get_mut(k) {
-                p.x = x.saturating_add(drag.offset[0]);
-                p.z = z.saturating_add(drag.offset[1]);
-            }
+    match &editor.lines.drag {
+        Some(drag) if drag.moving && Some(line.id) == editor.lines.current => {
+            line_tool::shown_points(
+                &line.points,
+                &Dragged {
+                    points: &drag.points,
+                    offset: drag.offset,
+                    heights: drag.vertical.as_ref().map(|up| (&up.heights[..], up.lift)),
+                },
+            )
         }
-        if let Some(up) = &drag.vertical {
-            for &(k, mm) in &up.heights {
-                if let Some(p) = points.get_mut(k) {
-                    p.height = Some(lifted(mm, up.lift));
-                }
-            }
-        }
+        _ => line.points.clone(),
     }
-    points
-}
-
-/// A height in millimetres lifted by `lift` metres.
-fn lifted(mm: i32, lift: f64) -> i32 {
-    (f64::from(mm) + lift * 1000.0)
-        .round()
-        .clamp(f64::from(i32::MIN / 2), f64::from(i32::MAX / 2)) as i32
 }
 
 /// The ground and the drawing, once a frame while the tool is up.
@@ -569,8 +351,8 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     colour
                 };
                 let mut last: Option<Point> = None;
-                for p in resample(&[pair[0].1, pair[1].1], DRAWN_STEP) {
-                    let here = draped(&ground, p);
+                for p in resample(&[pair[0].1, pair[1].1], line_tool::DRAWN_STEP) {
+                    let here = line_tool::draped(&ground, p);
                     if let Some(before) = last
                         && let Some((a, b)) = screen.segment(before, here)
                     {
@@ -595,10 +377,10 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                         [r.from[0] - c, r.from[1] - c],
                     ]);
                 } else {
-                    ring = resample(&[r.from, r.to], DRAWN_STEP);
+                    ring = resample(&[r.from, r.to], line_tool::DRAWN_STEP);
                 }
                 for p in ring {
-                    let here = draped(&ground, p);
+                    let here = line_tool::draped(&ground, p);
                     if let Some(before) = last
                         && let Some((a, b)) = screen.segment(before, here)
                     {
@@ -612,7 +394,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         let paths: Vec<Vec<[f64; 2]>> = if follow.is_some() {
             Vec::new()
         } else {
-            let step = DRAWN_STEP.max(shown.path_length() / MOST_DRAWN as f64);
+            let step = line_tool::drawn_step(shown.path_length());
             runs(&shown)
                 .iter()
                 .filter(|run| run.points.len() >= 2)
@@ -622,15 +404,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         for path in &paths {
             let mut last: Option<Point> = None;
             for p in path {
-                let y = ground.at(p[0], p[1]).map_or_else(
-                    || (ground.floor() * f64::from(UNIT)).round() as i32,
-                    |g| (g.0 * f64::from(UNIT)).round() as i32,
-                );
-                let here = [
-                    (p[0] * f64::from(UNIT)).round() as i32,
-                    y.saturating_add(fixed_point(150)),
-                    (p[1] * f64::from(UNIT)).round() as i32,
-                ];
+                let here = line_tool::draped(&ground, *p);
                 if let Some(before) = last
                     && let Some((a, b)) = screen.segment(before, here)
                 {
@@ -769,19 +543,6 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     super::lines_tie_ui::draw(ui, screen, editor);
 }
 
-/// The place `p` (metres) on the ground, a little above it, for drawing.
-fn draped(ground: &Ground, p: [f64; 2]) -> Point {
-    let y = ground.at(p[0], p[1]).map_or_else(
-        || (ground.floor() * f64::from(UNIT)).round() as i32,
-        |g| (g.0 * f64::from(UNIT)).round() as i32,
-    );
-    [
-        (p[0] * f64::from(UNIT)).round() as i32,
-        y.saturating_add(fixed_point(150)),
-        (p[1] * f64::from(UNIT)).round() as i32,
-    ]
-}
-
 /// The window's pixels the mouse must be within to take a point or a curve.
 fn reach(ui_size: f32) -> f32 {
     REACH * ui_size / 13.0
@@ -803,16 +564,12 @@ pub(super) fn press(
     }
     let ground = ground_of(editor);
     let nearest = |line: &Line| -> Option<usize> {
-        line.points
+        let places = line
+            .points
             .iter()
             .enumerate()
-            .filter_map(|(k, p)| {
-                let w = on_window(screen, &ground, p)?;
-                let d = ((w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)).sqrt();
-                (d <= reach(font)).then_some((k, d))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(k, _)| k)
+            .filter_map(|(k, p)| Some((k, on_window(screen, &ground, p)?)));
+        line_tool::nearest_within(places, at, reach(font))
     };
     // A point of the line being edited first; else a point of any other line chooses that line.
     let mut found = current(editor)
@@ -832,13 +589,7 @@ pub(super) fn press(
     let Some((line, k)) = found else {
         return false;
     };
-    if shift {
-        if !editor.lines.selected.remove(&k) {
-            editor.lines.selected.insert(k);
-        }
-    } else if !editor.lines.selected.contains(&k) {
-        editor.lines.selected = BTreeSet::from([k]);
-    }
+    line_tool::press_point(&mut editor.lines.selected, k, shift);
     let start = ground_click(editor, screen, at).unwrap_or([line.points[k].x, line.points[k].z]);
     let vertical = up
         .then(|| vertical_start(editor, screen, &ground, &line, at))
@@ -942,25 +693,9 @@ pub(super) fn release(editor: &mut Editor) {
         let count = up.heights.len();
         let road = road_mode(editor);
         edit(editor, |line, _| {
-            for &(k, from) in &up.heights {
-                if let Some(p) = line.points.get_mut(k) {
-                    let mut now = lifted(from, up.lift);
-                    if road {
-                        now = now.clamp(*road_line::HEIGHTS.start(), *road_line::HEIGHTS.end());
-                    }
-                    p.height = Some(now);
-                }
-            }
+            line_tool::raise_points(line, &up.heights, up.lift, road);
         });
-        editor.message = format!(
-            "{count} point(s) {} {:.2} m (Apply builds the line again)",
-            if up.lift > 0.0 {
-                "raised by"
-            } else {
-                "lowered by"
-            },
-            up.lift.abs()
-        );
+        editor.message = line_tool::raised_message(&super::words::count(count, "point"), up.lift);
         return;
     }
     if !drag.moving || drag.offset == [0, 0] {
@@ -971,20 +706,13 @@ pub(super) fn release(editor: &mut Editor) {
         .cloned()
         .and_then(|l| snapping(&l).map(|f| (graph_of(editor, &l), f)));
     edit(editor, |line, _| {
-        for &(k, [x, z]) in &drag.points {
-            if let Some(p) = line.points.get_mut(k) {
-                p.x = x.saturating_add(drag.offset[0]);
-                p.z = z.saturating_add(drag.offset[1]);
-                if let Some((graph, fence)) = &snap
-                    && let Some([x, z]) = corner_of(graph, fence, [p.x, p.z])
-                {
-                    p.x = x;
-                    p.z = z;
-                }
-            }
-        }
+        let snap = snap.as_ref().map(|(graph, fence)| (&**graph, fence));
+        line_tool::move_points(line, &drag.points, drag.offset, snap);
     });
-    editor.message = format!("{count} point(s) moved (Apply builds the line again)");
+    editor.message = format!(
+        "{} moved (Apply builds the line again)",
+        super::words::count(count, "point")
+    );
 }
 
 /// The drag is given up.
@@ -1031,29 +759,15 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
                 f64::from(reach(font)),
             )
             .unwrap_or(1.0);
-        let inside = nearest_segment(&line.points, metres)
-            .filter(|&(_, d)| d <= wide)
-            .map(|(k, _)| k + 1);
-        let count = line.points.len();
+        let inside = line_tool::place_in_line(&line.points, metres, wide);
+        let mut said = String::new();
         edit(editor, |line, selected| {
-            let k = inside.unwrap_or(count);
-            line.points.insert(k, point);
-            *selected = BTreeSet::from([k]);
+            said = line_tool::put_point(line, selected, point, inside);
         });
-        editor.message = match inside {
-            Some(k) => format!("point {} put into the line", k + 1),
-            None => format!("point {} added at the line's end", count + 1),
-        };
+        editor.message = said;
         return;
     }
-    let id = editor
-        .session
-        .lines()
-        .iter()
-        .map(|l| l.id)
-        .max()
-        .unwrap_or(0)
-        + 1;
+    let id = line_tool::next_id(editor.session.lines());
     let mut took_wall = None;
     let spec = if editor.lines.road {
         match road_spec(editor) {
@@ -1104,19 +818,8 @@ fn choose_line_by_curve(editor: &mut Editor, screen: &Screen, place: [i32; 2], f
             f64::from(reach(font)),
         )
         .unwrap_or(1.0);
-    let near = |l: &Line| nearest_segment(&l.points, metres).is_some_and(|(_, d)| d <= wide);
-    if current(editor).is_some_and(near) {
-        return false;
-    }
-    let found = editor
-        .session
-        .lines()
-        .iter()
-        .filter(|l| Some(l.id) != editor.lines.current)
-        .filter_map(|l| Some((l.id, nearest_segment(&l.points, metres)?.1)))
-        .filter(|&(_, d)| d <= wide)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(id, _)| id);
+    let found =
+        line_tool::line_by_curve(editor.session.lines(), editor.lines.current, metres, wide);
     match found {
         Some(id) => {
             choose_line(editor, id);
@@ -1145,15 +848,10 @@ fn road_spec(editor: &Editor) -> Result<Spec, String> {
     if let Some(why) = road_unavailable(editor) {
         return Err(format!("not started: {why}"));
     }
-    let mut road = Road::default();
-    if let Some((r, v, g)) = new_stage::looks_of_three(&editor.image) {
-        (road.road, road.verge, road.ground) = (r, v, g);
-    }
-    // The first road line of a stage is its main road, the next ones are secondary roads.
-    road.main = !road_lines(editor)
-        .iter()
-        .any(|l| matches!(l.spec, Spec::Road(r) if r.main));
-    Ok(Spec::Road(road))
+    Ok(Spec::Road(line_tool::new_road(
+        &editor.image,
+        editor.session.lines(),
+    )))
 }
 
 /// The ground of the cache, for a read (the frame makes it).
@@ -1210,7 +908,10 @@ pub(super) fn box_select(
         .into_iter()
         .map(|k| k as usize)
         .collect();
-    editor.message = format!("box: {} point(s) chosen", editor.lines.selected.len());
+    editor.message = format!(
+        "box: {} chosen",
+        super::words::count(editor.lines.selected.len(), "point")
+    );
 }
 
 /// Delete: the chosen points are taken away; a line left with none goes.
@@ -1225,24 +926,17 @@ pub(super) fn delete_selected(editor: &mut Editor) {
     }
     let count = editor.lines.selected.len();
     let id = editor.lines.current;
-    edit(editor, |line, selected| {
-        let keep: Vec<LinePoint> = line
-            .points
-            .iter()
-            .enumerate()
-            .filter(|(k, _)| !selected.contains(k))
-            .map(|(_, p)| *p)
-            .collect();
-        line.points = keep;
-        selected.clear();
-    });
+    edit(editor, line_tool::remove_points);
     if let Some(line) = id.and_then(|id| editor.session.line(id))
         && line.points.is_empty()
         && line.owned.is_empty()
     {
         remove_current(editor);
     }
-    editor.message = format!("{count} point(s) taken away (Apply builds the line again)");
+    editor.message = format!(
+        "{} taken away (Apply builds the line again)",
+        super::words::count(count, "point")
+    );
 }
 
 /// The line being edited is taken away, with what it made.
@@ -1341,27 +1035,18 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
         .line(id)
         .cloned()
         .ok_or_else(|| format!("line {id} is not there"))?;
-    let ground = ground_for(editor, &line);
     let (made, tables, mut notes) = match line.spec {
-        Spec::Wall(f) => {
-            let cuttable = cuttable(editor, &line);
-            let named: HashSet<u32> = editor
-                .image
-                .faces
-                .iter()
-                .filter(|b| b[0] == MARKER)
-                .map(|b| dword(b, 0x3C))
-                .collect();
-            build_wall(&line, &f, &ground, &editor.image, &cuttable, &named)
-                .map(|m| (m, Extras::default(), Vec::new()))
-                .map_err(|e| e.0)?
-        }
+        Spec::Wall(f) => (
+            line_tool::wall_made(&editor.image, &editor.session, &line, &f)?,
+            Extras::default(),
+            Vec::new(),
+        ),
         Spec::Poles(p) => {
             let (record, tables, notes) = pole_record(editor, &p)?;
-            let made = build_poles(&line, &p, &ground, &editor.image, &record).map_err(|e| e.0)?;
+            let made = line_tool::poles_made(&editor.image, &editor.session, &line, &p, &record)?;
             (made, tables, notes)
         }
-        Spec::Road(_) => return Err("a road line builds a stage, not faces".to_owned()),
+        Spec::Road(_) => return Err(line_tool::ROAD_BUILDS_A_STAGE.to_owned()),
     };
     notes.extend(made.notes.iter().cloned());
     Ok((made, tables, notes))
@@ -1396,27 +1081,10 @@ pub(super) fn apply(editor: &mut Editor, id: u32) {
         .apply_line(&mut editor.image, id, &made, &tables)
     {
         Ok(applied) => {
+            let message = line_tool::built_message(&line.label(), &applied, &notes);
             said(editor, Some(applied.changed), "");
             editor.refusal = None;
-            let kept = if applied.kept.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "; {} face(s) you edited by hand were kept and are flagged in red",
-                    applied.kept.len()
-                )
-            };
-            let notes = if notes.is_empty() {
-                String::new()
-            } else {
-                format!("; {}", notes.join("; "))
-            };
-            editor.message = format!(
-                "{} built: {} made, {} replaced{kept}{notes} (Ctrl+Z takes it back)",
-                line.label(),
-                applied.made,
-                applied.replaced
-            );
+            editor.message = message;
         }
         Err(why) => editor.refuse(format!("not applied: {}", why.0)),
     }
@@ -1444,149 +1112,31 @@ pub(super) fn reapply(editor: &mut Editor) {
 /// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
 /// on the new ground once the editor holds the new course (`reapply`).
 fn apply_road(editor: &mut Editor, line: &Line) {
-    if !new_stage::made_here(&editor.image) {
-        editor.refuse(
-            "not applied: a road line rebuilds a stage made with New stage, and this one is not",
-        );
-        return;
-    }
-    // The stage's roads are laid together (the main road, and the secondary roads joined to it):
-    // a road line with no road yet (fewer than two points) waits, unless it is the one applied.
-    let roads: Vec<Line> = road_lines(editor)
-        .into_iter()
-        .filter(|l| l.id == line.id || l.points.len() >= 2)
-        .cloned()
-        .collect();
-    let waiting = road_lines(editor).len() - roads.len();
-    let Some(main_line) = roads
-        .iter()
-        .find(|l| matches!(l.spec, Spec::Road(r) if r.main))
-        .cloned()
-    else {
-        editor.refuse(
-            "not applied: the stage has no main road: choose which road line is the main road",
-        );
-        return;
-    };
-    let Spec::Road(road) = main_line.spec else {
-        return;
-    };
-    let several = roads.len() > 1;
-    let now: Vec<(Line, Road)> = roads
-        .iter()
-        .filter_map(|l| {
-            let Spec::Road(r) = l.spec else {
-                return None;
-            };
-            let turned = Line {
-                points: turned_points(editor, &l.points),
-                ..l.clone()
-            };
-            let turned_r = turned_road(editor, r);
-            let turned_r = if several {
-                laid_from_above(editor, turned_r)
-            } else {
-                turned_r
-            };
-            Some((turned, turned_r))
-        })
-        .collect();
-    let new_ground = if several {
-        above_look(editor, road.ground)
+    let label = line.label();
+    // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
+    let listed: Vec<u32> = if matches!(editor.target, super::state::Target::Edits) {
+        editor
+            .session
+            .list()
+            .textures
+            .iter()
+            .map(|t| t.kind)
+            .collect()
     } else {
-        road.ground
+        Vec::new()
     };
-    let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
-    let mut built = match road_line::build_stage(&for_build) {
-        Ok(built) => built,
+    let mut textures = Textures {
+        records: &editor.lines.records,
+        base: &editor.base_table,
+        extras: &mut editor.extras.textures,
+        listed: &listed,
+    };
+    let laid = match road_apply::lay(&editor.image, &editor.session, &mut textures, line.id) {
+        Ok(laid) => laid,
         Err(why) => {
-            editor.refuse(format!("not applied: {}", why.0));
+            editor.refuse(format!("not applied: {why}"));
             return;
         }
-    };
-    // What the road lines made last time: the zero of what was sculpted and done by hand since. A
-    // stage never made by a road line has the flat stage of its looks for it.
-    let was: Vec<(Line, Road)> = roads
-        .iter()
-        .filter_map(|l| {
-            let was = l.built_from.as_ref()?;
-            let turned = Line {
-                points: turned_points(editor, &was.points),
-                ..l.clone()
-            };
-            Some((turned, turned_road(editor, was.road)))
-        })
-        .collect();
-    let was_main = main_line.built_from.as_ref().map(|was| was.road);
-    let before = if was_main.is_some() {
-        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
-        road_line::build_stage(&refs).ok().map(|b| b.image)
-    } else {
-        None
-    };
-    let old_ground = was_main
-        .map(|was| was.from_above.map_or(was.ground, |a| a.0))
-        .or_else(|| new_stage::looks_of(&editor.image).map(|(_, ground)| ground));
-    let reference = before.clone().or_else(|| flat_reference(&editor.image));
-    // What is not the stage as the player left it: faces taken away (not those a line cut: the line
-    // makes them again) and faces the lines made.
-    let made_by_lines: HashSet<u32> = editor
-        .session
-        .lines()
-        .iter()
-        .flat_map(|l| l.owned.iter().map(|o| o.face))
-        .collect();
-    let cut: HashSet<u32> = editor
-        .session
-        .lines()
-        .iter()
-        .flat_map(|l| l.replaced.iter().copied())
-        .collect();
-    let skip =
-        |f: u32| made_by_lines.contains(&f) || (editor.session.is_removed(f) && !cut.contains(&f));
-    // The ground sculpted since the stage was made is laid over the new ground (the faces of the
-    // road's ground look are the ground, whatever look the player gave them since; a road with the
-    // ground's look for its road itself cannot be told apart from it, and is made flat).
-    let sculpted = if road.ground == road.road {
-        0
-    } else {
-        let ground_faces = match (&reference, old_ground) {
-            (Some(reference), Some(old_ground)) => Some(road_carry::ground_faces(
-                &editor.image,
-                &skip,
-                reference,
-                old_ground,
-            )),
-            _ => None,
-        };
-        let is_old_ground = |f: u32| match &ground_faces {
-            Some(faces) if !faces.is_empty() => faces.contains(&f),
-            _ => editor.image.faces.get(f as usize).is_some_and(|face| {
-                rc2k_core::stage_edit::look::Look::of(face) == old_ground.unwrap_or(road.ground)
-            }),
-        };
-        rc2k_core::stage_edit::sculpt::carry_heights(
-            &editor.image,
-            &is_old_ground,
-            before.as_ref(),
-            &old_ground.unwrap_or(road.ground),
-            &mut built.image,
-            &new_ground,
-            rc2k_core::stage_edit::new_stage::HEIGHT * UNIT,
-        )
-    };
-    let carried = match (reference, old_ground) {
-        (Some(reference), Some(old_ground)) => road_carry::carry_work(
-            &editor.image,
-            &skip,
-            &reference,
-            (old_ground, new_ground),
-            &mut built.image,
-        ),
-        _ => road_carry::Carried {
-            unfit: true,
-            ..road_carry::Carried::default()
-        },
     };
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
@@ -1596,121 +1146,33 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
-    let made = || -> Result<_, String> {
-        let extras = editor.extras_to_save()?;
-        let file = built.image.to_file(&extras).map_err(|e| e.0)?;
-        if file.len() > rc2k_core::race::loading::FIRST_PART {
-            return Err(format!(
-                "{} makes a course of {} bytes, the game's room for a course is {}: shorten the road or space its bends out",
-                line.label(),
-                file.len(),
-                rc2k_core::race::loading::FIRST_PART
-            ));
+    let finished = editor.extras_to_save().and_then(|extras| {
+        road_apply::finish(&laid, editor.session.lines(), editor.stage, &extras, &label)
+    });
+    let finished = match finished {
+        Ok(finished) => finished,
+        Err(why) => {
+            editor.refuse(format!("not applied: {why}"));
+            return;
         }
-        let mut lines = editor.session.lines().to_vec();
-        let others: Vec<u32> = lines
-            .iter()
-            .filter(|l| !matches!(l.spec, Spec::Road(_)))
-            .map(|l| l.id)
-            .collect();
-        // The lines tied to a road are laid along it as it is now (cut at the junctions and fords).
-        let worked = road_line::tie_roads(&for_build).map_err(|e| e.0)?;
-        let mut told: Vec<String> = Vec::new();
-        for l in &mut lines {
-            let Some(tie) = l.tie else { continue };
-            let Some(at) = now.iter().position(|(r, _)| r.id == tie.road) else {
-                told.push(format!(
-                    "{}: its road line is gone, it stays where it is",
-                    l.label()
-                ));
-                continue;
-            };
-            let tied = retie(&tie, &worked[at], &l.label()).map_err(|e| e.0)?;
-            l.points = tied.points;
-            told.extend(tied.notes);
-        }
-        for l in &mut lines {
-            l.owned.clear();
-            l.replaced.clear();
-            l.made_for = None;
-            if let Spec::Road(r) = l.spec
-                && roads.iter().any(|b| b.id == l.id)
-            {
-                l.made_for = Some(l.fingerprint());
-                l.built_from = Some(RoadMade {
-                    points: l.points.clone(),
-                    road: r,
-                });
-            }
-        }
-        let mut list = rc2k_core::stage_edit::edits::EditList::new(editor.stage);
-        list.lines = lines;
-        let side = rc2k_core::stage_edit::line_sidecar::make(&built.image, &list, &extras, &file)
-            .map_err(|e| e.0)?;
-        Ok((file, side, others, told))
     };
-    match made() {
-        Ok((file, side, others, told)) => {
-            editor.rebase = Some(file);
-            editor.rebase_lines = side;
-            editor.keep_message = true;
-            editor.apply_undo.push(snapshot);
-            editor.apply_redo.clear();
-            editor.carry_notes.clone_from(&carried.unplaced);
-            let note = if others.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "; the stage's other {} line(s) are applied again on the new ground",
-                    others.len()
-                )
-            };
-            let note = if waiting > 0 {
-                format!("{note}; {waiting} road line(s) with no road yet were left out")
-            } else {
-                note
-            };
-            let tied = if told.is_empty() {
-                String::new()
-            } else {
-                format!("; {}", told.join("; "))
-            };
-            let note = format!("{note}{tied}");
-            editor.reapply_lines = others;
-            editor.refusal = None;
-            let sculpt = if sculpted == 0 {
-                String::new()
-            } else {
-                format!("; {sculpted} point(s) of the sculpted ground carried over")
-            };
-            let kept = if carried.is_empty() {
-                String::new()
-            } else {
-                format!("; {}", carried.summary())
-            };
-            editor.message = format!(
-                "{} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{sculpt}{kept} (Ctrl+Z takes it back)",
-                line.label(),
-                built.length,
-                built.span,
-                built.splits
-            );
-        }
-        Err(why) => editor.refuse(format!("not applied: {why}")),
-    }
-}
-
-/// The flat stage a stage made with New stage was, found from the looks and the length of the stage
-/// as it is: what the road line's first Apply tells hand work from.
-fn flat_reference(
-    image: &rc2k_core::stage_edit::image::CourseImage,
-) -> Option<rc2k_core::stage_edit::image::CourseImage> {
-    use rc2k_core::stage_edit::new_stage::{FlatSpec, RUN_OUT, RUN_UP};
-    let (road, ground) = new_stage::looks_of(image)?;
-    let route =
-        rc2k_core::stage_edit::check::route(image, rc2k_core::stage_edit::image::CHAIN).len();
-    let span = route.checked_sub(RUN_UP + RUN_OUT + 1)?;
-    new_stage::flat(FlatSpec { road, ground, span }).ok()
+    let dropped = editor.apply_history.applied(snapshot);
+    super::panel::sync_timeline(editor);
+    editor
+        .modes
+        .timeline
+        .made(rc2k_core::stage_edit::timeline::Owner::Apply);
+    editor.message = format!(
+        "{}{}",
+        road_apply::message(&label, &laid, &finished),
+        dropped.note(editor.apply_history.budget())
+    );
+    editor.rebase = Some(finished.file);
+    editor.rebase_lines = finished.side;
+    editor.keep_message = true;
+    editor.carry_notes = laid.carried.unplaced;
+    editor.reapply_lines = finished.others;
+    editor.refusal = None;
 }
 
 /// The stage as it is now, the way a Save would write it.
@@ -1737,44 +1199,65 @@ fn go_to(editor: &mut Editor, snapshot: super::state::ApplySnapshot, message: &s
     editor.message = message.to_owned();
 }
 
+/// The stage could not be kept for the other history, so an Apply is neither taken back nor done
+/// again: both histories stay as they are and the player is told why.
+fn history_refused(editor: &mut Editor, what: &str, why: &str) {
+    let line = format!(
+        "the road line's Apply is not {what}: the stage as it is now cannot be kept ({why})"
+    );
+    crate::program_log::log(&format!("editor: {line}"));
+    editor.message = line;
+}
+
 /// Undo when the session has no step left: the road line's Apply before it, if there is one, is taken
-/// back (the stage as it was, with all its edits). False where there is none.
+/// back (the stage as it was, with all its edits). False where there is none. When the stage as it
+/// is now cannot be kept for Ctrl+Y, nothing is taken back and no history is lost.
 pub(super) fn undo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some() {
+    if editor.rebase.is_some() || editor.apply_history.undoable() == 0 {
         return false;
     }
-    let Some(before) = editor.apply_undo.pop() else {
+    let now = match snapshot_of(editor) {
+        Ok(now) => now,
+        Err(why) => {
+            history_refused(editor, "taken back", &why);
+            return true;
+        }
+    };
+    let Some((before, dropped)) = editor.apply_history.undo(now) else {
         return false;
     };
-    match snapshot_of(editor) {
-        Ok(now) => editor.apply_redo.push(now),
-        Err(_) => editor.apply_redo.clear(),
-    }
-    go_to(
-        editor,
-        before,
-        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again)",
+    let message = format!(
+        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again){}",
+        dropped.note(editor.apply_history.budget())
     );
+    go_to(editor, before, &message);
     true
 }
 
-/// Redo when the session has no step to redo: the road line's Apply taken back is done again.
+/// Redo when the session has no step to redo: the road line's Apply taken back is done again. When
+/// the stage as it is now cannot be kept for Ctrl+Z, nothing is done again and no history is lost.
 pub(super) fn redo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some() || editor.session.steps() != 0 {
+    if editor.rebase.is_some()
+        || editor.session.steps() != 0
+        || editor.apply_history.redoable() == 0
+    {
         return false;
     }
-    let Some(after) = editor.apply_redo.pop() else {
+    let now = match snapshot_of(editor) {
+        Ok(now) => now,
+        Err(why) => {
+            history_refused(editor, "done again", &why);
+            return true;
+        }
+    };
+    let Some((after, dropped)) = editor.apply_history.redo(now) else {
         return false;
     };
-    match snapshot_of(editor) {
-        Ok(now) => editor.apply_undo.push(now),
-        Err(_) => editor.apply_undo.clear(),
-    }
-    go_to(
-        editor,
-        after,
-        "the road line's Apply is done again (Ctrl+Z takes it back)",
+    let message = format!(
+        "the road line's Apply is done again (Ctrl+Z takes it back){}",
+        dropped.note(editor.apply_history.budget())
     );
+    go_to(editor, after, &message);
     true
 }
 
@@ -1810,7 +1293,9 @@ pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
 pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Click the ground to add points; Apply (Enter) builds the line.",
             "Click the ground: a point of the line being edited (the first click starts a line). Click the \
              curve: a point goes into it. Drag a point to move it, Shift+click chooses several, a drag \
              over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
@@ -1824,7 +1309,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         // A kind that cannot be started is not the one the next click starts.
         editor.lines.road = false;
     }
-    ui.text("New lines are:");
+    ui.text("The next click starts:");
     ui.same_line();
     if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
         editor.lines.poles = false;
@@ -1846,7 +1331,8 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         wall_from_faces(editor);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Select faces first (the Move tool: a wall's faces, or the ground's). A new wall line is made \
              through their corners at the foot, in order from one end of them to the other; its points are \
              then yours to move, add or take away.",
@@ -1880,7 +1366,11 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     };
     ui.separator();
     let _id = ui.push_id("line");
-    ui.text(format!("{}: {} point(s)", line.label(), line.points.len()));
+    ui.text(format!(
+        "{}: {}",
+        line.label(),
+        super::words::count(line.points.len(), "point")
+    ));
     match line.spec {
         Spec::Wall(f) => wall_options(ui, editor, &line, f),
         Spec::Poles(p) => pole_options(ui, editor, &line, p),
@@ -1904,6 +1394,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(WARNING, why);
     } else if !line.is_built() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
             "Not applied: the faces are of older points or settings.",
@@ -1921,14 +1412,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
 /// Makes road line `id` the stage's main road and every other road line a secondary road (one step).
 fn set_main(editor: &mut Editor, id: u32) {
     let mut lines = editor.session.lines().to_vec();
-    for l in &mut lines {
-        if let Spec::Road(r) = l.spec {
-            l.spec = Spec::Road(Road {
-                main: l.id == id,
-                ..r
-            });
-        }
-    }
+    line_tool::set_main(&mut lines, id);
     set_lines(editor, lines);
 }
 
@@ -1940,23 +1424,39 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
         field.build(&mut typed);
     }
     ui.is_item_deactivated_after_edit()
-        .then(|| (typed * 1000.0).round().clamp(-1.0e9, 1.0e9) as i32)
+        .then(|| line_tool::typed_millimetres(typed))
 }
 
 fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
-    ui.text("Make it:");
+    ui.text("Kind:");
+    let trees = tree_textures(editor);
     for preset in WallPreset::ALL {
         ui.same_line();
-        if ui.button(format!("{}##preset", preset.label())) {
+        let is = fence.with_preset(preset, &trees).is_ok_and(|w| w == fence);
+        if ui.radio_button_bool(format!("{}##preset", preset.label()), is) {
             use_preset(editor, preset);
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                match preset {
+                    WallPreset::Fence => "A thin fence: one face seen from both sides, 1.5 m high.",
+                    WallPreset::Wall => {
+                        "A wall: a solid block 2 m high and 0.4 m thick, centred on the line."
+                    }
+                    WallPreset::Stands => {
+                        "Stands: a tall thick block (3 m high, 4 m thick) standing to the right of the line."
+                    }
+                    WallPreset::TreeWall => {
+                        "A tree wall: layers of the Trees list piled up like the game's tree walls."
+                    }
+                },
+            );
+        }
     }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "The size and make of the wall: Fence is thin (one face seen from both sides), Wall a block \
-             0.4 m thick, Stands a tall thick block standing to the right of the line, Tree wall layers \
-             of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
-        );
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled("The picture, solid and snap stay when the kind changes.");
     }
     super::wall_presets::section(ui, editor, fence);
     if fence.texture == 0 {
@@ -2048,7 +1548,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         });
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(super::tool_ui::THICKNESS_HELP);
+        super::hint::tip(ui, super::tool_ui::THICKNESS_HELP);
     }
     if thick && let Some(stands) = super::tool_ui::stands_ui(ui, fence.stands, false) {
         edit(editor, |l, _| {
@@ -2068,7 +1568,8 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         });
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Each point goes to the nearest corner of the ground within the reach, and between two \
              points the wall always follows the ground's edges (the way nearest the line you drew, \
              inside the reach each side of it), so that it cuts no face. Shown in blue before \
@@ -2089,25 +1590,19 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     let _ = line;
 }
 
+/// The stage's textures of the Trees list, the chosen texture first when it is one: the layers of a
+/// tree wall.
+fn tree_textures(editor: &Editor) -> Vec<u16> {
+    line_tool::trees_first(&editor.texture_table(), editor.chosen_texture)
+}
+
 /// The wall being edited is made as `preset` says (one step); a tree wall takes its layers from the
 /// stage's textures of the Trees list, the chosen texture first when it is one.
 fn use_preset(editor: &mut Editor, preset: WallPreset) {
     let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
         return;
     };
-    let table = editor.texture_table();
-    let mut trees: Vec<u16> = table
-        .iter()
-        .enumerate()
-        .skip(1)
-        .filter(|&(_, &kind)| kind != 0 && DefaultList::Trees.has(kind, &Facts::default()))
-        .map(|(n, _)| n as u16)
-        .collect();
-    if let Some(chosen) = editor.chosen_texture
-        && let Some(at) = trees.iter().position(|&t| t == chosen)
-    {
-        trees.rotate_left(at);
-    }
+    let trees = tree_textures(editor);
     match wall.with_preset(preset, &trees) {
         Ok(now) => {
             edit(editor, |l, _| l.spec = Spec::Wall(now));
@@ -2121,38 +1616,19 @@ fn use_preset(editor: &mut Editor, preset: WallPreset) {
 /// wall line is given: its height, picture and layers, as a thin wall. `base` keeps the rest.
 fn wall_taken_from(editor: &Editor, faces: &[u32], base: Wall) -> Option<Wall> {
     use rc2k_core::stage_edit::build::bands_of_wall;
-    use rc2k_core::stage_edit::lines::WallBand;
     let found = faces
         .iter()
         .find_map(|&f| bands_of_wall(&editor.image, &editor.users, f).ok())?;
-    let mm = |m: f64| (m * 1000.0).round() as i32;
-    let mut now = base;
-    now.height = mm(found.height).max(1);
-    now.texture = found.look.texture;
-    // A wall of the game is a row of thin faces, never a block.
-    now.thickness = 0;
-    now.pattern = Default::default();
-    now.more = [WallBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
-    for (slot, b) in now.more.iter_mut().zip(&found.more) {
-        *slot = WallBand {
-            height: mm(b.height).max(1),
-            texture: b.texture,
-        };
-    }
-    Some(now)
+    Some(line_tool::wall_taken_from(&found, base))
 }
 
 /// The faces picked that are drawn and not taken away.
 fn picked_faces(editor: &Editor) -> Vec<u32> {
-    editor
-        .selected
-        .iter()
-        .copied()
-        .filter(|&f| {
-            !editor.session.is_removed(f)
-                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
-        })
-        .collect()
+    line_tool::standing_faces(
+        &editor.image,
+        &editor.session,
+        editor.selected.iter().copied(),
+    )
 }
 
 /// The settings of a new wall line: the look of the wall whose faces are picked when there is one
@@ -2176,79 +1652,26 @@ fn wall_from_faces(editor: &mut Editor) {
         editor.refuse("no line made: select faces first (a wall's faces, or the ground's)");
         return;
     }
-    let unit = f64::from(UNIT);
-    let run =
-        rc2k_core::stage_edit::build::wall_foot_line(&editor.image, &faces).unwrap_or_else(|| {
-            // The lowest corner of each place is the foot.
-            let mut feet: std::collections::BTreeMap<(i32, i32), i32> =
-                std::collections::BTreeMap::new();
-            for &f in &faces {
-                let Some(bytes) = editor.image.faces.get(f as usize) else {
-                    continue;
-                };
-                for n in editor.image.face_points(bytes) {
-                    if let Some([x, y, z]) = editor.shown(n) {
-                        let low = feet.entry((x, z)).or_insert(y);
-                        *low = (*low).min(y);
-                    }
-                }
-            }
-            let corners: Vec<[f64; 2]> = feet
-                .keys()
-                .map(|&(x, z)| [f64::from(x) / unit, f64::from(z) / unit])
-                .collect();
-            rc2k_core::stage_edit::lines::run_through(&corners)
-        });
-    if run.len() < 2 {
-        editor.refuse("no line made: the faces selected have no two corners in different places");
-        return;
-    }
-    let id = editor
-        .session
-        .lines()
-        .iter()
-        .map(|l| l.id)
-        .max()
-        .unwrap_or(0)
-        + 1;
+    // In order along a wall's foot, or through the lowest corner of each place of other faces.
+    let run = rc2k_core::stage_edit::build::wall_foot_line(&editor.image, &faces)
+        .unwrap_or_else(|| line_tool::feet_run(&editor.image, &faces, |n| editor.shown(n)));
+    let id = line_tool::next_id(editor.session.lines());
     let (wall, took) = new_wall(editor);
-    // The corners are the picked faces' own: the line runs straight between them (corners, not a
-    // curve) and stays off the ground's edges, which would lead it round other corners.
-    let wall = Wall {
-        snap: false,
-        ..wall
+    let line = match line_tool::line_through(id, wall, &run) {
+        Ok(line) => line,
+        Err(why) => {
+            editor.refuse(why);
+            return;
+        }
     };
-    let mut line = Line::new(id, Spec::Wall(wall));
-    line.points = run
-        .iter()
-        .map(|c| {
-            let mut point = LinePoint::new(
-                (c[0] * 1000.0).round() as i32,
-                (c[1] * 1000.0).round() as i32,
-            );
-            point.smooth = false;
-            point
-        })
-        .collect();
-    if line.points.len() > MOST_POINTS {
-        editor.refuse(format!(
-            "no line made: {} corners, a line has {MOST_POINTS} points at most",
-            line.points.len()
-        ));
-        return;
-    }
-    let count = line.points.len();
+    let message = line_tool::line_through_message(&line, faces.len(), took);
     let mut lines = editor.session.lines().to_vec();
     lines.push(line);
     editor.lines.current = Some(id);
     editor.lines.selected.clear();
     set_lines(editor, lines);
     editor.refusal = None;
-    editor.message = format!(
-        "wall line {id} made through {count} corner(s) of {} face(s), straight between them (Snap is off); {}",
-        faces.len(),
-        took.unwrap_or("choose its picture, then Apply")
-    );
+    editor.message = message;
 }
 
 fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
@@ -2303,11 +1726,14 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
 fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if road.main {
+        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text("Main road: the stage's route, timed places, cameras and map are its.");
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
-            ui.text_disabled(
+            super::hint::note(
+                ui,
+                "A secondary road: no route; it makes junctions where it meets a road.",
                 "A secondary road: laid beside the main road with no route. Where it meets the main road (or another \
                  secondary road, or crosses it) a junction is made: the road faces are joined with no step or seam, \
                  and kerbs come down to nothing there. A secondary road ends on another by having its last point on \
@@ -2318,14 +1744,17 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             set_main(editor, line.id);
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
             );
         }
     }
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Apply makes the whole stage again around the road line.",
             "The road line is the middle of the stage's road. Apply makes the whole stage again from it, keeping what was done by hand and \
              undoable with Ctrl+Z: the road, its verges and the flat ground beside them, the route (a run-up before the first \
              point, the start line there, splits, the finish line at the last point, a run-out), the \
@@ -2338,7 +1767,8 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         &mut editor.lines.preview.on,
     );
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "A see-through shaded picture of the road, its kerbs and sidewalks, the verges and the ground beside them, as Apply would make them; it follows the line when a point is let go.",
         );
     }
@@ -2350,6 +1780,18 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         ui.text_colored(
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
+        );
+    }
+    if editor.apply_history.dropped() > 0 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            format!(
+                "Undo history: {} Apply(s) can be taken back; {} older stage(s) were let go to keep it within {} MB.",
+                editor.apply_history.undoable(),
+                editor.apply_history.dropped(),
+                editor.apply_history.budget() >> 20
+            ),
         );
     }
     if !editor.carry_notes.is_empty() {
@@ -2375,7 +1817,9 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
     if world_mapped(editor, road.road.texture) {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "The road's picture is laid from the world: Apply gives it a texture of its own.",
             "The road's picture is laid from the world's x and z, so it would turn with the road's \
              direction: Apply gives the road a texture of its own with the same picture, laid along \
              the road.",
@@ -2466,8 +1910,10 @@ pub(super) fn look_picker(
             .chosen_texture
             .filter(|&t| t != 0)
             .or((editor.new_look.texture != 0).then_some(editor.new_look.texture));
-        let _off = ui.begin_disabled_with_cond(chosen.is_none());
-        if ui.button("Use the chosen texture")
+        let none_chosen = chosen
+            .is_none()
+            .then_some("click a texture in Textures first");
+        if super::greyed::unless(ui, none_chosen, || ui.button("Use the chosen texture"))
             && let Some(texture) = chosen
         {
             set(
@@ -2481,10 +1927,7 @@ pub(super) fn look_picker(
     ui.input_int("Texture number##look", &mut number);
     if ui.is_item_deactivated_after_edit() {
         let table = editor.texture_table();
-        match u16::try_from(number)
-            .ok()
-            .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&k| k != 0))
-        {
+        match line_tool::listed_texture(&table, number) {
             Some(texture) => set(
                 editor,
                 rc2k_core::stage_edit::look::Look { texture, ..look },
@@ -2504,8 +1947,8 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     let first = line.points.get(chosen[0]).copied();
     ui.text(format!(
-        "{} point(s) chosen{}",
-        chosen.len(),
+        "{} chosen{}",
+        super::words::count(chosen.len(), "point"),
         first
             .filter(|_| chosen.len() == 1)
             .map(|p| format!(": {}", units_text(world(&ground_of_ref(editor), &p, 0.0))))
@@ -2515,13 +1958,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     // A road line always curves smoothly: Corners and Curves apply to the other kinds of line.
     if !road {
         if ui.button("Corners") {
-            edit(editor, |l, s| {
-                for &k in s.iter() {
-                    if let Some(p) = l.points.get_mut(k) {
-                        p.smooth = false;
-                    }
-                }
-            });
+            edit(editor, |l, s| line_tool::set_smooth(l, s, false));
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
@@ -2530,13 +1967,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         }
         ui.same_line();
         if ui.button("Curves") {
-            edit(editor, |l, s| {
-                for &k in s.iter() {
-                    if let Some(p) = l.points.get_mut(k) {
-                        p.smooth = true;
-                    }
-                }
-            });
+            edit(editor, |l, s| line_tool::set_smooth(l, s, true));
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(
@@ -2571,13 +2002,7 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         });
     }
     if release {
-        edit(editor, |l, s| {
-            for &k in s.iter() {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.height = None;
-                }
-            }
-        });
+        edit(editor, |l, s| line_tool::set_height(l, s, None));
     }
     let mut typed = if let Some(h) = first.and_then(|p| p.height) {
         f64::from(h) / 1000.0
@@ -2593,14 +2018,8 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     editor.lines.height = typed;
     if ui.is_item_deactivated_after_edit() {
-        let mm = (typed * 1000.0).round().clamp(-1.0e9, 1.0e9) as i32;
-        edit(editor, |l, s| {
-            for &k in s.iter() {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.height = Some(mm);
-                }
-            }
-        });
+        let mm = line_tool::typed_millimetres(typed);
+        edit(editor, |l, s| line_tool::set_height(l, s, Some(mm)));
     }
     if ui.is_mouse_clicked(MouseButton::Right) && ui.is_item_hovered() {
         editor.lines.height = 0.0;
@@ -2611,15 +2030,19 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         ford_options(ui, editor, line, *k);
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(if road {
-        "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
-         along). A point with a height fixes the road's height there (metres, the stage's flat \
-         ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
-         at each. The first and last point are at the flat ground unless fixed; a point with no \
-         height follows the ones around it."
+    if road {
+        super::hint::note(
+            ui,
+            "Alt+drag or Ctrl+drag a chosen point raises or lowers it.",
+            "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
+             along). A point with a height fixes the road's height there (metres, the stage's flat \
+             ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
+             at each. The first and last point are at the flat ground unless fixed; a point with no \
+             height follows the ones around it.",
+        );
     } else {
-        "Alt+drag or Ctrl+drag a chosen point raises or lowers it."
-    });
+        ui.text_disabled("Alt+drag or Ctrl+drag a chosen point raises or lowers it.");
+    }
 }
 
 /// The bend radius of the chosen points of a road line: a point with a radius is rounded by an arc of
@@ -2651,10 +2074,7 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         .is_ok_and(|slider| slider.build(&mut dragged));
     if moved {
         // Between none and the least the slider rests at the least: a smaller radius is refused.
-        let least = least as f32;
-        if dragged > 0.0 && dragged < least {
-            dragged = least;
-        }
+        dragged = line_tool::slider_rest(dragged, least as f32);
         editor.lines.radius_drag = Some(dragged);
     }
     if ui.is_item_deactivated_after_edit() {
@@ -2663,29 +2083,25 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         editor.lines.radius_drag = None;
     }
     if changed {
-        let mm = (typed * 1000.0).round().clamp(0.0, 1.0e9) as i32;
-        edit(editor, |l, s| {
-            for &k in s.iter() {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.radius = (mm > 0).then_some(mm);
-                    // A point is a bend or a square corner, not both.
-                    if mm > 0 {
-                        p.corner = None;
-                    }
-                }
-            }
-        });
+        let mm = line_tool::typed_radius(typed);
+        edit(editor, |l, s| line_tool::set_radius(l, s, mm));
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(format!(
-        "To make a corner give the point a bend radius: the road runs straight to the bend and \
+    super::hint::note(
+        ui,
+        format!(
+            "A bend radius rounds the corner at the point (0 is none; the least is {least:.1} m)."
+        ),
+        format!(
+            "To make a corner give the point a bend radius: the road runs straight to the bend and \
          round an arc of that radius, then straight on (0 is none; the slider goes to \
          {SLIDER_MOST_RADIUS:.0} m, the field further). The least radius is {least:.1} m for this \
          road (its half width and {:.0} m): inside a tighter bend than the verge and the ground \
          fit the verge and the ground end where the ground of the two legs meets. The straight legs \
          each side of the point need room for the arc.",
-        road_line::CORNER_EDGE
-    ));
+            road_line::CORNER_EDGE
+        ),
+    );
 }
 
 /// The square junction corner of the chosen points of a road line: the road runs straight to the
@@ -2715,20 +2131,13 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         changed |= ui.is_item_deactivated_after_edit();
     }
     if changed {
-        let mm = (kerb.max(0.0) * 1000.0).round().min(1.0e9) as i32;
-        edit(editor, |l, s| {
-            for &k in s.iter() {
-                if let Some(p) = l.points.get_mut(k) {
-                    p.corner = on.then_some(mm);
-                    if on {
-                        p.radius = None;
-                    }
-                }
-            }
-        });
+        let mm = line_tool::typed_kerb(kerb);
+        edit(editor, |l, s| line_tool::set_corner(l, s, on, mm));
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Square corner: laid as a T; the kerb radius rounds its inside.",
         "A square junction corner is laid as a T, not a curve: the road runs straight to the point \
          (for as far as the corner reaches, which is about the road's half width, its verge, the \
          kerb radius and a few metres; the drawn curve is made straight there and blended into \
@@ -2767,25 +2176,18 @@ fn default_sidewalk_pictures(editor: &mut Editor) -> Option<(u16, u16)> {
     Some((slot_of(editor, KERB_KIND)?, slot_of(editor, SIDEWALK_KIND)?))
 }
 
-/// The section in force at point `k` of a road line: the last one that starts at or before it, else
-/// the line's own settings.
-fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
-    line.points
-        .iter()
-        .take(k + 1)
-        .rev()
-        .find_map(|p| p.section)
-        .unwrap_or_else(|| RoadSection::of_road(&road))
-}
-
 /// The chosen point's section of a road line: the button that starts one (from what is in force
 /// there) or its looks, widths and sidewalks, and the button that takes it away.
 fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     ui.separator();
     let Some(section) = line.points.get(k).and_then(|p| p.section) else {
-        ui.text_disabled("No section starts at this point: the road is as the point before it (or the line) has it.");
+        super::hint::note(
+            ui,
+            "No section starts at this point.",
+            "No section starts at this point: the road is as the point before it (or the line) has it.",
+        );
         if ui.button("Start a section here") {
-            let now = section_in_force(line, road, k);
+            let now = line_tool::section_in_force(line, road, k);
             edit(editor, |l, _| {
                 if let Some(p) = l.points.get_mut(k) {
                     p.section = Some(now);
@@ -2797,7 +2199,9 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     ui.text(format!("A section starts at point {}:", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "From here the road has these looks, widths and sidewalks.",
             "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
         );
     }
@@ -2858,11 +2262,19 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             s.ground_left = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
         });
     }
-    ui.text_disabled(format!(
-        "The flat ground beside the verge, {} to {} m each side (as a driver sees the road; 0 is no ground there, the verge is the last of the road); it eases over the same run as the other widths.",
-        f64::from(*GROUNDS.start()) / 1000.0,
-        f64::from(*GROUNDS.end()) / 1000.0
-    ));
+    super::hint::note(
+        ui,
+        format!(
+            "Flat ground beside the verge: {} to {} m each side.",
+            f64::from(*GROUNDS.start()) / 1000.0,
+            f64::from(*GROUNDS.end()) / 1000.0
+        ),
+        format!(
+            "The flat ground beside the verge, {} to {} m each side (as a driver sees the road; 0 is no ground there, the verge is the last of the road); it eases over the same run as the other widths.",
+            f64::from(*GROUNDS.start()) / 1000.0,
+            f64::from(*GROUNDS.end()) / 1000.0
+        ),
+    );
     ui.text("Sidewalks:");
     for sides in Sides::ALL {
         ui.same_line();
@@ -2871,26 +2283,14 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             section.sidewalks.sides == sides,
         ) {
             // The first time a sidewalk is asked for, it gets the pictures Port Soderick's town has.
-            let first = sides != Sides::None && section.sidewalks.look.texture == 0;
+            let first = line_tool::first_sidewalk(&section, sides);
             let pictures = if first {
                 default_sidewalk_pictures(editor)
             } else {
                 None
             };
             set(editor, &|s| {
-                s.sidewalks.sides = sides;
-                if first {
-                    // Its picture runs along the road.
-                    s.sidewalks.look.kind = 4;
-                    if let Some((kerb, top)) = pictures {
-                        s.sidewalks.look.texture = top;
-                        s.sidewalks.kerb_look = Some(Look {
-                            kind: 4,
-                            texture: kerb,
-                            ..Look::default()
-                        });
-                    }
-                }
+                line_tool::set_sidewalks(s, sides, first, pictures);
             });
         }
     }
@@ -2964,7 +2364,8 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
     ui.separator();
     if !ui.button("Start a side road here") {
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
             );
         }
@@ -2973,22 +2374,8 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
     let Some(point) = line.points.get(k) else {
         return;
     };
-    let id = editor
-        .session
-        .lines()
-        .iter()
-        .map(|l| l.id)
-        .max()
-        .unwrap_or(0)
-        + 1;
-    let mut side = Line::new(
-        id,
-        Spec::Road(Road {
-            main: false,
-            ..road
-        }),
-    );
-    side.points.push(LinePoint::new(point.x, point.z));
+    let id = line_tool::next_id(editor.session.lines());
+    let side = line_tool::side_road(id, road, point);
     let mut lines = editor.session.lines().to_vec();
     lines.push(side);
     editor.lines.current = Some(id);
@@ -3006,7 +2393,11 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
 fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
     ui.separator();
     let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
-        ui.text_disabled("No ford at this point.");
+        super::hint::note(
+            ui,
+            "No ford at this point.",
+            "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+        );
         if ui.button("Make a ford here") {
             // The water's picture starts from one of the stage's own water textures, if it has one.
             let texture = super::browser::water_texture(editor).unwrap_or(0);
@@ -3025,7 +2416,8 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
             });
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(
+            super::hint::tip(
+                ui,
                 "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
             );
         }
@@ -3034,7 +2426,9 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
     ui.text(format!("A ford at point {}:", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "The ford is centred on the point.",
             "The ford is centred on the point. The bed is flat for the bottom's length and eases up over a ramp each side; the water is laid at the road's level over the road, the verges and the bank.",
         );
     }
@@ -3067,16 +2461,20 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
             },
         );
     }
-    ui.text_disabled(format!(
-        "The bottom is {} to {} m long, the depth {} to {} m, the bank {} to {} m wide. The ramps are {:.1} m long here.",
-        f64::from(*BOTTOMS.start()) / 1000.0,
-        f64::from(*BOTTOMS.end()) / 1000.0,
-        f64::from(*DEPTHS.start()) / 1000.0,
-        f64::from(*DEPTHS.end()) / 1000.0,
-        f64::from(*BANKS.start()) / 1000.0,
-        f64::from(*BANKS.end()) / 1000.0,
-        ford.ramp()
-    ));
+    super::hint::note(
+        ui,
+        format!("The ramps are {:.1} m long here.", ford.ramp()),
+        format!(
+            "The bottom is {} to {} m long, the depth {} to {} m, the bank {} to {} m wide. The ramps are {:.1} m long here.",
+            f64::from(*BOTTOMS.start()) / 1000.0,
+            f64::from(*BOTTOMS.end()) / 1000.0,
+            f64::from(*DEPTHS.start()) / 1000.0,
+            f64::from(*DEPTHS.end()) / 1000.0,
+            f64::from(*BANKS.start()) / 1000.0,
+            f64::from(*BANKS.end()) / 1000.0,
+            ford.ramp()
+        ),
+    );
     if ui.button("Remove the ford") {
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {
@@ -3090,7 +2488,6 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
 /// takes them from the wall selected in the course.
 fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
     use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
-    use rc2k_core::stage_edit::lines::WallBand;
     let used = fence.more_bands().len();
     ui.text(format!("Layers above the first: {used}"));
     for k in 0..used {
@@ -3098,9 +2495,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
         let band = fence.more[k];
         if let Some(mm) = metres_field(ui, "high (m)", band.height) {
             edit(editor, |l, _| {
-                let mut now = fence;
-                now.more[k].height = mm.max(1);
-                l.spec = Spec::Wall(now);
+                l.spec = Spec::Wall(line_tool::with_layer_height(fence, k, mm));
             });
         }
         let mut number = i32::from(band.texture);
@@ -3108,14 +2503,9 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
         ui.input_int("texture", &mut number);
         if ui.is_item_deactivated_after_edit() {
             let table = editor.texture_table();
-            match u16::try_from(number)
-                .ok()
-                .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&kind| kind != 0))
-            {
+            match line_tool::listed_texture(&table, number) {
                 Some(t) => edit(editor, |l, _| {
-                    let mut now = fence;
-                    now.more[k].texture = t;
-                    l.spec = Spec::Wall(now);
+                    l.spec = Spec::Wall(line_tool::with_layer_texture(fence, k, t));
                 }),
                 None => editor.refuse(format!(
                     "not changed: the stage's list has no texture {number}"
@@ -3124,13 +2514,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
         }
         if ui.button("Take this layer away") {
             edit(editor, |l, _| {
-                let mut now = fence;
-                for j in k..now.more.len() - 1 {
-                    now.more[j] = now.more[j + 1];
-                }
-                let last = now.more.len() - 1;
-                now.more[last] = WallBand::default();
-                l.spec = Spec::Wall(now);
+                l.spec = Spec::Wall(line_tool::without_layer(fence, k));
             });
         }
     }
@@ -3142,12 +2526,7 @@ fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
                 .filter(|&t| t != 0)
                 .unwrap_or(fence.texture);
             edit(editor, |l, _| {
-                let mut now = fence;
-                now.more[used] = WallBand {
-                    height: 1000,
-                    texture,
-                };
-                l.spec = Spec::Wall(now);
+                l.spec = Spec::Wall(line_tool::with_layer_added(fence, used, texture));
             });
         }
     }

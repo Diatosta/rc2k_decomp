@@ -61,7 +61,14 @@ fn path() -> PathBuf {
 }
 
 fn read() -> Loaded {
-    let text = match std::fs::read_to_string(path()) {
+    // One byte past the most the file may be: enough for the reader to refuse it by its size.
+    let most = rc2k_core::stage_edit::wall_preset::MOST_BYTES as u64 + 1;
+    let opened = std::fs::File::open(path()).and_then(|file| {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::Read::take(file, most), &mut text)?;
+        Ok(text)
+    });
+    let text = match opened {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Loaded {
@@ -104,15 +111,13 @@ impl PresetPanel {
                 .to_owned();
             return;
         }
-        let path = path();
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        if let Err(e) = std::fs::write(&temporary, loaded.file.to_text())
-            .and_then(|()| std::fs::rename(&temporary, &path))
-        {
-            crate::program_log::log(&format!("editor: var/rc2k_wall_presets.toml: {e}"));
-            self.note = format!("the presets were not written: {e}");
+        let written = loaded.file.to_text().map_err(|e| e.0).and_then(|text| {
+            crate::files::write_file::write_whole_atomic(&path(), text.as_bytes())
+                .map_err(|e| e.to_string())
+        });
+        if let Err(why) = written {
+            crate::program_log::log(&format!("editor: var/rc2k_wall_presets.toml: {why}"));
+            self.note = format!("the presets were not written: {why}");
         }
     }
 }
@@ -361,7 +366,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     }
     let mut panel = std::mem::take(&mut editor.lines.presets);
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "A preset is the whole look of a wall.",
         "A preset is the whole look of a wall: the layers' heights and the pictures along the wall \
          (its columns), how each picture lies, the post spacing, the thickness and whether the car \
          meets it. A picture the stage lacks is added to the stage.",
@@ -382,7 +389,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
                 chosen = Some(preset.clone());
             }
             if ui.is_item_hovered() {
-                ui.tooltip_text(preset.describe());
+                super::hint::tip(ui, preset.describe());
             }
         }
     }
@@ -403,7 +410,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
             chosen = Some(preset.clone());
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(preset.describe());
+            super::hint::tip(ui, preset.describe());
         }
         ui.same_line();
         if ui.small_button("Rename") {
@@ -481,7 +488,10 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
         finish_save(&mut panel, did.map_err(|e| e.0));
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text("Keeps the wall line's settings as they are now, with the pattern.");
+        super::hint::tip(
+            ui,
+            "Keeps the wall line's settings as they are now, with the pattern.",
+        );
     }
     ui.same_line();
     if ui.button("From picked faces") {
@@ -494,7 +504,8 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
         finish_save(&mut panel, did);
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "Pick the wall's faces (Move tool): one stack of faces, or up to four stacks side by side \
              along the wall for a pattern. The layers, their pictures and how each lies are kept, \
              with the post spacing, thickness and solid of the wall line.",
@@ -553,7 +564,8 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
         return;
     }
     if ui.is_item_hovered() {
-        ui.tooltip_text(
+        super::hint::tip(
+            ui,
             "The pictures repeat along the wall in this many columns: the first piece between posts \
              takes the first column's pictures, the next the second's, and so on round again.",
         );
@@ -592,7 +604,8 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
                     });
                 }
                 if ui.is_item_hovered() {
-                    ui.tooltip_text(
+                    super::hint::tip(
+                        ui,
                         "How the picture lies on the face: its order, 0 to 7 (turns and flips).",
                     );
                 }

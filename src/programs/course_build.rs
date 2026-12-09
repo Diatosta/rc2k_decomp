@@ -12,13 +12,9 @@ use rc2k_core::programs::output::{CourseResult, ResultContext, decode_course_res
 use rc2k_program::kind::Kind;
 use std::sync::Arc;
 
-/// How many sky slots a bank may name: the object slots of a stage table.
-const SKY_SLOTS: u32 = 256;
-
 /// What the game knows when it checks a course builder's result.
 pub const RESULT_CONTEXT: ResultContext<'static> = ResultContext {
     course: CourseContext::GAME,
-    sky_slots: SKY_SLOTS,
 };
 
 /// A course builder's checked result and what the run cost.

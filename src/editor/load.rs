@@ -147,6 +147,31 @@ fn stage_of(course_path: &[u8]) -> Result<u32, Refused> {
     Ok(u32::from(digits[0] - b'0') * 10 + u32::from(digits[1] - b'0'))
 }
 
+/// The course file `file` of the game's stage `stage` with `list` applied, as a race applies it.
+/// The reason when the list does not fit the course or names a texture the stage does not have.
+fn edit(
+    stage: u32,
+    list: &rc2k_core::stage_edit::edits::EditList,
+    file: &[u8],
+) -> Result<Vec<u8>, String> {
+    let table =
+        texture_table(stage).map_err(|_| "the stage's textures are not known".to_owned())?;
+    list.check_textures(&table).map_err(|e| e.0)?;
+    list.apply_to_file_with(file, &crate::mods::assets())
+        .map_err(|e| e.0)
+}
+
+/// The course file of the game's stage `stage` as it will be raced: `file` with the edit lists of
+/// the mods in force applied, in the same order and under the same rules as a race applies them
+/// (`file` itself when no mod has a list for the stage). A course builder reads stages through this.
+/// The reason when the lists do not fit the course.
+pub fn raced_course(stage: u32, file: Vec<u8>) -> Result<Vec<u8>, String> {
+    match crate::mods::edit_list(stage) {
+        Some(list) => edit(stage, &list, &file),
+        None => Ok(file),
+    }
+}
+
 /// The course file in `file[..length]` with its stage's edit list applied, if a mod has one: the
 /// file is changed in place and its new length given. Refused (the stage does not load): a list
 /// that does not fit the course, or the edited file not fitting `file`.
@@ -184,11 +209,7 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
         return Ok(length);
     };
     let what = format!("of stage {stage}");
-    list.check_textures(&texture_table(stage)?)
-        .map_err(|e| refuse(&what, &e.0))?;
-    let edited = list
-        .apply_to_file_with(&file[..length], &crate::mods::assets())
-        .map_err(|e| refuse(&what, &e.0))?;
+    let edited = edit(stage, &list, &file[..length]).map_err(|why| refuse(&what, &why))?;
     if edited.len() > file.len() {
         return Err(refuse(
             &what,

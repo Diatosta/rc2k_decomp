@@ -70,7 +70,7 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     )?;
     // A stage whose course a program builds shows its own map (built here when no build is kept).
     crate::menu::route_page::build_for(o, record, group)?;
-    match crate::menu::route_page::picture_of(stages, record, group) {
+    match crate::menu::route_page::picture_of(stages, record, group)? {
         Some(route) => {
             if !crate::gfx::load_picture::load_picture_with(&menus.texts.ukmap_png, gfx, system)? {
                 return Err(NO_MAP.into());

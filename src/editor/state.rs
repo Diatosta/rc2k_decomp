@@ -217,7 +217,10 @@ pub struct Camera {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub face: u32,
+    /// What the face is, in words.
     pub lines: Vec<String>,
+    /// The bytes behind it (type, textures, switches), for a second, dim line.
+    pub details: Vec<String>,
 }
 
 /// What the editor's edits are saved as.
@@ -293,6 +296,16 @@ pub struct ApplySnapshot {
     pub lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
 }
 
+impl rc2k_core::stage_edit::apply_history::Weigh for ApplySnapshot {
+    fn bytes(&self) -> usize {
+        self.file.len()
+            + self
+                .lines
+                .as_ref()
+                .map_or(0, |side| side.base.len() + side.list.len())
+    }
+}
+
 /// The stage being edited.
 pub struct Editor {
     /// The game's stage the scene is of: for a stage of a mod, its base stage.
@@ -318,10 +331,9 @@ pub struct Editor {
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
-    /// The stage as it was before each road line Apply that is still to be undone (last last), and
-    /// as it was after the ones undone (to redo).
-    pub apply_undo: Vec<ApplySnapshot>,
-    pub apply_redo: Vec<ApplySnapshot>,
+    /// The stage as it was before each road line Apply that is still to be undone, and as it was
+    /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
+    pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
     /// Edits of the stage the last road line Apply could not place in the new stage.
     pub carry_notes: Vec<String>,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
@@ -348,6 +360,9 @@ pub struct Editor {
     /// How the mirrored repeat stands over the selected faces' pictures, across and up/down (kept by
     /// each frame, which has the race to read the textures' records from, for the Picture section).
     pub picture_mirror: [super::item_panel::Stand; 2],
+    /// The Picture section's buttons that cannot work on the selected faces, each with the reason
+    /// (made by each frame, as `picture_mirror` is).
+    pub picture_why: Vec<(super::picture_ui::Op, String)>,
     /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
     /// on the selected faces): chosen when the course built again has it.
     pub choose_after_build: Option<(u32, bool)>,
@@ -487,6 +502,8 @@ pub struct Editor {
     pub map: Option<super::overview::Map>,
     /// What the whole-stage view draws, kept while the course does not change.
     pub map_cache: Option<super::overview::Cache>,
+    /// The map window (Shift+M): the whole stage from above beside the 3D view.
+    pub overview_map: super::overview_map::State,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
     /// A move a mod's program is still making the course of.
@@ -996,6 +1013,19 @@ impl Editor {
         ) == 1;
         self.sync_corners();
         added
+    }
+
+    /// Whether anything is picked: faces, corners or the face under the cursor.
+    pub fn has_selection(&self) -> bool {
+        !self.selected.is_empty() || !self.merge_picks.is_empty() || self.picked_face().is_some()
+    }
+
+    /// Lets go of everything picked: the faces, the corners and the face under the cursor.
+    pub fn let_go_selection(&mut self) {
+        self.selected.clear();
+        self.hits.clear();
+        self.picked = 0;
+        self.drop_picks();
     }
 
     /// Nothing picked.

@@ -211,8 +211,13 @@ impl Preset {
             ));
         }
         for picture in self.pictures() {
-            if picture.kind() == Some(0) {
-                return bad("texture 0 is no picture".to_owned());
+            if let Some(kind) = picture.kind()
+                && !crate::race::extended_course::texture_kind_is_game(kind)
+            {
+                return bad(format!(
+                    "game:{kind} is not a picture of the game (the kinds are 1 to {})",
+                    crate::race::extended_course::LAST_GAME_KIND
+                ));
             }
             if picture.order >= ORDERS {
                 return bad(format!(
@@ -523,8 +528,12 @@ impl PresetFile {
         if text.len() > MOST_BYTES {
             return Err(EditError::new("the wall presets file is too large"));
         }
-        let file: FileText = toml::from_str(text)
-            .map_err(|e| EditError::new(format!("the wall presets file: {e}")))?;
+        let file: FileText = toml::from_str(text).map_err(|e| {
+            EditError::new(format!(
+                "the wall presets file: {}",
+                crate::mods::toml_error::located(&e, text)
+            ))
+        })?;
         if file.format != FORMAT {
             return Err(EditError::new(format!(
                 "the wall presets file is of format {}, this program reads format {FORMAT}",
@@ -574,8 +583,9 @@ impl PresetFile {
         Ok(Self { presets })
     }
 
-    /// The file's text.
-    pub fn to_text(&self) -> String {
+    /// The file's text. An error is returned, never an empty text that would be written over the
+    /// player's file.
+    pub fn to_text(&self) -> Result<String, EditError> {
         let file = FileText {
             format: FORMAT,
             preset: self
@@ -601,9 +611,10 @@ impl PresetFile {
                 .collect(),
         };
         let mut text = String::from("# The stage editor's own wall presets (the Lines tool).\n");
-        // Serialising plain strings and numbers cannot fail.
-        text.push_str(&toml::to_string(&file).unwrap_or_default());
-        text
+        let body = toml::to_string(&file)
+            .map_err(|e| EditError::new(format!("the presets cannot be written as text: {e}")))?;
+        text.push_str(&body);
+        Ok(text)
     }
 
     /// `preset` kept (a new name). Refused when the name is taken, the file is full or the preset
@@ -837,6 +848,20 @@ mod tests {
         )
     }
 
+    /// A preset from other hands may name only pictures the game has: no kind with the mark of
+    /// an added asset, none past the game's pictures.
+    #[test]
+    fn a_preset_naming_a_kind_the_game_does_not_have_is_refused() {
+        for kind in [0, 0x8000_0001, 4_000_000_000] {
+            let bad = game_wall("Bad", 8000, &[3000], &[&[kind]]);
+            let why = bad.check().unwrap_err().0;
+            assert!(
+                why.contains(&format!("game:{kind} is not a picture")),
+                "{why}"
+            );
+        }
+    }
+
     #[test]
     fn every_built_in_preset_is_valid_and_named_once() {
         let all = built_in();
@@ -950,7 +975,7 @@ mod tests {
         mirrored.stands = Stands::Left;
         mirrored.make = Make::Wall;
         file.add(mirrored).unwrap();
-        let text = file.to_text();
+        let text = file.to_text().unwrap();
         assert_eq!(PresetFile::parse(&text).unwrap(), file);
         for (bad, why) in [
             ("format = 2\n", "format 2"),

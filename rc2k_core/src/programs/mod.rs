@@ -9,6 +9,7 @@ pub mod cache;
 pub mod control;
 pub mod course;
 pub mod editor;
+pub mod edits;
 pub mod host;
 pub mod hud;
 pub mod interface;

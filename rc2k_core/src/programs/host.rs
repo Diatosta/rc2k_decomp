@@ -23,12 +23,15 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// Why a game file could not be given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileError {
     /// No file answers to the path.
     NotFound,
     /// The file is longer than the most the host loads.
     TooBig,
+    /// The file is there and could not be read (the reason). The program is never told "not
+    /// found" for it: the call ends with the reason (`Host::take_unreadable`).
+    Failed(String),
 }
 
 /// Where the game's files come from (the overlay: a mod's file first, then the game's own). The
@@ -82,6 +85,8 @@ pub struct Host {
     log_lines: u32,
     log: Vec<LogLine>,
     failure: Option<String>,
+    /// The file of this call that is there and could not be read, with the reason.
+    unreadable: Option<String>,
     reads: Vec<ReadFile>,
 }
 
@@ -123,6 +128,7 @@ impl Host {
             log_lines: 0,
             log: Vec::new(),
             failure: None,
+            unreadable: None,
             reads: Vec::new(),
         }
     }
@@ -147,12 +153,25 @@ impl Host {
         self.copied = 0;
         self.log_lines = 0;
         self.failure = None;
+        self.unreadable = None;
         self.reads.clear();
     }
 
     /// The reason the program gave with `fail` in this call, if it did.
     pub fn take_failure(&mut self) -> Option<String> {
         self.failure.take()
+    }
+
+    /// Whether a file this call asked for is there and could not be read. The call must then end
+    /// at once and be refused with `take_unreadable`'s reason: the code the program was answered
+    /// with says "not found", which is not true and must not be acted on.
+    pub fn met_unreadable(&self) -> bool {
+        self.unreadable.is_some()
+    }
+
+    /// The file of this call that could not be read, with the reason, if there was one.
+    pub fn take_unreadable(&mut self) -> Option<String> {
+        self.unreadable.take()
     }
 
     /// The lines written since the last time, oldest first.
@@ -207,10 +226,16 @@ impl Host {
             self.note_read(key, hash);
             return Ok(bytes);
         }
-        let loaded = self.files.load(key, MAX_FILE_BYTES).map_err(|e| match e {
-            FileError::NotFound => HostError::NotFound,
-            FileError::TooBig => HostError::TooBig,
-        })?;
+        let loaded = match self.files.load(key, MAX_FILE_BYTES) {
+            Ok(loaded) => loaded,
+            Err(FileError::NotFound) => return Err(HostError::NotFound),
+            Err(FileError::TooBig) => return Err(HostError::TooBig),
+            Err(FileError::Failed(why)) => {
+                self.unreadable
+                    .get_or_insert_with(|| format!("{key} could not be read: {why}"));
+                return Err(HostError::NotFound);
+            }
+        };
         if loaded.len() as u64 > MAX_FILE_BYTES {
             return Err(HostError::TooBig);
         }
@@ -353,11 +378,12 @@ impl Host {
     ) -> Result<usize, HostError> {
         let args = guest_range(memory.len(), args.0, args.1)?;
         let dst = guest_range(memory.len(), dst.0, dst.1)?;
-        let args = memory[args].to_vec();
         let Some(queries) = &mut self.queries else {
             return Err(HostError::NotAllowed);
         };
-        let answer = match queries.query(topic, version, &args) {
+        // The arguments are read where they lie: the program chooses their length (up to its whole
+        // memory), and the answerer refuses a long one by its length alone.
+        let answer = match queries.query(topic, version, &memory[args]) {
             Ok(answer) => answer,
             Err(QueryFailure { error, why }) => {
                 self.note(log_level::WARN, format!("the game refused a query: {why}"));
@@ -584,6 +610,41 @@ mod tests {
             h.size(&m, (0, path.len() as u32)),
             i64::from(HostError::NotFound.code())
         );
+    }
+
+    /// A file that answers with a failure, whatever is asked.
+    struct Broken;
+
+    impl Files for Broken {
+        fn load(&mut self, _: &str, _: u64) -> Result<Vec<u8>, FileError> {
+            Err(FileError::Failed("permission denied".into()))
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_kept_apart_from_a_missing_one() {
+        let mut h = host(Some(Kind::CourseBuilder));
+        let path = "files/levels/level99/localdat";
+        let mut m = memory_with(path);
+        read(&mut h, &mut m, path.len(), 0, 4);
+        assert!(!h.met_unreadable(), "a missing file is no failure");
+
+        let mut h = Host::new(Box::new(Broken), Arc::new(Control::new()));
+        h.begin_call(Some(Kind::CourseBuilder));
+        let path = "programs/joins.toml";
+        let mut m = memory_with(path);
+        read(&mut h, &mut m, path.len(), 0, 4);
+        assert!(h.met_unreadable());
+        assert!(h.reads().is_empty(), "a failed read is no input of a build");
+        assert_eq!(
+            h.take_unreadable().as_deref(),
+            Some("programs/joins.toml could not be read: permission denied")
+        );
+        // The size of such a file is a failure too, and the next call starts clean.
+        h.size(&m, (0, path.len() as u32));
+        assert!(h.met_unreadable());
+        h.begin_call(Some(Kind::CourseBuilder));
+        assert!(!h.met_unreadable());
     }
 
     #[test]

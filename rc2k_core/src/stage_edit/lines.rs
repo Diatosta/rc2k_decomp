@@ -2004,7 +2004,7 @@ impl LineText {
                 self.id
             )));
         }
-        Ok(Line {
+        let line = Line {
             id: self.id,
             points: self.points,
             spec: self.spec,
@@ -2013,7 +2013,31 @@ impl LineText {
             replaced: self.replaced,
             built_from: self.built_from,
             tie: self.tie,
-        })
+        };
+        match line.beyond_limits() {
+            Some(why) => Err(EditError::new(format!("the edit list's line: {why}"))),
+            None => Ok(line),
+        }
+    }
+}
+
+impl Line {
+    /// Why the line's numbers are past what a line may have, if any is, among the limits the
+    /// editor's panel never lets a value past (so only a file written by other hands has them):
+    /// the reach of a wall that snaps to the ground's corners. Checked when a file is read,
+    /// because the reach is used on every frame once the line is chosen. (What the panel lets
+    /// be typed freely, and a line not finished yet, is told by `problem` before Apply.)
+    pub fn beyond_limits(&self) -> Option<String> {
+        match self.spec {
+            Spec::Wall(wall) if wall.snap && !(LEAST_REACH..=MOST_REACH).contains(&wall.reach) => {
+                Some(format!(
+                    "{}: the snap reach is {} mm, it must be {LEAST_REACH} to {MOST_REACH}",
+                    self.label(),
+                    wall.reach
+                ))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -2676,6 +2700,39 @@ mod tests {
         assert_eq!(back.into_line(0..20).unwrap(), l);
         let bad: LineText = toml::from_str(&text).unwrap();
         assert!(bad.into_line(0..8).is_err());
+    }
+
+    /// A wall line of a file whose snap reach is past the limits is refused when it is read,
+    /// with the number and the limit: the editor uses it on every frame once the line is chosen.
+    #[test]
+    fn a_line_read_with_a_reach_past_the_limits_is_refused() {
+        let read = |change: &dyn Fn(&mut Wall)| {
+            let mut l = line(&[(0, 0), (1000, 0)]);
+            if let Spec::Wall(w) = &mut l.spec {
+                change(w);
+            }
+            LineText::of(&l)
+                .into_line(0..0)
+                .map(|_| ())
+                .map_err(|why| why.to_string())
+        };
+        assert_eq!(read(&|_| {}), Ok(()));
+        assert_eq!(read(&|w| w.snap = true), Ok(()));
+        // An unfinished line (no picture yet) is still read.
+        assert_eq!(read(&|w| w.texture = 0), Ok(()));
+        let why = read(&|w| {
+            w.snap = true;
+            w.reach = 2_000_000_000;
+        })
+        .unwrap_err();
+        assert!(why.contains("snap reach is 2000000000 mm"), "{why}");
+        assert!(
+            read(&|w| {
+                w.snap = true;
+                w.reach = -5;
+            })
+            .is_err()
+        );
     }
 
     #[test]
