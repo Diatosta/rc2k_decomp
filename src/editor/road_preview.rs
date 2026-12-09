@@ -9,7 +9,7 @@ use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::image::{Point, is_drawn};
 use rc2k_core::stage_edit::lines::Spec;
-use rc2k_core::stage_edit::road_line::{self, Band};
+use rc2k_core::stage_edit::road_line::Band;
 
 /// How much of its colour a face of the preview shows.
 const FILL: f32 = 0.62;
@@ -107,16 +107,23 @@ pub(super) fn refresh(editor: &mut Editor) {
     let pieces = match roads.iter().find_map(|l| l.problem()) {
         Some(why) => Err(why),
         None => {
-            let settings: Vec<_> = roads
-                .iter()
-                .filter_map(|&l| match l.spec {
-                    Spec::Road(r) => Some((l, r)),
-                    _ => None,
-                })
-                .collect();
-            road_line::build_stage(&settings)
-                .map(|built| {
-                    built
+            let inputs = super::road_job::Inputs {
+                now: roads
+                    .iter()
+                    .filter_map(|&l| match l.spec {
+                        Spec::Road(r) => Some((l.clone(), r)),
+                        _ => None,
+                    })
+                    .collect(),
+                was: None,
+            };
+            // Built on a thread of its own (a very long road takes a while): the last picture
+            // stays until the new one is there.
+            let jobs = &mut editor.lines.jobs;
+            match jobs.take_preview(&inputs) {
+                Some(Ok(output)) => {
+                    let built = output.built;
+                    Ok(built
                         .bands
                         .iter()
                         .enumerate()
@@ -127,9 +134,16 @@ pub(super) fn refresh(editor: &mut Editor) {
                                 band,
                             })
                         })
-                        .collect()
-                })
-                .map_err(|e| e.0)
+                        .collect())
+                }
+                Some(Err(why)) => Err(why),
+                None => {
+                    if !jobs.is_running(&inputs, super::road_job::Purpose::Preview) {
+                        jobs.start(inputs, super::road_job::Purpose::Preview);
+                    }
+                    return;
+                }
+            }
         }
     };
     let preview = &mut editor.lines.preview;

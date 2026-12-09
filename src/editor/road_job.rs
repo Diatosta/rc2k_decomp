@@ -1,0 +1,228 @@
+//! Building the stage's roads without holding the editor: a build of a very long road runs on a
+//! thread of its own, its progress is shown, and Cancel (or Escape) ends it. Two things ask for a
+//! build: Apply (which waits for it behind a question window that shows how far it is) and the
+//! road line's preview (which is built in the background, the last picture kept meanwhile).
+//! A finished build is kept until the one who asked for it takes it, found by its inputs.
+
+use super::state::Editor;
+use crate::platform::ffi::imgui::ui::{Key, Ui, WindowFlags};
+use rc2k_core::stage_edit::EditError;
+use rc2k_core::stage_edit::image::CourseImage;
+use rc2k_core::stage_edit::lines::Line;
+use rc2k_core::stage_edit::road_line::{self, Built, Road};
+use rc2k_core::stage_edit::road_work::{RoadWork, was_cancelled};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Instant;
+
+/// What a build is made from: the stage's roads as Apply would lay them, and (for Apply) the roads
+/// as they were when the stage was last made, whose course is the zero of what was done by hand.
+#[derive(Clone, PartialEq)]
+pub(super) struct Inputs {
+    pub now: Vec<(Line, Road)>,
+    pub was: Option<Vec<(Line, Road)>>,
+}
+
+/// What asked for the build.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Purpose {
+    Apply(u32),
+    Preview,
+}
+
+/// What a finished build made.
+pub(super) struct Output {
+    pub built: Built,
+    /// The course of the roads as they were (Apply's zero), when there were such roads.
+    pub before: Option<CourseImage>,
+}
+
+struct Running {
+    inputs: Inputs,
+    purpose: Purpose,
+    works: Vec<Arc<RoadWork>>,
+    result: Receiver<Result<Output, EditError>>,
+    started: Instant,
+}
+
+struct Ready {
+    inputs: Inputs,
+    purpose: Purpose,
+    result: Result<Output, String>,
+}
+
+/// The editor's road builds: the one running and the one finished, if any.
+#[derive(Default)]
+pub struct RoadJobs {
+    running: Option<Running>,
+    ready: Option<Ready>,
+}
+
+impl RoadJobs {
+    /// How far the running build is, from 0 to 1, when one is running for Apply.
+    pub(super) fn apply_progress(&self) -> Option<f32> {
+        let run = self.running.as_ref()?;
+        matches!(run.purpose, Purpose::Apply(_)).then(|| progress_of(run))
+    }
+
+    /// How far the running preview build is, when one is.
+    pub(super) fn preview_progress(&self) -> Option<f32> {
+        let run = self.running.as_ref()?;
+        (run.purpose == Purpose::Preview).then(|| progress_of(run))
+    }
+
+    /// Asks the running build to stop.
+    pub(super) fn cancel(&mut self) {
+        if let Some(run) = &self.running {
+            for work in &run.works {
+                work.cancel();
+            }
+        }
+    }
+
+    /// The finished build of these inputs for Apply, if there is one: `Some(Err)` is why it was
+    /// refused. A finished build of other inputs (the roads changed while it ran) is dropped and
+    /// told as a refusal.
+    pub(super) fn take_apply(&mut self, inputs: &Inputs) -> Option<Result<Output, String>> {
+        let ready = self
+            .ready
+            .take_if(|r| matches!(r.purpose, Purpose::Apply(_)))?;
+        if ready.inputs == *inputs {
+            Some(ready.result)
+        } else {
+            Some(Err(
+                "the roads changed while they were being built: Apply again".to_owned(),
+            ))
+        }
+    }
+
+    /// The finished preview build of these inputs, if there is one.
+    pub(super) fn take_preview(&mut self, inputs: &Inputs) -> Option<Result<Output, String>> {
+        let ready = self
+            .ready
+            .take_if(|r| r.purpose == Purpose::Preview && r.inputs == *inputs)?;
+        Some(ready.result)
+    }
+
+    /// Whether a build of these inputs for this purpose is already running.
+    pub(super) fn is_running(&self, inputs: &Inputs, purpose: Purpose) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|r| r.purpose == purpose && r.inputs == *inputs)
+    }
+
+    /// Starts the build of `inputs` on a thread of its own; a build running for something else
+    /// is stopped.
+    pub(super) fn start(&mut self, inputs: Inputs, purpose: Purpose) {
+        self.cancel();
+        self.ready = None;
+        let phases = 1 + usize::from(inputs.was.is_some());
+        let works: Vec<Arc<RoadWork>> = (0..phases).map(|_| Arc::new(RoadWork::new())).collect();
+        let (send, result) = std::sync::mpsc::channel();
+        let job = (inputs.clone(), works.clone());
+        std::thread::spawn(move || {
+            let (inputs, works) = job;
+            let refs: Vec<(&Line, Road)> = inputs.now.iter().map(|(l, r)| (l, *r)).collect();
+            let output = road_line::build_stage_with(&refs, &works[0]).and_then(|built| {
+                let before = match &inputs.was {
+                    Some(was) => {
+                        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
+                        // The roads as they were may no longer be buildable: no zero then.
+                        match road_line::build_stage_with(&refs, &works[1]) {
+                            Ok(b) => Some(b.image),
+                            Err(why) if was_cancelled(&why) => return Err(why),
+                            Err(_) => None,
+                        }
+                    }
+                    None => None,
+                };
+                Ok(Output { built, before })
+            });
+            // The editor may have gone on without waiting: nobody to tell is no fault.
+            let _ = send.send(output);
+        });
+        self.running = Some(Running {
+            inputs,
+            purpose,
+            works,
+            result,
+            started: Instant::now(),
+        });
+    }
+}
+
+fn progress_of(run: &Running) -> f32 {
+    run.works.iter().map(|w| w.progress()).sum::<f32>() / run.works.len() as f32
+}
+
+/// Takes in a finished build, once a frame; Apply's is carried on at once (the apply asks for
+/// its build again and finds it).
+pub(super) fn poll(editor: &mut Editor) {
+    let jobs = &mut editor.lines.jobs;
+    let Some(run) = &jobs.running else { return };
+    let finished = match run.result.try_recv() {
+        Ok(result) => Some(result),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Err(EditError(
+            "the road build ended without an answer".to_owned(),
+        ))),
+    };
+    let Some(result) = finished else { return };
+    let Some(run) = jobs.running.take() else {
+        return;
+    };
+    crate::program_log::log(&format!(
+        "editor: road build for {:?} took {} ms",
+        run.purpose,
+        run.started.elapsed().as_millis()
+    ));
+    if let Err(why) = &result
+        && was_cancelled(why)
+    {
+        if matches!(run.purpose, Purpose::Apply(_)) {
+            editor.message = "the road build was cancelled; nothing was applied".to_owned();
+        }
+        return;
+    }
+    jobs.ready = Some(Ready {
+        inputs: run.inputs,
+        purpose: run.purpose,
+        result: result.map_err(|e| e.0),
+    });
+    if let Purpose::Apply(id) = run.purpose {
+        super::lines::apply(editor, id);
+    }
+}
+
+/// The window that shows how far Apply's build is and lets it be cancelled (Escape cancels too).
+pub(super) fn question(ui: &Ui, editor: &mut Editor) {
+    const TITLE: &str = "Building the road";
+    let progress = editor.lines.jobs.apply_progress();
+    if progress.is_some() && !ui.is_popup_open(TITLE) {
+        ui.open_popup(TITLE);
+    }
+    let flags = WindowFlags::NO_SAVED_SETTINGS | WindowFlags::ALWAYS_AUTO_RESIZE;
+    let mut cancelled = false;
+    if let Some(_open) = ui.begin_modal_popup_config(TITLE).flags(flags).begin() {
+        let Some(progress) = progress else {
+            ui.close_current_popup();
+            return;
+        };
+        ui.text(format!(
+            "The stage's roads are being laid: {:.0}%",
+            progress * 100.0
+        ));
+        if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
+            cancelled = true;
+            ui.close_current_popup();
+        }
+    }
+    if progress.is_some() && !cancelled && !ui.is_popup_open(TITLE) {
+        // Closed by the popup's own Escape.
+        cancelled = true;
+    }
+    if cancelled {
+        editor.lines.jobs.cancel();
+        editor.escape_eaten = true;
+    }
+}

@@ -15,7 +15,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{MARKER, Point, UNIT, dword, is_drawn};
 use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, MOST_POINTS, Made, Poles, RoadMade, Spec, Wall, WallPreset,
-    build_poles, build_wall, nearest_segment, resample, runs, wall_follow,
+    build_poles, build_wall, in_world_box, nearest_segment, resample, runs, wall_follow,
 };
 use rc2k_core::stage_edit::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use rc2k_core::stage_edit::lines_tie::retie;
@@ -113,6 +113,8 @@ pub struct LineTool {
     radius_drag: Option<f32>,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
+    /// The road builds that run on a thread of their own.
+    pub jobs: super::road_job::RoadJobs,
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
@@ -450,7 +452,7 @@ pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Op
         if !t.is_finite() || t <= 0.0 {
             return None;
         }
-        let mm = |v: f64| (v * 1000.0).round() as i32;
+        let mm = |v: f64| in_world_box((v * 1000.0).round().clamp(-1.0e9, 1.0e9) as i32);
         return Some([
             mm(ray.origin[0] + ray.direction[0] * t),
             mm(ray.origin[2] + ray.direction[2] * t),
@@ -467,7 +469,7 @@ pub(super) fn ground_click(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Op
     });
     let hit = hits.first()?;
     let place = along(&ray, hit.distance);
-    let mm = |v: i32| (i64::from(v) * 1000 / i64::from(UNIT)) as i32;
+    let mm = |v: i32| in_world_box((i64::from(v) * 1000 / i64::from(UNIT)) as i32);
     Some([mm(place[0]), mm(place[2])])
 }
 
@@ -500,8 +502,8 @@ fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
     {
         for &(k, [x, z]) in &drag.points {
             if let Some(p) = points.get_mut(k) {
-                p.x = x.saturating_add(drag.offset[0]);
-                p.z = z.saturating_add(drag.offset[1]);
+                p.x = in_world_box(x.saturating_add(drag.offset[0]));
+                p.z = in_world_box(z.saturating_add(drag.offset[1]));
             }
         }
         if let Some(up) = &drag.vertical {
@@ -946,8 +948,8 @@ pub(super) fn release(editor: &mut Editor) {
     edit(editor, |line, _| {
         for &(k, [x, z]) in &drag.points {
             if let Some(p) = line.points.get_mut(k) {
-                p.x = x.saturating_add(drag.offset[0]);
-                p.z = z.saturating_add(drag.offset[1]);
+                p.x = in_world_box(x.saturating_add(drag.offset[0]));
+                p.z = in_world_box(z.saturating_add(drag.offset[1]));
                 if let Some((graph, fence)) = &snap
                     && let Some([x, z]) = corner_of(graph, fence, [p.x, p.z])
                 {
@@ -1478,14 +1480,6 @@ fn apply_road(editor: &mut Editor, line: &Line) {
     } else {
         road.ground
     };
-    let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
-    let mut built = match road_line::build_stage(&for_build) {
-        Ok(built) => built,
-        Err(why) => {
-            editor.refuse(format!("not applied: {}", why.0));
-            return;
-        }
-    };
     // What the road lines made last time: the zero of what was sculpted and done by hand since. A
     // stage never made by a road line has the flat stage of its looks for it.
     let was: Vec<(Line, Road)> = roads
@@ -1500,11 +1494,26 @@ fn apply_road(editor: &mut Editor, line: &Line) {
         })
         .collect();
     let was_main = main_line.built_from.as_ref().map(|was| was.road);
-    let before = if was_main.is_some() {
-        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
-        road_line::build_stage(&refs).ok().map(|b| b.image)
-    } else {
-        None
+    // The roads are built on a thread of their own (a very long road takes a while, and may be
+    // cancelled): the first time here starts the build and waits for it; when it is done the
+    // apply is asked again and finds it.
+    let inputs = super::road_job::Inputs {
+        now: now.clone(),
+        was: was_main.is_some().then(|| was.clone()),
+    };
+    let (mut built, before) = match editor.lines.jobs.take_apply(&inputs) {
+        Some(Ok(output)) => (output.built, output.before),
+        Some(Err(why)) => {
+            editor.refuse(format!("not applied: {why}"));
+            return;
+        }
+        None => {
+            editor
+                .lines
+                .jobs
+                .start(inputs, super::road_job::Purpose::Apply(line.id));
+            return;
+        }
     };
     let old_ground = was_main
         .map(|was| was.from_above.map_or(was.ground, |a| a.0))
@@ -1596,6 +1605,7 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             .map(|l| l.id)
             .collect();
         // The lines tied to a road are laid along it as it is now (cut at the junctions and fords).
+        let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
         let worked = road_line::tie_roads(&for_build).map_err(|e| e.0)?;
         let mut told: Vec<String> = Vec::new();
         for l in &mut lines {
@@ -2390,6 +2400,14 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
         );
+    }
+    if editor.lines.preview.on
+        && let Some(progress) = editor.lines.jobs.preview_progress()
+    {
+        ui.text(format!(
+            "The preview is being built: {:.0}% (it goes on while you work)",
+            progress * 100.0
+        ));
     }
     if !editor.carry_notes.is_empty() {
         let _wrap = ui.push_text_wrap_pos(0.0);

@@ -27,6 +27,7 @@ use super::road_hub::{self, BENT_FAR_CAP, FAR_CAP, Hub, LegSpec, LegStations, ST
 use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
+use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -545,6 +546,7 @@ fn meetings(
     preps: &[Prep],
     main: usize,
     ranges: &[(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<Vec<Meeting>, EditError> {
     let n = preps.len();
     // The roads sampled, a secondary road a little beyond its ends (so that a road that ends on
@@ -562,6 +564,7 @@ fn meetings(
     let mut found: Vec<Meeting> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
+            work.look()?;
             let mut hits = polylines_meet(&samples[i], &samples[j]);
             hits.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut last: Option<(f64, f64)> = None;
@@ -681,9 +684,10 @@ pub(super) fn plan(
     preps: &mut [Prep],
     main: usize,
     ranges: &mut [(f64, f64, f64)],
+    work: &RoadWork,
 ) -> Result<Junctions, EditError> {
     let n = preps.len();
-    let mut found = meetings(preps, main, ranges)?;
+    let mut found = meetings(preps, main, ranges, work)?;
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out)?;
     // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
@@ -846,7 +850,7 @@ pub(super) fn plan(
             continue;
         }
         let (from, to, step) = ranges[arm];
-        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step)?;
+        let arm_cuts = super::road_line::cuts(&preps[arm], &out.plans[arm], from, to, step, work)?;
         for m in found.iter().filter(|m| m.arm == arm && !m.hub) {
             let more = cut_meetings(&preps[arm], &preps[m.host], m, &arm_cuts, &sampled[m.host]);
             out.plans[m.host].cuts.extend(more);
