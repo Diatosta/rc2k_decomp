@@ -153,7 +153,7 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
-The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic (keypad 5), Opposite side (keypad 9)) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
 
 ## Reference pictures
 
@@ -279,7 +279,7 @@ The same words and keys as the join editor's.
 | Key | Does |
 | --- | --- |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
-| Esc, the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
+| Esc (with nothing selected), the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
 | Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
@@ -295,6 +295,15 @@ The same words and keys as the join editor's.
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
+| Ctrl+Y, Ctrl+Shift+Z | Redo |
+| Escape | Lets go of a box, a turn, a grab, a drag, a place mode, the line being edited; then, with faces or corners selected, the selection (the status line says Escape again closes the editor); with nothing selected it closes the editor |
+| [ and ] | With the Move tool: darkens / lightens the picked corners (or the corners of the selected faces) by the step |
+| L, Shift+L | With the Move tool: lays the picture from above / along the longest edge (the Picture section's buttons) |
+| , and . | With the Move tool: turns the picture left / right (while the overlaps are shown they jump to the previous and next overlap instead) |
+| Ctrl+, and Ctrl+. | With the Move tool: repeats the picture half as often / twice as often |
+| Ctrl+arrows | With the Move tool: shifts the picture's window by a quarter |
+| F | With the Move tool: puts the camera in front of the picked face |
+| Alt+A | Lets go of the selection |
 | 1, 2, 3, 4, 5 | The Move, New face, New object, Lines and Sculpt tools; Enter makes the new face (with the Lines tool it applies the line) |
 | R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |

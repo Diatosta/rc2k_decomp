@@ -1001,6 +1001,19 @@ impl Editor {
         added
     }
 
+    /// Whether anything is picked: faces, corners or the face under the cursor.
+    pub fn has_selection(&self) -> bool {
+        !self.selected.is_empty() || !self.merge_picks.is_empty() || self.picked_face().is_some()
+    }
+
+    /// Lets go of everything picked: the faces, the corners and the face under the cursor.
+    pub fn let_go_selection(&mut self) {
+        self.selected.clear();
+        self.hits.clear();
+        self.picked = 0;
+        self.drop_picks();
+    }
+
     /// Nothing picked.
     pub fn drop_picks(&mut self) {
         self.merge_picks.clear();

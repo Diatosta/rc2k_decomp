@@ -324,7 +324,10 @@ const TOPICS: [Topic; 20] = [
             Block::Keys(&[
                 ("Keypad 1 / 3 / 7", "front / right / top, orthographic"),
                 ("Ctrl + keypad 1 / 3 / 7", "back / left / bottom"),
-                ("Keypad 5", "perspective or orthographic"),
+                (
+                    "Keypad 5",
+                    "perspective or orthographic (the shelf's Orthographic button)",
+                ),
                 ("Keypad 9", "the opposite side of the view"),
                 ("Wheel", "zooms about the cursor (orthographic)"),
                 ("Middle button", "drags the picture (orthographic)"),
@@ -357,6 +360,7 @@ const TOPICS: [Topic; 20] = [
                     "makes the new face (applies the line in the Lines tool)",
                 ),
                 ("Ctrl+Z", "undo (a new face is taken away whole)"),
+                ("Ctrl+Y, Ctrl+Shift+Z", "redo"),
                 ("Ctrl+S", "save"),
                 (
                     "Ctrl+J",
@@ -370,7 +374,10 @@ const TOPICS: [Topic; 20] = [
                     "Ctrl+T",
                     "the face clicked last gives its picture to the other selected faces",
                 ),
-                ("Esc", "close the editor"),
+                (
+                    "Esc",
+                    "lets go (a drag, a grab, the selection, the tool); with nothing selected, closes the editor",
+                ),
             ]),
             Block::Heading("Pick (Blender keys)"),
             Block::Keys(&[
@@ -416,6 +423,25 @@ const TOPICS: [Topic; 20] = [
                 ("Arrow keys", "nudge by the step (x, z)"),
                 ("Page Up / Down", "nudge (y); Shift makes ten steps"),
                 ("Del", "takes the picked faces away (again puts them back)"),
+            ]),
+            Block::Heading("Dress a face (Move tool, faces selected)"),
+            Block::Keys(&[
+                ("[ / ]", "darken / lighten the picked corners by the step"),
+                (
+                    "L",
+                    "lay the picture from above (Shift+L: along the longest edge)",
+                ),
+                (
+                    ", / .",
+                    "turn the picture left / right (they jump between overlaps while those are shown)",
+                ),
+                (
+                    "Ctrl+, / Ctrl+.",
+                    "repeat the picture half as often / twice as often",
+                ),
+                ("Ctrl+arrows", "shift the picture's window"),
+                ("F", "the camera in front of the picked face"),
+                ("Alt+A", "selects nothing"),
             ]),
             Block::Heading("Merge corners"),
             Block::Text(

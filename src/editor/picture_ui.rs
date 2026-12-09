@@ -22,7 +22,7 @@ use rc2k_program::editor::mode::HostEdits;
 use std::collections::BTreeMap;
 
 /// How far Shift moves the picture's window: this share of the window's width or height.
-const SHIFT_SHARE: f64 = 0.25;
+pub(super) const SHIFT_SHARE: f64 = 0.25;
 
 /// What the Picture section asks for, made by the frame that has the race at hand.
 #[derive(Clone, Copy, Debug, PartialEq)]

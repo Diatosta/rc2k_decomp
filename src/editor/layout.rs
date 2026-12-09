@@ -577,14 +577,14 @@ fn view_buttons(ui: &Ui, editor: &mut Editor) {
     }
     let wide = ui.content_region_avail()[0];
     let label = if editor.views.is_ortho() {
-        "Perspective (5)"
+        "Perspective (keypad 5)"
     } else {
-        "Orthographic (5)"
+        "Orthographic (keypad 5)"
     };
     if ui.button_with_size(label, [wide, 0.0]) {
         editor.views.toggle(&mut editor.camera);
     }
-    if ui.button_with_size("Opposite side (9)", [wide, 0.0]) {
+    if ui.button_with_size("Opposite side (keypad 9)", [wide, 0.0]) {
         editor.views.flip(&mut editor.camera);
     }
 }
@@ -615,7 +615,7 @@ fn tool_keys(editor: &Editor) -> String {
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows, Page Up / Down nudge (Shift: ten) | Ctrl+J merge | F1 help"
+            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows, Page Up / Down nudge (Shift: ten) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
