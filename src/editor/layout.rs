@@ -320,6 +320,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             ui.separator();
             ui.text("View");
             ui.checkbox("Faces taken away", &mut editor.show_ghosts);
+            super::panel::taken_away_list(ui, editor);
             if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
                 editor.nearby_stale = true;
             }

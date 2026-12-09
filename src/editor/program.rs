@@ -330,8 +330,11 @@ fn finished(editor: &mut Editor, run: Running) {
     };
     let program_ms = u128::from(built.stats.millis);
     let skipped = built.result.parts.skipped.clone();
+    let was_away: std::collections::BTreeSet<u32> =
+        editor.session.list().removed.keys().copied().collect();
     match show(editor, built) {
         Ok(tier) => {
+            editor.drop_lost_picks(&was_away);
             let skipped = note_skipped(editor, skipped);
             let timing = Timing {
                 total_ms: started.elapsed().as_millis(),

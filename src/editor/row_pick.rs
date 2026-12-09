@@ -21,7 +21,7 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: boo
 /// Whether the faces of the course are on the ways: drawn (the way's search takes only those), not
 /// taken away and not hidden from the view.
 fn usable(editor: &Editor) -> impl Fn(u32) -> bool + '_ {
-    |f| !editor.session.is_removed(f) && !editor.view_hidden.contains(&f)
+    |f| editor.pickable(f)
 }
 
 fn faces(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bool) {
