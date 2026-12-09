@@ -409,7 +409,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
   **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
   **curve** (the line curves through it: a centripetal Catmull-Rom curve, worked out the same on every machine), and its height follows the ground
-  unless a **fixed height** is typed for it (between two fixed heights the line slopes). The yellow line is the one being edited; its points are numbered.
+  unless a **fixed height** is typed for it (between two fixed heights the line slopes). The yellow line is the one being edited; its points are numbered; the other lines are light blue with a dark edge, so they show over a pale reference picture too.
 - **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
@@ -457,10 +457,10 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   (the one on the line's left has one, the one on its right the other), so the road and the verge show exactly their pictures. A
   fence along the edge of the road, or across it on one of its cross edges, is solid this way; the solid part is then at most 0.3 m from
   the drawn fence. **Snap to the ground's corners** (a toggle of the fence, on for a new fence, with a reach in metres, 3 to start with):
-  each point you click or drag goes to the nearest corner of the ground within the reach, and between two points the fence follows the
+  each point you click or drag goes to the nearest corner of any ground face within the reach (a corner on the ground's boundary, such as the foot of an existing wall, included: the new wall meets it exactly, and between two such corners it runs straight, cutting the ground), and between two points the fence follows the
   ground's edges (the shortest way along them, the ones in the direction of the line costing least), so a fence along the side of a road needs
   only two rough clicks near its corners and divides nothing: the line and its points show in blue before Apply, and the drawn fence
-  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). **The foot follows the ground**: a wall's foot stands on the ground at every post and, between posts, also where the ground bends under it (a ridge or a dip of the ground's faces more than 2 cm off the straight foot gets a post of its own), so it does not float or sink between its posts; a place within 3 mm of a ground face's edge counts as on it. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
+  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). A chosen point's place in the Item panel names its height on the ground. **The foot follows the ground**: a wall's foot stands on the ground at every post and, between posts, also where the ground bends under it (a ridge or a dip of the ground's faces more than 2 cm off the straight foot gets a post of its own), so it does not float or sink between its posts; a place within 3 mm of a ground face's edge counts as on it. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
   meets a face with the other bit across an edge the line is not on): the line is cut instead. **Elsewhere the line cuts the ground faces it
   crosses** (each taken apart into its two triangles, the ones the line crosses cut into pieces along it: the pieces on one side of the
   line carry one wall bit, those on the other side the other; a straight stretch is one cut, a curve is followed to within 3 cm) and the
