@@ -83,6 +83,9 @@ pub struct Replacement {
     /// Whether what the game paints is a tint (mud) to be drawn as specks.
     speckled: AtomicBool,
     decoding: Mutex<Decoding>,
+    /// Which mod's picture it is and which picture (`picture_loss::label`), when a mod's: what a
+    /// notice names when the picture cannot be held.
+    label: Option<String>,
 }
 
 impl Drop for Replacement {
@@ -157,7 +160,25 @@ impl Replacement {
             baseline: std::sync::OnceLock::new(),
             speckled: AtomicBool::new(false),
             decoding: Mutex::new(Decoding::Idle),
+            label: None,
         }
+    }
+
+    /// The replacement of the picture `label` names (a mod's).
+    pub fn named(mut self, label: Option<String>) -> Self {
+        self.label = label;
+        self
+    }
+
+    /// Tells the player that the picture cannot be held, naming its mod (once for a picture); a
+    /// picture of the game's own folders is only logged by the caller.
+    pub fn report_lost(&self, reason: &str) {
+        let Some(label) = &self.label else { return };
+        crate::error_dialog::notice_own_once(
+            label,
+            rc2k_core::strings::own::id::MOD_PICTURE_LOST,
+            &rc2k_core::gfx::picture_loss::detail(label, reason),
+        );
     }
 
     /// The file's picture as it is (its alpha, or the mask's where it has none).

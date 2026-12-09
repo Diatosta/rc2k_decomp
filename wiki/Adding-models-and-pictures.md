@@ -84,6 +84,11 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
   is off ([Mods in play](Mods-in-play#the-games-own-records)).
 - A picture's `.png` beside its `.pcx` (the big picture) is checked as a screen's PNG is when the mod is found: 8 bits
   a channel, no alpha, not interlaced, at most 800 x 600.
+- A big picture may be as large as 16384 x 16384, and what the PC can hold is up to the PC. When it cannot be held (the
+  memory for its pixels cannot be had, the graphics card's textures are smaller than the picture, or the memory the game
+  may use for big pictures is full), the game does not stop and does not draw it white: it draws its own smaller copy of
+  the picture and shows a notice once that names the mod, the picture and the reason, so that the mod can be switched
+  off in the mods menu or its picture made smaller.
 
 ## In the editor
 

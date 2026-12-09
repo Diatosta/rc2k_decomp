@@ -3,6 +3,7 @@
 use super::*;
 use crate::render::hires::{Decoded, Replacement};
 use rc2k_core::gfx::paint_layer::{self, PaintKind};
+use rc2k_core::gfx::picture_loss;
 use std::sync::Arc;
 
 /// The most replacement pictures a flush sends (in bytes on the GPU), the first of a flush always
@@ -313,6 +314,7 @@ impl Gpu {
                 "render: the replacement picture of texture {:#x}.{} is not drawn: {why}",
                 note.pixels.surface, note.pixels.serial
             ));
+            big.report_lost(&picture_loss::failure(big.width, big.height, why));
             gpu.fallen.insert(note.pixels, big.serial);
             big.release_decoded();
             false
@@ -327,13 +329,18 @@ impl Gpu {
             return false;
         }
         if !self.make_room_for(cost, note.pixels) {
-            return fell(self, "the memory budget is full");
+            return fell(self, "the memory the game may use for big pictures is full");
         }
         let sent = self.send_big(&bytes, big.width, big.height);
         big.release_decoded();
         let texture = match sent {
             Ok(texture) => texture,
-            Err(why) => return fell(self, &why),
+            Err(why) => {
+                return fell(
+                    self,
+                    &format!("the graphics card refused the texture ({why})"),
+                );
+            }
         };
         *big_sent += cost;
         let levels = if self.mip_levels {

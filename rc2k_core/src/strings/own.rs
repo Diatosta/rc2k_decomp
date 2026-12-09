@@ -421,6 +421,8 @@ pub mod id {
     pub const MODS_DEFAULTS: u32 = FIRST + 0x1FC;
     pub const MODS_DEFAULTS_TITLE: u32 = FIRST + 0x1FD;
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
+    /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
+    pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -621,6 +623,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_defaults", id::MODS_DEFAULTS),
     ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
     ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
+    ("dialog.mod_picture_lost", id::MOD_PICTURE_LOST),
     (
         "advanced.mods_settings_help_hud",
         id::MODS_SETTINGS_HELP_HUD,
