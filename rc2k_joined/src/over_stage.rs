@@ -3,7 +3,7 @@
 //! stage keeps lie over it) a wall of the builder's left standing there would be a hedge or a tree
 //! wall in the middle of the stage's ground. Such walls are taken away.
 
-use super::course::{CourseImage, UNIT, is_geometry, is_ground};
+use super::course::{CourseImage, FACE, UNIT, is_geometry, is_ground};
 use super::land::Land;
 use super::maths;
 
@@ -59,11 +59,60 @@ pub fn drop_on_stage_land(image: &mut CourseImage, made: &[bool]) -> usize {
         }
         gone[n] = on_stage >= MOST_ON_STAGE;
     }
+    drop_stacked_on_gone(image, made, &mut gone);
     let count = gone.iter().filter(|&&g| g).count();
     if count > 0 {
         image.retain_faces(|n, _| !gone[n]);
     }
     count
+}
+
+/// The two lowest and the two highest corners of an upright face (by place), as its foot and its
+/// top: the foot's pair is of the lower corners, the top's of the higher.
+fn foot_and_top(image: &CourseImage, face: &[u8; FACE]) -> ([[i32; 3]; 2], [[i32; 3]; 2]) {
+    let mut corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+    corners.sort_by_key(|c| (c[1], c[0], c[2]));
+    let sorted = |a: [i32; 3], b: [i32; 3]| if a <= b { [a, b] } else { [b, a] };
+    (
+        sorted(corners[0], corners[1]),
+        sorted(corners[2], corners[3]),
+    )
+}
+
+/// Takes away the faces of the builder's wall stacked on a face that goes (a tree wall's crown
+/// over its first row): a crown face has its foot at the first row's top, off the stage's land,
+/// and would stand in the air over a row that is gone. A face goes when its foot is the top of
+/// one that goes, and so on up the stack.
+fn drop_stacked_on_gone(image: &CourseImage, made: &[bool], gone: &mut [bool]) {
+    let mut tops: std::collections::HashSet<[[i32; 3]; 2]> = std::collections::HashSet::new();
+    let mut upright: Vec<(usize, [[i32; 3]; 2], [[i32; 3]; 2])> = Vec::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if !made[n] || !is_geometry(face) {
+            continue;
+        }
+        let corners: Vec<[i32; 3]> = (0..4).map(|k| image.corner(face, k)).collect();
+        if Land::is_level(&corners) {
+            continue;
+        }
+        let (foot, top) = foot_and_top(image, face);
+        if gone[n] {
+            tops.insert(top);
+        }
+        upright.push((n, foot, top));
+    }
+    loop {
+        let mut more = false;
+        for &(n, foot, top) in &upright {
+            if !gone[n] && tops.contains(&foot) {
+                gone[n] = true;
+                tops.insert(top);
+                more = true;
+            }
+        }
+        if !more {
+            break;
+        }
+    }
 }
 
 /// How far above the builder's land a stage's face must lie, in metres, to be a slab over it.
@@ -154,6 +203,15 @@ mod tests {
         [[x, 0.0, 2.0], [x, 6.0, 2.0], [x, 0.0, 12.0], [x, 6.0, 12.0]]
     }
 
+    fn crown(x: f64) -> [[f64; 3]; 4] {
+        [
+            [x, 6.0, 2.0],
+            [x, 10.0, 2.0],
+            [x, 6.0, 12.0],
+            [x, 10.0, 12.0],
+        ]
+    }
+
     #[test]
     fn a_wall_of_the_builders_on_the_stages_land_goes_and_one_on_its_own_land_stays() {
         let mut image = course::tests::straight(300, 0, 0);
@@ -168,6 +226,24 @@ mod tests {
         add(&mut image, wall(5.0));
         let made = [false, true, true, true, false];
         assert_eq!(drop_on_stage_land(&mut image, &made), 1);
+        assert_eq!(image.faces.len(), 4);
+    }
+
+    #[test]
+    fn a_crown_stacked_on_a_wall_that_goes_goes_with_it() {
+        let mut image = course::tests::straight(300, 0, 0);
+        image.faces.clear();
+        image.points.clear();
+        // The stage's land (x 0..8), a wall of the builder's on it with a crown over it, and a wall
+        // with a crown on the builder's own land.
+        add(&mut image, ground(0.0, 0.0, 8.0));
+        add(&mut image, ground(0.0, 8.0, 16.0));
+        add(&mut image, wall(4.0));
+        add(&mut image, crown(4.0));
+        add(&mut image, wall(12.0));
+        add(&mut image, crown(12.0));
+        let made = [false, true, true, true, true, true];
+        assert_eq!(drop_on_stage_land(&mut image, &made), 2);
         assert_eq!(image.faces.len(), 4);
     }
 
