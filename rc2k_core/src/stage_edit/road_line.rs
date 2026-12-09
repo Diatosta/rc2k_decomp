@@ -4342,6 +4342,28 @@ mod tests {
         out
     }
 
+    /// The crossroads' main road with a side road of 120 m drawn as one line across it at (160, 0),
+    /// running at `heading` degrees, its first point's kerb radius `mouth` (in millimetres).
+    fn crossing(heading: f64, mouth: i32) -> Vec<(Line, Road)> {
+        let mut out = crossroads(&[], 0);
+        let a = heading.to_radians();
+        let at = |d: f64| {
+            LinePoint::new(
+                160_000 + (d * portable::cos(a)).round() as i32,
+                (d * portable::sin(a)).round() as i32,
+            )
+        };
+        let mut across = line(&[(160, 0)]);
+        across.points = vec![at(-60_000.0), at(0.0), at(60_000.0)];
+        across.id = 2;
+        across.points[0].corner = Some(mouth);
+        let mut road = settings();
+        road.main = false;
+        across.spec = Spec::Road(road);
+        out.push((across, road));
+        out
+    }
+
     /// The faces within `reach` metres of (160, 0) of the bands given that are thinner than
     /// `least` (the height of the face over its longest side) and larger than `area` square metres.
     fn thin_faces_near_the_junction(
@@ -4436,6 +4458,98 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn a_road_drawn_across_another_is_laid_as_a_clean_crossroads() {
+        let mut problems: Vec<String> = Vec::new();
+        for (heading, mouth) in [(90.0, 0), (90.0, 3000), (60.0, 3000), (120.0, 0)] {
+            let roads = crossing(heading, mouth);
+            let case = format!("heading {heading} mouth {mouth}");
+            let made = match stage_of(&roads) {
+                Ok(made) => made,
+                Err(e) => {
+                    problems.push(format!("{case}: {e}"));
+                    continue;
+                }
+            };
+            for k in faces_facing_down(&made).iter().take(3) {
+                problems.push(format!("{case}: face {k} faces down"));
+            }
+            // The ground is as wide as it was: a full ground width of the junction is covered.
+            let reach = if heading == 90.0 { 34.0 } else { 22.0 };
+            for h in holes_round_the_junction(&made, reach, 0.7).iter().take(3) {
+                problems.push(format!("{case}: hole at {h:?}"));
+            }
+            for o in doubled(&made).iter().take(3) {
+                problems.push(format!("{case}: faces over faces at {:?}", o.at));
+            }
+            let thin =
+                thin_faces_near_the_junction(&made, 15.0, &[Band::Road, Band::Verge], 0.02, 0.5);
+            if !thin.is_empty() {
+                problems.push(format!("{case}: thin faces {thin:?}"));
+            }
+            let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 20.0)
+                .into_iter()
+                .filter(|g| {
+                    made.bands.get(g.face as usize).is_some_and(|b| {
+                        matches!(b, Band::Road | Band::Kerb | Band::Sidewalk | Band::Verge)
+                    })
+                })
+                .collect();
+            if !gaps.is_empty() {
+                problems.push(format!("{case}: {} gaps", gaps.len()));
+            }
+            assert_eq!(course_problem(&made.image.pack()), None, "{case}");
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn a_crossing_too_sharp_is_refused_naming_the_roads() {
+        let why = stage_of(&crossing(30.0, 0)).unwrap_err().0;
+        assert!(
+            why.contains("Secondary road line 2") && why.contains("30 degrees"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_road_that_bends_inside_a_crossing_is_refused_naming_it() {
+        let mut roads = crossing(90.0, 0);
+        roads[1].0.points = vec![
+            LinePoint::new(160_000, -60_000),
+            LinePoint::new(160_000, -10_000),
+            LinePoint::new(160_000, 0),
+            LinePoint::new(190_000, 30_000),
+            LinePoint::new(220_000, 60_000),
+        ];
+        let why = stage_of(&roads).unwrap_err().0;
+        assert!(
+            why.contains("Secondary road line 2") && why.contains("not straight"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_side_road_from_a_square_corner_point_on_a_straight_road_is_a_hub_or_refused_plainly() {
+        // The owner's layout: the main road's point has the square corner flag on a straight
+        // stretch and a side road starts there and leaves slantwise.
+        for leave in [90.0, 60.0, 45.0, 41.0, 35.0, 30.0] {
+            let mut roads = crossroads(&[leave], 0);
+            roads[0].0.points[4].corner = Some(0);
+            let made = stage_of(&roads);
+            if leave >= 40.0 {
+                let made = made.unwrap_or_else(|e| panic!("leaving {leave}: {e}"));
+                assert_eq!(doubled(&made), vec![], "leaving {leave}");
+            } else {
+                let why = made.unwrap_err().0;
+                assert!(
+                    why.contains("degrees") && !why.contains("slantwise"),
+                    "leaving {leave}: {why}"
+                );
+            }
+        }
     }
 
     #[test]
