@@ -1692,13 +1692,20 @@ fn alternate_index(options: &[Alternate], draw: f64) -> Option<usize> {
     })
 }
 
+/// The variant a column of a wall takes when the lowest row has `alternates` alternates: the
+/// columns go round the style's own picture (variant 0) and the alternates in their order, so
+/// that no two neighbouring columns look alike while there is more than one picture.
+fn wall_variant(column: usize, alternates: usize) -> usize {
+    column % (alternates + 1)
+}
+
 /// The alternate picture of a face in row `row` of a wall's stack, `rows` being each row's
 /// alternates: the stack's rows are pictures of one wall (a trunk row below, its crown above), so
-/// a column of faces takes the same variant in every row. The lowest row's draw picks the variant
-/// (its place among its alternates) and each row above takes the alternate in that place, or its
-/// own style where the row has fewer.
-fn wall_alternate(rows: &[Vec<Alternate>], row: usize, draw: f64) -> Option<&Alternate> {
-    let variant = alternate_index(rows.first()?, draw)?;
+/// a column of faces takes the same variant in every row. The column's place along the wall picks
+/// the variant (`wall_variant`, by the lowest row's alternates) and each row above takes the
+/// alternate in that place, or its own style where the row has fewer.
+fn wall_alternate(rows: &[Vec<Alternate>], row: usize, column: usize) -> Option<&Alternate> {
+    let variant = wall_variant(column, rows.first()?.len()).checked_sub(1)?;
     rows.get(row)?.get(variant)
 }
 
@@ -2163,16 +2170,9 @@ pub fn generate(image: &mut CourseImage, spec: &RoadSpec) -> Result<RoadMade, Bu
                     return pick_alternate(profile.alternates.verge.as_slice(), draw)
                         .map(|a| (profile, *a, None));
                 }
-                // A wall's draw belongs to the column of faces (the row, the side, the wall or its
-                // backdrop), the same in every row of the stack.
-                let draw = unit(&[
-                    seed,
-                    ALTERNATE,
-                    r as u64,
-                    u64::from(grid_sections[r][outer].left > 0.0),
-                    u64::from(band == Band::Back),
-                ]);
-                wall_alternate(&profile.alternates.wall, grid_sections[r][outer].row, draw)
+                // A wall's variant belongs to the column of faces (its row along the road, the
+                // same in every row of the stack and kept across the pieces of the wall).
+                wall_alternate(&profile.alternates.wall, grid_sections[r][outer].row, r)
                     .map(|a| (profile, *a, None))
             });
             // A row of the wall that has no height there (the stage it comes out of has no such
@@ -2975,34 +2975,38 @@ mod tests {
     }
 
     #[test]
-    fn a_column_of_a_wall_takes_the_same_variant_in_every_row_of_its_stack() {
-        let alt = |texture: u8, share: f64| Alternate {
+    fn neighbouring_columns_of_a_wall_alternate_and_the_pattern_continues() {
+        let alt = |texture: u8| Alternate {
             texture,
             second: 0,
-            share,
+            share: 0.3,
         };
-        // A trunk row with two variants besides its own and a crown row with the same count, in
-        // other shares: the draws that fall on a share's edge pick other places by shares alone.
-        let rows = vec![
-            vec![alt(51, 0.2), alt(52, 0.3)],
-            vec![alt(45, 0.4), alt(46, 0.1)],
-            vec![alt(60, 0.5)],
-        ];
-        for step in 0..100 {
-            let draw = f64::from(step) / 100.0;
-            let first = alternate_index(&rows[0], draw);
-            for (k, row) in rows.iter().enumerate() {
-                let picked = wall_alternate(&rows, k, draw).map(|a| a.texture);
-                // The variant is the lowest row's pick, in the same place of the row above.
-                assert_eq!(picked, first.and_then(|v| row.get(v)).map(|a| a.texture));
-                // No variant in the lowest row is none in all.
-                assert!(first.is_some() || picked.is_none(), "row {k} at {draw}");
-            }
+        // A trunk row with one alternate besides its own: the columns go own, alternate, own ...
+        let rows = vec![vec![alt(51)], vec![alt(45)], vec![]];
+        let trunks: Vec<Option<u8>> = (0..8)
+            .map(|c| wall_alternate(&rows, 0, c).map(|a| a.texture))
+            .collect();
+        for pair in trunks.windows(2) {
+            assert_ne!(pair[0], pair[1]);
         }
-        assert_eq!(wall_alternate(&rows, 1, 0.1).map(|a| a.texture), Some(45));
-        assert_eq!(wall_alternate(&rows, 1, 0.3).map(|a| a.texture), Some(46));
-        assert_eq!(wall_alternate(&rows, 2, 0.3), None);
-        assert_eq!(wall_alternate(&rows, 1, 0.9), None);
+        assert_eq!(trunks[0], None);
+        assert_eq!(trunks[1], Some(51));
+        assert_eq!(trunks[2], None);
+        // A column's crown follows its trunk; a row with no alternates keeps its own style.
+        for (c, trunk) in trunks.iter().enumerate() {
+            let crown = wall_alternate(&rows, 1, c).map(|a| a.texture);
+            assert_eq!(crown.is_some(), trunk.is_some());
+            assert_eq!(wall_alternate(&rows, 2, c), None);
+        }
+        // With more alternates the columns go round all of them, each as often as the others.
+        let rows = vec![vec![alt(51), alt(52)], vec![alt(45)]];
+        let picked: Vec<Option<u8>> = (0..6)
+            .map(|c| wall_alternate(&rows, 0, c).map(|a| a.texture))
+            .collect();
+        assert_eq!(picked, [None, Some(51), Some(52), None, Some(51), Some(52)]);
+        assert_eq!(wall_alternate(&rows, 1, 2), None);
+        // A wall with no alternates has only its own picture.
+        assert_eq!(wall_alternate(&[vec![]], 0, 3), None);
     }
 
     #[test]
