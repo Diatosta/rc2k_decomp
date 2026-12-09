@@ -6,6 +6,7 @@ use super::tests::{manifest, pcx_head, scratch, write, zip_of};
 use super::*;
 
 /// What a file outside the mods folder holds.
+#[cfg(unix)]
 const SECRET: &[u8] = b"kept from mods";
 
 /// A file of a play-deciding kind (held in memory whole to be fingerprinted).
@@ -329,9 +330,16 @@ fn an_archive_that_unpacks_to_far_more_than_it_holds_is_refused_before_it_is_unp
         "overlap",
         &lying_zip(&entries, |n| (n > 0).then_some(first)),
     );
-    assert!(why.contains("more than 256 MB"), "{why}");
+    // Refused by the sizes the directory adds up to, or (as the shared entries' names are not the
+    // first file's) already by the local header of the second.
+    assert!(
+        why.contains("more than 256 MB") || why.contains("local header"),
+        "{why}"
+    );
 }
 
+// Links are made with Unix calls.
+#[cfg(unix)]
 #[test]
 fn a_folder_with_links_deep_folders_or_names_the_game_cannot_use_is_refused() {
     let top = scratch("hostile_folders");
@@ -407,6 +415,8 @@ fn a_folder_with_links_deep_folders_or_names_the_game_cannot_use_is_refused() {
     std::fs::remove_dir_all(top).unwrap();
 }
 
+// Links are made with Unix calls.
+#[cfg(unix)]
 #[test]
 fn a_picked_folder_whose_manifest_is_a_link_is_not_read() {
     let top = scratch("hostile_picked");
@@ -485,6 +495,8 @@ fn a_local_header_that_leaves_its_sizes_to_a_data_descriptor_is_not_a_mismatch()
     std::fs::remove_dir_all(top).unwrap();
 }
 
+// A pipe and a link are made with Unix calls.
+#[cfg(unix)]
 #[test]
 fn a_zip_that_is_a_pipe_a_link_or_a_folder_is_refused_before_it_is_opened() {
     let top = scratch("hostile_not_regular");

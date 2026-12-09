@@ -166,7 +166,7 @@ mod tests {
         assert!(reserved_by(&Key::with(KeyCode::Char(b'J'), CTRL)).is_none());
         assert!(reserved_by(&Key::plain(b'J')).is_none());
         // The Lines and Sculpt tools, the gaps, the overlaps, the overlays, Copy picture.
-        for taken in [b'4', b'5', b'V', b'B', b'O'] {
+        for taken in *b"45VBO" {
             assert!(reserved_by(&Key::plain(taken)).is_some(), "{taken}");
         }
         assert!(reserved_by(&Key::with(KeyCode::Char(b'T'), CTRL)).is_some());

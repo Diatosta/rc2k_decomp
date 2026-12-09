@@ -18,9 +18,25 @@
 //! no ground between the near mouth and the *far mouth*, where the two legs' lines of the outermost
 //! ground meet (they would overlap before it); the hub lays that, as bands between the lines of the
 //! cross-section (the road's edge, the verge's edge, the ground's middle and outer lines) going round
-//! the corner: each band is a strip of quadrilaterals (triangles where the two lines have no
-//! matching point) between two lines, matched by where along the leg or the corner each point is.
-//! The road between the near mouths is a fan from the centre to the road's outline.
+//! the corner.
+//!
+//! Every line of a gap has its vertices at the same *levels* along a leg (the cuts of the leg's
+//! strip, and the place abeam of each line's own corner), so a band is quadrilaterals from cut to
+//! cut, and where a line turns its sharp corner the band turns with one more (a kite between the two
+//! lines' corners and the places abeam of the outer one). A kerb's arc has an even number of
+//! chords, no more than keep it within `ARC_SAG` of the circle; the band between an arc and a sharp
+//! corner is a fan from the corner, its triangles joined in pairs.
+//!
+//! The road between the near mouths is laid in parts: each leg's, from its near mouth to its
+//! *throat* (the line between the corners of its two sides: the middle of a kerb's arc, a sharp
+//! corner, or the place abeam of the other side's corner where the side runs straight on), and the
+//! core between the throats. The parts are quadrilaterals wherever two triangles make a good one.
+//!
+//! The road of the junction takes the look most of the road around it has: every leg counts with
+//! its road's width, legs of one look together, and where two looks count the same the one of the
+//! leg that comes first (the road that goes on through the junction). The verge and the ground of
+//! a gap take the looks of the leg they lie along, and round the corner those of the leg whose
+//! road gave the junction its look (else the first of the two).
 //!
 //! The faces face up, share every point along their edges with the faces they meet (the legs' strips
 //! at the mouths included), and none is longer than a face may be.
@@ -53,13 +69,40 @@ const LEAST_GROUND: f64 = 5.0;
 const STRAIGHT: f64 = 0.05;
 /// How near two places on a line are to be the same, in metres.
 const SAME: f64 = 1.0e-6;
-/// How far apart the vertices of a kerb's arc are, at the most, in metres.
-const ARC_STEP: f64 = 1.0;
+/// How far a chord of a kerb's arc may be from the circle, in metres: an arc has the fewest chords
+/// (an even number, so that its middle is a vertex) that keep within it.
+const ARC_SAG: f64 = 0.45;
+/// The most chords an arc has.
+const MOST_ARC_STEPS: usize = 16;
+/// The least radius a line's arc round a corner has, in metres: a line the kerb radius leaves less
+/// for turns at a sharp corner.
+const LEAST_ARC_RADIUS: f64 = 0.5;
+/// The least an arc turns, in radians, and the least it cuts off the sharp corner, in metres: a
+/// corner whose arc would be less is left sharp (the arc would be a sliver of a face).
+const LEAST_ARC_SWEEP: f64 = 0.5;
+const LEAST_ARC_CUT: f64 = 0.12;
 /// The most a band may be across a sharp corner before it is cut in parts, in metres.
 const BAND_SPAN: f64 = 20.0;
-/// The most metres between two vertices of a ground line along a leg's stretch round a corner (the
-/// stations the strips were cut at are finer, and would leave long thin faces where the lines end).
-const SPREAD_STEP: f64 = 12.0;
+/// How near a line's corner is to a level of its leg to take that level as its own, in metres
+/// (and the least two cuts across a leg are apart for the lines' corners).
+pub(super) const LEVEL_SNAP: f64 = 2.0;
+/// The most metres between two levels of a leg nearer the centre than its near mouth.
+const LEVEL_SPAN: f64 = 16.0;
+/// The least and the most a corner of a quadrilateral made of two triangles opens, in degrees.
+/// How much farther than its two mouths a leg's strip begins where the two are not abeam of each
+/// other and less than this apart, in metres: the road between them is then a face of a good shape
+/// and not a sliver.
+const NECK: f64 = 2.0;
+/// The least two cuts of a leg's strip are apart for a line beyond the road's edge to have a vertex
+/// at both, in metres (cuts made for the leg's other side would make thin fans of the ground).
+const SPARSE: f64 = 4.0;
+/// The least the place abeam of a vertex of a kerb's arc is from the next along a road's straight
+/// edge, in metres.
+const LEAST_FOOT: f64 = 0.5;
+/// How near the two mouths of a leg are to be abeam of each other, in metres.
+const SAME_MOUTH: f64 = 0.002;
+const LEAST_QUAD_CORNER: f64 = 20.0;
+const MOST_QUAD_CORNER: f64 = 166.0;
 /// A face with less area than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-6;
 /// The lines of the cross-section the hub is laid between, as the distances beyond the road's edge
@@ -133,7 +176,7 @@ struct Gap {
 
 /// How a leg's strip and the hub meet: the mouths' distances from the centre and which sides of the
 /// road (the positive offsets first) have a gap that is the inside of a corner.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Zone {
     pub near: f64,
     pub far: f64,
@@ -144,6 +187,9 @@ pub(super) struct Zone {
     /// For an inside side, how much of the distance along the leg the ground may reach across (the
     /// tangent of half the corner's angle): beyond the far mouth the ground is no wider.
     pub slope: [f64; 2],
+    /// For an inside side, how far along the leg each line beyond the road's edge turns its sharp
+    /// corner: the strip is cut across there.
+    pub levels: [Vec<f64>; 2],
 }
 
 /// How far behind the centre (straight on) and in front of it (along the road) a leg's curve is
@@ -242,6 +288,29 @@ fn along(b_i: f64, b_j: f64, angle: f64) -> (f64, f64) {
     ((b_j + b_i * c) / s, (b_i + b_j * c) / s)
 }
 
+/// Whether a line `o` metres beyond the road's edge goes round a corner of kerb radius `radius`
+/// along an arc (else it turns at a sharp corner).
+fn rounded(radius: f64, o: f64) -> bool {
+    radius - o >= LEAST_ARC_RADIUS
+}
+
+/// Whether the corner of a gap of `angle` is rounded by its kerb `radius`.
+fn worth_an_arc(radius: f64, angle: f64) -> bool {
+    let sweep = std::f64::consts::PI - angle;
+    sweep >= LEAST_ARC_SWEEP && radius * (1.0 / portable::cos(sweep / 2.0) - 1.0) >= LEAST_ARC_CUT
+}
+
+/// How many chords the arc of `radius` turning `sweep` radians has.
+fn arc_steps(radius: f64, sweep: f64) -> usize {
+    let mut steps = 2;
+    while steps < MOST_ARC_STEPS
+        && radius * (1.0 - portable::cos(sweep / (2 * steps) as f64)) > ARC_SAG
+    {
+        steps += 2;
+    }
+    steps
+}
+
 fn unit_of(v: V2) -> V2 {
     let l = (v[0] * v[0] + v[1] * v[1]).sqrt();
     if l > 0.0 { [v[0] / l, v[1] / l] } else { v }
@@ -309,7 +378,7 @@ impl Hub {
                 to: j,
                 angle,
                 corner,
-                radius: if corner == Corner::Inside {
+                radius: if corner == Corner::Inside && worth_an_arc(radius, angle) {
                     radius
                 } else {
                     0.0
@@ -323,17 +392,52 @@ impl Hub {
                 inside: [false; 2],
                 ground: [None; 2],
                 slope: [0.0; 2],
+                levels: [Vec::new(), Vec::new()],
             };
             n
         ];
+        // Where the lines `bi` and `bj` out from the middles of the two legs of a gap meet, along
+        // each leg: where the drawn roads' lines cross, if the legs bend.
+        let meet = |g: &Gap, bi: f64, bj: f64| -> Result<(f64, f64), EditError> {
+            let (i, j) = (g.from, g.to);
+            let (si, sj) = (legs[i].ccw_side(), 1 - legs[j].ccw_side());
+            match &curves {
+                Some(c) => {
+                    let (a, b) = (c[i].offset(si, bi), c[j].offset(sj, bj));
+                    let (ai, aj, _) = cross_lines(&a, &b).ok_or_else(|| {
+                        EditError::new(format!(
+                            "{what}: two roads bend so that the ground of the junction's corner does not meet: leave the junction's legs straighter or narrow the ground"
+                        ))
+                    })?;
+                    Ok((ai, aj))
+                }
+                None => Ok(along(bi, bj, g.angle)),
+            }
+        };
+        // The mouths: where the road's edge leaves each corner, by leg and side.
+        let mut mouths = vec![[None::<(f64, bool)>; 2]; n];
         for g in gaps.iter().filter(|g| g.corner == Corner::Inside) {
             let (i, j) = (g.from, g.to);
             let (si, sj) = (legs[i].ccw_side(), 1 - legs[j].ccw_side());
-            let (ti, tj) = along(legs[i].half + g.radius, legs[j].half + g.radius, g.angle);
-            zones[i].near = zones[i].near.max(ti);
-            zones[j].near = zones[j].near.max(tj);
+            let (ti, tj) = meet(g, legs[i].half + g.radius, legs[j].half + g.radius)?;
+            mouths[i][si] = Some((ti, g.radius > 0.0));
+            mouths[j][sj] = Some((tj, g.radius > 0.0));
             zones[i].inside[si] = true;
             zones[j].inside[sj] = true;
+        }
+        for (z, mouth) in zones.iter_mut().zip(&mouths) {
+            for (t, _) in mouth.iter().flatten() {
+                z.near = z.near.max(*t);
+            }
+            // Two mouths nearly abeam of each other: the strip begins a neck beyond both. (An arc
+            // that ends a little short of the mouth is begun at the mouth instead.)
+            if let [Some(a), Some(b)] = *mouth {
+                let (lo, hi) = if a.0 < b.0 { (a, b) } else { (b, a) };
+                let same = if lo.1 { LEAST_FOOT } else { SAME_MOUTH };
+                if hi.0 - lo.0 > same && hi.0 - lo.0 < NECK {
+                    z.near = z.near.max(hi.0 + NECK);
+                }
+            }
         }
         for g in gaps.iter().filter(|g| g.corner == Corner::Inside) {
             let (i, j) = (g.from, g.to);
@@ -358,26 +462,29 @@ impl Hub {
                     offsets[k][m + 1] = *o;
                 }
             }
+            // Where each line turns its sharp corner (the lines a wide band is cut by too, as the
+            // hub will be laid), along both legs.
+            let sharp = portable::sin(g.angle / 2.0);
             for l in 1..=LINES {
-                let (oi, oj) = (offsets[0][l], offsets[1][l]);
-                if g.radius > oi.max(oj) + SAME {
-                    continue;
-                }
-                let (bi, bj) = (legs[i].half + oi, legs[j].half + oj);
-                let (ai, aj) = match &curves {
-                    Some(c) => {
-                        let (a, b) = (c[i].offset(si, bi), c[j].offset(sj, bj));
-                        let (ai, aj, _) = cross_lines(&a, &b).ok_or_else(|| {
-                            EditError::new(format!(
-                                "{what}: two roads bend so that the ground of the junction's corner does not meet: leave the junction's legs straighter or narrow the ground"
-                            ))
-                        })?;
-                        (ai, aj)
+                let width = (offsets[0][l] - offsets[0][l - 1]).abs();
+                let parts = (width / sharp.max(0.1) / BAND_SPAN).ceil().max(1.0) as usize;
+                for k in 1..=parts {
+                    let t = k as f64 / parts as f64;
+                    let o = |leg: usize| {
+                        offsets[leg][l - 1] + t * (offsets[leg][l] - offsets[leg][l - 1])
+                    };
+                    let (oi, oj) = (o(0), o(1));
+                    if rounded(g.radius, oi.max(oj)) {
+                        continue;
                     }
-                    None => along(bi, bj, g.angle),
-                };
-                zones[i].far = zones[i].far.max(ai);
-                zones[j].far = zones[j].far.max(aj);
+                    let (ai, aj) = meet(g, legs[i].half + oi, legs[j].half + oj)?;
+                    if k == parts {
+                        zones[i].far = zones[i].far.max(ai);
+                        zones[j].far = zones[j].far.max(aj);
+                    }
+                    zones[i].levels[si].push(ai);
+                    zones[j].levels[sj].push(aj);
+                }
             }
         }
         for z in &mut zones {
@@ -432,8 +539,15 @@ pub(super) struct Station {
     pub looks: Looks,
 }
 
+/// The parts of a line round a gap, in the order its vertices come: along the first leg towards
+/// the corner, round the corner, and out along the second leg.
+const FROM: u8 = 0;
+const TURN: u8 = 1;
+const TO: u8 = 2;
+
 /// A vertex of a line round a gap, and where along it it is (to be matched with those of the line
-/// next to it).
+/// next to it): the part, and in it the distance from the centre along the leg (negative on the
+/// first leg, so that the keys ascend along the line) or the share of the arc.
 #[derive(Clone, Copy, Debug)]
 struct Vert {
     key: (u8, f64),
@@ -447,6 +561,65 @@ fn same_key(a: (u8, f64), b: (u8, f64)) -> bool {
 
 fn before(a: (u8, f64), b: (u8, f64)) -> bool {
     a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
+}
+
+fn same_place(a: &Vert, b: &Vert) -> bool {
+    (a.at[0] - b.at[0]).abs() < SAME && (a.at[1] - b.at[1]).abs() < SAME
+}
+
+/// How a line of the cross-section goes round a gap.
+#[derive(Clone, Copy, Debug)]
+enum Turn {
+    /// Straight on from the one leg's near mouth to the other's.
+    Across,
+    /// An arc about `centre`, of `radius[0]` where it leaves the first leg (in the direction
+    /// `spokes[0]` from the centre) and `radius[1]` where it meets the second (`spokes[1]`), `ends`
+    /// metres along each.
+    Arc {
+        centre: V2,
+        spokes: [V2; 2],
+        radius: [f64; 2],
+        ends: [f64; 2],
+    },
+    /// A sharp corner at `at`, which is `ends` metres along each leg.
+    Sharp { at: V2, ends: [f64; 2] },
+}
+
+/// The place `w` of the way round an arc about `centre` from the spoke `spokes[0]` to `spokes[1]`
+/// (0 at the first), its radius going from `radius[0]` to `radius[1]`.
+fn arc_place(centre: V2, spokes: [V2; 2], radius: [f64; 2], w: f64) -> V2 {
+    let [a, b] = spokes;
+    let turned = w * portable::atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+    let (cs, sn) = (portable::cos(turned), portable::sin(turned));
+    let r = radius[0] + w * (radius[1] - radius[0]);
+    [
+        centre[0] + (a[0] * cs - a[1] * sn) * r,
+        centre[1] + (a[0] * sn + a[1] * cs) * r,
+    ]
+}
+
+/// The levels of a leg's side in a gap: the distances from the centre where the lines round the gap
+/// have their vertices, the farthest first, and which of them are cuts of the leg's strip.
+struct Levels {
+    at: Vec<f64>,
+    cuts: Vec<f64>,
+    /// The levels the lines beyond the road's edge have vertices at: not the cuts too near others.
+    wide: Vec<f64>,
+    near: f64,
+}
+
+impl Levels {
+    /// Whether a line has a vertex at the level `u`: beyond its own corner's level `turn`, and for
+    /// the road's edge only where the strip is cut or the hub lays the road.
+    fn holds(&self, u: f64, turn: Option<f64>, edge: bool) -> bool {
+        let among = |levels: &[f64]| levels.iter().any(|c| (c - u).abs() < SAME);
+        turn.is_none_or(|t| u > t + SAME)
+            && if edge {
+                u <= self.near + SAME || among(&self.cuts)
+            } else {
+                among(&self.wide)
+            }
+    }
 }
 
 struct Builder {
@@ -640,28 +813,6 @@ impl Hub {
         Ok(Vert { key, at: place, up })
     }
 
-    /// The stations' distances of a leg's side on the way down from `top` to `bottom`: those of the
-    /// cuts, then points a station step apart below the near mouth.
-    fn leg_stations(&self, cuts: &[LegStations], leg: usize, top: f64, bottom: f64) -> Vec<f64> {
-        let near = self.near(leg);
-        let mut out: Vec<f64> = cuts[leg]
-            .stations
-            .iter()
-            .map(|st| st.s)
-            .filter(|&s| s <= top + SAME && s >= bottom - SAME && s >= near - SAME)
-            .collect();
-        out.sort_by(|a, b| b.total_cmp(a));
-        let mut s = near;
-        loop {
-            s -= STATION_STEP;
-            if s <= bottom + SAME {
-                break;
-            }
-            out.push(s);
-        }
-        out
-    }
-
     /// The road's half width at a leg's far station and how far beyond its edge line `l` of a side is.
     fn measures(
         &self,
@@ -675,103 +826,45 @@ impl Hub {
         Ok((half, Self::line_at(st, side, l).lateral - half))
     }
 
-    /// The line `l` round a gap: its vertices from the first leg's far end to the second's.
-    fn chain(&self, cuts: &[LegStations], gap: &Gap, l: f64) -> Result<Vec<Vert>, EditError> {
+    /// How line `l` goes round a gap.
+    fn turn(&self, cuts: &[LegStations], gap: &Gap, l: f64) -> Result<Turn, EditError> {
         let (i, j) = (gap.from, gap.to);
         let (si, sj) = (self.legs[i].ccw_side(), 1 - self.legs[j].ccw_side());
-        let (zi, zj) = (self.zones[i], self.zones[j]);
-        let top = |z: Zone, side: usize| if z.inside[side] { z.far } else { z.near };
-        let (top_i, top_j) = (top(zi, si), top(zj, sj));
         let ((hi, oi), (hj, oj)) = (
             self.measures(cuts, i, si, l)?,
             self.measures(cuts, j, sj, l)?,
         );
-        let (di, dj) = (self.legs[i].dir(), self.legs[j].dir());
-        let up_at = |leg: usize, side: usize| -> Result<f64, EditError> {
-            Ok(Self::line_at(self.far_station(cuts, leg)?, side, l).up)
-        };
-        let mut out: Vec<Vert> = Vec::new();
-        // The first leg's side from the far end down to `bottom`, and the second's, nearest the
-        // corner first (its stations are put in order after).
-        let leg_part = |out: &mut Vec<Vert>,
-                        leg: usize,
-                        side: usize,
-                        top: f64,
-                        bottom: f64,
-                        first: bool,
-                        closed: bool|
-         -> Result<(), EditError> {
-            let mut part: Vec<Vert> = Vec::new();
-            for s in self.leg_stations(cuts, leg, top, bottom) {
-                if closed || s > bottom + SAME {
-                    let key = if first { (0, -s) } else { (2, s) };
-                    part.push(self.leg_vertex(cuts, leg, side, l, s, key)?);
+        let di = self.legs[i].dir();
+        Ok(match gap.corner {
+            Corner::Straight => Turn::Across,
+            Corner::Inside if rounded(gap.radius, oi.max(oj)) => {
+                let r = gap.radius;
+                let (ti, tj, centre, spokes) = match &self.curves {
+                    Some(c) => {
+                        let (a, b) = (c[i].offset(si, hi + r), c[j].offset(sj, hj + r));
+                        let (ti, tj, centre) = cross_lines(&a, &b).ok_or_else(|| {
+                            EditError::new("the kerbs of a junction's corner do not meet")
+                        })?;
+                        let spoke = |p: V2| unit_of([p[0] - centre[0], p[1] - centre[1]]);
+                        (ti, tj, centre, [spoke(c[i].at(ti).0), spoke(c[j].at(tj).0)])
+                    }
+                    None => {
+                        let (ti, tj) = along(hi + r, hj + r, gap.angle);
+                        let dj = self.legs[j].dir();
+                        (
+                            ti,
+                            tj,
+                            at(self.centre, ccw(di), hi + r, di, ti),
+                            [[di[1], -di[0]], ccw(dj)],
+                        )
+                    }
+                };
+                Turn::Arc {
+                    centre,
+                    spokes,
+                    radius: [r - oi, r - oj],
+                    ends: [ti, tj],
                 }
-            }
-            if closed
-                && part
-                    .last()
-                    .is_none_or(|v| (v.key.1.abs() - bottom).abs() > SAME)
-            {
-                let key = if first { (0, -bottom) } else { (2, bottom) };
-                part.push(self.leg_vertex(cuts, leg, side, l, bottom, key)?);
-            }
-            if !first {
-                part.reverse();
-            }
-            out.extend(part);
-            Ok(())
-        };
-        // The ground's lines go from the leg's top to where they meet the other leg's in as few
-        // vertices as keep the faces small, not at every station.
-        let spread = |out: &mut Vec<Vert>,
-                      leg: usize,
-                      side: usize,
-                      top: f64,
-                      bottom: f64,
-                      first: bool|
-         -> Result<(), EditError> {
-            let n = (((top - bottom) / SPREAD_STEP).ceil() as usize).max(1);
-            let mut part: Vec<Vert> = Vec::with_capacity(n);
-            for k in 0..n {
-                let s = top - (top - bottom) * k as f64 / n as f64;
-                let key = if first { (0, -s) } else { (2, s) };
-                part.push(self.leg_vertex(cuts, leg, side, l, s, key)?);
-            }
-            if !first {
-                part.reverse();
-            }
-            out.extend(part);
-            Ok(())
-        };
-        match gap.corner {
-            Corner::Straight => {
-                out.push(self.leg_vertex(cuts, i, si, l, zi.near, (0, -zi.near))?);
-                out.push(self.leg_vertex(cuts, j, sj, l, zj.near, (2, zj.near))?);
-            }
-            Corner::Inside if gap.radius > oi.max(oj) + SAME => {
-                let (r, angle) = (gap.radius, gap.angle);
-                let (ti, tj) = along(hi + r, hj + r, angle);
-                let c = at(self.centre, ccw(di), hi + r, di, ti);
-                leg_part(&mut out, i, si, top_i, ti, true, true)?;
-                // The arc: a clockwise turn about the centre from the foot of the first leg's edge.
-                let sweep = std::f64::consts::PI - angle;
-                let steps = ((sweep * r / ARC_STEP).ceil() as usize).clamp(2, 48);
-                let steps = steps + steps % 2;
-                let u0 = [di[1], -di[0]];
-                let (up_i, up_j) = (up_at(i, si)?, up_at(j, sj)?);
-                for k in 1..steps {
-                    let w = k as f64 / steps as f64;
-                    let (cs, sn) = (portable::cos(-w * sweep), portable::sin(-w * sweep));
-                    let u = [u0[0] * cs - u0[1] * sn, u0[0] * sn + u0[1] * cs];
-                    let o = oi + w * (oj - oi);
-                    out.push(Vert {
-                        key: (1, w),
-                        at: [c[0] + u[0] * (r - o), c[1] + u[1] * (r - o)],
-                        up: up_i + w * (up_j - up_i),
-                    });
-                }
-                leg_part(&mut out, j, sj, top_j, tj, false, true)?;
             }
             Corner::Inside | Corner::Outer => {
                 let (ai, aj, m) = match (&self.curves, gap.corner) {
@@ -786,31 +879,181 @@ impl Hub {
                         (ai, aj, at(self.centre, ccw(di), hi + oi, di, ai))
                     }
                 };
-                let ground = l
-                    >= if gap.corner == Corner::Outer {
-                        1.0
-                    } else {
-                        2.0
-                    };
-                if ground {
-                    spread(&mut out, i, si, top_i, ai, true)?;
-                } else {
-                    leg_part(&mut out, i, si, top_i, ai, true, false)?;
-                }
-                out.push(Vert {
-                    key: (1, 0.5),
+                Turn::Sharp {
                     at: m,
-                    up: (up_at(i, si)? + up_at(j, sj)?) / 2.0,
-                });
-                if ground {
-                    spread(&mut out, j, sj, top_j, aj, false)?;
-                } else {
-                    leg_part(&mut out, j, sj, top_j, aj, false, false)?;
+                    ends: [ai, aj],
+                }
+            }
+        })
+    }
+
+    /// The levels of a leg's side in a gap, from `top` down, and for each line the level of its
+    /// own corner among them. `turns` are the distances along the leg where each line (the road's
+    /// edge first) leaves the leg, if it does: a line's corner near a level takes that level (the
+    /// road's edge only its very own, since the strip's corners lie on it). `feet` are levels of
+    /// the road's edge alone.
+    fn levels(
+        &self,
+        cuts: &[LegStations],
+        leg: usize,
+        top: f64,
+        turns: &[Option<(f64, f64)>],
+        feet: &[f64],
+    ) -> (Levels, Vec<Option<f64>>) {
+        let near = self.near(leg);
+        let mut stations: Vec<f64> = cuts[leg]
+            .stations
+            .iter()
+            .map(|st| st.s)
+            .filter(|&s| s >= near - SAME && s <= top + SAME)
+            .collect();
+        if !stations.iter().any(|s| (s - near).abs() < SAME) {
+            stations.push(near);
+        }
+        let mut levels = stations.clone();
+        let mut keys = Vec::with_capacity(turns.len());
+        for turn in turns {
+            keys.push(turn.map(|(c, reach)| {
+                let nearest = levels
+                    .iter()
+                    .copied()
+                    .min_by(|a, b| (a - c).abs().total_cmp(&(b - c).abs()));
+                match nearest {
+                    Some(u) if (u - c).abs() < reach => u,
+                    _ => {
+                        levels.push(c);
+                        c
+                    }
+                }
+            }));
+        }
+        levels.sort_by(|a, b| b.total_cmp(a));
+        // The lines beyond the road's edge keep their own corners' levels and the far end, and of
+        // the other levels those not too near these.
+        let fixed =
+            |u: f64| (u - top).abs() < SAME || keys.iter().flatten().any(|k| (k - u).abs() < SAME);
+        let mut wide: Vec<f64> = Vec::with_capacity(levels.len());
+        for (k, &u) in levels.iter().enumerate() {
+            let below = levels[k + 1..].iter().copied().find(|&v| fixed(v));
+            if fixed(u)
+                || (wide.last().is_none_or(|&last| last - u >= SPARSE)
+                    && below.is_none_or(|v| u - v >= SPARSE))
+            {
+                wide.push(u);
+            }
+        }
+        levels.extend(feet);
+        levels.sort_by(|a, b| b.total_cmp(a));
+        // A long way between two levels below the near mouth is cut in equal parts.
+        let mut at = Vec::with_capacity(levels.len());
+        for (k, &u) in levels.iter().enumerate() {
+            at.push(u);
+            if let Some(&next) = levels.get(k + 1)
+                && u <= near + SAME
+                && u - next > LEVEL_SPAN
+            {
+                let parts = ((u - next) / LEVEL_SPAN).ceil() as usize;
+                for m in 1..parts {
+                    at.push(u - (u - next) * m as f64 / parts as f64);
+                    wide.push(u - (u - next) * m as f64 / parts as f64);
                 }
             }
         }
-        let _ = dj;
+        (
+            Levels {
+                at,
+                cuts: stations,
+                wide,
+                near,
+            },
+            keys,
+        )
+    }
+
+    /// The line `l` round a gap: its vertices from the first leg's far end to the second's, at the
+    /// legs' `levels` down to the line's own corner (`keys`: its level on each leg) and round its
+    /// `turn`, an arc in `steps` chords.
+    #[allow(clippy::too_many_arguments)] // one line of a gap is all of these
+    fn line_round(
+        &self,
+        cuts: &[LegStations],
+        gap: &Gap,
+        l: f64,
+        turn: &Turn,
+        levels: [&Levels; 2],
+        keys: [Option<f64>; 2],
+        steps: usize,
+    ) -> Result<Vec<Vert>, EditError> {
+        let (i, j) = (gap.from, gap.to);
+        let (si, sj) = (self.legs[i].ccw_side(), 1 - self.legs[j].ccw_side());
+        let edge = l == 0.0;
+        let up_at = |leg: usize, side: usize| -> Result<f64, EditError> {
+            Ok(Self::line_at(self.far_station(cuts, leg)?, side, l).up)
+        };
+        let mut out: Vec<Vert> = Vec::new();
+        for &u in &levels[0].at {
+            if levels[0].holds(u, keys[0], edge) {
+                out.push(self.leg_vertex(cuts, i, si, l, u, (FROM, -u))?);
+            }
+        }
+        match (*turn, keys) {
+            (Turn::Across, _) => {}
+            (
+                Turn::Arc {
+                    centre,
+                    spokes,
+                    radius,
+                    ..
+                },
+                [Some(ki), Some(kj)],
+            ) => {
+                // (The arc's ends are at the levels it took for its own.)
+                out.push(self.leg_vertex(cuts, i, si, l, ki, (FROM, -ki))?);
+                let (up_i, up_j) = (up_at(i, si)?, up_at(j, sj)?);
+                for k in 1..steps {
+                    let w = k as f64 / steps as f64;
+                    out.push(Vert {
+                        key: (TURN, w),
+                        at: arc_place(centre, spokes, radius, w),
+                        up: up_i + w * (up_j - up_i),
+                    });
+                }
+                out.push(self.leg_vertex(cuts, j, sj, l, kj, (TO, kj))?);
+            }
+            (Turn::Sharp { at, .. }, [Some(ki), Some(kj)]) => {
+                // The corner is the last vertex of the first leg's part and the first of the second's.
+                let up = (up_at(i, si)? + up_at(j, sj)?) / 2.0;
+                for key in [(FROM, -ki), (TO, kj)] {
+                    out.push(Vert { key, at, up });
+                }
+            }
+            _ => return Err(EditError::new("a junction's line turns at no level")),
+        }
+        for &u in levels[1].at.iter().rev() {
+            if levels[1].holds(u, keys[1], edge) {
+                out.push(self.leg_vertex(cuts, j, sj, l, u, (TO, u))?);
+            }
+        }
         Ok(out)
+    }
+
+    /// The look of the junction's road: the one the most metres of road width round it have, the
+    /// first leg's of those that have the same.
+    fn road_look(&self, looks: &[Looks]) -> Look {
+        let mut best = (looks[0].road, 0.0);
+        for own in looks {
+            let width: f64 = self
+                .legs
+                .iter()
+                .zip(looks)
+                .filter(|(_, other)| other.road == own.road)
+                .map(|(leg, _)| 2.0 * leg.half)
+                .sum();
+            if width > best.1 + SAME {
+                best = (own.road, width);
+            }
+        }
+        best.0
     }
 
     /// The hub laid, from the cuts the legs' strips were laid with.
@@ -820,17 +1063,31 @@ impl Hub {
             index: HashMap::new(),
             faces: Vec::new(),
         };
-        let first = self.far_station(cuts, 0)?;
-        let looks = first.looks;
-        // The bands round the gaps, between each two lines.
-        let mut road_ring: Vec<Vert> = Vec::new();
-        for gap in &self.gaps {
-            let (i, si) = (gap.from, self.legs[gap.from].ccw_side());
+        let looks: Vec<Looks> = (0..self.legs.len())
+            .map(|leg| self.far_station(cuts, leg).map(|st| st.looks))
+            .collect::<Result<_, _>>()?;
+        let road_look = self.road_look(&looks);
+        // The gaps where the road's edge runs straight on are laid last: their road's edge has
+        // vertices abeam of those of the legs' other sides.
+        let edges: Vec<Turn> = self
+            .gaps
+            .iter()
+            .map(|gap| self.turn(cuts, gap, 0.0))
+            .collect::<Result<_, _>>()?;
+        let mut order: Vec<usize> = (0..self.gaps.len()).collect();
+        order.sort_by_key(|&g| matches!(edges[g], Turn::Across));
+        // The road's edge round each gap, as the first leg's part down to the throat (where the
+        // edge turns) and the second leg's part from it.
+        let mut sides: Vec<[Vec<Vert>; 2]> = vec![[Vec::new(), Vec::new()]; self.gaps.len()];
+        let mut cores: Vec<Vec<Vert>> = vec![Vec::new(); self.gaps.len()];
+        for g in order {
+            let gap = &self.gaps[g];
+            let (i, j) = (gap.from, gap.to);
+            let (si, sj) = (self.legs[i].ccw_side(), 1 - self.legs[j].ccw_side());
             let station = self.far_station(cuts, i)?;
-            let count = station.lines[si].len().max({
-                let j = gap.to;
-                self.far_station(cuts, j)?.lines[1 - self.legs[j].ccw_side()].len()
-            });
+            let count = station.lines[si]
+                .len()
+                .max(self.far_station(cuts, j)?.lines[sj].len());
             // A band that is long across a sharp corner is cut in parts, so that no face is too wide.
             let sharp = portable::sin(gap.angle.min(std::f64::consts::TAU - gap.angle) / 2.0);
             let mut positions: Vec<f64> = Vec::new();
@@ -846,49 +1103,178 @@ impl Hub {
                     }
                 }
             }
-            let chains: Vec<Vec<Vert>> = positions
+            let turns: Vec<Turn> = positions
                 .iter()
-                .map(|&l| self.chain(cuts, gap, l))
+                .map(|&l| self.turn(cuts, gap, l))
                 .collect::<Result<_, _>>()?;
-            for (m, w) in positions.windows(2).enumerate() {
-                let (band, look) = match Self::line_at(station, si, w[0]).band {
-                    Band::Road | Band::Verge | Band::Sidewalk | Band::Kerb => {
-                        (Band::Verge, looks.verge)
+            // Where the edge runs straight on: the places abeam of the vertices of each leg's
+            // other side, its throat (for every line) and those between it and the mouth (for the
+            // road's edge).
+            let abeam = |leg: usize, other: &[Vert], throat: Option<&Vert>| {
+                let d = self.legs[leg].dir();
+                let level = |v: &Vert| {
+                    (v.at[0] - self.centre[0]) * d[0] + (v.at[1] - self.centre[1]) * d[1]
+                };
+                let near = self.near(leg);
+                let throat = throat
+                    .map(level)
+                    .filter(|&q| q > LEVEL_SNAP && q < near - LEVEL_SNAP);
+                let mut feet: Vec<f64> = Vec::new();
+                if let Some(q) = throat {
+                    for u in other.iter().map(level) {
+                        if u > q + LEAST_FOOT
+                            && u < near - LEAST_FOOT
+                            && feet.iter().all(|f| (f - u).abs() >= LEAST_FOOT)
+                        {
+                            feet.push(u);
+                        }
                     }
-                    other => (other, looks.ground),
+                }
+                (throat, feet)
+            };
+            let across = matches!(edges[g], Turn::Across);
+            let (foot_i, feet_i) = match self.gaps.iter().position(|o| o.to == i) {
+                Some(o) if across => abeam(i, &sides[o][1], sides[o][1].first()),
+                _ => (None, Vec::new()),
+            };
+            let (foot_j, feet_j) = match self.gaps.iter().position(|o| o.from == j) {
+                Some(o) if across => abeam(j, &sides[o][0], sides[o][0].last()),
+                _ => (None, Vec::new()),
+            };
+            let feet = [foot_i, foot_j];
+            // Where each line leaves a leg, and how near a level that is to be that level: the
+            // road's edge only its very own (the strip's corners lie on it), but for an arc, which
+            // may as well begin at a mouth it ends a little short of.
+            let leaves = |end: usize| -> Vec<Option<(f64, f64)>> {
+                turns
+                    .iter()
+                    .enumerate()
+                    .map(|(p, turn)| {
+                        let reach = match (p, turn) {
+                            (0, Turn::Arc { .. }) => LEAST_FOOT,
+                            (0, _) => SAME,
+                            _ => LEVEL_SNAP,
+                        };
+                        match turn {
+                            Turn::Across => feet[end].map(|q| (q, reach)),
+                            Turn::Arc { ends, .. } | Turn::Sharp { ends, .. } => {
+                                Some((ends[end], reach))
+                            }
+                        }
+                    })
+                    .collect()
+            };
+            let top = |z: &Zone, side: usize| if z.inside[side] { z.far } else { z.near };
+            let (levels_i, keys_i) =
+                self.levels(cuts, i, top(&self.zones[i], si), &leaves(0), &feet_i);
+            let (levels_j, keys_j) =
+                self.levels(cuts, j, top(&self.zones[j], sj), &leaves(1), &feet_j);
+            let steps = arc_steps(gap.radius, std::f64::consts::PI - gap.angle);
+            let mut chains: Vec<Vec<Vert>> = Vec::with_capacity(positions.len());
+            for (p, &l) in positions.iter().enumerate() {
+                // (A line that runs straight on has vertices at every level.)
+                let keys = match turns[p] {
+                    Turn::Across => [None, None],
+                    _ => [keys_i[p], keys_j[p]],
                 };
-                strip(&mut b, &chains[m], &chains[m + 1], look, band)?;
+                chains.push(self.line_round(
+                    cuts,
+                    gap,
+                    l,
+                    &turns[p],
+                    [&levels_i, &levels_j],
+                    keys,
+                    steps,
+                )?);
             }
-            // The road's outline: the first line from the near mouth of the first leg to that of the
-            // second.
-            for v in &chains[0] {
-                let near_of = |leg: usize| self.near(leg);
-                let keep = match v.key.0 {
-                    0 => -v.key.1 <= near_of(gap.from) + SAME,
-                    2 => v.key.1 <= near_of(gap.to) + SAME,
-                    _ => true,
+            // Round the corner the bands take the looks of the leg whose road is the junction's.
+            let corner = if looks[i].road != road_look && looks[j].road == road_look {
+                j
+            } else {
+                i
+            };
+            for (m, w) in positions.windows(2).enumerate() {
+                let band = match Self::line_at(station, si, w[0]).band {
+                    Band::Road | Band::Verge | Band::Sidewalk | Band::Kerb => Band::Verge,
+                    other => other,
                 };
-                if keep {
-                    road_ring.push(*v);
+                for ring in into_quads(strip(&chains[m], &chains[m + 1])) {
+                    let leg = if ring.iter().all(|v| v.key.0 == FROM) {
+                        i
+                    } else if ring.iter().all(|v| v.key.0 == TO) {
+                        j
+                    } else {
+                        corner
+                    };
+                    let look = if band == Band::Verge {
+                        looks[leg].verge
+                    } else {
+                        looks[leg].ground
+                    };
+                    b.face(&ring, look, band)?;
                 }
             }
+            // The road's edge between the two near mouths, and where in it each leg's part ends: at
+            // the arc's middle where the leg's mouth is at the arc's end, else at its own end of
+            // the turn (the rest of the turn is the core's).
+            let (near_i, near_j) = (self.near(i), self.near(j));
+            let edge: Vec<Vert> = chains[0]
+                .iter()
+                .filter(|v| match v.key.0 {
+                    FROM => -v.key.1 <= near_i + SAME,
+                    TO => v.key.1 <= near_j + SAME,
+                    _ => true,
+                })
+                .copied()
+                .collect();
+            let middle = edge
+                .iter()
+                .position(|v| v.key.0 == TURN && (v.key.1 - 0.5).abs() < SAME);
+            let last_from = edge.iter().rposition(|v| v.key.0 == FROM);
+            let first_to = edge.iter().position(|v| v.key.0 == TO);
+            let (Some(last_from), Some(first_to)) = (last_from, first_to) else {
+                return Err(EditError::new(
+                    "a junction's road has no edge round a corner",
+                ));
+            };
+            let at_mouth = |v: &Vert, near: f64| v.key.1.abs() >= near - LEAST_FOOT;
+            let from_end = match middle {
+                Some(m) if at_mouth(&edge[last_from], near_i) => m,
+                _ => last_from,
+            };
+            let to_start = match middle {
+                Some(m) if at_mouth(&edge[first_to], near_j) => m,
+                _ => first_to,
+            };
+            sides[g] = [edge[..=from_end].to_vec(), edge[to_start..].to_vec()];
+            cores[g] = edge[from_end..=to_start].to_vec();
         }
-        // The road: the polygon of its outline, in triangles of the best shape (a fan from the
-        // centre would be long thin triangles to the kerb arcs' close points).
-        road_ring
-            .dedup_by(|a, b| (a.at[0] - b.at[0]).abs() < SAME && (a.at[1] - b.at[1]).abs() < SAME);
-        if road_ring.len() > 1 {
-            let (first, last) = (road_ring[0], road_ring[road_ring.len() - 1]);
-            if (first.at[0] - last.at[0]).abs() < SAME && (first.at[1] - last.at[1]).abs() < SAME {
-                road_ring.pop();
+        // The road: each leg's part between its near mouth and its throat, and the core between the
+        // throats.
+        let mut road: Vec<Vec<Vert>> = Vec::new();
+        for leg in 0..self.legs.len() {
+            let mut ring: Vec<Vert> = Vec::new();
+            for (gap, side) in self.gaps.iter().zip(&sides) {
+                if gap.from == leg {
+                    ring.splice(0..0, side[0].iter().copied());
+                }
+                if gap.to == leg {
+                    ring.extend(side[1].iter().copied());
+                }
             }
+            road.extend(cut_up(&outline(ring), None));
         }
-        for [a, c, d] in triangulate(&road_ring) {
-            b.face(
-                &[road_ring[a], road_ring[c], road_ring[d]],
-                looks.road,
-                Band::Road,
-            )?;
+        let core = outline(cores.concat());
+        if !core.is_empty() {
+            let hub = Vert {
+                key: (TURN, 0.5),
+                at: self.centre,
+                up: core.iter().map(|v| v.up).sum::<f64>() / core.len() as f64,
+            };
+            road.extend(cut_up(&core, Some(hub)));
+        }
+        for ring in into_quads(road) {
+            b.face(&ring, road_look, Band::Road)?;
         }
         Ok(Laid {
             points: b.points,
@@ -900,6 +1286,152 @@ impl Hub {
             stations: Vec::new(),
         })
     }
+}
+
+/// A loop of vertices with no place twice in a row (nor at its two ends).
+fn outline(mut ring: Vec<Vert>) -> Vec<Vert> {
+    ring.dedup_by(|a, b| same_place(a, b));
+    while ring.len() > 1 && same_place(&ring[0], &ring[ring.len() - 1]) {
+        ring.pop();
+    }
+    ring
+}
+
+/// Twice the area of a loop, positive anticlockwise.
+fn twice_area(ring: &[Vert]) -> f64 {
+    (0..ring.len())
+        .map(|k| {
+            let (a, b) = (ring[k].at, ring[(k + 1) % ring.len()].at);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum()
+}
+
+/// A face's loop as it is worth laying: no place twice, and nothing for a loop with no area.
+fn tidy(ring: Vec<Vert>) -> Option<Vec<Vert>> {
+    let ring = outline(ring);
+    (ring.len() >= 3 && twice_area(&ring).abs() / 2.0 >= LEAST_AREA).then_some(ring)
+}
+
+/// The least angle at a corner of a face, in degrees.
+fn least_corner(ring: &[Vert]) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .map(|k| {
+            let (a, b, c) = (ring[(k + n - 1) % n].at, ring[k].at, ring[(k + 1) % n].at);
+            let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
+            portable::atan2((u[0] * w[1] - u[1] * w[0]).abs(), u[0] * w[0] + u[1] * w[1])
+                .to_degrees()
+        })
+        .fold(180.0, f64::min)
+}
+
+/// The faces of a part of the road with the outline `ring`: its best triangles joined into
+/// quadrilaterals, or, for a part with more than four corners about the place `middle`, a fan from
+/// there joined the same way, whichever has the wider least angle.
+fn cut_up(ring: &[Vert], middle: Option<Vert>) -> Vec<Vec<Vert>> {
+    let from_outline: Vec<Vec<Vert>> = triangulate(ring)
+        .into_iter()
+        .filter_map(|[a, c, d]| tidy(vec![ring[a], ring[c], ring[d]]))
+        .collect();
+    let plain = into_quads(from_outline);
+    let Some(middle) = middle.filter(|_| ring.len() > 4) else {
+        return plain;
+    };
+    // (A fan is whole only where the middle sees every side of the outline from within.)
+    let way = twice_area(ring).signum();
+    let n = ring.len();
+    let seen = (0..n).all(|k| twice_area(&[middle, ring[k], ring[(k + 1) % n]]) * way > LEAST_AREA);
+    if !seen {
+        return plain;
+    }
+    let fan = into_quads(
+        (0..n)
+            .map(|k| vec![middle, ring[k], ring[(k + 1) % n]])
+            .collect(),
+    );
+    let worst = |faces: &[Vec<Vert>]| faces.iter().map(|f| least_corner(f)).fold(180.0, f64::min);
+    if worst(&fan) > worst(&plain) {
+        fan
+    } else {
+        plain
+    }
+}
+
+/// How far the corners of the quadrilateral `ring` are from square at the most, in degrees, if it
+/// is one worth making of two triangles: convex, with no corner too sharp or too open.
+fn quad_score(ring: &[Vert; 4]) -> Option<f64> {
+    let way = twice_area(ring).signum();
+    let mut worst = 0.0f64;
+    for k in 0..4 {
+        let (a, b, c) = (ring[(k + 3) % 4].at, ring[k].at, ring[(k + 1) % 4].at);
+        let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
+        let cross = w[0] * u[1] - w[1] * u[0];
+        if cross * way <= 0.0 {
+            return None;
+        }
+        let angle = portable::atan2(cross.abs(), u[0] * w[0] + u[1] * w[1]).to_degrees();
+        if !(LEAST_QUAD_CORNER..=MOST_QUAD_CORNER).contains(&angle) {
+            return None;
+        }
+        worst = worst.max((angle - 90.0).abs());
+    }
+    Some(worst)
+}
+
+/// The faces with their triangles joined in pairs into quadrilaterals where two that share an edge
+/// make a good one, the squarest pairs first.
+fn into_quads(faces: Vec<Vec<Vert>>) -> Vec<Vec<Vert>> {
+    let mut pairs: Vec<(f64, usize, usize, [Vert; 4])> = Vec::new();
+    for (m, first) in faces.iter().enumerate() {
+        if first.len() != 3 {
+            continue;
+        }
+        for (n, second) in faces.iter().enumerate().skip(m + 1) {
+            if second.len() != 3 {
+                continue;
+            }
+            // The corner of each that the other has not, if the other two are shared.
+            let alone = |one: &[Vert], other: &[Vert]| -> Option<usize> {
+                let mut found = None;
+                for (k, v) in one.iter().enumerate() {
+                    if !other.iter().any(|o| same_place(v, o)) {
+                        if found.is_some() {
+                            return None;
+                        }
+                        found = Some(k);
+                    }
+                }
+                found
+            };
+            let (Some(a), Some(c)) = (alone(first, second), alone(second, first)) else {
+                continue;
+            };
+            let ring = [first[a], first[(a + 1) % 3], second[c], first[(a + 2) % 3]];
+            if let Some(score) = quad_score(&ring) {
+                pairs.push((score, m, n, ring));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut joined: Vec<Option<[Vert; 4]>> = vec![None; faces.len()];
+    let mut taken = vec![false; faces.len()];
+    for (_, m, n, ring) in pairs {
+        if !taken[m] && !taken[n] {
+            taken[m] = true;
+            taken[n] = true;
+            joined[m] = Some(ring);
+        }
+    }
+    let mut out = Vec::with_capacity(faces.len());
+    for (k, face) in faces.into_iter().enumerate() {
+        match joined[k] {
+            Some(ring) => out.push(ring.to_vec()),
+            None if taken[k] => {}
+            None => out.push(face),
+        }
+    }
+    out
 }
 
 /// Triangles for the polygon `ring` (a simple polygon, either way round) with the least total of
@@ -971,44 +1503,37 @@ fn triangulate(ring: &[Vert]) -> Vec<[usize; 3]> {
     out
 }
 
-/// The faces between two lines of vertices, matched by their keys.
-fn strip(
-    b: &mut Builder,
-    inner: &[Vert],
-    outer: &[Vert],
-    look: Look,
-    band: Band,
-) -> Result<(), EditError> {
+/// The faces between two lines of vertices, matched by their keys: a quadrilateral where both
+/// lines go on to vertices of one key, else a triangle to the line that is behind.
+fn strip(inner: &[Vert], outer: &[Vert]) -> Vec<Vec<Vert>> {
+    let mut out: Vec<Vec<Vert>> = Vec::new();
     if inner.is_empty() || outer.is_empty() {
-        return Ok(());
+        return out;
     }
     let (mut i, mut j) = (0, 0);
     while i + 1 < inner.len() || j + 1 < outer.len() {
         let next_i = inner.get(i + 1).map(|v| v.key);
         let next_o = outer.get(j + 1).map(|v| v.key);
-        match (next_i, next_o) {
+        let ring = match (next_i, next_o) {
             (Some(x), Some(y)) if same_key(x, y) => {
-                b.face(
-                    &[inner[i], inner[i + 1], outer[j + 1], outer[j]],
-                    look,
-                    band,
-                )?;
                 i += 1;
                 j += 1;
+                vec![inner[i - 1], inner[i], outer[j], outer[j - 1]]
             }
             (Some(x), Some(y)) if before(x, y) => {
-                b.face(&[inner[i], inner[i + 1], outer[j]], look, band)?;
                 i += 1;
+                vec![inner[i - 1], inner[i], outer[j]]
             }
             (Some(_), None) => {
-                b.face(&[inner[i], inner[i + 1], outer[j]], look, band)?;
                 i += 1;
+                vec![inner[i - 1], inner[i], outer[j]]
             }
             _ => {
-                b.face(&[inner[i], outer[j + 1], outer[j]], look, band)?;
                 j += 1;
+                vec![inner[i], outer[j], outer[j - 1]]
             }
-        }
+        };
+        out.extend(tidy(ring));
     }
-    Ok(())
+    out
 }

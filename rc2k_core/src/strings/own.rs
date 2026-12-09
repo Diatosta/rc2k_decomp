@@ -423,6 +423,11 @@ pub mod id {
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
     /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
     pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
+    /// The line that names the mods whose edits a built course includes ("Built with the edits
+    /// of:"), and the words "stage" and "stages" after a mod's name in it.
+    pub const BUILT_EDITS: u32 = FIRST + 0x1EB;
+    pub const BUILT_EDITS_STAGE: u32 = FIRST + 0x1EC;
+    pub const BUILT_EDITS_STAGES: u32 = FIRST + 0x1CF;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -624,6 +629,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
     ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
     ("dialog.mod_picture_lost", id::MOD_PICTURE_LOST),
+    ("stage_page.built_edits", id::BUILT_EDITS),
+    ("stage_page.built_edits_stage", id::BUILT_EDITS_STAGE),
+    ("stage_page.built_edits_stages", id::BUILT_EDITS_STAGES),
     (
         "advanced.mods_settings_help_hud",
         id::MODS_SETTINGS_HELP_HUD,

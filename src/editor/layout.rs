@@ -140,6 +140,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::boxsel::draw(ui, &screen, editor);
     }
     super::details_ui::refresh_base(o, editor);
+    super::overview_map::prepare(o, editor);
     windows(ui, editor);
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
@@ -170,6 +171,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     }
     if editor.details.open {
         details(ui, editor, &frame, refit);
+    }
+    if editor.overview_map.open {
+        super::overview_map::window(ui, editor, &frame);
     }
     if editor.panels.help {
         help::window(ui, editor, &frame);
@@ -340,6 +344,16 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 [wide, 0.0],
             ) {
                 editor.toggle_map();
+            }
+            if ui.button_with_size(
+                if editor.overview_map.open {
+                    "Close the map window (Shift+M)"
+                } else {
+                    "Map window (Shift+M)"
+                },
+                [wide, 0.0],
+            ) {
+                editor.overview_map.toggle();
             }
             view_buttons(ui, editor);
             super::reference_images::section(ui, editor);
@@ -521,9 +535,6 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             super::sections_ui::body(ui, editor);
         });
     editor.panels.sections_at.collapsed = drawn.is_none();
-    if drawn.is_none() {
-        editor.sections.focused = false;
-    }
     editor.sections.open = open;
     if !open {
         editor.sections.cancel_picking();

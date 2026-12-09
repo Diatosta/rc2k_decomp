@@ -99,6 +99,32 @@ The builder reads what it needs with `read`: the stages' courses and settings, t
 the object models, and the files of its own mod under `programs/`
 ([what a program may read](Program-API#what-a-program-may-read)).
 
+### The stages as they will be raced
+
+A builder's `read` of a game stage's course (`srclvls/level<NN>/cdat00c`) gives the course **as it will be raced**: with
+the edit lists of the mods in force applied ([The edit list](Mod-stages#the-edit-list)), in the mods' order and under
+the rules a race applies them. With no mod's list for the stage the course is the game's, byte for byte. A list that
+does not fit the course makes the read fail (`not found`) and the reason is in `rc2k.log`, as the same list refuses the
+stage's own load. The stage's `localdat`, a mod's own stage (`stages/<id>/cdat00c`) and every other file are read as
+they are; only the game's stages have edit lists.
+
+The player is told which mods' edits a build includes, never left to guess:
+
+- The **stage page** of the rally has a line under the description, `Built with the edits of: <mod name> (stages 41,
+  43)`, naming each mod (in the mods' order) with the stages of the rally it edits; nothing when none does. The panel
+  that says the route is being built carries the same line.
+- The stage editor's **Item panel** (under the stage line) and its **status line** after a build or a rebuild say the
+  same for the course a mode opened.
+- The race's log has it too (`race::program_course: <rally>: Built with the edits of: ...`).
+
+Turning such a mod on or off, or changing its edit list, builds the course again: the kept build holds the course
+file as read (edits in), so the key changes ([The kept build](#the-kept-build)), and the stage page's map is made
+again. The records of a mod's rally follow as well: an edit list is a file that decides play, so it is in the
+race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
+the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
+([Mods in play](Mods-in-play#network-games)). A program of the interface kind (HUD pieces, menus) reads the stages
+as they are.
+
 ## What the builder answers
 
 The output block. The course, the sections and the places are needed, and a bank for each bank a section
@@ -181,7 +207,8 @@ second start of the same rally reads it instead of running the program.
 | `<build key>.bin` | The program's output block. | The inputs key and every file read with its hash. |
 
 - A start finds the list by the inputs key, hashes the files again, and takes the result only if each is
-  what it was. Change a stage, a model, the mod's own data or the program, and the kept build is not used.
+  what it was. Change a stage, a mod's edit list of a stage the program reads, a model, the mod's own data or the
+  program, and the kept build is not used.
 - A kept result is checked as a fresh one is.
 - Each file ends in its own hash and names its key. A short, altered, other-version or misnamed file is a
   miss, with the reason in `rc2k.log`: never a crash, never used.

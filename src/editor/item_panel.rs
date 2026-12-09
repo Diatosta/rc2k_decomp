@@ -126,6 +126,13 @@ fn summary(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text(line);
     }
+    // A course a program builds is read with the edits of the mods in force: the mods are named.
+    if editor.program.is_some()
+        && let Some(line) = crate::race::program_course::chosen_edits_note()
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(line);
+    }
     // A mod's program course is shown again at once after each change: nothing to wait for or press.
     if editor.stale && editor.program.is_none() {
         let _wrap = ui.push_text_wrap_pos(0.0);

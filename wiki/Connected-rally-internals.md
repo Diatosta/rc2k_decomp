@@ -275,6 +275,15 @@ sets keep to the game's list of 2048 faces (the game drops the rest without a wo
 more than that in the first set): a set over it gives up first the cameras no checkpoint looks through, then those the
 fewest do.
 
+## The stages the builder reads
+
+The builder reads each stage's `srclvls/level<NN>/cdat00c` through the host, which gives it the course with the edit
+lists of the mods in force applied (a Wales stage another mod edited is built with that edit), the same course a
+single-stage race of the stage would load. The stage page says so (`Built with the edits of: ...`), the join editor's
+Item panel and status line too. Another mod's edit list therefore changes the connected course and the keys of its
+kept build; the connected goldens run with no other mod on and are unchanged
+([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)).
+
 ## The connected rally's join editor
 
 `tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`mods/connected`),

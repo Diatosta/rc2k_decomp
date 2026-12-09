@@ -317,6 +317,9 @@ stage_list_new = "new stage"
 drive_no_record = "none"
 drive_stages = "Stages:"
 building = "the route is being built, one moment..."
+built_edits = "Built with the edits of:"
+built_edits_stage = "stage"
+built_edits_stages = "stages"
 
 [split_screen]
 three = "3 players on one screen"

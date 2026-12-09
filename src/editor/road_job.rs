@@ -15,13 +15,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
-/// What a build is made from: the stage's roads as Apply would lay them, and (for Apply) the roads
-/// as they were when the stage was last made, whose course is the zero of what was done by hand.
-#[derive(Clone, PartialEq)]
-pub(super) struct Inputs {
-    pub now: Vec<(Line, Road)>,
-    pub was: Option<Vec<(Line, Road)>>,
-}
+pub(super) use rc2k_core::stage_edit::road_apply::Inputs;
 
 /// What asked for the build.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

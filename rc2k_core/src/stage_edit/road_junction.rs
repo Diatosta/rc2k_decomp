@@ -23,7 +23,9 @@ use super::image::{Point, UNIT};
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_hub::{self, BENT_FAR_CAP, FAR_CAP, Hub, LegSpec, LegStations, STATION_STEP};
+use super::road_hub::{
+    self, BENT_FAR_CAP, FAR_CAP, Hub, LEVEL_SNAP, LegSpec, LegStations, STATION_STEP,
+};
 use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
@@ -51,6 +53,8 @@ const MOST_ZONE: f64 = 45.0;
 const FADE: f64 = 8.0;
 /// The most a cross-section's cut across may be from another before they are one, in metres.
 const SAME_CUT: f64 = 0.25;
+/// A stretch of a leg this much longer than a whole number of station steps is still that many.
+const SAME_STEP: f64 = 1.0e-6;
 /// A part of a face smaller than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-4;
 /// A corner of a cut face within this of a point of the roads, in metres, is that point.
@@ -127,7 +131,7 @@ impl Plan {
 /// A leg of a hub along a road: the way of the hub's centre along the road, whether the leg runs to
 /// larger ways, how far its near and far mouths are from the centre and which sides of the road
 /// (the positive offsets first) the strip leaves bare between them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct LegZone {
     pub way: f64,
     pub forward: bool,
@@ -136,6 +140,9 @@ pub(super) struct LegZone {
     pub inside: [bool; 2],
     pub ground: [Option<f64>; 2],
     pub slope: [f64; 2],
+    /// The distances from the centre where the lines of the junction's ground turn their corners:
+    /// the strip is cut across there too.
+    pub levels: [Vec<f64>; 2],
 }
 
 impl LegZone {
@@ -198,15 +205,33 @@ impl Plan {
             .collect()
     }
 
-    /// The ways to cut across at for the legs of hubs: both mouths and a station step apart
-    /// between them.
+    /// The ways to cut across at for the legs of hubs: both mouths, the places between them where
+    /// a line of the junction's ground turns its corner, and a station step apart between those.
     pub fn leg_cuts(&self) -> Vec<f64> {
         let mut out = Vec::new();
         for z in &self.legs {
             let (lo, hi) = z.range();
-            let steps = ((hi - lo) / STATION_STEP).ceil().max(1.0);
-            for k in 0..=(steps as usize) {
-                out.push(lo + (hi - lo) * k as f64 / steps);
+            let mut marks = vec![lo, hi];
+            for &level in z.levels.iter().flatten() {
+                let way = if z.forward {
+                    z.way + level
+                } else {
+                    z.way - level
+                };
+                if marks.iter().all(|m| (m - way).abs() >= LEVEL_SNAP) {
+                    marks.push(way);
+                }
+            }
+            marks.retain(|&m| m >= lo && m <= hi);
+            marks.sort_by(f64::total_cmp);
+            let last = marks.len() - 2;
+            for (n, w) in marks.windows(2).enumerate() {
+                let steps = ((w[1] - w[0] - SAME_STEP) / STATION_STEP).ceil().max(1.0);
+                // (The end of a stretch is the start of the next; the last has its own.)
+                let count = steps as usize + usize::from(n == last);
+                for k in 0..count {
+                    out.push(w[0] + (w[1] - w[0]) * k as f64 / steps);
+                }
             }
         }
         out
@@ -1003,6 +1028,8 @@ const PARTING_REACH: f64 = 150.0;
 const PARTING_STEP: f64 = 4.0;
 /// The metres the ground keeps off the line where it is as near another leg as its own.
 const PARTING_MARGIN: f64 = 0.5;
+/// How many times the last metre of a width is halved to find it.
+const PARTING_HALVINGS: usize = 5;
 
 /// The distance from `p` to the line through `points`.
 fn near_line(points: &[V2], p: V2) -> f64 {
@@ -1047,6 +1074,11 @@ fn parting_widths(
     let centre = &preps[leg.road].centre;
     let sign = if leg.forward { 1.0 } else { -1.0 };
     let lateral = if side == 0 { 1.0 } else { -1.0 };
+    let hub_width = leg.half
+        + match z.ground[side] {
+            Some(ground) => leg.reach[side][0] + ground,
+            None => leg.reach[side][road_hub::LINES - 1],
+        };
     let mut out = Vec::new();
     let mut d = z.far;
     while d <= PARTING_REACH {
@@ -1054,17 +1086,36 @@ fn parting_widths(
         let p = centre.at(s);
         let t = centre.tangent(s);
         let n = [-t[1] * lateral, t[0] * lateral];
-        let mut width = 0.0;
-        loop {
-            let q = [p[0] + n[0] * (width + 1.0), p[1] + n[1] * (width + 1.0)];
+        // Whether the place `w` metres out is the leg's own, with the margin.
+        let own_at = |w: f64| {
+            let q = [p[0] + n[0] * w, p[1] + n[1] * w];
             let theirs = others
                 .iter()
                 .map(|o| near_line(o, q))
                 .fold(f64::INFINITY, f64::min);
-            if width >= 200.0 || near_line(&own, q) + PARTING_MARGIN > theirs {
-                break;
-            }
+            near_line(&own, q) + PARTING_MARGIN <= theirs
+        };
+        let mut width = 0.0;
+        while width < 200.0 && own_at(width + 1.0) {
             width += 1.0;
+        }
+        // (To a few centimetres, so that the ground's edge does not run in steps of a metre.)
+        if width < 200.0 {
+            let (mut lo, mut hi) = (width, width + 1.0);
+            for _ in 0..PARTING_HALVINGS {
+                let mid = (lo + hi) / 2.0;
+                if own_at(mid) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            width = lo;
+        }
+        // At the far mouth itself the ground is as wide as the junction laid it, so that its edge
+        // goes on from the junction's corner without a step.
+        if out.is_empty() {
+            width = hub_width;
         }
         out.push((d, width));
         d += PARTING_STEP;
@@ -1274,6 +1325,7 @@ fn hubs_of(
                 inside: z.inside,
                 ground: z.ground,
                 slope: z.slope,
+                levels: z.levels.clone(),
             });
         }
         // The host's two legs, and the two of a road that crosses: the stretch between their near

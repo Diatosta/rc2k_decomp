@@ -65,6 +65,9 @@ The six stages are what the program builds the course from, so the menus show th
 - The arcade's clock is one for the whole drive: the first stage's start time, each split's extension of
   the stage it is in, and for the road between two stages its length at the rate of the stage before it.
 - The build takes 10 to 40 seconds the first time, with the loading bar showing the program's progress.
+- The program reads the game's stages **as they are raced**, with the edit lists of the mods in force applied; a mod
+  that edits a stage of the rally changes the built course, its name is on the stage page, and switching it on or off
+  builds the course again and starts the rally's records afresh (its edit list is in the race fingerprint).
 
 The stage page says what the whole drive is:
 
@@ -73,7 +76,7 @@ The stage page says what the whole drive is:
 | Length | The built course's, once it was built in this run of the game; the stages' own lengths added up before that. |
 | Time | The stages' times, with the roads' share at the stages' pace when the length is the course's. |
 | Road surface | The stages' shares, weighted by their lengths. |
-| Description | The rally file's `description`, or a line naming the six stages. |
+| Description | The rally file's `description`, or a line naming the six stages; under it, when mods in force edit the stages, `Built with the edits of: <mod> (stages 41, 43)` ([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)). |
 | Best time, top speed | The drive's own records; "none" until a drive has been recorded. |
 | Weather | The first stage's. |
 
@@ -115,8 +118,7 @@ from the game's records of the same stages.
   time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
   files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
   change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds,
-  its interface programs or the stage editor's reference pictures (`views.toml`, which no fingerprint
-  holds) keeps the records. (The network's "same mod" check and replays still use the
+  its interface programs or the stage editor's reference pictures (kept on the player's machine and not in a mod; the old `views.toml` of an older version is in no fingerprint) keeps the records. (The network's "same mod" check and replays still use the
   fingerprint of all the files that change play.)
 - A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
   The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the

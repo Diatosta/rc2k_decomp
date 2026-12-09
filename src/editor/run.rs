@@ -727,8 +727,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase_unpacked: false,
         rebase_lines: None,
         reapply_lines: Vec::new(),
-        apply_undo: Vec::new(),
-        apply_redo: Vec::new(),
+        apply_history: Default::default(),
         carry_notes: Vec::new(),
         laying: None,
         moving: Vec::new(),
@@ -815,6 +814,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         look_at: None,
         map: None,
         map_cache: None,
+        overview_map: super::overview_map::State::new(),
         refusal: None,
         wheel_sum: 0.0,
         views: super::views::Views::new(),
@@ -891,9 +891,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             editor.reload = true;
         }
         editor.message = format!(
-            "the course of {} was built by the mod's program ({} faces)",
+            "the course of {} was built by the mod's program ({} faces){}",
             request.target,
-            editor.image.faces.len()
+            editor.image.faces.len(),
+            crate::race::program_course::chosen_edits_note()
+                .map_or_else(String::new, |note| format!("; {}", lower_first(&note)))
         );
     }
     if !editor.session.list().is_empty() {
@@ -2008,7 +2010,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
     }
     if !control && pressed(key::M) {
-        editor.toggle_map();
+        if down(key::SHIFT) {
+            editor.overview_map.toggle();
+        } else {
+            editor.toggle_map();
+        }
     }
     if !control {
         if pressed(key::N) {
@@ -2663,4 +2669,12 @@ fn silence_controls(o: Owners<'static>) {
         devices.keys_now.set_byte(key, 0);
         devices.keys_pressed.set_byte(key, 0);
     }
+}
+
+/// `text` with its first letter in lower case, for a note that follows a semicolon.
+pub(super) fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
 }

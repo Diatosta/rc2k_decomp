@@ -759,7 +759,7 @@ fn run(o: &Owners<'static>, line: &str) {
             | "editorgaps" | "editoroverlaps" | "editorpoint" | "editorface" | "editorfades"
             | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
             | "editorobject" | "editorobjects" | "editorslot" | "editorscene" | "editornewscene"
-            | "editorput" | "editorpicture" | "editoraddpicture" | "editorchoose",
+            | "editorput" | "editorpicture" | "editoraddpicture" | "editorchoose" | "editormap",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];

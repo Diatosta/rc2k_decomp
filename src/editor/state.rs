@@ -296,6 +296,16 @@ pub struct ApplySnapshot {
     pub lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
 }
 
+impl rc2k_core::stage_edit::apply_history::Weigh for ApplySnapshot {
+    fn bytes(&self) -> usize {
+        self.file.len()
+            + self
+                .lines
+                .as_ref()
+                .map_or(0, |side| side.base.len() + side.list.len())
+    }
+}
+
 /// The stage being edited.
 pub struct Editor {
     /// The game's stage the scene is of: for a stage of a mod, its base stage.
@@ -321,10 +331,9 @@ pub struct Editor {
     pub rebase_lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
     pub reapply_lines: Vec<u32>,
-    /// The stage as it was before each road line Apply that is still to be undone (last last), and
-    /// as it was after the ones undone (to redo).
-    pub apply_undo: Vec<ApplySnapshot>,
-    pub apply_redo: Vec<ApplySnapshot>,
+    /// The stage as it was before each road line Apply that is still to be undone, and as it was
+    /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
+    pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
     /// Edits of the stage the last road line Apply could not place in the new stage.
     pub carry_notes: Vec<String>,
     /// Objects a step moved that the course does not show moved yet: (where the course shows it,
@@ -493,6 +502,8 @@ pub struct Editor {
     pub map: Option<super::overview::Map>,
     /// What the whole-stage view draws, kept while the course does not change.
     pub map_cache: Option<super::overview::Cache>,
+    /// The map window (Shift+M): the whole stage from above beside the 3D view.
+    pub overview_map: super::overview_map::State,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
     /// A move a mod's program is still making the course of.

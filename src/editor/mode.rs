@@ -5,7 +5,7 @@
 
 use rc2k_core::stage_edit::document::{Document, Home, Schema};
 use rc2k_core::stage_edit::image::CourseImage;
-use rc2k_core::stage_edit::timeline::{Owner, Timeline};
+use rc2k_core::stage_edit::timeline::Timeline;
 use rc2k_program::editor::calls::HostEditIn;
 use rc2k_program::editor::mode::ModeSpec;
 use rc2k_program::editor::ops::PopupItem;
@@ -149,10 +149,9 @@ pub struct ModState {
     pub open: Option<OpenMode>,
     pub requests: Vec<Request>,
     pub popup: Option<Popup>,
-    /// The stage's steps and the document's steps in one order, for undo and redo.
+    /// Every history's steps (the stage's, the document's, the sections', the properties', the
+    /// road line's Apply) in one order, for undo and redo.
     pub timeline: Timeline,
-    /// How many steps the stage's session had when last looked at.
-    pub stage_steps: usize,
     /// The course as the program's calls see it, kept while the course does not change.
     pub image_cache: Option<(u32, Arc<CourseImage>)>,
 }
@@ -163,27 +162,6 @@ impl ModState {
         self.open
             .as_ref()
             .is_some_and(|m| m.document.is_any_dirty())
-    }
-
-    /// Notes the stage's steps made since the last look (the session has `now` in all).
-    pub fn track(&mut self, now: usize) {
-        if self.open.is_some() && now > self.stage_steps {
-            self.timeline
-                .made_many(Owner::Stage, now - self.stage_steps);
-        }
-        self.stage_steps = now;
-    }
-
-    /// Whose step undo takes back, if a mode is open and has steps in the timeline.
-    pub fn undo_owner(&self) -> Option<Owner> {
-        self.open.as_ref()?;
-        self.timeline.next_undo()
-    }
-
-    /// Whose step redo does again.
-    pub fn redo_owner(&self) -> Option<Owner> {
-        self.open.as_ref()?;
-        self.timeline.next_redo()
     }
 
     /// The course image for a call, made again only when the course has changed.

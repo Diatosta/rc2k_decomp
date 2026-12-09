@@ -346,10 +346,14 @@ fn finished(editor: &mut Editor, run: Running) {
                 timing.tier
             ));
             editor.message = format!(
-                "{}the course was rebuilt in {} ms ({})",
+                "{}the course was rebuilt in {} ms ({}){}",
                 skipped_note(skipped).map_or_else(String::new, |note| format!("{note}; ")),
                 timing.total_ms,
-                timing.tier
+                timing.tier,
+                crate::race::program_course::chosen_edits_note().map_or_else(
+                    String::new,
+                    |note| format!("; {}", super::run::lower_first(&note))
+                )
             );
             if let Some(program) = editor.program.as_mut() {
                 program.shown = revision;
@@ -400,13 +404,7 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
     }
     editor.settling = None;
     editor.points_stale = true;
-    let undone = editor
-        .modes
-        .open
-        .as_ref()
-        .is_some_and(|m| m.document.can_undo());
-    if undone {
-        super::mod_ui::undo_document(editor);
+    if super::mod_ui::undo_newest_document(editor) {
         editor.refuse(format!(
             "the last edit makes the build fail, so it was undone: {why}"
         ));
@@ -552,7 +550,6 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
     list.lines.clone_from(&old.lines);
     editor.session = Session::new(list, Base::of(&base));
     editor.modes.timeline.forget(Owner::Stage);
-    editor.modes.stage_steps = 0;
     editor.users = image.point_users();
     editor.image = image;
     super::host_edits::pick_followed(editor);

@@ -130,6 +130,24 @@ mod tests {
         ]));
     }
 
+    /// A mod that edits a game stage the course builder reads is a mod that changes play, and its
+    /// edit list is in the race fingerprint: the builder's rally keeps other records with it on, and
+    /// with its list changed.
+    #[test]
+    fn a_rally_of_a_course_builder_follows_another_mods_edit_list() {
+        use super::super::fingerprint::race_fingerprint;
+        let key = "srclvls/level41/cdat00c.edit.toml";
+        assert!(alters_game_play([key]));
+        let edits = |text: &'static [u8]| race_fingerprint([(key, text)]);
+        let builder = Fingerprint(7);
+        let rally = |set: PlaySet| set.rally_fingerprint(&id("connected"), builder);
+        let without = rally(PlaySet::default());
+        let one = rally(PlaySet::new(vec![(id("edits"), edits(b"one"))]));
+        let other = rally(PlaySet::new(vec![(id("edits"), edits(b"other"))]));
+        assert_ne!(without, one);
+        assert_ne!(one, other);
+    }
+
     #[test]
     fn the_names_round_trip_and_bad_ones_say_so() {
         let set = PlaySet::new(vec![

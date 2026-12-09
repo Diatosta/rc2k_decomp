@@ -133,64 +133,54 @@ impl Editor {
             || self.kind_props.unsaved()
     }
 
-    /// Whether undo has a step to take back.
+    /// Whether undo has a step to take back: any of the editor's histories has one.
     pub fn can_undo(&self) -> bool {
-        self.session.can_undo()
-            || self.modes.undo_owner() == Some(Owner::Document)
-            || self.kind_props.can_undo(self.session.steps())
+        self.modes.timeline.next_undo().is_some()
+            || self.session.can_undo()
+            || self.sections.doc.can_undo()
+            || self.kind_props.depth() > 0
+            || self.apply_history.undoable() > 0
     }
 
     /// Whether redo has a step to do again.
     pub fn can_redo(&self) -> bool {
-        self.session.can_redo()
-            || self.modes.redo_owner() == Some(Owner::Document)
-            || self.kind_props.can_redo(self.session.steps())
+        self.modes.timeline.next_redo().is_some()
+            || self.session.can_redo()
+            || self.sections.doc.can_redo()
+            || self.apply_history.redoable() > 0
     }
 }
 
-/// Undo when the open mode's document has the newest step: it takes the step back. `false`: the
-/// stage's edits are next (or no mode is open), and the caller undoes those.
-pub(super) fn undo_document(editor: &mut Editor) -> bool {
-    editor.modes.track(editor.session.steps());
-    match editor.modes.undo_owner() {
-        Some(Owner::Document) => {
-            editor.modes.timeline.undo();
-            editor.drop_picks();
-            let said = match editor.modes.open.as_mut().and_then(|m| m.document.undo()) {
-                Some(step) => format!("undone: {}", step.label),
-                None => "nothing to undo".to_owned(),
-            };
-            editor.message = said;
-            true
+/// The open mode's document's newest step taken back (or done again); what it was is told in the
+/// status line. False: there was none (or no mode is open).
+pub(super) fn step_document(editor: &mut Editor, redo: bool) -> bool {
+    let step = editor.modes.open.as_mut().and_then(|m| {
+        if redo {
+            m.document.redo()
+        } else {
+            m.document.undo()
         }
-        Some(Owner::Stage) => {
-            editor.modes.timeline.undo();
-            false
-        }
-        None => false,
-    }
+    });
+    let Some(step) = step else {
+        return false;
+    };
+    editor.drop_picks();
+    editor.message = format!(
+        "{}: {}",
+        if redo { "done again" } else { "undone" },
+        step.label
+    );
+    true
 }
 
-/// Redo, as `undo_document`.
-pub(super) fn redo_document(editor: &mut Editor) -> bool {
-    editor.modes.track(editor.session.steps());
-    match editor.modes.redo_owner() {
-        Some(Owner::Document) => {
-            editor.modes.timeline.redo();
-            editor.drop_picks();
-            let said = match editor.modes.open.as_mut().and_then(|m| m.document.redo()) {
-                Some(step) => format!("done again: {}", step.label),
-                None => "nothing to redo".to_owned(),
-            };
-            editor.message = said;
-            true
-        }
-        Some(Owner::Stage) => {
-            editor.modes.timeline.redo();
-            false
-        }
-        None => false,
+/// The document's newest step taken back where it is the newest step of the timeline too (a build
+/// that failed because of it): false when it was not or there was none.
+pub(super) fn undo_newest_document(editor: &mut Editor) -> bool {
+    if editor.modes.timeline.next_undo() != Some(Owner::Document) {
+        return false;
     }
+    editor.modes.timeline.undo();
+    step_document(editor, false)
 }
 
 /// The key a mode's target has: the stage the editor is on.
@@ -407,7 +397,7 @@ fn load(o: &Owners<'static>, editor: &mut Editor) -> bool {
 fn leave_mode(editor: &mut Editor) {
     editor.modes.open = None;
     editor.modes.popup = None;
-    editor.modes.timeline.clear();
+    editor.modes.timeline.forget(Owner::Document);
     if editor.tool == Tool::Mod {
         editor.tool = Tool::Move;
     }
@@ -892,10 +882,7 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
     match OpenMode::new(&available, target.clone()) {
         Ok(open) => {
             editor.modes.open = Some(open);
-            editor.modes.timeline.clear();
-            let steps = editor.session.steps();
-            editor.modes.timeline.made_many(Owner::Stage, steps);
-            editor.modes.stage_steps = steps;
+            editor.modes.timeline.forget(Owner::Document);
             editor.message = format!("{}: {} is open", available.mod_name, available.spec.label);
             if editor.program.is_some() {
                 super::legacy_import::run(o, screen, editor);
@@ -1026,7 +1013,7 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
             call_for_ops(o, screen, editor, EditorEvent::Open, call);
         }
     }
-    editor.modes.track(editor.session.steps());
+    super::panel::sync_timeline(editor);
     if let Some(program) = editor.program.as_mut()
         && program.open_pending
         && let Some(n) = editor

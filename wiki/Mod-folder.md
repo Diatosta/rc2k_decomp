@@ -32,14 +32,14 @@ mods/
 | `srclvls/levelNN/cdat00c.edit.toml` | an edit list: changes to the game's stage NN | behaviour | [Stages of a mod](Mod-stages#the-edit-list) |
 | `srclvls/levelNN/sections.toml`, `<name>.look` beside it | sections for the game's stage NN | behaviour | [Course sections](Course-sections) |
 | `stages/<id>/stage.toml`, `cdat00c` | a stage of the mod: its manifest and its course (both needed) | behaviour | [Stages of a mod](Mod-stages) |
-| `stages/<id>/localdat`, `map.sq`, `sections.toml`, `<name>.look`, `tx0902.pcx` .. `tx0988.pcx` | the stage's settings, route map, sections, looks and own pictures (and `views.toml`, the stage editor's reference pictures, which the game never reads and the fingerprint leaves out) | behaviour | [Stages of a mod](Mod-stages) |
+| `stages/<id>/localdat`, `map.sq`, `sections.toml`, `<name>.look`, `tx0902.pcx` .. `tx0988.pcx` | the stage's settings, route map, sections, looks and own pictures | behaviour | [Stages of a mod](Mod-stages) |
 | `rallies/<id>.toml` | a rally | behaviour, of the rally only | [Rallies and cars](Mod-rallies-and-cars) |
 | `cars/<NN>.toml`, `cars/<id>.toml` | a changed car, a new car | behaviour | [Car files](Car-files) |
 | `assets.toml`, `models/`, `pictures/` | added models and pictures | behaviour | [Asset packs](Adding-models-and-pictures) |
 | a `.wasm` file a `[[programs]]` table names | a program | a course builder: behaviour; an interface program: neither | [Mod programs](Mod-programs) |
 | other files under `programs/` | data a program of the mod reads, and the documents of its editor modes | behaviour | [Editor modes](Program-editor-modes) |
 | the folder of a `[[files_if]]` table | files that stand for the mod's own while a setting has a value | as the file each stands for | [Settings and variants](Mod-settings) |
-| `stage_lines/...`, `*.views.toml` | what the stage editor keeps of its own work | see the page | [Stages of a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod) |
+| `stage_lines/...` | what the stage editor keeps of its own work (its reference pictures are not kept in a mod: `*.views.toml` is refused) | see the page | [Stages of a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod) |
 
 Not allowed:
 
