@@ -241,7 +241,9 @@ pub fn moved_text(moved: &Moved, moved_as: &str, kept_both: bool) -> String {
         ));
     }
     for (name, why) in &moved.unreadable {
-        text.push_str(&format!("; {name} could not be copied ({why})"));
+        text.push_str(&format!(
+            "; {name} not copied: {why} - choose the picture again (Choose...) to copy it"
+        ));
     }
     text
 }
@@ -391,7 +393,11 @@ mod tests {
         let text = moved_text(&moved, "references-from-mod.toml", true);
         assert!(text.contains("2 picture(s)"), "{text}");
         assert!(text.contains("references-from-mod.toml"), "{text}");
-        assert!(text.contains("gone.png could not be copied"), "{text}");
+        assert!(text.contains("gone.png not copied: not a file"), "{text}");
+        assert!(
+            text.contains("choose the picture again (Choose...)"),
+            "{text}"
+        );
     }
 
     #[test]

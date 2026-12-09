@@ -369,7 +369,7 @@ pub(super) fn resolve(editor: &Editor, path: &str) -> Result<PathBuf, String> {
         Ok(file)
     } else {
         Err(format!(
-            "{path} is not in this machine's reference folder (choose the picture again)"
+            "not copied: {path} - choose the picture again (Choose...) to copy it"
         ))
     }
 }

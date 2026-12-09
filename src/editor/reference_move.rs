@@ -19,8 +19,36 @@ pub(super) fn folder_for(mod_name: &str, place: &Slot) -> PathBuf {
     path
 }
 
+/// The picture file a path of an older list names, only when it lies inside the mod's own folder
+/// (a relative path with no `..`, no link leading out): what a move out of a mod may read by
+/// itself. Anything else, an absolute path above all, is never read without the player's choice.
+fn resolve_inside(mod_folder: &Path, path: &str) -> Result<PathBuf, &'static str> {
+    use std::path::Component;
+    const OUTSIDE: &str = "outside the mod's folder";
+    let relative = Path::new(path);
+    if !relative
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return Err(OUTSIDE);
+    }
+    let file = mod_folder.join(relative);
+    let (Ok(root), Ok(real)) = (mod_folder.canonicalize(), file.canonicalize()) else {
+        return Err("not a file inside the mod's folder");
+    };
+    if !real.starts_with(&root) {
+        return Err(OUTSIDE);
+    }
+    if real.is_file() {
+        Ok(real)
+    } else {
+        Err("not a file inside the mod's folder")
+    }
+}
+
 /// The picture file a path names, as given or else inside the mod's folder, and whether it lies
-/// inside the mod's folder.
+/// inside the mod's folder. Only for a picture the player chose.
+#[cfg(debug_ui)]
 pub(super) fn resolve_source(mod_folder: &Path, path: &str) -> Result<(PathBuf, bool), String> {
     let as_given = PathBuf::from(path);
     if as_given.is_file() {
@@ -72,8 +100,9 @@ fn read_list(file: &Path) -> std::io::Result<String> {
 
 /// The older list `old` (a file inside the mod at `mod_folder`) moved to `folder` with copies of its
 /// pictures, and taken out of the mod: the line that says what was done (also when it could not
-/// be), `None` when there is no such file. An own list already in the folder is never overwritten:
-/// the mod's is saved beside it. A picture that cannot be read is named and the rest still moves.
+/// be), `None` when there is no such file. Only pictures inside the mod's folder are copied; the
+/// others stay named in the list as not copied, for the player to choose again. An own list already in the folder is never overwritten:
+/// the mod's is saved beside it. The rest still moves.
 pub(super) fn move_old_list(old: &Path, folder: &Path, mod_folder: &Path) -> Option<String> {
     let text = match read_list(old) {
         Ok(text) => text,
@@ -104,11 +133,10 @@ pub(super) fn move_old_list(old: &Path, folder: &Path, mod_folder: &Path) -> Opt
     };
     let mut inside = Vec::new();
     let moved = move_list(&list, |source| {
-        let (file, in_mod) = resolve_source(mod_folder, source)?;
-        if in_mod {
-            inside.push(safe_name(source));
-        }
-        copy_into(folder, &file)
+        let file = resolve_inside(mod_folder, source).map_err(str::to_owned)?;
+        inside.push(safe_name(source));
+        // No path of any machine goes into a message.
+        copy_into(folder, &file).map_err(|_| "it could not be read".to_owned())
     });
     let written = moved
         .list
@@ -216,13 +244,18 @@ mod tests {
 
         let told = move_old_list(&old, &folder, &mod_folder).unwrap();
         assert!(!old.exists(), "the mod keeps no list");
-        assert!(told.contains("2 picture(s) copied"), "{told}");
-        assert!(told.contains("gone.png could not be copied"), "{told}");
-        assert!(told.contains("in_mod.png are still inside"), "{told}");
-        assert_eq!(
-            std::fs::read(folder.join("Outside_Map.png")).unwrap(),
-            b"outside"
+        assert!(told.contains("1 picture(s) copied"), "{told}");
+        assert!(told.contains("Outside_Map.png not copied"), "{told}");
+        assert!(told.contains("gone.png not copied"), "{told}");
+        assert!(
+            !told.contains(&root.to_string_lossy().into_owned()),
+            "{told}"
         );
+        assert!(
+            !folder.join("Outside_Map.png").exists(),
+            "outside files are not read"
+        );
+        assert!(told.contains("in_mod.png are still inside"), "{told}");
         assert_eq!(std::fs::read(folder.join("in_mod.png")).unwrap(), b"inside");
         let kept = std::fs::read_to_string(folder.join(LIST_FILE)).unwrap();
         assert!(
@@ -230,6 +263,7 @@ mod tests {
             "{kept}"
         );
         assert!(kept.contains("path = \"Outside_Map.png\""), "{kept}");
+        assert!(kept.contains("path = \"in_mod.png\""), "{kept}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -241,10 +275,9 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(LIST_FILE), "mine").unwrap();
         std::fs::write(folder.join("pic.png"), b"mine").unwrap();
-        let theirs = root.join("pic.png");
-        std::fs::write(&theirs, b"theirs").unwrap();
+        std::fs::write(mod_folder.join("pic.png"), b"theirs").unwrap();
         let old = mod_folder.join("views.toml");
-        std::fs::write(&old, list_text(&[&theirs.to_string_lossy()])).unwrap();
+        std::fs::write(&old, list_text(&["pic.png"])).unwrap();
 
         let told = move_old_list(&old, &folder, &mod_folder).unwrap();
         assert!(told.contains("references-from-mod.toml"), "{told}");
@@ -258,6 +291,49 @@ mod tests {
         assert!(!old.exists());
         // Nothing to move: no line.
         assert_eq!(move_old_list(&old, &folder, &mod_folder), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_path_leading_out_of_the_mod_is_never_read() {
+        let root = scratch("out");
+        let (mod_folder, folder) = (root.join("mod"), root.join("var"));
+        std::fs::create_dir_all(&mod_folder).unwrap();
+        std::fs::write(root.join("secret.png"), b"secret").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("secret.png"), mod_folder.join("link.png")).unwrap();
+        for path in [
+            root.join("secret.png").to_string_lossy().into_owned(),
+            "../secret.png".to_owned(),
+            "link.png".to_owned(),
+        ] {
+            let before = std::fs::read_dir(&folder).map(Iterator::count).unwrap_or(0);
+            let old = mod_folder.join("views.toml");
+            std::fs::write(&old, list_text(&[&path])).unwrap();
+            // `..` is refused by the list's own parse; a link and an absolute path by the move.
+            let told = move_old_list(&old, &folder, &mod_folder).unwrap();
+            let after = std::fs::read_dir(&folder).map(Iterator::count).unwrap_or(0);
+            if told.contains("left in the mod") {
+                assert!(old.exists(), "{told}");
+                std::fs::remove_file(&old).unwrap();
+                continue;
+            }
+            assert!(
+                told.contains("secret.png not copied") || told.contains("link.png not copied"),
+                "{told}"
+            );
+            assert!(told.contains("choose the picture again"), "{told}");
+            assert!(
+                !told.contains(&root.to_string_lossy().into_owned()),
+                "{told}"
+            );
+            // Only the list was written: no picture came with it.
+            assert!(!folder.join("secret.png").exists());
+            assert!(after <= before + 2, "{before} {after}");
+            let kept = std::fs::read_to_string(folder.join(LIST_FILE)).unwrap();
+            assert!(!kept.contains("../") && !kept.contains(&root.to_string_lossy().into_owned()));
+            std::fs::remove_file(folder.join(LIST_FILE)).ok();
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 
