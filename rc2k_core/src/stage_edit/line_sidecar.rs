@@ -153,6 +153,8 @@ mod tests {
             1,
             Spec::Wall(Wall {
                 texture: 3,
+                // Not snapped: the wall cuts the ground, so the line has faces taken away.
+                snap: false,
                 ..Wall::default()
             }),
         );

@@ -2493,6 +2493,11 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
                 }
             });
         }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "Make the chosen points corners: the line runs straight into and out of each. A wall that snaps to the ground's corners is always straight between its posts.",
+            );
+        }
         ui.same_line();
         if ui.button("Curves") {
             edit(editor, |l, s| {
@@ -2502,6 +2507,11 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
                     }
                 }
             });
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "Make the chosen points curves: the line bends smoothly through each (a wall that snaps to the ground's corners keeps to straight stretches and edges instead).",
+            );
         }
         ui.same_line();
     }
@@ -2523,6 +2533,13 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             })
         },
     );
+    if !none_fixed && ui.is_item_hovered() {
+        ui.tooltip_text(if road {
+            "Let the chosen points' heights go: the road's height is worked out again."
+        } else {
+            "Let the chosen points' fixed heights go: they stand on the ground again (the wall's foot follows the ground's height there)."
+        });
+    }
     if release {
         edit(editor, |l, s| {
             for &k in s.iter() {

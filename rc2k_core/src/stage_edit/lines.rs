@@ -1686,22 +1686,28 @@ fn build_wall_run(
             first,
             &mut made,
         );
-        if let Some(f) = followed.as_ref().filter(|f| f.loose > 0) {
-            made.notes.push(format!(
-                "{}: {} point(s) have no corner of the ground within {:.1} m or no edges to the next, the fence cuts the ground there",
-                line.label(),
-                f.loose,
-                f64::from(fence.reach) / MM
-            ));
-        }
-        if cut.faces == 0 {
+        if let Some(f) = followed.as_ref() {
+            let straight = f.on_edge.iter().skip(1).filter(|e| !**e).count();
+            if cut.faces == 0 {
+                made.notes.push(format!(
+                    "{} runs along no edge of the ground, so it is not solid (a snapped wall never cuts the ground; untick Snap to cut it)",
+                    line.label()
+                ));
+            } else if straight > 0 {
+                made.notes.push(format!(
+                    "{}: {straight} stretch(es) do not run along an edge of the ground and are not solid (a snapped wall never cuts the ground)",
+                    line.label()
+                ));
+            }
+        } else if cut.faces == 0 {
             made.notes.push(format!(
                 "{} crosses no ground face it may cut, so it is not solid",
                 line.label()
             ));
-        } else if cut.named > 0 {
+        }
+        if cut.faces > 0 && cut.named > 0 {
             made.notes.push(format!(
-                "{} face(s) cut for the wall are named by {} marker(s) as the ground they stand on; those name face 0 now",
+                "{} face(s) made again for the wall are named by {} marker(s) as the ground they stand on; those name face 0 now",
                 cut.faces, cut.named
             ));
         }
@@ -2507,6 +2513,41 @@ mod tests {
         l.spec = Spec::Wall(plain);
         let made = build_wall(&l, &plain, &ground, &image, &all, &none).unwrap();
         assert!(made.replaces.is_empty());
+    }
+
+    #[test]
+    fn a_snapped_solid_wall_never_cuts_the_ground() {
+        let image = ridge_ground(0.0);
+        let ground = Ground::new(&image, |_| true);
+        let none = std::collections::HashSet::new();
+        let Spec::Wall(base) = line(&[(0, 0)]).spec else {
+            unreachable!()
+        };
+        let wall = Wall {
+            snap: true,
+            solid: true,
+            ..base
+        };
+        // Across the faces, along no edge: the ground stays as it is and the wall says it is not solid.
+        let mut across = line(&[(1000, 0), (19_000, 0)]);
+        across.spec = Spec::Wall(wall);
+        let made = build_wall(&across, &wall, &ground, &image, &all, &none).unwrap();
+        assert!(made.replaces.is_empty(), "{:?}", made.replaces);
+        assert!(made.notes.iter().any(|n| n.contains("not solid")));
+        // Along the edge two faces share: they are made again the same, with the wall bits only.
+        let mut along = line(&[(10_000, -4000), (10_000, 4000)]);
+        along.spec = Spec::Wall(wall);
+        let made = build_wall(&along, &wall, &ground, &image, &all, &none).unwrap();
+        assert_eq!(made.replaces.len(), 2);
+        for &old in &made.replaces {
+            let corners: [u32; 4] = std::array::from_fn(|k| {
+                super::super::image::dword(&image.faces[old as usize], 4 + 4 * k)
+            });
+            assert!(
+                made.faces.iter().any(|f| f.points == corners),
+                "face {old} is not laid again with its own points"
+            );
+        }
     }
 
     /// The switches of the face of the ground made by `made` over `image` that has the place
