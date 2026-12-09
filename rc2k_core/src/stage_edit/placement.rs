@@ -49,6 +49,13 @@ fn order_for(want: impl Fn(usize) -> V2) -> Option<u8> {
     (0..8u8).find(|&o| (0..4).all(|k| picture_at(o, k) == want(k)))
 }
 
+/// The order that lays a picture on a face's corners listed as `listing` (corner `k` of the new
+/// listing is corner `listing[k]` of the old one) just as `order` laid it on the old listing, if
+/// one does.
+pub fn order_for_listing(order: u8, listing: [usize; 4]) -> Option<u8> {
+    order_for(|k| picture_at(order, listing[k]))
+}
+
 /// The order that lays the picture as `order` does with the picture turned the other way round
 /// along the face's `axis` (the corners of that axis' two ends change places).
 pub fn flipped(order: u8, axis: FaceAxis) -> u8 {

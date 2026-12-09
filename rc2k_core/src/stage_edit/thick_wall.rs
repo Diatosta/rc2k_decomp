@@ -104,6 +104,9 @@ pub enum Part {
 pub struct Block {
     pub points: Vec<Point>,
     pub faces: Vec<([usize; 4], Part)>,
+    /// The piece of the path (between two feet, counted from 0) each face belongs to: a side's or
+    /// the top's own, an end cap's the piece it closes.
+    pub pieces: Vec<usize>,
 }
 
 /// The block along `feet` (the places on the ground along the path, two or more) as high as the last
@@ -195,6 +198,7 @@ pub fn block(
                 ],
                 Part::Side(band),
             ));
+            block.pieces.push(k);
             block.faces.push((
                 [
                     right(k, band + 1),
@@ -204,11 +208,13 @@ pub fn block(
                 ],
                 Part::Side(band),
             ));
+            block.pieces.push(k);
         }
         block.faces.push((
             [left(k, n), left(k + 1, n), right(k, n), right(k + 1, n)],
             Part::Top,
         ));
+        block.pieces.push(k);
     }
     let last = feet.len() - 1;
     for band in 0..n {
@@ -222,6 +228,7 @@ pub fn block(
                 ],
                 Part::Cap(band),
             ));
+            block.pieces.push(k.min(last - 1));
         }
     }
     Ok(block)

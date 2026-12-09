@@ -26,6 +26,7 @@ use rc2k_core::mods::setting_values::Saved;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
 use rc2k_core::stage_edit::edits::EditList;
+use rc2k_core::stage_edit::wall_preset::PresetFile;
 
 /// The kinds of example a mark may name, with what each is read as.
 const KINDS: &[(&str, &str)] = &[
@@ -47,6 +48,10 @@ const KINDS: &[(&str, &str)] = &[
     ),
     ("values", "the players' `var/rc2k_mod_settings.toml`"),
     ("records", "the mods' records file, `var/rc2k_mods.toml`"),
+    (
+        "wall_presets",
+        "the stage editor's own wall presets, `var/rc2k_wall_presets.toml`",
+    ),
     (
         "toml",
         "a whole file no reader of `rc2k_core` owns: read as TOML",
@@ -165,6 +170,7 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "car" => CarFile::parse(example.arg("name")?, text).map(drop),
         "values" => Saved::parse(text).map(drop),
         "records" => RecordsFile::parse(text).map(drop),
+        "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
         "toml" => text
             .parse::<toml::Table>()
             .map(drop)

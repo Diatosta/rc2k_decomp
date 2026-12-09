@@ -95,6 +95,7 @@ mod thumbs;
 mod tool_ui;
 #[cfg(debug_ui)]
 mod views;
+mod wall_presets;
 
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;
