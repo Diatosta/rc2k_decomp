@@ -574,8 +574,9 @@ impl PresetFile {
         Ok(Self { presets })
     }
 
-    /// The file's text.
-    pub fn to_text(&self) -> String {
+    /// The file's text. An error is returned, never an empty text that would be written over the
+    /// player's file.
+    pub fn to_text(&self) -> Result<String, EditError> {
         let file = FileText {
             format: FORMAT,
             preset: self
@@ -601,9 +602,10 @@ impl PresetFile {
                 .collect(),
         };
         let mut text = String::from("# The stage editor's own wall presets (the Lines tool).\n");
-        // Serialising plain strings and numbers cannot fail.
-        text.push_str(&toml::to_string(&file).unwrap_or_default());
-        text
+        let body = toml::to_string(&file)
+            .map_err(|e| EditError::new(format!("the presets cannot be written as text: {e}")))?;
+        text.push_str(&body);
+        Ok(text)
     }
 
     /// `preset` kept (a new name). Refused when the name is taken, the file is full or the preset
@@ -950,7 +952,7 @@ mod tests {
         mirrored.stands = Stands::Left;
         mirrored.make = Make::Wall;
         file.add(mirrored).unwrap();
-        let text = file.to_text();
+        let text = file.to_text().unwrap();
         assert_eq!(PresetFile::parse(&text).unwrap(), file);
         for (bad, why) in [
             ("format = 2\n", "format 2"),

@@ -765,21 +765,23 @@ impl Profile {
 
 /// The road's height profile: the line's points that fix a height are its knots, and the first and
 /// last point are at the stage's flat height unless they fix one. A line with none fixed is flat.
-/// Points that fix a height at one place (the same way along) keep the last.
-fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
+/// Points that fix a height at one place (the same way along) keep the last. A point is where the
+/// centre line has it (`point_ways`: a bend with a radius at the middle of its arc), as for the
+/// sections and the fords; a point the centre line has no place for is refused.
+fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditError> {
     let base = f64::from(HEIGHT);
     let mut knots: Vec<(f64, f64)> = Vec::new();
     if points.iter().any(|p| p.height.is_some()) {
-        let mut vertex = 0;
+        let ways = point_ways(points, centre);
+        if ways.len() != points.len() {
+            return Err(EditError::new(format!(
+                "the road's heights cannot be placed: {} of its {} points are on its centre line",
+                ways.len(),
+                points.len()
+            )));
+        }
         let last = points.len() - 1;
-        for (n, p) in points.iter().enumerate() {
-            let place = p.metres();
-            while vertex < centre.poly.len() && centre.poly[vertex] != place {
-                vertex += 1;
-            }
-            let Some(&way) = centre.along.get(vertex) else {
-                break;
-            };
+        for (n, (p, way)) in points.iter().zip(ways).enumerate() {
             let height = match p.height {
                 Some(mm) => f64::from(mm) / MM,
                 None if n == 0 || n == last => base,
@@ -794,7 +796,7 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
     if knots.is_empty() {
         knots.push((0.0, base));
     }
-    Profile::new(knots)
+    Ok(Profile::new(knots))
 }
 
 /// The cuts across the road: the way along each, from the run-up's start to the run-out's end.
@@ -1017,7 +1019,7 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
         })
         .collect();
     let centre = Centre::of(&points)?;
-    let profile = profile_of(&points, &centre);
+    let profile = profile_of(&points, &centre).ok()?;
     let way = *point_ways(&points, &centre).get(k)?;
     let sections = Along::new(road, &section_ways(&points, &centre));
     Some(PointFacts {
@@ -1408,7 +1410,8 @@ impl Prep {
                 MOST_MITRE_TURN.to_degrees()
             )));
         }
-        let profile = profile_of(&points, &centre);
+        let profile = profile_of(&points, &centre)
+            .map_err(|e| EditError::new(format!("{label}: {}", e.0)))?;
         let fords = fords_of(&label, &points, &centre, &profile)?;
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
         let sections = Along::new(road, &section_ways(&points, &centre));
@@ -1988,7 +1991,16 @@ pub(super) fn lay(
             continue;
         }
         let layout = &layouts[i];
-        debug_assert_eq!(layout.looks.len(), layouts[i + 1].looks.len());
+        // The faces between two cuts pair the cuts' bands one to one: cuts that are laid with
+        // other numbers of bands cannot be joined, in any build.
+        if layout.looks.len() != layouts[i + 1].looks.len() {
+            return Err(EditError::new(format!(
+                "{label}: its cuts {i} and {} ({way:.1} m along it) have {} and {} bands and cannot be joined",
+                i + 1,
+                layout.looks.len(),
+                layouts[i + 1].looks.len()
+            )));
+        }
         for (band, &(look, what)) in layout.looks.iter().enumerate() {
             let at = |cut: usize, k: usize| (first_point[cut] + k) as u32;
             let mut corners = [
@@ -4300,6 +4312,30 @@ mod tests {
         let arc = centre.arcs[0];
         assert!(arc.from < at && at < arc.to);
         assert!((arc.to - arc.from - 10.0 * 100.0f64.to_radians()).abs() < 0.05);
+    }
+
+    /// A point with a bend radius is not a vertex of the centre line (the arc stands for it): its
+    /// height is at the middle of the arc, and the heights of the points after it are kept.
+    #[test]
+    fn a_height_on_a_rounded_point_and_the_heights_after_it_are_kept() {
+        let mut l = corner(100.0, Some(10.0));
+        l.points[4].height = Some(14_000);
+        l.points[5].height = Some(18_000);
+        let centre = Centre::of(&l.points).unwrap();
+        let profile = profile_of(&l.points, &centre).unwrap();
+        let ways = point_ways(&l.points, &centre);
+        assert!((profile.at(ways[0]) - f64::from(HEIGHT)).abs() < 1e-9);
+        assert!(
+            (profile.at(ways[4]) - 14.0).abs() < 1e-9,
+            "the rounded point"
+        );
+        assert!(
+            (profile.at(ways[5]) - 18.0).abs() < 1e-9,
+            "the point after it"
+        );
+        // The same is told of the point (the Lines panel's facts).
+        let facts = point_facts(&l, &settings(), 4).unwrap();
+        assert!((facts.height - 14.0).abs() < 1e-9, "{}", facts.height);
     }
 
     /// The owner's street: the main road runs east along `corner`'s legs and turns `turn` degrees at

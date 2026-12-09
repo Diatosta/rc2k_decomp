@@ -10,7 +10,7 @@
 //! between two such places that is shorter than `LEAST_PIECE` is left out too.
 
 use super::EditError;
-use super::lines::LinePoint;
+use super::lines::{LinePoint, MOST_POINTS};
 use super::road_line::{RoadSide, TieRoad};
 use serde::{Deserialize, Serialize};
 
@@ -111,9 +111,19 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str) -> Result<Tied, EditError> 
             "{label}: nothing of the stretch from {from:.1} m to {to:.1} m is left outside the mouths of the roads that meet its road and its fords: tie it along another stretch"
         )));
     }
-    let mut points: Vec<LinePoint> = Vec::new();
-    for (n, &(p, q)) in kept.iter().enumerate() {
-        let count = ((q - p) / STEP).ceil().max(1.0) as usize;
+    // A line holds so many points and no more: a tie that would make more is refused here, for the
+    // line could be saved and then not be read again.
+    let steps = |&(p, q): &(f64, f64)| ((q - p) / STEP).ceil().max(1.0) as usize;
+    let wanted: usize = kept.iter().map(|piece| steps(piece) + 1).sum();
+    if wanted > MOST_POINTS {
+        return Err(EditError::new(format!(
+            "{label}: tied from {from:.1} m to {to:.1} m along its road it would have {wanted} points, a line holds {MOST_POINTS}: tie it along a shorter stretch (two lines can share the road)"
+        )));
+    }
+    let mut points: Vec<LinePoint> = Vec::with_capacity(wanted);
+    for (n, piece) in kept.iter().enumerate() {
+        let (p, q) = *piece;
+        let count = steps(piece);
         for k in 0..=count {
             let way = p + (q - p) * k as f64 / count as f64;
             let at = road.place(tie.side, way, f64::from(tie.distance) / MM);
@@ -177,6 +187,35 @@ mod tests {
     fn worked(roads: &[(Line, Road)]) -> Vec<TieRoad> {
         let list: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
         tie_roads(&list).unwrap()
+    }
+
+    /// A tie along a road so long that the line would hold more points than a line may is refused:
+    /// the editor would save the line and then refuse to read its own file.
+    #[test]
+    fn a_tie_that_would_make_more_points_than_a_line_holds_is_refused() {
+        let roads = [along_x(1, 100, 13_000, true)];
+        let tied = worked(&roads);
+        let most = (MOST_POINTS - 1) as f64 * STEP;
+        let fits = Tie {
+            road: 1,
+            side: RoadSide::Left,
+            from: 0,
+            to: (most * MM) as i32,
+            distance: 2000,
+        };
+        assert_eq!(
+            retie(&fits, &tied[0], "wall").unwrap().points.len(),
+            MOST_POINTS
+        );
+        let long = Tie {
+            to: fits.to + 1000,
+            ..fits
+        };
+        let why = retie(&long, &tied[0], "wall").unwrap_err().0;
+        assert!(
+            why.contains("4097 points") && why.contains("shorter"),
+            "{why}"
+        );
     }
 
     #[test]

@@ -121,10 +121,10 @@ in the log (`fingerprint 3f9a...`). A replay or a saved game keeps it, and a hos
 
 | In the fingerprint (changes play) | Not in it (looks only) |
 | --- | --- |
-| Course files: `srclvls/`, `files/levels/`, everything in `stages/` (also a stage's pictures) | Pictures and screens (`.pcx`, `.png`, `.bun`) outside `stages/` and `pictures/` |
+| Course files: `srclvls/`, `files/levels/`, everything in `stages/` (also a stage's pictures), but for the editor's reference pictures | Pictures and screens (`.pcx`, `.png`, `.bun`) outside `stages/` and `pictures/` |
 | Car models (`files/b/*.ro3`) and scenery models (`files/a/`, `files/s/extr/`, `models/*.ro3`) | Sounds (`.wav`), tunes (`files/music/`), films, maps (`files/maps/`) |
 | Data files: everything else, including `rallies/*.toml`, `cars/*.toml`, `assets.toml` | Menu models (other `.ro3`), language files (`files/locale/`) |
-| The mod's course builders (`.wasm`) and the pictures of added assets (`pictures/`) | `mod.toml`, an interface program, `.lwo` and `.ro4` files |
+| The mod's course builders (`.wasm`) and the pictures of added assets (`pictures/`) | `mod.toml`, an interface program, `.lwo` and `.ro4` files, the stage editor's lists of reference pictures (`stages/<id>/views.toml`, `srclvls/level<NN>/cdat00c.views.toml`, `editor/<mode>/<target>.views.toml`) |
 | A setting that changes play (its declaration), and the files of a variant of it that change play | A setting that only picks looks files |
 
 So:
@@ -137,7 +137,8 @@ So:
   change, look in the folder again, and compare.
 
 An asset pack's models and pictures count as play, as above. Presentation is not play: a mod whose programs are all
-interface programs and that has nothing else that changes play has the fingerprint of its pictures alone.
+interface programs and that has nothing else that changes play has the fingerprint of a mod with no behaviour
+file, `cbf29ce484222325` (pictures are looks and are not hashed).
 
 ## 6. For program authors
 
@@ -205,7 +206,7 @@ For people who change the game.
 | A PNG screen with alpha, or over 800 x 600 | `the file <key> cannot be used: a PNG colour type the original takes for one byte a pixel` (or `a PNG picture of <w> x <h> pixels, and the game takes at most 800 x 600`) | Save it without alpha and at most 800 x 600. Only `tx<digits>.png` texture pictures may have alpha ([Replacement textures](Replacement-textures)). |
 | An asset pack's big picture that is a PNG with alpha | The same: a `.png` that is not named `tx<digits>.png` is looked at as a screen. | Save it without alpha. |
 | A file in `models/` or `pictures/` that `assets.toml` does not list | `assets.toml: the file <key> is in a folder for added models and pictures, and the list names no model or picture with it` | List it, or take it out. |
-| A file with an accent, a `:` or a trailing space in its name | `the file <path> has a character a game file name cannot have ...` | Plain letters, digits, space and `._-+=,()[]!#$&'@~`. (In a zip, such an entry is skipped and not refused: check the zip's list.) |
+| A file with an accent, a `:` or a trailing space in its name | `the file <path> has a character a game file name cannot have ...` | Plain letters, digits, space and `._-+=,()[]!#$&'@~`. (A zip with such an entry is refused the same way; only litter such as `.DS_Store` or `Thumbs.db` is left out.) |
 | Two files whose names differ in case | `the files <a> and <b> differ only in case: ...` | One name. |
 | A file under `var/` or `savedata/` | `the file <path> is in a folder of the player's own saves and settings, which a mod cannot replace` | A mod never holds them. |
 | The folder `mods/x` and the zip `mods/x.zip` both there | `both the folder x and the archive x.zip are there: ...` | Remove one. |
