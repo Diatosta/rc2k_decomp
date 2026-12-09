@@ -2009,6 +2009,8 @@ mod tests {
         let Spec::Wall(f) = line.spec else {
             unreachable!()
         };
+        // These tests are about the line's faces, not the snapping.
+        let f = super::super::lines::Wall { snap: false, ..f };
         build_wall(
             line,
             &f,

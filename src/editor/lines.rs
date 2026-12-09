@@ -362,6 +362,34 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 }
             }
         }
+        // A stretch of the line with no ground edges near it (or a point with no corner in reach):
+        // ringed in red, as Apply refuses it.
+        if let Some(follow) = follow {
+            for r in &follow.refused {
+                let (mut last, mut ring): (Option<Point>, Vec<[f64; 2]>) = (None, Vec::new());
+                if r.first == r.last {
+                    let c = 1.5;
+                    ring.extend([
+                        [r.from[0] - c, r.from[1] - c],
+                        [r.from[0] + c, r.from[1] - c],
+                        [r.from[0] + c, r.from[1] + c],
+                        [r.from[0] - c, r.from[1] + c],
+                        [r.from[0] - c, r.from[1] - c],
+                    ]);
+                } else {
+                    ring = resample(&[r.from, r.to], line_tool::DRAWN_STEP);
+                }
+                for p in ring {
+                    let here = line_tool::draped(&ground, p);
+                    if let Some(before) = last
+                        && let Some((a, b)) = screen.segment(before, here)
+                    {
+                        list.add_line(a, b, FLAGGED).thickness(5.0 * scale).build();
+                    }
+                    last = Some(here);
+                }
+            }
+        }
         // A line with gaps (a tied line is cut at the road's junctions and fords) is drawn run by run.
         let paths: Vec<Vec<[f64; 2]>> = if follow.is_some() {
             Vec::new()
@@ -1574,8 +1602,10 @@ fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         super::hint::tip(
             ui,
             "Each point goes to the nearest corner of the ground within the reach, and between two \
-             points the fence follows the ground's edges, so that it cuts no face. Shown in blue \
-             before Apply.",
+             points the wall always follows the ground's edges (the way nearest the line you drew, \
+             inside the reach each side of it), so that it cuts no face. Shown in blue before \
+             Apply; a stretch with no edges near it is ringed in red and Apply refuses it. Off, \
+             the wall is a straight line that cuts the ground faces it crosses.",
         );
     }
     if fence.snap
@@ -1964,9 +1994,19 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if ui.button("Corners") {
             edit(editor, |l, s| line_tool::set_smooth(l, s, false));
         }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "Make the chosen points corners: the line runs straight into and out of each. A wall that snaps to the ground's corners always runs straight along ground edges.",
+            );
+        }
         ui.same_line();
         if ui.button("Curves") {
             edit(editor, |l, s| line_tool::set_smooth(l, s, true));
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text(
+                "Make the chosen points curves: the line bends smoothly through each (a wall that snaps to the ground's corners keeps to the ground's edges instead).",
+            );
         }
         ui.same_line();
     }
@@ -1988,6 +2028,13 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             })
         },
     );
+    if !none_fixed && ui.is_item_hovered() {
+        ui.tooltip_text(if road {
+            "Let the chosen points' heights go: the road's height is worked out again."
+        } else {
+            "Let the chosen points' fixed heights go: they stand on the ground again (the wall's foot follows the ground's height there)."
+        });
+    }
     if release {
         edit(editor, |l, s| line_tool::set_height(l, s, None));
     }

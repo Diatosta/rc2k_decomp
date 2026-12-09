@@ -704,6 +704,10 @@ mod tests {
         let Spec::Wall(wall) = line.spec else {
             unreachable!()
         };
+        let wall = Wall {
+            snap: false,
+            ..wall
+        };
         let ground = Ground::new(&image, |_| true);
         let made = build_wall(&line, &wall, &ground, &image, &|_| false, &HashSet::new()).unwrap();
         session

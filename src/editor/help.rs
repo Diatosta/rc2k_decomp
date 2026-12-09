@@ -174,7 +174,7 @@ const TOPICS: [Topic; 20] = [
         name: "Lines",
         blocks: &[
             Block::Text(
-                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall follows the edges between points), by cutting the ground faces it crosses elsewhere.",
+                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused); with Snap off it cuts the ground faces it crosses.",
             ),
             Block::Bullets(&[
                 "The Item panel's \"The next click starts\" chooses what the next click starts: walls, poles or the road.",

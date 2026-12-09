@@ -309,7 +309,9 @@ const EDGE_REACH: f64 = 1.0e-4;
 /// that may be changed): along the edges the faces already have, where the line runs along them
 /// (`lines_snap`), the faces beside the edge are made again with the wall bits; the rest of the line
 /// cuts the faces it crosses. `route`, when the line has been made to follow the ground's edges
-/// (`lines_follow`), is its places, used in place of finding the edges along `path`. `made` gets the new faces and the faces replaced in `replaces`. The
+/// (`lines_follow`), is its places, used in place of finding the edges along `path`, and then no
+/// face is cut: only the faces beside an edge the line runs along are made again, the same but for
+/// the wall bit. `made` gets the new faces and the faces replaced in `replaces`. The
 /// pieces' new points are numbered from `first_point`. `named` holds the faces the markers of the
 /// course name.
 pub fn cut_ground(
@@ -328,7 +330,13 @@ pub fn cut_ground(
         Some(places) => split(places, image, &users, &on),
         None => snap(path, image, &users, &on),
     };
-    let runs: Vec<Slabs> = snapped.runs.iter().filter_map(|r| Slabs::of(r)).collect();
+    // A line that follows the ground (`route`) never cuts it: the stretches that are not on an edge
+    // stand on the ground as it is and are not solid.
+    let runs: Vec<Slabs> = if route.is_some() {
+        Vec::new()
+    } else {
+        snapped.runs.iter().filter_map(|r| Slabs::of(r)).collect()
+    };
     if runs.is_empty() && snapped.edges.is_empty() {
         return Cut::default();
     }

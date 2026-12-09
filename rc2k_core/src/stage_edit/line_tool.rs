@@ -1299,7 +1299,8 @@ mod tests {
         };
         let line = wall_line(snapped, &[(x + 300, z - 200), (x + 17_000, z + 8300)]);
         let made = wall_made(&image, &session, &line, &snapped).unwrap();
-        assert_eq!(pin(&made), (5, 7, 2, 0, 3_217_638_759));
+        // A snapped wall follows the ground's edges (nothing cut; the faces beside them are laid again).
+        assert_eq!(pin(&made), (8, 8, 5, 0, 13_581_527));
     }
 
     #[test]
