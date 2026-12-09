@@ -2664,7 +2664,7 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
          the corner's inside (0 for none); on the first point of a side road it rounds the corners \
          at the side road's mouth (each corner of the junction takes the radius of the road that \
          starts or ends there; between the main road's own legs, the corner's). Two side roads \
-         starting at one point, one each side, make a crossroads. Every wedge between two roads \
+         starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads \
          at the point needs at least 40 degrees.",
     );
 }

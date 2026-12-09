@@ -304,7 +304,7 @@ impl Patch {
 }
 
 /// What the roads' junctions make: the plan of each road, and which road is the host of which
-/// (`hosts[h][a]`: road `h` continues where road `a` ends or crosses it).
+/// (`hosts[h][a]`: road `h` continues where road `a` ends).
 #[derive(Clone, Debug)]
 pub(super) struct Junctions {
     pub plans: Vec<Plan>,
@@ -598,11 +598,11 @@ fn meetings(
                     let degrees = portable::atan2(sine, cosine).to_degrees();
                     if degrees < LEAST_ANGLE {
                         return Err(EditError::new(format!(
-                            "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0}",
+                            "{} meets {} at {:.0} degrees, {:.0} m along it: a junction needs at least {LEAST_ANGLE:.0} degrees (turn the road to leave at a wider angle)",
                             preps[arm].label,
                             preps[host].label,
-                            (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length),
-                            degrees
+                            degrees,
+                            (if host == i { wj } else { wi }).clamp(0.0, preps[arm].length)
                         )));
                     }
                     sine
@@ -614,14 +614,6 @@ fn meetings(
                         + claim(&preps[arm], way_arm.clamp(0.0, preps[arm].length)))
                         / sine
                 };
-                if zone > MOST_ZONE {
-                    return Err(EditError::new(format!(
-                        "{} meets {} {:.0} m along it so slantwise that the junction would take {zone:.0} m of road: the most is {MOST_ZONE:.0} m (meet at a wider angle or narrow the roads)",
-                        preps[arm].label,
-                        preps[host].label,
-                        way_arm.clamp(0.0, preps[arm].length),
-                    )));
-                }
                 // The same meeting found again along the way (a road that bends back).
                 if last.is_some_and(|(a, b)| (wi - a).abs() < zone && (wj - b).abs() < zone) {
                     continue;
@@ -656,6 +648,18 @@ pub(super) fn plan(
     let mut found = meetings(preps, main, ranges)?;
     let mut out = Junctions::none(n);
     hubs_of(preps, &mut found, ranges, &mut out)?;
+    // A junction laid by claims (not as a hub) takes a stretch of each road: not too long a one.
+    for m in found.iter().filter(|m| !m.hub) {
+        if m.zone > MOST_ZONE {
+            return Err(EditError::new(format!(
+                "{} meets {} {:.0} m along it so slantwise that the junction would take {:.0} m of road: the most is {MOST_ZONE:.0} m (meet at a wider angle or narrow the roads)",
+                preps[m.arm].label,
+                preps[m.host].label,
+                m.way_arm.clamp(0.0, preps[m.arm].length),
+                m.zone
+            )));
+        }
+    }
     // A ford is not laid where roads meet: its dip and its water would run into the junction.
     for m in &found {
         for (road, other, way) in [(m.host, m.arm, m.way_host), (m.arm, m.host, m.way_arm)] {
@@ -894,8 +898,9 @@ fn straight_for(prep: &Prep, way: f64, forward: bool, reach: f64, tangent: V2) -
 }
 
 /// The junctions laid as hubs (`road_hub`): every square corner of a road, with the roads that
-/// start or end at it, and every road that ends on another at a straight stretch of it (the others
-/// are laid by claims). Fills in the roads' plans, the hubs and the ranges the side roads are laid
+/// start or end at it, every road that crosses another (a crossroads: both roads split at the
+/// crossing, which must be straight for as far as the hub reaches, else refused), and every road
+/// that ends on another at a straight stretch of it (the others are laid by claims). Fills in the roads' plans, the hubs and the ranges the side roads are laid
 /// between, and marks the meetings they take.
 fn hubs_of(
     preps: &[Prep],
@@ -916,9 +921,6 @@ fn hubs_of(
         }
     }
     for (fi, m) in found.iter().enumerate() {
-        if !m.arm_ends {
-            continue;
-        }
         // A road that meets a square corner is not also met along the host's legs.
         if m.corner.is_none()
             && found
@@ -1000,15 +1002,32 @@ fn hubs_of(
                         arm.label, host.label
                     )));
                 }
+                if !m.arm_ends {
+                    return Err(EditError::new(format!(
+                        "{} crosses {} {:.0} m along it but not through its middle ({off:.1} m off): lay the road straight across",
+                        arm.label,
+                        host.label,
+                        g.way.clamp(0.0, host.length)
+                    )));
+                }
                 continue;
             }
-            let end = usize::from(way >= arm.length / 2.0);
-            let kerb = arm.mouth[end].unwrap_or(0.0);
-            legs.push(leg_spec(arm, m.arm, way, end == 0, t, kerb, true));
+            if m.arm_ends {
+                let end = usize::from(way >= arm.length / 2.0);
+                let kerb = arm.mouth[end].unwrap_or(0.0);
+                legs.push(leg_spec(arm, m.arm, way, end == 0, t, kerb, true));
+            } else {
+                // A road that goes on across is two legs of the hub, with the kerb radius of its
+                // first point as a side road has at its start.
+                let kerb = arm.mouth[0].unwrap_or(0.0);
+                legs.push(leg_spec(arm, m.arm, way, false, t, kerb, true));
+                legs.push(leg_spec(arm, m.arm, way, true, t, kerb, true));
+            }
         }
+        let crossing = g.arms.iter().any(|&fi| !found[fi].arm_ends);
         let hub = match Hub::solve(g.centre, legs, &host.label) {
             Ok(hub) => hub,
-            Err(e) if g.mitre.is_none() => {
+            Err(e) if g.mitre.is_none() && !crossing => {
                 let _ = e;
                 continue;
             }
@@ -1025,6 +1044,15 @@ fn hubs_of(
                     "{}: a square corner {:.0} m along it needs its roads straight for as far as it reaches, and {} is not straight for {:.0} m from it",
                     host.label,
                     g.way,
+                    crooked.map_or("a road", |(l, _)| preps[l.road].label.as_str()),
+                    crooked.map_or(0.0, |(_, z)| z.far)
+                )));
+            }
+            if crossing {
+                return Err(EditError::new(format!(
+                    "{}: a crossroads {:.0} m along it needs its roads straight for as far as it reaches, and {} is not straight for {:.0} m from it",
+                    host.label,
+                    g.way.clamp(0.0, host.length),
                     crooked.map_or("a road", |(l, _)| preps[l.road].label.as_str()),
                     crooked.map_or(0.0, |(_, z)| z.far)
                 )));
@@ -1046,26 +1074,62 @@ fn hubs_of(
                 slope: z.slope,
             });
         }
-        // The host's two legs: the stretch between their near mouths is the hub's.
-        let (near_back, near_forward) = (hub.zones[0].near, hub.zones[1].near);
-        out.plans[g.host]
-            .gaps
-            .push((g.way - near_back, g.way + near_forward));
+        // The host's two legs, and the two of a road that crosses: the stretch between their near
+        // mouths is the hub's. A side road's leg starts at its near mouth.
+        let mut roads: Vec<usize> = vec![g.host];
         for (leg, z) in hub.legs.iter().zip(&hub.zones).skip(2) {
+            let through = hub.legs.iter().filter(|l| l.road == leg.road).count() == 2;
             let range = &mut ranges[leg.road];
-            if leg.forward {
+            if through {
+                let (from, to) = if leg.forward {
+                    (leg.way + z.near, range.1)
+                } else {
+                    (range.0, leg.way - z.near)
+                };
+                if to - from < LEAST_LEG {
+                    return Err(EditError::new(format!(
+                        "{} is too short beyond the junction it crosses: its {:.0} m next to the junction belong to it",
+                        preps[leg.road].label, z.near
+                    )));
+                }
+            } else if leg.forward {
                 range.0 = range.0.max(leg.way + z.near);
             } else {
                 range.1 = range.1.min(leg.way - z.near);
             }
-            if range.1 - range.0 < LEAST_LEG {
+            if !through && range.1 - range.0 < LEAST_LEG {
                 return Err(EditError::new(format!(
                     "{} is too short for the junction it leaves: its first {:.0} m belong to the junction",
                     preps[leg.road].label, z.near
                 )));
             }
+            if !roads.contains(&leg.road) {
+                roads.push(leg.road);
+            }
         }
-        for road in std::iter::once(g.host).chain(hub.legs.iter().skip(2).map(|l| l.road)) {
+        for &road in &roads {
+            let (back, forward) = hub
+                .legs
+                .iter()
+                .zip(&hub.zones)
+                .filter(|(l, _)| l.road == road)
+                .fold((None, None), |(b, f), (l, z)| {
+                    if l.forward {
+                        (b, Some(z.near))
+                    } else {
+                        (Some(z.near), f)
+                    }
+                });
+            if let (Some(back), Some(forward)) = (back, forward) {
+                let way = hub
+                    .legs
+                    .iter()
+                    .find(|l| l.road == road)
+                    .map_or(0.0, |l| l.way);
+                out.plans[road].gaps.push((way - back, way + forward));
+            }
+        }
+        for &road in &roads {
             // What the junction takes of a road, for what is tied to it (a wall stops short of it).
             let way = hub
                 .legs
@@ -2673,7 +2737,7 @@ mod tests {
             (200.3, 5.3),
             (400.3, -60.3),
             (400.3, 60.3),
-            (400.3, 0.3),
+            (400.3, 0.2),
         ] {
             assert_eq!(covering(&built, Band::Road, x, z), 1, "{x}, {z}");
         }
@@ -2685,14 +2749,14 @@ mod tests {
         let roads = [
             main_road(),
             line(2, &[(300, 150), (300, -150)], false),
-            line(3, &[(380, 60), (302, 60)], false),
+            line(3, &[(380, 110), (302, 110)], false),
         ];
         let built = stage(&roads).unwrap();
         assert_eq!(course_problem(&built.image.pack()), None);
         for x in [360.3, 330.3, 312.3, 306.3, 303.3] {
-            assert_eq!(covering(&built, Band::Road, x, 60.3), 1, "x = {x}");
+            assert_eq!(covering(&built, Band::Road, x, 110.3), 1, "x = {x}");
         }
-        assert_eq!(covering(&built, Band::Road, 300.4, 60.2), 1);
+        assert_eq!(covering(&built, Band::Road, 300.4, 110.2), 1);
         assert_eq!(cracks(&built, Band::Road), 0);
     }
 
