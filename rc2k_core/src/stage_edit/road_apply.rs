@@ -1,0 +1,853 @@
+//! Apply of a road line: the stage is made again from its road lines (the main road and the
+//! secondary roads joined to it), and what the player did by hand since the roads were last made is
+//! laid on the new stage. In named steps: which road lines are laid (`roads_to_lay`), their looks
+//! turned for the stage (`turned_now`, `turned_before`), the stage built, what of the old stage is the
+//! player's work (`hand_work`), the sculpted ground and the hand work carried over (`carry_sculpt`,
+//! `carry_hand_work`), then the course file (`course_file`), the lines as they are kept beside it
+//! (`retied`, `marked_built`) and what is told (`message`). `lay` runs the steps up to the built
+//! stage, `finish` the rest once the stage's extras are known.
+
+use super::edits::EditList;
+use super::image::{CourseImage, UNIT};
+use super::line_sidecar::{self, Sidecar};
+use super::lines::{Line, RoadMade, Spec};
+use super::lines_tie::retie;
+use super::look::Look;
+use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
+use super::road_carry::{self, Carried};
+use super::road_line::{self, Built, Road};
+use super::road_looks::Textures;
+use super::session::Session;
+use super::{check, sculpt};
+use crate::race::extended_course::Extras;
+use crate::race::loading::FIRST_PART;
+use std::collections::HashSet;
+
+/// Why a road line is not applied on a stage the editor did not make from nothing.
+pub const NOT_MADE_HERE: &str =
+    "a road line rebuilds a stage made with New stage, and this one is not";
+/// Why road lines with no main road among them are not applied.
+pub const NO_MAIN_ROAD: &str =
+    "the stage has no main road: choose which road line is the main road";
+
+/// The stage's road lines among `lines`: the main road and the secondary roads.
+pub fn road_lines(lines: &[Line]) -> Vec<&Line> {
+    lines
+        .iter()
+        .filter(|l| matches!(l.spec, Spec::Road(_)))
+        .collect()
+}
+
+/// The road lines an Apply of line `applied` lays, and how many wait: the stage's roads are laid
+/// together, and a road line with no road yet (fewer than two points) waits, unless it is the one
+/// applied.
+pub fn roads_to_lay(lines: &[Line], applied: u32) -> (Vec<Line>, usize) {
+    let all = road_lines(lines);
+    let roads: Vec<Line> = all
+        .iter()
+        .filter(|l| l.id == applied || l.points.len() >= 2)
+        .map(|&l| l.clone())
+        .collect();
+    let waiting = all.len() - roads.len();
+    (roads, waiting)
+}
+
+/// The main road among `roads`, with its settings.
+pub fn main_road(roads: &[Line]) -> Option<(&Line, Road)> {
+    roads.iter().find_map(|l| match l.spec {
+        Spec::Road(r) if r.main => Some((l, r)),
+        _ => None,
+    })
+}
+
+/// The roads as they are laid now: each line with its sections' road looks turned and its road's
+/// own turned; on a stage with several roads the ground and verge are laid from above.
+pub fn turned_now(roads: &[Line], textures: &mut Textures) -> Vec<(Line, Road)> {
+    let several = roads.len() > 1;
+    roads
+        .iter()
+        .filter_map(|l| {
+            let Spec::Road(r) = l.spec else {
+                return None;
+            };
+            let turned = Line {
+                points: textures.turned_points(&l.points),
+                ..l.clone()
+            };
+            let turned_r = textures.turned_road(r);
+            let turned_r = if several {
+                textures.laid_from_above(turned_r)
+            } else {
+                turned_r
+            };
+            Some((turned, turned_r))
+        })
+        .collect()
+}
+
+/// The roads as the road lines made them last time (the lines never built are left out): the zero
+/// of what was sculpted and done by hand since.
+pub fn turned_before(roads: &[Line], textures: &mut Textures) -> Vec<(Line, Road)> {
+    roads
+        .iter()
+        .filter_map(|l| {
+            let was = l.built_from.as_ref()?;
+            let turned = Line {
+                points: textures.turned_points(&was.points),
+                ..l.clone()
+            };
+            Some((turned, textures.turned_road(was.road)))
+        })
+        .collect()
+}
+
+/// The flat stage a stage made with New stage was, found from the looks and the length of the stage
+/// as it is: what the road line's first Apply tells hand work from.
+pub fn flat_reference(image: &CourseImage) -> Option<CourseImage> {
+    let (road, ground) = new_stage::looks_of(image)?;
+    let route = check::route(image, super::image::CHAIN).len();
+    let span = route.checked_sub(RUN_UP + RUN_OUT + 1)?;
+    new_stage::flat(FlatSpec { road, ground, span }).ok()
+}
+
+/// What of the old stage is not the stage as the player left it, as a test of a face's number:
+/// faces taken away (not those a line cut: the line makes them again) and faces the lines made.
+pub fn hand_work(session: &Session) -> impl Fn(u32) -> bool + '_ {
+    let made_by_lines: HashSet<u32> = session
+        .lines()
+        .iter()
+        .flat_map(|l| l.owned.iter().map(|o| o.face))
+        .collect();
+    let cut: HashSet<u32> = session
+        .lines()
+        .iter()
+        .flat_map(|l| l.replaced.iter().copied())
+        .collect();
+    move |f: u32| made_by_lines.contains(&f) || (session.is_removed(f) && !cut.contains(&f))
+}
+
+/// The stage the roads made before, as the carrying steps need it.
+pub struct Before {
+    /// The stage the road lines made last time, when the main road was made by one and its roads
+    /// can still be built.
+    pub built: Option<CourseImage>,
+    /// What hand work is told from: `built`, else the flat stage of the stage's looks.
+    pub reference: Option<CourseImage>,
+    /// The look the old stage's ground was made with.
+    pub ground: Option<Look>,
+}
+
+/// The stage before this Apply: what `was` (the roads as made last time) built when the main road
+/// (made from `was_main` last time) was made by a road line, the flat stage otherwise.
+pub fn before(image: &CourseImage, was: &[(Line, Road)], was_main: Option<Road>) -> Before {
+    let built = if was_main.is_some() {
+        let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
+        road_line::build_stage(&refs).ok().map(|b| b.image)
+    } else {
+        None
+    };
+    let ground = was_main
+        .map(|was| was.from_above.map_or(was.ground, |a| a.0))
+        .or_else(|| new_stage::looks_of(image).map(|(_, ground)| ground));
+    let reference = built.clone().or_else(|| flat_reference(image));
+    Before {
+        built,
+        reference,
+        ground,
+    }
+}
+
+/// The ground sculpted since the stage was made is laid over the new ground of `new`: how many
+/// points were carried. The faces of the road's ground look are the ground, whatever look the player
+/// gave them since; a road with the ground's look for its road itself cannot be told apart from it,
+/// and is made flat.
+pub fn carry_sculpt(
+    image: &CourseImage,
+    skip: &dyn Fn(u32) -> bool,
+    before: &Before,
+    road: &Road,
+    new_ground: &Look,
+    new: &mut CourseImage,
+) -> usize {
+    if road.ground == road.road {
+        return 0;
+    }
+    let ground_faces = match (&before.reference, before.ground) {
+        (Some(reference), Some(old_ground)) => {
+            Some(road_carry::ground_faces(image, skip, reference, old_ground))
+        }
+        _ => None,
+    };
+    let old_look = before.ground.unwrap_or(road.ground);
+    let is_old_ground = |f: u32| match &ground_faces {
+        Some(faces) if !faces.is_empty() => faces.contains(&f),
+        _ => image
+            .faces
+            .get(f as usize)
+            .is_some_and(|face| Look::of(face) == old_look),
+    };
+    sculpt::carry_heights(
+        image,
+        &is_old_ground,
+        before.built.as_ref(),
+        &old_look,
+        new,
+        new_ground,
+        HEIGHT * UNIT,
+    )
+}
+
+/// The player's hand work on the old stage laid on `new`; with nothing to tell it from, nothing is
+/// carried and the result says the stage is unfit.
+pub fn carry_hand_work(
+    image: &CourseImage,
+    skip: &dyn Fn(u32) -> bool,
+    before: &Before,
+    new_ground: Look,
+    new: &mut CourseImage,
+) -> Carried {
+    match (&before.reference, before.ground) {
+        (Some(reference), Some(old_ground)) => {
+            road_carry::carry_work(image, skip, reference, (old_ground, new_ground), new)
+        }
+        _ => Carried {
+            unfit: true,
+            ..Carried::default()
+        },
+    }
+}
+
+/// The stage a road line's Apply made, before it is a course file.
+pub struct Laid {
+    /// The road lines laid, as the stage holds them.
+    pub roads: Vec<Line>,
+    /// The same with their looks as they were laid.
+    pub now: Vec<(Line, Road)>,
+    /// Road lines with no road yet, left out.
+    pub waiting: usize,
+    /// The new stage, with the sculpted ground and the hand work on it.
+    pub built: Built,
+    /// Points of the sculpted ground carried over.
+    pub sculpted: usize,
+    pub carried: Carried,
+}
+
+/// The stage of `image` and `session` made again for an Apply of road line `applied`: the roads
+/// laid, the sculpted ground and the hand work carried over. The textures the looks need are added to
+/// `textures` (also when the roads are refused). Refused with the reason.
+pub fn lay(
+    image: &CourseImage,
+    session: &Session,
+    textures: &mut Textures,
+    applied: u32,
+) -> Result<Laid, String> {
+    if !new_stage::made_here(image) {
+        return Err(NOT_MADE_HERE.to_owned());
+    }
+    let (roads, waiting) = roads_to_lay(session.lines(), applied);
+    let Some((main_line, road)) = main_road(&roads) else {
+        return Err(NO_MAIN_ROAD.to_owned());
+    };
+    let was_main = main_line.built_from.as_ref().map(|was| was.road);
+    let now = turned_now(&roads, textures);
+    let new_ground = if roads.len() > 1 {
+        textures.above_look(road.ground)
+    } else {
+        road.ground
+    };
+    let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
+    let mut built = road_line::build_stage(&for_build).map_err(|e| e.0)?;
+    let was = turned_before(&roads, textures);
+    let before = before(image, &was, was_main);
+    let skip = hand_work(session);
+    let sculpted = carry_sculpt(image, &skip, &before, &road, &new_ground, &mut built.image);
+    let carried = carry_hand_work(image, &skip, &before, new_ground, &mut built.image);
+    Ok(Laid {
+        roads,
+        now,
+        waiting,
+        built,
+        sculpted,
+        carried,
+    })
+}
+
+/// The course file of the new stage; refused when it is larger than the game's room for a course
+/// (`label` names the line applied).
+pub fn course_file(built: &Built, extras: &Extras, label: &str) -> Result<Vec<u8>, String> {
+    let file = built.image.to_file(extras).map_err(|e| e.0)?;
+    if file.len() > FIRST_PART {
+        return Err(format!(
+            "{label} makes a course of {} bytes, the game's room for a course is {FIRST_PART}: shorten the road or space its bends out",
+            file.len(),
+        ));
+    }
+    Ok(file)
+}
+
+/// `lines` with the lines tied to a road laid along it as it is now (cut at the junctions and
+/// fords), and what is to be told; a line whose road is not among `now` stays where it is.
+pub fn retied(
+    mut lines: Vec<Line>,
+    now: &[(Line, Road)],
+) -> Result<(Vec<Line>, Vec<String>), String> {
+    let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
+    let worked = road_line::tie_roads(&for_build).map_err(|e| e.0)?;
+    let mut told: Vec<String> = Vec::new();
+    for l in &mut lines {
+        let Some(tie) = l.tie else { continue };
+        let Some(at) = now.iter().position(|(r, _)| r.id == tie.road) else {
+            told.push(format!(
+                "{}: its road line is gone, it stays where it is",
+                l.label()
+            ));
+            continue;
+        };
+        let tied = retie(&tie, &worked[at], &l.label()).map_err(|e| e.0)?;
+        l.points = tied.points;
+        told.extend(tied.notes);
+    }
+    Ok((lines, told))
+}
+
+/// `lines` as they are on the new stage: none has made anything there yet, and the road lines laid
+/// (`roads`) are built, each remembering the points and settings it was made from.
+pub fn marked_built(lines: &mut [Line], roads: &[Line]) {
+    for l in lines {
+        l.owned.clear();
+        l.replaced.clear();
+        l.made_for = None;
+        if let Spec::Road(r) = l.spec
+            && roads.iter().any(|b| b.id == l.id)
+        {
+            l.made_for = Some(l.fingerprint());
+            l.built_from = Some(RoadMade {
+                points: l.points.clone(),
+                road: r,
+            });
+        }
+    }
+}
+
+/// The new stage as the editor goes on from it.
+pub struct Finished {
+    /// The course file.
+    pub file: Vec<u8>,
+    /// The lines kept beside it.
+    pub side: Option<Sidecar>,
+    /// The lines that are not roads: they stood on the ground replaced and are applied again.
+    pub others: Vec<u32>,
+    /// What the tied lines have to tell.
+    pub told: Vec<String>,
+}
+
+/// The stage `laid` as a course file with the lines `lines` (the stage's, as they were) beside it.
+/// `stage` is the game's stage the course is of, `extras` what the course carries, `label` the name
+/// of the line applied.
+pub fn finish(
+    laid: &Laid,
+    lines: &[Line],
+    stage: u32,
+    extras: &Extras,
+    label: &str,
+) -> Result<Finished, String> {
+    let file = course_file(&laid.built, extras, label)?;
+    let others: Vec<u32> = lines
+        .iter()
+        .filter(|l| !matches!(l.spec, Spec::Road(_)))
+        .map(|l| l.id)
+        .collect();
+    let (mut lines, told) = retied(lines.to_vec(), &laid.now)?;
+    marked_built(&mut lines, &laid.roads);
+    let mut list = EditList::new(stage);
+    list.lines = lines;
+    let side = line_sidecar::make(&laid.built.image, &list, extras, &file).map_err(|e| e.0)?;
+    Ok(Finished {
+        file,
+        side,
+        others,
+        told,
+    })
+}
+
+/// What an Apply of the road line named `label` says when it is done.
+pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
+    let note = if finished.others.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; the stage's other {} line(s) are applied again on the new ground",
+            finished.others.len()
+        )
+    };
+    let note = if laid.waiting > 0 {
+        format!(
+            "{note}; {} road line(s) with no road yet were left out",
+            laid.waiting
+        )
+    } else {
+        note
+    };
+    let tied = if finished.told.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", finished.told.join("; "))
+    };
+    let sculpt = if laid.sculpted == 0 {
+        String::new()
+    } else {
+        format!(
+            "; {} point(s) of the sculpted ground carried over",
+            laid.sculpted
+        )
+    };
+    let kept = if laid.carried.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", laid.carried.summary())
+    };
+    format!(
+        "{label} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{tied}{sculpt}{kept} (Ctrl+Z takes it back)",
+        laid.built.length, laid.built.span, laid.built.splits
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::edits::Base;
+    use super::super::image::is_drawn;
+    use super::super::lines::{Ground, LinePoint, Wall, build_wall};
+    use super::*;
+    use crate::race::extended_course::ExtraTexture;
+    use crate::race::faces::BYTE_TEXTURES;
+
+    const STAGE: u32 = 3;
+
+    fn look(texture: u16) -> Look {
+        Look {
+            kind: 4,
+            texture,
+            ..Look::default()
+        }
+    }
+
+    fn settings(main: bool) -> Road {
+        Road {
+            road: look(0x44),
+            verge: look(0x50),
+            ground: look(0x57),
+            main,
+            ..Road::default()
+        }
+    }
+
+    fn road_line(id: u32, main: bool, metres: &[(i32, i32)]) -> Line {
+        let mut line = Line::new(id, Spec::Road(settings(main)));
+        line.points = metres
+            .iter()
+            .map(|&(x, z)| LinePoint::new(x * 1000, z * 1000))
+            .collect();
+        line
+    }
+
+    /// A main road of gentle curves with one bend of radius 30 m.
+    fn curved() -> Line {
+        let mut line = road_line(
+            1,
+            true,
+            &[
+                (0, 0),
+                (80, 20),
+                (160, 0),
+                (240, 0),
+                (320, 0),
+                (400, 0),
+                (400, 120),
+            ],
+        );
+        line.points[5].radius = Some(30_000);
+        line
+    }
+
+    /// A straight main road east with a square corner at (320, 0) turning north.
+    fn cornered() -> Line {
+        let mut line = road_line(
+            1,
+            true,
+            &[
+                (0, 0),
+                (80, 0),
+                (160, 0),
+                (240, 0),
+                (320, 0),
+                (320, 80),
+                (320, 160),
+            ],
+        );
+        line.points[4].corner = Some(2000);
+        line
+    }
+
+    /// A side road leaving the main road's point (160, 0) to the south: a T.
+    fn tee(id: u32) -> Line {
+        let mut line = road_line(id, false, &[(160, 0), (160, -70)]);
+        line.points[0].corner = Some(3000);
+        line
+    }
+
+    /// A side road across the main road at (240, 0): crossroads.
+    fn across(id: u32) -> Line {
+        road_line(id, false, &[(240, -70), (240, 0), (240, 70)])
+    }
+
+    fn fence(id: u32) -> Line {
+        let mut line = Line::new(
+            id,
+            Spec::Wall(Wall {
+                texture: 0x50,
+                ..Wall::default()
+            }),
+        );
+        line.points = vec![
+            LinePoint::new(60_000, 30_000),
+            LinePoint::new(90_000, 34_000),
+        ];
+        line
+    }
+
+    /// A flat stage as New stage makes it, holding `lines` (none built).
+    fn stage(lines: Vec<Line>) -> (CourseImage, Session) {
+        let mut image = new_stage::flat(FlatSpec {
+            road: look(0x44),
+            ground: look(0x57),
+            span: 40,
+        })
+        .unwrap();
+        let mut session = Session::new(EditList::new(STAGE), Base::of(&image));
+        session.set_lines(&mut image, lines);
+        (image, session)
+    }
+
+    /// What an Apply made, in numbers.
+    #[derive(Debug, PartialEq)]
+    struct Pin {
+        bytes: usize,
+        check: u32,
+        message: String,
+    }
+
+    struct Applied {
+        laid: Laid,
+        finished: Finished,
+        extras: Vec<ExtraTexture>,
+        pin: Pin,
+    }
+
+    fn apply_with(
+        image: &CourseImage,
+        session: &Session,
+        records: &[(u16, [u8; 0x80])],
+        extras: Vec<ExtraTexture>,
+        id: u32,
+    ) -> Result<Applied, String> {
+        let mut base = vec![0u32; BYTE_TEXTURES];
+        for (n, kind) in base.iter_mut().enumerate() {
+            *kind = 1000 + n as u32;
+        }
+        let mut extras = extras;
+        let mut textures = Textures {
+            records,
+            base: &base,
+            extras: &mut extras,
+            listed: &[],
+        };
+        let laid = lay(image, session, &mut textures, id)?;
+        let label = session.line(id).map(Line::label).unwrap_or_default();
+        let carried = Extras {
+            textures: extras.clone(),
+            ..Extras::default()
+        };
+        let finished = finish(&laid, session.lines(), STAGE, &carried, &label)?;
+        let pin = Pin {
+            bytes: finished.file.len(),
+            check: line_sidecar::check_number(&finished.file),
+            message: message(&label, &laid, &finished),
+        };
+        Ok(Applied {
+            laid,
+            finished,
+            extras,
+            pin,
+        })
+    }
+
+    fn apply(image: &CourseImage, session: &Session, id: u32) -> Result<Applied, String> {
+        apply_with(image, session, &[], Vec::new(), id)
+    }
+
+    /// The editor going on from an Apply: the course without what the lines made, and the session.
+    fn go_on(applied: &Applied) -> (CourseImage, Session) {
+        let side = applied.finished.side.as_ref().expect("lines beside it");
+        let (mut image, _, list) = line_sidecar::open(side, &applied.finished.file).unwrap();
+        let base = Base::of(&image);
+        list.apply_keeping_removed(&mut image).unwrap();
+        (image, Session::new(list, base))
+    }
+
+    #[test]
+    fn a_stage_not_made_here_and_one_with_no_main_road_are_refused() {
+        let (image, session) = stage(vec![road_line(1, false, &[(0, 0), (100, 0)])]);
+        assert_eq!(apply(&image, &session, 1).err().unwrap(), NO_MAIN_ROAD);
+        let other = super::super::image::tests::straight(6, 10, 10);
+        let session = Session::new(EditList::new(STAGE), Base::of(&other));
+        assert_eq!(apply(&other, &session, 1).err().unwrap(), NOT_MADE_HERE);
+    }
+
+    #[test]
+    fn a_road_line_with_no_road_yet_waits_unless_it_is_the_one_applied() {
+        let lines = vec![
+            curved(),
+            road_line(2, false, &[(160, 0)]),
+            road_line(3, false, &[]),
+            fence(4),
+        ];
+        let (roads, waiting) = roads_to_lay(&lines, 1);
+        assert_eq!(roads.iter().map(|l| l.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(waiting, 2);
+        let (roads, waiting) = roads_to_lay(&lines, 2);
+        assert_eq!(roads.iter().map(|l| l.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(waiting, 1);
+        assert_eq!(
+            main_road(&roads).map(|(l, r)| (l.id, r.main)),
+            Some((1, true))
+        );
+        assert_eq!(road_lines(&lines).len(), 3);
+    }
+
+    #[test]
+    fn a_curved_road_with_a_bend_radius_is_made_as_it_was() {
+        let (image, session) = stage(vec![curved()]);
+        let applied = apply(&image, &session, 1).unwrap();
+        assert_eq!(
+            applied.pin,
+            Pin {
+                bytes: 58344,
+                check: 1_758_677_558,
+                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s) (Ctrl+Z takes it back)".to_owned(),
+            }
+        );
+        assert_eq!(applied.laid.sculpted, 0);
+        assert!(
+            applied.laid.carried.is_empty(),
+            "{:?}",
+            applied.laid.carried
+        );
+        assert!(applied.finished.others.is_empty());
+        // The line is built and remembers what it was made from.
+        let (_, session) = go_on(&applied);
+        let line = session.line(1).unwrap();
+        assert!(line.is_built());
+        assert_eq!(
+            line.built_from.as_ref().map(|m| m.points.clone()),
+            Some(curved().points)
+        );
+    }
+
+    #[test]
+    fn a_square_corner_a_t_and_crossroads_are_made_as_they_were() {
+        let (image, session) = stage(vec![cornered(), tee(2), across(3), fence(4)]);
+        let applied = apply(&image, &session, 1).unwrap();
+        assert_eq!(
+            applied.pin,
+            Pin {
+                bytes: 83784,
+                check: 593_210_903,
+                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
+            }
+        );
+        assert_eq!(applied.finished.others, vec![4]);
+        // Several roads: every road laid has its ground and verge named as laid from above.
+        assert!(applied.laid.now.iter().all(|(_, r)| r.from_above.is_some()));
+        // The fence made nothing yet on the new stage, the roads are built.
+        let (_, session) = go_on(&applied);
+        assert!(!session.line(4).unwrap().is_built());
+        assert!(
+            [1, 2, 3]
+                .iter()
+                .all(|&id| session.line(id).unwrap().is_built())
+        );
+    }
+
+    #[test]
+    fn a_road_left_out_is_told_and_stays_unbuilt() {
+        let (image, session) = stage(vec![curved(), road_line(2, false, &[(160, 0)])]);
+        let applied = apply(&image, &session, 1).unwrap();
+        assert!(
+            applied
+                .pin
+                .message
+                .contains("; 1 road line(s) with no road yet were left out"),
+            "{}",
+            applied.pin.message
+        );
+        let (_, session) = go_on(&applied);
+        assert!(session.line(2).unwrap().built_from.is_none());
+    }
+
+    #[test]
+    fn hand_work_and_a_fence_are_carried_to_the_stage_made_again() {
+        let (image, session) = stage(vec![curved(), fence(2)]);
+        let first = apply(&image, &session, 1).unwrap();
+        let (mut image, mut session) = go_on(&first);
+        // The fence is applied again on the new ground, as the editor does after the Apply.
+        let line = session.line(2).unwrap().clone();
+        let Spec::Wall(wall) = line.spec else {
+            unreachable!()
+        };
+        let ground = Ground::new(&image, |_| true);
+        let made = build_wall(&line, &wall, &ground, &image, &|_| false, &HashSet::new()).unwrap();
+        session
+            .apply_line(&mut image, 2, &made, &Extras::default())
+            .unwrap();
+        // By hand: a ground face far from the road takes another picture, one is taken away.
+        let ground_look = look(0x57);
+        let far: Vec<u32> = image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| {
+                is_drawn(f)
+                    && Look::of(f) == ground_look
+                    && image.corners(f).iter().all(|p| {
+                        let x = f64::from(p[0]) / f64::from(UNIT);
+                        (100.0..140.0).contains(&x)
+                    })
+            })
+            .map(|(n, _)| n as u32)
+            .collect();
+        assert!(far.len() >= 2, "{}", far.len());
+        session
+            .change_looks(&mut image, &[far[0]], |l| Look { texture: 0x58, ..l })
+            .unwrap();
+        session.remove(&mut image, far[1]).unwrap();
+        // The road changes (a point moved) and is applied again.
+        let mut lines = session.lines().to_vec();
+        lines[0].points[1].z = 30_000;
+        session.set_lines(&mut image, lines);
+        let again = apply(&image, &session, 1).unwrap();
+        assert_eq!(
+            again.pin,
+            Pin {
+                bytes: 59008,
+                check: 3_366_377_708,
+                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
+            }
+        );
+        assert!(!again.laid.carried.unfit);
+        assert_eq!(
+            (again.laid.carried.looks, again.laid.carried.removed),
+            (1, 1)
+        );
+        // What the fence made is not the player's work: it is not carried, the fence is built again.
+        assert_eq!(again.laid.carried.faces, 0);
+        assert_eq!(again.finished.others, vec![2]);
+    }
+
+    #[test]
+    fn the_test_of_hand_work_leaves_out_what_lines_made_and_what_was_taken_away() {
+        let (mut image, mut session) = stage(vec![curved(), fence(2)]);
+        let mut lines = session.lines().to_vec();
+        lines[1].owned.push(super::super::lines::Owned {
+            face: 5,
+            hash: 0,
+            kept: false,
+        });
+        lines[1].replaced.push(7);
+        session.set_lines(&mut image, lines);
+        session.remove(&mut image, 7).unwrap();
+        session.remove(&mut image, 9).unwrap();
+        let skip = hand_work(&session);
+        assert!(skip(5), "made by a line");
+        assert!(!skip(7), "cut by a line: it makes it again");
+        assert!(skip(9), "taken away by hand");
+        assert!(!skip(11));
+    }
+
+    #[test]
+    fn a_road_picture_laid_from_the_world_is_turned_and_several_roads_lay_the_ground_from_above() {
+        let mut world = [0u8; 0x80];
+        world[super::super::placement::MAPPING_AT] = 2;
+        let records = [(0x44u16, world)];
+        let (image, session) = stage(vec![cornered(), tee(2)]);
+        let applied = apply_with(&image, &session, &records, Vec::new(), 1).unwrap();
+        assert_eq!(applied.extras.len(), 1);
+        assert_eq!(applied.extras[0].kind, 1000 + 0x44);
+        assert!(
+            applied
+                .laid
+                .now
+                .iter()
+                .all(|(_, r)| r.road.texture == BYTE_TEXTURES as u16)
+        );
+        // The lines keep the looks the player gave them.
+        let (_, session) = go_on(&applied);
+        let Spec::Road(kept) = session.line(1).unwrap().spec else {
+            unreachable!()
+        };
+        assert_eq!(kept.road, look(0x44));
+        assert_eq!(kept.from_above, None);
+    }
+
+    #[test]
+    fn a_tied_line_whose_road_is_gone_stays_and_says_so() {
+        let mut tied = fence(2);
+        tied.tie = Some(tie(9));
+        let (lines, told) =
+            retied(vec![curved(), tied.clone()], &[(curved(), settings(true))]).unwrap();
+        assert_eq!(lines[1].points, tied.points);
+        assert_eq!(
+            told,
+            vec![format!(
+                "{}: its road line is gone, it stays where it is",
+                tied.label()
+            )]
+        );
+    }
+
+    /// A tie along 20 m to 120 m of road line `road`, 2 m to its left.
+    fn tie(road: u32) -> super::super::lines_tie::Tie {
+        super::super::lines_tie::Tie {
+            road,
+            side: super::super::road_line::RoadSide::Left,
+            from: 20_000,
+            to: 120_000,
+            distance: 2000,
+        }
+    }
+
+    #[test]
+    fn a_line_tied_to_a_road_is_laid_along_it_again() {
+        let mut tied = fence(2);
+        tied.tie = Some(tie(1));
+        let (image, session) = stage(vec![curved(), tied]);
+        let applied = apply(&image, &session, 1).unwrap();
+        let (_, session) = go_on(&applied);
+        let points = &session.line(2).unwrap().points;
+        assert_eq!(
+            (
+                points.len(),
+                points.first().map(|p| (p.x, p.z)),
+                points.last().map(|p| (p.x, p.z))
+            ),
+            (35, Some((21_039, -36)), Some((114_374, 6794)))
+        );
+    }
+
+    #[test]
+    fn a_course_larger_than_the_games_room_is_refused_naming_the_line() {
+        let (image, session) = stage(vec![curved()]);
+        let applied = apply(&image, &session, 1).unwrap();
+        assert!(course_file(&applied.laid.built, &Extras::default(), "road line 1").is_ok());
+        assert!(applied.finished.file.len() <= FIRST_PART);
+    }
+}
