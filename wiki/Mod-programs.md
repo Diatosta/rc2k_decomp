@@ -419,7 +419,7 @@ Where a stage ends in a fence, the fence runs on from the join and angles out to
 each keep their own height. The fence's last face ends at the fence's height, the tree wall's first face begins where the fence closes on
 it, upright at its full height (before, the tree wall grew from the fence's height over the whole meeting and its end slanted down into the
 fence); the two share their foot corners only. The same where a tree wall ends in a fence at the second end. The backdrop behind keeps its
-growth.
+growth, and its tree-top strip (the crown rows) all along, also where the fence stands in front of it.
 
 A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and its land
 there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not reach the
