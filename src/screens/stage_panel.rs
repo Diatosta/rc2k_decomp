@@ -238,7 +238,7 @@ fn drive_page(
     record: RecordRef,
     group: u32,
 ) -> Result<Option<DrivePage>, Refused> {
-    use rc2k_core::mods::drive_figures::{StageFigures, combine, description_text};
+    use rc2k_core::mods::drive_figures::{StageFigures, combine, description_with_note};
     let stages = &o.system.records().stage_tables();
     let Some((table, place)) = stages.drive_of(record) else {
         return Ok(None);
@@ -291,9 +291,15 @@ fn drive_page(
             line
         }
     };
+    // The mods whose edits the course is built with are named under the description.
+    let note = stages
+        .mod_course_of(record, group)
+        .ok()
+        .flatten()
+        .and_then(|chosen| crate::race::program_course::edits_note(&chosen.stages, o.strings));
     Ok(Some(DrivePage {
         figures: combine(&figures, built),
-        description: description_text(&text),
+        description: description_with_note(&text, note.as_deref()),
     }))
 }
 
