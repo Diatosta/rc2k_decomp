@@ -1,5 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+// The shared rules name their precision for GL ES; here every float is highp already.
+precision highp float;
+precision highp int;
 #include "pixel_names.glsl"
 #include "pixel_rules.glsl"
 // What `rasteriser::Triangle` does to a pixel, before the blending.
