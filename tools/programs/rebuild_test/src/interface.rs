@@ -47,7 +47,7 @@ fn mode() -> ModeSpec {
     ModeSpec {
         id: MODE.into(),
         label: "Rebuild test".into(),
-        help: "4 hides the picked faces, 5 gives them a texture, 6 lifts them, 7 adds a quad at the picked corner."
+        help: "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
             .into(),
         course_handler: COURSE,
         edit_handler: Some(EDIT),
@@ -61,10 +61,10 @@ fn mode() -> ModeSpec {
         kinds: kinds(),
         tools: Vec::new(),
         commands: vec![
-            command("hide", "Hide the picked faces", b'4', SelectionRule::Faces(1)),
-            command("texture", "Change their texture", b'5', SelectionRule::Faces(1)),
-            command("lift", "Lift the picked faces", b'6', SelectionRule::Faces(1)),
-            command("quad", "Add a quad at the corner", b'7', SelectionRule::Places(1)),
+            command("hide", "Hide the picked faces", b'6', SelectionRule::Faces(1)),
+            command("texture", "Change their texture", b'7', SelectionRule::Faces(1)),
+            command("lift", "Lift the picked faces", b'8', SelectionRule::Faces(1)),
+            command("quad", "Add a quad at the corner", b'9', SelectionRule::Places(1)),
         ],
         panels: Vec::new(),
         overlays: Vec::new(),
@@ -187,7 +187,7 @@ fn put(command: &str) -> Result<Vec<Op>, String> {
 fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
     let call = EditorCallIn::parse(input).ok_or("an input that is not an editor event")?;
     let ops = match call {
-        EditorCallIn::Open(_) => vec![status("4 hides, 5 textures, 6 lifts, 7 adds a quad", false)],
+        EditorCallIn::Open(_) => vec![status("6 hides, 7 textures, 8 lifts, 9 adds a quad", false)],
         EditorCallIn::Command(c) => match put(&c.command) {
             Ok(ops) => ops,
             Err(why) => vec![status(why, true)],

@@ -1266,6 +1266,49 @@ mod tests {
         .unwrap()
     }
 
+    /// Every key the editor reads for itself, with no modifier but Shift, is one a mod's tool
+    /// or command may not take (P apart, which the editor gives to a mode that has it).
+    #[test]
+    fn the_editors_own_plain_keys_are_kept_from_mods() {
+        use super::super::run::key;
+        use rc2k_program::editor::keys::{Key, reserved_by};
+        let own = [
+            key::W,
+            key::A,
+            key::S,
+            key::D,
+            key::Q,
+            key::E,
+            key::C,
+            key::M,
+            key::R,
+            key::T,
+            key::N,
+            key::G,
+            key::H,
+            key::X,
+            key::Y,
+            key::Z,
+            key::V,
+            key::B,
+            key::O,
+            key::ONE,
+            key::TWO,
+            key::THREE,
+            key::FOUR,
+            key::FIVE,
+        ];
+        for c in (b'A'..=b'Z').chain(b'0'..=b'9') {
+            let code = scan_code(KeyCode::Char(c)).unwrap();
+            assert_eq!(
+                reserved_by(&Key::plain(c)).is_some(),
+                own.contains(&code),
+                "{}",
+                char::from(c)
+            );
+        }
+    }
+
     #[test]
     fn keys_have_the_scan_codes_of_the_games_table() {
         // The editor's own constants are the table's.

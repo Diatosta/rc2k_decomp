@@ -49,7 +49,8 @@ impl Tie {
 
     /// Why the tie cannot be worked out, if it cannot.
     pub fn problem(&self, label: &str) -> Option<String> {
-        if self.to - self.from < (LEAST_PIECE * MM) as i32 {
+        // In 64 bits: a file's numbers may be the whole range apart.
+        if i64::from(self.to) - i64::from(self.from) < (LEAST_PIECE * MM) as i64 {
             return Some(format!(
                 "{label}: the stretch of road it is tied to is from {:.1} m to {:.1} m, it must be {LEAST_PIECE} m long at least",
                 f64::from(self.from) / MM,
@@ -144,6 +145,20 @@ mod tests {
     use super::super::look::Look;
     use super::super::road_line::{Road, tie_roads};
     use super::*;
+
+    /// A stretch whose ends are the whole range of a file's numbers apart is told, not a fault
+    /// of the arithmetic.
+    #[test]
+    fn a_stretch_of_the_widest_numbers_is_a_problem_told() {
+        let tie = Tie {
+            road: 1,
+            side: RoadSide::Left,
+            from: i32::MAX,
+            to: i32::MIN,
+            distance: 0,
+        };
+        assert!(tie.problem("line 1").unwrap().contains("1 m long at least"));
+    }
 
     fn look(texture: u16) -> Look {
         Look {

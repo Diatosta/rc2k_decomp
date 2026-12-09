@@ -500,6 +500,15 @@ pub fn carry_work(
     for &at in &made {
         let s = &old_shapes[at];
         let mut record = old.faces[s.face as usize];
+        // A face that names a point the stage does not have cannot be seated corner by corner:
+        // it is left out and told, not laid with the corners that are left.
+        if old.has_missing_corner(&record) {
+            carried.note(format!(
+                "a face you made at {} names a corner the stage does not have: it is not in the new stage",
+                name(s.centre)
+            ));
+            continue;
+        }
         let numbers = old.corner_numbers(&record);
         let mut stuck = false;
         for (k, &p) in numbers.iter().enumerate() {
@@ -844,6 +853,42 @@ mod tests {
         let wall = new.faces.last().unwrap();
         let ys: Vec<i32> = new.corners(wall).iter().map(|p| p[1]).collect();
         assert_eq!(ys, [fixed(13.0), fixed(13.0), fixed(12.0), fixed(12.0)]);
+    }
+
+    /// A quad made by hand that names a point the stage does not have is left out and told: it is
+    /// not laid as a face of the three corners that are left.
+    #[test]
+    fn a_face_made_by_hand_with_a_corner_the_stage_does_not_have_is_left_out_and_told() {
+        let reference = field(7, 10.0);
+        let mut old = reference.clone();
+        let base = old.points.len() as u32;
+        old.points.extend([
+            at(8.0, 10.0, 28.0),
+            at(24.0, 10.0, 28.0),
+            at(8.0, 13.0, 28.0),
+            at(24.0, 13.0, 28.0),
+        ]);
+        old.faces
+            .push(AddedFace::new(GRAVEL, [base + 2, base + 900, base, base + 1], None).to_bytes());
+        let mut new = field(2, 10.0);
+        let faces = new.faces.len();
+        let carried = carry_work(
+            &old,
+            &nothing_skipped,
+            &reference,
+            (GROUND, GROUND),
+            &mut new,
+        );
+        assert_eq!(carried.faces, 0);
+        assert_eq!(new.faces.len(), faces);
+        assert!(
+            carried
+                .unplaced
+                .iter()
+                .any(|line| line.contains("a corner the stage does not have")),
+            "{:?}",
+            carried.unplaced
+        );
     }
 
     #[test]
