@@ -345,6 +345,9 @@ pub struct Editor {
     /// A change of how the picture lies on the selected faces, made by the next frame (it reads the
     /// course info for the textures' records).
     pub picture_op: Option<super::picture_ui::Op>,
+    /// How the mirrored repeat stands over the selected faces' pictures, across and up/down (kept by
+    /// each frame, which has the race to read the textures' records from, for the Picture section).
+    pub picture_mirror: [super::item_panel::Stand; 2],
     /// A texture a mod's mode was asked to add to the course's table (its kind, and whether it is put
     /// on the selected faces): chosen when the course built again has it.
     pub choose_after_build: Option<(u32, bool)>,

@@ -204,7 +204,7 @@ fn fill_record(out: &mut [u32; 16], t: &rc2k_core::race::stage::TextureInfo) {
 /// picture's u (u16 each), then of its v (`rc2k_core::stage_edit::placement::own_place`).
 pub(crate) const PLACE_WORDS: usize = 12;
 
-/// Where it keeps whether the picture repeats mirrored (bit 0; the record's byte `0x38`).
+/// Where it keeps whether the picture repeats mirrored (bit 0 across, bit 1 up and down; the record's byte `0x38`).
 const MIRROR_WORD: usize = 14;
 
 /// Resets `grid_x` and `grid_z`, the course grid's corner (each view keeps its own,

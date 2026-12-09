@@ -498,9 +498,7 @@ pub(super) fn face_texture_coordinates(
             u32::from_le_bytes(info_bytes(tables, texture, 0x30)?),
             u32::from_le_bytes(info_bytes(tables, texture, 0x34)?),
         ],
-        mirrored: u32::from_le_bytes(info_bytes(tables, texture, 0x38)?)
-            & rc2k_core::race::faces::MIRRORED_REPEAT
-            != 0,
+        mirror: u32::from_le_bytes(info_bytes(tables, texture, 0x38)?),
     };
     let mut pairs = [(0u16, 0u16); 4];
     for (k, pair_out) in pairs.iter_mut().enumerate() {

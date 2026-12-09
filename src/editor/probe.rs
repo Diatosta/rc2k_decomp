@@ -79,7 +79,8 @@ pub enum Request {
     /// (the texture chosen last is what it is like).
     AddPicture(String),
     /// The Picture section's button pressed for the selected faces (`turn-left`, `turn-right`,
-    /// `flip-along`, `flip-across`, `lay-along`, `from-above`, `repeat-2`, `repeat-half`,
+    /// `flip-along`, `flip-across`, `lay-along`, `from-above`, `repeat-2`, `repeat-half`, `mirror-across`, `mirror-across-off`,
+    /// `mirror-up-down`, `mirror-up-down-off`,
     /// `shift-left`, `shift-right`, `shift-up`, `shift-down`).
     Picture(String),
     /// The New object tool up, with the object of this kind chosen (as a click on its picture).
