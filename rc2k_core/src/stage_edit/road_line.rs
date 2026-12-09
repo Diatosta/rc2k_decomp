@@ -71,6 +71,8 @@ const ARC_MARGIN: f64 = 3.0;
 const ROUTE_RADIUS: f64 = 8.0;
 /// The share of the most a face may span that each of a slanted cut's two spans (along the legs and across the cut) is held to.
 const FAN_SPAN_SHARE: f64 = 0.5;
+/// The metres between two points of the kerb's arc round a square corner's inside, at most.
+const FAN_ARC_STEP: f64 = 0.4;
 const ROUTE_ROOM: f64 = 0.4;
 /// The most a square junction corner may turn, in radians (a mitre is that much wider than the road).
 pub const MOST_MITRE_TURN: f64 = 2.4;
@@ -725,7 +727,7 @@ fn profile_of(points: &[LinePoint], centre: &Centre) -> Profile {
 /// the start of the next, which have their own looks and layout), and a cut never lies beyond one.
 /// What a square corner's strips are: how far the inside of the road's edge (with its sidewalk) is
 /// from the centre line, and how far out the other side's ground reaches.
-fn mitre_extent(prep: &Prep, plan: &Plan, m: &Mitre) -> (f64, f64) {
+fn mitre_extent(prep: &Prep, plan: &Plan, m: &Mitre) -> (f64, f64, f64) {
     let mut c = prep.sections.at(m.way, m.way);
     for (side, f) in c.sides.iter_mut().zip(plan.factors(m.way)) {
         side.kerb *= f;
@@ -741,21 +743,42 @@ fn mitre_extent(prep: &Prep, plan: &Plan, m: &Mitre) -> (f64, f64) {
     };
     let inside = m.inside();
     let out = 1 - inside;
-    (edge(inside), edge(out) + c.verge_width + c.ground[out])
+    (
+        edge(inside),
+        edge(out) + c.verge_width + c.ground[out],
+        c.verge_width,
+    )
+}
+
+/// How far each side of a square corner the cuts across it are special, in metres: as far as the
+/// verge's outer edge reaches round the corner (the kerb's arc, or the verge, whichever is wider).
+fn mitre_zone(m: &Mitre, edge: f64, verge: f64) -> f64 {
+    (edge + m.kerb.max(verge)) * portable::tan(m.turn / 2.0)
 }
 
 /// The ways along a square corner the cuts across it are made at: they fan out from the inside
 /// corner, close enough that the ground's outer edge has no face wider than a face may be.
 fn fan_cuts(prep: &Prep, plan: &Plan, m: &Mitre) -> Vec<f64> {
-    let (edge, far) = mitre_extent(prep, plan, m);
+    let (edge, far, verge) = mitre_extent(prep, plan, m);
+    let lateral = edge + m.kerb;
     let reach = m.fan(edge);
-    let step = FAN_SPAN_SHARE * MOST_FACE_SPAN / (1.0 + far / (edge + m.kerb));
-    let n = (reach / step).ceil().max(1.0) as usize;
-    (0..=n)
-        .flat_map(|k| {
-            let d = reach * k as f64 / n as f64;
-            [m.way - d, m.way + d]
-        })
+    let half = m.turn / 2.0;
+    // Evenly in the angle, as often as the kerb's arc needs to be smooth and the ground's outer edge
+    // has no face wider than a face may be.
+    let span = FAN_SPAN_SHARE * MOST_FACE_SPAN / (1.0 + far / lateral);
+    let by_span = (reach / span / (portable::cos(half) * portable::cos(half))).ceil();
+    let by_arc = (m.kerb * half / FAN_ARC_STEP).ceil();
+    let n = by_span.max(by_arc).max(1.0) as usize;
+    let mut distances: Vec<f64> = (0..=n)
+        .map(|k| reach - lateral * portable::tan(half * k as f64 / n as f64))
+        .collect();
+    let zone = mitre_zone(m, edge, verge);
+    if zone > reach + 1.0e-6 {
+        distances.push(zone);
+    }
+    distances
+        .into_iter()
+        .flat_map(|d| [m.way - d, m.way + d])
         .collect()
 }
 
@@ -1661,10 +1684,22 @@ pub(super) fn lay(
     let mut scales = vec![1.0f64; n];
     let mut shifts = vec![0.0f64; n];
     let mut in_fan: Vec<Option<usize>> = vec![None; n];
+    let mut fan_edges = vec![0.0f64; n];
     for (i, &s) in along.iter().enumerate() {
         for (k, m) in centre.mitres.iter().enumerate() {
-            let (edge, _) = mitre_extent(prep, plan, m);
-            if (s - m.way).abs() > m.fan(edge) + 1.0e-9 {
+            let (edge, _, verge) = mitre_extent(prep, plan, m);
+            let d = (s - m.way).abs();
+            if d > mitre_zone(m, edge, verge) + 1.0e-9 {
+                continue;
+            }
+            let side = m.inside();
+            let lateral = edge + m.kerb;
+            fan_edges[i] = edge;
+            in_fan[i] = Some(k);
+            // The ground inside is none round the corner (that of the two legs meets along the line
+            // that halves it), but for what lies between the verge and the arc's centre.
+            if d > m.fan(edge) + 1.0e-9 {
+                cross[i].ground[side] = 0.0;
                 continue;
             }
             let corner = m.inside_corner(centre.at(m.way), edge);
@@ -1673,21 +1708,15 @@ pub(super) fn lay(
             let toward = if m.left { 1.0 } else { -1.0 };
             let a = [toward * to[0] / length, toward * to[1] / length];
             ways[i] = [a[1], -a[0]];
-            let lateral = edge + m.kerb;
             scales[i] = length / lateral;
             shifts[i] = length - lateral;
-            let side = m.inside();
-            // The verge and the ground inside end at the arc's centre, where the legs' meet.
-            inner[i][side] = inner[i][side].min(lateral);
-            cross[i].ground[side] = lateral - inner[i][side];
+            cross[i].ground[side] = (lateral - inner[i][side]).max(0.0);
             // The ground's two bands are as wide again on a slanted cut: it is narrowed so that no
-            // face spans more than a face may.
+            // face spans more than a face may (the same width all through the fan, the narrowest it
+            // needs, so that the faces between two cuts stay convex).
             let out = 1 - side;
-            // (The same width all through the fan, the narrowest it needs, so that the faces
-            // between two cuts stay convex.)
             cross[i].ground[out] = cross[i].ground[out]
                 .min(2.0 * FAN_SPAN_SHARE * MOST_FACE_SPAN * portable::cos(m.turn / 2.0));
-            in_fan[i] = Some(k);
         }
     }
     // The room the ground has each side of each cut: the bends and the other parts of the road.
@@ -1884,18 +1913,36 @@ pub(super) fn lay(
             )));
         }
         first_point.push(points.len());
-        let inside_sign = in_fan[i].map(|k| if centre.mitres[k].left { 1.0 } else { -1.0 });
+        let corner_of = in_fan[i].map(|k| &centre.mitres[k]);
         for &(o, up) in &layout.points {
-            // Across a square corner the inside is moved along the cut, the outside is longer.
-            let o = match inside_sign {
-                Some(sign) if o * sign > 0.0 => o + sign * shifts[i],
-                Some(_) => o * scales[i],
-                None => o,
+            let at = match corner_of {
+                Some(m) => {
+                    let sign = if m.left { 1.0 } else { -1.0 };
+                    let lateral = fan_edges[i] + m.kerb;
+                    if o * sign < 0.0 {
+                        // The outside is longer across a slant.
+                        let o = o * scales[i];
+                        [places[i][0] + a[0] * o, places[i][1] + a[1] * o]
+                    } else if o * sign <= lateral + 1.0e-9 {
+                        // The inside, within the kerb's arc: moved along the cut onto the arcs round its centre.
+                        let o = o + sign * shifts[i];
+                        [places[i][0] + a[0] * o, places[i][1] + a[1] * o]
+                    } else if (along[i] - m.way).abs() >= o.abs() * portable::tan(m.turn / 2.0) {
+                        // Beyond the arc the inside is the straight edge of the leg, up to where it
+                        // meets that of the other leg...
+                        let leg = side_of(if along[i] < m.way { m.tin } else { m.tout });
+                        [places[i][0] + leg[0] * o, places[i][1] + leg[1] * o]
+                    } else {
+                        // ... at a sharp corner on the line that halves the corner.
+                        let b = side_of(m.bisector());
+                        let d = o / portable::cos(m.turn / 2.0);
+                        let corner = centre.at(m.way);
+                        [corner[0] + b[0] * d, corner[1] + b[1] * d]
+                    }
+                }
+                None => [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
             };
-            points.push(fixed_point(
-                [places[i][0] + a[0] * o, places[i][1] + a[1] * o],
-                up,
-            ));
+            points.push(fixed_point(at, up));
         }
         layouts.push(layout);
     }
@@ -2247,6 +2294,12 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
         row.resize(laid.len(), false);
     }
     hosts.resize(laid.len(), vec![false; laid.len()]);
+    // A mouth's verge is over the verges of the two roads it is at.
+    for (k, patch) in junctions.patches.iter().enumerate() {
+        for road in patch.roads {
+            hosts[roads + k][road] = true;
+        }
+    }
     let resolved = road_junction::resolve(&laid, &hosts, roads)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
@@ -4324,6 +4377,25 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn a_mouth_wider_than_the_verge_has_the_verge_round_its_arc() {
+        for (turn, leave) in [(90.0, 270.0), (90.0, 0.0), (-90.0, 60.0)] {
+            let roads = square_t_with(turn, 1500, 6000, Some(leave));
+            let case = format!("turn {turn} side {leave}");
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert_eq!(doubled(&made), vec![], "{case}: faces on faces");
+            let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 20.0)
+                .into_iter()
+                .filter(|g| {
+                    made.bands.get(g.face as usize).is_some_and(|b| {
+                        matches!(b, Band::Road | Band::Kerb | Band::Sidewalk | Band::Verge)
+                    })
+                })
+                .collect();
+            assert_eq!(gaps, vec![], "{case}: gaps");
+        }
     }
 
     #[test]

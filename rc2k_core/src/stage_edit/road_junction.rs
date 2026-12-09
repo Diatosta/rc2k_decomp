@@ -132,8 +132,14 @@ impl Plan {
 #[derive(Clone, Debug)]
 pub(super) struct Patch {
     pub triangles: Vec<[V2; 3]>,
+    /// The verge round the kerb's arc, as quads (the arc's points, then the same angles at the
+    /// verge's width in from it).
+    pub verge: Vec<[V2; 4]>,
     pub level: f64,
     pub look: Look,
+    pub verge_look: Look,
+    /// The roads the patch is at: the verges of both are cut by it.
+    pub roads: [usize; 2],
 }
 
 impl Patch {
@@ -150,6 +156,17 @@ impl Patch {
                 corners: [first, first + 1, first + 2, first + 2],
                 look: self.look,
                 band: Band::Road,
+            });
+        }
+        for q in &self.verge {
+            let first = points.len() as u32;
+            for v in q {
+                points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
+            }
+            faces.push(LaidFace {
+                corners: [first, first + 1, first + 3, first + 2],
+                look: self.verge_look,
+                band: Band::Verge,
             });
         }
         Laid {
@@ -659,10 +676,14 @@ pub(super) fn plan(
         };
         let host = &preps[m.host];
         let way = m.way_arm.clamp(0.0, arm.length);
+        let (triangles, verge) = mouth_faces(host, arm, m, radius)?;
         out.patches.push(Patch {
-            triangles: mouth_triangles(host, arm, m, radius)?,
+            triangles,
+            verge,
             level: host.profile.at(m.way_host.clamp(0.0, host.length)),
             look: arm.sections.at(way, way).road,
+            verge_look: arm.sections.at(way, way).verge,
+            roads: [m.host, m.arm],
         });
     }
     for p in &mut out.plans {
@@ -702,12 +723,12 @@ fn host_edge_at(host: &Prep, s: f64, lateral: f64) -> V2 {
 /// The rounded corners at the mouth of the arm where it leaves the host: for each side of the arm,
 /// the road surface between the arm's edge, the host's edge and the arc of radius `radius` that is
 /// tangent to both, as triangles fanning from where the two edges meet.
-fn mouth_triangles(
+fn mouth_faces(
     host: &Prep,
     arm: &Prep,
     m: &Meeting,
     radius: f64,
-) -> Result<Vec<[V2; 3]>, EditError> {
+) -> Result<(Vec<[V2; 3]>, Vec<[V2; 4]>), EditError> {
     let at_arm = m.way_arm.clamp(0.0, arm.length);
     let tangent = arm.centre.tangent(at_arm);
     let out = if m.way_arm < arm.length / 2.0 {
@@ -745,6 +766,15 @@ fn mouth_triangles(
         })
     };
     let mut out_triangles: Vec<[V2; 3]> = Vec::new();
+    let mut verge_quads: Vec<[V2; 4]> = Vec::new();
+    let verge = host
+        .sections
+        .at(
+            m.way_host.clamp(0.0, host.length),
+            m.way_host.clamp(0.0, host.length),
+        )
+        .verge_width
+        .min(arm.sections.at(at_arm, at_arm).verge_width);
     for side in [1.0f64, -1.0] {
         let base = [
             start[0] + across[0] * side * half_arm,
@@ -845,9 +875,20 @@ fn mouth_triangles(
             .collect();
         for pair in arc.windows(2) {
             out_triangles.push([x, pair[0], pair[1]]);
+            // The verge wraps the arc at its full width where the arc is wider than the verge.
+            if radius > verge {
+                let in_from = |p: V2| {
+                    let k = (radius - verge) / radius;
+                    [
+                        centre[0] + (p[0] - centre[0]) * k,
+                        centre[1] + (p[1] - centre[1]) * k,
+                    ]
+                };
+                verge_quads.push([pair[0], pair[1], in_from(pair[0]), in_from(pair[1])]);
+            }
         }
     }
-    Ok(out_triangles)
+    Ok((out_triangles, verge_quads))
 }
 
 fn unit_of(v: V2) -> V2 {
