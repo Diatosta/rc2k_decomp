@@ -102,10 +102,13 @@ out vec4 result;
 precision lowp sampler2DArray;
 uniform sampler2DArray picture_a; uniform sampler2DArray picture_b;
 uniform vec4 fog_colour; uniform float alpha_reference;
+// The place of the page the first pass's picture repeats in (0: the whole page).
+uniform highp vec4 window;
 const int alpha_function = ALPHA_FUNCTION; const int mixing = MIXING; const int flags = FLAGS;
 #ifdef SECOND
 uniform sampler2DArray picture2_a; uniform sampler2DArray picture2_b;
 uniform vec4 fog_colour2; uniform float alpha_reference2;
+uniform highp vec4 window2;
 const int alpha_function2 = ALPHA_FUNCTION2; const int mixing2 = MIXING2; const int flags2 = FLAGS2;
 #endif
 #ifdef FIRST_TEXTURE
@@ -149,6 +152,20 @@ vec4 fetch(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at) {
 ",
     include_str!("../shaders/pixel_rules.glsl"),
     "
+// A texel read in the place of the page the picture repeats in, when the pass has one (`win`: the
+// draw's own, so every pixel takes the same branch); the slopes are those of the face's own
+// coordinate, which has no seam where the place repeats.
+vec4 fetch_in(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at, highp vec4 win) {
+    if (win.z > win.x && win.w > win.y) {
+        highp vec2 slope_x = dFdx(at.xy);
+        highp vec2 slope_y = dFdy(at.xy);
+        highp vec2 texels = vec2(unit == 0 ? textureSize(a, 0).xy : textureSize(b, 0).xy);
+        highp vec3 inside = vec3(wrapped_in_window(at.xy, win, texels), at.z);
+        return unit == 0 ? textureGrad(a, inside, slope_x, slope_y)
+                         : textureGrad(b, inside, slope_x, slope_y);
+    }
+    return fetch(a, b, unit, at);
+}
 // The alpha test and the fog, left out by the shader cuts.
 bool passes(int function, float reference, float value) {
 #ifdef CUT_ALPHA
@@ -187,7 +204,7 @@ void main() {
 #ifdef FIRST_TEXTURE
     // uploaded as they are: blue first
     if ((flags & FLAG_TEXTURED) != 0) {
-        vec4 texel = fetch(picture_a, picture_b, v_unit, vec3(v_uv, v_layer)).bgra;
+        vec4 texel = fetch_in(picture_a, picture_b, v_unit, vec3(v_uv, v_layer), window).bgra;
         if (paint != 0 && v_unit == 0) texel = painted_over(texel, v_uv, dFdx(v_uv), dFdy(v_uv));
         c = mixed(colour, texel, mixing, flags);
     }
@@ -237,7 +254,7 @@ void main() {
         vec4 d = colour2;
 #ifdef SECOND_TEXTURE
         if ((flags2 & FLAG_TEXTURED) != 0) {
-            vec4 texel = fetch(picture2_a, picture2_b, v_unit2, vec3(v_uv2, v_layer2)).bgra;
+            vec4 texel = fetch_in(picture2_a, picture2_b, v_unit2, vec3(v_uv2, v_layer2), window2).bgra;
             d = mixed(colour2, texel, mixing2, flags2);
         }
 #endif

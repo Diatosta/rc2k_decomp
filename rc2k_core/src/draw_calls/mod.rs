@@ -2,4 +2,5 @@
 
 pub mod pixel;
 pub mod render_state;
+pub mod texture_window;
 pub mod textures;

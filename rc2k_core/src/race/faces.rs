@@ -202,6 +202,9 @@ pub struct TextureInfo {
     pub size: u32,
     /// Signed: 0 plain, above 0 mapped from the scene's x and z.
     pub mapping: i8,
+    /// The picture's own place: the two dwords of the record that hold the least and the most of u
+    /// (u16 each), then of v; 0 for a picture that repeats its whole page.
+    pub place: [u32; 2],
 }
 
 /// What `texture_coordinates` works out.
@@ -215,6 +218,39 @@ pub struct Coordinates {
     pub plain: bool,
     /// The four corners' u, v.
     pub uv: [u32; 8],
+    /// The place the coordinates wrap in, when the picture has one of its own.
+    pub window: Option<Window>,
+}
+
+/// The part of a texture page a picture wraps in, as the vertices' coordinates (a page is 0 to 1):
+/// the least u, the least v, then the first u and v past the place (`draw_calls::texture_window`),
+/// each as the bits of its float (the draw's states hold them so).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window(pub [u32; 4]);
+
+impl Window {
+    /// The window from a record's two place dwords (the least and the most of u as a u16 each, then
+    /// of v, 8.8 pixels), for a texture whose size word is `size`: the coordinates of a picture of
+    /// the sizes 0x190 .. 0x31F run twice as far, unless they come from the world
+    /// (`from_world`). `None` for a record with no place of its own: the most is not above the least
+    /// on both axes.
+    pub fn of_place(place: [u32; 2], size: u32, from_world: bool) -> Option<Window> {
+        let half = |word: u32, n: u32| (word >> (16 * n)) & 0xFFFF;
+        let (u0, v0) = (half(place[0], 0), half(place[0], 1));
+        let (u1, v1) = (half(place[1], 0), half(place[1], 1));
+        if u1 <= u0 || v1 <= v0 {
+            return None;
+        }
+        let scale = if (0x190..0x320).contains(&size) && !from_world {
+            2.0 / 65536.0
+        } else {
+            1.0 / 65536.0
+        };
+        let at = |n: u32| n as f32 * scale;
+        Some(Window(
+            [at(u0), at(v0), at(u1 + 1), at(v1 + 1)].map(f32::to_bits),
+        ))
+    }
 }
 
 /// The four corners' u, v from the texture's corner pairs (`pairs`, u16 << 8, doubled for sizes
@@ -253,6 +289,7 @@ pub fn texture_coordinates(
         mapping: info.mapping as i32 as u32,
         plain: info.mapping == 0,
         uv,
+        window: Window::of_place(info.place, info.size, info.mapping > 0),
     }
 }
 
@@ -659,6 +696,7 @@ mod tests {
             TextureInfo {
                 size: 0x200,
                 mapping: 0,
+                place: [0; 2],
             },
             pairs,
             |_| unreachable!(),
@@ -672,6 +710,7 @@ mod tests {
             TextureInfo {
                 size: 0x100,
                 mapping: -1,
+                place: [0; 2],
             },
             pairs,
             |_| unreachable!(),
@@ -681,6 +720,7 @@ mod tests {
             TextureInfo {
                 size: 0x100,
                 mapping: 5,
+                place: [0; 2],
             },
             pairs,
             |k| (0x0100_0000 * k as u32 + 0x0080_0001, 0x10 + k as u32),
@@ -689,6 +729,44 @@ mod tests {
         assert_eq!(c.uv[0], 0x0000_0008);
         assert_eq!(c.uv[2], 0x0800_0008);
         assert_eq!((c.uv[1], c.uv[7]), (0x80, 0x98));
+    }
+
+    #[test]
+    fn a_picture_with_a_place_of_its_own_wraps_in_it() {
+        // u from 0x4000 to 0x7FFF, v from 0x2000 to 0x3FFF (8.8 pixels): the record's two dwords hold least u, least v, then most u, most v.
+        let place = [0x4000 | 0x2000 << 16, 0x7FFF | 0x3FFF << 16];
+        let info = |size, mapping| TextureInfo {
+            size,
+            mapping,
+            place,
+        };
+        let c = texture_coordinates(info(0x100, 0), [(0, 0); 4], |_| unreachable!());
+        assert_eq!(
+            c.window,
+            Some(Window([0.25, 0.125, 0.5, 0.25].map(f32::to_bits)))
+        );
+        // A picture of the doubled sizes doubles its window as it does its corners; one laid from
+        // the world takes its window as it is.
+        let c = texture_coordinates(info(0x200, 0), [(0, 0); 4], |_| unreachable!());
+        assert_eq!(
+            c.window,
+            Some(Window([0.5, 0.25, 1.0, 0.5].map(f32::to_bits)))
+        );
+        let c = texture_coordinates(info(0x200, 2), [(0, 0); 4], |_| (0, 0));
+        assert_eq!(
+            c.window,
+            Some(Window([0.25, 0.125, 0.5, 0.25].map(f32::to_bits)))
+        );
+        // No place, or one that is none.
+        let plain = TextureInfo {
+            size: 0x100,
+            mapping: 0,
+            place: [0; 2],
+        };
+        assert_eq!(
+            texture_coordinates(plain, [(0, 0); 4], |_| unreachable!()).window,
+            None
+        );
     }
 
     #[test]

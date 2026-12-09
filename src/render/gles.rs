@@ -237,6 +237,7 @@ const KINDS_READING_THE_TARGET: [ShaderKind; 2] = [
 struct ValueLocations {
     fog_colour: i32,
     alpha_reference: i32,
+    window: i32,
 }
 
 /// The sizes whose textures one draw can read together: a stage's are all one of these.
@@ -609,6 +610,9 @@ fn set_values(gl: &Gles, at: &ValueLocations, held: &mut Option<PixelValues>, v:
     }
     if was.is_none_or(|w| w.alpha_reference != v.alpha_reference) {
         gl.uniform_1f(at.alpha_reference, v.alpha_reference);
+    }
+    if was.is_none_or(|w| w.window != v.window) {
+        gl.uniform_4fv(at.window, &v.window);
     }
     *held = Some(*v);
 }

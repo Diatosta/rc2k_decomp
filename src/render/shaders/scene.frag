@@ -18,6 +18,9 @@ layout(set = 3, binding = 0) uniform Pixel {
     int alpha_function; // Direct3D's comparison (`ALPHA_*`); 0: no alpha test
     int mixing;         // `MIXING_*`
     int flags;          // `FLAG_*`, `FLAG_PAINTED`, `FLAG_PAINT_TINT`; the diagnostic cuts from bit 8
+    // The place of the page the picture repeats in (least u, least v, first u and v past it); all 0:
+    // the whole page, as for everything the game itself draws.
+    vec4 window;
 };
 // The flags the draw sets when the batch's texture has paint over its big picture (the paint's
 // textures are bound).
@@ -62,8 +65,11 @@ void main() {
         return;
     }
     if ((flags & FLAG_TEXTURED) != 0) {
-        vec4 texel = cut(2) ? vec4(0.5) : texture(picture, cut(3) ? vec2(0.5) : uv); // tex, texhot
-        if ((flags & FLAG_PAINTED) != 0) texel = painted_over(texel, uv, slope_x, slope_y);
+        bool windowed = window.z > window.x && window.w > window.y;
+        // The coordinate in the picture's place; the slopes stay the face's own (no seam in them).
+        vec2 coord = windowed ? wrapped_in_window(uv, window, vec2(textureSize(picture, 0))) : uv;
+        vec4 texel = cut(2) ? vec4(0.5) : (windowed ? textureGrad(picture, coord, slope_x, slope_y) : texture(picture, cut(3) ? vec2(0.5) : uv)); // tex, texhot
+        if ((flags & FLAG_PAINTED) != 0) texel = painted_over(texel, coord, slope_x, slope_y);
         out_colour = mixed(colour, texel, mixing, flags);
     }
     if (alpha_function != 0 && !cut(1) && !alpha_passes(alpha_function, alpha_reference, out_colour.a)) discard;

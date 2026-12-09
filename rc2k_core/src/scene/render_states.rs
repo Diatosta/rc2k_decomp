@@ -29,6 +29,11 @@ pub const ALPHA_BLEND_ENABLE: u32 = 0x1B;
 pub const FOG_ENABLE: u32 = 0x1C;
 pub const FOG_COLOUR: u32 = 0x22;
 pub const ANISOTROPY: u32 = 0x31;
+/// The four states a face whose picture has a place of its own sets for its draw (our own: the
+/// device has no such states): the place's least u, least v and the first u and v past it, as the
+/// bits of floats in the vertices' coordinates (`faces::Window`). All 0 is no place: the whole
+/// texture repeats, as it does for everything the game itself draws.
+pub const TEXTURE_WINDOW: [u32; 4] = [0x3C, 0x3D, 0x3E, 0x3F];
 
 /// What is drawn glowing (the sky's sun, the views' backdrop): depth test and depth writing
 /// on, the comparison "always" (8).

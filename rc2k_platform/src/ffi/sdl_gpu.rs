@@ -1314,11 +1314,12 @@ impl CommandBuffer {
         unsafe { SDL_PushGPUVertexUniformData(self.0, slot, values.as_ptr().cast(), 8) };
     }
 
-    /// Eight dwords for the fragment shader's uniform buffer `slot`.
+    /// Dwords for the fragment shader's uniform buffer `slot` (as many as the block holds).
     #[inline]
-    pub fn push_fragment_uniform(&self, slot: u32, values: &[u32; 8]) {
-        // SAFETY: 32 bytes, copied by the call.
-        unsafe { SDL_PushGPUFragmentUniformData(self.0, slot, values.as_ptr().cast(), 32) };
+    pub fn push_fragment_uniform(&self, slot: u32, values: &[u32]) {
+        let bytes = u32::try_from(4 * values.len()).expect("a uniform block of a few dwords");
+        // SAFETY: `bytes` bytes, the slice's own, copied by the call.
+        unsafe { SDL_PushGPUFragmentUniformData(self.0, slot, values.as_ptr().cast(), bytes) };
     }
 
     /// Submitted; the picture is the GPU's from here.

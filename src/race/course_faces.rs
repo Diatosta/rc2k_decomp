@@ -494,6 +494,10 @@ pub(super) fn face_texture_coordinates(
     let texture_info = TextureInfo {
         size: u32::from_le_bytes(info_bytes(tables, texture, 0x20)?),
         mapping: i8::from_le_bytes(info_bytes(tables, texture, 0x2D)?),
+        place: [
+            u32::from_le_bytes(info_bytes(tables, texture, 0x30)?),
+            u32::from_le_bytes(info_bytes(tables, texture, 0x34)?),
+        ],
     };
     let mut pairs = [(0u16, 0u16); 4];
     for (k, pair_out) in pairs.iter_mut().enumerate() {
@@ -515,6 +519,7 @@ pub(super) fn face_texture_coordinates(
     {
         let mut scalars = poly.scalars.borrow_mut();
         scalars.polygon_textures[set.index] = c.size;
+        scalars.texture_windows[set.index] = c.window.map(|window| (c.size, window));
         if set.index == 0 {
             scalars.filter.first_plain = c.plain;
         } else {

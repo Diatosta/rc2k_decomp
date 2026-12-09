@@ -560,6 +560,7 @@ fn draw_triangle(
         mixing: state.mixing,
         linear,
         texture: texture.map(|t| Texels::of(t, state.clamped)),
+        window: state.window(),
         tile,
     };
     let mut written = 0;
@@ -621,6 +622,9 @@ struct Triangle<'a> {
     fog_colour: Colour,
     mixing: Mixing,
     texture: Option<Texels<'a>>,
+    /// The place of the page the picture repeats in instead of the whole page (the pixels of such a
+    /// triangle are made one at a time: the four-at-a-time path does not wrap in a place).
+    window: Option<rc2k_core::draw_calls::texture_window::Window>,
     tile: &'a Cells<'a>,
 }
 
@@ -707,7 +711,7 @@ impl Triangle<'_> {
         let u = line(a.u, b.u, c.u);
         let v = line(a.v, b.v, c.v);
         #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
-        if !SCALAR_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.window.is_none() && !SCALAR_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
             let lines = Lines {
                 z,
                 colour,
@@ -744,6 +748,14 @@ impl Triangle<'_> {
                     (at(uw) * over, at(vw) * over)
                 } else {
                     (at(u), at(v))
+                };
+                let [u, v] = match self.window {
+                    Some(window) => rc2k_core::draw_calls::texture_window::wrapped(
+                        [u, v],
+                        window,
+                        [texture.width as f32, texture.height as f32],
+                    ),
+                    None => [u, v],
                 };
                 let texel = if self.linear {
                     texels.bilinear(u, v)

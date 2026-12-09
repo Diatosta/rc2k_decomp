@@ -6,7 +6,7 @@ use super::pixel::{BlendFactor, Comparison, Culling, Mixing};
 use crate::scene::render_states::{
     ALPHA_BLEND_ENABLE, ALPHA_FUNC, ALPHA_REFERENCE, ALPHA_TEST_ENABLE, CULL_MODE, DEST_BLEND,
     FOG_COLOUR, FOG_ENABLE, SRC_BLEND, TEXTURE_ADDRESS, TEXTURE_MAG, TEXTURE_MAP_BLEND,
-    TEXTURE_MIN, Z_ENABLE, Z_FUNC, Z_WRITE_ENABLE,
+    TEXTURE_MIN, TEXTURE_WINDOW, Z_ENABLE, Z_FUNC, Z_WRITE_ENABLE,
 };
 
 /// How many render states the device keeps (the states the game uses are all below this).
@@ -53,6 +53,9 @@ pub struct DrawState {
     pub mipmapped: bool,
     /// Texture coordinates past the edge read the edge texel in place of wrapping.
     pub clamped: bool,
+    /// The place of the page the picture wraps in, instead of the whole page: the bits of the four
+    /// floats (see `TEXTURE_WINDOW`, `window`). `None` for everything the game itself draws.
+    pub window: Option<[u32; 4]>,
 }
 
 impl DrawState {
@@ -77,7 +80,15 @@ impl DrawState {
                 || MINIFY_LINEAR.contains(&word(TEXTURE_MIN)),
             mipmapped: word(TEXTURE_MIN) == MINIFY_MIPMAPPED,
             clamped: word(TEXTURE_ADDRESS) == ADDRESS_CLAMP,
+            window: Some(TEXTURE_WINDOW.map(word)).filter(|&words| {
+                super::texture_window::is_set(super::texture_window::floats(words))
+            }),
         }
+    }
+
+    /// The place of the page the picture repeats in, when the face has one of its own.
+    pub fn window(&self) -> Option<super::texture_window::Window> {
+        self.window.map(super::texture_window::floats)
     }
 
     /// The depth test's comparison as a draw applies it: always when the test is off (writing
@@ -182,6 +193,28 @@ mod tests {
         );
         assert_eq!(state.fog_colour, 0xFF80_4020);
         assert_eq!(state.mixing, Mixing::Product);
+    }
+
+    #[test]
+    fn a_texture_window_is_the_four_states_and_never_set_is_none() {
+        assert_eq!(DrawState::default().window(), None);
+        let [a, b, c, d] = TEXTURE_WINDOW;
+        let bits = |x: f32| x.to_bits();
+        let set = DrawState::of(&with(&[
+            (a, bits(0.25)),
+            (b, bits(0.5)),
+            (c, bits(0.5)),
+            (d, bits(0.75)),
+        ]));
+        assert_eq!(set.window(), Some([0.25, 0.5, 0.5, 0.75]));
+        // A window that holds no place is none.
+        let flat = with(&[
+            (a, bits(0.5)),
+            (b, bits(0.5)),
+            (c, bits(0.5)),
+            (d, bits(0.75)),
+        ]);
+        assert_eq!(DrawState::of(&flat).window(), None);
     }
 
     #[test]
