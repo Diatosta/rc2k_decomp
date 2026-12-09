@@ -303,10 +303,9 @@ fn measure_source(source: &Source) -> Result<(u64, usize), String> {
 /// The most files a mod in `mods` may hold: a sanity bound far above any real pack (the hires
 /// pack has under a thousand), so that a listing cannot run away.
 const LOCAL_FILES_MOST: usize = 65_536;
-/// The most bytes of play data (the files `assess` holds in memory to fingerprint) a mod may
-/// have. Pictures, sounds and films are never held: only their heads are read, so a mod's
-/// total size is not limited.
-const PLAY_BYTES_MOST: u64 = 256 << 20;
+/// The most bytes of play data a mod may have (the core's: its files are read within it, this
+/// check refuses by the sizes alone, before any read, where the paths tell enough).
+const PLAY_BYTES_MOST: u64 = rc2k_core::mods::assess::MOST_PLAY_BYTES;
 
 /// Why a mod of these files (path, size) holds too much to be read, if it does.
 fn size_problem(files: &[(String, u64)]) -> Option<String> {
@@ -393,7 +392,9 @@ pub fn read_all(root: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, Strin
     let mut total = 0usize;
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
-        let bytes = source.read(&path, None)?;
+        // One byte past what is left of the most: a longer file is told without being held.
+        let left = (BUNDLE_BYTES_MOST as usize).saturating_sub(total);
+        let bytes = source.read(&path, Some(left.saturating_add(1)))?;
         total += bytes.len();
         if total > BUNDLE_BYTES_MOST as usize {
             return Err(format!("more than {} MB", BUNDLE_BYTES_MOST >> 20));
