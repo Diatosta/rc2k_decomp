@@ -417,7 +417,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   at the foot, of the faces selected with the Move tool (a wall's, or the ground's): the corners are strung from the one farthest from
   their middle to the nearest one not taken yet, so a row of faces comes out in order; the points are then yours to move, add or take away.
   When the faces are a wall's (upright faces), the line follows the wall's foot, its points exactly on the foot's corners in order along the wall
-  (stacked layers count once; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
+  (stacked layers count once; end caps and fins, faces standing square across the wall with a foot of at most 5 m and no longer than the wall's own edge they meet, are left out, so picking a wall with its caps gives the same line; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
   look at once** (height, picture, layers, as a thin wall, as "Take the layers from the picked wall" does) and the status line says so; starting a
   wall line by a click does the same while a wall's faces are picked. The line's points are corners (it runs straight between them, not as a curve) and **Snap to the ground's corners is off**, so it keeps to the picked corners and does not wander along the ground's edges to other corners; switch Snap on to have it follow the ground's edges instead. A wall line with no picture says in its panel which buttons give it one.
 - **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the panel's "Along the road":
