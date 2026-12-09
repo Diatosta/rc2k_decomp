@@ -49,6 +49,7 @@ in place, so a crash while saving cannot leave half a file.
 
 A TOML file, in UTF-8. The first key is `version` (now 2), then one table for each area:
 
+<!-- example: part -->
 ```toml
 version = 2
 
@@ -542,6 +543,7 @@ A tool that edits the options should change only the record holders (`0x2C`, `0x
 The smallest useful `var/rc2k.toml`, which changes two things and leaves everything else at the
 game's own values:
 
+<!-- example: toml -->
 ```toml
 version = 2
 

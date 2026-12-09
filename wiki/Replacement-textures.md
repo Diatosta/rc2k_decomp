@@ -1,6 +1,6 @@
 # Replacement textures
 
-*Category: [Data formats](Data-formats)*
+*Category: [Modding](Modding)*
 
 Any texture of the game can be replaced by a picture of any size (512, 1024, 2048 or more, and
 not only square ones), to be drawn sharp by the GPU renderer. A replacement is a drop-in: it has
@@ -26,12 +26,13 @@ file's header is looked at then, so a mod of hundreds of big pictures is found i
 data is read when the picture is loaded, and a file that does not decode there is shown as missing with a
 notice.
 
-**The big pictures as a mod.** The 950 pictures of a high-resolution set are shipped as a mod: a folder
+**The big pictures as a mod.** A set of high-resolution pictures is best kept as a mod (the repository holds none
+but the one picture of the sample `hires_sample`): a folder
 `mods/hires` with a `mod.toml` (`id = "hires"`, a name, a version, an author) and `files/` holding the PNGs in the
 folders of their textures (`files/a/TX0900.png`), or the same in a `.zip`. Nothing else is needed: the mod's PNGs
 are read as any mod's (above), their copies are cached in `var\hires_cache` by the file's own place, size and time
 of change, and switching the mod off on the mods page at once gives the game's own textures again (the
-next stage loaded). A set shipped this way leaves the game's `files` as they are, so it is added, switched and
+next stage loaded). A set kept this way leaves the game's `files` as they are, so it is added, switched and
 removed like any other mod. To make one from PNGs already beside the originals, move the PNGs (with their folders
 under `files`) into `mods/hires/files` and add the `mod.toml`.
 

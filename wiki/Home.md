@@ -24,13 +24,27 @@ read and write the game's files.
 - [Network play](Network-play): a game between machines.
 - [Discord status](Discord-status): what Discord shows while you play on a desktop.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
-- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page; [Car files](Car-files): a mod changes a car's figures; [Adding models and pictures](Adding-models-and-pictures): asset packs, ids, the editor; [Making a mod](Making-a-mod): a walkthrough with the samples in the repository's `mods` folder.
-- [Course sections](Course-sections): a mod stage cut into stretches with their own look (sky, light, fog, weather, changing from one place to another) and their own times, shown in the progress bar.
-- [Mod programs](Mod-programs): the sandboxed programs a mod will be able to bring (what exists so far: the format, the checks, the cache key).
-- [Stage editor](Stage-editor): open a stage with a free camera, pick faces, take them and objects away, move them, add faces and walls, change textures, make new stages, and save the edit into a mod.
+- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page.
 - [Platforms](Platforms): what runs where.
 - [Android](Android): the phone and tablet build: installing the app, putting the game's files in, the touch controls, building it.
 - [iOS](iOS): the iPhone and iPad build: installing it with AltStore (or from Linux), the game's files through the Files app.
+
+## Modding
+
+[Modding](Modding) is the start for anyone who wants to change the game: what a mod can do, a first mod in
+ten minutes, and every file a mod can hold with an example of each.
+
+- [Your first mod](Your-first-mod), [Making a mod](Making-a-mod): a changed picture; a track, a car, a rally.
+- [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
+  [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings).
+- [Stages of a mod](Mod-stages), [Course sections](Course-sections), [Rallies and cars](Mod-rallies-and-cars),
+  [Car files](Car-files), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
+- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod.
+- [Mod programs](Mod-programs): sandboxed WebAssembly programs that build courses, draw HUD and add editor
+  modes; [the API](Program-API), [course builders](Program-course-builders),
+  [interface programs](Program-interface), [editor modes](Program-editor-modes).
+- [Packaging and sharing](Packaging-a-mod), [Testing a mod](Testing-a-mod),
+  [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play).
 
 ## Building and running from source
 
@@ -67,7 +81,7 @@ format: [replays](Replay-files), [saved games](Saved-games), [options](Options-f
 [textures](Textures-PCX), [fonts](Fonts), [sounds](Sound-samples), [texts](Language-files),
 the [network messages](Network-messages) and the rest.
 
-Modding recipes that build on these pages are planned for later.
+Changing the game starts at [Modding](Modding): those pages say which of these files a mod can replace and how.
 
 ## About the project
 

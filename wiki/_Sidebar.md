@@ -11,6 +11,26 @@
 - [Android](Android)
 - [iOS](iOS)
 
+**[Modding](Modding)**
+- [Your first mod](Your-first-mod)
+- [Making a mod](Making-a-mod)
+- [Mods (the mods page)](Mods)
+- Files: [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
+  [Replacing the game's files](Replacing-the-games-files),
+  [Replacement textures](Replacement-textures), [Settings and variants](Mod-settings)
+- Content: [Stages of a mod](Mod-stages), [Course sections](Course-sections),
+  [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files),
+  [Asset packs](Adding-models-and-pictures)
+- [Stage editor](Stage-editor)
+- Programs: [Mod programs](Mod-programs), [The API](Program-API),
+  [Course builders](Program-course-builders), [Interface programs](Program-interface),
+  [Editor modes](Program-editor-modes),
+  [The connected rally, internals](Connected-rally-internals)
+- [Packaging and sharing](Packaging-a-mod)
+- [Testing a mod](Testing-a-mod)
+- [Why a mod is refused](Mod-refusals)
+- [Mods in play](Mods-in-play)
+
 **[Building and running](Building-and-running)**
 - [Building from source](Building-from-source)
 - [Testing](Testing)

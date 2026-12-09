@@ -1,6 +1,6 @@
 # Adding models and pictures
 
-*Category: Getting started*
+*Category: [Modding](Modding)*
 
 A mod can add new models (objects that stand on a course: posts, signs, buildings) and new pictures, not only
 replace the game's. They are offered in the [stage editor](Stage-editor) (the New object tool lists the models, the
@@ -24,7 +24,7 @@ mods that add some named.
 A mod may hold only models and pictures (no stages): an asset pack. Another mod, one that makes stages or edits, names the
 pack in its `depends` (`depends = { roadside = ">= 1.0" }`) and uses its ids without copying its files. A pack that is
 missing, switched off or too old refuses the mods that need it, with the reason (the same rules as any dependency, see
-[Mods](Mods)).
+[mod.toml](Mod-manifest#depends)).
 
 ```
 mods/roadside/
@@ -36,6 +36,7 @@ mods/roadside/
 
 `assets.toml`:
 
+<!-- example: assets mod=roadside files=models/post.ro3,pictures/stripes.pcx -->
 ```toml
 [[model]]
 name = "post"                  # id: roadside/post
@@ -77,13 +78,24 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
 - Models change how the game plays (a car hits them) and the pictures are part of what a replay is played with: the
   list, the models and the pictures are all in the mod's fingerprint. A replay or saved game that used the mod is played
   only with the same assets, and refuses naming the missing one.
+- **A pack puts the game's own records aside while it is on.** Its models count as scenery models and its list as a
+  data file, so the game takes the pack for a mod that changes how the game's own stages play, even while no stage
+  uses its models: times are kept for the set of mods in force, and the game's own records come back when the pack
+  is off ([Mods in play](Mods-in-play#the-games-own-records)).
+- A picture's `.png` beside its `.pcx` (the big picture) is checked as a screen's PNG is when the mod is found: 8 bits
+  a channel, no alpha, not interlaced, at most 800 x 600.
 
 ## In the editor
 
 New object lists the models after the game's objects, with the mod's name; choose one and click the ground as for any
-object. The edit list gets the usual entries, by id: the slot of the stage's table the model takes, and the pictures it loads:
+object. The edit list ([Stages of a mod](Mod-stages#the-edit-list)) gets the usual entries, by id: the slot of the
+stage's table the model takes, and the pictures it loads. As a whole file:
 
+<!-- example: edits assets=roadside -->
 ```toml
+format = 1
+stage = 41
+
 [[object_slot]]
 slot = 5
 model = "roadside/post"
