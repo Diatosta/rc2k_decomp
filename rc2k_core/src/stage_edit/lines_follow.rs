@@ -18,6 +18,11 @@ const CELL: f64 = 8.0;
 /// How much dearer a way along the ground's edges may be than the straight line between its ends
 /// (a factor), and the slack added to that, in metres, before the search gives up.
 const DETOUR: f64 = 4.0;
+/// How far from the straight stretch a way along edges may stray: the greater of this many metres
+/// and `STRAY_PART` of the stretch's length; and how much longer than the stretch it may be (a factor).
+const STRAY_LEAST: f64 = 1.0;
+const STRAY_PART: f64 = 0.05;
+const LONGER: f64 = 1.03;
 const SLACK: f64 = 30.0;
 
 /// The corner of `corners` (number and place in metres) that a line of sight passes nearest to, within
@@ -72,6 +77,9 @@ pub struct Followed {
     /// The line's places in order: a corner's point number where it is on one, and its place in
     /// metres. Two corners next to each other are joined by an edge, except where `loose` counts.
     pub places: Vec<(Option<u32>, [f64; 2])>,
+    /// For each place, whether the stretch to it from the one before runs along one of the ground's
+    /// edges (always false for the first place).
+    pub on_edge: Vec<bool>,
     /// Where each of the line's own points went: to a corner, or nowhere (`None`).
     pub points: Vec<Option<[f64; 2]>>,
     /// The points that no corner was within reach of, and the stretches between two corners that
@@ -252,6 +260,20 @@ impl CornerGraph {
         None
     }
 
+    /// Whether the way over corners `way` stays near the straight stretch from `from` to `to`:
+    /// every corner within the greater of `STRAY_LEAST` and `STRAY_PART` of the stretch's length
+    /// of it, and the way no more than `LONGER` times as long.
+    fn hugs(&self, way: &[u32], from: [f64; 2], to: [f64; 2]) -> bool {
+        let chord = distance(from, to);
+        let tolerance = STRAY_LEAST.max(STRAY_PART * chord);
+        let places: Vec<[f64; 2]> = way.iter().map(|k| self.at[k]).collect();
+        let length: f64 = places.windows(2).map(|p| distance(p[0], p[1])).sum();
+        length <= chord * LONGER + 1.0e-6
+            && places
+                .iter()
+                .all(|&p| distance_to_segment(p, from, to) <= tolerance)
+    }
+
     /// The line through `points` (places in metres) made to follow the ground: each point taken to
     /// the nearest corner within `reach` metres, and the corners of two such points joined by the
     /// way along the edges.
@@ -262,12 +284,13 @@ impl CornerGraph {
             points: nodes.iter().map(|n| n.map(|n| n.1)).collect(),
             ..Followed::default()
         };
-        let push = |out: &mut Followed, id: Option<u32>, at: [f64; 2]| {
+        let push = |out: &mut Followed, id: Option<u32>, at: [f64; 2], edge: bool| {
             let same = out.places.last().is_some_and(|l| match (l.0, id) {
                 (Some(a), Some(b)) => a == b,
                 _ => distance(l.1, at) < 1.0e-9,
             });
             if !same {
+                out.on_edge.push(edge && !out.places.is_empty());
                 out.places.push((id, at));
             }
         };
@@ -279,27 +302,45 @@ impl CornerGraph {
                     (None, points[k])
                 }
             };
-            if let (Some(Some((before, _))), Some(now)) = (k.checked_sub(1).map(|j| nodes[j]), id)
+            let mut edge = false;
+            if let (Some(Some((before, from))), Some(now)) =
+                (k.checked_sub(1).map(|j| nodes[j]), id)
                 && before != now
             {
-                // Over the edges a wall can stand on; failing that over any edge of the ground
-                // (its boundary), the corners that best follow the straight way between the two.
-                match self
+                // Over the edges a wall can stand on; failing that over any edge of the ground (its
+                // boundary): the corners that best follow the straight way between the two. A way
+                // that strays from the straight stretch, or is much longer, is not taken: the line
+                // runs straight there.
+                let way = self
                     .route(before, now)
-                    .or_else(|| self.route_over(&self.rim, before, now))
-                {
-                    Some(way) => {
-                        for &c in &way[1..way.len() - 1] {
-                            push(&mut out, Some(c), self.at[&c]);
-                        }
+                    .filter(|w| self.hugs(w, from, at))
+                    .or_else(|| {
+                        self.route_over(&self.rim, before, now)
+                            .filter(|w| self.hugs(w, from, at))
+                    });
+                if let Some(way) = way {
+                    for &c in &way[1..way.len() - 1] {
+                        push(&mut out, Some(c), self.at[&c], true);
                     }
-                    None => out.loose += 1,
+                    edge = true;
                 }
             }
-            push(&mut out, id, at);
+            push(&mut out, id, at, edge);
         }
         out
     }
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+pub fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let length2 = d[0] * d[0] + d[1] * d[1];
+    let t = if length2 < 1.0e-12 {
+        0.0
+    } else {
+        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / length2).clamp(0.0, 1.0)
+    };
+    distance(p, [a[0] + d[0] * t, a[1] + d[1] * t])
 }
 
 fn cell(p: [f64; 2]) -> (i32, i32) {
@@ -420,14 +461,13 @@ mod tests {
     }
 
     #[test]
-    fn the_way_turns_where_the_line_does() {
+    fn a_way_that_strays_from_the_straight_stretch_is_not_taken() {
         let image = grid(3, 3);
         let g = graph(&image);
+        // Corner to corner on the diagonal: a staircase of edges strays too far, so it runs straight.
         let followed = g.follow(&[[10.0, 10.0], [20.0, 20.0]], 1.0);
-        let n = followed.places.len();
-        // Corner to corner over the grid's edges: 2 steps, 3 places (the border's edges, which one face
-        // has, are not walls' places).
-        assert_eq!(n, 3, "{:?}", followed.places);
+        assert_eq!(followed.places.len(), 2, "{:?}", followed.places);
+        assert_eq!(followed.on_edge, vec![false, false]);
     }
 
     #[test]
@@ -504,6 +544,37 @@ mod tests {
             let posts = super::super::lines::follow_posts(&followed);
             assert_eq!(posts.len(), followed.places.len());
         }
+    }
+
+    #[test]
+    fn a_straight_line_over_flat_ground_has_two_posts_and_no_detour() {
+        let image = grid(6, 6);
+        let g = graph(&image);
+        for (a, b) in [
+            ([0.3, 0.2], [59.0, 58.0]),
+            ([10.2, 9.8], [50.1, 30.2]),
+            ([0.2, 20.2], [60.0, 20.0]),
+        ] {
+            let followed = g.follow(&[a, b], 3.0);
+            let [from, to] = [followed.points[0].unwrap(), followed.points[1].unwrap()];
+            let tolerance = STRAY_LEAST.max(STRAY_PART * distance(from, to));
+            for p in &followed.places {
+                assert!(
+                    distance_to_segment(p.1, from, to) <= tolerance,
+                    "{p:?} strays from {from:?} .. {to:?}"
+                );
+            }
+        }
+        // A diagonal has no edges to follow: two posts.
+        let diagonal = g.follow(&[[0.3, 0.2], [59.0, 58.0]], 3.0);
+        assert_eq!(diagonal.places.len(), 2, "{:?}", diagonal.places);
+        assert_eq!(super::super::lines::follow_posts(&diagonal).len(), 2);
+        assert_eq!(diagonal.on_edge, vec![false, false]);
+        // A run along an edge line has a post at each corner, all on the edge.
+        let along = g.follow(&[[0.2, 20.2], [60.0, 20.0]], 3.0);
+        assert!(along.places.iter().all(|p| p.1[1] == 20.0));
+        assert_eq!(along.places.len(), 7);
+        assert!(along.on_edge[1..].iter().all(|&e| e));
     }
 
     #[test]

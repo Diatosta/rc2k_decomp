@@ -1461,10 +1461,28 @@ pub fn wall_follow(
     graph.follow(&points, f64::from(fence.reach) / MM)
 }
 
-/// The posts of a followed line: exactly its places, the ground's corners it runs over (and a point
-/// that no corner was within reach of), with none added for spacing or for the ground's bends.
+/// The posts of a followed line: its places (the ground's corners it runs over, and a point no
+/// corner was within reach of) and, along the stretches that do not run on an edge, where the
+/// ground bends under them (`follow_ground`); none for a spacing.
 pub fn follow_posts(followed: &super::lines_follow::Followed) -> Vec<[f64; 2]> {
     followed.places.iter().map(|p| p.1).collect()
+}
+
+/// The feet of a followed line: `follow_posts` with the ground's bends under the straight stretches.
+pub fn follow_straights(
+    ground: &Ground,
+    followed: &super::lines_follow::Followed,
+) -> Vec<[f64; 2]> {
+    let places = follow_posts(followed);
+    let mut out: Vec<[f64; 2]> = places.first().copied().into_iter().collect();
+    for (k, pair) in places.windows(2).enumerate() {
+        if followed.on_edge[k + 1] {
+            out.push(pair[1]);
+        } else {
+            out.extend(follow_ground(ground, pair).into_iter().skip(1));
+        }
+    }
+    out
 }
 
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
@@ -1505,11 +1523,12 @@ fn build_wall_run(
         point_height(line, ground, p)?;
     }
     // A foot that stands on the ground (no point gives a height) follows its bends between posts.
-    // A snapped line's posts are the ground's corners and stay exactly those.
-    let path = if followed.is_some() || line.points.iter().any(|p| p.height.is_some()) {
-        path
-    } else {
-        follow_ground(ground, &path)
+    // A snapped line's posts are the ground's corners it runs over, and where it runs straight
+    // the places the ground bends under it (no post for the spacing).
+    let path = match &followed {
+        _ if line.points.iter().any(|p| p.height.is_some()) => path,
+        Some(f) => follow_straights(ground, f),
+        None => follow_ground(ground, &path),
     };
     if path.len() > MOST_SAMPLES {
         return Err(EditError::new(format!(
