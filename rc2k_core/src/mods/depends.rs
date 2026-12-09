@@ -48,39 +48,33 @@ fn cycle(kept: &[Info<'_>]) -> Option<Vec<usize>> {
     let place = |id: &ModId| kept.iter().position(|k| k.id == id);
     // 0 not seen, 1 on the way, 2 done.
     let mut state = vec![0u8; kept.len()];
-    fn walk(
-        at: usize,
-        kept: &[Info<'_>],
-        place: &dyn Fn(&ModId) -> Option<usize>,
-        state: &mut [u8],
-        path: &mut Vec<usize>,
-    ) -> Option<Vec<usize>> {
-        state[at] = 1;
-        path.push(at);
-        for (other, _) in kept[at].depends {
+    // The walk keeps its own stack (the mods on the way, each with how far its needs are read):
+    // a long chain of mods must not use the program's.
+    for start in 0..kept.len() {
+        if state[start] != 0 {
+            continue;
+        }
+        let mut path: Vec<(usize, usize)> = vec![(start, 0)];
+        state[start] = 1;
+        while let Some(&mut (at, ref mut next_need)) = path.last_mut() {
+            let Some((other, _)) = kept[at].depends.get(*next_need) else {
+                state[at] = 2;
+                path.pop();
+                continue;
+            };
+            *next_need += 1;
             let Some(next) = place(other) else { continue };
             match state[next] {
                 1 => {
-                    let from = path.iter().position(|&p| p == next).unwrap_or(0);
-                    return Some(path[from..].to_vec());
+                    let from = path.iter().position(|&(p, _)| p == next).unwrap_or(0);
+                    return Some(path[from..].iter().map(|&(p, _)| p).collect());
                 }
                 0 => {
-                    if let Some(ring) = walk(next, kept, place, state, path) {
-                        return Some(ring);
-                    }
+                    state[next] = 1;
+                    path.push((next, 0));
                 }
                 _ => {}
             }
-        }
-        path.pop();
-        state[at] = 2;
-        None
-    }
-    for start in 0..kept.len() {
-        if state[start] == 0
-            && let Some(ring) = walk(start, kept, &place, &mut state, &mut Vec::new())
-        {
-            return Some(ring);
         }
     }
     None

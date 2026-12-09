@@ -557,6 +557,8 @@ impl EditList {
     /// into the numbers `assets` gives them. Refused, as `parse` does, and an id no mod in force holds,
     /// or the number of an added asset (a file names those by id).
     pub fn parse_with(text: &str, assets: &Assets) -> Result<Self, EditError> {
+        crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the edit list")
+            .map_err(EditError::new)?;
         let file: FileText =
             toml::from_str(text).map_err(|e| EditError::new(format!("the edit list: {e}")))?;
         if file.format != FORMAT {
@@ -630,7 +632,11 @@ impl EditList {
             return Err(EditError::new("the edit list has too many lines"));
         }
         let first = list.base.map_or(0, |b| b.faces);
-        let added = first..first + list.added_faces.len() as u32;
+        let added_end = u32::try_from(list.added_faces.len())
+            .ok()
+            .and_then(|n| first.checked_add(n))
+            .ok_or_else(|| EditError::new("the edit list's faces are more than a stage has"))?;
+        let added = first..added_end;
         for text in file.line {
             let id = text.id;
             if list.lines.iter().any(|l| l.id == id) {
@@ -1122,6 +1128,13 @@ mod tests {
     use super::super::image::tests::straight;
     use super::super::image::{UNIT, dword};
     use super::*;
+
+    #[test]
+    fn a_text_longer_than_a_file_may_be_is_refused_unread() {
+        let long = "#".repeat(crate::mods::MOST_EDIT_TEXT_BYTES + 1);
+        assert!(EditList::parse(&long).unwrap_err().0.contains("longer"));
+        assert!(crate::stage_edit::lines_file::read(&long, &Assets::default()).is_err());
+    }
 
     #[test]
     fn opacity_changes_round_trip_apply_and_are_checked_against_the_file() {

@@ -148,14 +148,41 @@ impl Session {
         else {
             return;
         };
+        // Only mods of the offer are sent, each once: no thread is made for any other name.
+        let offered: Vec<String> = mod_sync::Offer::decode(&host.offer())
+            .map(|offer| {
+                offer
+                    .mods
+                    .iter()
+                    .map(|m| m.record.id.as_str().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut wanted: Vec<String> = Vec::new();
+        for id in ids {
+            if offered.contains(&id) && !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+        if wanted.is_empty() {
+            return;
+        }
         if !self.lock().transferring.insert(machine) {
             // One at a time: the machine asks again when it has what it asked for.
             return;
         }
         let session = self.clone();
         std::thread::spawn(move || {
-            session.send_mods_now(machine, &ids, &*host);
-            session.lock().transferring.remove(&machine);
+            /// Takes the machine off the list of those being sent to when the thread ends, a
+            /// panic in the host's bundle included (else the machine is never sent to again).
+            struct Done(Arc<Session>, u32);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    self.0.lock().transferring.remove(&self.1);
+                }
+            }
+            let done = Done(session, machine);
+            done.0.send_mods_now(machine, &wanted, &*host);
         });
     }
 

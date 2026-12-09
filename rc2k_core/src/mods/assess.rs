@@ -205,6 +205,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let room =
         PATH_ROOM.saturating_sub(base_len + FOLDER.len() + 1 + found.folder.len() + ending + 1 + 1);
     let mut keyed: Vec<(&String, String)> = Vec::new();
+    let mut by_key: std::collections::HashMap<String, &String> = std::collections::HashMap::new();
     for path in found.files {
         let key = checked_key(path).map_err(|e| e.to_string())?;
         if key.len() > room {
@@ -214,7 +215,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
                 key.len()
             ));
         }
-        if let Some((other, _)) = keyed.iter().find(|(_, k)| *k == key) {
+        if let Some(other) = by_key.insert(key.clone(), path) {
             return Err(format!(
                 "the files {other} and {path} differ only in case: the game cannot tell them apart"
             ));

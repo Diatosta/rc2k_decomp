@@ -37,6 +37,8 @@ use std::fmt;
 pub const MOST_SETTINGS: usize = 5;
 /// The most choices of a choice setting.
 pub const MOST_CHOICES: usize = 16;
+/// The most `files_if` entries a mod has (every value of every setting may have a folder).
+pub const MOST_VARIANTS: usize = MOST_SETTINGS * MOST_CHOICES;
 /// The most a slider's values may reach from zero, either way.
 pub const MOST_MAGNITUDE: i64 = 1_000_000;
 
@@ -284,8 +286,8 @@ fn only(setting: &RawSetting, fields: &[(&str, bool)]) -> Result<(), String> {
 
 /// The setting `raw` declares, or the reason it is not one.
 fn def_of(raw: RawSetting) -> Result<Def, String> {
-    check_name(&raw.id).map_err(|e| format!("setting `{}`: {e}", raw.id))?;
-    let at = |why: String| format!("setting `{}`: {why}", raw.id);
+    check_name(&raw.id).map_err(|e| format!("setting `{}`: {e}", super::clip(&raw.id)))?;
+    let at = |why: String| format!("setting `{}`: {why}", super::clip(&raw.id));
     label_ok(&raw.label, "the label").map_err(at)?;
     let bad_default = |what: &str| at(format!("`default` must be {what}"));
     let (kind, default) = match raw.kind.as_str() {
@@ -347,7 +349,8 @@ fn def_of(raw: RawSetting) -> Result<Def, String> {
             }
             let mut kept: Vec<(String, String)> = Vec::new();
             for c in choices {
-                check_name(&c.id).map_err(|e| at(format!("choice `{}`: {e}", c.id)))?;
+                check_name(&c.id)
+                    .map_err(|e| at(format!("choice `{}`: {e}", super::clip(&c.id))))?;
                 label_ok(&c.label, "a choice's label").map_err(at)?;
                 if kept.iter().any(|(id, _)| *id == c.id) {
                     return Err(at(format!("the choice `{}` is there twice", c.id)));
@@ -403,7 +406,7 @@ pub(super) fn defs_of(raw: Vec<RawSetting>) -> Result<Vec<Def>, String> {
 pub(super) fn variants_of(raw: Vec<RawVariant>, defs: &[Def]) -> Result<Vec<Variant>, String> {
     let mut variants: Vec<Variant> = Vec::new();
     for v in raw {
-        let at = |why: String| format!("files_if `{}`: {why}", v.folder);
+        let at = |why: String| format!("files_if `{}`: {why}", super::clip(&v.folder));
         let def = defs
             .iter()
             .find(|d| d.id == v.setting)

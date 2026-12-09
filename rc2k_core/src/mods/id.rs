@@ -63,6 +63,11 @@ impl ModId {
     /// The id `text` names.
     pub fn new(text: &str) -> Result<Self, BadName> {
         checked(text, MOST_ID_LEN, "id")?;
+        if super::overlay::is_device_name(text) {
+            return Err(BadName(
+                "an id cannot be a Windows device name (`con`, `nul`, `com1`...)",
+            ));
+        }
         Ok(Self(text.to_owned()))
     }
 
@@ -127,6 +132,14 @@ impl std::str::FromStr for ContentId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_device_name_is_not_an_id() {
+        for bad in ["con", "nul", "aux", "prn", "com1", "lpt9"] {
+            assert!(ModId::new(bad).is_err(), "{bad}");
+        }
+        assert!(ModId::new("com10").is_ok());
+    }
 
     #[test]
     fn ids_take_lower_case_digits_and_two_signs() {

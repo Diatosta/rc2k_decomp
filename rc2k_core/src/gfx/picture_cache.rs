@@ -113,12 +113,19 @@ pub fn decode(entry: &[u8], key: &Key) -> Option<Copy> {
     }
     let at = 8 + head_len;
     let size = (word(at)?, word(at + 4)?);
-    let count = word(at + 8)? as usize;
-    if count != key.target.0 as usize * key.target.1 as usize {
+    // The size is the picture's own: a damaged entry must not make a size no picture has.
+    if size.0 == 0
+        || size.1 == 0
+        || u64::from(size.0) * u64::from(size.1) > super::big_picture::MOST_PIXELS
+    {
+        return None;
+    }
+    let count = usize::try_from(word(at + 8)?).ok()?;
+    if u64::try_from(count).ok()? != u64::from(key.target.0) * u64::from(key.target.1) {
         return None;
     }
     let body = entry.get(at + 12..)?;
-    if body.len() != count * 4 {
+    if body.len() != count.checked_mul(4)? {
         return None;
     }
     Some(Copy {
@@ -235,6 +242,14 @@ mod tests {
         let mut other = entry;
         other[0] = b'X';
         assert_eq!(decode(&other, &key()), None);
+    }
+
+    #[test]
+    fn an_entry_with_a_size_no_picture_has_is_not_taken() {
+        for size in [(u32::MAX, u32::MAX), (0, 5), (5, 0), (1 << 20, 1 << 20)] {
+            let entry = encode(&key(), &Copy { size, ..copy() });
+            assert_eq!(decode(&entry, &key()), None, "{size:?}");
+        }
     }
 
     #[test]

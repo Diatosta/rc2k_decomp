@@ -308,7 +308,10 @@ pub(super) fn load(editor: &mut Editor) {
     let Ok(file) = file_of(editor) else {
         return;
     };
-    match std::fs::read_to_string(&file) {
+    match super::save::read_text_limited(
+        &file,
+        rc2k_core::stage_edit::references::MOST_BYTES as u64,
+    ) {
         Ok(text) => match References::parse(&text) {
             Ok(list) => editor.refs.list = list,
             Err(why) => {

@@ -37,7 +37,10 @@ unpacked to the disk. The archive's name without `.zip` is the mod's id.
 
 - Files stored or deflated are read. An archive that is encrypted, packed another way, in several
   parts, in the 64-bit form, whose checksum fails, or that holds a name that could leave the mod's
-  folder (`..`, a name that starts with `/`, a drive, a `\`) is refused with the reason.
+  folder (`..`, a name that starts with `/`, a drive, a `\`) is refused with the reason. So is one whose
+  directory is not whole: a file whose data reaches into or past the directory, a stored file with two lengths,
+  a comment that holds another end record. A name the game cannot ask for (see the files' names above) refuses
+  the archive, as it refuses a folder.
 - A folder and an archive with the same id (`mods/x` and `mods/x.zip`) are **both refused**: the
   program never guesses which is meant. Remove one.
 - A film in an archive is played like any other: the player reads a film whole into memory (the
@@ -581,8 +584,8 @@ of the fingerprint. A mod's new cars are up to 14 in all, with the rallies' limi
 A refused mod is switched off whole; none of its files is looked at. The reasons are in words: the
 manifest cannot be read or is wrong (an unknown or reserved key, a bad id or version, a bad `game` or `depends`, a folder named
 other than the id), it needs a newer program than this one (`game`), a stage whose course names a picture of its own that
-its folder does not hold, the mod holds no files, a folder and an archive of one name, a file name the game cannot ask for (non-ASCII letters,
-`: * ? " < > |`, `..`), two files that differ only in case, a name too long for the game's path buffer
+its folder does not hold, the mod holds no files or more than 2048 files or 32 MB (a mod in `mods` as one added by the page), a text file over its size (64 KB for `mod.toml`, 1 MB for the other text files of a mod), more `depends`, `programs` or `files_if` than a manifest may list, a folder and an archive of one name, a file name the game cannot ask for (non-ASCII letters,
+`: * ? " < > |`, `..`, a Windows device name such as `con`, `nul`, `aux`, `prn`, `com1` to `com9` or `lpt1` to `lpt9`, with or without an extension; a mod's id may not be one either), two files that differ only in case, a name too long for the game's path buffer
 once the mod's folder is in front of it, a link in the folder, a file that cannot be read, a picture, sound
 or model the game could not use (the file is named, see the checks above). Names that
 begin with a dot, `Thumbs.db` and `desktop.ini` are not looked at.

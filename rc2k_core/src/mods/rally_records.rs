@@ -301,10 +301,8 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 impl RecordsFile {
     /// The file `text` holds; the reason when it is not a records file of this version.
     pub fn parse(text: &str) -> Result<RecordsFile, String> {
-        let raw: Raw = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            message.lines().next().unwrap_or(message).to_owned()
-        })?;
+        super::check_text_size(text, super::MOST_TEXT_BYTES, "the records file")?;
+        let raw: Raw = toml::from_str(text).map_err(|e| super::first_line(&e))?;
         if !(OLDEST_VERSION..=VERSION).contains(&raw.version) {
             return Err(format!(
                 "version {} is not one this program reads ({OLDEST_VERSION} to {VERSION})",

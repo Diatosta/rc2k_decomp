@@ -67,8 +67,20 @@ pub fn find_end(tail: &[u8], archive_len: u64) -> Result<End, String> {
     if entries == 0xFFFF || len == u32::MAX || from == u32::MAX || on_disk != entries {
         return Err(bad("in the 64-bit form, which is not read"));
     }
+    // The comment ends the archive: an end record inside a comment would show the game another
+    // archive than an unzip tool shows.
+    let comment = u16_at(tail, at + 20).ok_or_else(|| bad("cut short"))?;
+    if usize::from(comment) != tail.len() - at - END_LEN {
+        return Err(bad("its end record is not at its end"));
+    }
     if u64::from(from) + u64::from(len) > archive_len {
         return Err(bad("its directory is past its end"));
+    }
+    // The directory ends where its end record begins: a record that is only text in the
+    // comment of another one (and says where a directory lies elsewhere) does not.
+    let record_at = archive_len - (tail.len() - at) as u64;
+    if u64::from(from) + u64::from(len) != record_at {
+        return Err(bad("its directory does not end at its end record"));
     }
     Ok(End {
         directory_at: from.into(),
@@ -163,6 +175,17 @@ pub fn directory(bytes: &[u8], end: &End) -> Result<Vec<Entry>, String> {
             return Err(format!(
                 "the file {name} is larger than {MOST_FILE_BYTES} bytes unpacked"
             ));
+        }
+        // The file's header and data lie before the directory: a length that reaches past it
+        // would make the reader allocate (and read) what the archive does not hold.
+        let data_ends = u64::from(header_at) + LOCAL_LEN as u64 + u64::from(packed);
+        if data_ends > end.directory_at {
+            return Err(format!(
+                "the file {name} reaches into or past the directory"
+            ));
+        }
+        if packing == Packing::Stored && packed != len {
+            return Err(format!("the stored file {name} has two lengths"));
         }
         files.push(Entry {
             name,
@@ -430,6 +453,47 @@ mod tests {
         zip[n - 10..n - 8].copy_from_slice(&[0xFF, 0xFF]);
         zip[n - 12..n - 10].copy_from_slice(&[0xFF, 0xFF]);
         assert!(find_end(&zip, n as u64).unwrap_err().contains("64-bit"));
+    }
+
+    /// Sets a directory entry's field of the one-file archive `zip` made by `build`.
+    fn set_directory_word(zip: &mut [u8], field: usize, value: u32) {
+        let dir = zip.len() - END_LEN - (DIRECTORY_LEN + 1);
+        zip[dir + field..dir + field + 4].copy_from_slice(&value.to_le_bytes());
+    }
+
+    #[test]
+    fn a_file_reaching_past_the_directory_is_refused() {
+        for packed in [0xFFFF_FFFE, 10_000] {
+            let mut zip = build(&[("a", b"hello", true)], 0, b"");
+            set_directory_word(&mut zip, 20, packed);
+            assert!(
+                read_all(&zip).unwrap_err().contains("directory"),
+                "{packed}"
+            );
+        }
+        let mut zip = build(&[("a", b"hello", false)], 0, b"");
+        set_directory_word(&mut zip, 20, 3);
+        assert!(read_all(&zip).unwrap_err().contains("two lengths"));
+        let mut zip = build(&[("a", b"hello", false)], 0, b"");
+        let n = zip.len();
+        // A local header inside the directory.
+        set_directory_word(&mut zip, 42, (n - END_LEN - 5) as u32);
+        assert!(read_all(&zip).is_err());
+    }
+
+    #[test]
+    fn an_end_record_inside_the_comment_is_refused() {
+        // A whole archive in the comment: its own end record is the last in the tail.
+        let inner = build(&[("evil", b"x", false)], 0, b"");
+        let zip = build(&[("a", b"hello", false)], 0, &inner);
+        assert!(find_end(&zip, zip.len() as u64).is_err());
+        assert!(read_all(&zip).is_err());
+        // An end record cut short by the end of the archive, and bytes after the comment.
+        let mut cut = build(&[("a", b"hello", false)], 0, b"");
+        cut.extend(b"trailing");
+        assert!(find_end(&cut, cut.len() as u64).is_err());
+        let plain = build(&[("a", b"hello", false)], 0, b"a comment");
+        assert!(read_all(&plain).is_ok());
     }
 
     #[test]

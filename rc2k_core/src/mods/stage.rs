@@ -175,7 +175,8 @@ fn details_of(raw: &Raw) -> Result<StageDetails, String> {
         ));
     }
     if let Some(shares) = raw.surfaces {
-        let total: u32 = shares.iter().sum();
+        // Summed wide: the shares are a file's numbers.
+        let total: u64 = shares.iter().map(|&n| u64::from(n)).sum();
         if shares.iter().any(|&n| n > 100) || total != 100 {
             return Err(format!(
                 "`surfaces` (tarmac, gravel, mud, snow, per cent) add up to {total}, not 100"
@@ -277,10 +278,8 @@ impl StageDef {
         let file = key(id, MANIFEST);
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the stage's name: {e}")))?;
-        let raw: Raw = toml::from_str(text).map_err(|e| {
-            let message = e.message();
-            fail(message.lines().next().unwrap_or(message).to_owned())
-        })?;
+        super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
+        let raw: Raw = toml::from_str(text).map_err(|e| fail(super::first_line(&e)))?;
         let name = raw.name.trim().to_owned();
         if name.is_empty() {
             return Err(fail("`name` is empty".into()));

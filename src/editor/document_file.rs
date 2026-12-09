@@ -46,7 +46,7 @@ fn read_mods_own(mod_id: &str, template: &str, target: &str) -> Result<Option<St
     if let Ok(path) = &folder
         && path.parent().is_some_and(|_| mod_is_folder(mod_id))
     {
-        return match std::fs::read(path) {
+        return match super::save::read_limited(path, rc2k_core::mods::MOST_EDIT_TEXT_BYTES as u64) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
                 .map_err(|_| format!("{file} is not UTF-8 text")),

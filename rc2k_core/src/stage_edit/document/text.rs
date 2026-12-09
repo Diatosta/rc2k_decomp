@@ -295,6 +295,8 @@ pub fn parse_text(
     text: &str,
     assets: &Assets,
 ) -> Result<Vec<ParsedEntry>, EditError> {
+    crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the document file")
+        .map_err(EditError::new)?;
     let table: toml::Table = text
         .parse()
         .map_err(|e: toml::de::Error| EditError::new(format!("the file is not TOML: {e}")))?;
