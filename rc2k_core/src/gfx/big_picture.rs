@@ -403,6 +403,10 @@ fn pcx_head(file: &[u8]) -> Result<(usize, usize, usize, usize), Invalid> {
     Ok((width, height, planes, line))
 }
 
+/// The most bytes of a row one byte of a PCX's data can stand for (a run's count has six bits,
+/// and its value is a second byte: this bound is the looser, simpler one).
+const PCX_MOST_RUN: usize = 63;
+
 /// A PCX file read and keyed (magenta transparent).
 pub fn decode_pcx(file: &[u8]) -> Result<BigPicture, Invalid> {
     let (width, height, planes, line) = pcx_head(file)?;
@@ -419,8 +423,17 @@ pub fn decode_pcx(file: &[u8]) -> Result<BigPicture, Invalid> {
         None => file.len(),
     };
     let data = &file[super::pcx::HEADER_LEN..data_end.max(super::pcx::HEADER_LEN)];
+    // A row may be longer than the picture is wide (the header says both), so the rows' bytes
+    // are bounded apart from the pixels: by the pixel limit, and by what the file's data can
+    // make at all, before any room is taken for them.
+    checked_pixels(line as u32, height as u32)?;
     let total = line * planes * height;
-    let mut raw = Vec::with_capacity(total);
+    if total > data.len().saturating_mul(PCX_MOST_RUN) {
+        return Err(Invalid("a PCX that ends before its rows"));
+    }
+    let mut raw: Vec<u8> = Vec::new();
+    raw.try_reserve_exact(total)
+        .map_err(|_| Invalid("a picture too large for the memory there is"))?;
     let mut bytes = data.iter().copied();
     while raw.len() < total {
         let byte = bytes
@@ -877,6 +890,59 @@ mod tests {
             f.extend_from_slice(p);
         }
         f
+    }
+
+    #[test]
+    fn a_pcx_whose_header_asks_for_more_than_its_data_holds_is_refused_before_room_is_taken() {
+        // 65535 bytes a row of three planes, 65535 rows, one pixel wide: 12 GB of rows from a
+        // file of a few bytes.
+        let mut file = pcx(1, 0xFFFF, 3, &[0xFF, 0], None);
+        file[0x42..0x44].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        assert_eq!(size_of(&file), Ok((1, 0xFFFF)));
+        assert!(decode(&file).is_err());
+        // Rows within the pixel limit that the data still cannot fill.
+        let mut file = pcx(1, 4096, 3, &[0xFF, 0], None);
+        file[0x42..0x44].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        assert_eq!(
+            decode(&file),
+            Err(Invalid("a PCX that ends before its rows"))
+        );
+        // The widest and tallest a header can say, with a palette.
+        let file = pcx(0xFFFF, 0xFFFF, 1, &[0xFF, 0], Some(&[0; 0x300]));
+        assert!(decode(&file).is_err());
+        // A header of no size at all, and coordinates the wrong way round.
+        let mut file = pcx(1, 1, 1, &[0], Some(&[0; 0x300]));
+        file[4..12].copy_from_slice(&[9, 0, 9, 0, 0, 0, 0, 0]);
+        assert!(decode(&file).is_err());
+    }
+
+    #[test]
+    fn a_png_whose_header_asks_for_more_than_is_taken_is_refused_by_its_head_alone() {
+        for (width, height) in [
+            (u32::MAX, u32::MAX),
+            (0x8000_0000, 1),
+            (1, 0x8000_0000),
+            (0x1_0000, 0x1_0000),
+            (0, 0),
+            (0, 16),
+        ] {
+            let file = png(width, height, 6, &[0], &[]);
+            assert!(check_png_header(&file[..PNG_HEADER_BYTES]).is_err());
+            assert!(decode(&file).is_err(), "{width} x {height}");
+        }
+        // The largest picture taken, with no data to speak of: refused without its pixels' room.
+        let file = png(1 << 14, 1 << 14, 6, &[0], &[]);
+        assert!(check_png_header(&file[..PNG_HEADER_BYTES]).is_ok());
+        assert!(decode(&file).is_err());
+        // Chunks that say they are longer than the file, and a file of nothing but its signature.
+        let mut long = png(1, 1, 6, &[0, 1, 2, 3, 4], &[]);
+        long[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(decode(&long).is_err());
+        // The walk over the chunks ends at the one that reaches past the file.
+        assert!(has_alpha(&long));
+        assert!(decode(&crate::gfx::png::SIGNATURE).is_err());
+        // A palette picture whose pixels point past its palette.
+        assert!(decode(&png(1, 1, 3, &[0, 200], &[chunk(b"PLTE", &[1, 2, 3])])).is_err());
     }
 
     #[test]
