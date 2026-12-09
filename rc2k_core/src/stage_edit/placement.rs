@@ -313,39 +313,144 @@ pub fn inside(record: &Record, place: Place) -> bool {
     (0..2).all(|axis| own[0][axis] >= place[0][axis] && own[1][axis] <= place[1][axis])
 }
 
-/// Why a picture cannot be laid from the world's x and z: the game repeats the whole page there.
-pub const PLACE_IS_PART_OF_PAGE: &str = "this picture is a part of a bigger texture page, and the game lays a picture \
-    from above over the whole page (its neighbours would show): it can be laid by the face's corners only";
+/// Where a record keeps the picture's own place (the window every coordinate wraps in): four u16
+/// (least u, least v, most u, most v), 8.8 pixels as the corners are. The game's own records never
+/// have it (their bytes there are 0), and a record without it repeats its whole texture page.
+pub const PLACE_AT: usize = 0x30;
 
-/// Why a window cannot leave its place.
-pub const LEAVES_PLACE: &str = "the picture would show the pictures next to it on its texture page \
-    (the game cannot repeat a part of a page): it can only be zoomed in, or moved inside its own place";
+/// The place a record says its picture wraps in, if it says one: a record whose four numbers do not
+/// make a place (the most not above the least on both axes) has none.
+pub fn own_place(record: &Record) -> Option<Place> {
+    let word =
+        |n: usize| u16::from_le_bytes([record[PLACE_AT + 2 * n], record[PLACE_AT + 2 * n + 1]]);
+    let place = [[word(0), word(1)], [word(2), word(3)]];
+    (place[1][0] > place[0][0] && place[1][1] > place[0][1]).then_some(place)
+}
 
-/// Whether `place` is the whole page, so that a picture there can be laid from the world.
+/// The record with its own place put (`None`: taken away, so that the picture repeats its page).
+pub fn with_own_place(mut record: Record, place: Option<Place>) -> Record {
+    let [[u0, v0], [u1, v1]] = place.unwrap_or_default();
+    for (n, value) in [u0, v0, u1, v1].into_iter().enumerate() {
+        record[PLACE_AT + 2 * n..PLACE_AT + 2 * n + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    record
+}
+
+/// The length of one repeat of `place` along `axis` (the place's most is its last unit, so one more
+/// than its span), in 1/256 pixels.
+pub fn period(place: Place, axis: usize) -> i64 {
+    i64::from(place[1][axis]) - i64::from(place[0][axis]) + 1
+}
+
+/// Whether `place` is the whole page: a picture there needs no place of its own.
 pub fn fills_page(place: Place) -> bool {
     place[0] == [0, 0] && place[1][0] >= PAGE_END_SLACK && place[1][1] >= PAGE_END_SLACK
 }
 
-/// `scaled`, refused when the window would leave `place`.
+/// The four corners as whole numbers that may pass what the record holds.
+type Wide = [[i64; 2]; 4];
+
+fn wide(record: &Record) -> Wide {
+    corners_of(record).map(|c| c.map(i64::from))
+}
+
+/// The record with the corners `wide` over `on_page`, the place the picture lives in (or its own
+/// place, when the record has one). A window inside the place and the range is put as it is. One
+/// that leaves the place shows the neighbours on the page, so the record gets the place of its own
+/// that the renderers wrap each coordinate in; its corners are then moved by whole repeats of the
+/// place into the range, which changes nothing of what is drawn. Refused when the corners cannot be
+/// held in the record (a whole page repeats by itself, but its corners must be in the range).
+fn settled(record: Record, wide: Wide, on_page: Place) -> Result<Record, &'static str> {
+    let place = own_place(&record).unwrap_or(on_page);
+    let in_range = |w: &Wide, by: [i64; 2]| {
+        w.iter()
+            .all(|c| (0..2).all(|axis| (0..=MOST_COORDINATE).contains(&(c[axis] + by[axis]))))
+    };
+    let leaves = (0..2).any(|axis| {
+        wide.iter()
+            .any(|c| c[axis] < i64::from(place[0][axis]) || c[axis] > i64::from(place[1][axis]))
+    });
+    let put = |by: [i64; 2]| {
+        let corners = wide.map(|c| [(c[0] + by[0]) as u16, (c[1] + by[1]) as u16]);
+        with_corners(record, corners)
+    };
+    if !leaves && in_range(&wide, [0, 0]) {
+        return Ok(put([0, 0]));
+    }
+    if fills_page(place) {
+        return Err(OUT_OF_RANGE);
+    }
+    // Whole repeats of the place, the least corner's staying nearest the place first.
+    let steps = |axis: usize| -> Vec<i64> {
+        let length = period(place, axis);
+        let least = wide.iter().map(|c| c[axis]).min().unwrap_or(0);
+        let mut all: Vec<i64> = (-300..=300).map(|k| k * length).collect();
+        all.sort_by_key(|by| ((least + by - i64::from(place[0][axis])).abs(), by.abs()));
+        all
+    };
+    for x in steps(0) {
+        for y in steps(1) {
+            if in_range(&wide, [x, y]) {
+                let mut out = put([x, y]);
+                out = with_own_place(out, Some(place));
+                return Ok(out);
+            }
+        }
+    }
+    Err(OUT_OF_RANGE)
+}
+
+/// The record with the picture repeated `across` and `down` times as often, as `scaled`, but with
+/// a place of its own when the window leaves the place `on_page` (the picture then repeats in its
+/// place).
 pub fn scaled_within(
     record: Record,
-    place: Place,
+    on_page: Place,
     across: f64,
     down: f64,
 ) -> Result<Record, &'static str> {
-    let out = scaled(record, across, down)?;
-    inside(&out, place).then_some(out).ok_or(LEAVES_PLACE)
+    if !(across > 0.0 && down > 0.0) {
+        return Err("a repeat count is above 0");
+    }
+    let corners = wide(&record);
+    let origin = corners[0];
+    let out = corners.map(|c| {
+        std::array::from_fn(|axis| {
+            let factor = [across, down][axis];
+            (origin[axis] as f64 + (c[axis] - origin[axis]) as f64 * factor).round() as i64
+        })
+    });
+    if out == corners {
+        return Err("nothing changes");
+    }
+    settled(record, out, on_page)
 }
 
-/// `shifted`, refused when the window would leave `place`.
+/// The record with the window shifted by `across` and `down` (in 8.8 pixels), as `shifted`, but with
+/// a place of its own when the window leaves the place `on_page`.
 pub fn shifted_within(
     record: Record,
-    place: Place,
+    on_page: Place,
     across: i32,
     down: i32,
 ) -> Result<Record, &'static str> {
-    let out = shifted(record, across, down)?;
-    inside(&out, place).then_some(out).ok_or(LEAVES_PLACE)
+    let corners = wide(&record);
+    let out = corners.map(|c| [c[0] + i64::from(across), c[1] + i64::from(down)]);
+    if out == corners {
+        return Err("nothing changes");
+    }
+    settled(record, out, on_page)
+}
+
+/// The record laid from above with the picture a part of its page (`on_page` is the place it has):
+/// the record takes that place as its own, so that the picture repeats in it.
+pub fn laid_from_above(record: Record, mapping: u8, on_page: Place) -> Record {
+    let record = with_mapping(record, mapping);
+    if fills_page(on_page) {
+        record
+    } else {
+        with_own_place(record, Some(own_place(&record).unwrap_or(on_page)))
+    }
 }
 
 /// Why a window cannot be made.
@@ -591,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_stays_inside_its_place_and_only_a_whole_page_lays_from_above() {
+    fn a_window_inside_its_place_is_left_and_one_that_leaves_gets_a_place_of_its_own() {
         let place = [[0x1000, 0x2000], [0x5000, 0x6000]];
         let own = with_corners(
             [0; RECORD],
@@ -603,15 +708,76 @@ mod tests {
             ],
         );
         assert_eq!(place_of(&own), place);
+        assert_eq!(own_place(&own), None);
         assert!(!fills_page(place));
         assert!(fills_page(place_of(&full())));
-        // Zoomed in stays, repeated more (wider) leaves; a shift leaves at the edge.
+        // Zoomed in stays inside (no place of its own); repeated more it leaves.
         let zoomed = scaled_within(own, place, 0.5, 0.5).unwrap();
         assert!(inside(&zoomed, place));
-        assert_eq!(scaled_within(own, place, 2.0, 2.0), Err(LEAVES_PLACE));
-        assert_eq!(shifted_within(own, place, 1, 0), Err(LEAVES_PLACE));
-        let moved = shifted_within(zoomed, place, 0x1000, 0).unwrap();
-        assert!(inside(&moved, place));
-        assert_eq!(shifted_within(zoomed, place, 0x3000, 0), Err(LEAVES_PLACE));
+        assert_eq!(own_place(&zoomed), None);
+        let twice = scaled_within(own, place, 2.0, 2.0).unwrap();
+        assert_eq!(own_place(&twice), Some(place));
+        // The corners are the same picture, whole repeats of the place away at most.
+        let (was, now) = (wide(&scaled(own, 2.0, 2.0).unwrap()), wide(&twice));
+        for (a, b) in was.iter().zip(&now) {
+            for axis in 0..2 {
+                assert_eq!((a[axis] - b[axis]).rem_euclid(period(place, axis)), 0);
+            }
+        }
+        let moved = shifted_within(own, place, 1, 0).unwrap();
+        assert_eq!(own_place(&moved), Some(place));
+        // A place of its own is kept, and taken as the one the window must stay in.
+        let again = shifted_within(twice, [[0, 0], [0xFFFF, 0xFFFF]], 0x300, 0).unwrap();
+        assert_eq!(own_place(&again), Some(place));
+    }
+
+    #[test]
+    fn a_picture_a_part_of_its_page_that_is_repeated_far_keeps_its_corners_in_the_range() {
+        // A 64 pixel place, 8 times over: 512 pixels, which the record cannot hold; 3 times, 192
+        // pixels, is moved only by whole repeats.
+        let place = [[0x4000, 0x4000], [0x7FFF, 0x7FFF]];
+        let own = with_corners(
+            [0; RECORD],
+            [
+                [0x4000, 0x4000],
+                [0x7FFF, 0x4000],
+                [0x4000, 0x7FFF],
+                [0x7FFF, 0x7FFF],
+            ],
+        );
+        assert!(scaled_within(own, place, 3.0, 3.0).is_ok());
+        assert!(scaled_within(own, place, 8.0, 8.0).is_err());
+        // Moved far, then the other way: the corners come back to where they were.
+        let far = shifted_within(own, place, 0x5000, 0).unwrap();
+        let back = shifted_within(far, place, -0x5000, 0).unwrap();
+        assert_eq!(corners_of(&back), corners_of(&own));
+    }
+
+    #[test]
+    fn a_page_laid_from_above_gets_the_place_only_when_it_is_a_part() {
+        let part = [[0x4000, 0], [0x7FFF, 0x3FFF]];
+        let whole = [[0, 0], [0xFFFF, 0xFFFF]];
+        assert_eq!(
+            own_place(&laid_from_above([0; RECORD], 1, part)),
+            Some(part)
+        );
+        assert_eq!(own_place(&laid_from_above([0; RECORD], 1, whole)), None);
+        assert_eq!(laid_from_above([0; RECORD], 1, whole)[MAPPING_AT], 1);
+    }
+
+    #[test]
+    fn the_place_is_four_numbers_and_the_games_records_have_none() {
+        let place = [[0x0100, 0x0200], [0x7FFF, 0x80FF]];
+        let record = with_own_place([0; RECORD], Some(place));
+        assert_eq!(own_place(&record), Some(place));
+        assert_eq!(
+            &record[PLACE_AT..PLACE_AT + 8],
+            [0, 1, 0, 2, 0xFF, 0x7F, 0xFF, 0x80]
+        );
+        assert_eq!(own_place(&with_own_place(record, None)), None);
+        assert_eq!(own_place(&[0; RECORD]), None);
+        // Not a place: the most is not above the least.
+        let flat = with_own_place([0; RECORD], Some([[5, 5], [5, 9]]));
+        assert_eq!(own_place(&flat), None);
     }
 }

@@ -285,6 +285,9 @@ pub struct TextureInfo {
     pub marked: u32,
     /// Three bytes taken from the course record's 37th to 39th bytes.
     pub bytes: [u8; 3],
+    /// The two dwords the course record keeps the picture's own place in (its 49th to 56th bytes;
+    /// 0 in the game's own records, which repeat their whole texture page).
+    pub place: [u32; 2],
 }
 
 /// A texture's record from its kind (`dword(offset)`, `byte(offset)` read the kind's record in
@@ -299,6 +302,7 @@ pub fn texture_info(
     let b = byte(0x18);
     let bytes = [byte(0x24), byte(0x25), byte(0x26)];
     let first = [dword(0), dword(4), dword(8), dword(0xC)];
+    let place = [dword(0x30), dword(0x34)];
     TextureInfo {
         first,
         values,
@@ -307,6 +311,7 @@ pub fn texture_info(
         row: kind & 0xF,
         marked: group | 0x8000_0000,
         bytes,
+        place,
     }
 }
 
@@ -404,5 +409,6 @@ mod tests {
         assert_eq!(t.values, [0x1020, 0x1010, 0x1014]);
         assert_eq!((t.byte, t.bytes), (0x18, [0x24, 0x25, 0x26]));
         assert_eq!((t.group, t.row, t.marked), (5, 0xA, 0x8000_0005));
+        assert_eq!(t.place, [0x1030, 0x1034]);
     }
 }

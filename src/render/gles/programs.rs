@@ -62,6 +62,7 @@ impl Gpu {
         let values = |suffix: &str| ValueLocations {
             fog_colour: self.uniform(program, &format!("fog_colour{suffix}")),
             alpha_reference: self.uniform(program, &format!("alpha_reference{suffix}")),
+            window: self.uniform(program, &format!("window{suffix}")),
         };
         let locations = Locations {
             size: self.uniform(program, "size"),
