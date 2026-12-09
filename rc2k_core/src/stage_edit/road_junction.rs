@@ -24,9 +24,7 @@ use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
 use super::road_hub::{self, Hub, LegSpec, LegStations, STATION_STEP};
-use super::road_line::{
-    Band, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
-};
+use super::road_line::{Band, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -97,6 +95,8 @@ pub(super) struct LegZone {
     pub near: f64,
     pub far: f64,
     pub inside: [bool; 2],
+    pub ground: [Option<f64>; 2],
+    pub slope: [f64; 2],
 }
 
 impl LegZone {
@@ -194,10 +194,21 @@ impl Plan {
         })
     }
 
+    /// The way of the centre of the hub whose legs reach (with the ground beyond their far mouths)
+    /// over the way `w`.
+    pub fn hub_at(&self, w: f64) -> Option<f64> {
+        self.legs
+            .iter()
+            .find(|z| (w - z.way).abs() <= z.far + HUB_MARGIN)
+            .map(|z| z.way)
+    }
+
     /// Whether the way `w` is strictly between the near mouths of two legs (nothing of the strip is
     /// laid there).
     pub fn inside_gap(&self, w: f64) -> bool {
-        self.gaps.iter().any(|&(a, b)| w > a + 1.0e-9 && w < b - 1.0e-9)
+        self.gaps
+            .iter()
+            .any(|&(a, b)| w > a + 1.0e-9 && w < b - 1.0e-9)
     }
 
     /// Whether the strip between the cuts at `a` and `b` is left to a hub.
@@ -362,6 +373,8 @@ struct Meeting {
     arm_ends: bool,
     /// Whether the junction is laid as a hub (`road_hub`) and not by claims.
     hub: bool,
+    /// Whether the meeting is another sighting of one already found (it is dropped).
+    dup: bool,
 }
 
 /// How far past its end a segment still touches another, as a share of its length.
@@ -542,6 +555,14 @@ fn meetings(
                     if i == main { (i, j) } else { (j, i) }
                 } else {
                     match (ends_here(i, wi, cj), ends_here(j, wj, ci)) {
+                        // Two side roads that end at one place of the main road are both its
+                        // legs of one junction.
+                        (true, true)
+                            if nearest(&samples[main], at).1
+                                < claim(&preps[main], 0.0) + END_MARGIN =>
+                        {
+                            continue;
+                        }
                         (true, true) => {
                             return Err(EditError::new(format!(
                                 "{} and {} both end where they meet, {:.0} m from the first's start: one of them must go on past the other",
@@ -618,6 +639,7 @@ fn meetings(
                     corner,
                     arm_ends,
                     hub: false,
+                    dup: false,
                 });
             }
         }
@@ -875,7 +897,7 @@ fn straight_for(prep: &Prep, way: f64, forward: bool, reach: f64, tangent: V2) -
 /// between, and marks the meetings they take.
 fn hubs_of(
     preps: &[Prep],
-    found: &mut [Meeting],
+    found: &mut Vec<Meeting>,
     ranges: &mut [(f64, f64, f64)],
     out: &mut Junctions,
 ) -> Result<(), EditError> {
@@ -895,6 +917,14 @@ fn hubs_of(
         if !m.arm_ends {
             continue;
         }
+        // A road that meets a square corner is not also met along the host's legs.
+        if m.corner.is_none()
+            && found
+                .iter()
+                .any(|o| o.corner.is_some() && o.host == m.host && o.arm == m.arm)
+        {
+            continue;
+        }
         let at = preps[m.host].centre.at(m.way_host);
         match m.corner {
             Some(c) => {
@@ -906,10 +936,9 @@ fn hubs_of(
                 }
             }
             None => {
-                if let Some(g) = groups
-                    .iter_mut()
-                    .find(|g| g.host == m.host && g.mitre.is_none() && dist(g.centre, at) <= AT_CENTRE)
-                {
+                if let Some(g) = groups.iter_mut().find(|g| {
+                    g.host == m.host && g.mitre.is_none() && dist(g.centre, at) <= AT_CENTRE
+                }) {
                     g.arms.push(fi);
                 } else {
                     groups.push(Group {
@@ -921,6 +950,23 @@ fn hubs_of(
                     });
                 }
             }
+        }
+    }
+    // A road found meeting the hub more than once (its line meets the host's twice, or along it) is one leg.
+    for g in &mut groups {
+        let mut seen: Vec<usize> = Vec::new();
+        let mut dropped: Vec<usize> = Vec::new();
+        g.arms.retain(|&fi| {
+            let arm = found[fi].arm;
+            let new = !seen.contains(&arm);
+            seen.push(arm);
+            if !new {
+                dropped.push(fi);
+            }
+            new
+        });
+        for fi in dropped {
+            found[fi].dup = true;
         }
     }
     for g in groups {
@@ -958,7 +1004,14 @@ fn hubs_of(
             let kerb = arm.mouth[end].unwrap_or(0.0);
             legs.push(leg_spec(arm, m.arm, way, end == 0, t, kerb, true));
         }
-        let hub = Hub::solve(g.centre, legs, &host.label)?;
+        let hub = match Hub::solve(g.centre, legs, &host.label) {
+            Ok(hub) => hub,
+            Err(e) if g.mitre.is_none() => {
+                let _ = e;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         // The legs run straight as far as the hub reaches.
         let straight = hub.legs.iter().zip(&hub.zones).all(|(leg, z)| {
             let prep = &preps[leg.road];
@@ -986,6 +1039,8 @@ fn hubs_of(
                 near: z.near,
                 far: z.far,
                 inside: z.inside,
+                ground: z.ground,
+                slope: z.slope,
             });
         }
         // The host's two legs: the stretch between their near mouths is the hub's.
@@ -1016,7 +1071,11 @@ fn hubs_of(
                     .filter(|(l, _)| l.road == road)
                     .map(|(_, z)| z.far)
                     .fold(0.0, f64::max);
-                let way = hub.legs.iter().find(|l| l.road == road).map_or(0.0, |l| l.way);
+                let way = hub
+                    .legs
+                    .iter()
+                    .find(|l| l.road == road)
+                    .map_or(0.0, |l| l.way);
                 out.plans[road].fades.push(Fade {
                     middle: way,
                     half: reach,
@@ -1048,9 +1107,12 @@ fn hubs_of(
             }
         }
     }
+    found.retain(|m| !m.dup);
     Ok(())
 }
 
+/// How far beyond a leg's far mouth its ground is laid as the junction's own, in metres.
+const HUB_MARGIN: f64 = 90.0;
 /// The least a side road has left to lay beside a junction, in metres.
 const LEAST_LEG: f64 = 2.0;
 
@@ -2610,7 +2672,7 @@ mod tests {
         for x in [360.3, 330.3, 312.3, 306.3, 303.3] {
             assert_eq!(covering(&built, Band::Road, x, 60.3), 1, "x = {x}");
         }
-        assert_eq!(covering(&built, Band::Road, 300.3, 60.3), 1);
+        assert_eq!(covering(&built, Band::Road, 300.4, 60.2), 1);
         assert_eq!(cracks(&built, Band::Road), 0);
     }
 

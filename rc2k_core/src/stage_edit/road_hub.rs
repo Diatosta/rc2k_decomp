@@ -42,12 +42,18 @@ pub(super) const STATION_STEP: f64 = 8.0;
 const NEAR_MIN: f64 = 1.0;
 /// The most a leg's far mouth may be from the centre, in metres.
 const FAR_MOST: f64 = 90.0;
+/// How far a leg's far mouth may be from the centre because of a sharp corner's ground, in metres,
+/// and the least width of the ground the hub lays there.
+const FAR_CAP: f64 = 30.0;
+const LEAST_GROUND: f64 = 5.0;
 /// The angle from a straight one within which two legs are taken to be in line, in radians.
 const STRAIGHT: f64 = 0.05;
 /// How near two places on a line are to be the same, in metres.
 const SAME: f64 = 1.0e-6;
 /// How far apart the vertices of a kerb's arc are, at the most, in metres.
 const ARC_STEP: f64 = 1.0;
+/// The most a band may be across a sharp corner before it is cut in parts, in metres.
+const BAND_SPAN: f64 = 20.0;
 /// A face with less area than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-6;
 /// The lines of the cross-section the hub is laid between, as the distances beyond the road's edge
@@ -133,6 +139,12 @@ pub(super) struct Zone {
     pub near: f64,
     pub far: f64,
     pub inside: [bool; 2],
+    /// The width of the ground the hub lays on a side where the corner is sharp (the strip's ground
+    /// narrows to it at the far mouth and widens again beyond), if less than the road's own.
+    pub ground: [Option<f64>; 2],
+    /// For an inside side, how much of the distance along the leg the ground may reach across (the
+    /// tangent of half the corner's angle): beyond the far mouth the ground is no wider.
+    pub slope: [f64; 2],
 }
 
 /// A hub worked out before its legs are laid.
@@ -208,7 +220,11 @@ impl Hub {
                 to: j,
                 angle,
                 corner,
-                radius: if corner == Corner::Inside { radius } else { 0.0 },
+                radius: if corner == Corner::Inside {
+                    radius
+                } else {
+                    0.0
+                },
             });
         }
         let mut zones = vec![
@@ -216,17 +232,15 @@ impl Hub {
                 near: NEAR_MIN,
                 far: NEAR_MIN,
                 inside: [false; 2],
+                ground: [None; 2],
+                slope: [0.0; 2],
             };
             n
         ];
         for g in gaps.iter().filter(|g| g.corner == Corner::Inside) {
             let (i, j) = (g.from, g.to);
             let (si, sj) = (legs[i].ccw_side(), 1 - legs[j].ccw_side());
-            let (ti, tj) = along(
-                legs[i].half + g.radius,
-                legs[j].half + g.radius,
-                g.angle,
-            );
+            let (ti, tj) = along(legs[i].half + g.radius, legs[j].half + g.radius, g.angle);
             zones[i].near = zones[i].near.max(ti);
             zones[j].near = zones[j].near.max(tj);
             zones[i].inside[si] = true;
@@ -235,8 +249,27 @@ impl Hub {
         for g in gaps.iter().filter(|g| g.corner == Corner::Inside) {
             let (i, j) = (g.from, g.to);
             let (si, sj) = (legs[i].ccw_side(), 1 - legs[j].ccw_side());
+            let slope = portable::tan(g.angle / 2.0);
+            // A sharp corner's ground is narrowed so that the legs need no more than `FAR_CAP`.
+            let mut offsets = [[0.0; LINES + 1]; 2];
+            for (k, (leg, side)) in [(i, si), (j, sj)].into_iter().enumerate() {
+                let l = &legs[leg];
+                let verge = l.half + l.reach[side][0];
+                let nominal = l.half + l.reach[side][LINES - 1];
+                let cap = (FAR_CAP * slope).max(verge + LEAST_GROUND);
+                let mut reach = l.reach[side];
+                if nominal > cap {
+                    let g = cap - verge;
+                    zones[leg].ground[side] = Some(g);
+                    reach = [reach[0], reach[0] + g / 2.0, reach[0] + g];
+                }
+                zones[leg].slope[side] = slope;
+                for (m, o) in reach.iter().enumerate() {
+                    offsets[k][m + 1] = *o;
+                }
+            }
             for l in 1..=LINES {
-                let (oi, oj) = (legs[i].offset(si, l), legs[j].offset(sj, l));
+                let (oi, oj) = (offsets[0][l], offsets[1][l]);
                 if g.radius > oi.max(oj) + SAME {
                     continue;
                 }
@@ -436,7 +469,11 @@ impl Hub {
     }
 
     /// The first (outermost) station of a leg: the far mouth.
-    fn far_station<'a>(&self, cuts: &'a [LegStations], leg: usize) -> Result<&'a Station, EditError> {
+    fn far_station<'a>(
+        &self,
+        cuts: &'a [LegStations],
+        leg: usize,
+    ) -> Result<&'a Station, EditError> {
         cuts[leg]
             .stations
             .iter()
@@ -446,9 +483,20 @@ impl Hub {
 
     /// Line `l` of a side of a leg at the station `st`: its distance from the road's middle and
     /// its height, the last line of the side's own repeated for a line it has no more of.
-    fn line_at(st: &Station, side: usize, l: usize) -> Line {
+    fn line_at(st: &Station, side: usize, l: f64) -> Line {
         let lines = &st.lines[side];
-        lines[l.min(lines.len() - 1)]
+        let last = (lines.len() - 1) as f64;
+        let l = l.min(last);
+        let (k, t) = (l.floor() as usize, l - l.floor());
+        let (a, b) = (lines[k], lines[(k + 1).min(lines.len() - 1)]);
+        if t == 0.0 {
+            return a;
+        }
+        Line {
+            lateral: a.lateral + (b.lateral - a.lateral) * t,
+            up: a.up + (b.up - a.up) * t,
+            band: a.band,
+        }
     }
 
     /// A vertex of line `l` on the leg's side, `s` metres from the centre: the station's own point
@@ -458,7 +506,7 @@ impl Hub {
         cuts: &[LegStations],
         leg: usize,
         side: usize,
-        l: usize,
+        l: f64,
         s: f64,
         key: (u8, f64),
     ) -> Result<Vert, EditError> {
@@ -482,13 +530,7 @@ impl Hub {
         let d = self.legs[leg].dir();
         Ok(Vert {
             key,
-            at: at(
-                self.centre,
-                d,
-                s,
-                far.side,
-                sign * line.lateral,
-            ),
+            at: at(self.centre, d, s, far.side, sign * line.lateral),
             up,
         })
     }
@@ -521,15 +563,15 @@ impl Hub {
         cuts: &[LegStations],
         leg: usize,
         side: usize,
-        l: usize,
+        l: f64,
     ) -> Result<(f64, f64), EditError> {
         let st = self.far_station(cuts, leg)?;
-        let half = Self::line_at(st, side, 0).lateral;
+        let half = Self::line_at(st, side, 0.0).lateral;
         Ok((half, Self::line_at(st, side, l).lateral - half))
     }
 
     /// The line `l` round a gap: its vertices from the first leg's far end to the second's.
-    fn chain(&self, cuts: &[LegStations], gap: &Gap, l: usize) -> Result<Vec<Vert>, EditError> {
+    fn chain(&self, cuts: &[LegStations], gap: &Gap, l: f64) -> Result<Vec<Vert>, EditError> {
         let (i, j) = (gap.from, gap.to);
         let (si, sj) = (self.legs[i].ccw_side(), 1 - self.legs[j].ccw_side());
         let (zi, zj) = (self.zones[i], self.zones[j]);
@@ -546,7 +588,14 @@ impl Hub {
         let mut out: Vec<Vert> = Vec::new();
         // The first leg's side from the far end down to `bottom`, and the second's, nearest the
         // corner first (its stations are put in order after).
-        let mut leg_part = |out: &mut Vec<Vert>, leg: usize, side: usize, top: f64, bottom: f64, first: bool, closed: bool| -> Result<(), EditError> {
+        let leg_part = |out: &mut Vec<Vert>,
+                        leg: usize,
+                        side: usize,
+                        top: f64,
+                        bottom: f64,
+                        first: bool,
+                        closed: bool|
+         -> Result<(), EditError> {
             let mut part: Vec<Vert> = Vec::new();
             for s in self.leg_stations(cuts, leg, top, bottom) {
                 if closed || s > bottom + SAME {
@@ -554,7 +603,11 @@ impl Hub {
                     part.push(self.leg_vertex(cuts, leg, side, l, s, key)?);
                 }
             }
-            if closed && part.last().is_none_or(|v| (v.key.1.abs() - bottom).abs() > SAME) {
+            if closed
+                && part
+                    .last()
+                    .is_none_or(|v| (v.key.1.abs() - bottom).abs() > SAME)
+            {
                 let key = if first { (0, -bottom) } else { (2, bottom) };
                 part.push(self.leg_vertex(cuts, leg, side, l, bottom, key)?);
             }
@@ -627,17 +680,33 @@ impl Hub {
                 let j = gap.to;
                 self.far_station(cuts, j)?.lines[1 - self.legs[j].ccw_side()].len()
             });
-            let chains: Vec<Vec<Vert>> = (0..count)
-                .map(|l| self.chain(cuts, gap, l))
+            // A band that is long across a sharp corner is cut in parts, so that no face is too wide.
+            let sharp = portable::sin(gap.angle.min(std::f64::consts::TAU - gap.angle) / 2.0);
+            let mut positions: Vec<f64> = Vec::new();
+            for l in 0..count {
+                positions.push(l as f64);
+                if l + 1 < count {
+                    let width = (Self::line_at(station, si, (l + 1) as f64).lateral
+                        - Self::line_at(station, si, l as f64).lateral)
+                        .abs();
+                    let parts = (width / sharp.max(0.1) / BAND_SPAN).ceil().max(1.0) as usize;
+                    for k in 1..parts {
+                        positions.push(l as f64 + k as f64 / parts as f64);
+                    }
+                }
+            }
+            let chains: Vec<Vec<Vert>> = positions
+                .iter()
+                .map(|&l| self.chain(cuts, gap, l))
                 .collect::<Result<_, _>>()?;
-            for l in 0..count.saturating_sub(1) {
-                let (band, look) = match Self::line_at(station, si, l).band {
+            for (m, w) in positions.windows(2).enumerate() {
+                let (band, look) = match Self::line_at(station, si, w[0]).band {
                     Band::Road | Band::Verge | Band::Sidewalk | Band::Kerb => {
                         (Band::Verge, looks.verge)
                     }
                     other => (other, looks.ground),
                 };
-                strip(&mut b, &chains[l], &chains[l + 1], look, band)?;
+                strip(&mut b, &chains[m], &chains[m + 1], look, band)?;
             }
             // The road's outline: the first line from the near mouth of the first leg to that of the
             // second.
@@ -693,7 +762,11 @@ fn strip(
         let next_o = outer.get(j + 1).map(|v| v.key);
         match (next_i, next_o) {
             (Some(x), Some(y)) if same_key(x, y) => {
-                b.face(&[inner[i], inner[i + 1], outer[j + 1], outer[j]], look, band)?;
+                b.face(
+                    &[inner[i], inner[i + 1], outer[j + 1], outer[j]],
+                    look,
+                    band,
+                )?;
                 i += 1;
                 j += 1;
             }
