@@ -487,6 +487,8 @@ pub struct Editor {
     pub map: Option<super::overview::Map>,
     /// What the whole-stage view draws, kept while the course does not change.
     pub map_cache: Option<super::overview::Cache>,
+    /// The map window (Shift+M): the whole stage from above beside the 3D view.
+    pub overview_map: super::overview_map::State,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
     /// A move a mod's program is still making the course of.

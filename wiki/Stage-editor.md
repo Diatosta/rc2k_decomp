@@ -186,6 +186,28 @@ the scenery and then the ground are left out, and the caption at the bottom says
 
 Picking, moving and the other editing wait for the camera.
 
+### The map window
+
+Shift+M, or the shelf's "Map window" button, opens a small window with the whole stage (in a mod's mode, the whole
+course the mod's program built, the connected rally's included) seen from above, beside the 3D view, so that the
+camera keeps working while the map is there. It is drawn in the same flat colours as the whole-stage view, once, into a
+texture: it is drawn again only after the course changed and was left alone for a third of a second, so a drag does not
+redraw it every frame (the log says how long a drawing took). Over it are drawn the camera as a red dot with a wedge for
+the way it looks, the selected and the picked faces outlined in yellow, the Lines tool's lines (the one being edited in
+orange), and the outline of the top reference picture while it is shown.
+
+| Input | Does |
+| --- | --- |
+| Wheel | Zoom about the cursor (the picture is 2048 texels on its long side, so far in it is blurred) |
+| Left mouse button held, mouse moved | Pan |
+| Left mouse click (no move) | Move the camera over that place, as high over the ground as it was over the ground under it (kept between 2 and 150 units; 8 when it had none), with its heading and tilt kept; a place with no ground of the stage is refused, with the reason in the window |
+| Double click | Put the camera 40 units behind that place (along its heading) and 24 over the ground, looking at it, and zoom the map to it (about 160 units across) |
+| "Fit" | Fit the whole stage in the window again |
+| Shift+M | Close it (the window's own close button too) |
+
+The window is moved by its title bar and resized by its corner like the others, and stays inside the display. Whether it
+is open is kept between runs in `var/rc2k_editor_map.toml`, its place and size in the debug UI's own settings.
+
 ### Gamepad
 
 With a gamepad connected a cross is drawn at the middle of the screen: it is the cursor.
