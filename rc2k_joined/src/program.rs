@@ -11,6 +11,7 @@ use crate::doc_entries::{self, DocEntry};
 use crate::game::{self, PREFS_SIZE};
 use crate::join_edit::{self, Hiding};
 use crate::join_frame::{RouteFrame, StageSpan};
+use crate::land_pictures::KindRecords;
 use crate::{BuildError, Built, Direction, ModelReaches, Role, StageFiles, joins, put_objects};
 use rc2k_program::block::{Block, BlockWriter, Fields};
 use rc2k_program::built::{
@@ -162,6 +163,14 @@ fn reaches(source: &mut dyn Source, files: &[StageFiles]) -> Result<ModelReaches
     Ok(reaches)
 }
 
+/// The game's records of the texture kinds, from its three info files.
+fn kind_records(source: &mut dyn Source) -> Result<KindRecords, String> {
+    let a = must(source, "files/a/textinfo")?;
+    let marks = may(source, "files/m/markinfo")?.unwrap_or_default();
+    let b = must(source, "files/b/textinfo")?;
+    Ok(KindRecords::of_files(&a, &marks, &b))
+}
+
 /// Builds the rally `request` asks for from the source's files. `entries` is the text of the
 /// entries of the rally's document that shape the build (`doc_entries::joins_text`), laid after the
 /// mod's own joins text.
@@ -187,8 +196,9 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
     }
     source.progress(total - 2, total)?;
     let model_reaches = reaches(source, &files)?;
+    let kinds = kind_records(source)?;
     source.progress(total - 1, total)?;
-    crate::build_rally(&files, request.direction, &joins, &model_reaches)
+    crate::build_rally(&files, request.direction, &joins, &model_reaches, &kinds)
         .map_err(|BuildError(why)| why)
 }
 

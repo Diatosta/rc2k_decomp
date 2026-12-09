@@ -63,7 +63,19 @@ first row, before the road's backdrop that stands behind it from the first metre
 stage's own wall
 stands, and a hole through which the void showed lay behind it. Behind the one backdrop the land rises in two
 stretches that close the view; there
-is no second backdrop (three sets of trees stood beside the road before). After the roads are made the builder's land
+is no second backdrop (three sets of trees stood beside the road before). The land beyond the backdrop's foot (the 6 m behind it and the two 40 m stretches that rise) is made of large
+faces, and a face's picture is stretched over the whole face, so those pictures were huge. Their pictures are now laid
+again from the world: each such face names a texture entry of its own (after the stage's own 256, one for each picture
+and tint) whose record, a copy of the picture's own in the game's texture info, is laid from above at the scale that gives
+**8 m to a picture** (the stages' land is made of faces 8 m across with one picture over each: measured over the 36
+stages, the median side is 7.98 m; every picture is 128 pixels, so 16 pixels a metre) with the picture's own place as its
+window, and repeats **mirrored** (each copy flipped against its neighbour on both axes), because a mirrored repeat shows
+no seam whatever the picture is where a plain one shows one wherever the picture does not tile, and the stages' land
+already shows its pictures turned and flipped (`rc2k_roadkit::land_repeat`, `rc2k_joined::land_pictures`). The faces keep
+their corners; a picture that is animated, has no record in the game's info, is laid from the world already, or does not
+divide the texture page evenly (the copies of one face and the next would not meet) stays as it was (the build's report
+counts the faces of each kind). The faces near the road, the shoulder, the walls and the floor between the wall and the
+backdrop are as they were. After the roads are made the builder's land
 that the car does not drive on is laid on
 the stage's own land (`rc2k_joined::stitch`): land of it that the stage's land covers ends on the stage land's front
 edge (a face wholly under it, by the plan and up to 3 m below it, is left out, and a corner under it is moved along the
