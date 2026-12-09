@@ -4958,10 +4958,9 @@ mod tests {
             for i in 0..n {
                 let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
                 let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
-                let angle = (u[0] * w[1] - u[1] * w[0])
-                    .abs()
-                    .atan2(u[0] * w[0] + u[1] * w[1])
-                    .to_degrees();
+                let angle =
+                    portable::atan2((u[0] * w[1] - u[1] * w[0]).abs(), u[0] * w[0] + u[1] * w[1])
+                        .to_degrees();
                 least = least.min(angle);
                 most = most.max(angle);
             }
@@ -5104,7 +5103,9 @@ mod tests {
         let Ok(dir) = std::env::var("FJ1_SHOTS") else {
             return;
         };
-        let mut cases: Vec<(String, Vec<(Line, Road)>, [f64; 4])> = Vec::new();
+        // A shot: its name, the roads and the part of the ground it shows (least x, z, most x, z).
+        type Shot = (String, Vec<(Line, Road)>, [f64; 4]);
+        let mut cases: Vec<Shot> = Vec::new();
         for (name, roads) in junction_kinds() {
             cases.push((name.to_string(), roads.clone(), [100.0, -60.0, 220.0, 60.0]));
             cases.push((format!("{name}_near"), roads, [138.0, -22.0, 182.0, 22.0]));

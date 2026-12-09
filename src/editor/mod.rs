@@ -104,6 +104,7 @@ mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
 
+#[cfg(debug_ui)]
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
 pub use run::{ProgramRequest, ask, serve};

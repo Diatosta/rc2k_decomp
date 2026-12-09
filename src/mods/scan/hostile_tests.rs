@@ -332,6 +332,8 @@ fn an_archive_that_unpacks_to_far_more_than_it_holds_is_refused_before_it_is_unp
     assert!(why.contains("more than 256 MB"), "{why}");
 }
 
+// Links are made with Unix calls.
+#[cfg(unix)]
 #[test]
 fn a_folder_with_links_deep_folders_or_names_the_game_cannot_use_is_refused() {
     let top = scratch("hostile_folders");
@@ -407,6 +409,8 @@ fn a_folder_with_links_deep_folders_or_names_the_game_cannot_use_is_refused() {
     std::fs::remove_dir_all(top).unwrap();
 }
 
+// Links are made with Unix calls.
+#[cfg(unix)]
 #[test]
 fn a_picked_folder_whose_manifest_is_a_link_is_not_read() {
     let top = scratch("hostile_picked");
