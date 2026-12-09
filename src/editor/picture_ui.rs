@@ -369,7 +369,7 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
 fn kind_of(editor: &Editor, texture: u16) -> Option<u32> {
     own_of_list(editor, texture)
         .map(|t| t.kind)
-        .or_else(|| editor.texture_table().get(usize::from(texture)).copied())
+        .or_else(|| editor.texture_kind(usize::from(texture)))
         .filter(|&k| k != 0)
 }
 

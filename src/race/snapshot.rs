@@ -2,11 +2,6 @@
 //! and of the drawing's state the HUD itself shows, taken on the game's thread. Read-only; it
 //! changes nothing in the race.
 
-#![allow(
-    dead_code,
-    reason = "the HUD's hook that takes a snapshot is a later lane's"
-)]
-
 use crate::errors::BadInput;
 use crate::physics::car_store::Car;
 use crate::physics::reset_car_grades::gauge_bits;

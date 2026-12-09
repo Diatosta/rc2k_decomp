@@ -104,7 +104,8 @@ impl SectionsDef {
         let file = format!("stages/{stage}/{FILE}");
         let fail = |why: String| format!("{file}: {why}");
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
-        let raw: Raw = toml::from_str(text).map_err(|e| fail(super::first_line(&e)))?;
+        let raw: Raw =
+            toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let mut sections = Vec::with_capacity(raw.section.len());
         for (n, s) in raw.section.into_iter().enumerate() {
             let which = |why: &str| fail(format!("section {}: {why}", n + 1));

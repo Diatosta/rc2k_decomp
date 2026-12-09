@@ -39,11 +39,6 @@ pub fn key_of(point: [i32; 3]) -> Key {
     point.map(hundredths)
 }
 
-/// The key of a place given in metres.
-pub fn key_of_metres(at: [f64; 3]) -> Key {
-    at.map(|m| (m * 100.0).round() as i32)
-}
-
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 fn push_number(bytes: &mut Vec<u8>, v: i32) {

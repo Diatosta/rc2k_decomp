@@ -1,4 +1,4 @@
-//! The program's side: typed wrappers over the game's five functions and the `program!` macro
+//! The program's side: typed wrappers over the game's functions and the `program!` macro
 //! that exports what the game calls. Only for the target `wasm32-unknown-unknown`, with the
 //! `guest` feature.
 //!

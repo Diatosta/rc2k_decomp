@@ -397,7 +397,7 @@ fn the_api_a_module_was_built_for_is_the_manifests() {
         Interpreter::new()
             .instantiate(&ok, 3, host_with(Arc::new(Control::new())), quick())
             .err(),
-        Some(ProgramError::WrongApi { .. })
+        Some(ProgramError::UnknownApi(3))
     ));
 }
 

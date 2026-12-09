@@ -286,7 +286,7 @@ fn file_parts(editor: &Editor) -> Vec<String> {
         (Target::Stage(stage), _) => vec![
             "stages".to_owned(),
             clean(&stage.name),
-            "views.toml".to_owned(),
+            rc2k_core::mods::stage::VIEWS.to_owned(),
         ],
         _ => {
             let edits = rc2k_core::stage_edit::edits::file_name(editor.stage);
@@ -361,7 +361,8 @@ fn save_file(editor: &Editor) -> Result<(), String> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
-    std::fs::write(&file, editor.refs.list.to_text())
+    let text = editor.refs.list.to_text().map_err(|e| e.0)?;
+    crate::files::write_file::write_whole_atomic(&file, text.as_bytes())
         .map_err(|e| format!("{}: {e}", file.display()))?;
     super::save::set_wrote();
     Ok(())

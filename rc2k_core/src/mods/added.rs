@@ -170,7 +170,8 @@ impl Added {
     pub fn parse(mod_id: &ModId, text: &str, keys: &[&str]) -> Result<Added, String> {
         let fail = |why: String| format!("{FILE}: {why}");
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
-        let file: FileText = toml::from_str(text).map_err(|e| fail(super::first_line(&e)))?;
+        let file: FileText =
+            toml::from_str(text).map_err(|e| fail(super::toml_error::first_line(&e)))?;
         if file.model.len() > MOST_PER_MOD || file.picture.len() > MOST_PER_MOD {
             return Err(fail(format!("more than {MOST_PER_MOD} models or pictures")));
         }
@@ -339,7 +340,8 @@ fn title_or(title: Option<String>, name: &str) -> Result<String, String> {
 pub fn set_model_props(text: &str, name: &str, wanted: &Overrides) -> Result<String, String> {
     let fail = |why: String| format!("{FILE}: {why}");
     super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
-    let parsed: FileText = toml::from_str(text).map_err(|e| fail(super::first_line(&e)))?;
+    let parsed: FileText =
+        toml::from_str(text).map_err(|e| fail(super::toml_error::first_line(&e)))?;
     if !parsed.model.iter().any(|m| m.name == name) {
         return Err(fail(format!("there is no model {name}")));
     }

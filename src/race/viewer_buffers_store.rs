@@ -3,6 +3,7 @@
 
 use crate::errors::BadInput;
 use rc2k_core::drive::replay_frames::{EXTENDED_FRAME_BYTES, EXTRA_TAPE_DWORDS, block_bytes};
+use rc2k_core::race::replay::MOST_BLOCKS as ORIGINAL_MOST_BLOCKS;
 use rc2k_core::race::replay_v2::{BLOCK_BYTES as V2_BLOCK_BYTES, TAIL_DWORDS};
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
@@ -88,13 +89,26 @@ impl ViewerBuffers {
         }
     }
 
+    /// Whether byte `n` of the blocks' cameras is inside the table the replay's format has: the
+    /// original format's has `ORIGINAL_MOST_BLOCKS` blocks (the tables are made larger than that,
+    /// but a read past it stays refused), the own format's has the room the tables have.
+    fn camera_in_table(&self, n: usize) -> bool {
+        self.v2 || n / 8 < ORIGINAL_MOST_BLOCKS as usize
+    }
+
     /// Byte `n` of the blocks' cameras (8 bytes a block); none past the table.
     pub fn camera_byte(&self, n: usize) -> Option<u8> {
+        if !self.camera_in_table(n) {
+            return None;
+        }
         Some(self.block_cameras.get(n / 4)?.to_le_bytes()[n % 4])
     }
 
     /// Byte `n` of the blocks' cameras set to `value`; whether it is in the table.
     pub fn set_camera_byte(&mut self, n: usize, value: u8) -> bool {
+        if !self.camera_in_table(n) {
+            return false;
+        }
         let Some(word) = self.block_cameras.get_mut(n / 4) else {
             return false;
         };
@@ -185,6 +199,21 @@ const _: () = assert!(BLOCK_BYTES + 4 * EXTRA_TAPE_DWORDS == EXTENDED_FRAME_BYTE
 mod tests {
     use super::*;
     use crate::test_support::own::race;
+
+    /// A replay of the original format keeps the camera table the original had: a byte past its
+    /// last block is refused, though the tables have more room.
+    #[test]
+    fn the_original_formats_camera_table_ends_where_it_did() {
+        let mut buffers = ViewerBuffers::new();
+        buffers.ensure_blocks(10);
+        let end = 8 * ORIGINAL_MOST_BLOCKS as usize;
+        assert!(buffers.camera_byte(end - 1).is_some());
+        assert_eq!(buffers.camera_byte(end), None);
+        assert!(!buffers.set_camera_byte(end, 1));
+        buffers.v2 = true;
+        assert_eq!(buffers.camera_byte(end), Some(0));
+        assert!(buffers.set_camera_byte(end, 1));
+    }
 
     #[test]
     fn bytes_go_in_the_block_in_place() {

@@ -36,9 +36,13 @@ pub const PREFS: &str = "localdat";
 /// (NN the base stage's number) while the stage is selected.
 pub const MAP: &str = "map.sq";
 
+/// The reference pictures the stage editor keeps for a stage inside its folder (the game never
+/// reads it).
+pub const VIEWS: &str = "views.toml";
+
 /// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
 /// looks (`super::sections::is_look_file`).
-const FILES: [&str; 5] = [MANIFEST, COURSE, PREFS, MAP, super::sections::FILE];
+const FILES: [&str; 6] = [MANIFEST, COURSE, PREFS, MAP, VIEWS, super::sections::FILE];
 
 /// The first and the last picture number a stage's own pictures may have: numbers of the game's
 /// first picture folder that the game has no picture for (and that a picture's alpha partner,
@@ -279,7 +283,8 @@ impl StageDef {
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the stage's name: {e}")))?;
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
-        let raw: Raw = toml::from_str(text).map_err(|e| fail(super::first_line(&e)))?;
+        let raw: Raw =
+            toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.name.trim().to_owned();
         if name.is_empty() {
             return Err(fail("`name` is empty".into()));
@@ -310,7 +315,9 @@ impl StageDef {
         })
     }
 
-    /// The text of the manifest of a stage called `name` made from the game's stage `base`.
+    /// The text of the manifest of a stage called `name` (plain, with no quote or backslash in it)
+    /// made from the game's stage `base`: what the tests parse.
+    #[cfg(test)]
     pub fn manifest_text(name: &str, base: u32) -> String {
         format!("name = \"{name}\"\nbase = {base}\n")
     }
@@ -504,6 +511,15 @@ mod tests {
         let why =
             files_problem(["stages/a/stage.toml", "stages/a/cdat00c", "stages/a/cdat00"]).unwrap();
         assert!(why.contains("not a file of a stage"), "{why}");
+        // The editor's reference pictures of a stage are a file of its folder.
+        assert_eq!(
+            files_problem([
+                "stages/a/stage.toml",
+                "stages/a/cdat00c",
+                "stages/a/views.toml"
+            ]),
+            None
+        );
         let why = files_problem(["stages/loose.txt"]).unwrap();
         assert!(why.contains("not inside a stage's folder"), "{why}");
     }

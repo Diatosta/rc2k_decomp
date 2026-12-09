@@ -98,17 +98,6 @@ fn report(place: Place, resolved: &Resolved) {
     }
 }
 
-/// The rows of `place`: `base` with the answers of every mod in force put on it.
-pub(crate) fn rows_of(o: Owners<'static>, place: Place, base: &[BaseEntry]) -> Vec<Row> {
-    let contributions: Vec<Contribution> = programs_in_force()
-        .into_iter()
-        .filter_map(|(id, name)| ask_entries(o, &id, &name, place, base))
-        .collect();
-    let resolved = resolve(place, base, &contributions);
-    report(place, &resolved);
-    resolved.rows
-}
-
 /// The entries the mod `mod_id` has in `place`, with no other mod's and none of the game's: what
 /// a mod's own page lists (the Mods page lets no program touch the game's rows, so this is the
 /// whole of what a mod puts there).

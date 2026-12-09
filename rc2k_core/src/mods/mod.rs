@@ -28,6 +28,7 @@ pub mod setting_values;
 pub mod settings;
 pub mod stage;
 pub mod switch;
+pub mod toml_error;
 pub mod zip;
 
 /// The most bytes of a mod's `mod.toml`.
@@ -64,14 +65,4 @@ fn clip_to(text: &str, most: usize) -> String {
         out.push_str("...");
     }
     out
-}
-
-/// The first line of a TOML error's message, which is all a message shows of the file (the full
-/// error quotes lines of it).
-pub fn first_line(e: &toml::de::Error) -> String {
-    let message = e.message();
-    clip_to(
-        message.lines().next().unwrap_or(message),
-        manifest::MOST_TEXT_LEN,
-    )
 }

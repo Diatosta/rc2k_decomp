@@ -13,6 +13,7 @@ use super::lines::{Line, Made, Owned, face_hash};
 use super::look::{AddedFace, Look, is_object, lights_of, object_yaw, put_lights, turned_object};
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 use crate::race::extended_course::{ExtraTexture, Extras};
+use std::collections::HashSet;
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,6 +306,7 @@ impl Session {
     }
 
     /// Whether a point is somewhere other than the stage's file has it.
+    #[cfg(test)]
     pub fn is_moved(&self, point: u32) -> bool {
         self.list.moved.contains_key(&point)
     }
@@ -494,13 +496,14 @@ impl Session {
     /// The step that moves points to the places given.
     fn move_step(image: &CourseImage, targets: &[(u32, Point)]) -> Result<Step, EditError> {
         let mut steps: Vec<PointStep> = Vec::with_capacity(targets.len());
+        let mut seen = HashSet::new();
         for &(point, after) in targets {
             let Some(&before) = image.points.get(point as usize) else {
                 return Err(EditError::new(format!(
                     "point {point} is not in the course"
                 )));
             };
-            if before != after && !steps.iter().any(|s| s.point == point) {
+            if before != after && seen.insert(point) {
                 steps.push(PointStep {
                     point,
                     before,
@@ -644,6 +647,7 @@ impl Session {
             steps.push(Step::Tables(set));
         }
         let mut changes = Vec::new();
+        let mut seen = HashSet::new();
         for &(face, after) in looks {
             let bytes = image
                 .faces
@@ -653,7 +657,7 @@ impl Session {
                     EditError::new(format!("face {face} is not a drawn face of the course"))
                 })?;
             let before = Look::of(bytes);
-            if before != after && !changes.iter().any(|l: &LookStep| l.face == face) {
+            if before != after && seen.insert(face) {
                 changes.push(LookStep {
                     face,
                     before,
@@ -743,6 +747,7 @@ impl Session {
         change: impl Fn(u32, &FaceBytes, Look) -> Result<Look, EditError>,
     ) -> Result<Changed, EditError> {
         let mut steps = Vec::new();
+        let mut seen = HashSet::new();
         for &face in faces {
             let Some(bytes) = image.faces.get(face as usize) else {
                 return Err(EditError::new(format!("face {face} is not in the course")));
@@ -757,7 +762,7 @@ impl Session {
             if after.kind >= 0x10 {
                 return Err(EditError::new("a drawn face's type byte stays below 0x10"));
             }
-            if before != after && !steps.iter().any(|l: &LookStep| l.face == face) {
+            if before != after && seen.insert(face) {
                 steps.push(LookStep {
                     face,
                     before,
@@ -790,6 +795,7 @@ impl Session {
         lights: &[(u32, [u8; 4])],
     ) -> Result<Changed, EditError> {
         let mut steps: Vec<LightStep> = Vec::new();
+        let mut seen = HashSet::new();
         for &(face, after) in lights {
             let Some(bytes) = image.faces.get(face as usize) else {
                 return Err(EditError::new(format!("face {face} is not in the course")));
@@ -800,7 +806,7 @@ impl Session {
                 )));
             }
             let before = lights_of(bytes);
-            if before != after && !steps.iter().any(|l| l.face == face) {
+            if before != after && seen.insert(face) {
                 steps.push(LightStep {
                     face,
                     before,
@@ -856,11 +862,12 @@ impl Session {
         let faces: Vec<u32> = opacities.iter().map(|&(f, _)| f).collect();
         self.drawn_faces(image, &faces)?;
         let mut steps: Vec<OpacityStep> = Vec::new();
+        let mut seen = HashSet::new();
         for &(face, mut after) in opacities {
             // The fourth corner's byte is the face's flags too: its way bits are not opacity.
             after[3] &= !WAY_BITS;
             let before = opacity_of(&image.faces[face as usize]);
-            if before != after && !steps.iter().any(|l| l.face == face) {
+            if before != after && seen.insert(face) {
                 steps.push(OpacityStep {
                     face,
                     before,

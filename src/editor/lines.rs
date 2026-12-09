@@ -213,7 +213,7 @@ fn above_look(editor: &mut Editor, look: Look) -> Look {
         record,
         placement::mapping_near(here).0,
     ));
-    let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+    let Some(kind) = editor.texture_kind(usize::from(texture)) else {
         return look;
     };
     let index = editor
@@ -264,7 +264,7 @@ fn turned_look(editor: &mut Editor, look: Look) -> Look {
     };
     let mut record = Box::new(*record);
     record[MAPPING_AT] = 0;
-    let Some(&kind) = editor.texture_table().get(usize::from(texture)) else {
+    let Some(kind) = editor.texture_kind(usize::from(texture)) else {
         return look;
     };
     let at = editor

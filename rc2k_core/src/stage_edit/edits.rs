@@ -175,12 +175,10 @@ impl TextureText {
                 "a texture's record in the edit list is {digits} hexadecimal digits"
             )));
         }
-        let mut record = Box::new([0u8; RECORD_BYTES]);
-        for (k, byte) in record.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&self.record[2 * k..2 * k + 2], 16).map_err(|_| {
-                EditError::new("a texture's record in the edit list has a non-hexadecimal digit")
-            })?;
-        }
+        let record = rc2k_program::hex::hex_to_array(&self.record).ok_or_else(|| {
+            EditError::new("a texture's record in the edit list has a non-hexadecimal digit")
+        })?;
+        let record = Box::new(record);
         Ok(ExtraTexture {
             kind: self.kind,
             record: Some(record),
@@ -928,8 +926,10 @@ impl EditList {
              # whose look changes (checked by the look the file has), and faces and points added\n\
              # after the file's own.\n",
         );
-        // Serialising plain numbers cannot fail.
-        text.push_str(&toml::to_string(&file).unwrap_or_default());
+        text.push_str(
+            &toml::to_string(&file)
+                .map_err(|e| EditError::new(format!("the edit list cannot be written: {e}")))?,
+        );
         Ok(text)
     }
 

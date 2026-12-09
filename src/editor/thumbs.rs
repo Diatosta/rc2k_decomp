@@ -18,11 +18,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The longest a frame's thumbnail-making takes before it leaves the rest for the next frames, and
-/// the most thumbnails made in one.
 /// How many thumbnails that could not be made are written to the log.
 const MOST_FAILURES_LOGGED: usize = 8;
+/// The longest a frame's thumbnail-making takes before it leaves the rest for the next frames.
 const BUDGET: Duration = Duration::from_millis(6);
+/// The most thumbnails made in one frame.
 const MOST_PER_FRAME: usize = 24;
 /// The room for one picture file read.
 const FILE_ROOM: usize = 8 << 20;
