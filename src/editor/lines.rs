@@ -1119,9 +1119,12 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             return;
         }
     };
-    editor.apply_undo.push(snapshot);
-    editor.apply_redo.clear();
-    editor.message = road_apply::message(&label, &laid, &finished);
+    let dropped = editor.apply_history.applied(snapshot);
+    editor.message = format!(
+        "{}{}",
+        road_apply::message(&label, &laid, &finished),
+        dropped.note(editor.apply_history.budget())
+    );
     editor.rebase = Some(finished.file);
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
@@ -1160,18 +1163,17 @@ pub(super) fn undo_apply(editor: &mut Editor) -> bool {
     if editor.rebase.is_some() {
         return false;
     }
-    let Some(before) = editor.apply_undo.pop() else {
+    if editor.apply_history.undoable() == 0 {
+        return false;
+    }
+    let Some((before, dropped)) = editor.apply_history.undo(snapshot_of(editor).ok()) else {
         return false;
     };
-    match snapshot_of(editor) {
-        Ok(now) => editor.apply_redo.push(now),
-        Err(_) => editor.apply_redo.clear(),
-    }
-    go_to(
-        editor,
-        before,
-        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again)",
+    let message = format!(
+        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again){}",
+        dropped.note(editor.apply_history.budget())
     );
+    go_to(editor, before, &message);
     true
 }
 
@@ -1180,18 +1182,17 @@ pub(super) fn redo_apply(editor: &mut Editor) -> bool {
     if editor.rebase.is_some() || editor.session.steps() != 0 {
         return false;
     }
-    let Some(after) = editor.apply_redo.pop() else {
+    if editor.apply_history.redoable() == 0 {
+        return false;
+    }
+    let Some((after, dropped)) = editor.apply_history.redo(snapshot_of(editor).ok()) else {
         return false;
     };
-    match snapshot_of(editor) {
-        Ok(now) => editor.apply_undo.push(now),
-        Err(_) => editor.apply_undo.clear(),
-    }
-    go_to(
-        editor,
-        after,
-        "the road line's Apply is done again (Ctrl+Z takes it back)",
+    let message = format!(
+        "the road line's Apply is done again (Ctrl+Z takes it back){}",
+        dropped.note(editor.apply_history.budget())
     );
+    go_to(editor, after, &message);
     true
 }
 
@@ -1674,6 +1675,18 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         ui.text_colored(
             WARNING,
             format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
+        );
+    }
+    if editor.apply_history.dropped() > 0 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            format!(
+                "Undo history: {} Apply(s) can be taken back; {} older stage(s) were let go to keep it within {} MB.",
+                editor.apply_history.undoable(),
+                editor.apply_history.dropped(),
+                editor.apply_history.budget() >> 20
+            ),
         );
     }
     if !editor.carry_notes.is_empty() {
