@@ -27,15 +27,22 @@ pub enum BadPath {
     Kept(String),
 }
 
+/// The most characters of a refused path a message quotes: longer than any path the game's own
+/// buffer takes.
+const MOST_PATH_QUOTED: usize = 300;
+
 impl std::fmt::Display for BadPath {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The path is a mod's own text (a file's name can hold a line break): quoted escaped.
+        let (BadPath::Character(path) | BadPath::Kept(path)) = self;
+        let path = super::clip_to(path, MOST_PATH_QUOTED);
         match self {
-            BadPath::Character(path) => write!(
+            BadPath::Character(_) => write!(
                 f,
                 "the file {path} has a character a game file name cannot have \
                  (letters, digits, space and ._-+=,()[]!#$&'@~ only)"
             ),
-            BadPath::Kept(path) => write!(
+            BadPath::Kept(_) => write!(
                 f,
                 "the file {path} is in a folder of the player's own saves and settings, \
                  which a mod cannot replace"
@@ -45,16 +52,19 @@ impl std::fmt::Display for BadPath {
 }
 
 /// Whether a file name (or a folder's) is one of Windows' device names, with or without an
-/// extension (`con`, `nul.txt`, `COM1`): writing such a file there writes to the device.
+/// extension (`con`, `nul.txt`, `COM1`, `conout$`): writing such a file there writes to the
+/// device. Windows drops the spaces between such a name and its extension (`nul .txt`), and
+/// counts `com0` and `lpt0` among them.
 pub fn is_device_name(part: &str) -> bool {
     let stem = part
         .split('.')
         .next()
         .unwrap_or_default()
+        .trim_end_matches(' ')
         .to_ascii_lowercase();
     match stem.as_bytes() {
-        b"con" | b"prn" | b"aux" | b"nul" => true,
-        [b'c', b'o', b'm', n] | [b'l', b'p', b't', n] => (b'1'..=b'9').contains(n),
+        b"con" | b"prn" | b"aux" | b"nul" | b"conin$" | b"conout$" => true,
+        [b'c', b'o', b'm', n] | [b'l', b'p', b't', n] => n.is_ascii_digit(),
         _ => false,
     }
 }
@@ -288,12 +298,21 @@ mod tests {
             "files\\com1.pcx",
             "files/Lpt9",
             "prn.a.b",
+            "files/nul .txt",
+            "files/con  .a.b",
+            "files/com0",
+            "files/LPT0.pcx",
+            "files/conin$",
+            "files/CONOUT$.txt",
+            "con /x.pcx",
         ] {
             assert_eq!(key(bad.as_bytes()), None, "{bad}");
         }
         for good in [
-            "files/com0",
+            "files/com",
             "files/com10",
+            "files/con x.pcx",
+            "files/conin",
             "files/console.pcx",
             "files/xcon",
             "com",

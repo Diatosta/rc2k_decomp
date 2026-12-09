@@ -555,6 +555,100 @@ mod tests {
         assert!(!received.join("grip").exists());
     }
 
+    /// Every file and folder under `dir`.
+    fn everything_under(dir: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut open = vec![dir.to_path_buf()];
+        while let Some(next) = open.pop() {
+            for entry in std::fs::read_dir(&next).unwrap().flatten() {
+                if entry.file_type().unwrap().is_dir() {
+                    open.push(entry.path());
+                }
+                found.push(entry.path());
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_hostile_hosts_bundle_writes_nothing_outside_its_place_and_leaves_nothing_behind() {
+        let host_mods = scratch("host5");
+        make(&host_mods, "grip", b"course one");
+        let (offered, _) = offered_of(&host_mods, "grip");
+        let top = scratch("received5");
+        write(&top.join("outside/kept.txt"), b"kept");
+        let received = top.join("mods/.received/h5");
+        let deep = format!("{}x.pcx", "a/".repeat(17));
+        let long_part = format!("files/{}.pcx", "x".repeat(300));
+        let long_path = format!("{}x.pcx", "abcdefgh/".repeat(15).repeat(4));
+        let before = everything_under(&top);
+        for path in [
+            "../../../outside/kept.txt",
+            "..",
+            "files/../../../../outside/kept.txt",
+            "/abs/x.pcx",
+            "C:/x.pcx",
+            "c:x.pcx",
+            "files\\..\\..\\x.pcx",
+            "\\\\server\\share\\x",
+            "files/x.pcx\0.txt",
+            "files/con.pcx",
+            "files/NUL",
+            "files/nul .txt",
+            "files/com1.txt",
+            "files/CONOUT$",
+            "files/x.pcx:stream",
+            "files/x.pcx.",
+            "files/x.pcx ",
+            "files//x.pcx",
+            "files/./x.pcx",
+            ".hidden/x.pcx",
+            "files/caf\u{e9}.pcx",
+            "var/rc2k.toml",
+            "savedata/slot1",
+            // A file where a folder of the mod is, and under a file of the mod.
+            "srclvls",
+            "mod.toml/x.pcx",
+            deep.as_str(),
+            long_part.as_str(),
+            long_path.as_str(),
+        ] {
+            let bundle = mod_sync::encode_bundle(&[
+                ("mod.toml".to_owned(), manifest("grip").into_bytes()),
+                ("srclvls/level05/cdat00c".to_owned(), b"course one".to_vec()),
+                (path.to_owned(), b"hostile".to_vec()),
+            ]);
+            let refused = store_at(&received, ".received/h5", 40, &offered, &bundle);
+            assert!(refused.is_err(), "{path:?} was taken");
+            // The host's folder may have been made; nothing is in it, nor anywhere else.
+            let after: Vec<PathBuf> = everything_under(&top)
+                .into_iter()
+                .filter(|p| !received.starts_with(p))
+                .collect();
+            assert_eq!(after, before, "{path:?}");
+        }
+        assert_eq!(
+            std::fs::read(top.join("outside/kept.txt")).unwrap(),
+            b"kept"
+        );
+        // A bundle that says it holds more than it does, of every length up to a whole one.
+        let whole = mod_sync::encode_bundle(&[
+            ("mod.toml".to_owned(), manifest("grip").into_bytes()),
+            ("srclvls/level05/cdat00c".to_owned(), b"course one".to_vec()),
+        ]);
+        let mut claims = whole.clone();
+        claims[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(store_at(&received, ".received/h5", 40, &offered, &claims).is_err());
+        let mut long_file = whole.clone();
+        let at = 4 + 4 + "mod.toml".len();
+        long_file[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(store_at(&received, ".received/h5", 40, &offered, &long_file).is_err());
+        assert!(!received.join("grip").exists());
+        std::fs::remove_dir_all(top).unwrap();
+        std::fs::remove_dir_all(host_mods).unwrap();
+    }
+
     /// A mod accepted with `extra` lines in its manifest and the files `keys`.
     fn accepted_with(id: &str, extra: &str, keys: &[&str]) -> Result<Accepted, String> {
         use rc2k_core::mods::assess::{Found, assess};

@@ -297,9 +297,12 @@ pub fn parse_text(
 ) -> Result<Vec<ParsedEntry>, EditError> {
     crate::mods::check_text_size(text, crate::mods::MOST_EDIT_TEXT_BYTES, "the document file")
         .map_err(EditError::new)?;
-    let table: toml::Table = text
-        .parse()
-        .map_err(|e: toml::de::Error| EditError::new(format!("the file is not TOML: {e}")))?;
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        EditError::new(format!(
+            "the file is not TOML: {}",
+            crate::mods::toml_error::located(&e, text)
+        ))
+    })?;
     let keyed = |key: &str| table.get(key).and_then(toml::Value::as_str);
     if table.get("format").and_then(toml::Value::as_integer) != Some(i64::from(FORMAT)) {
         return Err(EditError::new(format!("the file's format is not {FORMAT}")));

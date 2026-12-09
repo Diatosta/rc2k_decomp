@@ -238,8 +238,12 @@ impl References {
         if text.len() > MOST_BYTES {
             return Err(EditError::new("the reference pictures' file is too long"));
         }
-        let file: FileText = toml::from_str(text)
-            .map_err(|e| EditError::new(format!("the reference pictures: {e}")))?;
+        let file: FileText = toml::from_str(text).map_err(|e| {
+            EditError::new(format!(
+                "the reference pictures: {}",
+                crate::mods::toml_error::located(&e, text)
+            ))
+        })?;
         if file.format != FORMAT {
             return Err(EditError::new(format!(
                 "the reference pictures' file has format {}, not {FORMAT}",
