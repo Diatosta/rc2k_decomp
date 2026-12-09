@@ -406,8 +406,10 @@ order is.
 | `it is not a zip file that can be read (<reason>)` | The file is not a zip, or one of the zip messages above. |
 | `it is not a mod: the zip file has no readable mod.toml at its top (<reason>)` | Also `the folder has no readable mod.toml at its top`. The zip holds a folder that holds the mod, or none. |
 | `mod.toml is not right: <manifest message>` | The manifest is refused. |
-| `it holds more than 2048 files` | A mod holds at most 2048 files (also one found in `mods`). |
-| `it holds more than 32 MB` | And at most 32 MB (unpacked). |
+| `it holds more than 2048 files` | A mod added from the page holds at most 2048 files. |
+| `it holds more than 32 MB` | And at most 32 MB (unpacked). A mod put in `mods` by hand has no total size limit (texture packs are large), only the bounds below. |
+| `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
+| `its files that decide play hold more than 256 MB` | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them. |
 | `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 1 MB for other text files of a mod. |
 | `mod.toml: <list>: at most <n>` | More `depends` (32), `programs` (16), `hud_pieces`, `settings` or `files_if` (80) than allowed. |
 | `it needs the mod <id> (>= <v>), which is not installed: add that mod first` | Add the needed mod first. |
