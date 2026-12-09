@@ -181,19 +181,23 @@ pub(super) fn shade(base: [f32; 3], height: f64) -> [f32; 4] {
 }
 
 /// A face of the stage as the view draws it, worked out once: what it is, where its corners are.
-struct Drawn {
+pub(super) struct Drawn {
     /// Its colour (the class's, shaded by its height) and how early it goes in.
-    colour: [f32; 4],
-    rank: u8,
+    pub(super) colour: [f32; 4],
+    pub(super) rank: u8,
     road: bool,
+    /// How high it is, in units (the mean of its corners).
+    pub(super) height: f64,
     /// The corners (three or four) in the course's fixed point.
-    corners: [Point; 4],
-    count: usize,
+    pub(super) corners: [Point; 4],
+    pub(super) count: usize,
 }
 
 /// A marker shown as a dot.
-struct Marker {
-    place: Point,
+pub(super) struct Marker {
+    pub(super) place: Point,
+    /// A checkpoint of the route.
+    pub(super) route: bool,
     colour: [f32; 4],
     /// The zoom from which it shows.
     from: f64,
@@ -211,7 +215,7 @@ pub struct Cache {
 }
 
 impl Cache {
-    fn of(
+    pub(super) fn of(
         editor: &Editor,
         bounds: &Bounds,
         surface_of: &mut dyn FnMut(&FaceBytes) -> Option<u8>,
@@ -228,9 +232,11 @@ impl Cache {
                 let Some(place) = editor.shown_place(face) else {
                     continue;
                 };
-                if let Some((colour, from)) = dot(classify(&editor.image, face, None)) {
+                let class = classify(&editor.image, face, None);
+                if let Some((colour, from)) = dot(class) {
                     markers.push(Marker {
                         place,
+                        route: matches!(class, Class::Checkpoint { .. }),
                         colour,
                         from,
                     });
@@ -258,6 +264,7 @@ impl Cache {
                 colour: shade(base, height_of(up)),
                 rank,
                 road: class == Class::Road,
+                height: up,
                 corners,
                 count,
             });
@@ -268,6 +275,18 @@ impl Cache {
             faces,
             markers,
         }
+    }
+
+    pub(super) fn faces(&self) -> &[Drawn] {
+        &self.faces
+    }
+
+    pub(super) fn markers(&self) -> &[Marker] {
+        &self.markers
+    }
+
+    pub(super) fn face_count(&self) -> usize {
+        self.faces.len()
     }
 
     fn is_for(&self, editor: &Editor) -> bool {
@@ -497,7 +516,7 @@ const RING_PLACES: usize = 8;
 /// The height of the stage's ground at the place `xz` (units): the highest face under it, else under
 /// the nearest ring of places round it (the road is a thin line between the grounds), else the
 /// nearest corner of a face.
-fn ground_under(editor: &Editor, bounds: &Bounds, xz: [f64; 2]) -> Option<f64> {
+pub(super) fn ground_under(editor: &Editor, bounds: &Bounds, xz: [f64; 2]) -> Option<f64> {
     use rc2k_core::stage_edit::overview::{JUMP_RAY_START, JUMP_REACH, height_near};
     use rc2k_core::stage_edit::pick::{Ray, pick};
     let top = bounds.most[1] + JUMP_RAY_START;

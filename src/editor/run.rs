@@ -814,6 +814,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         look_at: None,
         map: None,
         map_cache: None,
+        overview_map: super::overview_map::State::new(),
         refusal: None,
         wheel_sum: 0.0,
         views: super::views::Views::new(),
@@ -2007,7 +2008,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
     }
     if !control && pressed(key::M) {
-        editor.toggle_map();
+        if down(key::SHIFT) {
+            editor.overview_map.toggle();
+        } else {
+            editor.toggle_map();
+        }
     }
     if !control {
         if pressed(key::N) {

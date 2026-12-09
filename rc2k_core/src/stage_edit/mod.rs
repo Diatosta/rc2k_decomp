@@ -30,6 +30,7 @@ pub mod lines_tie;
 pub mod list;
 pub mod look;
 mod look_along;
+pub mod map_window;
 pub mod merge;
 pub mod mod_folder;
 pub mod new_stage;
