@@ -1683,8 +1683,10 @@ pub(super) fn lay(
             // The ground's two bands are as wide again on a slanted cut: it is narrowed so that no
             // face spans more than a face may.
             let out = 1 - side;
-            cross[i].ground[out] =
-                cross[i].ground[out].min(2.0 * FAN_SPAN_SHARE * MOST_FACE_SPAN / scales[i]);
+            // (The same width all through the fan, the narrowest it needs, so that the faces
+            // between two cuts stay convex.)
+            cross[i].ground[out] = cross[i].ground[out]
+                .min(2.0 * FAN_SPAN_SHARE * MOST_FACE_SPAN * portable::cos(m.turn / 2.0));
             in_fan[i] = Some(k);
         }
     }
@@ -4204,7 +4206,7 @@ mod tests {
                     "turn {turn} kerb {kerb}: faces on faces"
                 );
                 assert_eq!(
-                    gaps_near_the_road(&made, &roads[0].0, 30.0),
+                    gaps_near_the_road(&made, &roads[0].0, 20.0),
                     vec![],
                     "turn {turn} kerb {kerb}: gaps"
                 );
@@ -4235,7 +4237,7 @@ mod tests {
             let made = stage_of(&roads).unwrap_or_else(|e| panic!("turn {turn}: {e}"));
             assert_eq!(doubled(&made), vec![], "turn {turn}: faces on faces");
             assert_eq!(
-                gaps_near_the_road(&made, &roads[0].0, 30.0),
+                gaps_near_the_road(&made, &roads[0].0, 20.0),
                 vec![],
                 "turn {turn}: gaps"
             );
@@ -4298,17 +4300,7 @@ mod tests {
                         continue;
                     }
                 };
-                // (A sliver of ground a few centimetres into the verge, under 0.2 m2 and far out on
-                // the ground's edge, is left where the corner's kerb moves the fan's cuts: not counted.)
-                for o in doubled(&made)
-                    .iter()
-                    .filter(|o| {
-                        o.area >= 0.2
-                            || !matches!(made.bands[o.upper as usize], Band::Verge)
-                            || !matches!(made.bands[o.lower as usize], Band::Ground)
-                    })
-                    .take(4)
-                {
+                for o in doubled(&made).iter().take(4) {
                     problems.push(format!(
                         "{case}: {:?} over {:?} {:.2} m2 at {:.1},{:.1}",
                         made.bands[o.upper as usize],
@@ -4318,7 +4310,7 @@ mod tests {
                         o.at[2]
                     ));
                 }
-                for g in gaps_near_the_road(&made, &roads[0].0, 30.0)
+                for g in gaps_near_the_road(&made, &roads[0].0, 20.0)
                     .iter()
                     .filter(|g| {
                         made.bands.get(g.face as usize).is_some_and(|b| {
