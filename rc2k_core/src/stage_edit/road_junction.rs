@@ -147,9 +147,19 @@ impl Patch {
     pub fn laid(&self) -> Laid {
         let mut points: Vec<Point> = Vec::new();
         let mut faces: Vec<LaidFace> = Vec::new();
+        // The faces face up as the road's own do: their outline runs clockwise seen from above
+        // (x to the right, z up).
+        let clockwise = |ring: &[V2]| {
+            let n = ring.len();
+            (0..n)
+                .map(|k| ring[k][0] * ring[(k + 1) % n][1] - ring[(k + 1) % n][0] * ring[k][1])
+                .sum::<f64>()
+                <= 0.0
+        };
         for t in &self.triangles {
+            let t = if clockwise(t) { *t } else { [t[0], t[2], t[1]] };
             let first = points.len() as u32;
-            for v in t {
+            for v in &t {
                 points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
             }
             faces.push(LaidFace {
@@ -159,8 +169,14 @@ impl Patch {
             });
         }
         for q in &self.verge {
+            // The outline of a quad runs through its corners 0, 1, 3, 2.
+            let q = if clockwise(&[q[0], q[1], q[3], q[2]]) {
+                *q
+            } else {
+                [q[1], q[0], q[3], q[2]]
+            };
             let first = points.len() as u32;
-            for v in q {
+            for v in &q {
                 points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
             }
             faces.push(LaidFace {

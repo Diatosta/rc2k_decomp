@@ -4382,6 +4382,25 @@ mod tests {
         assert!(problems.is_empty(), "{problems:#?}");
     }
 
+    /// The faces whose outline runs the wrong way round seen from above (the game draws one side).
+    fn faces_facing_down(made: &Built) -> Vec<usize> {
+        let unit = f64::from(UNIT);
+        (0..made.bands.len())
+            .filter(|&k| {
+                let pts = made.image.corners(&made.image.faces[k]);
+                let at = |i: usize| {
+                    let p = pts[i.min(pts.len() - 1)];
+                    [f64::from(p[0]) / unit, f64::from(p[2]) / unit]
+                };
+                let ring = [at(0), at(1), at(3), at(2)];
+                let area: f64 = (0..4)
+                    .map(|i| ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1])
+                    .sum();
+                area > 1.0e-6
+            })
+            .collect()
+    }
+
     /// The places round the junction at (160, 0), within `reach` metres of it, no face of the road covers
     /// (a hole in the ground), on a grid of `step` metres.
     fn holes_round_the_junction(made: &Built, reach: f64, step: f64) -> Vec<[f64; 2]> {
@@ -4420,7 +4439,7 @@ mod tests {
 
     #[test]
     fn a_mouth_wider_than_the_verge_has_the_verge_round_its_arc() {
-        for (turn, leave) in [(90.0, 270.0), (90.0, 0.0), (-90.0, 60.0)] {
+        for (turn, leave) in [(90.0, 270.0), (90.0, 0.0), (-90.0, 60.0), (90.0, -60.0)] {
             let roads = square_t_with(turn, 1500, 6000, Some(leave));
             let case = format!("turn {turn} side {leave}");
             let made = stage_of(&roads).unwrap_or_else(|e| panic!("{case}: {e}"));
