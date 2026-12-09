@@ -4353,6 +4353,9 @@ mod tests {
                         continue;
                     }
                 };
+                for k in faces_facing_down(&made).iter().take(3) {
+                    problems.push(format!("{case}: face {k} faces down"));
+                }
                 for h in holes_round_the_junction(&made, 22.0, 0.7).iter().take(3) {
                     problems.push(format!("{case}: hole at {h:?}"));
                 }
@@ -4396,7 +4399,8 @@ mod tests {
                 let area: f64 = (0..4)
                     .map(|i| ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1])
                     .sum();
-                area > 1.0e-6
+                // (Not the slivers of a cut that have no width to speak of.)
+                area > 1.0e-3
             })
             .collect()
     }
@@ -4448,6 +4452,11 @@ mod tests {
                 holes_round_the_junction(&made, 22.0, 0.7).is_empty(),
                 "{case}: holes"
             );
+            assert_eq!(
+                faces_facing_down(&made),
+                Vec::<usize>::new(),
+                "{case}: face down"
+            );
             let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 20.0)
                 .into_iter()
                 .filter(|g| {
@@ -4472,6 +4481,7 @@ mod tests {
             holes_round_the_junction(&made, 22.0, 0.7).is_empty(),
             "holes"
         );
+        assert_eq!(faces_facing_down(&made), Vec::<usize>::new(), "face down");
         let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 30.0)
             .into_iter()
             .filter(|g| {

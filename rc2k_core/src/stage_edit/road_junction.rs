@@ -736,15 +736,13 @@ fn host_edge_at(host: &Prep, s: f64, lateral: f64) -> V2 {
     [p[0] + a[0] * lateral * reach, p[1] + a[1] * lateral * reach]
 }
 
+/// The triangles of a mouth's road and the quads of its verge.
+type MouthFaces = (Vec<[V2; 3]>, Vec<[V2; 4]>);
+
 /// The rounded corners at the mouth of the arm where it leaves the host: for each side of the arm,
 /// the road surface between the arm's edge, the host's edge and the arc of radius `radius` that is
 /// tangent to both, as triangles fanning from where the two edges meet.
-fn mouth_faces(
-    host: &Prep,
-    arm: &Prep,
-    m: &Meeting,
-    radius: f64,
-) -> Result<(Vec<[V2; 3]>, Vec<[V2; 4]>), EditError> {
+fn mouth_faces(host: &Prep, arm: &Prep, m: &Meeting, radius: f64) -> Result<MouthFaces, EditError> {
     let at_arm = m.way_arm.clamp(0.0, arm.length);
     let tangent = arm.centre.tangent(at_arm);
     let out = if m.way_arm < arm.length / 2.0 {
@@ -1905,7 +1903,28 @@ fn triangles(
         }
     };
     {
+        // Every piece faces the way the face it comes from does (a thin piece of a part with nearly
+        // straight edges must not come out the other way round).
+        let turn =
+            |a: V2, b: V2, c: V2| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        let source = turn(
+            [ms[0][0], ms[0][2]],
+            [ms[1][0], ms[1][2]],
+            [ms[2][0], ms[2][2]],
+        );
         for t in tris {
+            let t = {
+                let (a, b, c) = (
+                    at(places, corner[t[0]].0),
+                    at(places, corner[t[1]].0),
+                    at(places, corner[t[2]].0),
+                );
+                if turn(a, b, c) * source < 0.0 {
+                    [t[0], t[2], t[1]]
+                } else {
+                    t
+                }
+            };
             let vs = [corner[t[0]].1, corner[t[1]].1, corner[t[2]].1];
             let n3 = [corner[t[0]].0, corner[t[1]].0, corner[t[2]].0];
             let wanted: Vec<[f64; 2]> = vs
