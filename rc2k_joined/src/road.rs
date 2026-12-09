@@ -1358,24 +1358,29 @@ impl<'a> Terrain<'a> {
             covered: false,
         });
         // The rows of the stack are as tall as the stages' faces are, scaled to the wall's height.
-        let rows: Vec<f64> = (0..self.wall_rows)
-            .map(|k| {
-                let (a, b) = (row_height(self.from, k), row_height(self.to, k));
-                // A crown row only one end has is whole for the half of the road that is that end's
-                // and none after: shrinking it would leave a thin strip of its picture above the
-                // wall's top for the whole stretch between.
-                let height = if k > 0 && (a <= 0.0 || b <= 0.0) {
-                    if (along < self.total / 2.0) == (a > 0.0) {
-                        a.max(b)
+        let stack_rows = |crown_share: f64| -> Vec<f64> {
+            (0..self.wall_rows)
+                .map(|k| {
+                    let (a, b) = (row_height(self.from, k), row_height(self.to, k));
+                    // A crown row only one end has is whole for the half of the road that is that end's
+                    // and none after: shrinking it would leave a thin strip of its picture above the
+                    // wall's top for the whole stretch between.
+                    let height = if k > 0 && (a <= 0.0 || b <= 0.0) {
+                        if (along < self.total / 2.0) == (a > 0.0) {
+                            a.max(b)
+                        } else {
+                            0.0
+                        }
                     } else {
-                        0.0
-                    }
-                } else {
-                    lerp(a, b, later)
-                };
-                if k == 0 { height } else { height * crown_share }
-            })
-            .collect();
+                        lerp(a, b, later)
+                    };
+                    if k == 0 { height } else { height * crown_share }
+                })
+                .collect()
+        };
+        let rows = stack_rows(crown_share);
+        // The backdrop is the tree wall wherever it stands: it keeps its crown behind a fence too.
+        let back_rows = stack_rows(1.0);
         let wall_rises = row_rises(&rows, wall_tall);
         let mut up = foot;
         for (k, rise) in wall_rises.iter().enumerate() {
@@ -1457,7 +1462,7 @@ impl<'a> Terrain<'a> {
             covered: false,
         });
         let mut up = back_foot;
-        for (k, rise) in row_rises(&rows, back_tall).iter().enumerate() {
+        for (k, rise) in row_rises(&back_rows, back_tall).iter().enumerate() {
             up += rise;
             out.push(Station {
                 left: sign * back_left,
@@ -3084,6 +3089,47 @@ mod tests {
         for f in &walls {
             let [a, b] = edges(f);
             assert!((a.1 - b.1).abs() < 1.0, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn the_backdrop_behind_a_fence_keeps_its_crown() {
+        let mut from = walled(31);
+        let mut crown = from.terrain;
+        crown.texture = 77;
+        crown.template[1] = 77;
+        from.crown = vec![(crown, 3.0)];
+        let mut fence = from.terrain;
+        fence.texture = 99;
+        fence.template[1] = 99;
+        for side in &mut from.meeting.sides {
+            side.up = vec![Some(0.0); 161];
+            side.wall = Some(Barrier {
+                distance: 7.0,
+                height: 2.5,
+                foot: 0.0,
+                style: fence,
+                kept: 0.0,
+            });
+        }
+        from.wall_total = 14.0;
+        let mut to = walled(31);
+        to.wall_total = 14.0;
+        let (image, at) = built(&from, &to, false);
+        let crowns: Vec<_> = faces_of(&image, at, 77)
+            .into_iter()
+            // Beside the join, where the fence stands and no crown of the wall's own does: what
+            // crowns stand there are the backdrop's.
+            .filter(|f| f.iter().all(|c| c[0] < 472.0 + 2.0 * ROW))
+            .collect();
+        assert!(
+            !crowns.is_empty(),
+            "no crown over the backdrop beside a fence"
+        );
+        for f in &crowns {
+            let top = f.iter().fold(f64::MIN, |h, c| h.max(c[1]));
+            let low = f.iter().fold(f64::MAX, |h, c| h.min(c[1]));
+            assert!(top - low > 1.0, "a crown {} m tall", top - low);
         }
     }
 
