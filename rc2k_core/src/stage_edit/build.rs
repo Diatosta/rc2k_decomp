@@ -167,6 +167,10 @@ pub struct PickedBands {
     pub more: Vec<thick_wall::Band>,
     /// Whether the wall had more bands than `MOST_BANDS` and the highest were left out.
     pub cut: bool,
+    /// The faces of the bands, from the ground up.
+    pub faces: Vec<u32>,
+    /// The two points of the lowest band's foot.
+    pub foot: [u32; 2],
 }
 
 /// The bands of the wall that includes `face` (an upright face): the faces that stand on it and
@@ -236,6 +240,8 @@ pub fn bands_of_wall(
     };
     let cut = stack.len() > MOST_BANDS;
     stack.truncate(MOST_BANDS);
+    let faces: Vec<u32> = stack.iter().map(|b| b.0).collect();
+    let foot = stack[0].1;
     let look = Look::of(&image.faces[stack[0].0 as usize]);
     Ok(PickedBands {
         look,
@@ -248,6 +254,8 @@ pub fn bands_of_wall(
             })
             .collect(),
         cut,
+        faces,
+        foot,
     })
 }
 

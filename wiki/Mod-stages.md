@@ -576,7 +576,8 @@ never written).
 - Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
   the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
 - Lines of a stage, `stage_lines/<id>/lines.base` and `lines.toml`: with the course, when the stage has lines. Not by
-  hand: the first line of `lines.toml` is a check number of the course.
+  hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
+  (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
 - Reference pictures of a game stage, `srclvls/level<NN>/cdat00c.views.toml`: with the edits, when the list of pictures
   changed. By hand: yes, `format = 1`, then `[[reference]]` entries.
 

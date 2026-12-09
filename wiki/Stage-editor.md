@@ -431,6 +431,57 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   picture above it (up to four layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
   layers standing on it or under it (a canopy that leans over is not copied).
+- **Wall presets and columns.** A **Wall presets** section at the top of a wall's panel lays a whole look on the wall line in one click.
+  *Ready-made* are the game's own: wooden and wire fences, a low stone wall and a block of it, hedges, a hedge bank, a hedge with a rail fence,
+  pine and spruce tree walls (two layers, with the repeat of their pictures along the wall as the game's stages lay them), grouped as Fence, Wall,
+  Stands and Tree wall; the tooltip of each says its layers, columns and post spacing. *Yours* are the looks you saved: type a name and press
+  **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
+  faces, or up to four stacks side by side along the wall; the layers, their pictures and how each picture lies are read from the faces, with
+  the post spacing, thickness and "Solid" of the line), and the look is kept; each of yours has **Rename** and **Delete** (asked first).
+  A preset holds the whole look: the make, each layer's height, the **pictures along the wall** (a pattern of 1 to 4 **columns**: the first piece
+  between posts takes the first column's pictures, the next the second's, and so on round again, in every layer; a thick wall's sides and end
+  caps take their piece's column too), how each picture lies (its **order**, 0 to 7: the turn and flip on the face, set with the slider under each
+  picture), the picture of a block's top, the post spacing, the thickness, which side a block stands on and "Solid". A preset names its
+  pictures by what they are (the game's texture number: the picture's number times 16 and its place on the sheet, and, for a picture a stage
+  placed differently (its window, repeat or mirrored repeat), that texture's own record), not by the stage's texture numbers, which differ from stage to
+  stage: laying it in a stage finds the stage's texture with that picture, or **adds one** to the stage (past its first 256, in a stage of a mod;
+  see [More than 256 textures](#more-than-256-textures)), and says so. It never takes another picture in its place: where the stage cannot take
+  the textures (a game stage's edit list, or a course a mod's program builds, which have no room for extra textures) or the preset names a picture that is
+  not the game's, it is refused with the reason and nothing changes. A look whose pictures are a mod's own (a picture added by a mod, or a stage's
+  own picture file) cannot be saved as a preset: it is refused with the reason. The panel also has **Columns along the wall** (a number) with a
+  texture and an order for each layer in each column, and **Take the pattern from the picked faces**, which gives the line the layers and the
+  columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in;
+  the order of each picture is worked out so that the line lays it as the picked face has it.
+  Yours are kept in `var/rc2k_wall_presets.toml` (next to the texture sets): a small file with `format = 1` and a `[[preset]]` for each,
+  by hand if you like:
+
+  <!-- example: wall_presets -->
+  ```toml
+  format = 1
+
+  [[preset]]
+  name = "Pine wall"
+  make = "tree wall"          # fence, wall, stands or tree wall
+  spacing = 8000              # the length of a piece between posts, in millimetres
+  thickness = 0               # millimetres; above 0 the wall is a block this thick
+  stands = "centred"          # centred, left or right (only with a thickness)
+  solid = true
+  # top = { texture = "game:2948" }   # a block's top (only with a thickness)
+
+  [[preset.layer]]            # from the ground up, 1 to 4 layers
+  height = 10000              # millimetres
+  columns = [{ texture = "game:2021", order = 1 }, { texture = "game:2020", order = 1 }]
+
+  [[preset.layer]]
+  height = 4188
+  columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order = 1 }]
+  ```
+
+  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` with an optional `order` (0 to 7, 0 when left
+  out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that
+  cannot be read (not this format, an unknown key, a name twice, a spacing, height or order out of range, a texture that is no texture) is left
+  as it is and said in the panel with the reason, and nothing is written over it. The wall line's own settings in `lines.toml` hold the
+  stage's texture numbers, and a `pattern` table (the columns, the extra columns' textures and the orders) when the wall has a pattern.
 - **A wall line from faces.** "Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners,
   at the foot, of the faces selected with the Move tool (a wall's, or the ground's): the corners are strung from the one farthest from
   their middle to the nearest one not taken yet, so a row of faces comes out in order; the points are then yours to move, add or take away.

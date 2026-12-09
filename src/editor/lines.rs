@@ -111,6 +111,8 @@ pub struct LineTool {
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
+    /// The wall presets' panel.
+    pub presets: super::wall_presets::PresetPanel,
 }
 
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
@@ -1909,6 +1911,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
              of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
         );
     }
+    super::wall_presets::section(ui, editor, fence);
     if fence.texture == 0 {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
@@ -1980,6 +1983,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
         });
     }
     fence_bands(ui, editor, fence);
+    super::wall_presets::pattern_ui(ui, editor, fence);
     if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
         edit(editor, |l, _| {
             l.spec = Spec::Wall(Wall {
@@ -2078,6 +2082,7 @@ fn wall_taken_from(editor: &Editor, faces: &[u32], base: Wall) -> Option<Wall> {
     now.texture = found.look.texture;
     // A wall of the game is a row of thin faces, never a block.
     now.thickness = 0;
+    now.pattern = Default::default();
     now.more = [WallBand::default(); rc2k_core::stage_edit::lines::MORE_BANDS];
     for (slot, b) in now.more.iter_mut().zip(&found.more) {
         *slot = WallBand {

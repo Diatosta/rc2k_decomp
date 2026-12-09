@@ -154,6 +154,13 @@ pub struct Wall {
     /// the game's tree walls; the first with no height ends the list.
     #[serde(default)]
     pub more: [WallBand; MORE_BANDS],
+    /// The pictures that follow the first column's along the wall, and how each is laid
+    /// (`wall_pattern`).
+    #[serde(
+        default,
+        skip_serializing_if = "super::wall_pattern::Pattern::is_plain"
+    )]
+    pub pattern: super::wall_pattern::Pattern,
 }
 
 impl Wall {
@@ -187,6 +194,7 @@ impl Default for Wall {
             top_texture: 0,
             stands: super::thick_wall::Stands::Centred,
             more: [WallBand::default(); MORE_BANDS],
+            pattern: super::wall_pattern::Pattern::default(),
         }
     }
 }
@@ -236,6 +244,7 @@ impl Wall {
             thickness: 0,
             stands: super::thick_wall::Stands::Centred,
             more: [WallBand::default(); MORE_BANDS],
+            pattern: super::wall_pattern::Pattern::default(),
             ..self
         };
         Ok(match preset {
@@ -446,6 +455,16 @@ impl Line {
                 for band in &f.more {
                     h.int(i64::from(band.height));
                     h.int(i64::from(band.texture));
+                }
+                if !f.pattern.is_plain() {
+                    h.int(9);
+                    h.int(i64::from(f.pattern.columns));
+                    for t in f.pattern.across.iter().flatten() {
+                        h.int(i64::from(*t));
+                    }
+                    for o in f.pattern.orders.iter().flatten() {
+                        h.int(i64::from(*o));
+                    }
                 }
             }
             Spec::Poles(p) => {
@@ -1532,6 +1551,19 @@ fn build_wall_run(
         &fence.more_bands(),
     )
     .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+    fence
+        .check_pattern()
+        .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+    // The look of `layer`'s picture on piece `piece` of the path: the pattern's column that piece
+    // takes, the picture laid in the order the column asks.
+    let piece_look = |look: Look, layer: usize, piece: usize| {
+        let column = fence.pattern.column_of(piece);
+        Look {
+            kind: look.kind | fence.order_at(layer, column),
+            texture: fence.texture_at(layer, column),
+            ..look
+        }
+    };
     let look = Look {
         kind: TWO_SIDED,
         texture: fence.texture,
@@ -1567,14 +1599,13 @@ fn build_wall_run(
             },
             ..look
         };
-        for (corners, part) in &block.faces {
+        for ((corners, part), &piece) in block.faces.iter().zip(&block.pieces) {
             let n = corners.map(|c| first + c as u32);
             let look = match part {
                 super::thick_wall::Part::Top => top_look,
-                super::thick_wall::Part::Side(b) | super::thick_wall::Part::Cap(b) => Look {
-                    texture: bands.textures[*b],
-                    ..look
-                },
+                super::thick_wall::Part::Side(b) | super::thick_wall::Part::Cap(b) => {
+                    piece_look(look, *b, piece)
+                }
             };
             made.faces.push(unlit(look, n));
         }
@@ -1600,10 +1631,9 @@ fn build_wall_run(
             rows.push(row);
         }
         for k in 0..path.len() - 1 {
-            for (b, &texture) in bands.textures.iter().enumerate() {
-                let look = Look { texture, ..look };
+            for b in 0..bands.textures.len() {
                 made.faces.push(unlit(
-                    look,
+                    piece_look(look, b, k),
                     [
                         rows[b + 1][k],
                         rows[b + 1][k + 1],
@@ -2222,6 +2252,55 @@ mod tests {
             .map(|p| p[1])
             .min();
         assert_eq!(ridge_foot.map(|h| (f64::from(h) / unit).round()), Some(5.0));
+    }
+
+    #[test]
+    fn a_wall_with_columns_lays_its_pictures_in_turn_along_it_each_with_its_order() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let none = std::collections::HashSet::new();
+        let mut l = line(&[(10_000, 100), (30_000, 100)]);
+        for p in &mut l.points {
+            p.smooth = false;
+        }
+        let mut wall = Wall {
+            texture: 3,
+            height: 3000,
+            spacing: 4000,
+            snap: false,
+            solid: false,
+            ..Wall::default()
+        };
+        wall.more[0] = WallBand {
+            height: 2000,
+            texture: 4,
+        };
+        let wall = wall
+            .with_columns(2)
+            .with_texture_at(0, 1, 5)
+            .with_texture_at(1, 1, 6);
+        let mut wall = wall;
+        wall.pattern.orders[1][0] = 5;
+        let made = build_wall(&l, &wall, &ground, &image, &all, &none).unwrap();
+        // Five pieces of two layers, in order: piece, then layer from the ground up.
+        let looks: Vec<(u16, u8)> = made
+            .faces
+            .iter()
+            .map(|f| (f.look.texture, f.look.kind & 7))
+            .collect();
+        assert_eq!(looks.len(), 10);
+        let want = [(3, 0), (4, 0), (5, 5), (6, 0)];
+        for (n, look) in looks.iter().enumerate() {
+            assert_eq!(*look, want[(n / 2 % 2) * 2 + n % 2], "face {n}");
+        }
+        // A column left without a texture is refused with its place.
+        let bad = wall.with_texture_at(1, 1, 0);
+        let why = build_wall(&l, &bad, &ground, &image, &all, &none).unwrap_err();
+        assert!(
+            why.0.contains("column 2 has no texture in layer 2"),
+            "{}",
+            why.0
+        );
     }
 
     #[test]
