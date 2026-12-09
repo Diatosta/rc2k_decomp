@@ -1638,6 +1638,11 @@ fn apply_road(editor: &mut Editor, line: &Line) {
             editor.keep_message = true;
             editor.apply_undo.push(snapshot);
             editor.apply_redo.clear();
+            super::panel::sync_timeline(editor);
+            editor
+                .modes
+                .timeline
+                .made(rc2k_core::stage_edit::timeline::Owner::Apply);
             editor.carry_notes.clone_from(&carried.unplaced);
             let note = if others.is_empty() {
                 String::new()

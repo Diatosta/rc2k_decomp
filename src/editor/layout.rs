@@ -519,9 +519,6 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             super::sections_ui::body(ui, editor);
         });
     editor.panels.sections_at.collapsed = drawn.is_none();
-    if drawn.is_none() {
-        editor.sections.focused = false;
-    }
     editor.sections.open = open;
     if !open {
         editor.sections.cancel_picking();
