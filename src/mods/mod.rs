@@ -1138,6 +1138,20 @@ fn fingerprint_in(accepted: &Accepted, values: &Values) -> Fingerprint {
         })
 }
 
+/// The fingerprint the records of the rallies `accepted` adds are kept under: the same as
+/// `fingerprint_in`, from the files that decide the times only.
+fn race_fingerprint_in(accepted: &Accepted, values: &Values) -> Fingerprint {
+    values
+        .get(accepted.manifest.id.as_str())
+        .map_or(accepted.race_fingerprint, |resolved| {
+            setting_values::fingerprint_with(
+                accepted.race_fingerprint,
+                &accepted.manifest.settings,
+                resolved,
+            )
+        })
+}
+
 /// The accepted mod of the folder `id`.
 fn accepted_of<'a>(folders: &'a [Folder], id: &str) -> Option<&'a Accepted> {
     folders.iter().find(|f| f.id == id)?.result.as_ref().ok()
@@ -1328,8 +1342,9 @@ pub struct RallyStage {
 pub struct ModRally {
     /// `mod:rally`.
     pub id: rc2k_core::mods::id::ContentId,
-    /// The behaviour fingerprint of the mod it comes from, mixed with those of the other mods in
-    /// force that change the game's play: what its records are kept under.
+    /// The race fingerprint of the mod it comes from (the files that decide times), mixed with
+    /// those of the other mods in force that change the game's play: what its records are kept
+    /// under.
     pub fingerprint: Fingerprint,
     pub rally: rc2k_core::mods::rally::Rally,
     /// Each stage as it is driven.
@@ -1362,6 +1377,18 @@ fn play_set_of(folders: &[Folder], ids: &[String], values: &Values) -> PlaySet {
     )
 }
 
+/// The mods of `ids` that change the game's own play, each with its race fingerprint: what the
+/// records of a rally are mixed with while they are in force.
+fn race_set_of(folders: &[Folder], ids: &[String], values: &Values) -> PlaySet {
+    PlaySet::new(
+        ids.iter()
+            .filter_map(|id| accepted_of(folders, id))
+            .filter(|m| alters_game(m))
+            .map(|m| (m.manifest.id.clone(), race_fingerprint_in(m, values)))
+            .collect(),
+    )
+}
+
 /// The mods in force in the menus that change the game's own play: while there are any, the
 /// game's own records are left alone (`saves::game_records`).
 pub fn play_set() -> PlaySet {
@@ -1371,19 +1398,21 @@ pub fn play_set() -> PlaySet {
     })
 }
 
-/// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's fingerprint,
+/// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's race fingerprint,
 /// mixed with those of the other mods of `ids` that change the game's play.
 fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRally> {
     let stages = stages_in(folders, ids, values);
-    let set = play_set_of(folders, ids, values);
+    let set = race_set_of(folders, ids, values);
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             let (stages, set) = (&stages, &set);
             accepted.rallies.iter().map(move |rally| ModRally {
                 id: rally.content_id(&accepted.manifest.id),
-                fingerprint: set
-                    .rally_fingerprint(&accepted.manifest.id, fingerprint_in(accepted, values)),
+                fingerprint: set.rally_fingerprint(
+                    &accepted.manifest.id,
+                    race_fingerprint_in(accepted, values),
+                ),
                 rally: rally.clone(),
                 stages: std::array::from_fn(|n| {
                     let stage = &rally.stages[n];

@@ -5,7 +5,7 @@
 //! The folder is read by the program (`rc2k_decomp::mods`); this takes what it found.
 
 use super::added::{self, Added};
-use super::fingerprint::{Area, Fingerprint, combined, fingerprint};
+use super::fingerprint::{Area, Fingerprint, combined, fingerprint, race_fingerprint};
 use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
@@ -34,6 +34,10 @@ pub struct Accepted {
     /// Of the files that decide play (those of every variant too, and the declaration of the
     /// settings that change play): the same whatever values the settings have.
     pub fingerprint: Fingerprint,
+    /// Of the files that decide a race's times only (`Area::decides_times`: not the pictures a mod
+    /// adds), with the variants and settings as for `fingerprint`: what the records of the mod's
+    /// rallies are kept under, so a change that leaves the times meaning the same keeps them.
+    pub race_fingerprint: Fingerprint,
     /// The rallies the mod adds (`rallies/<id>.toml`), in the order of their file names.
     pub rallies: Vec<Rally>,
     /// The stages the mod adds (`stages/<id>/`), in the order of their names.
@@ -266,7 +270,19 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
     let stages = stages_of(&manifest.id, &behaviour, &own_keyed)?;
     edit_sections_problem(&behaviour)?;
-    let fingerprint = with_variants(&mut manifest, &stages, &in_variants, base_fingerprint, read)?;
+    let base_race = race_fingerprint(
+        behaviour
+            .iter()
+            .filter(|(k, _)| !interface(k))
+            .map(|(k, b)| (k.as_str(), b.as_slice())),
+    );
+    let (fingerprint, race_fingerprint) = with_variants(
+        &mut manifest,
+        &stages,
+        &in_variants,
+        (base_fingerprint, base_race),
+        read,
+    )?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
     let rallies = rallies_of(&manifest.id, &behaviour, &stages, &manifest.settings)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
@@ -293,6 +309,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         variant_files,
         holds,
         fingerprint,
+        race_fingerprint,
         rallies,
         stages,
         cars,
@@ -373,14 +390,15 @@ fn variant_problem(
 
 /// The mod's fingerprint with its variants and settings in it: the variants' files that decide
 /// play and the declarations of the settings that change play are folded into the files' own
-/// (a mod with none keeps the files' fingerprint).
+/// (a mod with none keeps the files' fingerprint). The same for the race fingerprint, from the
+/// files that decide times; the settings that change play are folded into both.
 fn with_variants(
     manifest: &mut Manifest,
     stages: &[StageDef],
     in_variants: &[(&String, &String, VariantFile)],
-    base: Fingerprint,
+    (base, base_race): (Fingerprint, Fingerprint),
     read: &mut Read<'_>,
-) -> Result<Fingerprint, String> {
+) -> Result<(Fingerprint, Fingerprint), String> {
     let mut counted: Vec<Vec<(&str, Vec<u8>)>> = vec![Vec::new(); manifest.variants.len()];
     for (path, _, file) in in_variants {
         if let Some(why) = variant_problem(manifest, stages, path, file.variant, &file.key) {
@@ -397,23 +415,35 @@ fn with_variants(
             counted[file.variant].push((&file.key, bytes));
         }
     }
-    let mut folded: Vec<(String, Fingerprint)> = Vec::new();
-    for (v, files) in manifest.variants.iter().zip(&counted) {
-        if !files.is_empty() {
-            let print = fingerprint(files.iter().map(|(k, b)| (*k, b.as_slice())));
-            folded.push((
-                format!("variant {} {} {}", v.setting, v.value, v.folder),
-                print,
-            ));
+    let fold = |base: Fingerprint, race: bool| {
+        let hash = |files: Vec<(&str, &[u8])>| {
+            if race {
+                race_fingerprint(files)
+            } else {
+                fingerprint(files)
+            }
+        };
+        let mut folded: Vec<(String, Fingerprint)> = Vec::new();
+        for (v, files) in manifest.variants.iter().zip(&counted) {
+            let print = hash(files.iter().map(|(k, b)| (*k, b.as_slice())).collect());
+            // A variant whose files do not count leaves nothing in the hash.
+            if print != hash(Vec::new()) {
+                folded.push((
+                    format!("variant {} {} {}", v.setting, v.value, v.folder),
+                    print,
+                ));
+            }
         }
-    }
-    for def in manifest.settings.iter().filter(|d| d.changes_play) {
-        folded.push((format!("setting {}", def.declaration()), Fingerprint(0)));
-    }
-    if folded.is_empty() {
-        return Ok(base);
-    }
-    Ok(combined(base, folded.iter().map(|(k, f)| (k.as_str(), *f))))
+        for def in manifest.settings.iter().filter(|d| d.changes_play) {
+            folded.push((format!("setting {}", def.declaration()), Fingerprint(0)));
+        }
+        if folded.is_empty() {
+            base
+        } else {
+            combined(base, folded.iter().map(|(k, f)| (k.as_str(), *f)))
+        }
+    };
+    Ok((fold(base, false), fold(base_race, true)))
 }
 
 /// The stages among the mod's data files, each with its course checked; the first reason one is
@@ -850,6 +880,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.fingerprint, plain.fingerprint);
+        assert_eq!(m.race_fingerprint, plain.race_fingerprint);
+    }
+
+    #[test]
+    fn the_race_fingerprint_follows_the_files_that_decide_times() {
+        let course = "srclvls/level05/cdat00c";
+        let plain = run("night", MANIFEST, &[course]).unwrap();
+        let looks = run("night", MANIFEST, &[course, "files/locale/english.loc"]).unwrap();
+        let data = run("night", MANIFEST, &[course, "files/a/textinfo"]).unwrap();
+        assert_eq!(looks.race_fingerprint, plain.race_fingerprint);
+        assert_ne!(data.race_fingerprint, plain.race_fingerprint);
+        // Nothing but the added pictures differs from the whole fingerprint.
+        assert_eq!(plain.race_fingerprint, plain.fingerprint);
     }
 
     #[test]
