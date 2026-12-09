@@ -105,7 +105,7 @@ const TOPICS: [Topic; 16] = [
             "Drag an axis of the handle.",
             "Or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps.",
             "Or type a coordinate in the Item panel.",
-            "The move tool's mode picks faces or one corner.",
+            "Tab switches between moving the selected faces and one corner (click a corner to choose it).",
         ])],
     },
     Topic {
@@ -179,6 +179,9 @@ const TOPICS: [Topic; 16] = [
             "Name the mod (the tool shelf) and press Save (Ctrl+S).",
             "The edits go into the mod as an edit list, or, for a stage of the mod's own, as the whole course.",
             "The game sees it when the editor is closed.",
+            "On a new stage not made yet, Save opens the Item panel's form: fill in the stage's name (and the mod, the same Mod field) and press Create.",
+            "A mod the editor did not make (a folder that is not from its own saves) is asked about first: save into it anyway, choose another name, or cancel.",
+            "The line after a save names the mod's folder and name, and says when the mod is off: switch it on in the mods list (advanced options) to race it or open it in the editor.",
         ])],
     },
     Topic {

@@ -419,7 +419,7 @@ Where a stage ends in a fence, the fence runs on from the join and angles out to
 each keep their own height. The fence's last face ends at the fence's height, the tree wall's first face begins where the fence closes on
 it, upright at its full height (before, the tree wall grew from the fence's height over the whole meeting and its end slanted down into the
 fence); the two share their foot corners only. The same where a tree wall ends in a fence at the second end. The backdrop behind keeps its
-growth.
+growth, and its tree-top strip (the crown rows) all along, also where the fence stands in front of it.
 
 A stage keeps its walls and fences for up to 12 m beyond its route's end, where the road's own walls meet them, and its land
 there is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not reach the
@@ -509,9 +509,9 @@ An editor call has a wall-time limit as well as its instructions (a limit is tol
 
 | Call | Instructions | Wall time |
 | --- | --- | --- |
-| Overlay (`editor.overlay`) | 5 000 000 | 20 ms |
-| The other events (commands, menus, the panel, clicks) | 20 000 000 | 1000 ms |
-| A document's reading and writing | 100 000 000 | 2000 ms |
+| Overlay (`editor.overlay`) | 40 000 000 | 20 ms |
+| The other events (commands, menus, the panel, clicks) | 100 000 000 | 1000 ms |
+| A document's reading and writing | 400 000 000 | 2000 ms |
 
 Time the game spends answering the program's queries counts. An overlay that runs out of *time* is not held against its handler:
 that frame's drawing is skipped (the one before stays) and the next frame asks again; running out of instructions, or any other

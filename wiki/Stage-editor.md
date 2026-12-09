@@ -63,7 +63,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   any other stage it is greyed out and says so on hover. The help's mode topics list the modes of the course only.
 - **What cannot work here is greyed out, with the reason on hover**, not refused after the click: the Sections and Stage details buttons of a course a mod's program builds (its looks and page are those of the stages it joins), the Lines tool's "the road" on a
   stage not made with New stage (or one that has its road line already), the Sculpt tool in a mode that does not take the editor's moves, Save
-  on a new stage not yet created (or while a mode's document cannot be written), the mode switches that are blocked by an open
+  while a mode's document cannot be written, the mode switches that are blocked by an open
   mode's unsaved entries, "Add it as a texture" with no texture chosen or on a stage of the game, "Create the stage in the mod"
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
   that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
@@ -189,7 +189,7 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | A | Pick the face (in the corner mode, the corner; with the new-face or wall tool, the corner or point) under the cross |
 | X | The next face under the cross |
 | B | Take the face away, or put it back |
-| Y | The move tool's mode: faces selected / one corner; with the new-face or wall tool, makes the face or the wall of the corners or points picked |
+| Y | Switches between moving faces and one corner (like Tab); with the new-face or wall tool, makes the face or the wall of the corners or points picked |
 | Left / right shoulder | Undo / redo |
 | D-pad | Nudge the selection: left / right along x, up / down along z |
 | Left / right stick press | Nudge down / up (y) |
@@ -244,10 +244,9 @@ being shown. (A ground point raised raises all the ground that meets at it: that
 built, one point for the faces that meet there. A corner a face shares with others cannot be moved for that
 face alone.)
 
-- **Faces selected** (default): all the corner points of the selected faces move together. The
+- **Faces selected** (default; Tab switches between this and one corner): all the corner points of the selected faces move together. The
   handle sits at the middle of the box they fill.
-- **One corner**: pick a face, then one of its corners (click the small square at the corner, or
-  its radio button in the panel). Only that point moves, and with it every face that uses it.
+- **One corner**: pick a face, then one of its corners (click the small square at the corner). Only that point moves, and with it every face that uses it.
 
 The handle has three axes, red x, green y (up) and blue z. Drag an axis with the left mouse button:
 the points follow the mouse along it as you drag, as the line of sight allows (an axis that points
@@ -255,8 +254,8 @@ at the camera cannot be dragged: turn the view); letting go makes the drag one s
 right button gives a drag up. "Snap drags to the step" rounds a drag to a multiple of the step.
 
 For exact moves, the arrow keys nudge by the **step** (the panel's field, in units, 0.5 at first):
-Left / Right along x, Down / Up along z, Page Down / Page Up along y; Shift makes it ten steps. The
-panel's x-, x+, y-, y+, z-, z+ buttons do the same. The directions are the course's own axes, the
+Left / Right along x, Down / Up along z, Page Down / Page Up along y; Shift makes it ten steps (the
+status bar and F1 tell the keys; the Move tool's section holds the step and the snap). The directions are the course's own axes, the
 panel shows the place of the point (x, y up, z). Each nudge is one step, and Ctrl+Z / Ctrl+Y undo
 and redo moves with the rest. A point moved back to where the stage has it leaves the list.
 
@@ -270,7 +269,7 @@ The same words and keys as the join editor's.
 
 | Key | Does |
 | --- | --- |
-| Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen (the panel's "faces selected / one corner" is the same switch) |
+| Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
 | Esc, the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
@@ -417,9 +416,9 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   at the foot, of the faces selected with the Move tool (a wall's, or the ground's): the corners are strung from the one farthest from
   their middle to the nearest one not taken yet, so a row of faces comes out in order; the points are then yours to move, add or take away.
   When the faces are a wall's (upright faces), the line follows the wall's foot, its points exactly on the foot's corners in order along the wall
-  (stacked layers count once; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
+  (stacked layers count once; end caps and fins, faces standing square across the wall with a foot of at most 5 m and no longer than the wall's own edge they meet, are left out, so picking a wall with its caps gives the same line; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
   look at once** (height, picture, layers, as a thin wall, as "Take the layers from the picked wall" does) and the status line says so; starting a
-  wall line by a click does the same while a wall's faces are picked. A wall line with no picture says in its panel which buttons give it one.
+  wall line by a click does the same while a wall's faces are picked. The line's points are corners (it runs straight between them, not as a curve) and **Snap to the ground's corners is off**, so it keeps to the picked corners and does not wander along the ground's edges to other corners; switch Snap on to have it follow the ground's edges instead. A wall line with no picture says in its panel which buttons give it one.
 - **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the panel's "Along the road":
   "Tie along" the road you choose). The tie is the road, the side of it (right or left as the road is driven), the stretch of road (from and
   to, in metres along it) and the distance from the road's edge (from the outer edge of its sidewalk where it has one). A tied line's points
@@ -442,7 +441,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   each point you click or drag goes to the nearest corner of the ground within the reach, and between two points the fence follows the
   ground's edges (the shortest way along them, the ones in the direction of the line costing least), so a fence along the side of a road needs
   only two rough clicks near its corners and divides nothing: the line and its points show in blue before Apply, and the drawn fence
-  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
+  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). **The foot follows the ground**: a wall's foot stands on the ground at every post and, between posts, also where the ground bends under it (a ridge or a dip of the ground's faces more than 2 cm off the straight foot gets a post of its own), so it does not float or sink between its posts; a place within 3 mm of a ground face's edge counts as on it. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
   meets a face with the other bit across an edge the line is not on): the line is cut instead. **Elsewhere the line cuts the ground faces it
   crosses** (each taken apart into its two triangles, the ones the line crosses cut into pieces along it: the pieces on one side of the
   line carry one wall bit, those on the other side the other; a straight stretch is one cut, a curve is followed to within 3 cm) and the
@@ -675,9 +674,9 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 | Turn left, Turn right | A quarter turn of the picture on the face, counter-clockwise or clockwise as seen from above (the top view, z up) |
 | Flip along, Flip across | The picture reversed end to end along the face's longest edge, or side to side across it |
 | Lay along the longest edge | The picture's right runs along the face's longest edge (a picture laid from above is laid by the face's corners again), turned the least from how it lies; a road face turned across the road is set right with it |
-| Lay from above | The picture is laid from the world's x and z at the scale nearest to how it is now (4, 8, 16 or 32 pixels a metre), so faces with it join without a seam whichever way they lie. It suits a picture that is a whole one: most of the game's textures are a part of a bigger picture (a cell of a page), and from above shows the rest of the page too |
-| Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks |
-| Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, inside the picture |
+| Lay from above | The picture is laid from the world's x and z at the scale nearest to how it is now (4, 8, 16 or 32 pixels a metre), so faces with it join without a seam whichever way they lie. The game repeats the whole texture page from above, so it is for a picture that is a whole page; a picture that is a part of a bigger page (a cell of it: most of the game's textures) is refused with that reason instead of showing its neighbours on the page |
+| Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks, but never beyond the picture's own place on its page (Repeat x2 that would show the pictures next to it is refused with that reason) |
+| Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, inside the picture's own place on its page (a shift that would leave it is refused) |
 
 Turning, flipping and laying along only change the corner order (the faces' looks, as ever). Laying from above, repeating and
 shifting need a **texture of their own** for the faces: the same picture with another mapping or window, made like a texture added
@@ -748,7 +747,7 @@ already holds an edit list of this stage (if one is in force), else `stage_edits
 mod" writes the stage's edit list there. A folder that is not there is made, with a `mod.toml`; a
 new mod is off until it is switched on on the mods page (options, mods). When the editor is closed the game reads the `mods`
 folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
-can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
+can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. A folder that exists but was not made by the editor (its `mod.toml` does not have the editor's author line, like a sample or downloaded mod) is asked about before the first save into it in a session: "Save into it anyway", "Choose another name" or "Cancel". After every save the panel's line names the mod's folder and display name, and when the mod is off (a new mod always is) says so: switch it on in the mods list (advanced options) to race it or open it in the editor. The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
 next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
 points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
@@ -784,12 +783,12 @@ lists the stages of the mods after the game's courses, `mod:name (41)`). The fil
 files, so they belong to its fingerprint: a replay or a saved game made on the stage is played back only with the
 same stage, and a replay made on one says so (the replay checker names the stage).
 
-**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that asks for the form. The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
+**Making one.** Choose "new stage" in the list the advanced page's stage row shows: the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
   checkpoints, a finish, seven after it) and a replay camera every 24 checkpoints. The road's and the ground's
-  look are the opened stage's (its road, the commonest ground beside it). The form asks for the starting road's length in
+  look are the opened stage's (its road; its ground the commonest look among the ground faces that do not touch the road, with no picture over it: the faces beside the road carry the pictures that make its edge, which on all the ground would be a stripe on every tile). The form asks for the starting road's length in
   metres (shown with its checkpoint count: 8 to 4000 checkpoints, about 8 m each); it is only the straight road the blank stage
   starts with, and a road line laid later replaces it.
 - *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data

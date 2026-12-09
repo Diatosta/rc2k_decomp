@@ -377,6 +377,10 @@ pub struct Editor {
     pub confirm_close: bool,
     /// The question about going back to the mod's file is on screen (the mode's document).
     pub confirm_revert: bool,
+    /// The question about saving into a mod the editor did not make is on screen.
+    pub foreign_ask: Option<super::foreign_mod::Ask>,
+    /// The mods the player said yes to saving into, in this session.
+    pub foreign_allowed: Vec<String>,
     /// The question took this frame's Escape itself (the popup's own), so the keys must not take it
     /// again as a way out.
     pub escape_eaten: bool,

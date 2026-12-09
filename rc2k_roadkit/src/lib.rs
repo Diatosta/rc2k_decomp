@@ -8,6 +8,7 @@
 
 pub mod bow_tie;
 pub mod camera;
+pub mod cheap;
 pub mod course;
 pub mod cut;
 pub mod foot;

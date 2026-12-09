@@ -16,6 +16,8 @@ mod file_choice;
 #[cfg(debug_ui)]
 mod float;
 #[cfg(debug_ui)]
+mod foreign_mod;
+#[cfg(debug_ui)]
 mod ghost;
 #[cfg(debug_ui)]
 mod greyed;

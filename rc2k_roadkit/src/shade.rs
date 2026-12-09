@@ -11,7 +11,7 @@
 use super::course::{CourseImage, UNIT, dword, is_geometry, set_dword, set_second_opacity};
 use super::inspect::{self, UPRIGHT_BELOW};
 use super::maths;
-use std::collections::HashMap;
+use crate::cheap::Map as HashMap;
 
 /// The light below which a corner is shaded.
 const SHADED_BELOW: u8 = 0x80;
@@ -92,7 +92,7 @@ fn feet(image: &CourseImage, mine: &impl Fn(usize) -> bool) -> Vec<Foot> {
 
 /// The feet in cells of the plan, each in every cell within `reach` of it.
 fn cells_of(feet: &[Foot], reach: f64) -> HashMap<(i32, i32), Vec<usize>> {
-    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::default();
     for (n, foot) in feet.iter().enumerate() {
         let [a, b] = foot.ends;
         for x in cell(a.0.min(b.0) - reach)..=cell(a.0.max(b.0) + reach) {
@@ -214,7 +214,7 @@ fn tree_feet(image: &CourseImage) -> Vec<Foot3> {
         feet.push(([p, q], [r, s]));
     }
     let key = |p: [f64; 3]| p.map(|v| (v / 0.02).round() as i64);
-    let tops: std::collections::HashSet<_> = feet
+    let tops: crate::cheap::Set<_> = feet
         .iter()
         .flat_map(|(_, [r, s])| [(key(*r), key(*s)), (key(*s), key(*r))])
         .collect();
@@ -240,7 +240,7 @@ fn nearest(foot: &Foot3, p: [f64; 3]) -> ([f64; 3], f64) {
 
 /// The feet in cells of the plan, each in every cell within `reach` of it.
 fn foot_cells(feet: &[Foot3], reach: f64) -> HashMap<(i32, i32), Vec<usize>> {
-    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::default();
     for (n, foot) in feet.iter().enumerate() {
         let [a, b] = foot.ends;
         for x in cell(a[0].min(b[0]) - reach)..=cell(a[0].max(b[0]) + reach) {
@@ -523,7 +523,7 @@ fn split_crossed(image: &mut CourseImage, mine: &impl Fn(usize) -> bool, feet: &
     let mut cut = 0;
     let mut n = 0;
     // How many cuts lie behind each face made by cuts.
-    let mut depth: HashMap<usize, u8> = HashMap::new();
+    let mut depth: HashMap<usize, u8> = HashMap::default();
     // The faces a cut makes are visited too (a piece may be crossed by another foot).
     while n < image.faces.len() {
         let face_n = n;
@@ -666,7 +666,7 @@ pub fn shade_feet(image: &mut CourseImage, mine: impl Fn(usize) -> bool) -> Shad
     let split_faces = split_crossed(image, &mine, &feet);
     let cells = foot_cells(&feet, FADE_WIDTH);
     let mut samples = Samples {
-        cells: HashMap::new(),
+        cells: HashMap::default(),
     };
     for n in 0..image.faces.len() {
         let Some(corners) = land_corners(image, n) else {

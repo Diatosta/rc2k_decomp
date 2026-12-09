@@ -143,6 +143,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     merge_menu(ui, editor);
     super::mod_ui::popup(ui, editor);
     super::mod_panel::revert_question(ui, editor);
+    super::foreign_mod::question(ui, editor);
     close_question(ui, editor);
 }
 
@@ -611,7 +612,7 @@ fn tool_keys(editor: &Editor) -> String {
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows nudge | Ctrl+J merge | F1 help"
+            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows, Page Up / Down nudge (Shift: ten) | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"
