@@ -39,7 +39,7 @@ use rc2k_program::kind::Kind;
 use rc2k_program::query::MenuState;
 use rc2k_program::registration::{InitIn, Param};
 use rc2k_program::wire::Out;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -145,6 +145,19 @@ struct Program {
     spec: Spec,
     state: State,
     stamp: Option<(SystemTime, u64)>,
+    /// What the program's thrown-away instance had counted, given to the fresh one made after
+    /// an abandoned call: a program that keeps running over its allowance must still reach the
+    /// policy's limits.
+    carry: Option<Carry>,
+}
+
+/// The bookkeeping that outlives an instance thrown away after an abandoned call.
+struct Carry {
+    health: Health,
+    editor_health: Vec<(u32, FailureWindow)>,
+    editor_off: Vec<u32>,
+    log_lines: u32,
+    calls: u64,
 }
 
 /// One call of an event.
@@ -219,6 +232,8 @@ pub(crate) struct InterfaceHost {
     programs: Vec<Program>,
     notices: VecDeque<String>,
     last_watch: Option<Instant>,
+    /// The programs (mod id and file) whose restart the player was told of in this run.
+    restart_told: HashSet<(String, String)>,
 }
 
 impl InterfaceHost {
@@ -228,6 +243,7 @@ impl InterfaceHost {
             programs: Vec::new(),
             notices: VecDeque::new(),
             last_watch: None,
+            restart_told: HashSet::new(),
         }
     }
 
@@ -242,18 +258,24 @@ impl InterfaceHost {
                 .iter()
                 .position(|p| p.spec.mod_id == spec.mod_id && p.spec.file == spec.file)
                 .map(|n| old.swap_remove(n));
-            let (state, stamp) = match kept {
+            let (state, stamp, carry) = match kept {
                 Some(Program {
                     state: State::Running(live),
                     stamp,
                     spec: before,
+                    carry,
                 }) if before.hash == spec.hash && before.world == spec.world => {
-                    (State::Running(live), stamp)
+                    (State::Running(live), stamp, carry)
                 }
-                _ => (State::Waiting, None),
+                _ => (State::Waiting, None, None),
             };
             let stamp = stamp.or_else(|| stamp_of(spec.watch.as_deref()));
-            self.programs.push(Program { spec, state, stamp });
+            self.programs.push(Program {
+                spec,
+                state,
+                stamp,
+                carry,
+            });
         }
         for gone in old {
             log(&format!(
@@ -359,6 +381,35 @@ impl InterfaceHost {
         self.notify(text);
     }
 
+    /// Throws away the instance of the program `n` after a call was abandoned in the middle of a
+    /// function (its allowance of instructions or time ran out): what the program held in memory
+    /// is half-changed and cannot be trusted, so the next call makes a fresh instance. The player
+    /// is told once per program per run; the log every time.
+    fn restart_after_abandoned(&mut self, n: usize, what: &str, why: &str) {
+        let program = &mut self.programs[n];
+        let State::Running(live) = std::mem::replace(&mut program.state, State::Waiting) else {
+            return;
+        };
+        let live = *live;
+        program.carry = Some(Carry {
+            health: live.health,
+            editor_health: live.editor_health,
+            editor_off: live.editor_off,
+            log_lines: live.log_lines,
+            calls: live.calls,
+        });
+        let key = (program.spec.mod_id.clone(), program.spec.file.clone());
+        let name = program.spec.mod_name.clone();
+        let notice = restart_notice(&name, &key.1, what);
+        log(&format!(
+            "{}: its {what} call was abandoned ({why}); the program is made again at its next call",
+            key.0
+        ));
+        if self.restart_told.insert(key) {
+            self.notify(notice);
+        }
+    }
+
     /// Makes the instance of the program `n` if it is waiting: the module read and checked, the
     /// set-up run, its registrations checked. A failure stops the program.
     fn ensure(&mut self, n: usize, sources: SourcesMaker<'_>) {
@@ -366,7 +417,16 @@ impl InterfaceHost {
             return;
         }
         match self.make(n, sources) {
-            Ok(live) => self.programs[n].state = State::Running(Box::new(live)),
+            Ok(mut live) => {
+                if let Some(carry) = self.programs[n].carry.take() {
+                    live.health = carry.health;
+                    live.editor_health = carry.editor_health;
+                    live.editor_off = carry.editor_off;
+                    live.log_lines = carry.log_lines;
+                    live.calls = carry.calls;
+                }
+                self.programs[n].state = State::Running(Box::new(live));
+            }
             Err(why) => self.stop(n, &why),
         }
     }
@@ -566,6 +626,7 @@ impl InterfaceHost {
         let run = live.instance.call_raw(Kind::Interface, handler, &block);
         live.editor.end_call();
         let mut late = None;
+        let mut abandoned = None;
         let (reply, lines) = match run {
             Ok(output) => {
                 #[cfg(test)]
@@ -575,6 +636,7 @@ impl InterfaceHost {
                 (decode(&output.bytes), output.log)
             }
             Err(e) => {
+                abandoned = abandons_instance(&e).then(|| e.to_string());
                 if skips_late_call(event, &e) {
                     late = Some(format!("{e}"));
                 }
@@ -604,6 +666,9 @@ impl InterfaceHost {
         };
         if let Some(why) = late {
             // Not counted against the handler: only the call is skipped.
+            if let Some(e) = abandoned {
+                self.restart_after_abandoned(n, event.name(), &e);
+            }
             return EditorCall::Skipped(why);
         }
         let off = window.record(reply.is_err());
@@ -617,6 +682,9 @@ impl InterfaceHost {
                         "The mod {name}'s {} handler was switched off: it failed too often ({why}). It stays off until the mods are read again.",
                         event.name()
                     ));
+                }
+                if let Some(e) = abandoned {
+                    self.restart_after_abandoned(n, event.name(), &e);
                 }
                 EditorCall::Refused(why)
             }
@@ -656,6 +724,7 @@ impl InterfaceHost {
         live.sources.set_menu_state(call.menu_state.clone());
         live.calls += 1;
         let run = live.instance.call_raw(Kind::Interface, handler, call.input);
+        let mut abandoned = None;
         let mut context = call.context;
         context.draw.pictures = live.registered.resources.len();
         let (outcome, reply, lines) = match run {
@@ -670,7 +739,10 @@ impl InterfaceHost {
                     ),
                 }
             }
-            Err(e) => (outcome_of(&e), None, live.instance.host().take_log()),
+            Err(e) => {
+                abandoned = abandons_instance(&e).then(|| e.to_string());
+                (outcome_of(&e), None, live.instance.host().take_log())
+            }
         };
         let id = self.programs[n].spec.mod_id.clone();
         let State::Running(live) = &mut self.programs[n].state else {
@@ -683,7 +755,12 @@ impl InterfaceHost {
                 self.stop(n, &format!("its {} {why}", call.event.name()));
                 CallResult::Off
             }
-            _ => CallResult::Skipped,
+            _ => {
+                if let Some(e) = abandoned {
+                    self.restart_after_abandoned(n, call.event.name(), &e);
+                }
+                CallResult::Skipped
+            }
         }
     }
 
@@ -791,6 +868,19 @@ fn is_fatal(e: &ProgramError) -> bool {
     !matches!(
         e,
         ProgramError::OutOfFuel | ProgramError::TookTooLong(_) | ProgramError::Misbehaved(_)
+    )
+}
+
+/// Whether a failed call was cut off in the middle of a function (out of instructions or time),
+/// which leaves the program's memory half-changed: its instance is not used again.
+pub(super) fn abandons_instance(e: &ProgramError) -> bool {
+    matches!(e, ProgramError::OutOfFuel | ProgramError::TookTooLong(_))
+}
+
+/// What the player is told when a program's instance is thrown away.
+fn restart_notice(mod_name: &str, file: &str, what: &str) -> String {
+    format!(
+        "The mod {mod_name}'s program {file} took too long in its {what} call and was stopped. It was restarted and lost what it held in memory."
     )
 }
 

@@ -439,6 +439,12 @@ The instance may grow to 64 MB. Queries: 8 and 256 KB a call; 64 and 4 MB at sta
   refuse (in any call but a HUD frame) stops the program at once.
 - A HUD frame that runs over its allowance or draws wrongly is skipped: nothing is drawn for it, and the earlier list is
   not shown in its place. The third such frame in 120 stops the program.
+- A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
+  memory half changed, so the instance is thrown away: a fresh instance of the same program is made for the next call
+  and what the program held in memory is lost (its `init` runs again). The player is told once per program per run
+  (a notice that names the mod and the program: the call took too long and was stopped, the program was restarted and
+  lost what it held in memory) and the log says it every time. The restart does not clear the count: the policy above
+  (the third bad frame in 120, a handler switched off for failing too often) goes on across instances.
 - A stopped program is off for the mod until the mods are read again (the rescan on the Mods page, or a change of the
   mods in force). The player sees a notice that names the mod and the reason, over the race for a few seconds; the log
   and the debug window's mods table keep it.

@@ -449,14 +449,75 @@ fn a_hud_frame_over_its_allowance_is_skipped_and_the_third_in_a_window_stops_the
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Skipped
     );
-    assert_eq!(host.status("slow"), Some(Status::Running));
+    // Waiting: the instance of an abandoned call is thrown away and made again at the next call.
+    assert_eq!(host.status("slow"), Some(Status::Waiting));
     assert_eq!(
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Off
     );
     let why = stopped(&host, "slow");
     assert!(why.contains("3 of its last 120"), "{why}");
-    assert_eq!(host.take_notices().len(), 1);
+    // The restart after the first abandoned call (told once) and the stop.
+    let notices = host.take_notices();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices[0].contains("restarted"), "{notices:?}");
+}
+
+#[test]
+fn a_call_abandoned_mid_function_gets_a_fresh_instance_and_the_player_is_told_once() {
+    // The program marks its memory and runs on forever in a call that finds no mark; a call that
+    // finds the mark answers. An instance used again after an abandoned call would answer.
+    let reply = draw_list();
+    let answer = format!(
+        "(i32.store (local.get $out) (i32.const {REPLY_AT}))
+         (i32.store offset=4 (local.get $out) (i32.const {}))",
+        reply.len()
+    );
+    let wasm = module(
+        &hud_registered(),
+        &reply,
+        "",
+        &format!(
+            "(if (i32.load (i32.const 60000)) (then {answer} (return (i32.const 0))))
+             (i32.store (i32.const 60000) (i32.const 1))
+             (loop $l (br $l))
+             (i32.const 0)"
+        ),
+    );
+    let mut host = host("fresh", wasm);
+    for _ in 0..2 {
+        assert_eq!(
+            host.call("fresh", &hud_call(), &mut sources),
+            CallResult::Skipped
+        );
+        assert_eq!(host.status("fresh"), Some(Status::Waiting));
+    }
+    let notices = host.take_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("restarted") && notices[0].contains("lost what it held"));
+}
+
+#[test]
+fn the_restart_after_an_abandoned_call_keeps_the_policys_count() {
+    let wasm = module(
+        &hud_registered(),
+        &draw_list(),
+        "",
+        "(loop $l (br $l)) (i32.const 0)",
+    );
+    let mut host = host("slow", wasm);
+    // The third bad frame in a window stops the program though every call had a new instance.
+    for _ in 0..2 {
+        assert_eq!(
+            host.call("slow", &hud_call(), &mut sources),
+            CallResult::Skipped
+        );
+    }
+    assert_eq!(
+        host.call("slow", &hud_call(), &mut sources),
+        CallResult::Off
+    );
+    assert!(stopped(&host, "slow").contains("3 of its last 120"));
 }
 
 #[test]
@@ -1257,7 +1318,9 @@ mod editor_overlay {
             OverlayResult::Skipped(why) => assert!(why.contains("too long"), "{why}"),
             _ => panic!("refused or skipped"),
         }
-        assert_eq!(host.status("ovl"), Some(Status::Running));
+        // The abandoned call's instance is thrown away: the program is made again at its next
+        // call, not stopped.
+        assert_eq!(host.status("ovl"), Some(Status::Waiting));
     }
 
     #[test]
