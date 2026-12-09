@@ -23,7 +23,7 @@ the 32-bit Windows build.
 
 ## How to
 
-The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables.
+The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables. F1 (or the Help button) opens on the topic of the tool that is up: Move, Add a face or a wall, New objects, Sculpt the ground, Lines (a wall line opens "Lines: walls and presets", a road line "Lines: roads and junctions") or the topic of the mod mode's tool. The long explanations of the Item panel live there: the panel keeps one dim line, marked (?), for each, and hovering it shows the rest. Every tooltip wraps at one width.
 
 ## Placing the car
 
@@ -76,7 +76,7 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   with no name, and in the Sections window a mod kept in an archive, a mod's sections while changes are unsaved, and the buttons
   that start a new mod with no (or a taken) name. The refusals stay for the keys that do the same.
 - **The mode at the top right of the view**: "Picking: faces (Tab for corners)", as before.
-- **The help window** (F1, or the shelf's Help button): the steps of "How to", the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
+- **The help window** (F1, or the shelf's Help button; it opens on the topic of the tool that is up): the steps of "How to", the tools (New objects, Lines, walls and presets, roads and junctions), the keys and the gamepad as topics of a list, each in short points (the keys in a table of key and what it does), and a topic for each mod mode with its tools and commands.
 
 The Tools panel shows the camera's place and the way it looks, live every frame as the camera flies ("View (x y z yaw pitch)": metres, then yaw and pitch in degrees, yaw 0 looking along +z). **Copy view** puts those five numbers on the clipboard; **Go to view** puts the camera at the view typed or pasted in the field above it (the clipboard's, when the field is empty), so a view someone shares can be reproduced exactly. `tools/remote.py editorcam "x y z yaw pitch"` does the same from a test.
 
@@ -153,7 +153,7 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
-The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic (keypad 5), Opposite side (keypad 9)) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
 
 ## Reference pictures
 
@@ -279,7 +279,7 @@ The same words and keys as the join editor's.
 | Key | Does |
 | --- | --- |
 | Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
-| Esc, the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
+| Esc (with nothing selected), the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
 | Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
@@ -295,6 +295,15 @@ The same words and keys as the join editor's.
 | O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
+| Ctrl+Y, Ctrl+Shift+Z | Redo |
+| Escape | Lets go of a box, a turn, a grab, a drag, a place mode, the line being edited; then, with faces or corners selected, the selection (the status line says Escape again closes the editor); with nothing selected it closes the editor |
+| [ and ] | With the Move tool: darkens / lightens the picked corners (or the corners of the selected faces) by the step |
+| L, Shift+L | With the Move tool: lays the picture from above / along the longest edge (the Picture section's buttons) |
+| , and . | With the Move tool: turns the picture left / right (while the overlaps are shown they jump to the previous and next overlap instead) |
+| Ctrl+, and Ctrl+. | With the Move tool: repeats the picture half as often / twice as often |
+| Ctrl+arrows | With the Move tool: shifts the picture's window by a quarter |
+| F | With the Move tool: puts the camera in front of the picked face |
+| Alt+A | Lets go of the selection |
 | 1, 2, 3, 4, 5 | The Move, New face, New object, Lines and Sculpt tools; Enter makes the new face (with the Lines tool it applies the line) |
 | R, then the mouse | With the New object tool: turns the object to put down (the mouse to the right turns it clockwise, half a degree a pixel); type degrees (digits, minus, point; Backspace), Enter or a click keeps the turn, Escape or the right button gives it back. With objects selected (any other tool): the same turn for the selected objects, a blue ghost showing the turn |
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
@@ -345,7 +354,7 @@ away is not picked), and shows what is picked in green. Walls are made with the 
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
 with, which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the light of the
-corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider and Set), or darkens or lightens
+corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider, which sets it when it is let go; keys [ and ] darken and lighten), or darkens or lightens
 it by a step (Darken, Lighten). A corner is a point, and every face that uses the point takes the change at its own corner there
 (the front light; the back light of a face drawn from both sides is not changed), so the shade stays even across the faces that meet;
 the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
@@ -404,7 +413,7 @@ tables in its extended course file (`OBJS` and `SKIN`: [Course files](Course-fil
 The **Lines** tool (key 4, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners cuts, and so lays, only where it is not on the ground's edges) lays
 a line of points on the ground and builds a wall (a fence, a wall, stands or a tree wall) or a row of objects (poles) along it.
 
-- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "New lines are:" first for a row of objects),
+- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "The next click starts:" first for a row of objects),
   each next click adds a point at its end. A click on the line's curve puts a point into it, there. Drag a point to move it
   (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
   **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
@@ -543,7 +552,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
 
 ### The road line
 
-In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *New lines are* and lay a line of points: it is the
+In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *The next click starts* and lay a line of points: it is the
 middle of the stage's road, laid on the stage's plane even beyond the ground the new stage has (that is only a strip). The tool draws the road's
 edge and its verge's along the line. **Apply makes the whole stage again around the line**:
 
@@ -755,6 +764,8 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 | Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks, and past its own place on the page it repeats inside the place |
 | Mirror across, Mirror up/down (tick boxes) | Each repeated copy of the picture is flipped against its neighbour along the picture's u (across: sideways) or along its v (up and down), so the edges meet on that axis and a picture that does not tile shows no seam; across alone keeps trees upright. The boxes show their state for the selected faces (ticked when every face's picture has it, marked "mixed" when only some do; a click on a mixed box ticks all). They show only once the picture repeats (Repeat x2). A picture that is a whole page mirrors over the page, one that is a part of a page inside its own place |
 | Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, and a picture shifted past its place wraps round inside it |
+
+A button that cannot work on the faces selected (Repeat x2 on a picture that is a whole page, Shift or Turn on a picture laid from above, and so on) is greyed out before the click, and hovering it gives the reason the click would be refused with; the rule is the same one.
 
 A texture of its own may carry a **place**: four u16 (least u, least v, most u, most v, 8.8 pixels) at byte `0x30` of its 0x80-byte info record (always 0 in the game's own records, which repeat the whole page). Every renderer wraps the texture coordinates of such a texture inside the place, holding them half a texel inside so the filter never reads the neighbouring picture (the smaller mip levels still mix a little at the place's edge). A texture's record may also ask for the **mirrored repeat**: bit 0 of the u32 at byte `0x38` mirrors across (along u), bit 1 up and down (along v), each alone or both (0 in the game's own records, a plain repeat); every renderer follows it by flipping each copy of the place against its neighbour on those axes (the same rule on the GPU, GL ES and software renderers). A picture mirrored on an axis moves by two places along it where a plain one moves by one, so Shift and Repeat keep what is drawn. The record travels as it is in the extended course's `TINF`, the edit list's `[[texture]]` and a mod program's entries, so old files read the same and need no new section; a program older than this change ignores the place and shows the neighbours as before. Repeats are limited by the record's 255.99 pixels (a 64 pixel place repeats up to 3 times, a 128 pixel one twice).
 

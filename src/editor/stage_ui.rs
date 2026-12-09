@@ -30,7 +30,9 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
     }
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Makes a stage of a mod, looking like a game stage.",
             "Makes a stage in the mod named below (its field is further down), with its base stage's (the stage it looks \
              from) texts, map, pictures and settings. It is raced from a rally of the mod (rallies/<name>.toml) once the editor is closed.",
         );
@@ -49,7 +51,9 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
         if ui.combo_simple_string("Look from", &mut pick, &labels) && pick != shown {
             editor.form.look_change = editor.form.looks.get(pick).map(|&(course, _)| course);
         }
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "The stage's textures, sky, light and weather.",
             "The textures, sky, light and weather of that stage (the scene shows them); its name, map and pictures are the base's too.",
         );
     }
@@ -57,10 +61,7 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
     if ui.combo_simple_string(
         "Made of",
         &mut kind,
-        &[
-            "Flat ground with a straight road",
-            "A copy of this stage as it is now",
-        ],
+        &["Flat ground, straight road", "A copy of this stage"],
     ) {
         editor.form.kind = if kind == 0 {
             NewKind::Flat
@@ -69,7 +70,11 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
         };
     }
     ui.input_text("Mod", &mut editor.mod_id).build();
-    ui.text_disabled("The mod the stage goes into (the tool shelf's Mod field is this one); one that is not there is made.");
+    super::hint::note(
+        ui,
+        "The mod the stage goes into.",
+        "The mod the stage goes into (the tool shelf's Mod field is this one); one that is not there is made.",
+    );
     ui.input_text("Stage name", &mut editor.form.name).build();
     ui.input_text("Shown as", &mut editor.form.display).build();
     if editor.form.kind == NewKind::Flat {
@@ -83,7 +88,9 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
             "{} checkpoints ({LEAST_SPAN} to {MOST_SPAN}, about {METRES_PER_CHECKPOINT} m each)",
             editor.form.span
         ));
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "A straight road to start with.",
             "Only the straight road the blank stage starts with: a road line laid later (the Lines tool) replaces it.",
         );
     }

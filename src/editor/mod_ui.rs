@@ -1071,7 +1071,7 @@ pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
             asks.push(Request::Open(n));
         }
         if off.is_none() && ui.is_item_hovered() {
-            ui.tooltip_text(format!("{} ({})", a.mod_name, a.spec.id));
+            super::hint::tip(ui, format!("{} ({})", a.mod_name, a.spec.id));
         }
     }
     if let Some(open) = &editor.modes.open {
@@ -1169,7 +1169,21 @@ pub(super) fn tool_options(ui: &Ui, editor: &Editor) {
         return;
     };
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_colored(NOTE, &tool.hint);
+    // The first line or sentence of the mod's hint stays in the panel, all of it is on the hover.
+    let first = tool.hint.lines().next().unwrap_or_default();
+    let short = first.find(". ").map_or(first, |end| &first[..=end]);
+    let cut = short.len() < tool.hint.trim_end().len();
+    ui.text_colored(
+        NOTE,
+        if cut {
+            format!("{short} (?)")
+        } else {
+            short.to_owned()
+        },
+    );
+    if cut && ui.is_item_hovered() {
+        super::hint::tip(ui, &tool.hint);
+    }
     ui.text_disabled(format!("A tool of {}.", open.mod_name));
 }
 

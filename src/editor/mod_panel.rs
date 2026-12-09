@@ -202,7 +202,7 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
         if let Some(why) = why
             && ui.is_item_hovered()
         {
-            ui.tooltip_text(format!("Did not apply: {why}"));
+            super::hint::tip(ui, format!("Did not apply: {why}"));
         }
         if clicked {
             acts.push(Act::Choose(*id, ui.io().key_ctrl()));

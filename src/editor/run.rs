@@ -98,6 +98,10 @@ pub(super) mod key {
     pub const FOUR: usize = 0x05;
     pub const FIVE: usize = 0x06;
     pub const G: usize = 0x22;
+    pub const F: usize = 0x21;
+    pub const L: usize = 0x26;
+    pub const LEFT_BRACKET: usize = 0x1A;
+    pub const RIGHT_BRACKET: usize = 0x1B;
     pub const H: usize = 0x23;
     pub const J: usize = 0x24;
     pub const X: usize = 0x2D;
@@ -736,6 +740,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         add_picture: None,
         picture_op: None,
         picture_mirror: [super::item_panel::Stand::Off; 2],
+        picture_why: Vec::new(),
         choose_after_build: None,
         image,
         session: Session::new(list, base),
@@ -1117,6 +1122,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         Vec::new()
     };
     let class = classify(&editor.image, face, surface_kinds.first().copied());
+    let mut details = Vec::new();
     let mut lines = vec![format!(
         "Stage {}, face {face_number}: {}{}",
         editor.stage,
@@ -1139,21 +1145,6 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         if bits & switch::WET != 0 {
             how.push("wet surface (grip)");
         }
-        lines.push(format!(
-            "Type byte {}, texture {}{}, switches {bits:#06x}{}",
-            face[0],
-            texture_of(face),
-            if second_texture_of(face) != 0 {
-                format!(" and {} over it", second_texture_of(face))
-            } else {
-                String::new()
-            },
-            if how.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", how.join(", "))
-            }
-        ));
         let names: Vec<&str> = surface_kinds.iter().map(|&k| surface_name(k)).collect();
         lines.push(format!(
             "Surface: {}; {}",
@@ -1170,8 +1161,23 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
                 )
             )
         ));
+        if !how.is_empty() {
+            let mut words = how.join(", ");
+            words[..1].make_ascii_uppercase();
+            lines.push(words);
+        }
+        details.push(format!(
+            "Type byte {}, texture {}{}, switches {bits:#06x}",
+            face[0],
+            texture_of(face),
+            if second_texture_of(face) != 0 {
+                format!(" and {} over it", second_texture_of(face))
+            } else {
+                String::new()
+            },
+        ));
     } else {
-        lines.push(format!("Type byte {}, kind {}", face[0], face[1]));
+        details.push(format!("Type byte {}, kind {}", face[0], face[1]));
         lines.push(
             if rc2k_core::stage_edit::edits::can_remove(face) {
                 "An object: it can be moved (its point) and taken away."
@@ -1191,6 +1197,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     Some(Facts {
         face: face_number,
         lines,
+        details,
     })
 }
 
@@ -1861,6 +1868,89 @@ fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
     }
 }
 
+/// Whether the open mod mode has a command on the letter `letter`: the mode keeps it.
+fn mode_keeps_letter(editor: &Editor, letter: u8) -> bool {
+    use rc2k_program::editor::keys::KeyCode;
+    editor.modes.open.as_ref().is_some_and(|open| {
+        open.spec
+            .commands
+            .iter()
+            .any(|c| c.key.is_some_and(|k| k.code == KeyCode::Char(letter)))
+    })
+}
+
+/// The keys for what is done over and over when a stage is dressed (the Move tool, faces selected):
+/// `[` and `]` darken and lighten the picked corners by the step, L lays the picture from above
+/// (Shift+L along the longest edge), comma and period turn it (they jump between overlaps while
+/// those are shown), Ctrl+comma and Ctrl+period repeat it half as often and twice as often,
+/// Ctrl+arrows shift its window, F puts the camera in front of the picked face and Alt+A lets the
+/// selection go.
+fn take_dressing_keys(
+    editor: &mut Editor,
+    pressed: &dyn Fn(usize) -> bool,
+    shift: bool,
+    alt: bool,
+    control: bool,
+) {
+    use super::picture_ui::{Op, SHIFT_SHARE};
+    use rc2k_core::stage_edit::light::LightEdit;
+    use rc2k_core::stage_edit::placement::Turn;
+    if editor.tool != Tool::Move || editor.grab.is_some() || editor.drag.is_some() {
+        return;
+    }
+    let mut op = None;
+    if control {
+        for (code, by) in [
+            (key::LEFT, [-SHIFT_SHARE, 0.0]),
+            (key::RIGHT, [SHIFT_SHARE, 0.0]),
+            (key::UP, [0.0, -SHIFT_SHARE]),
+            (key::DOWN, [0.0, SHIFT_SHARE]),
+        ] {
+            if pressed(code) {
+                op = Some(Op::Shift(by));
+            }
+        }
+        if pressed(key::PERIOD) {
+            op = Some(Op::Repeat(2.0));
+        }
+        if pressed(key::COMMA) {
+            op = Some(Op::Repeat(0.5));
+        }
+    } else {
+        if pressed(key::L) && !mode_keeps_letter(editor, b'L') {
+            op = Some(if shift { Op::LayAlong } else { Op::FromAbove });
+        }
+        if !editor.show_overlaps {
+            if pressed(key::COMMA) {
+                op = Some(Op::Turn(Turn::Left));
+            }
+            if pressed(key::PERIOD) {
+                op = Some(Op::Turn(Turn::Right));
+            }
+        }
+        let step = editor.light_step.clamp(1, 128) as i16;
+        if pressed(key::LEFT_BRACKET) {
+            super::panel::light_corners(editor, LightEdit::Step(-step));
+        }
+        if pressed(key::RIGHT_BRACKET) {
+            super::panel::light_corners(editor, LightEdit::Step(step));
+        }
+        if pressed(key::F)
+            && !mode_keeps_letter(editor, b'F')
+            && let Some(face) = editor.picked_face()
+        {
+            look_at_face(editor, face);
+        }
+        if alt && pressed(key::A) && !mode_keeps_letter(editor, b'A') {
+            editor.let_go_selection();
+            editor.message = "selection let go".to_owned();
+        }
+    }
+    if op.is_some() {
+        editor.picture_op = op;
+    }
+}
+
 /// The keys of the editor, once a frame.
 fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let devices = &o.input.devices;
@@ -1909,6 +1999,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.modes.requests.push(super::mode::Request::Cancel);
         } else if editor.panels.help {
             editor.panels.help = false;
+        } else if editor.has_selection() {
+            // The selection goes first; the next Escape closes the editor.
+            editor.let_go_selection();
+            editor.message = "selection let go (Escape again closes the editor)".to_owned();
         } else {
             editor.request_close();
         }
@@ -1925,6 +2019,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::F1) {
             editor.panels.help = !editor.panels.help;
+            if editor.panels.help {
+                editor.panels.help_topic = super::help::topic_of_tool(editor);
+            }
         }
     }
     if editor.map.is_some() {
@@ -2089,6 +2186,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         {
             editor.message = editor.mod_overlays.toggle().to_owned();
         }
+        take_dressing_keys(editor, &pressed, down(key::SHIFT), down(key::ALT), false);
         if editor.grab.is_some() {
             use rc2k_core::stage_edit::handle::Axis;
             for (code, axis) in [(key::X, Axis::X), (key::Y, Axis::Y), (key::Z, Axis::Z)] {
@@ -2114,11 +2212,16 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
     } else {
         if pressed(key::Z) {
-            super::panel::undo(editor);
+            if down(key::SHIFT) {
+                super::panel::redo(editor);
+            } else {
+                super::panel::undo(editor);
+            }
         }
         if pressed(key::Y) {
             super::panel::redo(editor);
         }
+        take_dressing_keys(editor, &pressed, down(key::SHIFT), down(key::ALT), true);
         // A mode that has a command on Ctrl+J has it: the editor's own merge is for a stage.
         let mode_has_it = editor.modes.open.as_ref().is_some_and(|open| {
             open.spec.commands.iter().any(|c| {
@@ -2479,6 +2582,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             super::lines::note_records(race, editor);
             super::picture_ui::note_mirror(race, editor);
+            super::picture_ui::note_refusals(race, editor);
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);

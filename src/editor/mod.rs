@@ -24,6 +24,8 @@ mod greyed;
 #[cfg(debug_ui)]
 mod help;
 #[cfg(debug_ui)]
+mod hint;
+#[cfg(debug_ui)]
 mod host_edits;
 #[cfg(debug_ui)]
 mod hover;
@@ -97,8 +99,9 @@ mod tool_ui;
 mod views;
 #[cfg(debug_ui)]
 mod wall_presets;
-
 #[cfg(debug_ui)]
+mod words;
+
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
 pub use run::{ProgramRequest, ask, serve};
