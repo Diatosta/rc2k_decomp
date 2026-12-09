@@ -57,6 +57,9 @@ const SAME: f64 = 1.0e-6;
 const ARC_STEP: f64 = 1.0;
 /// The most a band may be across a sharp corner before it is cut in parts, in metres.
 const BAND_SPAN: f64 = 20.0;
+/// The most metres between two vertices of a ground line along a leg's stretch round a corner (the
+/// stations the strips were cut at are finer, and would leave long thin faces where the lines end).
+const SPREAD_STEP: f64 = 12.0;
 /// A face with less area than this, in square metres, is dropped.
 const LEAST_AREA: f64 = 1.0e-6;
 /// The lines of the cross-section the hub is laid between, as the distances beyond the road's edge
@@ -143,6 +146,53 @@ pub(super) struct Zone {
     pub slope: [f64; 2],
 }
 
+/// How far behind the centre (straight on) and in front of it (along the road) a leg's curve is
+/// sampled, and the metres between two samples.
+const CURVE_BACK: f64 = 100.0;
+const CURVE_FRONT: f64 = 150.0;
+const CURVE_STEP: f64 = 1.0;
+
+/// The centre line of a leg as it is drawn, sampled a metre apart from `CURVE_BACK` behind the
+/// centre (straight on) to `CURVE_FRONT` along the road: the place and the direction of the
+/// positive offsets at each. Used where the legs bend, so that the lines of two legs meet where
+/// the bent roads' lines really cross.
+#[derive(Clone, Debug)]
+pub(super) struct LegCurve {
+    samples: Vec<(V2, V2)>,
+}
+
+impl LegCurve {
+    pub fn new(sample: impl Fn(f64) -> (V2, V2)) -> Self {
+        let count = ((CURVE_BACK + CURVE_FRONT) / CURVE_STEP) as usize;
+        Self {
+            samples: (0..=count)
+                .map(|k| sample(k as f64 * CURVE_STEP - CURVE_BACK))
+                .collect(),
+        }
+    }
+
+    /// The place and the side direction `s` metres along the leg from the centre.
+    fn at(&self, s: f64) -> (V2, V2) {
+        let f = ((s + CURVE_BACK) / CURVE_STEP).clamp(0.0, (self.samples.len() - 1) as f64);
+        let k = (f.floor() as usize).min(self.samples.len() - 2);
+        let t = f - k as f64;
+        let ((p, n), (q, m)) = (self.samples[k], self.samples[k + 1]);
+        (
+            [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t],
+            unit_of([n[0] + (m[0] - n[0]) * t, n[1] + (m[1] - n[1]) * t]),
+        )
+    }
+
+    /// The line `lateral` metres out on `side` (0 the positive offsets) of the curve.
+    fn offset(&self, side: usize, lateral: f64) -> Vec<V2> {
+        let sign = if side == 0 { 1.0 } else { -1.0 };
+        self.samples
+            .iter()
+            .map(|&(p, n)| [p[0] + n[0] * sign * lateral, p[1] + n[1] * sign * lateral])
+            .collect()
+    }
+}
+
 /// A hub worked out before its legs are laid.
 #[derive(Clone, Debug)]
 pub(super) struct Hub {
@@ -150,6 +200,39 @@ pub(super) struct Hub {
     pub legs: Vec<LegSpec>,
     pub zones: Vec<Zone>,
     gaps: Vec<Gap>,
+    /// The legs' drawn curves, where the legs bend (else the legs are straight).
+    curves: Option<Vec<LegCurve>>,
+}
+
+/// Where two lines (polylines sampled `CURVE_STEP` apart from `-CURVE_BACK`) cross, nearest the
+/// start of both: the distances along each from the centre and the place.
+fn cross_lines(a: &[V2], b: &[V2]) -> Option<(f64, f64, V2)> {
+    let mut best: Option<(f64, (f64, f64, V2))> = None;
+    for k in 0..a.len() - 1 {
+        let (p, r) = (a[k], [a[k + 1][0] - a[k][0], a[k + 1][1] - a[k][1]]);
+        for m in 0..b.len() - 1 {
+            let (q, t) = (b[m], [b[m + 1][0] - b[m][0], b[m + 1][1] - b[m][1]]);
+            let denom = r[0] * t[1] - r[1] * t[0];
+            if denom.abs() < 1.0e-12 {
+                continue;
+            }
+            let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+            let u = (dx * t[1] - dy * t[0]) / denom;
+            let v = (dx * r[1] - dy * r[0]) / denom;
+            if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+                continue;
+            }
+            let (si, sj) = (
+                (k as f64 + u) * CURVE_STEP - CURVE_BACK,
+                (m as f64 + v) * CURVE_STEP - CURVE_BACK,
+            );
+            let cost = si.abs() + sj.abs();
+            if best.is_none_or(|(c, _)| cost < c) {
+                best = Some((cost, (si, sj, [p[0] + r[0] * u, p[1] + r[1] * u])));
+            }
+        }
+    }
+    best.map(|(_, hit)| hit)
 }
 
 /// Where the lines `b_i` out from leg `i` and `b_j` out from the next leg anticlockwise meet, along
@@ -157,6 +240,11 @@ pub(super) struct Hub {
 fn along(b_i: f64, b_j: f64, angle: f64) -> (f64, f64) {
     let (s, c) = (portable::sin(angle), portable::cos(angle));
     ((b_j + b_i * c) / s, (b_i + b_j * c) / s)
+}
+
+fn unit_of(v: V2) -> V2 {
+    let l = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if l > 0.0 { [v[0] / l, v[1] / l] } else { v }
 }
 
 fn angle_of(d: V2) -> f64 {
@@ -179,6 +267,7 @@ impl Hub {
         legs: Vec<LegSpec>,
         what: &str,
         far_cap: f64,
+        curves: Option<Vec<LegCurve>>,
     ) -> Result<Self, EditError> {
         let n = legs.len();
         let mut order: Vec<usize> = (0..n).collect();
@@ -274,7 +363,19 @@ impl Hub {
                 if g.radius > oi.max(oj) + SAME {
                     continue;
                 }
-                let (ai, aj) = along(legs[i].half + oi, legs[j].half + oj, g.angle);
+                let (bi, bj) = (legs[i].half + oi, legs[j].half + oj);
+                let (ai, aj) = match &curves {
+                    Some(c) => {
+                        let (a, b) = (c[i].offset(si, bi), c[j].offset(sj, bj));
+                        let (ai, aj, _) = cross_lines(&a, &b).ok_or_else(|| {
+                            EditError::new(format!(
+                                "{what}: two roads bend so that the ground of the junction's corner does not meet: leave the junction's legs straighter or narrow the ground"
+                            ))
+                        })?;
+                        (ai, aj)
+                    }
+                    None => along(bi, bj, g.angle),
+                };
                 zones[i].far = zones[i].far.max(ai);
                 zones[j].far = zones[j].far.max(aj);
             }
@@ -296,6 +397,7 @@ impl Hub {
             legs,
             zones,
             gaps,
+            curves,
         })
     }
 }
@@ -528,11 +630,14 @@ impl Hub {
             .unwrap_or(far);
         let up = Self::line_at(nearest, side, l).up;
         let d = self.legs[leg].dir();
-        Ok(Vert {
-            key,
-            at: at(self.centre, d, s, far.side, sign * line.lateral),
-            up,
-        })
+        let place = match &self.curves {
+            Some(c) => {
+                let (p, n) = c[leg].at(s);
+                at(p, n, sign * line.lateral, [0.0; 2], 0.0)
+            }
+            None => at(self.centre, d, s, far.side, sign * line.lateral),
+        };
+        Ok(Vert { key, at: place, up })
     }
 
     /// The stations' distances of a leg's side on the way down from `top` to `bottom`: those of the
@@ -617,6 +722,28 @@ impl Hub {
             out.extend(part);
             Ok(())
         };
+        // The ground's lines go from the leg's top to where they meet the other leg's in as few
+        // vertices as keep the faces small, not at every station.
+        let spread = |out: &mut Vec<Vert>,
+                      leg: usize,
+                      side: usize,
+                      top: f64,
+                      bottom: f64,
+                      first: bool|
+         -> Result<(), EditError> {
+            let n = (((top - bottom) / SPREAD_STEP).ceil() as usize).max(1);
+            let mut part: Vec<Vert> = Vec::with_capacity(n);
+            for k in 0..n {
+                let s = top - (top - bottom) * k as f64 / n as f64;
+                let key = if first { (0, -s) } else { (2, s) };
+                part.push(self.leg_vertex(cuts, leg, side, l, s, key)?);
+            }
+            if !first {
+                part.reverse();
+            }
+            out.extend(part);
+            Ok(())
+        };
         match gap.corner {
             Corner::Straight => {
                 out.push(self.leg_vertex(cuts, i, si, l, zi.near, (0, -zi.near))?);
@@ -647,15 +774,39 @@ impl Hub {
                 leg_part(&mut out, j, sj, top_j, tj, false, true)?;
             }
             Corner::Inside | Corner::Outer => {
-                let (ai, aj) = along(hi + oi, hj + oj, gap.angle);
-                let m = at(self.centre, ccw(di), hi + oi, di, ai);
-                leg_part(&mut out, i, si, top_i, ai, true, false)?;
+                let (ai, aj, m) = match (&self.curves, gap.corner) {
+                    (Some(c), Corner::Inside) => {
+                        let (a, b) = (c[i].offset(si, hi + oi), c[j].offset(sj, hj + oj));
+                        cross_lines(&a, &b).ok_or_else(|| {
+                            EditError::new("the lines of a junction's corner do not meet")
+                        })?
+                    }
+                    _ => {
+                        let (ai, aj) = along(hi + oi, hj + oj, gap.angle);
+                        (ai, aj, at(self.centre, ccw(di), hi + oi, di, ai))
+                    }
+                };
+                let ground = l
+                    >= if gap.corner == Corner::Outer {
+                        1.0
+                    } else {
+                        2.0
+                    };
+                if ground {
+                    spread(&mut out, i, si, top_i, ai, true)?;
+                } else {
+                    leg_part(&mut out, i, si, top_i, ai, true, false)?;
+                }
                 out.push(Vert {
                     key: (1, 0.5),
                     at: m,
                     up: (up_at(i, si)? + up_at(j, sj)?) / 2.0,
                 });
-                leg_part(&mut out, j, sj, top_j, aj, false, false)?;
+                if ground {
+                    spread(&mut out, j, sj, top_j, aj, false)?;
+                } else {
+                    leg_part(&mut out, j, sj, top_j, aj, false, false)?;
+                }
             }
         }
         let _ = dj;
@@ -722,16 +873,22 @@ impl Hub {
                 }
             }
         }
-        // The road: a fan from the centre to its outline.
-        let up = road_ring.iter().map(|v| v.up).sum::<f64>() / road_ring.len().max(1) as f64;
-        let hub = Vert {
-            key: (1, 0.0),
-            at: self.centre,
-            up,
-        };
-        for k in 0..road_ring.len() {
-            let next = road_ring[(k + 1) % road_ring.len()];
-            b.face(&[hub, road_ring[k], next], looks.road, Band::Road)?;
+        // The road: the polygon of its outline, in triangles of the best shape (a fan from the
+        // centre would be long thin triangles to the kerb arcs' close points).
+        road_ring
+            .dedup_by(|a, b| (a.at[0] - b.at[0]).abs() < SAME && (a.at[1] - b.at[1]).abs() < SAME);
+        if road_ring.len() > 1 {
+            let (first, last) = (road_ring[0], road_ring[road_ring.len() - 1]);
+            if (first.at[0] - last.at[0]).abs() < SAME && (first.at[1] - last.at[1]).abs() < SAME {
+                road_ring.pop();
+            }
+        }
+        for [a, c, d] in triangulate(&road_ring) {
+            b.face(
+                &[road_ring[a], road_ring[c], road_ring[d]],
+                looks.road,
+                Band::Road,
+            )?;
         }
         Ok(Laid {
             points: b.points,
@@ -743,6 +900,75 @@ impl Hub {
             stations: Vec::new(),
         })
     }
+}
+
+/// Triangles for the polygon `ring` (a simple polygon, either way round) with the least total of
+/// the longest side squared over the area (the thin triangles cost the most): the vertices' indices.
+fn triangulate(ring: &[Vert]) -> Vec<[usize; 3]> {
+    let n = ring.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let pt = |k: usize| ring[k].at;
+    let twice = |a: usize, b: usize, c: usize| -> f64 {
+        let (p, q, r) = (pt(a), pt(b), pt(c));
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    let whole: f64 = (0..n).map(|k| twice(0, k, (k + 1) % n)).sum();
+    let sign = if whole < 0.0 { -1.0 } else { 1.0 };
+    const BAD: f64 = 1.0e12;
+    let triangle_cost = |a: usize, b: usize, c: usize| -> f64 {
+        let area = twice(a, b, c) * sign;
+        if area <= 1.0e-9 {
+            return BAD;
+        }
+        let side2 = |p: usize, q: usize| {
+            let (u, v) = (pt(p), pt(q));
+            (u[0] - v[0]).powi(2) + (u[1] - v[1]).powi(2)
+        };
+        let longest = side2(a, b).max(side2(b, c)).max(side2(c, a));
+        // No other vertex lies inside.
+        let inside = (0..n).any(|k| {
+            k != a
+                && k != b
+                && k != c
+                && twice(a, b, k) * sign > 1.0e-9
+                && twice(b, c, k) * sign > 1.0e-9
+                && twice(c, a, k) * sign > 1.0e-9
+        });
+        if inside {
+            return BAD;
+        }
+        longest / (area / 2.0)
+    };
+    let mut cost = vec![vec![0.0f64; n]; n];
+    let mut split = vec![vec![0usize; n]; n];
+    for len in 2..n {
+        for i in 0..n - len {
+            let j = i + len;
+            let mut best = f64::INFINITY;
+            for k in i + 1..j {
+                let c = cost[i][k] + cost[k][j] + triangle_cost(i, k, j);
+                if c < best {
+                    best = c;
+                    split[i][j] = k;
+                }
+            }
+            cost[i][j] = best;
+        }
+    }
+    let mut out = Vec::with_capacity(n - 2);
+    let mut stack = vec![(0, n - 1)];
+    while let Some((i, j)) = stack.pop() {
+        if j - i < 2 {
+            continue;
+        }
+        let k = split[i][j];
+        out.push([i, k, j]);
+        stack.push((i, k));
+        stack.push((k, j));
+    }
+    out
 }
 
 /// The faces between two lines of vertices, matched by their keys.

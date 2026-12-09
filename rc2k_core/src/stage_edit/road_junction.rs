@@ -1068,6 +1068,30 @@ fn parting_widths(
     out
 }
 
+/// The legs' drawn centre lines (the places and the sides of the positive offsets) as the hub
+/// needs them.
+fn curves_of(preps: &[Prep], hub: &Hub) -> Vec<road_hub::LegCurve> {
+    hub.legs
+        .iter()
+        .map(|leg| {
+            let centre = &preps[leg.road].centre;
+            let way = leg.way.clamp(0.0, preps[leg.road].length);
+            let pivot = centre.at(way);
+            let dir = leg.dir();
+            let side = [-leg.tangent[1], leg.tangent[0]];
+            road_hub::LegCurve::new(|s| {
+                // (At the centre the corner's tangent halves the corner: the leg's own is used.)
+                if s <= 0.0 {
+                    return ([pivot[0] + dir[0] * s, pivot[1] + dir[1] * s], side);
+                }
+                let at = if leg.forward { way + s } else { way - s };
+                let t = centre.tangent(at);
+                (centre.at(at), [-t[1], t[0]])
+            })
+        })
+        .collect()
+}
+
 /// The junctions laid as hubs (`road_hub`): every square corner of a road, with the roads that
 /// start or end at it, every road that crosses another (a crossroads: both roads split at the
 /// crossing, which must be straight for as far as the hub reaches, else refused), and every road
@@ -1197,29 +1221,40 @@ fn hubs_of(
         }
         let crossing = g.arms.iter().any(|&fi| !found[fi].arm_ends);
         let host_label = preps[g.host].label.clone();
-        let solve = |cap: f64| match Hub::solve(g.centre, legs.clone(), &host_label, cap) {
+        let solve = |cap: f64, curves: Option<Vec<road_hub::LegCurve>>| match Hub::solve(
+            g.centre,
+            legs.clone(),
+            &host_label,
+            cap,
+            curves,
+        ) {
             Ok(hub) => Ok(Some(hub)),
             Err(_) if g.mitre.is_none() && !crossing => Ok(None),
             Err(e) => Err(e),
         };
-        let Some(mut hub) = solve(FAR_CAP)? else {
+        let Some(mut hub) = solve(FAR_CAP, None)? else {
             continue;
         };
-        // The legs run straight as far as the hub reaches. Where the drawn roads bend there, the
-        // ground the hub lays is narrowed to the road, the verge and a few metres, and the centre
-        // lines are made straight for that far.
+        // Where the drawn roads bend inside the hub's reach, the road, the verge and the kerb are
+        // laid on straight legs (the centre lines are made straight for that far and blended into
+        // the drawn curve), and the ground beyond follows the bending roads out to its full width:
+        // the lines of two legs meet where the bent roads' lines cross.
         let narrowed = hub_is_crooked(preps, &hub);
         if narrowed {
-            let Some(narrow) = solve(BENT_FAR_CAP)? else {
+            let Some(narrow) = solve(BENT_FAR_CAP, None)? else {
                 continue;
             };
-            hub = narrow;
-            if let Err(why) = straighten_legs(preps, &hub) {
+            if let Err(why) = straighten_legs(preps, &narrow) {
                 if g.mitre.is_none() && !crossing {
                     continue;
                 }
                 return Err(EditError::new(why));
             }
+            let curves = curves_of(preps, &narrow);
+            let Some(bent) = solve(FAR_CAP, Some(curves))? else {
+                continue;
+            };
+            hub = bent;
         }
         let bent = narrowed;
         let far = hub.zones.iter().map(|z| z.far).fold(0.0, f64::max);

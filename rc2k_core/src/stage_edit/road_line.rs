@@ -4782,19 +4782,29 @@ mod tests {
                 [60.0, -30.0, 240.0, 140.0],
             ),
             (
+                "corner_outer",
+                curve_into_a_square_corner(0, 45),
+                [120.0, -60.0, 220.0, 15.0],
+            ),
+            (
+                "corner_inner",
+                curve_into_a_square_corner(0, 45),
+                [110.0, -5.0, 190.0, 55.0],
+            ),
+            (
+                "t_mouth",
+                t_with_a_curved_side_road(),
+                [125.0, -20.0, 200.0, 40.0],
+            ),
+            (
                 "crossing",
-                {
-                    let mut roads = crossing(90.0, 0);
-                    roads[1].0.points = vec![
-                        LinePoint::new(160_000, -90_000),
-                        LinePoint::new(160_000, -40_000),
-                        LinePoint::new(160_000, 0),
-                        LinePoint::new(164_000, 40_000),
-                        LinePoint::new(180_000, 90_000),
-                    ];
-                    roads
-                },
+                crossing_of_a_curved_road(),
                 [100.0, -100.0, 260.0, 100.0],
+            ),
+            (
+                "t_curved",
+                t_with_a_curved_side_road(),
+                [100.0, -40.0, 260.0, 110.0],
             ),
         ];
         for (name, roads, view) in cases {
@@ -4838,8 +4848,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_t_with_a_curved_side_road_and_a_crossroads_of_curved_roads_are_laid() {
+    /// A T: the straight main road with a side road that curves away from it.
+    fn t_with_a_curved_side_road() -> Vec<(Line, Road)> {
         let mut roads = crossroads(&[90.0], 3000);
         roads[1].0.points = vec![
             LinePoint::new(160_000, 0),
@@ -4848,6 +4858,25 @@ mod tests {
             LinePoint::new(190_000, 80_000),
         ];
         roads[1].0.points[0].corner = Some(3000);
+        roads
+    }
+
+    /// Two roads crossing at (160, 0), the one drawn bending after the crossing.
+    fn crossing_of_a_curved_road() -> Vec<(Line, Road)> {
+        let mut roads = crossing(90.0, 0);
+        roads[1].0.points = vec![
+            LinePoint::new(160_000, -90_000),
+            LinePoint::new(160_000, -40_000),
+            LinePoint::new(160_000, 0),
+            LinePoint::new(164_000, 40_000),
+            LinePoint::new(180_000, 90_000),
+        ];
+        roads
+    }
+
+    #[test]
+    fn a_t_with_a_curved_side_road_and_a_crossroads_of_curved_roads_are_laid() {
+        let roads = t_with_a_curved_side_road();
         let made = stage_of(&roads).unwrap_or_else(|e| panic!("T: {e}"));
         assert_eq!(doubled(&made), vec![], "T");
         let mut roads = crossing(90.0, 0);
@@ -5018,6 +5047,76 @@ mod tests {
             }
         }
         holes
+    }
+
+    /// The places within `reach` metres of `at` that are within `width` metres of one of the
+    /// roads' drawn centre lines and that no face covers (a hole in the ground), on a grid of
+    /// `step` metres.
+    fn holes_beside_the_roads(
+        made: &Built,
+        roads: &[(Line, Road)],
+        at: [f64; 2],
+        reach: f64,
+        width: f64,
+        step: f64,
+    ) -> Vec<[f64; 2]> {
+        let paths: Vec<Vec<V2>> = roads.iter().map(|(l, _)| lines_path(l)).collect();
+        let unit = f64::from(UNIT);
+        let faces: Vec<([[f64; 2]; 4], bool)> = (0..made.bands.len())
+            .map(|k| {
+                let pts = made.image.corners(&made.image.faces[k]);
+                let p = |i: usize| {
+                    let p = pts[i.min(pts.len() - 1)];
+                    [f64::from(p[0]) / unit, f64::from(p[2]) / unit]
+                };
+                ([p(0), p(1), p(2), p(3)], pts.len() < 4)
+            })
+            .collect();
+        let mut holes = Vec::new();
+        let n = (2.0 * reach / step) as i32;
+        for i in 0..=n {
+            for j in 0..=n {
+                let p = [
+                    at[0] - reach + f64::from(i) * step,
+                    at[1] - reach + f64::from(j) * step,
+                ];
+                let near = paths
+                    .iter()
+                    .flat_map(|path| path.windows(2))
+                    .map(|w| dist(p, segment_nearest(p, w[0], w[1])))
+                    .fold(f64::MAX, f64::min);
+                if near <= width
+                    && !faces
+                        .iter()
+                        .any(|(c, t)| super::road_junction::covers(c, *t, p))
+                {
+                    holes.push(p);
+                }
+            }
+        }
+        holes
+    }
+
+    #[test]
+    fn a_junction_of_bending_roads_has_no_hole_in_its_ground() {
+        // The ground is there out to its width on every side of the junction: the inside of a
+        // corner (where the grounds of two legs meet) and its outer corner included.
+        let cases: Vec<(&str, Vec<(Line, Road)>)> = vec![
+            ("corner", curve_into_a_square_corner(0, 45)),
+            ("corner kerb", curve_into_a_square_corner(3000, 25)),
+            ("T", t_with_a_curved_side_road()),
+            ("crossing", crossing_of_a_curved_road()),
+        ];
+        for (case, roads) in cases {
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{case}: {e}"));
+            let holes = holes_beside_the_roads(&made, &roads, [160.0, 0.0], 34.0, 30.0, 1.0);
+            assert!(
+                holes.is_empty(),
+                "{case}: {} holes, e.g. {:?}",
+                holes.len(),
+                &holes[..holes.len().min(5)]
+            );
+        }
     }
 
     #[test]
