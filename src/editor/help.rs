@@ -105,7 +105,7 @@ const TOPICS: [Topic; 16] = [
             "Drag an axis of the handle.",
             "Or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps.",
             "Or type a coordinate in the Item panel.",
-            "The move tool's mode picks faces or one corner.",
+            "Tab switches between moving the selected faces and one corner (click a corner to choose it).",
         ])],
     },
     Topic {

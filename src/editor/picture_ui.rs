@@ -99,17 +99,17 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         ui,
         "Lay from above##picture",
         "Lays the picture from the world's x and z, at the scale nearest to how it is now (4, 8, 16 or 32 pixels \
-         a metre): faces with it join without a seam, whichever way they lie. Suits a picture that \
-         is a whole one: a texture that is a part of a bigger picture shows the rest of it too. Gives the faces \
-         a texture of their own.",
+         a metre): faces with it join without a seam, whichever way they lie. Only for a \
+         picture that is a whole texture page (the game repeats the whole page: a picture that is a part of a \
+         page is refused). Gives the faces a texture of their own.",
         Op::FromAbove,
     );
     button(
         ui,
         "Repeat x2##picture",
         "The picture repeats twice as often (smaller). A picture laid from above goes to the next scale; \
-         otherwise the window of the picture gets twice as wide, which a texture holds only up to the \
-         end of its picture. Gives the faces a texture of their own.",
+         otherwise the window of the picture gets twice as wide, which a picture that is a part of a page \
+         cannot do beyond its own place (refused: the pictures next to it would show). Gives the faces a texture of their own.",
         Op::Repeat(2.0),
     );
     ui.same_line();
@@ -272,6 +272,9 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
                     if mapped {
                         return Err(format!("texture {texture} is laid from above already"));
                     }
+                    if !placement::fills_page(place_of_texture(race, editor, texture)?) {
+                        return Err(placement::PLACE_IS_PART_OF_PAGE.to_owned());
+                    }
                     let here = placement::pixels_here(look.kind & 7, corners, &record)
                         .ok_or("a face with no length or width has no picture to place")?;
                     Some(placement::with_mapping(
@@ -283,7 +286,12 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
                     if mapped {
                         placement::world_scaled(record, times)
                     } else {
-                        placement::scaled(record, times, times)
+                        placement::scaled_within(
+                            record,
+                            place_of_texture(race, editor, texture)?,
+                            times,
+                            times,
+                        )
                     }
                     .map_err(str::to_owned)?,
                 ),
@@ -297,8 +305,9 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
                     let window = placement::corners_of(&record);
                     let extent = |axis: usize| f64::from(window[3][axis].abs_diff(window[0][axis]));
                     Some(
-                        placement::shifted(
+                        placement::shifted_within(
                             record,
+                            place_of_texture(race, editor, texture)?,
                             (share[0] * extent(0)).round() as i32,
                             (share[1] * extent(1)).round() as i32,
                         )
@@ -382,6 +391,26 @@ fn record_of(race: &Race, editor: &Editor, texture: u16) -> Result<Record, Strin
         Some(own) => Ok(*own),
         None => super::run::template_record(race, editor, texture),
     }
+}
+
+/// The place of the texture's picture on its page: the window of its kind's own record in the
+/// course info.
+fn place_of_texture(
+    race: &Race,
+    editor: &Editor,
+    texture: u16,
+) -> Result<placement::Place, String> {
+    let kind = kind_of(editor, texture).ok_or("that texture is not in the table")?;
+    let bytes = crate::race::course_places::info_bytes(
+        &race.course.stage.course,
+        kind.wrapping_mul(0x80),
+        0x80,
+    )
+    .map_err(|_| "the course info of that texture cannot be read")?;
+    let record: Record = bytes
+        .try_into()
+        .map_err(|_| "the course info's record is cut short".to_owned())?;
+    Ok(placement::place_of(&record))
 }
 
 /// Turning, flipping, laying along: the faces' orders (and, for a face whose picture is laid from the
@@ -474,8 +503,7 @@ fn apply_looks(
             Op::Flip { along: false } => "the picture flipped across the face",
             Op::LayAlong => "the picture laid along the longest edge",
             Op::FromAbove => {
-                "the picture laid from above (a texture that is a part of a bigger picture shows the rest of it too: \
-                 this suits a picture that is a whole one)"
+                "the picture laid from above"
             }
             Op::Repeat(_) => "the picture's repeat changed",
             Op::Shift(_) => "the picture shifted",
@@ -568,6 +596,9 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
                 if placement::pixels_per_metre(&record).is_some() {
                     return Err(format!("texture {texture} is laid from above already"));
                 }
+                if !placement::fills_page(place_of_texture(race, editor, texture)?) {
+                    return Err(placement::PLACE_IS_PART_OF_PAGE.to_owned());
+                }
                 let here = placement::pixels_here(look.kind & 7, corners, &record)
                     .ok_or("a face with no length or width has no picture to place")?;
                 placement::with_mapping(record, placement::mapping_near(here).0)
@@ -575,7 +606,12 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
             Op::Repeat(times) => if placement::pixels_per_metre(&record).is_some() {
                 placement::world_scaled(record, times)
             } else {
-                placement::scaled(record, times, times)
+                placement::scaled_within(
+                    record,
+                    place_of_texture(race, editor, texture)?,
+                    times,
+                    times,
+                )
             }
             .map_err(str::to_owned)?,
             Op::Shift(share) => {
@@ -587,8 +623,9 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
                 }
                 let window = placement::corners_of(&record);
                 let extent = |axis: usize| f64::from(window[3][axis].abs_diff(window[0][axis]));
-                placement::shifted(
+                placement::shifted_within(
                     record,
+                    place_of_texture(race, editor, texture)?,
                     (share[0] * extent(0)).round() as i32,
                     (share[1] * extent(1)).round() as i32,
                 )
