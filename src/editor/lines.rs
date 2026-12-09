@@ -1668,7 +1668,7 @@ fn wall_from_faces(editor: &mut Editor) {
             return;
         }
     };
-    let message = line_tool::line_through_message(&line, faces.len(), took);
+    let message = line_tool::line_through_message(&line, faces.len(), took.as_deref());
     let mut lines = editor.session.lines().to_vec();
     lines.push(line);
     editor.lines.current = Some(id);
