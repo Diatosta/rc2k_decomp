@@ -134,7 +134,7 @@ tables.
 | Record | Tag | Holds |
 | --- | --- | --- |
 | `OUT_COURSE` | `0x0181` | The course: a [course file](Course-files), plain or [extended](Course-files#the-extended-course-format). Up to 64 MB. |
-| `OUT_BANK` | `0x0182` | Once for each bank, in the bank's number: a `u32` sky slot (1 to 63, as a section's `sky`: slot 0 is refused), then stage preferences (a `localdat`, its exact size). A bank is a look. |
+| `OUT_BANK` | `0x0182` | Once for each bank, in the bank's number: a `u32` sky slot (1 to 255, an object slot of the stage's table: slot 0 is refused), then stage preferences (a `localdat`, its exact size). A bank is a look. |
 | `OUT_SECTIONS` | `0x0183` | A `u32` count, then for each section three `u32`: first checkpoint, last checkpoint, bank. |
 | `OUT_PLACES` | `0x0184` | The timed places: a `u32` count, then for each a `u8` role (0 start, 1 split, 2 finish) and a `u32` checkpoint. |
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
@@ -156,7 +156,8 @@ What the needed records hold, to the byte:
   ([the route](Course-files#checkpoints-the-route)). A course meant to be driven backwards is answered with
   that way as its forwards chain.
 - **`OUT_BANK`**: the sky slot is an object slot of the stage's table of objects, as `sky` of a section is
-  ([Course sections](Course-sections)): 1 is the stage's own sky. Slot 0 is not refused, and the race then has no sky of the stage's. The
+  ([Course sections](Course-sections)): 1 is the stage's own sky. Any slot from 1 to 255 may be named (a builder may put
+  another stage's sky in a slot past 63, as the connected rally does); slot 0, no object, is refused. The
   preferences are exactly `0x206C` (8300) bytes: a `localdat` of the game's that is shorter (a few stop at
   `0x2038`) is filled up with zeros.
 - **`OUT_SECTIONS`**: the sections follow each other (each begins after the one before ends), each from its

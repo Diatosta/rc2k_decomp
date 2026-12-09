@@ -12,11 +12,15 @@ use super::limits::{
 };
 use crate::race::extended_course;
 use crate::race::faces::BYTE_TEXTURES;
-use crate::race::sections::SKY_SLOTS;
 use crate::race::stage_files::PREFS_SIZE;
 use rc2k_program::block::{Block, BlockError, BlockWriter, Fields};
 use rc2k_program::built;
 use rc2k_program::tags::course_builder as tag;
+
+/// The object slots a bank's sky may name: any slot of a stage's table of objects but 0 (no object:
+/// the menu's backdrop). A builder may put another stage's sky in a slot of its own, past the
+/// stage's first 63 (the connected rally does).
+const BANK_SKY_SLOTS: std::ops::RangeInclusive<u32> = 1..=0xFF;
 
 /// The most pictures a course loads beyond the stage's lists (the game's extra picture kinds).
 const MOST_EXTRA_PICTURES: usize = 0xC0;
@@ -347,11 +351,11 @@ pub fn decode_course_result(
                     "has a bank of more than its {PREFS_SIZE} bytes of preferences"
                 )));
             }
-            if !SKY_SLOTS.contains(&sky_slot) {
+            if !BANK_SKY_SLOTS.contains(&sky_slot) {
                 return Err(bad(format!(
                     "has a bank with sky {sky_slot}: an object slot from {} to {}",
-                    SKY_SLOTS.start(),
-                    SKY_SLOTS.end()
+                    BANK_SKY_SLOTS.start(),
+                    BANK_SKY_SLOTS.end()
                 )));
             }
             Ok(Bank {
@@ -834,7 +838,10 @@ mod tests {
         assert!(refused(|p| p.banks[0] = bank(1, PREFS_SIZE - 1)).contains("bank"));
         assert!(refused(|p| p.banks[0] = bank(1, PREFS_SIZE + 1)).contains("more than"));
         assert!(refused(|p| p.banks[0] = vec![1, 2]).contains("sky"));
-        assert!(refused(|p| p.banks[0] = bank(64, PREFS_SIZE)).contains("sky 64"));
+        assert!(refused(|p| p.banks[0] = bank(256, PREFS_SIZE)).contains("sky 256"));
+        let mut far_sky = good();
+        far_sky.banks[0] = bank(77, PREFS_SIZE);
+        assert!(decode_course_result(&block(&far_sky), &CONTEXT).is_ok());
         assert!(refused(|p| p.banks[0] = bank(0, PREFS_SIZE)).contains("sky 0"));
     }
 
