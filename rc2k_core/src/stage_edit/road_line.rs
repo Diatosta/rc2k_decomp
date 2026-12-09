@@ -86,6 +86,8 @@ const STREET_REACH: f64 = 1.0;
 const LEAST_CUT: f64 = 1.0;
 /// A cut laid for a junction is not laid within this of another, in metres.
 const FORCED_GAP: f64 = 0.25;
+/// A cut of a junction's leg this far beyond where the next cut would be is the next cut, in metres.
+const STATION_REACH: f64 = 2.0;
 /// The most cuts a road has (seven faces each).
 const MOST_CUTS: usize = 40_000;
 /// The metres over which the direction is taken, and the bend measured.
@@ -835,11 +837,12 @@ pub(super) fn cuts(
         }
     }
     // The legs of a junction are cut across at their mouths and a station step apart between them.
-    for way in plan.leg_cuts() {
-        if way > from + FORCED_GAP && way < to - FORCED_GAP {
-            forced.push(way);
-        }
-    }
+    let stations: Vec<f64> = plan
+        .leg_cuts()
+        .into_iter()
+        .filter(|&way| way > from + FORCED_GAP && way < to - FORCED_GAP)
+        .collect();
+    forced.extend(&stations);
     forced.sort_by(f64::total_cmp);
     forced.dedup_by(|a, b| (*a - *b).abs() < FORCED_GAP);
     let mut out = vec![from];
@@ -894,6 +897,13 @@ pub(super) fn cuts(
             .copied()
             .find(|&f| f > s + FORCED_GAP && f <= next + FORCED_GAP)
         {
+            next = f;
+        } else if let Some(f) = stations
+            .iter()
+            .copied()
+            .find(|&f| f > s + FORCED_GAP && f <= next + STATION_REACH)
+        {
+            // (A cut just short of a leg's would leave a sliver of a face across the whole road.)
             next = f;
         }
         let at_break = breaks
@@ -4763,58 +4773,251 @@ mod tests {
         );
     }
 
-    /// Writes the faces of the owner-like layouts as top views (SVG) into the folder the variable
-    /// `TJ4_SHOTS` names; a test run without it does nothing.
+    /// The junctions of every kind the hub lays, by name: all have their centre at (160, 0).
+    fn junction_kinds() -> Vec<(&'static str, Vec<(Line, Road)>)> {
+        vec![
+            ("corner_sharp", square_t(90.0, 0, None)),
+            ("corner_kerb", square_t(90.0, 3000, None)),
+            ("corner_curved", curve_into_a_square_corner(0, 45)),
+            ("corner_curved_kerb", curve_into_a_square_corner(3000, 25)),
+            ("t_90", crossroads(&[270.0], 3000)),
+            ("t_90_sharp", crossroads(&[270.0], 0)),
+            ("t_60", crossroads(&[240.0], 3000)),
+            ("t_curved", t_with_a_curved_side_road()),
+            ("cross_90", crossroads(&[90.0, 270.0], 3000)),
+            ("cross_90_sharp", crossroads(&[90.0, 270.0], 0)),
+            ("cross_60", crossroads(&[60.0, 240.0], 3000)),
+            ("cross_120", crossroads(&[120.0, 300.0], 3000)),
+            ("cross_curved", crossing_of_a_curved_road()),
+            ("owner", square_t_with(-90.0, 1500, 3000, Some(60.0))),
+        ]
+    }
+
+    /// The least angle a corner of a junction's face may have, in degrees.
+    const LEAST_FACE_ANGLE: f64 = 12.0;
+    /// The most a corner of a junction's quad may open, in degrees (wider is two faces in a line).
+    const MOST_QUAD_ANGLE: f64 = 168.0;
+    /// The most a junction's face may be long for its width: its longest side squared over its
+    /// area (twice the area for a triangle), so a square is 1.
+    const MOST_FACE_ASPECT: f64 = 8.0;
+    /// The least area of a junction's face, in square metres.
+    const LEAST_FACE_AREA: f64 = 0.1;
+    /// The least share of a junction's faces that are quads, as the game's own stages are mostly.
+    const LEAST_QUAD_SHARE: f64 = 0.6;
+    /// How far from a junction's centre its faces are measured, in metres.
+    const QUALITY_REACH: f64 = 45.0;
+
+    /// What the faces of a junction are like: how many, how many of them quads, and the worst of
+    /// each measure with the faces that break a limit.
+    #[derive(Debug, Default)]
+    struct MeshQuality {
+        faces: usize,
+        quads: usize,
+        least_angle: f64,
+        most_aspect: f64,
+        least_area: f64,
+        problems: Vec<String>,
+    }
+
+    /// The measures of the faces whose middle is within `QUALITY_REACH` of `centre`.
+    fn mesh_quality(made: &Built, centre: [f64; 2]) -> MeshQuality {
+        let unit = f64::from(UNIT);
+        let mut q = MeshQuality {
+            least_angle: 180.0,
+            least_area: f64::MAX,
+            ..MeshQuality::default()
+        };
+        for (k, band) in made.bands.iter().enumerate() {
+            let corners = made.image.corners(&made.image.faces[k]);
+            let v: Vec<[f64; 2]> = corners
+                .iter()
+                .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                .collect();
+            let ring: Vec<[f64; 2]> = if v.len() == 4 {
+                vec![v[0], v[1], v[3], v[2]]
+            } else {
+                v
+            };
+            let n = ring.len();
+            let middle = [
+                ring.iter().map(|p| p[0]).sum::<f64>() / n as f64,
+                ring.iter().map(|p| p[1]).sum::<f64>() / n as f64,
+            ];
+            if dist(middle, centre) > QUALITY_REACH {
+                continue;
+            }
+            let area = (0..n)
+                .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
+                .sum::<f64>()
+                .abs()
+                / 2.0;
+            let longest = (0..n)
+                .map(|i| dist(ring[i], ring[(i + 1) % n]))
+                .fold(0.0, f64::max);
+            let aspect = longest * longest / if n == 3 { 2.0 * area } else { area };
+            let (mut least, mut most) = (180.0f64, 0.0f64);
+            for i in 0..n {
+                let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+                let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
+                let angle = (u[0] * w[1] - u[1] * w[0])
+                    .abs()
+                    .atan2(u[0] * w[0] + u[1] * w[1])
+                    .to_degrees();
+                least = least.min(angle);
+                most = most.max(angle);
+            }
+            q.faces += 1;
+            q.quads += usize::from(n == 4);
+            q.least_angle = q.least_angle.min(least);
+            q.most_aspect = q.most_aspect.max(aspect);
+            q.least_area = q.least_area.min(area);
+            let mut why: Vec<String> = Vec::new();
+            if least < LEAST_FACE_ANGLE {
+                why.push(format!("angle {least:.1}"));
+            }
+            if n == 4 && most > MOST_QUAD_ANGLE {
+                why.push(format!("quad corner {most:.1}"));
+            }
+            if aspect > MOST_FACE_ASPECT {
+                why.push(format!("aspect {aspect:.1}"));
+            }
+            if area < LEAST_FACE_AREA {
+                why.push(format!("area {area:.3}"));
+            }
+            if !why.is_empty() {
+                q.problems.push(format!(
+                    "{band:?} face at {:.1}, {:.1}: {}",
+                    middle[0],
+                    middle[1],
+                    why.join(", ")
+                ));
+            }
+        }
+        q
+    }
+
     #[test]
-    fn top_views_of_the_straightened_junctions() {
-        let Ok(dir) = std::env::var("TJ4_SHOTS") else {
+    fn every_kind_of_junction_is_made_of_well_shaped_faces() {
+        let mut problems: Vec<String> = Vec::new();
+        for (name, roads) in junction_kinds() {
+            let made = stage_of(&roads).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let q = mesh_quality(&made, [160.0, 0.0]);
+            let share = q.quads as f64 / q.faces.max(1) as f64;
+            println!(
+                "{name}: {} faces, {:.0}% quads, least angle {:.1}, most aspect {:.1}, least area {:.2}, {} bad",
+                q.faces,
+                share * 100.0,
+                q.least_angle,
+                q.most_aspect,
+                q.least_area,
+                q.problems.len()
+            );
+            if share < LEAST_QUAD_SHARE {
+                problems.push(format!(
+                    "{name}: only {:.0}% of the faces are quads",
+                    share * 100.0
+                ));
+            }
+            problems.extend(q.problems.iter().take(6).map(|p| format!("{name}: {p}")));
+            if q.problems.len() > 6 {
+                problems.push(format!("{name}: ... {} in all", q.problems.len()));
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// `roads` with the road and the verge of its second road given other pictures and the road
+    /// the half width `half` (in millimetres).
+    fn with_another_look(mut roads: Vec<(Line, Road)>, half: i32) -> Vec<(Line, Road)> {
+        let (arm, road) = &mut roads[1];
+        road.road.texture = 0x45;
+        road.verge.texture = 0x51;
+        road.half_width = half;
+        arm.spec = Spec::Road(*road);
+        roads
+    }
+
+    /// The pictures of the faces (of three or four corners) over the place (x, z).
+    fn pictures_over(made: &Built, x: f64, z: f64) -> Vec<u16> {
+        let unit = f64::from(UNIT);
+        made.image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f))
+            .filter(|f| {
+                let c: Vec<[f64; 2]> = made
+                    .image
+                    .corners(f)
+                    .iter()
+                    .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                    .collect();
+                let ring: Vec<[f64; 2]> = if c.len() == 4 {
+                    vec![c[0], c[1], c[3], c[2]]
+                } else {
+                    c
+                };
+                let n = ring.len();
+                let sides: Vec<f64> = (0..n)
+                    .map(|k| {
+                        let (a, b) = (ring[k], ring[(k + 1) % n]);
+                        (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])
+                    })
+                    .collect();
+                sides.iter().all(|s| *s > 1e-9) || sides.iter().all(|s| *s < -1e-9)
+            })
+            .map(|f| Look::of(f).texture)
+            .collect()
+    }
+
+    #[test]
+    fn a_junctions_road_has_the_look_most_of_the_road_round_it_has() {
+        // A T: two legs of the main road and one of the side road, so the main road's look.
+        let made = stage_of(&with_another_look(crossroads(&[270.0], 3000), 4000)).unwrap();
+        assert_eq!(pictures_over(&made, 160.5, 0.5), vec![0x44], "T");
+        // The verge of each leg has its own road's look, the side road's along the side road.
+        assert_eq!(
+            pictures_over(&made, 145.0, -6.0),
+            vec![0x50],
+            "T, main verge"
+        );
+        assert_eq!(
+            pictures_over(&made, 154.0, -20.0),
+            vec![0x51],
+            "T, side verge"
+        );
+        // A crossing of two roads as wide as each other: the road that goes on, the main road's.
+        let made = stage_of(&with_another_look(crossing(90.0, 0), 4000)).unwrap();
+        assert_eq!(pictures_over(&made, 160.5, 0.5), vec![0x44], "crossing");
+        // A wider road across: its look, as most of the road round the junction is its.
+        let made = stage_of(&with_another_look(crossing(90.0, 0), 5000)).unwrap();
+        assert_eq!(
+            pictures_over(&made, 160.5, 0.5),
+            vec![0x45],
+            "wide crossing"
+        );
+    }
+
+    /// Writes the faces of every kind of junction as top views (SVG: the whole junction and its
+    /// middle from near) into the folder the variable `FJ1_SHOTS` names; a test run without it
+    /// does nothing.
+    #[test]
+    fn top_views_of_the_junctions() {
+        let Ok(dir) = std::env::var("FJ1_SHOTS") else {
             return;
         };
-        let cases = vec![
-            (
-                "corner",
-                curve_into_a_square_corner(0, 45),
-                [60.0, -30.0, 240.0, 140.0],
-            ),
-            (
-                "corner_kerb",
-                curve_into_a_square_corner(3000, 25),
-                [60.0, -30.0, 240.0, 140.0],
-            ),
-            (
-                "corner_outer",
-                curve_into_a_square_corner(0, 45),
-                [120.0, -60.0, 220.0, 15.0],
-            ),
-            (
-                "corner_inner",
-                curve_into_a_square_corner(0, 45),
-                [110.0, -5.0, 190.0, 55.0],
-            ),
-            (
-                "t_mouth",
-                t_with_a_curved_side_road(),
-                [125.0, -20.0, 200.0, 40.0],
-            ),
-            (
-                "crossing",
-                crossing_of_a_curved_road(),
-                [100.0, -100.0, 260.0, 100.0],
-            ),
-            (
-                "t_curved",
-                t_with_a_curved_side_road(),
-                [100.0, -40.0, 260.0, 110.0],
-            ),
-        ];
+        let mut cases: Vec<(String, Vec<(Line, Road)>, [f64; 4])> = Vec::new();
+        for (name, roads) in junction_kinds() {
+            cases.push((name.to_string(), roads.clone(), [100.0, -60.0, 220.0, 60.0]));
+            cases.push((format!("{name}_near"), roads, [138.0, -22.0, 182.0, 22.0]));
+        }
         for (name, roads, view) in cases {
             let made = stage_of(&roads).unwrap_or_else(|e| panic!("{name}: {e}"));
             let (w, h) = (view[2] - view[0], view[3] - view[1]);
             let mut svg = format!(
-                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='{} {} {w} {h}' width='1400' height='{}'><rect x='{}' y='{}' width='{w}' height='{h}' fill='#223'/>",
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='{} {} {w} {h}' width='1200' height='{}'><rect x='{}' y='{}' width='{w}' height='{h}' fill='#223'/>",
                 view[0],
                 view[1],
-                (1400.0 * h / w) as i32,
+                (1200.0 * h / w) as i32,
                 view[0],
                 view[1]
             );
@@ -4839,8 +5042,9 @@ mod tests {
                     })
                     .collect();
                 svg.push_str(&format!(
-                    "<polygon points='{}' fill='{colour}' fill-opacity='0.8' stroke='#000' stroke-width='0.08'/>",
-                    pts.join(" ")
+                    "<polygon points='{}' fill='{colour}' fill-opacity='0.8' stroke='#000' stroke-width='{}'/>",
+                    pts.join(" "),
+                    w / 1500.0
                 ));
             }
             svg.push_str("</svg>");
