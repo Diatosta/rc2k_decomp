@@ -23,7 +23,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 16] = [
+const TOPICS: [Topic; 20] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -147,6 +147,109 @@ const TOPICS: [Topic; 16] = [
                 "The status line at the bottom says what each click did, or why it was refused.",
                 "Undo (Ctrl+Z) takes a new face away whole.",
             ]),
+        ],
+    },
+    Topic {
+        name: "New objects",
+        blocks: &[
+            Block::Text(
+                "The tool lists the objects of every stage of the game, each with a picture of its model and its kind (right-click one: the camera flies to one the stage has). Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
+            ),
+            Block::Keys(&[
+                (
+                    "R, then the mouse",
+                    "turns the object (half a degree a pixel)",
+                ),
+                ("Digits, minus, point", "while turning: type the degrees"),
+                ("Enter or click", "keeps the turn"),
+                ("Escape or right click", "gives the turn back"),
+                (
+                    "Shift + wheel",
+                    "turns the object (or the objects selected) 15 degrees a notch",
+                ),
+            ]),
+        ],
+    },
+    Topic {
+        name: "Lines",
+        blocks: &[
+            Block::Text(
+                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall follows the edges between points), by cutting the ground faces it crosses elsewhere.",
+            ),
+            Block::Bullets(&[
+                "The Item panel's \"New lines are\" chooses what the next click starts: walls, poles or the road.",
+                "A click on any line's point or curve, or its name in the list, chooses that line.",
+                "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
+                "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
+            ]),
+            Block::Keys(&[
+                (
+                    "Click the ground",
+                    "adds a point to the line being edited (the first click starts a line)",
+                ),
+                ("Click the curve", "puts a point into the line there"),
+                (
+                    "Drag a point",
+                    "moves it (Shift+click chooses several, a drag over empty ground is a box)",
+                ),
+                ("Del", "takes the chosen points away"),
+                ("Enter", "applies the line (builds its faces)"),
+                (
+                    "Escape",
+                    "lets go: the drag, the points, the line, then the tool",
+                ),
+            ]),
+        ],
+    },
+    Topic {
+        name: "Lines: walls and presets",
+        blocks: &[
+            Block::Heading("A wall line"),
+            Block::Text(
+                "A wall's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list). A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. \"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
+            ),
+            Block::Bullets(&[
+                "A preset is the whole look of a wall: the layers' heights and the pictures along the wall (its columns), how each picture lies, the post spacing, the thickness and whether the car meets it. A picture the stage lacks is added to the stage.",
+                "The Wall presets section lists the ready-made ones in groups and, under Yours, the player's own; a click sets the wall line to it. Rename and Delete are beside each of yours.",
+                "Save as a new preset: name it, then From this wall keeps the wall line's settings as they are now, with the pattern; From picked faces takes them from the wall's faces picked with the Move tool (one stack of faces, or up to four stacks side by side along the wall for a pattern).",
+                "Your presets are kept in a file of their own, apart from any stage.",
+            ]),
+            Block::Heading("Tied to a road"),
+            Block::Text(
+                "In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side, the stretch of road and the distance from its edge, or from its sidewalk's outer edge): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Lines: roads and junctions",
+        blocks: &[
+            Block::Heading("The road line"),
+            Block::Text(
+                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
+            ),
+            Block::Heading("Heights"),
+            Block::Text(
+                "A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%, and is level at each; the first and last point are at the flat ground unless fixed. Clear height lets go of the chosen points' fixed heights (greyed out while none has one).",
+            ),
+            Block::Heading("Bends and square corners"),
+            Block::Text(
+                "Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend).",
+            ),
+            Block::Text(
+                "A square junction corner is laid as a T, not a curve: the road runs straight to the point and meets there with a square outer corner (the route alone takes a small arc, so cars can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds the corner's inside (0 for none); on the first point of a side road it rounds the corners at the side road's mouth. Two side roads starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads at the point needs at least 40 degrees.",
+            ),
+            Block::Heading("Sections"),
+            Block::Text(
+                "Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's).",
+            ),
+            Block::Heading("Side roads and junctions"),
+            Block::Text(
+                "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend). A click on any line's point or curve, or its name in the list, chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
+            ),
+            Block::Heading("Fords"),
+            Block::Text(
+                "Choose one point and \"Make a ford here\": the road dips under flat water there as the game's fords do (the bed flat for the bottom's length at the depth, eased over a ramp each side; the water laid at the road's level over the road, the verges and a bank, the faces under it wet for the wheels so the game's splash, sound and slowing happen); a ford is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+            ),
         ],
     },
     Topic {
@@ -326,44 +429,10 @@ const TOPICS: [Topic; 16] = [
             Block::Text(
                 "Pick the tool, click the ground for each corner, then make it (Enter); undo takes it away again. Taking an object away shows after the stage is loaded again.",
             ),
-            Block::Heading("New objects (key 3)"),
+            Block::Heading("New objects (key 3), Lines (key 4)"),
             Block::Text(
-                "The tool lists the objects of every stage of the game, each with a picture of its model and its kind (right-click one: the camera flies to one the stage has). Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
+                "The New object tool and the Lines tool have topics of their own: New objects, Lines, Lines: walls and presets, Lines: roads and junctions.",
             ),
-            Block::Keys(&[
-                (
-                    "R, then the mouse",
-                    "turns the object (half a degree a pixel)",
-                ),
-                ("Digits, minus, point", "while turning: type the degrees"),
-                ("Enter or click", "keeps the turn"),
-                ("Escape or right click", "gives the turn back"),
-                (
-                    "Shift + wheel",
-                    "turns the object (or the objects selected) 15 degrees a notch",
-                ),
-            ]),
-            Block::Heading("Lines (key 4)"),
-            Block::Text(
-                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall follows the edges between points), by cutting the ground faces it crosses elsewhere. A wall's picture is chosen like a face's: click a texture in the Textures list (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list). A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own button. \"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once). In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side, the stretch of road and the distance from its edge, or from its sidewalk's outer edge): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are. In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it). A road line's points can fix heights (the Item panel's Fixed height, or Alt or Ctrl and drag a chosen point up or down): the road climbs smoothly through them, no steeper than 20%; Clear height lets go of the chosen points' fixed heights (greyed out while none has one). Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's). Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend). \"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend). A click on any line's point or curve, or its name in the list, chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one). Choose one point and \"Make a ford here\": the road dips under flat water there as the game's fords do (the bed flat for the bottom's length at the depth, eased over a ramp each side; the water laid at the road's level over the road, the verges and a bank, the faces under it wet for the wheels so the game's splash, sound and slowing happen); a ford is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end. The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
-            ),
-            Block::Keys(&[
-                (
-                    "Click the ground",
-                    "adds a point to the line being edited (the first click starts a line)",
-                ),
-                ("Click the curve", "puts a point into the line there"),
-                (
-                    "Drag a point",
-                    "moves it (Shift+click chooses several, a drag over empty ground is a box)",
-                ),
-                ("Del", "takes the chosen points away"),
-                ("Enter", "applies the line (builds its faces)"),
-                (
-                    "Escape",
-                    "lets go: the drag, the points, the line, then the tool",
-                ),
-            ]),
         ],
     },
     Topic {
@@ -413,7 +482,7 @@ const TOPICS: [Topic; 16] = [
 ];
 
 /// The topic of the keys (its text also tells the flying speed now).
-const KEYS_TOPIC: usize = 11;
+const KEYS_TOPIC_NAME: &str = "Keys";
 
 /// How wide the list of topics is, in font heights.
 const LIST_EMS: f32 = 17.0;
@@ -554,7 +623,7 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
     ui.child_window("help text").border(true).build(ui, || {
         if let Some(topic) = TOPICS.get(chosen) {
             blocks_ui(ui, topic.blocks);
-            if chosen == KEYS_TOPIC {
+            if topic.name == KEYS_TOPIC_NAME {
                 ui.text_disabled(format!(
                     "Flying speed now: {} units/s",
                     SPEEDS[editor.speed]
@@ -599,4 +668,31 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
     if !open {
         editor.panels.help = false;
     }
+}
+
+/// The topic that explains the tool that is up (its place in the list), for F1 to open on.
+pub(super) fn topic_of_tool(editor: &Editor) -> usize {
+    use super::state::Tool;
+    use rc2k_core::stage_edit::lines::Spec;
+    let name = match editor.tool {
+        Tool::Move => "Move",
+        Tool::Face => "Add a face or a wall",
+        Tool::Object => "New objects",
+        Tool::Sculpt => "Sculpt the ground",
+        Tool::Line => match super::lines::current(editor).map(|l| &l.spec) {
+            Some(Spec::Road(_)) => "Lines: roads and junctions",
+            Some(Spec::Wall(_)) => "Lines: walls and presets",
+            _ => "Lines",
+        },
+        Tool::Mod => {
+            // A mod's mode topics follow the editor's own.
+            let open = editor.modes.open.as_ref().map(|m| m.spec.id.as_str());
+            let offered = super::mod_ui::offered(editor);
+            return offered
+                .iter()
+                .position(|&at| Some(editor.modes.available[at].spec.id.as_str()) == open)
+                .map_or(0, |n| TOPICS.len() + n);
+        }
+    };
+    TOPICS.iter().position(|t| t.name == name).unwrap_or(0)
 }

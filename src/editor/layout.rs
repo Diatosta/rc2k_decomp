@@ -451,6 +451,9 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
             }
             if ui.button_with_size("Help (F1)", [wide, 0.0]) {
                 editor.panels.help = !editor.panels.help;
+                if editor.panels.help {
+                    editor.panels.help_topic = super::help::topic_of_tool(editor);
+                }
             }
         });
     editor.panels.shelf_at.collapsed = drawn.is_none();

@@ -650,11 +650,21 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(match tool.mode {
-        Mode::Drag => "Press on the ground, drag up to raise it, down to lower it: the ground in the circle follows the mouse on the curve.",
-        Mode::Brush => "Hold the left button over the ground to raise it, Ctrl and the left button to lower it.",
-        Mode::Flatten => "Hold the left button and sweep over the ground: it is levelled.",
-    });
+    let (short, more) = match tool.mode {
+        Mode::Drag => (
+            "Press on the ground and drag up or down.",
+            "Press on the ground, drag up to raise it, down to lower it: the ground in the circle follows the mouse on the curve.",
+        ),
+        Mode::Brush => (
+            "Hold the left button over the ground to raise it.",
+            "Hold the left button over the ground to raise it, Ctrl and the left button to lower it.",
+        ),
+        Mode::Flatten => (
+            "Hold the left button and sweep over the ground.",
+            "Hold the left button and sweep over the ground: it is levelled.",
+        ),
+    };
+    super::hint::note(ui, short, more);
     match tool.eligible() {
         Some(n) => ui.text_disabled(format!("{n} point(s) of the stage may move.")),
         None => ui.text_disabled("Looking at the ground ..."),

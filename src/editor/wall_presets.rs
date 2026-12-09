@@ -361,7 +361,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     }
     let mut panel = std::mem::take(&mut editor.lines.presets);
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "A preset is the whole look of a wall.",
         "A preset is the whole look of a wall: the layers' heights and the pictures along the wall \
          (its columns), how each picture lies, the post spacing, the thickness and whether the car \
          meets it. A picture the stage lacks is added to the stage.",

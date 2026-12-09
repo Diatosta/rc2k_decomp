@@ -778,7 +778,9 @@ fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
         }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Click a texture to put it on the selected faces.",
         "Click a texture to put it on the selected faces (a texture the stage's table lacks is added \
          to it). The star makes a favourite; right-click for the collections.",
     );
@@ -1201,7 +1203,9 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
         editor.add_picture = Some(editor.picture_path.clone());
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Your own picture becomes a texture of a stage of the mod.",
         "Your own picture (a PCX or PNG, at most 256 x 256, named as given or inside the mod's folder) \
          becomes a texture of a stage of the mod, with the surface of the texture chosen above. \
          A stage of a mod may have more than 256 textures (it is then saved in the extended course \

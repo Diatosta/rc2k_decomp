@@ -243,7 +243,9 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
             );
         }
     }
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Click a mod to load its sections for editing.",
         "Click a mod to load its sections for editing; Ctrl+S saves into the mod chosen. The race reads \
          the first mod in force that has them (the mods page says which is left out).",
     );

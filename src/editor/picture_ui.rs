@@ -53,7 +53,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         None
     };
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "How the picture lies on the selected faces.",
         "How the picture lies on the selected faces: turning and flipping change the face's corner order; \
          the rest give it a texture of its own (the same picture, laid another way).",
     );

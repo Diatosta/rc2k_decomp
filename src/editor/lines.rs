@@ -1782,7 +1782,9 @@ pub(super) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
 pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Click the ground to add points; Apply (Enter) builds the line.",
             "Click the ground: a point of the line being edited (the first click starts a line). Click the \
              curve: a point goes into it. Drag a point to move it, Shift+click chooses several, a drag \
              over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
@@ -2280,7 +2282,9 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
-            ui.text_disabled(
+            super::hint::note(
+                ui,
+                "A secondary road: no route; it makes junctions where it meets a road.",
                 "A secondary road: laid beside the main road with no route. Where it meets the main road (or another \
                  secondary road, or crosses it) a junction is made: the road faces are joined with no step or seam, \
                  and kerbs come down to nothing there. A secondary road ends on another by having its last point on \
@@ -2299,7 +2303,9 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Apply makes the whole stage again around the road line.",
             "The road line is the middle of the stage's road. Apply makes the whole stage again from it, keeping what was done by hand and \
              undoable with Ctrl+Z: the road, its verges and the flat ground beside them, the route (a run-up before the first \
              point, the start line there, splits, the finish line at the last point, a run-out), the \
@@ -2350,7 +2356,9 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
     if world_mapped(editor, road.road.texture) {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "The road's picture is laid from the world: Apply gives it a texture of its own.",
             "The road's picture is laid from the world's x and z, so it would turn with the road's \
              direction: Apply gives the road a texture of its own with the same picture, laid along \
              the road.",
@@ -2569,15 +2577,19 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         ford_options(ui, editor, line, *k);
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(if road {
-        "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
-         along). A point with a height fixes the road's height there (metres, the stage's flat \
-         ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
-         at each. The first and last point are at the flat ground unless fixed; a point with no \
-         height follows the ones around it."
+    if road {
+        super::hint::note(
+            ui,
+            "Alt+drag or Ctrl+drag a chosen point raises or lowers it.",
+            "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
+             along). A point with a height fixes the road's height there (metres, the stage's flat \
+             ground is 10); the road climbs smoothly between them, no steeper than 20%, and is level \
+             at each. The first and last point are at the flat ground unless fixed; a point with no \
+             height follows the ones around it.",
+        );
     } else {
-        "Alt+drag or Ctrl+drag a chosen point raises or lowers it."
-    });
+        ui.text_disabled("Alt+drag or Ctrl+drag a chosen point raises or lowers it.");
+    }
 }
 
 /// The bend radius of the chosen points of a road line: a point with a radius is rounded by an arc of
@@ -2635,15 +2647,21 @@ fn bend_radius_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, c
         });
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(format!(
-        "To make a corner give the point a bend radius: the road runs straight to the bend and \
+    super::hint::note(
+        ui,
+        format!(
+            "A bend radius rounds the corner at the point (0 is none; the least is {least:.1} m)."
+        ),
+        format!(
+            "To make a corner give the point a bend radius: the road runs straight to the bend and \
          round an arc of that radius, then straight on (0 is none; the slider goes to \
          {SLIDER_MOST_RADIUS:.0} m, the field further). The least radius is {least:.1} m for this \
          road (its half width and {:.0} m): inside a tighter bend than the verge and the ground \
          fit the verge and the ground end where the ground of the two legs meets. The straight legs \
          each side of the point need room for the arc.",
-        road_line::CORNER_EDGE
-    ));
+            road_line::CORNER_EDGE
+        ),
+    );
 }
 
 /// The square junction corner of the chosen points of a road line: the road runs straight to the
@@ -2686,7 +2704,9 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         });
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Square corner: laid as a T; the kerb radius rounds its inside.",
         "A square junction corner is laid as a T, not a curve: the road runs straight to the point \
          (for as far as the corner reaches, which is about the road's half width, its verge, the \
          kerb radius and a few metres; the drawn curve is made straight there and blended into \
@@ -2741,7 +2761,11 @@ fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
 fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     ui.separator();
     let Some(section) = line.points.get(k).and_then(|p| p.section) else {
-        ui.text_disabled("No section starts at this point: the road is as the point before it (or the line) has it.");
+        super::hint::note(
+            ui,
+            "No section starts at this point.",
+            "No section starts at this point: the road is as the point before it (or the line) has it.",
+        );
         if ui.button("Start a section here") {
             let now = section_in_force(line, road, k);
             edit(editor, |l, _| {
@@ -2755,7 +2779,9 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
     ui.text(format!("A section starts at point {}:", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "From here the road has these looks, widths and sidewalks.",
             "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
         );
     }
@@ -2816,11 +2842,19 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             s.ground_left = mm.clamp(*GROUNDS.start(), *GROUNDS.end());
         });
     }
-    ui.text_disabled(format!(
-        "The flat ground beside the verge, {} to {} m each side (as a driver sees the road; 0 is no ground there, the verge is the last of the road); it eases over the same run as the other widths.",
-        f64::from(*GROUNDS.start()) / 1000.0,
-        f64::from(*GROUNDS.end()) / 1000.0
-    ));
+    super::hint::note(
+        ui,
+        format!(
+            "Flat ground beside the verge: {} to {} m each side.",
+            f64::from(*GROUNDS.start()) / 1000.0,
+            f64::from(*GROUNDS.end()) / 1000.0
+        ),
+        format!(
+            "The flat ground beside the verge, {} to {} m each side (as a driver sees the road; 0 is no ground there, the verge is the last of the road); it eases over the same run as the other widths.",
+            f64::from(*GROUNDS.start()) / 1000.0,
+            f64::from(*GROUNDS.end()) / 1000.0
+        ),
+    );
     ui.text("Sidewalks:");
     for sides in Sides::ALL {
         ui.same_line();
@@ -2965,7 +2999,11 @@ fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: u
 fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
     ui.separator();
     let Some(ford) = line.points.get(k).and_then(|p| p.ford) else {
-        ui.text_disabled("No ford at this point.");
+        super::hint::note(
+            ui,
+            "No ford at this point.",
+            "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+        );
         if ui.button("Make a ford here") {
             // The water's picture starts from one of the stage's own water textures, if it has one.
             let texture = super::browser::water_texture(editor).unwrap_or(0);
@@ -2994,7 +3032,9 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
     ui.text(format!("A ford at point {}:", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "The ford is centred on the point.",
             "The ford is centred on the point. The bed is flat for the bottom's length and eases up over a ramp each side; the water is laid at the road's level over the road, the verges and the bank.",
         );
     }
@@ -3027,16 +3067,20 @@ fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) {
             },
         );
     }
-    ui.text_disabled(format!(
-        "The bottom is {} to {} m long, the depth {} to {} m, the bank {} to {} m wide. The ramps are {:.1} m long here.",
-        f64::from(*BOTTOMS.start()) / 1000.0,
-        f64::from(*BOTTOMS.end()) / 1000.0,
-        f64::from(*DEPTHS.start()) / 1000.0,
-        f64::from(*DEPTHS.end()) / 1000.0,
-        f64::from(*BANKS.start()) / 1000.0,
-        f64::from(*BANKS.end()) / 1000.0,
-        ford.ramp()
-    ));
+    super::hint::note(
+        ui,
+        format!("The ramps are {:.1} m long here.", ford.ramp()),
+        format!(
+            "The bottom is {} to {} m long, the depth {} to {} m, the bank {} to {} m wide. The ramps are {:.1} m long here.",
+            f64::from(*BOTTOMS.start()) / 1000.0,
+            f64::from(*BOTTOMS.end()) / 1000.0,
+            f64::from(*DEPTHS.start()) / 1000.0,
+            f64::from(*DEPTHS.end()) / 1000.0,
+            f64::from(*BANKS.start()) / 1000.0,
+            f64::from(*BANKS.end()) / 1000.0,
+            ford.ramp()
+        ),
+    );
     if ui.button("Remove the ford") {
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {

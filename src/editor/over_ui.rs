@@ -52,7 +52,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         return;
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Opacity of the picture over, at each picked corner.",
         "Opacity of the picture over the face's own, at each picked corner (Tab picks corners): 0 clear, 255 full.",
     );
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);

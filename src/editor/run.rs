@@ -1925,6 +1925,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::F1) {
             editor.panels.help = !editor.panels.help;
+            if editor.panels.help {
+                editor.panels.help_topic = super::help::topic_of_tool(editor);
+            }
         }
     }
     if editor.map.is_some() {

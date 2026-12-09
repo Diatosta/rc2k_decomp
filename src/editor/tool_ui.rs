@@ -65,7 +65,9 @@ fn new_look_copy(ui: &Ui, editor: &mut Editor) {
 fn face_tool(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Choose a texture, click the corners, close the face (Enter).",
             "1. Choose a texture (below). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
              first corner again to close the face (three corners make a triangle), or press Enter or Make the face. A corner \
              within a unit of a point the stage has joins it; the first face selected lends its lights.",
@@ -111,7 +113,9 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     use super::objects::{DEGREES_PER_NOTCH, kinds_here};
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
+        super::hint::note(
+            ui,
+            "Choose an object, turn it, click the ground.",
             "1. Choose an object below (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
              it, Esc gives it back, type degrees), or Shift and the wheel. 3. Click the ground: the object stands \
              on the face under the click. Ctrl+Z takes it back.",
@@ -345,7 +349,9 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
         editor.step = editor.step.max(SMALLEST_STEP);
     }
     ui.checkbox("Snap drags to the step", &mut editor.snap);
-    ui.text_disabled(
+    super::hint::note(
+        ui,
+        "Tab: faces / corners; arrows nudge.",
         "Tab: faces / corners. Arrows and Page Up / Down nudge by the step (Shift: ten).",
     );
 }
