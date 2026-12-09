@@ -32,6 +32,7 @@ pub mod look;
 mod look_along;
 pub mod map_window;
 pub mod merge;
+pub mod message_log;
 pub mod mod_folder;
 pub mod new_stage;
 pub mod objects;

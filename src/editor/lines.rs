@@ -7,7 +7,7 @@
 
 use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
+use crate::platform::ffi::imgui::ui::{MouseButton, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -1024,8 +1024,21 @@ pub(super) fn build_made(editor: &Editor, id: u32) -> Result<(Made, Extras, Vec<
     Ok((made, tables, notes))
 }
 
-/// Apply: line `id` is built again from its points and settings (one step).
+/// Apply: line `id` is built again from its points and settings (one step). A refusal rings the
+/// line's points in the view.
 pub(super) fn apply(editor: &mut Editor, id: u32) {
+    let refusals = editor.status.refusals;
+    apply_built(editor, id);
+    if editor.status.refusals != refusals
+        && let Some(points) = editor.session.line(id).map(|l| l.points.clone())
+    {
+        let ground = ground_of(editor);
+        let places = points.iter().map(|p| world(&ground, p, 0.15)).collect();
+        super::status::ring(editor, places);
+    }
+}
+
+fn apply_built(editor: &mut Editor, id: u32) {
     if super::host_edits::takes_faces(editor) {
         // A mode that takes the faces tools add lays what the line builds as entries of its document.
         super::host_edits::apply_line(editor, id);
@@ -1199,7 +1212,7 @@ pub(super) fn undo_apply(editor: &mut Editor) -> bool {
         return false;
     };
     let message = format!(
-        "the road line's Apply is taken back: the stage is as it was (Ctrl+Y does it again){}",
+        "undone: the road line's Apply; the stage is as it was (Ctrl+Y does it again){}",
         dropped.note(editor.apply_history.budget())
     );
     go_to(editor, before, &message);
@@ -1226,7 +1239,7 @@ pub(super) fn redo_apply(editor: &mut Editor) -> bool {
         return false;
     };
     let message = format!(
-        "the road line's Apply is done again (Ctrl+Z takes it back){}",
+        "done again: the road line's Apply (Ctrl+Z takes it back){}",
         dropped.note(editor.apply_history.budget())
     );
     go_to(editor, after, &message);
@@ -1318,6 +1331,13 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         .collect();
     if ids.is_empty() {
         ui.text_disabled("No lines yet.");
+        if !editor.lines.poles && !editor.lines.road {
+            {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_disabled("Click the ground to start a wall; choose its look below.");
+            }
+            super::wall_presets::section(ui, editor, None);
+        }
     }
     for (id, label, built) in ids {
         let text = format!(
@@ -1400,6 +1420,27 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
 }
 
 fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
+    // The quick way first: a look chosen by its picture; the settings by hand are under Customise.
+    super::wall_presets::section(ui, editor, Some(fence));
+    if fence.texture == 0 {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(
+            WARNING,
+            "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
+             \"Take the layers from the picked wall\", or click a texture in the Textures list and \
+             press \"Use the chosen texture\".",
+        );
+    }
+    if ui.collapsing_header(
+        "Customise the wall (make, pictures, height, columns)",
+        TreeNodeFlags::empty(),
+    ) {
+        wall_customised(ui, editor, line, fence);
+    }
+}
+
+/// The wall line's settings by hand.
+fn wall_customised(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     ui.text("Kind:");
     let trees = tree_textures(editor);
     for preset in WallPreset::ALL {
@@ -1429,16 +1470,6 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled("The picture, solid and snap stay when the kind changes.");
-    }
-    super::wall_presets::section(ui, editor, fence);
-    if fence.texture == 0 {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            "This wall has no picture yet. Pick the wall to copy (Move tool, its faces) and press \
-             \"Take the layers from the picked wall\", or click a texture in the Textures list and \
-             press \"Use the chosen texture\".",
-        );
     }
     let thick = fence.thickness > 0;
     let sides = if thick { "Sides" } else { "Picture" };
@@ -1603,14 +1634,17 @@ fn picked_faces(editor: &Editor) -> Vec<u32> {
 
 /// The settings of a new wall line: the look of the wall whose faces are picked when there is one
 /// (said in the second part), else the chosen picture or the new faces' picture.
-fn new_wall(editor: &Editor) -> (Wall, Option<&'static str>) {
+fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
     let plain = Wall {
         texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
         ..Wall::default()
     };
     match wall_taken_from(editor, &picked_faces(editor), plain) {
-        Some(taken) => (taken, Some("it has the look of the picked wall")),
-        None => (plain, None),
+        Some(taken) => (taken, Some("it has the look of the picked wall".to_owned())),
+        None => match super::wall_presets::remembered_on(editor, plain) {
+            Some((laid, said)) => (laid, Some(said)),
+            None => (plain, None),
+        },
     }
 }
 

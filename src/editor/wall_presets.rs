@@ -360,37 +360,40 @@ fn wall_of_picked(editor: &Editor, base: Wall) -> Result<Wall, String> {
 }
 
 /// The panel: the ready-made and the player's presets, and saving the wall's look.
-pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
-    if !ui.collapsing_header("Wall presets", TreeNodeFlags::empty()) {
+/// With no wall line (`wall` is `None`) a look chosen is the next wall line's.
+pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
+    if !ui.collapsing_header("Wall looks", TreeNodeFlags::DEFAULT_OPEN) {
         return;
     }
     let mut panel = std::mem::take(&mut editor.lines.presets);
     let _wrap = ui.push_text_wrap_pos(0.0);
     super::hint::note(
         ui,
-        "A preset is the whole look of a wall.",
-        "A preset is the whole look of a wall: the layers' heights and the pictures along the wall \
-         (its columns), how each picture lies, the post spacing, the thickness and whether the car \
-         meets it. A picture the stage lacks is added to the stage.",
+        "Choose a look by its picture; the last one chosen starts the next wall line.",
+        "A look is the whole look of a wall: the layers' heights and the pictures along it (its \
+         columns), how each picture lies, the post spacing, the thickness and whether the car \
+         meets it. A picture the stage lacks is added to the stage. The last one chosen starts \
+         the next wall line.",
     );
+    let last = remembered_name();
+    if wall.is_none() {
+        ui.text(format!("Next wall: {}", last.as_deref().unwrap_or("plain")));
+    }
     let mut chosen: Option<Preset> = None;
-    ui.text("Ready-made:");
     let made = built_in();
-    let total = ui.content_region_avail()[0];
     for group in Group::ALL {
-        let mut used = None;
-        for (n, built) in made.iter().enumerate().filter(|(_, b)| b.group == group) {
-            let preset = &built.preset;
-            if used.is_none() {
-                ui.text_disabled(group.label());
-            }
-            let _id = ui.push_id(n as i32);
-            if wrapped_button(ui, &preset.name, &mut used, total) {
-                chosen = Some(preset.clone());
-            }
-            if ui.is_item_hovered() {
-                super::hint::tip(ui, preset.describe());
-            }
+        let members: Vec<&Preset> = made
+            .iter()
+            .filter(|b| b.group == group)
+            .map(|b| &b.preset)
+            .collect();
+        if members.is_empty() {
+            continue;
+        }
+        ui.text_disabled(group.label());
+        let _id = ui.push_id(group.label());
+        if let Some(at) = picture_grid(ui, &members, last.as_deref()) {
+            chosen = Some(members[at].clone());
         }
     }
     ui.separator();
@@ -402,24 +405,29 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     if count == 0 {
         ui.text_disabled("none yet: save the wall's look below.");
     }
+    let mine: Vec<Preset> = panel.loaded().file.presets.clone();
+    {
+        let members: Vec<&Preset> = mine.iter().collect();
+        let _id = ui.push_id("yours");
+        if let Some(at) = picture_grid(ui, &members, last.as_deref()) {
+            chosen = Some(members[at].clone());
+        }
+    }
     let mut ask = false;
-    for at in 0..count {
-        let _id = ui.push_id(1000 + at as i32);
-        let preset = panel.loaded().file.presets[at].clone();
-        if ui.button(&preset.name) {
-            chosen = Some(preset.clone());
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(ui, preset.describe());
-        }
-        ui.same_line();
-        if ui.small_button("Rename") {
-            panel.rename = Some((at, preset.name.clone()));
-        }
-        ui.same_line();
-        if ui.small_button("Delete") {
-            panel.deleting = Some(at);
-            ask = true;
+    if count > 0 && ui.collapsing_header("Rename or delete yours", TreeNodeFlags::empty()) {
+        for (at, preset) in mine.iter().enumerate() {
+            let _id = ui.push_id(1000 + at as i32);
+            let name = preset.name.clone();
+            ui.text(&name);
+            ui.same_line();
+            if ui.small_button("Rename") {
+                panel.rename = Some((at, name.clone()));
+            }
+            ui.same_line();
+            if ui.small_button("Delete") {
+                panel.deleting = Some(at);
+                ask = true;
+            }
         }
     }
     // Opened outside the rows' ids, where the popup is made.
@@ -477,39 +485,41 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
             ui.close_current_popup();
         }
     });
-    ui.separator();
-    ui.text("Save as a new preset:");
-    ui.set_next_item_width(ui.current_font_size() * 10.0);
-    ui.input_text("##new wall preset", &mut panel.name).build();
-    ui.same_line();
-    if ui.button("From this wall") {
-        let did = Preset::of_wall(panel.name.trim(), &wall, &|t| picture_of(editor, t))
-            .and_then(|p| panel.loaded().file.add(p));
-        finish_save(&mut panel, did.map_err(|e| e.0));
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "Keeps the wall line's settings as they are now, with the pattern.",
-        );
-    }
-    ui.same_line();
-    if ui.button("From picked faces") {
-        let did = wall_of_picked(editor, wall)
-            .and_then(|laid| {
-                Preset::of_wall(panel.name.trim(), &laid, &|t| picture_of(editor, t))
-                    .map_err(|e| e.0)
-            })
-            .and_then(|p| panel.loaded().file.add(p).map_err(|e| e.0));
-        finish_save(&mut panel, did);
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "Pick the wall's faces (Move tool): one stack of faces, or up to four stacks side by side \
+    if let Some(wall) = wall {
+        ui.separator();
+        ui.text("Save as a new preset:");
+        ui.set_next_item_width(ui.current_font_size() * 10.0);
+        ui.input_text("##new wall preset", &mut panel.name).build();
+        ui.same_line();
+        if ui.button("From this wall") {
+            let did = Preset::of_wall(panel.name.trim(), &wall, &|t| picture_of(editor, t))
+                .and_then(|p| panel.loaded().file.add(p));
+            finish_save(&mut panel, did.map_err(|e| e.0));
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Keeps the wall line's settings as they are now, with the pattern.",
+            );
+        }
+        ui.same_line();
+        if ui.button("From picked faces") {
+            let did = wall_of_picked(editor, wall)
+                .and_then(|laid| {
+                    Preset::of_wall(panel.name.trim(), &laid, &|t| picture_of(editor, t))
+                        .map_err(|e| e.0)
+                })
+                .and_then(|p| panel.loaded().file.add(p).map_err(|e| e.0));
+            finish_save(&mut panel, did);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Pick the wall's faces (Move tool): one stack of faces, or up to four stacks side by side \
              along the wall for a pattern. The layers, their pictures and how each lies are kept, \
              with the post spacing, thickness and solid of the wall line.",
-        );
+            );
+        }
     }
     if !panel.note.is_empty() {
         ui.text_disabled(&panel.note);
@@ -517,6 +527,11 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     drop(_wrap);
     editor.lines.presets = panel;
     if let Some(preset) = chosen {
+        remember(&preset.name);
+        if wall.is_none() {
+            editor.message = format!("Next wall: {}", preset.name);
+            return;
+        }
         match lay(editor, &preset) {
             Ok(done) => editor.message = done,
             Err(why) => editor.refuse(format!("not changed: {why}")),
@@ -524,18 +539,128 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     }
 }
 
-/// A button on the row being filled (`used` is how much of its `total` width the row has, `None` before
-/// its first button), or on a new row when it does not fit.
-fn wrapped_button(ui: &Ui, label: &str, used: &mut Option<f32>, total: f32) -> bool {
-    let width = ui.calc_text_size(label)[0] + ui.current_font_size();
-    match used {
-        Some(so_far) if *so_far + width <= total => {
-            ui.same_line();
-            *so_far += width;
-        }
-        _ => *used = Some(width),
+/// The name of the look chosen last, for the next wall line to start with.
+static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn remembered_name() -> Option<String> {
+    LAST.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+fn remember(name: &str) {
+    *LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(name.to_owned());
+}
+
+/// `plain` with the look chosen last laid on it, and what to tell about it; `None` when none was
+/// chosen, it is not there any more, or the stage lacks one of its pictures (it is not added
+/// without the player's asking).
+pub(super) fn remembered_on(editor: &Editor, plain: Wall) -> Option<(Wall, String)> {
+    let name = remembered_name()?;
+    let preset = built_in()
+        .into_iter()
+        .map(|b| b.preset)
+        .chain(read().file.presets)
+        .find(|p| p.name == name)?;
+    let table = slot_table(editor);
+    if !preset.missing(&table).is_empty() {
+        return None;
     }
-    ui.button(label)
+    let laid = preset.laid_on(plain, &table).ok()?;
+    Some((laid, format!("it has the look \"{name}\" chosen last")))
+}
+
+/// The room a look's picture takes, in font sizes, and the room round it.
+const CELL_EMS: f32 = 3.6;
+const CELL_GAP_EMS: f32 = 0.5;
+const CHOSEN_RIM: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
+const HOVER_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
+
+/// The looks as rows: the picture of a look (the first column's pictures of its layers piled up,
+/// each as tall as its layer) with its whole name beside it, wrapped to the panel's width. The one
+/// clicked, if any; the look named `last` is rimmed.
+fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usize> {
+    let size = ui.current_font_size();
+    let side = size * CELL_EMS;
+    let gap = size * CELL_GAP_EMS;
+    let total = ui.content_region_avail()[0];
+    let line_height = ui.text_line_height();
+    let mut clicked = None;
+    for (n, preset) in presets.iter().enumerate() {
+        let lines = super::status::wrap(ui, &preset.name, total - side - gap * 2.0);
+        let row_h = side.max(line_height * lines.len() as f32);
+        let pos = ui.cursor_screen_pos();
+        draw_stack(ui, preset, pos, side);
+        ui.set_cursor_screen_pos(pos);
+        let _id = ui.push_id(n as i32);
+        let pressed = ui.invisible_button("##look", [total, row_h]);
+        let hovered = ui.is_item_hovered();
+        let list = ui.get_window_draw_list();
+        let end = [pos[0] + side, pos[1] + side];
+        if last == Some(preset.name.as_str()) {
+            list.add_rect(pos, end, CHOSEN_RIM).thickness(2.0).build();
+        } else if hovered {
+            list.add_rect(pos, end, HOVER_RIM).thickness(1.5).build();
+        }
+        let top = pos[1] + (row_h - line_height * lines.len() as f32) / 2.0;
+        for (k, line) in lines.iter().enumerate() {
+            list.add_text(
+                [pos[0] + side + gap, top + k as f32 * line_height],
+                [0.9, 0.9, 0.9, 1.0],
+                line,
+            );
+        }
+        if hovered {
+            super::hint::tip(ui, format!("{}\n{}", preset.name, preset.describe()));
+        }
+        if pressed {
+            clicked = Some(n);
+        }
+        ui.set_cursor_screen_pos([pos[0], pos[1] + row_h + gap]);
+    }
+    ui.dummy([0.0, 0.0]);
+    clicked
+}
+
+/// A look's picture at `pos`: its layers' first pictures piled up, the top layer at the top.
+fn draw_stack(ui: &Ui, preset: &Preset, pos: [f32; 2], side: f32) {
+    let layers: Vec<&rc2k_core::stage_edit::wall_preset::Layer> = preset
+        .layers
+        .iter()
+        .filter(|l| !l.columns.is_empty())
+        .collect();
+    let total: f32 = layers.iter().map(|l| l.height.max(1) as f32).sum();
+    if total <= 0.0 {
+        return;
+    }
+    let mut y = pos[1];
+    for layer in layers.iter().rev() {
+        let high = side * layer.height.max(1) as f32 / total;
+        let picture = &layer.columns[0];
+        match super::thumbs::look(&picture.texture) {
+            super::thumbs::Look::Ready {
+                page,
+                top_left,
+                bottom_right,
+            } => {
+                ui.set_cursor_screen_pos([pos[0], y]);
+                ui.image_config(page, [side, high])
+                    .uv0(top_left)
+                    .uv1(bottom_right)
+                    .build();
+            }
+            _ => {
+                ui.get_window_draw_list()
+                    .add_rect([pos[0], y], [pos[0] + side, y + high], EMPTY_CELL)
+                    .filled(true)
+                    .build();
+            }
+        }
+        y += high;
+    }
 }
 
 /// A preset made, kept and said, or why not.

@@ -535,6 +535,8 @@ pub struct Editor {
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
     /// beside the buttons until something else is done.
     pub refusal: Option<String>,
+    /// The history of what was said and the refusal on show beside the mouse.
+    pub(super) status: super::status::Status,
     /// The wireframe (Z) is drawn round the camera.
     pub wireframe: bool,
     /// The gaps (V) are drawn in red round the camera.
@@ -811,6 +813,7 @@ impl Editor {
     pub fn refuse(&mut self, why: impl Into<String>) {
         let why = why.into();
         self.message = why.clone();
+        self.status.refused(&why);
         self.refusal = Some(why);
     }
 

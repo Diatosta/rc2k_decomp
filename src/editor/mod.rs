@@ -95,6 +95,8 @@ mod stage_ui;
 #[cfg(debug_ui)]
 mod state;
 #[cfg(debug_ui)]
+mod status;
+#[cfg(debug_ui)]
 mod thumbs;
 #[cfg(debug_ui)]
 mod tool_ui;

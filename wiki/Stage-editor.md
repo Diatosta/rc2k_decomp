@@ -65,8 +65,13 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
   edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
   are taken back one step at a time in the reverse of the order they were made, and done again in that order, whatever
   window has the focus. The status line says what was undone ("undone: ..." / "done again: ...").
-- **The status bar along the bottom**: the last thing said, a refusal in red, "unsaved *" at its right while edits are
-  not saved, and under it the keys of the tool that is up, on one line. At the right of that line, in every tool, the
+- **The status bar along the bottom**: the last thing said (a step's own words stay: the scene being made again after it
+  does not replace them), a refusal in red, "unsaved *" at its right while edits are
+  not saved. A line too long for the bar is cut with dots: hover it for the whole text. A click on it opens the
+  **Messages window**, the last 60 things said, newest first, each with its time of day (refusals in red).
+  A refusal is also shown for four
+  seconds in a box beside the mouse, and when it is about a line (an Apply that is refused) the line's points are ringed
+  in red in the view. Sizes of files saved go to the log, not the line. Under it are the keys of the tool that is up, on one line. At the right of that line, in every tool, the
   **place under the mouse**: its x and z and its **height** in metres (the surface the mouse is over, not a panel); in the Lines
   tool with one point of the road line chosen, also that point's height (marked "fixed" when it is typed), the road's width
   there, how far along the road it is and its sidewalks.
@@ -113,7 +118,7 @@ In the game's menus choose Options, then "advanced": the first page's last row i
 editor have no such row). Enter (or the left or right key, or a tap) shows
 the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
 game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
-stages the mods in force have (`Flat (sample)`: the stage and its mod), then "new stage". The up and down keys, the
+stages the mods in force have (`Flat (sample)`: the stage and its mod), then the targets the mods' editor modes have in their folders (`wales_fwd - Connected rally joins`: the mode and the target of its document, one for each file of the document's folder; a mod in an archive has none here, its own menus open them), then "new stage". A target opens the editor on that mode as the mods page does. The up and down keys, the
 pad's stick and the mouse move the highlight; the page between the arrows (`2/3`: the page and how many
 there are, and no more pages than the stages need) turns with the left and right keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
 leaves the list without opening it. The list opens on the page of the stage chosen last. The stage loads as for a
@@ -468,10 +473,10 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   picture above it (up to four layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
   layers standing on it or under it (a canopy that leans over is not copied).
-- **Wall presets and columns.** A **Wall presets** section at the top of a wall's panel lays a whole look on the wall line in one click.
-  *Ready-made* are the game's own, grouped by what they look like: **Fences** (Wooden fence, Wire fence), **Stone walls** (Stone wall, Stone wall
-  block), **Hedges** (Hedge, Hedge low, Hedge mixed, Hedge block) and **Tree walls** (Pine wall, Pine wall dense, Spruce wall, Spruce wall low,
-  Spruce wall white foot, Tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
+- **Wall presets and columns.** A **Wall looks** section at the top of a wall's panel (open at first) lays a whole look on the wall line in one click.
+  Each look is a row: a **picture** (the first column's pictures of its layers piled up, as tall as the layers are) with its whole name beside it; hover for the layers, columns and post spacing, click to lay it. With no wall line yet (new lines are walls) the section is there too, under "No lines yet.": a look chosen then is the next wall line's ("Next wall: ..."). The look chosen last has a yellow rim and **starts the next wall line** (kept while the program runs; skipped when the stage lacks one of its pictures, which only a click adds). The settings by hand (Make it, pictures, height, columns, thickness, snap) are under **Customise the wall**, closed at first. *Ready-made* are the game's own, grouped by what they look like: **Fences** (Wooden fence, Wire fence), **Stone walls** (Stone wall, Stone wall
+  block), **Hedges** (hedge, low hedge, mixed hedge, hedge block) and **Tree walls** (pine wall, dense pine wall, spruce wall, low spruce wall,
+  spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
   give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
   thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block. *Yours* are the looks you saved: type a name and press
   **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
@@ -891,7 +896,7 @@ or opened again in the editor (the stage choice lists the stages of the mods aft
 `mod:name (41)`). The files are part of the mod's fingerprint: a replay made on the stage says so, and the replay checker
 names the stage.
 
-**Making one.** Choose "new stage" in the list of stages ([Opening it](#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the Item panel's form open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form, "New stage of a mod from this one", is in the Item panel of any stage of the game opened from the list, to make a copy of it:
+**Making one.** Choose "new stage" in the list of stages ([Opening it](#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the form (a window of its own, "New stage of a mod") open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form is opened by the shelf's "New stage..." button (under the Mod field) and by the Item panel's "New stage of a mod from this one..." button on any stage of the game opened from the list, to make a copy of it. It is a window of its own with each label beside its field. When the stage is made, the form closes, the camera stands behind the car (not where it was in the old stage), the Lines tool is up and the status line says to draw the road:
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
