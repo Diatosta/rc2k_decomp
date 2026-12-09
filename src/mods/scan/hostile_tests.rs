@@ -6,6 +6,7 @@ use super::tests::{manifest, pcx_head, scratch, write, zip_of};
 use super::*;
 
 /// What a file outside the mods folder holds.
+#[cfg(unix)]
 const SECRET: &[u8] = b"kept from mods";
 
 /// A file of a play-deciding kind (held in memory whole to be fingerprinted).
