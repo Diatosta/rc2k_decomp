@@ -288,6 +288,9 @@ pub struct TextureInfo {
     /// The two dwords the course record keeps the picture's own place in (its 49th to 56th bytes;
     /// 0 in the game's own records, which repeat their whole texture page).
     pub place: [u32; 2],
+    /// The course record's 57th to 60th bytes: bit 0 set, the picture repeats mirrored (each copy
+    /// flipped against its neighbour); 0 in the game's own records.
+    pub mirror: u32,
 }
 
 /// A texture's record from its kind (`dword(offset)`, `byte(offset)` read the kind's record in
@@ -303,6 +306,7 @@ pub fn texture_info(
     let bytes = [byte(0x24), byte(0x25), byte(0x26)];
     let first = [dword(0), dword(4), dword(8), dword(0xC)];
     let place = [dword(0x30), dword(0x34)];
+    let mirror = dword(0x38);
     TextureInfo {
         first,
         values,
@@ -312,6 +316,7 @@ pub fn texture_info(
         marked: group | 0x8000_0000,
         bytes,
         place,
+        mirror,
     }
 }
 

@@ -205,7 +205,12 @@ pub struct TextureInfo {
     /// The picture's own place: the two dwords of the record that hold the least and the most of u
     /// (u16 each), then of v; 0 for a picture that repeats its whole page.
     pub place: [u32; 2],
+    /// The picture repeats mirrored in its place (each copy flipped against its neighbour).
+    pub mirrored: bool,
 }
+
+/// The bit of a record's dword at byte `0x38` that asks for the mirrored repeat.
+pub const MIRRORED_REPEAT: u32 = 1;
 
 /// What `texture_coordinates` works out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,9 +237,15 @@ impl Window {
     /// The window from a record's two place dwords (the least and the most of u as a u16 each, then
     /// of v, 8.8 pixels), for a texture whose size word is `size`: the coordinates of a picture of
     /// the sizes 0x190 .. 0x31F run twice as far, unless they come from the world
-    /// (`from_world`). `None` for a record with no place of its own: the most is not above the least
+    /// (`from_world`); `mirrored` marks the window for the mirrored repeat
+    /// (`draw_calls::texture_window::MIRROR_BIT`). `None` for a record with no place of its own: the most is not above the least
     /// on both axes.
-    pub fn of_place(place: [u32; 2], size: u32, from_world: bool) -> Option<Window> {
+    pub fn of_place(
+        place: [u32; 2],
+        size: u32,
+        from_world: bool,
+        mirrored: bool,
+    ) -> Option<Window> {
         let half = |word: u32, n: u32| (word >> (16 * n)) & 0xFFFF;
         let (u0, v0) = (half(place[0], 0), half(place[0], 1));
         let (u1, v1) = (half(place[1], 0), half(place[1], 1));
@@ -247,9 +258,11 @@ impl Window {
             1.0 / 65536.0
         };
         let at = |n: u32| n as f32 * scale;
-        Some(Window(
-            [at(u0), at(v0), at(u1 + 1), at(v1 + 1)].map(f32::to_bits),
-        ))
+        let mut bits = [at(u0), at(v0), at(u1 + 1), at(v1 + 1)].map(f32::to_bits);
+        if mirrored {
+            bits[2] |= crate::draw_calls::texture_window::MIRROR_BIT;
+        }
+        Some(Window(bits))
     }
 }
 
@@ -289,7 +302,7 @@ pub fn texture_coordinates(
         mapping: info.mapping as i32 as u32,
         plain: info.mapping == 0,
         uv,
-        window: Window::of_place(info.place, info.size, info.mapping > 0),
+        window: Window::of_place(info.place, info.size, info.mapping > 0, info.mirrored),
     }
 }
 
@@ -697,6 +710,7 @@ mod tests {
                 size: 0x200,
                 mapping: 0,
                 place: [0; 2],
+                mirrored: false,
             },
             pairs,
             |_| unreachable!(),
@@ -711,6 +725,7 @@ mod tests {
                 size: 0x100,
                 mapping: -1,
                 place: [0; 2],
+                mirrored: false,
             },
             pairs,
             |_| unreachable!(),
@@ -721,6 +736,7 @@ mod tests {
                 size: 0x100,
                 mapping: 5,
                 place: [0; 2],
+                mirrored: false,
             },
             pairs,
             |k| (0x0100_0000 * k as u32 + 0x0080_0001, 0x10 + k as u32),
@@ -739,6 +755,7 @@ mod tests {
             size,
             mapping,
             place,
+            mirrored: false,
         };
         let c = texture_coordinates(info(0x100, 0), [(0, 0); 4], |_| unreachable!());
         assert_eq!(
@@ -762,6 +779,7 @@ mod tests {
             size: 0x100,
             mapping: 0,
             place: [0; 2],
+            mirrored: false,
         };
         assert_eq!(
             texture_coordinates(plain, [(0, 0); 4], |_| unreachable!()).window,

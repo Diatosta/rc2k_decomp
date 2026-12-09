@@ -65,7 +65,7 @@
     remote.py editorput TEXTURE          the texture put on the selected faces (as a click on it in the browser)
     remote.py editoraddpicture FILE      a picture file added to the stage as a texture (like the browser's button; made like the texture chosen last)
     remote.py editorchoose KIND          a texture of the game chosen by its kind, as a click on it in the list (added to the course's table first when it lacks it)
-    remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, shift-left/right/up/down)
+    remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, mirror, shift-left/right/up/down)
     remote.py editorinfo                 the editor's camera, tool, mode, picks and message
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
