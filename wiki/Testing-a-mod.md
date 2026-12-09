@@ -175,6 +175,10 @@ Put the mod in the copy's `mods` folder before `start`, or add it through the pa
   adds. The checks and the question of a replaced id are the page's own.
 - Drive the page with the keys: `remote.py press` / `key` to go to the row and choose it.
 
+A build with the feature `remote` does not show the game's message boxes (a script waits for no key): a
+notice, a program's `ShowMessage` among them, is only the log line `notice: <text>`. Start it with
+`RC2K_ERROR_DIALOG=1` to have the boxes drawn (a key then closes each).
+
 `RC2K_REMOTE_HOME` moves the copy's folder. A held race (`RC2K_HELD_RACE`, [Testing](Testing#held-races)) makes a race
 repeatable, so two runs with a mod on and off can be compared.
 
