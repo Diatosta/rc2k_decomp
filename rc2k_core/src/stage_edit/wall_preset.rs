@@ -211,8 +211,13 @@ impl Preset {
             ));
         }
         for picture in self.pictures() {
-            if picture.kind() == Some(0) {
-                return bad("texture 0 is no picture".to_owned());
+            if let Some(kind) = picture.kind()
+                && !crate::race::extended_course::texture_kind_is_game(kind)
+            {
+                return bad(format!(
+                    "game:{kind} is not a picture of the game (the kinds are 1 to {})",
+                    crate::race::extended_course::LAST_GAME_KIND
+                ));
             }
             if picture.order >= ORDERS {
                 return bad(format!(
@@ -837,6 +842,20 @@ mod tests {
             &[3000, 2000],
             &[&[100, 200], &[101, 201]],
         )
+    }
+
+    /// A preset from other hands may name only pictures the game has: no kind with the mark of
+    /// an added asset, none past the game's pictures.
+    #[test]
+    fn a_preset_naming_a_kind_the_game_does_not_have_is_refused() {
+        for kind in [0, 0x8000_0001, 4_000_000_000] {
+            let bad = game_wall("Bad", 8000, &[3000], &[&[kind]]);
+            let why = bad.check().unwrap_err().0;
+            assert!(
+                why.contains(&format!("game:{kind} is not a picture")),
+                "{why}"
+            );
+        }
     }
 
     #[test]

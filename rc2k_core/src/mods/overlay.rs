@@ -44,19 +44,29 @@ impl std::fmt::Display for BadPath {
     }
 }
 
+/// Windows' device names that are whole words: the console, the printer, the auxiliary device,
+/// the null device, and the console's input and output.
+const DEVICE_WORDS: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
+
+/// Windows' device names that take a digit after them (`com0` to `com9`, `lpt0` to `lpt9`).
+const NUMBERED_DEVICES: [&str; 2] = ["com", "lpt"];
+
 /// Whether a file name (or a folder's) is one of Windows' device names, with or without an
 /// extension (`con`, `nul.txt`, `COM1`): writing such a file there writes to the device.
+/// Windows drops the spaces between the name and the dot when it looks for a device, so
+/// `con .txt` is one too.
 pub fn is_device_name(part: &str) -> bool {
     let stem = part
         .split('.')
         .next()
         .unwrap_or_default()
+        .trim_end_matches(' ')
         .to_ascii_lowercase();
-    match stem.as_bytes() {
-        b"con" | b"prn" | b"aux" | b"nul" => true,
-        [b'c', b'o', b'm', n] | [b'l', b'p', b't', n] => (b'1'..=b'9').contains(n),
-        _ => false,
-    }
+    DEVICE_WORDS.contains(&stem.as_str())
+        || NUMBERED_DEVICES.iter().any(|device| {
+            stem.strip_prefix(device)
+                .is_some_and(|rest| matches!(rest.as_bytes(), [b'0'..=b'9']))
+        })
 }
 
 /// The name a path is looked up by: ASCII lower case, `/` for `\`. `None` for a name with
@@ -288,16 +298,17 @@ mod tests {
             "files\\com1.pcx",
             "files/Lpt9",
             "prn.a.b",
+            "files/con .txt",
+            "files/nul  .x",
+            "files/CONIN$",
+            "files/conout$.txt",
+            "files/com0",
+            "files/lpt0.pcx",
+            "aux .a",
         ] {
             assert_eq!(key(bad.as_bytes()), None, "{bad}");
         }
-        for good in [
-            "files/com0",
-            "files/com10",
-            "files/console.pcx",
-            "files/xcon",
-            "com",
-        ] {
+        for good in ["files/com10", "files/console.pcx", "files/xcon", "com"] {
             assert!(key(good.as_bytes()).is_some(), "{good}");
         }
     }

@@ -84,11 +84,17 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
   is off ([Mods in play](Mods-in-play#the-games-own-records)).
 - A picture's `.png` beside its `.pcx` (the big picture) is checked as a screen's PNG is when the mod is found: 8 bits
   a channel, no alpha, not interlaced, at most 800 x 600.
-- A big picture may be as large as 16384 x 16384, and what the PC can hold is up to the PC. When it cannot be held (the
-  memory for its pixels cannot be had, the graphics card's textures are smaller than the picture, or the memory the game
-  may use for big pictures is full), the game does not stop and does not draw it white: it draws its own smaller copy of
+- A big picture may be as large as 16384 x 16384 (268 435 456 pixels), and what the PC can hold is up to the PC. Where
+  the game's own picture sits in the corner of a larger texture (a dial of 128 x 128 in a texture of 256 x 256), the big
+  picture is drawn on a page as much larger than itself as the texture is than the game's picture, and it is that page
+  that has the limit: a file whose page would be more is not used (the game's picture is loaded as always) and the
+  notice says so. When a picture cannot be held (the
+  memory for its pixels cannot be had, the graphics card's textures are smaller than the picture, the memory the game
+  may use for big pictures is full, or the file is no longer of the size it had when the game looked at it), the game
+  does not stop and does not draw it white: it draws its own smaller copy of
   the picture and shows a notice once that names the mod, the picture and the reason, so that the mod can be switched
-  off in the mods menu or its picture made smaller.
+  off in the mods menu or its picture made smaller. A mod gets at most three such notices in a run and then one that
+  says the rest are listed in the program's log (`rc2k.log`) only.
 
 ## In the editor
 

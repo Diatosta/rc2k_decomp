@@ -80,7 +80,7 @@ pub fn find_end(tail: &[u8], archive_len: u64) -> Result<End, String> {
     // comment of another one (and says where a directory lies elsewhere) does not.
     let record_at = archive_len
         .checked_sub((tail.len() - at) as u64)
-        .ok_or_else(|| bad("shorter than its own end"))?;
+        .ok_or_else(|| bad("its end record is longer than the archive is said to be"))?;
     if u64::from(from) + u64::from(len) != record_at {
         return Err(bad("its directory does not end at its end record"));
     }
@@ -491,6 +491,14 @@ mod tests {
         assert!(find_end(&empty, empty.len() as u64).is_ok());
         let why = find_end(&empty, empty.len() as u64 - 1).unwrap_err();
         assert!(why.contains("shorter"), "{why}");
+    }
+
+    #[test]
+    fn a_tail_longer_than_the_archive_is_said_to_be_is_refused() {
+        let empty = build(&[], 0, b"");
+        assert!(find_end(&empty, empty.len() as u64).is_ok());
+        let why = find_end(&empty, 0).unwrap_err();
+        assert!(why.contains("longer than the archive"), "{why}");
     }
 
     #[test]

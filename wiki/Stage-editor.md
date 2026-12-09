@@ -484,7 +484,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred) and `solid` (true) may be left out, and
   `stands` other than centred and `top` are taken only with a thickness. A name is at most 40 characters, with no space at its start or end;
   the layers together are less than 20000 millimetres high; the file holds at most 256 presets and 1 MB.
-  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` with an optional `order` (0 to 7, 0 when left
+  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` (a texture kind of the game's own, 1 to 63999; any other number refuses the file) with an optional `order` (0 to 7, 0 when left
   out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that
   cannot be read (not this format, an unknown key, a name twice, a spacing, thickness, height or order out of range, a texture that is no texture) is left
   as it is and said in the panel with the reason, and nothing is written over it. The wall line's own settings in `lines.toml` hold the
@@ -627,7 +627,7 @@ height inside a junction that is not the other road's, when a road **runs along*
 preview shows the whole stage's roads together. What was done by hand on the stage is kept across Apply as it is for one road.
 
 Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). The road between the first and last
-point is 64 m to 32 km long. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
+point is 64 m to 32 km long; a secondary road is at most 32 km long too, and all the roads of a stage together at most 64 km. Applying is refused, naming the line and the place, when the line **bends with a radius smaller than the road's half
 width plus its verge (about 10 m for the defaults)**, when it **comes within about twice that of another part of itself** (a hairpin's two arms need
 about 20 m between them, a crossing is refused), when the splits would be more than the game's timed places allow, when the route is wider than the
 map's 19 km, or when the course would hold more faces than the game does. A stage has one **main road** and any number of **secondary roads** (below). Road lines are only for stages made with New

@@ -1368,12 +1368,28 @@ fn preps_of(roads: &[(&Line, Road)]) -> Result<Vec<Prep>, EditError> {
             }
         }
     }
-    roads
+    let preps: Vec<Prep> = roads
         .iter()
         .enumerate()
         .map(|(k, (_, road))| Prep::new(&lines[k], road))
-        .collect()
+        .collect::<Result<_, _>>()?;
+    // Where roads meet is looked for along every road against every other: the work grows with
+    // the square of the roads' whole length, so that length has a most of its own.
+    let whole: f64 = preps.iter().map(|p| p.length).sum();
+    if whole > MOST_ROADS_LENGTH {
+        return Err(EditError::new(format!(
+            "the stage's roads are {whole:.0} m long together: the most is {MOST_ROADS_LENGTH:.0} m (shorten or take away secondary roads)"
+        )));
+    }
+    Ok(preps)
 }
+
+/// The longest a road may be, in metres: the main road's most, and a secondary road's too.
+pub const MOST_ROAD_LENGTH: f64 = MOST_SPAN as f64 * CHECKPOINT_STEP;
+
+/// The most metres of road a stage's roads may be together: the longest main road and as much
+/// again of secondary roads.
+pub const MOST_ROADS_LENGTH: f64 = 2.0 * MOST_ROAD_LENGTH;
 
 impl Prep {
     pub(super) fn new(line: &Line, road: &Road) -> Result<Self, EditError> {
@@ -1402,6 +1418,13 @@ impl Prep {
             .collect();
         let centre = Centre::of(&points)
             .ok_or_else(|| EditError::new(format!("{label}: its points are all in one place")))?;
+        // Before anything is worked out a metre at a time along the road.
+        if centre.total > MOST_ROAD_LENGTH {
+            return Err(EditError::new(format!(
+                "{label} is {:.0} m long: a road is at most {MOST_ROAD_LENGTH:.0} m",
+                centre.total
+            )));
+        }
         if let Some(m) = centre.mitres.iter().find(|m| m.turn > MOST_MITRE_TURN) {
             return Err(EditError::new(format!(
                 "{label}: the square corner {:.0} m along it turns {:.0} degrees, the most is {:.0}",
@@ -3002,6 +3025,46 @@ mod tests {
         );
         let long = line(&[(0, 0), (20_000, 0)]);
         assert!(build(&long, &settings()).is_err());
+    }
+
+    /// A secondary road as long as its points allow is refused before it is walked a metre at
+    /// a time, and so are roads that are too long together.
+    #[test]
+    fn secondary_roads_too_long_are_refused_at_once() {
+        let side_of = |id: u32, points: &[(i32, i32)]| {
+            let mut side = line(points);
+            if let Spec::Road(r) = &mut side.spec {
+                r.main = false;
+            }
+            side.id = id;
+            side
+        };
+        let mut secondary = settings();
+        secondary.main = false;
+        let main = line(&[(0, 0), (2100, 0)]);
+        let long = side_of(2, &[(300, -49_000), (300, -30), (300, 49_000)]);
+        let started = std::time::Instant::now();
+        let why = build_stage(&[(&main, settings()), (&long, secondary)])
+            .map(|_| ())
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("a road is at most 32000 m"), "{why}");
+        let main = line(&[(0, 0), (30_000, 0)]);
+        let first = side_of(2, &[(-40_000, 5_000), (-40_000, 25_000)]);
+        let second = side_of(3, &[(-45_000, 5_000), (-45_000, 25_000)]);
+        let why = build_stage(&[
+            (&main, settings()),
+            (&first, secondary),
+            (&second, secondary),
+        ])
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+        assert!(why.contains("70000 m long together"), "{why}");
+        assert!(
+            started.elapsed().as_secs() < 5,
+            "the refusals took too long"
+        );
     }
 
     #[test]

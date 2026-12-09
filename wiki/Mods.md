@@ -140,7 +140,8 @@ A refused mod is switched off whole; none of its files is used. The reason is in
 the page: [Why a mod is refused](Mod-refusals) lists them.
 
 A mod whose big picture cannot be held (not enough memory, or a picture bigger than the graphics card's textures) is not
-refused: the game draws its own copy of that picture and shows a notice once, naming the mod and the picture, so that you
+refused: the game draws its own copy of that picture and shows a notice once, naming the mod and the picture (at most
+three notices a mod, then one saying the rest are in the program's log), so that you
 can switch the mod off on this page ([Adding models and pictures](Adding-models-and-pictures)).
 
 ## Records, replays, saved games, network games

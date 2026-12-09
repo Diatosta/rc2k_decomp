@@ -165,17 +165,53 @@ fn looks_files(keys: &[(&String, &String)], read: &mut Read<'_>) -> Result<(), S
     Ok(())
 }
 
-/// `files`' bytes of the files that decide play, read by `read`.
+/// The most bytes of play data (the files held in memory to fingerprint: those that decide
+/// play, a variant's among them) a mod may have. Pictures, sounds and films are never held.
+pub const MOST_PLAY_BYTES: u64 = 256 << 20;
+
+/// What is left of the bytes of play data a mod may have, as its files are read: a file is
+/// asked for only as far as what is left, so no file is held past the most, whatever folder
+/// it is in.
+struct PlayBudget {
+    most: u64,
+    left: u64,
+}
+
+impl PlayBudget {
+    fn new(most: u64) -> Self {
+        Self { most, left: most }
+    }
+
+    /// The whole file at `path`, taken out of what is left; refused when the mod's play data
+    /// would be more than the most.
+    fn read(&mut self, path: &str, read: &mut Read<'_>) -> Result<Vec<u8>, String> {
+        // One byte past what is left tells a file that is too long without holding it.
+        let ask = usize::try_from(self.left.saturating_add(1)).unwrap_or(usize::MAX);
+        let bytes =
+            read(path, Some(ask)).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
+        match self.left.checked_sub(bytes.len() as u64) {
+            Some(left) => {
+                self.left = left;
+                Ok(bytes)
+            }
+            None => Err(format!(
+                "its files that decide play hold more than {} MB (reached at {path})",
+                self.most >> 20
+            )),
+        }
+    }
+}
+
+/// `files`' bytes of the files that decide play, read by `read` within `budget`.
 fn behaviour_files(
     keys: &[(&String, &String)],
     read: &mut Read<'_>,
+    budget: &mut PlayBudget,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut out = Vec::new();
     for (path, key) in keys {
         if Area::of(key).changes_play() {
-            let bytes =
-                read(path, None).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
-            out.push(((*key).clone(), bytes));
+            out.push(((*key).clone(), budget.read(path, read)?));
         }
     }
     Ok(out)
@@ -249,7 +285,8 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
             None => own.push((path, key)),
         }
     }
-    let behaviour = behaviour_files(&own, read)?;
+    let mut budget = PlayBudget::new(MOST_PLAY_BYTES);
+    let behaviour = behaviour_files(&own, read, &mut budget)?;
     // An interface program only draws and offers menus: it is no play data, so it is not hashed.
     let interface_files: Vec<String> = manifest
         .programs
@@ -282,6 +319,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         &in_variants,
         (base_fingerprint, base_race),
         read,
+        &mut budget,
     )?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
     let rallies = rallies_of(&manifest.id, &behaviour, &stages, &manifest.settings)?;
@@ -398,6 +436,7 @@ fn with_variants(
     in_variants: &[(&String, &String, VariantFile)],
     (base, base_race): (Fingerprint, Fingerprint),
     read: &mut Read<'_>,
+    budget: &mut PlayBudget,
 ) -> Result<(Fingerprint, Fingerprint), String> {
     let mut counted: Vec<Vec<(&str, Vec<u8>)>> = vec![Vec::new(); manifest.variants.len()];
     for (path, _, file) in in_variants {
@@ -410,9 +449,7 @@ fn with_variants(
             if let Some(def) = manifest.settings.iter_mut().find(|d| d.id == *setting) {
                 def.changes_play = true;
             }
-            let bytes =
-                read(path, None).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
-            counted[file.variant].push((&file.key, bytes));
+            counted[file.variant].push((&file.key, budget.read(path, read)?));
         }
     }
     let fold = |base: Fingerprint, race: bool| {
@@ -802,7 +839,9 @@ mod tests {
         });
         assert!(result.is_ok(), "{result:?}");
         assert!(asked.contains(&("files/a/tx1.pcx".to_owned(), Some(0x80))));
-        assert!(asked.contains(&("srclvls/level05/cdat00c".to_owned(), None)));
+        // A file that decides play is asked for whole, as far as a mod's play data may go.
+        let whole = Some(MOST_PLAY_BYTES as usize + 1);
+        assert!(asked.contains(&("srclvls/level05/cdat00c".to_owned(), whole)));
     }
 
     #[test]
@@ -915,6 +954,31 @@ mod tests {
         )
         .unwrap();
         assert!(!looks.manifest.settings[0].changes_play);
+    }
+
+    /// The files that decide play are read only as far as the bytes a mod may have of them,
+    /// those of a variant's folder too: the file that goes past is refused and never held whole.
+    #[test]
+    fn play_data_past_the_most_is_refused_whatever_folder_it_is_in() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let mut read = |path: &str, head: Option<usize>| {
+            asked.borrow_mut().push(head);
+            let len: usize = if path.starts_with("v/") { 900 } else { 60 };
+            Ok(vec![0u8; len.min(head.unwrap_or(usize::MAX))])
+        };
+        let mut budget = PlayBudget::new(100);
+        assert_eq!(budget.read("srclvls/a", &mut read).map(|b| b.len()), Ok(60));
+        let why = budget
+            .read("v/night/files/a/big.ro3", &mut read)
+            .unwrap_err();
+        assert!(
+            why.contains("decide play") && why.contains("big.ro3"),
+            "{why}"
+        );
+        // Never the whole file: one byte past what was left.
+        assert_eq!(*asked.borrow(), [Some(101), Some(41)]);
+        let mut exact = PlayBudget::new(60);
+        assert!(exact.read("srclvls/a", &mut read).is_ok());
     }
 
     #[test]

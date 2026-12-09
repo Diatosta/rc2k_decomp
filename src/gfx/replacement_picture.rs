@@ -110,8 +110,11 @@ pub fn replacement_for(
         Place::Archived(bytes) => {
             Replacement::in_memory(bytes, copy.size, picture_size, texture_size, mask)
         }
-    }
-    .named(mod_label(&path));
+    };
+    let replacement = match replacement {
+        Ok(replacement) => replacement.named(mod_label(&path)),
+        Err(why) => return damaged(&path, why.0),
+    };
     let bigger = is_bigger(replacement.width, replacement.height, texture_size);
     if bigger {
         crate::program_log::log(&format!(
@@ -270,13 +273,7 @@ fn damaged(path: &[u8], why: &str) -> Result<Option<Replaced>, Refused> {
     crate::program_log::log(&format!("gfx: the picture {name} cannot be used: {why}"));
     match mod_label(path) {
         // A mod's picture: the notice names the mod, so that the player can switch it off.
-        Some(label) => crate::error_dialog::notice_once(
-            &label,
-            &crate::error_dialog::text_with(
-                rc2k_core::strings::own::id::MOD_PICTURE_LOST,
-                &rc2k_core::gfx::picture_loss::detail(&label, why),
-            ),
-        ),
+        Some(label) => crate::error_dialog::notice_picture_lost(&label, why),
         None => crate::error_dialog::notice_once(
             &name,
             &crate::error_dialog::text_with(rc2k_core::strings::own::id::BAD_PICTURE, &name),

@@ -116,8 +116,9 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
   `CHANGE_COURSE` (4), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
-  keys F1, F9 to F12; the letters W A S D Q E C M R T N G H X Y Z with no modifier but Shift; the digits 1 to 3;
-  Ctrl+S, Z, Y, W and F; Alt+H. A key on one of them, or on two specs of one mode, refuses the program.
+  keys F1, F9 to F12; the letters W A S D Q E C M R T N G H X Y Z V B O with no modifier but Shift; the digits 1 to 5;
+  Ctrl+S, Z, Y, W, F and T; Alt+H. (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
+  it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
 ### Host edits
 
@@ -541,10 +542,10 @@ entries) and `--features interface` is the mode that offers the entries. Its mod
 
 | Kind | Number | Command | Does |
 | --- | --- | --- | --- |
-| Hide | 10 | key 4 | Takes the picked faces away |
-| Texture | 11 | key 5 | Gives them a texture |
-| Lift | 12 | key 6 | Lifts them by 1.5 m |
-| Quad | 13 | key 7 | Adds a quad at the picked corner |
+| Hide | 10 | key 6 | Takes the picked faces away |
+| Texture | 11 | key 7 | Gives them a texture |
+| Lift | 12 | key 8 | Lifts them by 1.5 m |
+| Quad | 13 | key 9 | Adds a quad at the picked corner |
 
 Its builder reads the input with `EditorBuildIn::parse`: with `base` set it is the second phase and applies the entries
 to that output, else it is the first phase. The game's test `src/programs/rebuild_test.rs` runs it against an install of

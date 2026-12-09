@@ -350,8 +350,9 @@ fn write_model(id: &str, wanted: &Overrides) -> Result<(), String> {
     let (mod_id, name) = id.split_once('/').ok_or("an id without a slash")?;
     let opened = super::save::open_mod(mod_id)?;
     let path = opened.folder.join(FILE);
-    // Measured before it is read: the mod's file is its author's, and may be of any size.
-    let text = super::save::read_text_limited(&path, rc2k_core::mods::MOST_TEXT_BYTES as u64)
+    // Measured before it is read: the file is the mod author's.
+    let most = rc2k_core::mods::MOST_TEXT_BYTES as u64;
+    let text = super::save::read_text_limited(&path, most)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let written = rc2k_core::mods::added::set_model_props(&text, name, wanted)?;
     write_beside(&path, &written)?;

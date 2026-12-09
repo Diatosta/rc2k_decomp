@@ -124,6 +124,18 @@ impl Gpu {
     /// and room in the budget); each noted drawn in this part.
     pub(super) fn bring_bigs_up(&mut self, batches: &Batches) {
         self.flushes += 1;
+        // Every big picture of this part is noted as drawn before any other is brought up: room
+        // made for one must never take a picture that a later texture of the same part draws.
+        for (note, class) in batches.textures.iter().zip(&batches.texture_classes) {
+            if matches!(class, crate::render::batches::ArrayClass::Big { .. })
+                && let Some(up) = self
+                    .bigs
+                    .get_mut(&note.pixels)
+                    .and_then(|state| state.up.as_mut())
+            {
+                up.used = self.flushes;
+            }
+        }
         let mut sent = 0u64;
         for (note, class) in batches.textures.iter().zip(&batches.texture_classes) {
             if !matches!(class, crate::render::batches::ArrayClass::Big { .. }) {
@@ -132,11 +144,7 @@ impl Gpu {
             let Some(state) = self.bigs.get_mut(&note.pixels) else {
                 continue;
             };
-            if let Some(up) = &mut state.up {
-                up.used = self.flushes;
-                continue;
-            }
-            if state.fallen {
+            if state.up.is_some() || state.fallen {
                 continue;
             }
             self.bring_up(note, &mut sent);
