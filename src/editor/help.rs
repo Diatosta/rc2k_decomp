@@ -177,7 +177,7 @@ const TOPICS: [Topic; 20] = [
                 "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall) or a row of objects along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges where the line runs along them (nothing is cut; with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall follows the edges between points), by cutting the ground faces it crosses elsewhere.",
             ),
             Block::Bullets(&[
-                "The Item panel's \"New lines are\" chooses what the next click starts: walls, poles or the road.",
+                "The Item panel's \"The next click starts\" chooses what the next click starts: walls, poles or the road.",
                 "A click on any line's point or curve, or its name in the list, chooses that line.",
                 "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
                 "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",

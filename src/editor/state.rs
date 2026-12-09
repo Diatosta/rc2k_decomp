@@ -217,7 +217,10 @@ pub struct Camera {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub face: u32,
+    /// What the face is, in words.
     pub lines: Vec<String>,
+    /// The bytes behind it (type, textures, switches), for a second, dim line.
+    pub details: Vec<String>,
 }
 
 /// What the editor's edits are saved as.

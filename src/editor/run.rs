@@ -1122,6 +1122,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         Vec::new()
     };
     let class = classify(&editor.image, face, surface_kinds.first().copied());
+    let mut details = Vec::new();
     let mut lines = vec![format!(
         "Stage {}, face {face_number}: {}{}",
         editor.stage,
@@ -1144,21 +1145,6 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         if bits & switch::WET != 0 {
             how.push("wet surface (grip)");
         }
-        lines.push(format!(
-            "Type byte {}, texture {}{}, switches {bits:#06x}{}",
-            face[0],
-            texture_of(face),
-            if second_texture_of(face) != 0 {
-                format!(" and {} over it", second_texture_of(face))
-            } else {
-                String::new()
-            },
-            if how.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", how.join(", "))
-            }
-        ));
         let names: Vec<&str> = surface_kinds.iter().map(|&k| surface_name(k)).collect();
         lines.push(format!(
             "Surface: {}; {}",
@@ -1175,8 +1161,23 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
                 )
             )
         ));
+        if !how.is_empty() {
+            let mut words = how.join(", ");
+            words[..1].make_ascii_uppercase();
+            lines.push(words);
+        }
+        details.push(format!(
+            "Type byte {}, texture {}{}, switches {bits:#06x}",
+            face[0],
+            texture_of(face),
+            if second_texture_of(face) != 0 {
+                format!(" and {} over it", second_texture_of(face))
+            } else {
+                String::new()
+            },
+        ));
     } else {
-        lines.push(format!("Type byte {}, kind {}", face[0], face[1]));
+        details.push(format!("Type byte {}, kind {}", face[0], face[1]));
         lines.push(
             if rc2k_core::stage_edit::edits::can_remove(face) {
                 "An object: it can be moved (its point) and taken away."
@@ -1196,6 +1197,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     Some(Facts {
         face: face_number,
         lines,
+        details,
     })
 }
 

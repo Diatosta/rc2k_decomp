@@ -478,7 +478,7 @@ fn source_words(editor: &Editor, face: u32, kind: u32) -> String {
     }
     match program.origin_of(face) {
         Some((label, number)) => {
-            format!("Source: picture {picture:04} of {label} (the face is its face {number})")
+            format!("Source: picture {picture:04}; {label} (its face {number})")
         }
         None => {
             format!("Source: picture {picture:04}, a game picture (the face's source is not known)")
@@ -692,9 +692,12 @@ enum Click {
 fn grid(ui: &Ui, editor: &mut Editor, b: &mut Browser, table: &[u32]) {
     b.refresh_shown();
     ui.text(format!(
-        "{} of {} texture(s)",
+        "{} of {}",
         b.shown.len(),
-        b.catalogue.as_ref().map_or(0, |c| c.entries.len())
+        super::words::count(
+            b.catalogue.as_ref().map_or(0, |c| c.entries.len()),
+            "texture"
+        )
     ));
     let scale = ui.current_font_size() / 13.0;
     let side = b.side * scale;
@@ -1170,8 +1173,11 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
         return;
     }
     ui.text(format!(
-        "{} texture(s) in the stage's table ({} past the first {})",
-        editor.texture_table().iter().filter(|&&k| k != 0).count(),
+        "{} in the stage's table ({} past the first {})",
+        super::words::count(
+            editor.texture_table().iter().filter(|&&k| k != 0).count(),
+            "texture"
+        ),
         editor.extras.textures.len(),
         rc2k_core::race::faces::BYTE_TEXTURES
     ));

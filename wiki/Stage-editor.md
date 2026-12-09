@@ -354,7 +354,7 @@ away is not picked), and shows what is picked in green. Walls are made with the 
 
 **The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
 with, which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the light of the
-corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider and Set), or darkens or lightens
+corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider, which sets it when it is let go; keys [ and ] darken and lighten), or darkens or lightens
 it by a step (Darken, Lighten). A corner is a point, and every face that uses the point takes the change at its own corner there
 (the front light; the back light of a face drawn from both sides is not changed), so the shade stays even across the faces that meet;
 the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
@@ -413,7 +413,7 @@ tables in its extended course file (`OBJS` and `SKIN`: [Course files](Course-fil
 The **Lines** tool (key 4, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners cuts, and so lays, only where it is not on the ground's edges) lays
 a line of points on the ground and builds a wall (a fence, a wall, stands or a tree wall) or a row of objects (poles) along it.
 
-- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "New lines are:" first for a row of objects),
+- **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "The next click starts:" first for a row of objects),
   each next click adds a point at its end. A click on the line's curve puts a point into it, there. Drag a point to move it
   (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
   **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
@@ -549,7 +549,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
 
 ### The road line
 
-In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *New lines are* and lay a line of points: it is the
+In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *The next click starts* and lay a line of points: it is the
 middle of the stage's road, laid on the stage's plane even beyond the ground the new stage has (that is only a strip). The tool draws the road's
 edge and its verge's along the line. **Apply makes the whole stage again around the line**:
 

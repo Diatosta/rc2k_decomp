@@ -925,7 +925,8 @@ pub(super) fn release(editor: &mut Editor) {
             }
         });
         editor.message = format!(
-            "{count} point(s) {} {:.2} m (Apply builds the line again)",
+            "{} {} {:.2} m (Apply builds the line again)",
+            super::words::count(count, "point"),
             if up.lift > 0.0 {
                 "raised by"
             } else {
@@ -956,7 +957,10 @@ pub(super) fn release(editor: &mut Editor) {
             }
         }
     });
-    editor.message = format!("{count} point(s) moved (Apply builds the line again)");
+    editor.message = format!(
+        "{} moved (Apply builds the line again)",
+        super::words::count(count, "point")
+    );
 }
 
 /// The drag is given up.
@@ -1182,7 +1186,10 @@ pub(super) fn box_select(
         .into_iter()
         .map(|k| k as usize)
         .collect();
-    editor.message = format!("box: {} point(s) chosen", editor.lines.selected.len());
+    editor.message = format!(
+        "box: {} chosen",
+        super::words::count(editor.lines.selected.len(), "point")
+    );
 }
 
 /// Delete: the chosen points are taken away; a line left with none goes.
@@ -1214,7 +1221,10 @@ pub(super) fn delete_selected(editor: &mut Editor) {
     {
         remove_current(editor);
     }
-    editor.message = format!("{count} point(s) taken away (Apply builds the line again)");
+    editor.message = format!(
+        "{} taken away (Apply builds the line again)",
+        super::words::count(count, "point")
+    );
 }
 
 /// The line being edited is taken away, with what it made.
@@ -1798,7 +1808,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         // A kind that cannot be started is not the one the next click starts.
         editor.lines.road = false;
     }
-    ui.text("New lines are:");
+    ui.text("The next click starts:");
     ui.same_line();
     if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
         editor.lines.poles = false;
@@ -1855,7 +1865,11 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     };
     ui.separator();
     let _id = ui.push_id("line");
-    ui.text(format!("{}: {} point(s)", line.label(), line.points.len()));
+    ui.text(format!(
+        "{}: {}",
+        line.label(),
+        super::words::count(line.points.len(), "point")
+    ));
     match line.spec {
         Spec::Wall(f) => wall_options(ui, editor, &line, f),
         Spec::Poles(p) => pole_options(ui, editor, &line, p),
@@ -1879,6 +1893,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(WARNING, why);
     } else if !line.is_built() {
+        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(
             WARNING,
             "Not applied: the faces are of older points or settings.",
@@ -1919,21 +1934,33 @@ pub(super) fn metres_field(ui: &Ui, label: &str, millimetres: i32) -> Option<i32
 }
 
 fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
-    ui.text("Make it:");
+    ui.text("Kind:");
+    let trees = tree_textures(editor);
     for preset in WallPreset::ALL {
         ui.same_line();
-        if ui.button(format!("{}##preset", preset.label())) {
+        let is = fence.with_preset(preset, &trees).is_ok_and(|w| w == fence);
+        if ui.radio_button_bool(format!("{}##preset", preset.label()), is) {
             use_preset(editor, preset);
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                match preset {
+                    WallPreset::Fence => "A thin fence: one face seen from both sides, 1.5 m high.",
+                    WallPreset::Wall => {
+                        "A wall: a solid block 2 m high and 0.4 m thick, centred on the line."
+                    }
+                    WallPreset::Stands => {
+                        "Stands: a tall thick block (3 m high, 4 m thick) standing to the right of the line."
+                    }
+                    WallPreset::TreeWall => {
+                        "A tree wall: layers of the Trees list piled up like the game's tree walls."
+                    }
+                },
+            );
+        }
     }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "The size and make of the wall: Fence is thin (one face seen from both sides), Wall a block \
-             0.4 m thick, Stands a tall thick block standing to the right of the line, Tree wall layers \
-             of the Trees list piled up like the game's tree walls. The picture, solid and snap stay.",
-        );
-    }
+    ui.text_disabled("The picture, solid and snap stay when the kind changes.");
     super::wall_presets::section(ui, editor, fence);
     if fence.texture == 0 {
         let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2064,12 +2091,9 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
     let _ = line;
 }
 
-/// The wall being edited is made as `preset` says (one step); a tree wall takes its layers from the
-/// stage's textures of the Trees list, the chosen texture first when it is one.
-fn use_preset(editor: &mut Editor, preset: WallPreset) {
-    let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
-        return;
-    };
+/// The stage's textures of the Trees list, the chosen texture first when it is one: the layers of a
+/// tree wall.
+fn tree_textures(editor: &Editor) -> Vec<u16> {
     let table = editor.texture_table();
     let mut trees: Vec<u16> = table
         .iter()
@@ -2083,6 +2107,16 @@ fn use_preset(editor: &mut Editor, preset: WallPreset) {
     {
         trees.rotate_left(at);
     }
+    trees
+}
+
+/// The wall being edited is made as `preset` says (one step); a tree wall takes its layers from the
+/// stage's textures of the Trees list, the chosen texture first when it is one.
+fn use_preset(editor: &mut Editor, preset: WallPreset) {
+    let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
+        return;
+    };
+    let trees = tree_textures(editor);
     match wall.with_preset(preset, &trees) {
         Ok(now) => {
             edit(editor, |l, _| l.spec = Spec::Wall(now));
@@ -2278,6 +2312,7 @@ fn pole_options(ui: &Ui, editor: &mut Editor, line: &Line, poles: Poles) {
 /// The settings of the road line: the three looks, the widths and the spacing of the splits.
 fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if road.main {
+        let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text("Main road: the stage's route, timed places, cameras and map are its.");
     } else {
         {
@@ -2449,8 +2484,10 @@ pub(super) fn look_picker(
             .chosen_texture
             .filter(|&t| t != 0)
             .or((editor.new_look.texture != 0).then_some(editor.new_look.texture));
-        let _off = ui.begin_disabled_with_cond(chosen.is_none());
-        if ui.button("Use the chosen texture")
+        let none_chosen = chosen
+            .is_none()
+            .then_some("click a texture in Textures first");
+        if super::greyed::unless(ui, none_chosen, || ui.button("Use the chosen texture"))
             && let Some(texture) = chosen
         {
             set(
@@ -2487,8 +2524,8 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     let first = line.points.get(chosen[0]).copied();
     ui.text(format!(
-        "{} point(s) chosen{}",
-        chosen.len(),
+        "{} chosen{}",
+        super::words::count(chosen.len(), "point"),
         first
             .filter(|_| chosen.len() == 1)
             .map(|p| format!(": {}", units_text(world(&ground_of_ref(editor), &p, 0.0))))

@@ -89,7 +89,10 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
         if ui.button("Take the last corner back") {
             editor.new_corners.pop();
             editor.refusal = None;
-            editor.message = format!("{} corner(s) picked", editor.new_corners.len());
+            editor.message = format!(
+                "{} picked",
+                super::words::count(editor.new_corners.len(), "corner")
+            );
         }
         if ui.button("Clear the corners") {
             editor.new_corners.clear();
@@ -285,8 +288,8 @@ pub(super) fn object_grid(ui: &Ui, editor: &mut Editor) {
         ui.text_colored(
             WARNING,
             format!(
-                "{} object(s) of the game could not be read (see rc2k.log):",
-                unreadable.len()
+                "{} of the game could not be read (see rc2k.log):",
+                super::words::count(unreadable.len(), "object")
             ),
         );
         for line in unreadable {

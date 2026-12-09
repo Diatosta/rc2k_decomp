@@ -172,7 +172,11 @@ impl ProgramCourse {
         let origins = self.origins.as_ref()?;
         let &(source, number) = origins.faces.get(face as usize)?;
         let label = origins.sources.get(usize::from(source))?;
-        Some(format!("from {label}, face {number}"))
+        let mut label = label.clone();
+        if let Some(first) = label.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        Some(format!("{label} (its face {number})"))
     }
 }
 

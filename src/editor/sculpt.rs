@@ -666,7 +666,10 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     };
     super::hint::note(ui, short, more);
     match tool.eligible() {
-        Some(n) => ui.text_disabled(format!("{n} point(s) of the stage may move.")),
+        Some(n) => ui.text_disabled(format!(
+            "{} of the stage may move.",
+            super::words::count(n, "point")
+        )),
         None => ui.text_disabled("Looking at the ground ..."),
     }
 }

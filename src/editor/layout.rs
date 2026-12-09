@@ -22,7 +22,7 @@ const SHELF_WIDTH: f32 = 190.0;
 const ITEM_SHARE: f32 = 0.42;
 const SHELF_SHARE: f32 = 0.26;
 /// The look of the window's background.
-const BACKGROUND: f32 = 0.82;
+const BACKGROUND: f32 = 0.92;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
 const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
@@ -239,6 +239,9 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                     [wide, 0.0],
                 ) {
                     toggle_removed(editor);
+                }
+                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+                    super::hint::tip(ui, super::item_panel::take_away_tip(deletes));
                 }
                 if ui.button_with_size("Hide (H)", [wide, 0.0]) {
                     editor.asks.hide = Some(true);
@@ -677,7 +680,12 @@ fn status_bar(ui: &Ui, editor: &Editor, frame: &Frame) {
             ui.text_disabled(fitted(ui, &tool_keys(editor), room));
             if !place.is_empty() {
                 ui.same_line_with_pos((wide - ui.calc_text_size(&place)[0]).max(0.0));
-                ui.text_colored(STATUS, place);
+                // The place is the view's: with the mouse over a window it is only the last one.
+                if ui.io().want_capture_mouse() {
+                    ui.text_disabled(place);
+                } else {
+                    ui.text_colored(STATUS, place);
+                }
             }
         });
 }

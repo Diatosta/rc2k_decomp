@@ -130,7 +130,11 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         Op::Repeat(0.5),
     );
     let mut mirror_ask = None;
-    ui.text_disabled("Mirrored repeat (shows once the picture repeats: Repeat x2)");
+    super::hint::note(
+        ui,
+        "Mirrored repeat",
+        "Each repeated copy of the picture is flipped against its neighbour. It shows once the picture repeats (Repeat x2).",
+    );
     for (label, axis, tip) in [
         (
             "Mirror across##picture",
@@ -684,8 +688,8 @@ fn apply_looks(
         .map_err(|e| e.0)?;
     said(editor, Some(changed), "");
     Ok(format!(
-        "{} face(s): {}",
-        faces.len(),
+        "{}: {}",
+        super::words::count(faces.len(), "face"),
         match op {
             Op::Turn(Turn::Left) => "the picture turned left",
             Op::Turn(Turn::Right) => "the picture turned right",

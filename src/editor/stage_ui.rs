@@ -61,10 +61,7 @@ pub(super) fn stage_ui(ui: &Ui, editor: &mut Editor) {
     if ui.combo_simple_string(
         "Made of",
         &mut kind,
-        &[
-            "Flat ground with a straight road",
-            "A copy of this stage as it is now",
-        ],
+        &["Flat ground, straight road", "A copy of this stage"],
     ) {
         editor.form.kind = if kind == 0 {
             NewKind::Flat
