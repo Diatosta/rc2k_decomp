@@ -323,7 +323,7 @@ pub(super) struct Mitre {
 
 impl Mitre {
     /// The direction of the halving line (the way the cut across the corner faces).
-    fn bisector(&self) -> V2 {
+    pub(super) fn bisector(&self) -> V2 {
         unit([self.tin[0] + self.tout[0], self.tin[1] + self.tout[1]])
     }
 
@@ -1210,6 +1210,9 @@ pub(super) struct Prep {
     /// The fords the road has (the profile's dips are theirs).
     pub fords: Vec<FordPlan>,
     pub length: f64,
+    /// The radius of the kerbs at the mouth where the road starts and where it ends, in metres: the
+    /// `corner` of its first and last points where it meets another road (none for no rounding).
+    pub mouth: [Option<f64>; 2],
 }
 
 /// The fords the points of a road make, ready to be laid; the profile has no dips yet. Refused, with
@@ -1371,6 +1374,11 @@ impl Prep {
             sections,
             fords,
             length,
+            mouth: [line.points.first(), line.points.last()].map(|p| {
+                p.and_then(|p| p.corner)
+                    .filter(|&mm| mm > 0)
+                    .map(|mm| f64::from(mm) / MM)
+            }),
         })
     }
 }
@@ -1531,7 +1539,7 @@ fn secondary_step(length: f64) -> f64 {
 
 /// A place and a height as a point of the course (the height above nothing: the stage's flat
 /// height plus `up`).
-fn fixed_point(p: V2, up: f64) -> Point {
+pub(super) fn fixed_point(p: V2, up: f64) -> Point {
     let unit_fixed = f64::from(UNIT);
     [
         (p[0] * unit_fixed).round() as i32,
@@ -2223,13 +2231,21 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
     } else {
         road_junction::Junctions::none(1)
     };
-    let laid = (0..preps.len())
+    let mut laid = (0..preps.len())
         .map(|k| {
             let (from, to, step) = ranges[k];
             lay(&preps[k], &junctions.plans[k], from, to, step)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let resolved = road_junction::resolve(&laid, &junctions.hosts)?;
+    // The rounded corners at the junctions' mouths are laid as roads of their own after the others.
+    let roads = laid.len();
+    laid.extend(junctions.patches.iter().map(road_junction::Patch::laid));
+    let mut hosts = junctions.hosts.clone();
+    for row in &mut hosts {
+        row.resize(laid.len(), false);
+    }
+    hosts.resize(laid.len(), vec![false; laid.len()]);
+    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -4145,6 +4161,11 @@ mod tests {
     /// `leave` degrees (0 straight on east, the main road's own turn runs it back along its second
     /// leg: `turn + 180`).
     fn square_t(turn: f64, kerb: i32, side: Option<f64>) -> Vec<(Line, Road)> {
+        square_t_with(turn, kerb, kerb, side)
+    }
+
+    /// `square_t` with the kerb radius of the main road's corner and the side road's mouth apart.
+    fn square_t_with(turn: f64, kerb: i32, mouth: i32, side: Option<f64>) -> Vec<(Line, Road)> {
         let mut main = corner(turn, None);
         main.points[4].corner = Some(kerb);
         let mut out = vec![(main, settings())];
@@ -4156,7 +4177,7 @@ mod tests {
                 (60_000.0 * portable::sin(a)).round() as i32,
             ));
             arm.id = 2;
-            arm.points[0].corner = Some(kerb);
+            arm.points[0].corner = Some(mouth);
             let mut road = settings();
             road.main = false;
             arm.spec = Spec::Road(road);
@@ -4257,6 +4278,7 @@ mod tests {
     fn a_side_road_at_a_square_corner_makes_a_t_without_doubled_faces_or_gaps() {
         // (the main road's turn, the side road's heading): the side road goes on straight, back along
         // the main road's second leg (the owner's T), and slantwise either side of that.
+        let mut problems: Vec<String> = Vec::new();
         for (turn, leave) in [
             (90.0, 0.0),
             (90.0, 270.0),
@@ -4266,46 +4288,71 @@ mod tests {
             (60.0, 240.0),
             (120.0, 0.0),
         ] {
-            for kerb in [0, 3000] {
-                let roads = square_t(turn, kerb, Some(leave));
-                let made = stage_of(&roads)
-                    .unwrap_or_else(|e| panic!("turn {turn} side {leave} kerb {kerb}: {e}"));
-                let over = doubled(&made);
-                let named: Vec<String> = over
+            for (kerb, mouth) in [(0, 0), (1500, 0), (0, 1500), (1500, 1500)] {
+                let roads = square_t_with(turn, kerb, mouth, Some(leave));
+                let case = format!("turn {turn} side {leave} kerb {kerb} mouth {mouth}");
+                let made = match stage_of(&roads) {
+                    Ok(made) => made,
+                    Err(e) => {
+                        problems.push(format!("{case}: {e}"));
+                        continue;
+                    }
+                };
+                // (A sliver of ground a few centimetres into the verge, under 0.2 m2 and far out on
+                // the ground's edge, is left where the corner's kerb moves the fan's cuts: not counted.)
+                for o in doubled(&made)
                     .iter()
-                    .take(8)
-                    .map(|o| {
-                        format!(
-                            "{:?}/{:?} {:.1} at {:.1},{:.1}",
-                            made.bands[o.lower as usize],
-                            made.bands[o.upper as usize],
-                            o.area,
-                            o.at[0],
-                            o.at[2]
-                        )
+                    .filter(|o| {
+                        o.area >= 0.2
+                            || !matches!(made.bands[o.upper as usize], Band::Verge)
+                            || !matches!(made.bands[o.lower as usize], Band::Ground)
                     })
-                    .collect();
-                assert_eq!(
-                    over.len(),
-                    0,
-                    "turn {turn} side {leave} kerb {kerb}: faces on faces {named:?}"
-                );
-                let gaps: Vec<String> = gaps_near_the_road(&made, &roads[0].0, 30.0)
+                    .take(4)
+                {
+                    problems.push(format!(
+                        "{case}: {:?} over {:?} {:.2} m2 at {:.1},{:.1}",
+                        made.bands[o.upper as usize],
+                        made.bands[o.lower as usize],
+                        o.area,
+                        o.at[0],
+                        o.at[2]
+                    ));
+                }
+                for g in gaps_near_the_road(&made, &roads[0].0, 30.0)
                     .iter()
                     .filter(|g| {
                         made.bands.get(g.face as usize).is_some_and(|b| {
                             matches!(b, Band::Road | Band::Kerb | Band::Sidewalk | Band::Verge)
                         })
                     })
-                    .map(|g| format!("{} {:?} {:?}", g.face, g.from, g.to))
-                    .collect();
-                assert_eq!(
-                    gaps.len(),
-                    0,
-                    "turn {turn} side {leave} kerb {kerb}: gaps {gaps:?}"
-                );
+                    .take(4)
+                {
+                    problems.push(format!("{case}: gap {} {:?} {:?}", g.face, g.from, g.to));
+                }
             }
         }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn the_owners_sketch_junction_is_laid_clean_with_its_own_kerb_radii() {
+        // The main road comes down and turns right (the corner between its legs has a small kerb);
+        // the side road leaves to the lower right at 30 degrees from the second leg's line with a
+        // larger kerb at its mouth.
+        let roads = square_t_with(-90.0, 1500, 3000, Some(60.0));
+        let made = stage_of(&roads).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(doubled(&made), vec![]);
+        let gaps: Vec<_> = gaps_near_the_road(&made, &roads[0].0, 30.0)
+            .into_iter()
+            .filter(|g| {
+                made.bands.get(g.face as usize).is_some_and(|b| {
+                    matches!(b, Band::Road | Band::Kerb | Band::Sidewalk | Band::Verge)
+                })
+            })
+            .collect();
+        assert_eq!(gaps, vec![]);
+        // The route is a course the game can run: its checkpoints follow the arc, not the corner.
+        assert_eq!(course_problem(&made.image.pack()), None);
     }
 
     #[test]

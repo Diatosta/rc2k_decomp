@@ -23,7 +23,9 @@ use super::image::{Point, UNIT};
 use super::lines_cut::{PICTURE_CORNER, picture_place};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_line::{Band, Laid, LaidFace, Mitre, Prep, Profile, V2, dist, side_of, sub};
+use super::road_line::{
+    Band, Laid, LaidFace, Mitre, Prep, Profile, V2, dist, fixed_point, side_of, sub,
+};
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
 
@@ -125,12 +127,50 @@ impl Plan {
     }
 }
 
+/// A rounded corner at a junction's mouth: the road surface between a side road's edge, the host's
+/// edge and the kerb's arc, as triangles, and the height and look it is laid with.
+#[derive(Clone, Debug)]
+pub(super) struct Patch {
+    pub triangles: Vec<[V2; 3]>,
+    pub level: f64,
+    pub look: Look,
+}
+
+impl Patch {
+    /// The patch as a road of its own, to be put together with the others.
+    pub fn laid(&self) -> Laid {
+        let mut points: Vec<Point> = Vec::new();
+        let mut faces: Vec<LaidFace> = Vec::new();
+        for t in &self.triangles {
+            let first = points.len() as u32;
+            for v in t {
+                points.push(fixed_point(*v, self.level - f64::from(HEIGHT)));
+            }
+            faces.push(LaidFace {
+                corners: [first, first + 1, first + 2, first + 2],
+                look: self.look,
+                band: Band::Road,
+            });
+        }
+        Laid {
+            points,
+            faces,
+            road_face: Vec::new(),
+            along: Vec::new(),
+            water_points: Vec::new(),
+            water_faces: Vec::new(),
+        }
+    }
+}
+
 /// What the roads' junctions make: the plan of each road, and which road is the host of which
 /// (`hosts[h][a]`: road `h` continues where road `a` ends or crosses it).
 #[derive(Clone, Debug)]
 pub(super) struct Junctions {
     pub plans: Vec<Plan>,
     pub hosts: Vec<Vec<bool>>,
+    /// The rounded corners at the mouths of the side roads whose end has a kerb radius.
+    pub patches: Vec<Patch>,
 }
 
 impl Junctions {
@@ -138,6 +178,7 @@ impl Junctions {
         Self {
             plans: vec![Plan::default(); roads],
             hosts: vec![vec![false; roads]; roads],
+            patches: Vec::new(),
         }
     }
 }
@@ -610,11 +651,212 @@ pub(super) fn plan(
             out.plans[m.host].cuts.extend(more);
         }
     }
+    for m in &found {
+        let arm = &preps[m.arm];
+        let end = usize::from(m.way_arm >= arm.length / 2.0);
+        let Some(radius) = arm.mouth[end] else {
+            continue;
+        };
+        let host = &preps[m.host];
+        let way = m.way_arm.clamp(0.0, arm.length);
+        out.patches.push(Patch {
+            triangles: mouth_triangles(host, arm, m, radius)?,
+            level: host.profile.at(m.way_host.clamp(0.0, host.length)),
+            look: arm.sections.at(way, way).road,
+        });
+    }
     for p in &mut out.plans {
         p.cuts.sort_by(f64::total_cmp);
         p.cuts.dedup_by(|a, b| (*a - *b).abs() < SAME_CUT);
     }
     Ok(out)
+}
+
+/// The metres between two points of a mouth's kerb arc.
+const ARC_STEP: f64 = 1.0;
+/// How far from the arm's end its edge is looked for on the host's edges, in metres.
+const MOUTH_REACH: f64 = 20.0;
+/// A point is on a road's edge when it is within this, in metres.
+const ON_ROAD_EDGE: f64 = 0.02;
+/// How far along the host's edge from a corner it must run, in metres, to be one.
+const EDGE_PROBE: f64 = 0.2;
+
+/// The place of the host's edge at the way `s`, `lateral` (-1 or 1) its side: round a square corner
+/// the edge meets at the mitre.
+fn host_edge_at(host: &Prep, s: f64, lateral: f64) -> V2 {
+    let at = s.clamp(0.0, host.length);
+    let half = host.sections.at(at, at).half;
+    let p = host.centre.at(s);
+    let (a, reach) = match host
+        .centre
+        .mitres
+        .iter()
+        .find(|m| (s - m.way).abs() < 1.0e-9)
+    {
+        Some(m) => (side_of(m.bisector()), half / portable::cos(m.turn / 2.0)),
+        None => (side_of(host.centre.tangent(s)), half),
+    };
+    [p[0] + a[0] * lateral * reach, p[1] + a[1] * lateral * reach]
+}
+
+/// The rounded corners at the mouth of the arm where it leaves the host: for each side of the arm,
+/// the road surface between the arm's edge, the host's edge and the arc of radius `radius` that is
+/// tangent to both, as triangles fanning from where the two edges meet.
+fn mouth_triangles(
+    host: &Prep,
+    arm: &Prep,
+    m: &Meeting,
+    radius: f64,
+) -> Result<Vec<[V2; 3]>, EditError> {
+    let at_arm = m.way_arm.clamp(0.0, arm.length);
+    let tangent = arm.centre.tangent(at_arm);
+    let out = if m.way_arm < arm.length / 2.0 {
+        tangent
+    } else {
+        [-tangent[0], -tangent[1]]
+    };
+    let across = side_of(out);
+    let start = arm.centre.at(at_arm);
+    let half_arm = claim_road(arm, at_arm);
+    // The host's edges, both sides, as polylines along it.
+    let from = (m.way_host - MOUTH_REACH - m.zone).max(0.0);
+    let to = (m.way_host + MOUTH_REACH + m.zone).min(host.length);
+    let ways: Vec<f64> = sample(host, from, to).into_iter().map(|(w, _)| w).collect();
+    let edges: Vec<Vec<(f64, V2)>> = [1.0, -1.0]
+        .iter()
+        .map(|&lateral| {
+            ways.iter()
+                .map(|&w| (w, host_edge_at(host, w, lateral)))
+                .collect()
+        })
+        .collect();
+    let on_edge = |p: V2| {
+        edges.iter().any(|edge| {
+            edge.windows(2).any(|w| {
+                let d = sub(w[1].1, w[0].1);
+                let len2 = d[0] * d[0] + d[1] * d[1];
+                let t = if len2 == 0.0 {
+                    0.0
+                } else {
+                    (((p[0] - w[0].1[0]) * d[0] + (p[1] - w[0].1[1]) * d[1]) / len2).clamp(0.0, 1.0)
+                };
+                dist(p, [w[0].1[0] + d[0] * t, w[0].1[1] + d[1] * t]) < ON_ROAD_EDGE
+            })
+        })
+    };
+    let mut out_triangles: Vec<[V2; 3]> = Vec::new();
+    for side in [1.0f64, -1.0] {
+        let base = [
+            start[0] + across[0] * side * half_arm,
+            start[1] + across[1] * side * half_arm,
+        ];
+        let ray = [
+            (
+                0.0,
+                [
+                    base[0] - out[0] * MOUTH_REACH,
+                    base[1] - out[1] * MOUTH_REACH,
+                ],
+            ),
+            (
+                1.0,
+                [
+                    base[0] + out[0] * MOUTH_REACH,
+                    base[1] + out[1] * MOUTH_REACH,
+                ],
+            ),
+        ];
+        // Where the arm's edge meets the host's edges: the one farthest out along the arm.
+        let mut best: Option<(f64, V2, V2)> = None;
+        for edge in &edges {
+            for w in edge.windows(2) {
+                if let Some((t, u)) = segments_meet(ray[0].1, ray[1].1, w[0].1, w[1].1) {
+                    let along = t * 2.0 * MOUTH_REACH;
+                    if best.is_none_or(|(b, _, _)| along > b) {
+                        let d = sub(w[1].1, w[0].1);
+                        let at = [w[0].1[0] + d[0] * u, w[0].1[1] + d[1] * u];
+                        best = Some((along, at, unit_of(d)));
+                    }
+                }
+            }
+        }
+        let Some((_, x, along_host)) = best else {
+            continue;
+        };
+        // The host's edge runs from there toward the side of the arm this corner is on.
+        let toward = if along_host[0] * across[0] * side + along_host[1] * across[1] * side >= 0.0 {
+            along_host
+        } else {
+            [-along_host[0], -along_host[1]]
+        };
+        // No corner where the host's edge does not run on that side of the arm (its end or a bend).
+        if !on_edge([x[0] + toward[0] * EDGE_PROBE, x[1] + toward[1] * EDGE_PROBE]) {
+            continue;
+        }
+        let sine = (out[0] * toward[1] - out[1] * toward[0]).abs();
+        let cosine = out[0] * toward[0] + out[1] * toward[1];
+        let wedge = portable::atan2(sine, cosine);
+        if !(0.05..=std::f64::consts::PI - 0.05).contains(&wedge) {
+            continue;
+        }
+        let reach = radius / portable::tan(wedge / 2.0);
+        let (on_arm, on_host) = (
+            [x[0] + out[0] * reach, x[1] + out[1] * reach],
+            [x[0] + toward[0] * reach, x[1] + toward[1] * reach],
+        );
+        if !on_edge(on_host) {
+            return Err(EditError::new(format!(
+                "{} leaves {} {:.0} m along it with a kerb radius of {radius:.1} m: the radius is too big for the edge of the road where the arc would touch it (the host's edge is not straight that far): make it smaller",
+                arm.label,
+                host.label,
+                m.way_host.clamp(0.0, host.length)
+            )));
+        }
+        let bisector = unit_of([out[0] + toward[0], out[1] + toward[1]]);
+        let centre_at = radius / portable::sin(wedge / 2.0);
+        let centre = [
+            x[0] + bisector[0] * centre_at,
+            x[1] + bisector[1] * centre_at,
+        ];
+        let first = portable::atan2(on_host[1] - centre[1], on_host[0] - centre[0]);
+        let last = portable::atan2(on_arm[1] - centre[1], on_arm[0] - centre[0]);
+        let mut sweep = last - first;
+        while sweep > std::f64::consts::PI {
+            sweep -= std::f64::consts::TAU;
+        }
+        while sweep < -std::f64::consts::PI {
+            sweep += std::f64::consts::TAU;
+        }
+        let steps = ((radius * sweep.abs() / ARC_STEP).ceil() as usize).max(2);
+        let arc: Vec<V2> = (0..=steps)
+            .map(|k| {
+                if k == 0 {
+                    on_host
+                } else if k == steps {
+                    on_arm
+                } else {
+                    let angle = first + sweep * k as f64 / steps as f64;
+                    [
+                        centre[0] + radius * portable::cos(angle),
+                        centre[1] + radius * portable::sin(angle),
+                    ]
+                }
+            })
+            .collect();
+        for pair in arc.windows(2) {
+            out_triangles.push([x, pair[0], pair[1]]);
+        }
+    }
+    Ok(out_triangles)
+}
+
+fn unit_of(v: V2) -> V2 {
+    let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
+    if n == 0.0 {
+        [1.0, 0.0]
+    } else {
+        [v[0] / n, v[1] / n]
+    }
 }
 
 /// The sides of the host (positive offsets first) the arm lies on near the meeting.
@@ -1113,7 +1355,12 @@ impl Places {
 }
 
 /// The faces of the roads put together (see the module). One road is its own faces as they are.
-pub(super) fn resolve(laid: &[Laid], hosts: &[Vec<bool>]) -> Result<Resolved, EditError> {
+/// `roads` of the laid ones are roads; the rest are the corners at the junctions' mouths.
+pub(super) fn resolve(
+    laid: &[Laid],
+    hosts: &[Vec<bool>],
+    roads: usize,
+) -> Result<Resolved, EditError> {
     if laid.len() == 1 {
         return Ok(Resolved {
             points: laid[0].points.clone(),
@@ -1187,6 +1434,15 @@ pub(super) fn resolve(laid: &[Laid], hosts: &[Vec<bool>]) -> Result<Resolved, Ed
         let mut over: Vec<usize> = Vec::new();
         if !polys.is_empty() {
             let bb = extent(&polys);
+            if e.road >= roads {
+                // The edges of a mouth's corner meet the roads' faces along it: their points are looked for.
+                hot.extend(squares([
+                    bb[0] - 1.0,
+                    bb[1] - 1.0,
+                    bb[2] + 1.0,
+                    bb[3] + 1.0,
+                ]));
+            }
             for cell in squares(bb) {
                 for &c in grid.get(&cell).into_iter().flatten() {
                     let (k, _, cb) = &claims[c];
