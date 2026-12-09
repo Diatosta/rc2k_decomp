@@ -76,6 +76,13 @@ pub(crate) fn editor_modes(
 }
 
 /// Calls the mod's editor handler for an overlay's drawing (`InterfaceHost::call_overlay`).
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the editor, which builds with the debug UI, uses it"
+    )
+)]
 pub(crate) fn call_overlay(
     o: crate::owners::Owners<'static>,
     mod_id: &str,
@@ -91,6 +98,13 @@ pub(crate) fn call_overlay(
 }
 
 /// Calls the mod's editor handler for any editor event (`InterfaceHost::call_editor`).
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the editor, which builds with the debug UI, uses it"
+    )
+)]
 pub(crate) fn call_editor<T>(
     o: crate::owners::Owners<'static>,
     mod_id: &str,
@@ -114,6 +128,13 @@ pub(crate) fn call_editor<T>(
 }
 
 /// The name of the mod, for what the editor shows of its modes.
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the editor, which builds with the debug UI, uses it"
+    )
+)]
 pub(crate) fn mod_name(mod_id: &str) -> Option<String> {
     host().as_ref().and_then(|h| h.mod_name(mod_id))
 }

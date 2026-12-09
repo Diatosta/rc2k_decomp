@@ -16,6 +16,7 @@ pub mod online;
 pub mod pick;
 mod reload;
 mod scan;
+#[cfg(debug_ui)]
 pub(crate) use scan::NO_SUCH_FILE;
 pub mod stage_redirect;
 pub mod store;

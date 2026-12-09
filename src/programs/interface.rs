@@ -92,9 +92,30 @@ struct Live {
     /// The editor modes the program registered.
     modes: Vec<ModeSpec>,
     /// What the editor's queries are answered from during an editor call.
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
+    )]
     editor: EditorQueryHandle,
     /// How each editor handler has done lately, and the ones switched off.
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
+    )]
     editor_health: Vec<(u32, FailureWindow)>,
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
+    )]
     editor_off: Vec<u32>,
     /// Log lines kept so far, for the session's cap.
     log_lines: u32,
@@ -140,6 +161,13 @@ pub(crate) struct EventCall<'a> {
 
 /// What a call of an editor overlay came to.
 #[derive(Debug, PartialEq)]
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the editor, which builds with the debug UI, uses it"
+    )
+)]
 pub(crate) enum OverlayResult {
     /// The program's checked drawing.
     Drawing(Overlay3),
@@ -154,6 +182,13 @@ pub(crate) enum OverlayResult {
 
 /// What a call of an editor handler came to.
 #[derive(Debug, PartialEq)]
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the editor, which builds with the debug UI, uses it"
+    )
+)]
 pub(crate) enum EditorCall<T> {
     /// The program's checked reply.
     Done(T),
@@ -260,6 +295,13 @@ impl InterfaceHost {
     }
 
     /// The mod's name, as its manifest has it.
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
+    )]
     pub(crate) fn mod_name(&self, mod_id: &str) -> Option<String> {
         self.programs
             .iter()
@@ -440,6 +482,13 @@ impl InterfaceHost {
     /// Calls the editor handler `handler` of the mod for the overlay `overlay`, its queries
     /// answered from `snapshot`. A drawing that is refused, or a call over its allowance, counts
     /// against the handler (three in twenty switch it off); a trap stops the program.
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
+    )]
     pub(crate) fn call_overlay(
         &mut self,
         mod_id: &str,
@@ -472,6 +521,13 @@ impl InterfaceHost {
     #[allow(
         clippy::too_many_arguments,
         reason = "one call carries the mod, the handler, the event, its input, the editor's state, the sources and the reply's check"
+    )]
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
     )]
     pub(crate) fn call_editor<T>(
         &mut self,
