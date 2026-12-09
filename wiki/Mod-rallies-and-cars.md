@@ -1,0 +1,504 @@
+# Rallies and cars
+
+*Category: [Modding](Modding)*
+
+A mod adds rallies with files `rallies/<id>.toml` and adds or changes cars with files `cars/<name>.toml`. This page is
+the reference for the rally file and the way into the car files. Both kinds of file change how the game plays, so they
+belong to the mod's fingerprint (see [Mod folder](Mod-folder)); where they show and how their records are kept is on
+[Mods in play](Mods-in-play).
+
+## Rally files
+
+- A rally file lies directly in `rallies/`: `rallies/tour.toml`. A file in a sub-folder or with another ending is
+  not a rally.
+- The file's name without `.toml` is the rally's id inside the mod: lower-case letters, digits, `_` and `-`, 1 to 48
+  characters. The rally's content id is `<mod id>:<id>`.
+- A mod's rallies are listed in the order of their file names. The mods' own order puts the rallies of one mod
+  after those of the mods before it.
+- A file the game cannot run refuses the whole mod. The reason names the file, e.g.
+  `rallies/tour.toml: a rally has 6 stages; this one has 5` (see [Mod refusals](Mod-refusals)).
+- A key the reader does not know is refused: the reason is the first line of the TOML reader's message, e.g.
+  ``rallies/tour.toml: unknown field `speed`, expected one of ...``. A key that is needed and missing is refused the
+  same way (``missing field `name` ``).
+
+A rally has one of three forms. They exclude each other.
+
+| Form | Keys | Menus show |
+| --- | --- | --- |
+| Six stages | `name`, six `[[stage]]` | six stages, as a game rally |
+| One drive | `name`, optional `description`, `[course]`, six `[[stage]]` | one stage: the course a program builds |
+| Six drives | `name`, six `[[drive]]` | six stages, each a course a program builds |
+
+A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is refused:
+``a rally has either `[[drive]]`s or its own `[[stage]]`s (with `[course]` and `description`), not both``.
+
+### Keys of the rally
+
+| Key | Rule |
+| --- | --- |
+| `name` | needed; 1 to 28 characters after trimming; plain ASCII, no control characters |
+| `description` | only with `[course]`; 1 to 400 characters after trimming; no control character but a new line |
+| `[[stage]]` | exactly six, in the order driven |
+| `[course]` | a program that builds the course from the six stages (one drive) |
+| `[[drive]]` | exactly six, in the order the simulation drives them |
+
+Refusals, quoted:
+
+- `` `name` is empty ``, `` `name` is longer than 28 characters ``,
+  `` `name` holds a character the game's menus cannot draw (plain ASCII only) ``
+- `` `description` is for a rally with a course program (the others show their stages' own) ``
+- `` `description` is empty ``, `` `description` is longer than 400 characters ``,
+  `` `description` holds a control character ``
+- `a rally has 6 stages; this one has N`
+
+### Keys of a `[[stage]]`
+
+| Key | Rule |
+| --- | --- |
+| `course` | a number of one of the game's 36 stages (below) |
+| `stage` | a stage of a mod: `"name"` or `"othermod:name"` |
+| `direction` | `"forward"` (when left out) or `"reverse"` |
+
+A stage has `course` or `stage`, not both and not neither; a direction that is none of the two is refused:
+
+- ``stage N: it has either `course` (a stage of the game) or `stage` (a stage of a mod), not both and not neither``
+- ``stage N: direction `x` is neither `forward` nor `reverse` ``
+
+**The 36 course numbers.** A course number has two digits: the tens digit is the stage group, the units digit the
+stage in it, 1 to 6. The numbers a `course` may be, in the order of the game's stage table, are
+
+| Group | Courses |
+| --- | --- |
+| 4 | 41, 42, 43, 44, 45, 46 |
+| 6 | 61, 62, 63, 64, 65, 66 |
+| 3 | 31, 32, 33, 34, 35, 36 |
+| 7 | 71, 72, 73, 74, 75, 76 |
+| 5 | 51, 52, 53, 54, 55, 56 |
+| 2 | 21, 22, 23, 24, 25, 26 |
+
+Any other number is refused: `stage N: course 40 is not one of the game's 36 stages`.
+
+**A stage of a mod.** `stage = "flat"` is the stage `stages/flat/` of the mod itself ([Mod stages](Mod-stages)); the
+mod must have it: ``stage N: the mod has no stage `flat` ``. `stage = "othermod:flat"` is a stage of another mod. The
+name after the colon follows the id rule (lower-case letters, digits, `_`, `-`, 1 to 48 characters); a bad one is
+refused: ``stage N: the stage `Flat`: ...``. That mod must be in force when the rally is: if no mod in force has the
+stage, the mod with the rally is left out, with
+`rallies/tour.toml: stage N: the stage othermod:flat is not in a mod in force`.
+Put the other mod in `depends` of the manifest ([Mod manifest](Mod-manifest)): the game then loads it first
+and does not switch the rally's mod on without it. A stage of a mod is driven as its base stage, with its own course.
+
+### `[course]`: a course a program builds
+
+A rally with `[course]` is one drive: the program builds one course from the six stages and the race drives it.
+
+| Key | Rule |
+| --- | --- |
+| `program` | needed; `<mod>:<kind>`: the mod's id and `course_builder` |
+| `args` | optional; what the program is given: at most 16 values (below) |
+| `rules` | optional table `[course.rules]`, below |
+
+`args` names are 1 to 64 characters of `a-z 0-9 _`; a value is a whole number or `true` / `false` (given as 1 or 0).
+Any other kind of program is refused: `only a course builder builds a rally's course`.
+
+The six stages of such a rally must be the game's own and all go one way:
+
+- `stage N: a rally with a course program joins stages of the game's own`
+- `a rally with a course program has its stages all go one way`
+
+Refusals of `program` and `args`, quoted:
+
+- `` `program` "x" is not `<mod>:<kind>` ``, `` `program` "x": the mod's name: ... ``
+- `` `program` "x": "k" is no kind of program ``
+- `` `course.args` has N arguments, at most 16 ``
+- `` `course.args` name "X" is not a short name of lower-case letters, digits and `_` ``
+- `` `course.args` "x" is neither a number nor a switch (true / false) ``
+
+The mod named must be in force when the race starts, or the race is not started (`the mod x is not switched on`).
+List it in `depends` unless it is the rally's own mod. How a program builds a course:
+[Program course builders](Program-course-builders).
+
+### `[course.rules]`: how the race plays on the course
+
+| Rule | Values | Default |
+| --- | --- | --- |
+| `damage` | `"stage"`, `"third"`, `"half"`, `"full"` or `"@id"` | `"stage"` |
+| `tyres` | `true`, `false` or `"@id"` | `false` |
+
+- `damage`: `"stage"` makes the car's wear over the whole course what one stage's would be; `"third"` and `"half"` wear
+  each step at that part of a stage's; `"full"` wears as a stage's own.
+- `tyres`: `true` changes the car's tyres for each stage entered, to the kind the game's automatic set-up has for it.
+
+A rule with `@id` reads the player's choice of a setting of the rally's own mod when the race is chosen. The mod must
+declare that setting in its `mod.toml` ([Mod settings](Mod-settings)); the mod is refused when it does not:
+
+- `damage` needs a `choice` setting whose choices are all among `stage`, `third`, `half`, `full`
+- `tyres` needs a `switch` setting
+- `` `course.rules.damage` is bound to `@wear`, which the mod does not declare ``
+- `` `course.rules.tyres` is bound to `@fit`, which is not a switch ``
+- `` `course.rules.damage` is bound to `@wear`, which is not a choice whose choices are among `stage`, `third`,
+  `half` and `full` ``
+
+The setting's id after `@` follows the id rule (up to 48 characters). Other refusals:
+
+- `` `course.rules.damage` "x" is neither "stage" nor "full" nor `@setting` `` (it names two of the four values;
+  `third` and `half` are accepted too)
+- `` `course.rules.tyres` "x" is neither true nor false nor `@setting` ``
+
+A setting that decides play is kept with a replay or a saved game and counts in the fingerprint.
+
+### `[[drive]]`: a rally of six drives
+
+Each of the six stages of the rally is a course a program builds from six of the game's stages.
+
+| Key | Rule |
+| --- | --- |
+| `name` | optional; the stage's name in the choice; the rally's `name` rule (28 ASCII characters) |
+| `description` | optional; as above; 400 characters |
+| `[drive.course]` | needed; as `[course]` (`program`, `args`, `rules`) |
+| `[[drive.stage]]` | exactly six, the game's own, in the order driven; `course` as above; no `direction` |
+
+The stage set decides the way each drive goes: forwards in the simulation, backwards in the arcade. A drive's stage
+with a `direction` is refused. A drive's refusals start with `drive N: `:
+
+- ``drive N: stage M: a stage of a drive has no `direction`: the stage set decides the way``
+- `drive 1: stage 1: course 20 is not one of the game's 36 stages`
+- `drive 1: a rally has 6 stages; this one has 5`
+- `drive 2: stage 1: a drive joins stages of the game's own`
+
+A file with other than six drives is refused:
+``a rally of drives has 6 `[[drive]]`s; this one has N``.
+
+### Limits
+
+| What | Limit |
+| --- | --- |
+| rally id (file name) | 1 to 48 characters of `a-z 0-9 _ -` |
+| `name` of a rally or drive | 1 to 28 plain ASCII characters |
+| `description` | 1 to 400 characters |
+| stages of a rally | exactly 6 |
+| drives of a rally | exactly 6, each with exactly 6 stages |
+| `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers and switches |
+| rallies of all mods in force | 256 |
+
+The 256 is the room for the rallies' names: a mod whose rallies do not fit after the mods before it is left out with
+`its N rallies do not fit: the mods before it add M and the game has room for 256 in all`.
+
+### Where a rally shows
+
+- The stage choice of the single rally and of the time trial lists the mods' rallies after the game's six. The
+  championship does not list them.
+- The arcade's level choice has an object for each of the first six levels the rallies make, after the game's six; a
+  rally of six drives makes a level for each drive. `--level 7` to `12` starts them from the command line.
+- A network game offers the rallies of the session's mods only.
+
+Records, the arcade's scores, replays and the maps are on [Mods in play](Mods-in-play).
+
+### Examples
+
+**Six game stages, mixed directions.** Mod `my_rallies`, file `rallies/tour.toml`.
+
+<!-- example: rally mod=my_rallies id=tour -->
+
+```toml
+name = "Grand Tour"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 66
+direction = "reverse"
+
+[[stage]]
+course = 31
+
+[[stage]]
+course = 74
+direction = "reverse"
+
+[[stage]]
+course = 52
+
+[[stage]]
+course = 23
+```
+
+**A stage of the mod, a stage of another mod and four of the game.** Mod `mixed_tour`, file `rallies/mixed.toml`. The
+mod holds the stage `stages/flat/`; `hills_pack` holds `stages/hills/`.
+
+<!-- example: rally mod=mixed_tour id=mixed -->
+
+```toml
+name = "Mixed Tour"
+
+[[stage]]
+stage = "flat"
+
+[[stage]]
+stage = "hills_pack:hills"
+direction = "reverse"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 22
+direction = "reverse"
+
+[[stage]]
+course = 63
+
+[[stage]]
+course = 51
+```
+
+Its `mod.toml` needs the other mod in `depends`:
+
+<!-- example: manifest -->
+
+```toml
+id = "mixed_tour"
+name = "Mixed Tour"
+version = "1.0.0"
+author = "A. Modder"
+description = "A rally of the mod's own stage, a stage of hills_pack and four of the game's."
+game = ">= 0.1"
+depends = { hills_pack = ">= 1.0" }
+```
+
+**One drive** with `[course]`, args, rules, description and six stages one way. Mod `joined_tour`, file
+`rallies/joined.toml`. Its own course builder is the program; the rules are bound to two settings of the mod.
+
+<!-- example: rally mod=joined_tour id=joined -->
+
+```toml
+name = "Joined Tour"
+description = "Six stages joined into one long drive, with no service between them."
+
+[course]
+program = "joined_tour:course_builder"
+
+[course.args]
+steps = 4
+smooth = true
+
+[course.rules]
+damage = "@damage"
+tyres = "@tyres"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 42
+
+[[stage]]
+course = 43
+
+[[stage]]
+course = 44
+
+[[stage]]
+course = 45
+
+[[stage]]
+course = 46
+```
+
+The manifest declares the program and the two settings:
+
+<!-- example: manifest -->
+
+```toml
+id = "joined_tour"
+name = "Joined Tour"
+version = "1.0.0"
+author = "A. Modder"
+description = "Six stages joined into one drive."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/builder.wasm"
+api = 1
+kind = "course_builder"
+
+[[settings]]
+id = "damage"
+label = "Damage"
+kind = "choice"
+choices = [
+  { id = "stage", label = "As a stage" },
+  { id = "half", label = "A half" },
+  { id = "full", label = "Full" },
+]
+default = "stage"
+
+[[settings]]
+id = "tyres"
+label = "Change tyres"
+kind = "switch"
+default = false
+```
+
+**Six drives, 36 stages.** Mod `my_rallies`, file `rallies/six_drives.toml`. Each drive builds a course from the six
+stages of one group with the builder of the mod `connected`, so the manifest has
+`depends = { connected = ">= 1.0" }`.
+
+<!-- example: rally mod=my_rallies id=six_drives -->
+
+```toml
+name = "Six Drives"
+
+[[drive]]
+name = "Drive one"
+
+[drive.course]
+program = "connected:course_builder"
+
+[[drive.stage]]
+course = 21
+[[drive.stage]]
+course = 22
+[[drive.stage]]
+course = 23
+[[drive.stage]]
+course = 24
+[[drive.stage]]
+course = 25
+[[drive.stage]]
+course = 26
+
+[[drive]]
+name = "Drive two"
+
+[drive.course]
+program = "connected:course_builder"
+
+[[drive.stage]]
+course = 31
+[[drive.stage]]
+course = 32
+[[drive.stage]]
+course = 33
+[[drive.stage]]
+course = 34
+[[drive.stage]]
+course = 35
+[[drive.stage]]
+course = 36
+
+[[drive]]
+name = "Drive three"
+
+[drive.course]
+program = "connected:course_builder"
+
+[[drive.stage]]
+course = 41
+[[drive.stage]]
+course = 42
+[[drive.stage]]
+course = 43
+[[drive.stage]]
+course = 44
+[[drive.stage]]
+course = 45
+[[drive.stage]]
+course = 46
+
+[[drive]]
+name = "Drive four"
+
+[drive.course]
+program = "connected:course_builder"
+
+[[drive.stage]]
+course = 51
+[[drive.stage]]
+course = 52
+[[drive.stage]]
+course = 53
+[[drive.stage]]
+course = 54
+[[drive.stage]]
+course = 55
+[[drive.stage]]
+course = 56
+
+[[drive]]
+name = "Drive five"
+
+[drive.course]
+program = "connected:course_builder"
+
+[[drive.stage]]
+course = 61
+[[drive.stage]]
+course = 62
+[[drive.stage]]
+course = 63
+[[drive.stage]]
+course = 64
+[[drive.stage]]
+course = 65
+[[drive.stage]]
+course = 66
+
+[[drive]]
+name = "Drive six"
+
+[drive.course]
+program = "connected:course_builder"
+
+[[drive.stage]]
+course = 71
+[[drive.stage]]
+course = 72
+[[drive.stage]]
+course = 73
+[[drive.stage]]
+course = 74
+[[drive.stage]]
+course = 75
+[[drive.stage]]
+course = 76
+```
+
+## Cars
+
+| File | What it does |
+| --- | --- |
+| `cars/<NN>.toml`, `NN` two digits, 00 to 33 | changes figures and flags of one of the game's 34 cars |
+| `cars/<id>.toml`, an id that is not only digits | adds a car made from one of the game's |
+
+Both change play. At most 14 new cars exist over all mods in force (`its N new cars do not fit: the mods before it
+add M and the game has room for 14 in all`). A new car's name and description lines have text ids of their own, apart
+from the rallies' 256. Every key, range and message is on [Car files](Car-files). One complete file of each:
+
+<!-- example: car name=07 -->
+
+```toml
+# cars/07.toml: more power for car 07
+[spec]
+engine_top = 9000
+torque_curve = [0.5, 0.55, 0.65, 0.8, 1.0, 1.0, 1.0, 0.95, 0.7]
+
+[flags]
+gets_mud = false
+```
+
+<!-- example: car name=sunrise -->
+
+```toml
+# cars/sunrise.toml: a new car made from car 3
+[car]
+name = "Sunrise"
+model = 3
+description = ["A clone of car 3", "with a bigger engine."]
+
+[spec]
+engine_top = 9500
+```
+
+Code: `rc2k_core/src/mods/rally.rs`, `rc2k_core/src/mods/id.rs`, `rc2k_core/src/mods/assess.rs`,
+`rc2k_core/src/mods/switch.rs`, `rc2k_core/src/race/car_def.rs`

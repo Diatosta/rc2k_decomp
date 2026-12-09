@@ -1,0 +1,205 @@
+# The program API
+
+*Category: [Modding](Modding)*
+
+What a mod's program and the game say to each other at the raw boundary: the functions the game gives, the
+functions a module exports, the format of what goes in and out, the error codes and every limit. A program
+written in Rust with the `rc2k_program` crate never sees a code or a pointer; this page is what the crate
+does for it, and what a program in another language must do itself. A first program is on
+[Mod programs](Mod-programs).
+
+## Versions
+
+| `api` | Has | For |
+| --- | --- | --- |
+| 1 | `read`, `size`, `log`, `progress`, `fail` | course builders |
+| 2 | the same and `query` | interface programs; a course builder may use it too |
+
+- A version only adds. A module built for api 1 gets its functions exactly as version 1 defined them.
+- The `api` of the mod's `[[programs]]` table must be what the module's `rc2k_api` export answers.
+- The game runs api 1 and 2. Another number refuses the mod: `api 3 is not one this game runs (it runs
+  1..=2)`.
+- An interface program needs api 2.
+
+## What the game gives: the imports
+
+A module imports from the module name `rc2k`. Each function answers a count, or a negative number from
+the closed list of errors below. A module that imports anything else, or one of these with other
+parameters, is refused when it is loaded, naming the import.
+
+| Import | Answers | What it does |
+| --- | --- | --- |
+| `read(path_ptr: i32, path_len: i32, offset: i64, dst_ptr: i32, dst_len: i32) -> i32` | the bytes copied; 0 at the end of the file | Copies up to `dst_len` bytes of a game file, from `offset`, into the module's memory. |
+| `size(path_ptr: i32, path_len: i32) -> i64` | the file's size | |
+| `log(level: i32, ptr: i32, len: i32) -> i32` | 0 | A line for `rc2k.log`, with the mod's name in front. Levels: 0 error, 1 warning, 2 info, 3 debug. |
+| `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled | Moves the loading bar. On 1 the module should return soon. |
+| `fail(ptr: i32, len: i32) -> i32` | 0 | The reason the module is about to give up with; the game shows it when the call answers a failure. |
+| `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | Api 2. A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
+
+In Rust (`rc2k_program::guest`):
+
+| Function | Does |
+| --- | --- |
+| `guest::read_file(path) -> Result<Vec<u8>, Error>` | a whole file |
+| `guest::read_at(path, offset, &mut buf) -> Result<usize, Error>` | a part of one |
+| `guest::size(path) -> Result<u64, Error>` | its size |
+| `guest::log(Level::Info, "text")` | a log line |
+| `guest::progress(done, total) -> Result<(), Error>` | the loading bar; `Err(Error::Cancelled)` when the player cancelled |
+| `guest::query(...)`, `guest::editor_query(...)` | a query |
+| returning `Err(Failure("why".into()))` from `init` or `call` | `fail`, and a failure status |
+
+### The errors
+
+| Code | Raw name | In Rust | Meaning |
+| --- | --- | --- | --- |
+| -1 | `BadRange` | `Error::BadRange` | A pointer and length not inside the module's memory. |
+| -2 | `BadPath` | `Error::BadPath` | Not a game path: empty, absolute, with `..`, too long, not text. |
+| -3 | `NotFound` | `Error::NotFound` | No file answers to the path. |
+| -4 | `NotAllowed` | `Error::NotAllowed` | A file this kind of program may not read; a query outside the call it belongs to. |
+| -5 | `TooBig` | `Error::TooBig` | A read or a size past what one call may take. |
+| -6 | `Quota` | `Error::QuotaUsed` | More calls than the run may make: reads, log lines, queries. |
+| -7 | `BadArgument` | `Error::BadArgument` | An argument the function does not take: a log level, a query's arguments. |
+| -8 | `NotKept` | `Error::NotKept` | Something the game does not keep now. |
+| 1 from `progress` | | `Error::Cancelled` | The player cancelled. |
+
+A code a later game might add is `Error::Unexpected` to a program built today.
+
+### What a program may read
+
+`read` and `size` take a **game path**: `files/levels/level41/localdat`, with `/`. The path is checked the
+way every file name of a mod is (no drive, no absolute path, no `..`, no empty part, no odd character;
+`var` and `savedata` are never game paths, and it is at most 260 bytes), then looked up the way the game
+looks up a file: a mod's file first, then the game's own.
+
+| Kind | May read |
+| --- | --- |
+| Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. For a mod whose editor document is kept in the player's store, the store's copy is what it reads. |
+| Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c` and `localdat`. |
+| Interface program | nothing else. |
+
+Not the options, not saves, not sounds, music or films. The game keeps the files a program reads in a small
+cache, so reading one file again is cheap.
+
+## What a module gives: the exports
+
+| Export | What it is |
+| --- | --- |
+| `memory` | The module's one linear memory. |
+| `rc2k_api() -> i32` | The API version it was built for. |
+| `rc2k_alloc(len: i32) -> i32` | Room for the game to put an input in; 0 when there is none. |
+| `rc2k_free(ptr: i32, len: i32)` | Gives back room the game was handed: the input, the output. |
+| `rc2k_init(in_ptr: i32, in_len: i32, out_ptr_ptr: i32) -> i32` | Called once, when the instance is made. Answers what the program registers. |
+| `rc2k_call(handler: i32, in_ptr: i32, in_len: i32, out_ptr_ptr: i32) -> i32` | Runs one handler. |
+
+- `rc2k_init` and `rc2k_call` answer a **status**: 0 is success; a negative number is a failure, shown
+  with the reason the module gave by `fail`.
+- Both write the output's pointer and length, two little-endian `u32`, where `out_ptr_ptr` says. The game
+  copies the output at once and frees it with `rc2k_free`.
+- A course builder's `rc2k_init` answers one `OUT_HANDLER` record (tag `0x0081`, a `u32`) for each kind it
+  has; the handler number of the course builder is 1. An interface program answers its registrations
+  ([Interface programs](Program-interface)).
+- The macros `rc2k_program::program!(init, call)` and `rc2k_program::interface_program!(init, call)` make
+  all six exports.
+
+**The instance lives for the session.** It is made once, `rc2k_init` runs once, and the handlers are called
+as often as the game has a moment for them. What the module keeps in its memory stays between calls. The
+one exception is a course build: it runs on a fresh instance each time, so a build depends on its input
+and the files it reads and on nothing else.
+
+## Blocks
+
+Every input and every output is a block.
+
+| Part | Bytes |
+| --- | --- |
+| Magic | `RC2P` |
+| Version | `u32`, 1 |
+| Records | each a `u16` tag, a `u32` length, then that many bytes |
+
+- Integers are little-endian; floats are their IEEE bits; nothing is text but what a record says is text.
+- A tag is `0xKKNN`: the kind's code in the high byte (`00` every program, `01` course builder, `02`
+  interface), the record's number in the low. Inputs are below `0x80`, outputs `0x80` and up.
+- A reader skips the tags it does not know, so a later version can add records.
+- A block holds at most 1 048 576 records.
+
+In Rust, `rc2k_program::block::BlockWriter` writes one and `Block` reads one; the typed records
+(`rc2k_program::draw`, `menu`, `hud`, `built`, `editor`) are built on them, and the tags are in
+`rc2k_program::tags`.
+
+## Limits
+
+The game counts and enforces every limit; a program cannot ask for more.
+
+### The module
+
+| Limit | Value | Past it |
+| --- | --- | --- |
+| The module's file | 64 MB | the mod is refused |
+| Memories | 1 | refused at load |
+| Memory declared | 1 GB | refused at load |
+| Memory used, a course builder | 768 MB | `memory.grow` answers -1 |
+| Memory used, an interface program | 64 MB | `memory.grow` answers -1 |
+| Tables, and elements of one | 4, and 10 000 | refused at load |
+| Functions | 10 000 | refused at load |
+| Depth of calls | 4096 | the call traps |
+| Features | core WebAssembly, sign extension, saturating float-to-integer, multi-value, bulk memory, reference types | SIMD, threads, memory64, tail calls, a start function: refused at load |
+
+### A call
+
+| Call | Instructions | Time | Output |
+| --- | --- | --- | --- |
+| A course build | 2 000 000 million, in slices of 50 million | 300 s | 64 MB of course, 64 KB of report, 16 MB of tables |
+| An interface program's `rc2k_init` | 200 million | 5 s | 256 KB |
+| A menu or page call | 20 million | 0.5 s | 256 KB |
+| A HUD frame | 400 000 | 0.1 s | 16 KB |
+| An editor overlay | 40 million | 20 ms | 256 KB |
+| Another editor event | 100 million | 1 s | 256 KB |
+| An editor document read or written | 400 million | 2 s | |
+
+The instructions are counted, so a call is the same on every machine; the clock is a stop for a call that
+has run away. Between a course build's slices the game looks at the clock and at the player's cancel.
+
+### Reads, log, queries, input
+
+| Limit | Value |
+| --- | --- |
+| One `read` | 64 MB |
+| All reads of a call | 512 MB |
+| `read` and `size` calls of a call | 4096 |
+| A file read at all | 256 MB |
+| A game path | 260 bytes |
+| Log lines of a call, and bytes of one | 1000, and 512 (control characters become `?`) |
+| Queries of a call, and bytes of their answers | 8, and 256 KB |
+| Queries of `rc2k_init` | 64, and 4 MB |
+| A query's arguments | 8, of 1024 bytes each |
+| An input block | 1 MB (an editor's second phase: with the first phase's output) |
+
+### A course result
+
+| Limit | Value |
+| --- | --- |
+| Textures of the course's table | 1024 |
+| Banks (a look: preferences and sky) | 64 |
+| Sections | 4096 |
+| Timed places | 256 |
+| Extra object slots, extra pictures, fade sheets | 256 each |
+| Map tiles along a side | 1023 |
+
+The limits of what an interface program answers (entries, pages, drawing commands) are on
+[Interface programs](Program-interface), and an editor mode's on [Editor modes](Program-editor-modes).
+
+## What stops a program
+
+| What happens | What the game does |
+| --- | --- |
+| The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. |
+| A course build fails, runs over or answers what the checks refuse | The race does not start: a message gives the reason. Nothing is put in its place. |
+| An interface program traps, runs out of memory, fails its start or answers what the checks refuse | The program is stopped at once, with a notice naming the mod. |
+| A HUD frame runs over or draws wrongly | That frame is skipped. The third in 120 stops the program. |
+
+A stopped program is off for its mod until the mods are read again.
+
+Code: `rc2k_program/src/` (`api.rs` the names, signatures and codes; `block.rs`; `tags.rs`; `limits.rs`;
+`guest.rs` the Rust side), `rc2k_core/src/programs/` (`limits.rs`, `reads.rs` what may be read, `host.rs`
+the calls' checks, `output.rs` a course result's checks, `interface/calls.rs` the interface's budgets),
+`src/programs/interpreter.rs` (loading a module and running it).
