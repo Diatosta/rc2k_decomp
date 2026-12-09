@@ -38,6 +38,8 @@ pub enum Op {
     Repeat(f64),
     /// The picture's window moved by shares of its width and height.
     Shift([f64; 2]),
+    /// The mirrored repeat switched (each copy flipped against its neighbour: the edges meet).
+    Mirror,
 }
 
 /// The section's buttons.
@@ -119,6 +121,15 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         "The picture repeats half as often (larger, a part of it shows). Gives the faces a texture of their own.",
         Op::Repeat(0.5),
     );
+    ui.same_line();
+    button(
+        ui,
+        "Mirrored repeat##picture",
+        "Switches the mirrored repeat on or off for the faces' pictures: with it on, each repeated copy is \
+         flipped against its neighbour, so the picture's edges always meet (a picture that does not tile shows \
+         no seam). It repeats inside the picture's own place. Gives the faces a texture of their own.",
+        Op::Mirror,
+    );
     ui.text("Shift the picture");
     ui.same_line();
     for (label, by) in [
@@ -154,6 +165,7 @@ pub(super) fn op_named(name: &str) -> Option<Op> {
         "from-above" => Op::FromAbove,
         "repeat-2" => Op::Repeat(2.0),
         "repeat-half" => Op::Repeat(0.5),
+        "mirror" => Op::Mirror,
         "shift-left" => Op::Shift([-SHIFT_SHARE, 0.0]),
         "shift-right" => Op::Shift([SHIFT_SHARE, 0.0]),
         "shift-up" => Op::Shift([0.0, -SHIFT_SHARE]),
@@ -186,7 +198,7 @@ fn order_after(op: Op, order: u8, corners: [Point; 4]) -> Result<u8, String> {
             Ok(placement::flipped(order, axis))
         }
         Op::LayAlong => placement::along_longest(order, corners).ok_or_else(none),
-        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) => Ok(order),
+        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) | Op::Mirror => Ok(order),
     }
 }
 
@@ -225,7 +237,10 @@ pub(super) fn apply(race: &Race, editor: &mut Editor, op: Op) {
         editor.refuse("not changed: select a drawn face first");
         return;
     }
-    let needs_entry = matches!(op, Op::FromAbove | Op::Repeat(_) | Op::Shift(_));
+    let needs_entry = matches!(
+        op,
+        Op::FromAbove | Op::Repeat(_) | Op::Shift(_) | Op::Mirror
+    );
     if let Some(why) = not_here(editor) {
         editor.refuse(format!("not changed: {why}"));
         return;
@@ -293,6 +308,11 @@ fn in_mode(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result<St
                     }
                     .map_err(str::to_owned)?,
                 ),
+                Op::Mirror => Some(placement::with_mirrored(
+                    record,
+                    !placement::is_mirrored(&record),
+                    place_of_texture(race, editor, texture)?,
+                )),
                 Op::Shift(share) => {
                     if mapped {
                         return Err(format!(
@@ -504,6 +524,7 @@ fn apply_looks(
                 "the picture laid from above"
             }
             Op::Repeat(_) => "the picture's repeat changed",
+            Op::Mirror => "the picture's mirrored repeat switched",
             Op::Shift(_) => "the picture shifted",
         }
     ))
@@ -613,6 +634,11 @@ fn by_entries(race: &Race, editor: &mut Editor, op: Op, faces: &[u32]) -> Result
                 )
             }
             .map_err(str::to_owned)?,
+            Op::Mirror => placement::with_mirrored(
+                record,
+                !placement::is_mirrored(&record),
+                place_of_texture(race, editor, texture)?,
+            ),
             Op::Shift(share) => {
                 if placement::pixels_per_metre(&record).is_some() {
                     return Err(format!(

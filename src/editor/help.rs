@@ -162,7 +162,7 @@ const TOPICS: [Topic; 16] = [
             Block::Bullets(&[
                 "The Item panel's Picture section works on the selected faces, one undo step each.",
                 "Turn left / right turns the picture a quarter, Flip along / across reverses it along or across the face's longest edge, \"Lay along the longest edge\" runs its right along that edge (a road face turned across the road is set right).",
-                "\"Lay from above\" lays the picture from the world's x and z (4, 8, 16 or 32 pixels a metre, the nearest to how it is): faces with it join without a seam. Repeat x2 / Repeat /2 change that scale, or zoom the picture's window; Shift < > ^ v moves the window.",
+                "\"Lay from above\" lays the picture from the world's x and z (4, 8, 16 or 32 pixels a metre, the nearest to how it is): faces with it join without a seam. Repeat x2 / Repeat /2 change that scale, or zoom the picture's window; Mirrored repeat flips each copy against its neighbour so the edges meet; Shift < > ^ v moves the window.",
                 "Lay from above, Repeat and Shift give the faces a texture of their own (the same picture laid another way): it is kept in the stage of a mod, or in the edit list of a stage of the game.",
             ]),
             Block::Heading("The picture over a face's own"),

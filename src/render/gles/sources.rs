@@ -156,7 +156,7 @@ vec4 fetch(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at) {
 // draw's own, so every pixel takes the same branch); the slopes are those of the face's own
 // coordinate, which has no seam where the place repeats.
 vec4 fetch_in(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at, highp vec4 win) {
-    if (win.z > win.x && win.w > win.y) {
+    if (window_is_set(win)) {
         highp vec2 slope_x = dFdx(at.xy);
         highp vec2 slope_y = dFdy(at.xy);
         highp vec2 texels = vec2(unit == 0 ? textureSize(a, 0).xy : textureSize(b, 0).xy);

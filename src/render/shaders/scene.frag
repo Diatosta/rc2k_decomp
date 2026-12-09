@@ -65,7 +65,7 @@ void main() {
         return;
     }
     if ((flags & FLAG_TEXTURED) != 0) {
-        bool windowed = window.z > window.x && window.w > window.y;
+        bool windowed = window_is_set(window);
         // The coordinate in the picture's place; the slopes stay the face's own (no seam in them).
         vec2 coord = windowed ? wrapped_in_window(uv, window, vec2(textureSize(picture, 0))) : uv;
         vec4 texel = cut(2) ? vec4(0.5) : (windowed ? textureGrad(picture, coord, slope_x, slope_y) : texture(picture, cut(3) ? vec2(0.5) : uv)); // tex, texhot
