@@ -12,8 +12,10 @@ use super::look::Look;
 use super::placement::order_for_listing;
 use super::wall_pattern::{LAYERS, MOST_COLUMNS, Pattern};
 
-/// How much the heights of the same layer may differ between columns, in millimetres.
-const HEIGHT_SLACK: i32 = 50;
+/// How much the height of a layer in one column may differ from the columns' mean, as a share of
+/// the mean: a wall built over sloping ground has pieces of different heights, where a pattern of
+/// another wall would have other layers.
+const HEIGHT_SLACK: f64 = 0.35;
 
 /// What the picked faces show of a wall.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,20 +113,30 @@ pub fn columns_of(
             .map(|h| h.max(1))
             .collect()
     };
-    let first = heights(&stacks[0]);
+    let all: Vec<Vec<i32>> = stacks.iter().map(heights).collect();
+    let layers = all[0].len();
+    if all.iter().any(|h| h.len() != layers) {
+        return Err(EditError::new(
+            "the stacks picked have different numbers of layers: pick stacks of one pattern",
+        ));
+    }
+    // Each layer's height is the columns' mean.
+    let first: Vec<i32> = (0..layers)
+        .map(|l| {
+            (all.iter().map(|h| f64::from(h[l])).sum::<f64>() / all.len() as f64).round() as i32
+        })
+        .collect();
+    if all.iter().any(|h| {
+        h.iter()
+            .zip(&first)
+            .any(|(&a, &m)| f64::from((a - m).abs()) > HEIGHT_SLACK * f64::from(m))
+    }) {
+        return Err(EditError::new(
+            "the stacks picked differ much in the heights of their layers: pick stacks of one pattern",
+        ));
+    }
     let mut cells = Vec::with_capacity(stacks.len());
     for (n, stack) in stacks.iter().enumerate() {
-        let own = heights(stack);
-        if own.len() != first.len()
-            || own
-                .iter()
-                .zip(&first)
-                .any(|(a, b)| (a - b).abs() > HEIGHT_SLACK)
-        {
-            return Err(EditError::new(
-                "the stacks picked differ in their layers (their number or heights): pick stacks of one pattern",
-            ));
-        }
         // The way the wall goes at this stack: from the stack before to the one after.
         let (a, b) = if mid.len() == 1 {
             let (a, b) = (plan(image, stack.foot[0]), plan(image, stack.foot[1]));
@@ -296,6 +308,27 @@ mod tests {
         let three = columns_of(&image, &users, &[4, 1, 2]).unwrap();
         assert_eq!(three.cells.len(), 3);
         assert_eq!(three.cells[2], vec![(10, 0), (20, 0)]);
+    }
+
+    #[test]
+    fn a_wall_on_a_slope_has_the_mean_height_and_walls_of_other_layers_are_refused() {
+        let mut image = wall(2, cell);
+        // The top row's last point (row 2, third place) is raised: the second piece's upper layer is
+        // a little taller, as on a slope.
+        let top_last = 2 * 3 + 2;
+        image.points[top_last][1] += UNIT * 3 / 5;
+        let users = image.point_users();
+        let picked = columns_of(&image, &users, &[0, 2]).unwrap();
+        assert_eq!(picked.heights[0], 3000);
+        assert!(
+            (3100..=3200).contains(&picked.heights[1]),
+            "{:?}",
+            picked.heights
+        );
+        // Raised far more, the second piece is no column of the same pattern.
+        image.points[top_last][1] += UNIT * 9;
+        let why = columns_of(&image, &users, &[0, 2]).unwrap_err();
+        assert!(why.0.contains("differ much"), "{}", why.0);
     }
 
     #[test]

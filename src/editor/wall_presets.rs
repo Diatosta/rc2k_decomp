@@ -15,7 +15,7 @@ use rc2k_core::stage_edit::lines::{Spec, Wall};
 use rc2k_core::stage_edit::texture_sets::TextureId;
 use rc2k_core::stage_edit::wall_columns::columns_of;
 use rc2k_core::stage_edit::wall_pattern::{LAYERS, MOST_COLUMNS, ORDERS};
-use rc2k_core::stage_edit::wall_preset::{Preset, PresetFile, Slot, built_in};
+use rc2k_core::stage_edit::wall_preset::{Group, Preset, PresetFile, Slot, built_in};
 use std::path::PathBuf;
 
 const FILE: &[u8] = b"var\\rc2k_wall_presets.toml";
@@ -33,7 +33,22 @@ pub struct PresetPanel {
     deleting: Option<usize>,
     /// What the last thing done said.
     note: String,
+    /// A preset waiting for the textures a mod's mode was asked to add to the course it builds: it
+    /// is laid when the course built again has them (and the frames it has waited).
+    waiting: Option<Waiting>,
 }
+
+/// A preset waiting for the course to be built again with its textures, and the lines the editor had
+/// (the course loaded again starts from the document's, which has none of an unapplied line).
+pub(super) struct Waiting {
+    preset: Preset,
+    frames: u32,
+    lines: Vec<rc2k_core::stage_edit::lines::Line>,
+    current: Option<u32>,
+}
+
+/// The frames a preset waits for the course to be built again with its textures.
+const MOST_WAIT: u32 = 1800;
 
 struct Loaded {
     file: PresetFile,
@@ -142,18 +157,58 @@ fn picture_of(editor: &Editor, texture: u16) -> Result<(TextureId, Option<[u8; 0
     Ok((TextureId::Game(slot.kind), slot.record))
 }
 
+/// What adding the textures a preset needs came to.
+enum Added {
+    /// Added to the stage's table at once (how many).
+    Now(usize),
+    /// Asked of the mod's mode: the course is built again with them, then the preset is laid.
+    Asked(usize),
+}
+
 /// The textures `preset` needs that the stage lacks added to the stage. Refused (nothing added) when
 /// the stage cannot take them.
-fn add_missing(editor: &mut Editor, preset: &Preset) -> Result<usize, String> {
+fn add_missing(editor: &mut Editor, preset: &Preset) -> Result<Added, String> {
     let missing = preset.missing(&slot_table(editor));
     if missing.is_empty() {
-        return Ok(0);
+        return Ok(Added::Now(0));
     }
     if let Some(picture) = missing.iter().find(|p| p.kind().is_none()) {
         return Err(format!(
             "the picture {} is not one of the game's, which a preset can add to a stage",
             picture.texture
         ));
+    }
+    if editor.program.is_some() {
+        // The table is the program's: its mode adds a game texture (with a record of its own, if the
+        // picture has one) by an entry of its document, and the course is built again with it.
+        if !editor.mode_takes(rc2k_program::editor::mode::HostEdits::TEXTURE) {
+            return Err(format!(
+                "this course's table of textures is made by a mod's program, which has no texture for \
+                 {} picture(s) of the preset ({}), and this mode does not take textures into its document",
+                missing.len(),
+                missing
+                    .iter()
+                    .map(|p| p.texture.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if slot_table(editor).len() + missing.len() > MOST_TEXTURES {
+            return Err(format!(
+                "the course has room for {MOST_TEXTURES} textures, the preset needs {} more",
+                missing.len()
+            ));
+        }
+        for picture in &missing {
+            editor.ask_mode(rc2k_program::editor::calls::HostEditIn::TextureAdd {
+                kind: picture.kind().unwrap_or(0),
+                record: picture
+                    .record
+                    .as_ref()
+                    .map(rc2k_core::stage_edit::placement::record_hex),
+            });
+        }
+        return Ok(Added::Asked(missing.len()));
     }
     if !matches!(editor.target, Target::Stage(_)) {
         return Err(format!(
@@ -182,16 +237,39 @@ fn add_missing(editor: &mut Editor, preset: &Preset) -> Result<usize, String> {
     }
     // The scene is made again with the table: the new textures' records are made when it loads.
     editor.reload = true;
-    Ok(missing.len())
+    Ok(Added::Now(missing.len()))
 }
 
-/// The wall line being edited made as `preset` says.
+/// The wall line being edited made as `preset` says (or, when its textures are asked of a mod's
+/// mode, made when the course is built again with them).
 fn lay(editor: &mut Editor, preset: &Preset) -> Result<String, String> {
-    let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
+    let Some(Spec::Wall(_)) = current(editor).map(|l| l.spec) else {
         return Err("no wall line is being edited".to_owned());
     };
     preset.check().map_err(|e| e.0)?;
-    let added = add_missing(editor, preset)?;
+    let added = match add_missing(editor, preset)? {
+        Added::Asked(n) => {
+            editor.lines.presets.waiting = Some(Waiting {
+                preset: preset.clone(),
+                frames: 0,
+                lines: editor.session.lines().to_vec(),
+                current: editor.lines.current,
+            });
+            return Ok(format!(
+                "{n} texture(s) asked of the mod's mode for \"{}\": the course is built again, then the wall is laid",
+                preset.name
+            ));
+        }
+        Added::Now(n) => n,
+    };
+    lay_now(editor, preset, added)
+}
+
+/// The preset laid on the wall line being edited, its pictures all in the stage's table.
+fn lay_now(editor: &mut Editor, preset: &Preset, added: usize) -> Result<String, String> {
+    let Some(Spec::Wall(wall)) = current(editor).map(|l| l.spec) else {
+        return Err("no wall line is being edited".to_owned());
+    };
     let laid = preset.laid_on(wall, &slot_table(editor)).map_err(|e| e.0)?;
     edit(editor, |l, _| l.spec = Spec::Wall(laid));
     Ok(format!(
@@ -203,6 +281,46 @@ fn lay(editor: &mut Editor, preset: &Preset) -> Result<String, String> {
             n => format!(" ({n} textures added to the stage)"),
         }
     ))
+}
+
+/// The preset waiting for its textures, taken out of the tool before the course loaded again resets it.
+pub(super) fn take_waiting(editor: &mut Editor) -> Option<Waiting> {
+    editor.lines.presets.waiting.take()
+}
+
+/// The preset that was waiting, put back into the tool the course loaded again made.
+pub(super) fn give_waiting(editor: &mut Editor, waiting: Option<Waiting>) {
+    editor.lines.presets.waiting = waiting;
+}
+
+/// A preset that waited for its textures laid once the course built again has them. Run every frame.
+pub(super) fn lay_waiting(editor: &mut Editor) {
+    let Some(mut waiting) = editor.lines.presets.waiting.take() else {
+        return;
+    };
+    if !waiting.preset.missing(&slot_table(editor)).is_empty() {
+        waiting.frames += 1;
+        if waiting.frames >= MOST_WAIT {
+            editor.refuse(format!(
+                "not changed: the course was not built again with the textures of \"{}\" (see rc2k.log)",
+                waiting.preset.name
+            ));
+        } else {
+            editor.lines.presets.waiting = Some(waiting);
+        }
+        return;
+    }
+    // The course loaded again has the document's lines only: the wall line being edited comes back.
+    if let Some(id) = waiting.current
+        && !editor.session.lines().iter().any(|l| l.id == id)
+    {
+        super::lines::set_lines(editor, waiting.lines);
+        editor.lines.current = Some(id);
+    }
+    match lay_now(editor, &waiting.preset, 0) {
+        Ok(done) => editor.message = done,
+        Err(why) => editor.refuse(format!("not changed: {why}")),
+    }
 }
 
 /// The faces picked, drawn and not taken away.
@@ -252,11 +370,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Wall) {
     ui.text("Ready-made:");
     let made = built_in();
     let total = ui.content_region_avail()[0];
-    for make in rc2k_core::stage_edit::wall_preset::Make::ALL {
+    for group in Group::ALL {
         let mut used = None;
-        for (n, preset) in made.iter().enumerate().filter(|(_, p)| p.make == make) {
+        for (n, built) in made.iter().enumerate().filter(|(_, b)| b.group == group) {
+            let preset = &built.preset;
             if used.is_none() {
-                ui.text_disabled(make.label());
+                ui.text_disabled(group.label());
             }
             let _id = ui.push_id(n as i32);
             if wrapped_button(ui, &preset.name, &mut used, total) {

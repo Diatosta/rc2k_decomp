@@ -167,11 +167,6 @@ pub fn find_slot(table: &[Slot], picture: &Picture) -> Option<u16> {
 }
 
 impl Preset {
-    /// The preset listed under `make`.
-    fn made_as(self, make: Make) -> Self {
-        Self { make, ..self }
-    }
-
     /// Why the preset is not one that can be kept or laid, if it is not.
     pub fn check(&self) -> Result<(), EditError> {
         check_name(&self.name)?;
@@ -351,8 +346,7 @@ impl Preset {
     pub fn describe(&self) -> String {
         let columns = self.layers.first().map_or(0, |l| l.columns.len());
         format!(
-            "{}: {} layer(s) of {} m, {} column(s), posts {} m{}",
-            self.make.label(),
+            "{} layer(s) of {} m, {} column(s), posts {} m{}",
             self.layers.len(),
             self.layers
                 .iter()
@@ -362,9 +356,13 @@ impl Preset {
             columns,
             f64::from(self.spacing) / 1000.0,
             if self.thickness > 0 {
-                format!(", {:.2} m thick", f64::from(self.thickness) / 1000.0)
+                format!(
+                    ", a block {:.2} m thick {}",
+                    f64::from(self.thickness) / 1000.0,
+                    self.stands.label()
+                )
             } else {
-                String::new()
+                ", thin".to_owned()
             }
         )
     }
@@ -700,11 +698,44 @@ fn game_block(name: &str, thickness: i32, stands: Stands, thin: Preset) -> Prese
     }
 }
 
+/// What a built-in preset looks like, as the panel groups them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    /// Wooden and wire fences.
+    Fences,
+    /// Stone walls, thin and as a block.
+    Walls,
+    /// Hedges, thin and as a thick block.
+    Hedges,
+    /// Pine and spruce walls: tall pictures of trees.
+    TreeWalls,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::Fences, Group::Walls, Group::Hedges, Group::TreeWalls];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Fences => "Fences",
+            Group::Walls => "Stone walls",
+            Group::Hedges => "Hedges",
+            Group::TreeWalls => "Tree walls",
+        }
+    }
+}
+
+/// A preset the program brings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuiltIn {
+    pub group: Group,
+    pub preset: Preset,
+}
+
 /// The game's own looks of walls, gathered from its 36 stages (the walls that stand most often,
-/// with the pictures, heights and the repeats along them as the stages lay them): fences, hedges,
-/// tree walls and the blocks made of them. Each picture is the game's own texture, which a stage
+/// with the pictures, heights and the repeats along them as the stages lay them), each named and
+/// grouped by what it looks like when laid. Each picture is the game's own texture, which a stage
 /// lacking it gets added.
-pub fn built_in() -> Vec<Preset> {
+pub fn built_in() -> Vec<BuiltIn> {
     let hedge = |name: &str, low: i32, high: i32| {
         game_wall(
             name,
@@ -713,62 +744,76 @@ pub fn built_in() -> Vec<Preset> {
             &[&[2948, 2944], &[2949, 2945]],
         )
     };
-    vec![
-        game_wall("Wooden fence", GAME_PIECE, &[1500], &[&[2898]]),
-        game_wall("Wire fence", GAME_PIECE, &[1500], &[&[1697]]),
-        game_wall("Stone wall low", GAME_PIECE, &[1250], &[&[2928]]),
-        game_block(
-            "Stone wall block",
-            400,
-            Stands::Centred,
-            game_wall("", GAME_PIECE, &[1250], &[&[2928]]),
-        ),
-        game_block("Hedge bank", 4000, Stands::Right, hedge("", 1625, 875)),
-        hedge("Hedge", 1625, 875),
-        hedge("Hedge low", 1438, 438),
+    let stone = |name: &str| game_wall(name, GAME_PIECE, &[1250], &[&[2928]]);
+    let spruce = |name: &str, low: i32, high: i32| {
         game_wall(
-            "Hedge and rail fence",
+            name,
             GAME_PIECE,
-            &[1750, 500],
-            &[&[2964, 2960], &[2948, 2944]],
-        ),
-        game_wall(
-            "Pine wall",
-            GAME_PIECE,
-            &[10_000, 4188],
-            &[&[2021, 2017], &[2020, 2016]],
-        ),
-        game_wall(
-            "Pine wall dense",
-            GAME_PIECE,
-            &[9688, 4688],
-            &[&[2033, 2017], &[2032, 2016]],
-        ),
-        game_wall(
-            "Spruce wall",
-            GAME_PIECE,
-            &[7000, 4000],
+            &[low, high],
             &[&[3116, 3112], &[3117, 3113], &[3118, 3114], &[3119, 3115]],
-        ),
-        game_wall(
-            "Spruce wall low",
-            GAME_PIECE,
-            &[6000, 3000],
-            &[&[3116, 3112], &[3117, 3113], &[3118, 3114], &[3119, 3115]],
-        ),
-        game_wall(
-            "Spruce wall with a white line",
-            GAME_PIECE,
-            &[5000, 3000],
-            &[&[5612, 5608], &[5613, 5609], &[5614, 5610], &[5615, 5611]],
-        ),
-        game_wall(
-            "Tall spruce wall",
-            GAME_PIECE,
-            &[13_000],
-            &[&[3104], &[3105], &[3106], &[3107]],
         )
-        .made_as(Make::TreeWall),
+    };
+    let pine = |name: &str, low: i32, high: i32, columns: [[u32; 2]; 2]| {
+        game_wall(name, GAME_PIECE, &[low, high], &[&columns[0], &columns[1]])
+    };
+    let of = |group: Group, preset: Preset| BuiltIn { group, preset };
+    vec![
+        of(
+            Group::Fences,
+            game_wall("Wooden fence", GAME_PIECE, &[1500], &[&[2898]]),
+        ),
+        of(
+            Group::Fences,
+            game_wall("Wire fence", GAME_PIECE, &[1500], &[&[1697]]),
+        ),
+        of(Group::Walls, stone("Stone wall")),
+        of(
+            Group::Walls,
+            game_block("Stone wall block", 400, Stands::Centred, stone("")),
+        ),
+        of(Group::Hedges, hedge("Hedge", 1625, 875)),
+        of(Group::Hedges, hedge("Hedge low", 1438, 438)),
+        of(
+            Group::Hedges,
+            game_wall(
+                "Hedge mixed",
+                GAME_PIECE,
+                &[1750, 500],
+                &[&[2964, 2960], &[2948, 2944]],
+            ),
+        ),
+        of(
+            Group::Hedges,
+            game_block("Hedge block", 4000, Stands::Right, hedge("", 1625, 875)),
+        ),
+        of(
+            Group::TreeWalls,
+            pine("Pine wall", 10_000, 4188, [[2021, 2017], [2020, 2016]]),
+        ),
+        of(
+            Group::TreeWalls,
+            pine("Pine wall dense", 9688, 4688, [[2033, 2017], [2032, 2016]]),
+        ),
+        of(Group::TreeWalls, spruce("Spruce wall", 7000, 4000)),
+        of(Group::TreeWalls, spruce("Spruce wall low", 6000, 3000)),
+        of(
+            Group::TreeWalls,
+            game_wall(
+                "Spruce wall white foot",
+                GAME_PIECE,
+                &[5000, 3000],
+                &[&[5612, 5608], &[5613, 5609], &[5614, 5610], &[5615, 5611]],
+            ),
+        ),
+        of(
+            Group::TreeWalls,
+            game_wall(
+                "Tall spruce wall",
+                GAME_PIECE,
+                &[13_000],
+                &[&[3104], &[3105], &[3106], &[3107]],
+            ),
+        ),
     ]
 }
 
@@ -796,16 +841,28 @@ mod tests {
     fn every_built_in_preset_is_valid_and_named_once() {
         let all = built_in();
         assert!(all.len() >= 10);
-        for p in &all {
+        for b in &all {
+            let p = &b.preset;
             p.check().unwrap_or_else(|e| panic!("{}: {}", p.name, e.0));
         }
-        let mut names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+        let mut names: Vec<&str> = all.iter().map(|b| b.preset.name.as_str()).collect();
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        for make in Make::ALL {
-            assert!(all.iter().any(|p| p.make == make), "no {make:?}");
+        for group in Group::ALL {
+            assert!(all.iter().any(|b| b.group == group), "no {group:?}");
         }
+        // The thick ones are blocks, the rest thin walls; a hedge block stands to the right.
+        let block = all.iter().find(|b| b.preset.name == "Hedge block").unwrap();
+        assert_eq!(
+            (block.group, block.preset.make),
+            (Group::Hedges, Make::Stands)
+        );
+        assert!(
+            all.iter()
+                .filter(|b| b.preset.thickness == 0)
+                .all(|b| matches!(b.preset.make, Make::Fence | Make::TreeWall))
+        );
     }
 
     #[test]

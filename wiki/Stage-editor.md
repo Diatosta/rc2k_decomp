@@ -432,9 +432,11 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
   layers standing on it or under it (a canopy that leans over is not copied).
 - **Wall presets and columns.** A **Wall presets** section at the top of a wall's panel lays a whole look on the wall line in one click.
-  *Ready-made* are the game's own: wooden and wire fences, a low stone wall and a block of it, hedges, a hedge bank, a hedge with a rail fence,
-  pine and spruce tree walls (two layers, with the repeat of their pictures along the wall as the game's stages lay them), grouped as Fence, Wall,
-  Stands and Tree wall; the tooltip of each says its layers, columns and post spacing. *Yours* are the looks you saved: type a name and press
+  *Ready-made* are the game's own, grouped by what they look like: **Fences** (wooden fence, wire fence), **Stone walls** (stone wall, stone wall
+  block), **Hedges** (hedge, low hedge, mixed hedge, hedge block) and **Tree walls** (pine wall, dense pine wall, spruce wall, low spruce wall,
+  spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
+  give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
+  thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block. *Yours* are the looks you saved: type a name and press
   **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
   faces, or up to four stacks side by side along the wall; the layers, their pictures and how each picture lies are read from the faces, with
   the post spacing, thickness and "Solid" of the line), and the look is kept; each of yours has **Rename** and **Delete** (asked first).
@@ -445,13 +447,15 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   pictures by what they are (the game's texture number: the picture's number times 16 and its place on the sheet, and, for a picture a stage
   placed differently (its window, repeat or mirrored repeat), that texture's own record), not by the stage's texture numbers, which differ from stage to
   stage: laying it in a stage finds the stage's texture with that picture, or **adds one** to the stage (past its first 256, in a stage of a mod;
-  see [More than 256 textures](#more-than-256-textures)), and says so. It never takes another picture in its place: where the stage cannot take
-  the textures (a game stage's edit list, or a course a mod's program builds, which have no room for extra textures) or the preset names a picture that is
+  see [More than 256 textures](#more-than-256-textures)), and says so. In a course a mod's program builds (the Connected rally's joins mode) the
+  table is the program's: a picture its table has is used as it is, and one it lacks is added by a texture entry in the mode's document (with the
+  texture's own record, when the picture has one), the course is built again with it and then the wall is laid; a mode that does not take textures
+  refuses. It never takes another picture in its place: where the stage cannot take the textures (a game stage's edit list) or the preset names a picture that is
   not the game's, it is refused with the reason and nothing changes. A look whose pictures are a mod's own (a picture added by a mod, or a stage's
   own picture file) cannot be saved as a preset: it is refused with the reason. The panel also has **Columns along the wall** (a number) with a
   texture and an order for each layer in each column, and **Take the pattern from the picked faces**, which gives the line the layers and the
   columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in;
-  the order of each picture is worked out so that the line lays it as the picked face has it.
+  the order of each picture is worked out so that the line lays it as the picked face has it. A layer's height is the mean of the stacks' (a wall built over a slope has pieces of different heights); stacks whose layers differ much, or in number, are refused.
   Yours are kept in `var/rc2k_wall_presets.toml` (next to the texture sets): a small file with `format = 1` and a `[[preset]]` for each,
   by hand if you like:
 
