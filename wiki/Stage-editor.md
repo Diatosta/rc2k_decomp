@@ -189,7 +189,7 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | A | Pick the face (in the corner mode, the corner; with the new-face or wall tool, the corner or point) under the cross |
 | X | The next face under the cross |
 | B | Take the face away, or put it back |
-| Y | The move tool's mode: faces selected / one corner; with the new-face or wall tool, makes the face or the wall of the corners or points picked |
+| Y | Switches between moving faces and one corner (like Tab); with the new-face or wall tool, makes the face or the wall of the corners or points picked |
 | Left / right shoulder | Undo / redo |
 | D-pad | Nudge the selection: left / right along x, up / down along z |
 | Left / right stick press | Nudge down / up (y) |
@@ -244,10 +244,9 @@ being shown. (A ground point raised raises all the ground that meets at it: that
 built, one point for the faces that meet there. A corner a face shares with others cannot be moved for that
 face alone.)
 
-- **Faces selected** (default): all the corner points of the selected faces move together. The
+- **Faces selected** (default; Tab switches between this and one corner): all the corner points of the selected faces move together. The
   handle sits at the middle of the box they fill.
-- **One corner**: pick a face, then one of its corners (click the small square at the corner, or
-  its radio button in the panel). Only that point moves, and with it every face that uses it.
+- **One corner**: pick a face, then one of its corners (click the small square at the corner). Only that point moves, and with it every face that uses it.
 
 The handle has three axes, red x, green y (up) and blue z. Drag an axis with the left mouse button:
 the points follow the mouse along it as you drag, as the line of sight allows (an axis that points
@@ -255,8 +254,8 @@ at the camera cannot be dragged: turn the view); letting go makes the drag one s
 right button gives a drag up. "Snap drags to the step" rounds a drag to a multiple of the step.
 
 For exact moves, the arrow keys nudge by the **step** (the panel's field, in units, 0.5 at first):
-Left / Right along x, Down / Up along z, Page Down / Page Up along y; Shift makes it ten steps. The
-panel's x-, x+, y-, y+, z-, z+ buttons do the same. The directions are the course's own axes, the
+Left / Right along x, Down / Up along z, Page Down / Page Up along y; Shift makes it ten steps (the
+status bar and F1 tell the keys; the Move tool's section holds the step and the snap). The directions are the course's own axes, the
 panel shows the place of the point (x, y up, z). Each nudge is one step, and Ctrl+Z / Ctrl+Y undo
 and redo moves with the rest. A point moved back to where the stage has it leaves the list.
 
@@ -270,7 +269,7 @@ The same words and keys as the join editor's.
 
 | Key | Does |
 | --- | --- |
-| Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen (the panel's "faces selected / one corner" is the same switch) |
+| Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen |
 | Esc, the Close button, the window's own close, Back and Start together | Close the editor (the window's close then leaves the program too); with edits not saved, a small question asks first: Save (saves, then closes), Don't save (closes) or Cancel (stays; Esc is Cancel) |
 | Mouse wheel | Moves the camera forward and back along the view, a step a notch scaled by the flying speed |
 | Drag, Shift+drag, Ctrl+drag | A box: chooses the faces (corners) inside it that are not hidden; Shift adds, Ctrl takes away |
@@ -673,9 +672,9 @@ The Item panel's **Picture** section (with faces selected; one undo step, saved 
 | Turn left, Turn right | A quarter turn of the picture on the face, counter-clockwise or clockwise as seen from above (the top view, z up) |
 | Flip along, Flip across | The picture reversed end to end along the face's longest edge, or side to side across it |
 | Lay along the longest edge | The picture's right runs along the face's longest edge (a picture laid from above is laid by the face's corners again), turned the least from how it lies; a road face turned across the road is set right with it |
-| Lay from above | The picture is laid from the world's x and z at the scale nearest to how it is now (4, 8, 16 or 32 pixels a metre), so faces with it join without a seam whichever way they lie. It suits a picture that is a whole one: most of the game's textures are a part of a bigger picture (a cell of a page), and from above shows the rest of the page too |
-| Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks |
-| Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, inside the picture |
+| Lay from above | The picture is laid from the world's x and z at the scale nearest to how it is now (4, 8, 16 or 32 pixels a metre), so faces with it join without a seam whichever way they lie. The game repeats the whole texture page from above, so it is for a picture that is a whole page; a picture that is a part of a bigger page (a cell of it: most of the game's textures) is refused with that reason instead of showing its neighbours on the page |
+| Repeat x2, Repeat /2 | The picture repeats twice as often or half as often: a picture laid from above goes to the next scale (the game has four); otherwise the part of the picture that shows grows or shrinks, but never beyond the picture's own place on its page (Repeat x2 that would show the pictures next to it is refused with that reason) |
+| Shift < > ^ v | Moves the part of the picture that shows by a quarter of its width or height, inside the picture's own place on its page (a shift that would leave it is refused) |
 
 Turning, flipping and laying along only change the corner order (the faces' looks, as ever). Laying from above, repeating and
 shifting need a **texture of their own** for the faces: the same picture with another mapping or window, made like a texture added

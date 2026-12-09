@@ -2,8 +2,8 @@
 //! face or wall looks like and the points picked for it.
 
 use super::browser::surface_words;
-use super::panel::{make_new, nudge, switch_mode, units_text};
-use super::state::{Editor, Mode, Tool};
+use super::panel::{make_new, units_text};
+use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::image::is_drawn;
@@ -337,59 +337,17 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The move tool's part of the window.
+/// The move tool's part of the window: the step and whether drags snap to it (Tab switches faces and
+/// corners, the arrow keys and Page Up / Down nudge).
 fn move_tool(ui: &Ui, editor: &mut Editor) {
-    ui.text("Moves");
-    ui.same_line();
-    if ui.radio_button_bool(
-        format!("faces selected ({})", editor.selected.len()),
-        editor.mode == Mode::Faces,
-    ) && editor.mode != Mode::Faces
-    {
-        switch_mode(editor);
-    }
-    ui.same_line();
-    if ui.radio_button_bool("one corner", editor.mode == Mode::Corner)
-        && editor.mode != Mode::Corner
-    {
-        switch_mode(editor);
-    }
-    if editor.mode == Mode::Corner {
-        let numbers = editor.picked_points();
-        if numbers.is_empty() {
-            ui.text_disabled("Pick a face, then one of its corners.");
-        }
-        for (k, p) in numbers.into_iter().enumerate() {
-            let chosen = editor.corners.contains(&p);
-            if ui.radio_button_bool(format!("corner {} (point {p})##corner{k}", k + 1), chosen) {
-                editor.choose_corner(p);
-            }
-            if k % 2 == 0 {
-                ui.same_line();
-            }
-        }
-    }
-    let points = editor.moving_points();
     ui.set_next_item_width(ui.current_font_size() * 6.0);
     if ui.input_float("Step (units)", &mut editor.step) {
         editor.step = editor.step.max(SMALLEST_STEP);
     }
     ui.checkbox("Snap drags to the step", &mut editor.snap);
-    let _off = ui.begin_disabled_with_cond(points.is_empty());
-    for (name, direction) in [
-        ("x-", [-1, 0, 0]),
-        ("x+", [1, 0, 0]),
-        ("y-", [0, -1, 0]),
-        ("y+", [0, 1, 0]),
-        ("z-", [0, 0, -1]),
-        ("z+", [0, 0, 1]),
-    ] {
-        if ui.button(name) {
-            nudge(editor, direction, ui.io().key_shift());
-        }
-        ui.same_line();
-    }
-    ui.text("nudge");
+    ui.text_disabled(
+        "Tab: faces / corners. Arrows and Page Up / Down nudge by the step (Shift: ten).",
+    );
 }
 
 /// What the Thickness fields say, as a tooltip.

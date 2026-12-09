@@ -292,6 +292,62 @@ pub fn with_corners(mut record: Record, corners: [[u16; 2]; 4]) -> Record {
     record
 }
 
+/// The part of a texture page a picture lives in (its "place"): the bounding box of the window of
+/// the kind's own record, as `[[least u, least v], [most u, most v]]` in 8.8 pixels.
+pub type Place = [[u16; 2]; 2];
+
+/// The page's coordinate that counts as its end: a place reaching it, from 0, is the whole page.
+const PAGE_END_SLACK: u16 = 0xFF00;
+
+/// The place of a window: the box round its four corners.
+pub fn place_of(record: &Record) -> Place {
+    let corners = corners_of(record);
+    let low = |axis: usize| corners.iter().map(|c| c[axis]).min().unwrap_or(0);
+    let high = |axis: usize| corners.iter().map(|c| c[axis]).max().unwrap_or(0);
+    [[low(0), low(1)], [high(0), high(1)]]
+}
+
+/// Whether the record's window lies inside `place`.
+pub fn inside(record: &Record, place: Place) -> bool {
+    let own = place_of(record);
+    (0..2).all(|axis| own[0][axis] >= place[0][axis] && own[1][axis] <= place[1][axis])
+}
+
+/// Why a picture cannot be laid from the world's x and z: the game repeats the whole page there.
+pub const PLACE_IS_PART_OF_PAGE: &str = "this picture is a part of a bigger texture page, and the game lays a picture \
+    from above over the whole page (its neighbours would show): it can be laid by the face's corners only";
+
+/// Why a window cannot leave its place.
+pub const LEAVES_PLACE: &str = "the picture would show the pictures next to it on its texture page \
+    (the game cannot repeat a part of a page): it can only be zoomed in, or moved inside its own place";
+
+/// Whether `place` is the whole page, so that a picture there can be laid from the world.
+pub fn fills_page(place: Place) -> bool {
+    place[0] == [0, 0] && place[1][0] >= PAGE_END_SLACK && place[1][1] >= PAGE_END_SLACK
+}
+
+/// `scaled`, refused when the window would leave `place`.
+pub fn scaled_within(
+    record: Record,
+    place: Place,
+    across: f64,
+    down: f64,
+) -> Result<Record, &'static str> {
+    let out = scaled(record, across, down)?;
+    inside(&out, place).then_some(out).ok_or(LEAVES_PLACE)
+}
+
+/// `shifted`, refused when the window would leave `place`.
+pub fn shifted_within(
+    record: Record,
+    place: Place,
+    across: i32,
+    down: i32,
+) -> Result<Record, &'static str> {
+    let out = shifted(record, across, down)?;
+    inside(&out, place).then_some(out).ok_or(LEAVES_PLACE)
+}
+
 /// Why a window cannot be made.
 const OUT_OF_RANGE: &str = "a texture's coordinates run from 0 to 255.99 pixels: the picture \
     cannot be repeated more or moved that far in a texture of its own (\"Lay from above\" tiles it \
@@ -532,5 +588,30 @@ mod tests {
         let ppm = pixels_here(0, face, &full()).unwrap();
         assert!((ppm - (256.0 + 256.0) / (8.0 + 4.0)).abs() < 0.1, "{ppm}");
         assert_eq!(pixels_here(0, [face[0]; 4], &full()), None);
+    }
+
+    #[test]
+    fn a_window_stays_inside_its_place_and_only_a_whole_page_lays_from_above() {
+        let place = [[0x1000, 0x2000], [0x5000, 0x6000]];
+        let own = with_corners(
+            [0; RECORD],
+            [
+                [0x1000, 0x2000],
+                [0x5000, 0x2000],
+                [0x1000, 0x6000],
+                [0x5000, 0x6000],
+            ],
+        );
+        assert_eq!(place_of(&own), place);
+        assert!(!fills_page(place));
+        assert!(fills_page(place_of(&full())));
+        // Zoomed in stays, repeated more (wider) leaves; a shift leaves at the edge.
+        let zoomed = scaled_within(own, place, 0.5, 0.5).unwrap();
+        assert!(inside(&zoomed, place));
+        assert_eq!(scaled_within(own, place, 2.0, 2.0), Err(LEAVES_PLACE));
+        assert_eq!(shifted_within(own, place, 1, 0), Err(LEAVES_PLACE));
+        let moved = shifted_within(zoomed, place, 0x1000, 0).unwrap();
+        assert!(inside(&moved, place));
+        assert_eq!(shifted_within(zoomed, place, 0x3000, 0), Err(LEAVES_PLACE));
     }
 }
