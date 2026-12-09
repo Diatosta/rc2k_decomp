@@ -141,7 +141,8 @@ impl Located {
     /// The file's bytes.
     fn bytes(&self) -> std::io::Result<Vec<u8>> {
         match &self.place {
-            Place::Disk(host) => std::fs::read(host),
+            Place::Disk(host) => crate::gfx::hires_cache::read_picture(host)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.0)),
             Place::Archived(bytes) => Ok(bytes.to_vec()),
         }
     }

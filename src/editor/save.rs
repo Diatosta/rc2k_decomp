@@ -27,6 +27,38 @@ pub fn take_wrote() -> bool {
 }
 
 /// The folder the mods are in.
+/// The most bytes of a mod's own file of play data the editor reads whole (a course).
+pub(super) const MOST_FILE_BYTES: u64 = rc2k_core::programs::limits::MAX_FILE_BYTES;
+
+/// The bytes of the plain file `path`, which is measured first: a link, a folder or a file over
+/// `most` bytes is an error, and nothing of it is read. The mod's files are the mod author's, not
+/// the player's: nothing here trusts how large they are.
+pub(super) fn read_limited(path: &std::path::Path, most: u64) -> std::io::Result<Vec<u8>> {
+    let refuse = |why: String| std::io::Error::new(std::io::ErrorKind::InvalidData, why);
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Err(refuse(format!("{} is not a plain file", path.display())));
+    }
+    if meta.len() > most {
+        return Err(refuse(format!(
+            "{} is {} bytes, more than the {most} the editor reads",
+            path.display(),
+            meta.len()
+        )));
+    }
+    std::fs::read(path)
+}
+
+/// The same as text.
+pub(super) fn read_text_limited(path: &std::path::Path, most: u64) -> std::io::Result<String> {
+    String::from_utf8(read_limited(path, most)?).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} is not UTF-8 text", path.display()),
+        )
+    })
+}
+
 pub(super) fn mods_root() -> Result<PathBuf, String> {
     let unmodded = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| format!("the mods folder is not known: {}", e.0))?;
@@ -51,8 +83,9 @@ pub(super) fn read_kept_sections_file(
     let id = ModId::new(mod_id).ok()?;
     let folder = SectionsPlace::Game(stage).folder(&mods_root().ok()?.join(id.to_string()));
     let path = folder.join(file);
-    path.is_file()
-        .then(|| std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())))
+    path.is_file().then(|| {
+        read_limited(&path, MOST_FILE_BYTES).map_err(|e| format!("{}: {e}", path.display()))
+    })
 }
 
 /// The mods were changed by the editor (a file of a mod written): they are read again at its close.
@@ -183,7 +216,7 @@ pub fn save_stage(
         .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
     // A manifest the player wrote by hand is kept unless what it says differs from the editor's.
     let manifest_file = stage_folder.join(stage::MANIFEST);
-    let held = std::fs::read_to_string(&manifest_file)
+    let held = read_text_limited(&manifest_file, rc2k_core::mods::MOST_TEXT_BYTES as u64)
         .ok()
         .and_then(|text| StageDef::parse(&id, name, &text).ok());
     if held.as_ref() != Some(&wanted) {
@@ -290,13 +323,14 @@ pub fn read_lines(mod_id: &str, name: &str) -> Result<Option<Sidecar>, String> {
     if !file.is_file() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let text = read_text_limited(&file, rc2k_core::mods::MOST_EDIT_TEXT_BYTES as u64)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
     let (first, list) = text.split_once('\n').unwrap_or((&text, ""));
     let check = first
         .strip_prefix("# check ")
         .and_then(|n| n.trim().parse::<u32>().ok())
         .ok_or_else(|| format!("{}: its first line is not the check number", file.display()))?;
-    let base = std::fs::read(folder.join(LINES_BASE))
+    let base = read_limited(&folder.join(LINES_BASE), MOST_FILE_BYTES)
         .map_err(|e| format!("{}: {e}", folder.join(LINES_BASE).display()))?;
     Ok(Some(Sidecar {
         base,
@@ -329,7 +363,7 @@ pub fn read_picture_file(mod_id: &str, path: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| {
             format!("{path} is not a file (tried it as given and inside mods/{mod_id})")
         })?;
-    std::fs::read(&found).map_err(|e| format!("{}: {e}", found.display()))
+    read_limited(&found, MOST_FILE_BYTES).map_err(|e| format!("{}: {e}", found.display()))
 }
 
 /// The stage's own picture `number` written into the stage's folder in the mod `mod_id` (a PCX).

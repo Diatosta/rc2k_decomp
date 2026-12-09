@@ -26,7 +26,11 @@ pub(super) struct Ask {
 /// The display name of the mod `mod_id` when its folder is there and the editor did not make it.
 fn foreign_name(mod_id: &str) -> Option<String> {
     let root = super::save::mods_root().ok()?;
-    let text = std::fs::read_to_string(root.join(mod_id).join("mod.toml")).ok()?;
+    let text = super::save::read_text_limited(
+        &root.join(mod_id).join("mod.toml"),
+        rc2k_core::mods::MOST_MANIFEST_BYTES as u64,
+    )
+    .ok()?;
     if made_by_editor(&text) {
         return None;
     }
@@ -130,9 +134,11 @@ pub(super) fn line(mod_id: &str) -> String {
     };
     let row = crate::mods::rows().into_iter().find(|r| r.id == mod_id);
     let name = row.as_ref().map(|r| r.name.clone()).or_else(|| {
-        let text =
-            std::fs::read_to_string(super::save::mods_root().ok()?.join(mod_id).join("mod.toml"))
-                .ok()?;
+        let text = super::save::read_text_limited(
+            &super::save::mods_root().ok()?.join(mod_id).join("mod.toml"),
+            rc2k_core::mods::MOST_MANIFEST_BYTES as u64,
+        )
+        .ok()?;
         rc2k_core::mods::manifest::Manifest::parse(&text)
             .ok()
             .map(|m| m.name)

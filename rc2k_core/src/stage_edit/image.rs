@@ -324,7 +324,8 @@ impl CourseImage {
 
     /// What a course file's cell records say of its faces: how many it has, how many no record
     /// covers and how many a record of another cell than their first corner's covers (a face the
-    /// game draws only where its record's cell is shown).
+    /// game draws only where its record's cell is shown). A check of the tests' own files: no
+    /// program reads a record's run of faces from a file this way.
     #[cfg(test)]
     pub fn cell_report(file: &[u8]) -> Option<(usize, usize, usize)> {
         let parts = extended_course::split(file).ok()?;

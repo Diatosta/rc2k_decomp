@@ -44,13 +44,31 @@ impl std::fmt::Display for BadPath {
     }
 }
 
+/// Whether a file name (or a folder's) is one of Windows' device names, with or without an
+/// extension (`con`, `nul.txt`, `COM1`): writing such a file there writes to the device.
+pub fn is_device_name(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match stem.as_bytes() {
+        b"con" | b"prn" | b"aux" | b"nul" => true,
+        [b'c', b'o', b'm', n] | [b'l', b'p', b't', n] => (b'1'..=b'9').contains(n),
+        _ => false,
+    }
+}
+
 /// The name a path is looked up by: ASCII lower case, `/` for `\`. `None` for a name with
 /// anything the game cannot ask for: a non-ASCII or control character, one of Windows' `: * ? " < > |`,
-/// an empty part, `.` or `..`.
+/// an empty part, `.` or `..`, a Windows device name.
 pub fn key(path: &[u8]) -> Option<String> {
     let mut out = String::with_capacity(path.len());
     for part in path.split(|&b| b == b'\\' || b == b'/') {
         if part.is_empty() || part == b"." || part == b".." {
+            return None;
+        }
+        if std::str::from_utf8(part).is_ok_and(is_device_name) {
             return None;
         }
         let allowed = |b: u8| b.is_ascii_alphanumeric() || b" ._-+=,()[]!#$&'@~".contains(&b);
@@ -259,6 +277,29 @@ mod tests {
 
     fn id(text: &str) -> ModId {
         ModId::new(text).unwrap()
+    }
+
+    #[test]
+    fn windows_device_names_are_not_file_names() {
+        for bad in [
+            "files/con",
+            "files/NUL.txt",
+            "aux",
+            "files\\com1.pcx",
+            "files/Lpt9",
+            "prn.a.b",
+        ] {
+            assert_eq!(key(bad.as_bytes()), None, "{bad}");
+        }
+        for good in [
+            "files/com0",
+            "files/com10",
+            "files/console.pcx",
+            "files/xcon",
+            "com",
+        ] {
+            assert!(key(good.as_bytes()).is_some(), "{good}");
+        }
     }
 
     #[test]

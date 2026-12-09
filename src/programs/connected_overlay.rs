@@ -231,7 +231,7 @@ fn the_overlay_stays_under_its_allowance_while_a_face_is_grabbed() {
         hash: Digest::of(&wasm),
         load: Box::new(move || Ok(wasm.clone())),
         world: 0,
-        files: || Box::new(NoFiles),
+        files: Box::new(|| Box::new(NoFiles)),
         watch: None,
         // The pieces the mod's manifest lists.
         pieces: vec!["route_bar".to_owned()],

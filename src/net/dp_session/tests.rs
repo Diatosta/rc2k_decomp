@@ -751,7 +751,30 @@ struct TestMods;
 
 impl ModsHost for TestMods {
     fn offer(&self) -> Vec<u8> {
-        b"the offer".to_vec()
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::mods::manifest::Version;
+        use rc2k_core::mods::record::ModRecord;
+        use rc2k_core::net::mod_sync::{Offer, Offered};
+        let offered = |id: &str| Offered {
+            record: ModRecord {
+                id: ModId::new(id).unwrap(),
+                version: Version {
+                    major: 1,
+                    minor: 0,
+                    patch: 0,
+                },
+                fingerprint: Fingerprint(7),
+                areas: 0,
+                settings: Vec::new(),
+            },
+            bytes: 100,
+            files: 1,
+        };
+        Offer {
+            mods: ["big", "empty", "gone"].map(offered).to_vec(),
+        }
+        .encode()
     }
 
     fn bundle(&self, id: &str) -> Option<Vec<u8>> {
@@ -788,9 +811,9 @@ fn a_machine_that_joins_is_told_the_hosts_offer_and_a_host_with_none_tells_an_em
     );
     host.set_mods_host(Arc::new(TestMods));
     // A machine that was there is told when the host's mods are set.
-    wait_until(|| bare.host_offer().as_deref() == Some(b"the offer".as_slice()));
+    wait_until(|| bare.host_offer() == Some(TestMods.offer()));
     let later = joined_guest(port);
-    wait_until(|| later.host_offer().as_deref() == Some(b"the offer".as_slice()));
+    wait_until(|| later.host_offer() == Some(TestMods.offer()));
     bare.close();
     later.close();
     host.close();
@@ -852,6 +875,49 @@ fn a_machine_cannot_have_a_mod_sent_that_is_not_offered_or_ask_for_too_many() {
         })
     });
     assert!(ended);
+    host.close();
+}
+
+/// A list of ids that ends before its count says is a broken frame: the machine is cut and no mod
+/// is sent for the ids that did come.
+#[test]
+fn a_cut_short_list_of_wanted_mods_cuts_the_machine() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
+    assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
+    let w = W::default().u8(MOD_WANT).u32(3).str("big");
+    write_frame(&mut peer, &w.0).unwrap();
+    let mut data = false;
+    let ended = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        match read_frame(&mut peer) {
+            Ok(frame) => {
+                data |= frame.first() == Some(&MOD_DATA);
+                false
+            }
+            Err(e) => {
+                e.kind() != std::io::ErrorKind::WouldBlock
+                    && e.kind() != std::io::ErrorKind::TimedOut
+            }
+        }
+    });
+    assert!(ended && !data);
+    host.close();
+}
+
+/// A name that is not in the host's offer is not sent, and no thread is made for it.
+#[test]
+fn a_mod_that_is_not_offered_is_not_sent() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    guest.want_mods(&["not_offered".into()]);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(guest.mod_arrival("not_offered"), ModArrival::Waiting);
+    assert_eq!(guest.mods_progress().0, 0);
+    guest.close();
     host.close();
 }
 

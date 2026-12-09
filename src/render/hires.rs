@@ -165,8 +165,7 @@ impl Replacement {
         match &self.file {
             Source::Bytes(bytes) => decode_masked(bytes, self.mask.as_deref()),
             Source::Path(path) => {
-                let bytes = std::fs::read(path)
-                    .map_err(|_| rc2k_core::Invalid("a picture file that cannot be read"))?;
+                let bytes = crate::gfx::hires_cache::read_picture(path)?;
                 decode_masked(&bytes, self.mask.as_deref())
             }
         }
@@ -184,7 +183,9 @@ impl Replacement {
 
     /// The bytes of the picture as drawn.
     fn decoded_bytes(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.height) * 4
+        u64::from(self.width)
+            .saturating_mul(u64::from(self.height))
+            .saturating_mul(4)
     }
 
     /// The picture decoded on a worker thread: asked for on the first call (when not too many
@@ -199,7 +200,8 @@ impl Replacement {
             Decoding::Idle => {
                 let cost = self.decoded_bytes();
                 // The first is always taken, so that a picture bigger than the allowance is too.
-                if AHEAD.load(Relaxed) != 0 && AHEAD.load(Relaxed) + cost > AHEAD_BYTES {
+                let ahead = AHEAD.load(Relaxed);
+                if ahead != 0 && ahead.saturating_add(cost) > AHEAD_BYTES {
                     return Decoded::NotYet;
                 }
                 *state = match workers().send(self.clone()) {
@@ -241,8 +243,8 @@ impl Replacement {
 
     /// What the picture takes on the GPU with its smaller levels, in bytes.
     pub fn gpu_bytes(&self) -> u64 {
-        let base = u64::from(self.width) * u64::from(self.height) * 4;
-        base + base / 3
+        let base = self.decoded_bytes();
+        base.saturating_add(base / 3)
     }
 }
 
@@ -269,6 +271,13 @@ fn decoding_threads() -> usize {
         .clamp(2, MOST_DECODING_THREADS)
 }
 
+/// What `work` gives, or the reason it gave none, a panic in it included: a picture file is a
+/// mod's, so a fault in decoding it must end that picture and not the thread that decodes.
+fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err("a picture the decoder could not take".to_owned()))
+}
+
 fn workers() -> &'static Workers {
     static WORKERS: std::sync::OnceLock<Workers> = std::sync::OnceLock::new();
     WORKERS.get_or_init(|| {
@@ -282,9 +291,12 @@ fn workers() -> &'static Workers {
                     loop {
                         // The lock is held while waiting only: the other thread waits its turn
                         // for it, and decodes while this one does.
-                        let next = jobs.lock().unwrap().recv();
+                        let next = jobs
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .recv();
                         let Ok(big) = next else { break };
-                        let done = match big.decode() {
+                        let done = match guarded(|| big.decode().map_err(|why| why.0.to_string())) {
                             Ok(picture) => Decoding::Ready(Arc::new(
                                 picture
                                     .pixels
@@ -292,7 +304,7 @@ fn workers() -> &'static Workers {
                                     .flat_map(|p| p.to_le_bytes())
                                     .collect(),
                             )),
-                            Err(why) => Decoding::Failed(why.0.to_string()),
+                            Err(why) => Decoding::Failed(why),
                         };
                         let failed = matches!(done, Decoding::Failed(_));
                         let mut state = big.decoding.lock().unwrap();
@@ -434,6 +446,14 @@ pub fn carry(system: TextureId, video: TextureId) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_panic_in_decoding_is_a_failed_picture() {
+        assert_eq!(super::guarded(|| Ok::<_, String>(3)), Ok(3));
+        assert_eq!(super::guarded::<u8>(|| Err("no".into())), Err("no".into()));
+        let failed = super::guarded::<u8>(|| panic!("a slip"));
+        assert!(failed.is_err());
+    }
+
     use super::*;
 
     fn level(surface: u32) -> TextureId {

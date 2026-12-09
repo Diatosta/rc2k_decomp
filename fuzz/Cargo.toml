@@ -230,3 +230,31 @@ path = "fuzz_targets/program_editor_query.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "mod_zip"
+path = "fuzz_targets/mod_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_text"
+path = "fuzz_targets/mod_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_files"
+path = "fuzz_targets/mod_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_sync"
+path = "fuzz_targets/mod_sync.rs"
+test = false
+doc = false
+bench = false

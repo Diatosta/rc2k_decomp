@@ -169,6 +169,7 @@ impl Added {
     /// name, a name twice, a file the mod does not hold, a picture listed twice.
     pub fn parse(mod_id: &ModId, text: &str, keys: &[&str]) -> Result<Added, String> {
         let fail = |why: String| format!("{FILE}: {why}");
+        super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
         let file: FileText =
             toml::from_str(text).map_err(|e| fail(super::toml_error::first_line(&e)))?;
         if file.model.len() > MOST_PER_MOD || file.picture.len() > MOST_PER_MOD {
@@ -177,13 +178,19 @@ impl Added {
         let has = |key: &str| keys.contains(&key);
         let mut added = Added::default();
         for p in file.picture {
-            check_name(&p.name).map_err(|e| fail(format!("the picture {}: {e}", p.name)))?;
+            check_name(&p.name)
+                .map_err(|e| fail(format!("the picture {}: {e}", super::clip(&p.name))))?;
             if added.pictures.iter().any(|q| q.name == p.name) {
                 return Err(fail(format!("the picture {} is listed twice", p.name)));
             }
             let path = p.file.unwrap_or_else(|| format!("pictures/{}.pcx", p.name));
-            let key = super::overlay::key(path.as_bytes())
-                .ok_or_else(|| fail(format!("the picture {}: {path} is no file name", p.name)))?;
+            let key = super::overlay::key(path.as_bytes()).ok_or_else(|| {
+                fail(format!(
+                    "the picture {}: {} is no file name",
+                    p.name,
+                    super::clip(&path)
+                ))
+            })?;
             if !has(&key) {
                 return Err(fail(format!(
                     "the picture {} names {path}, which is not a file of the mod",
@@ -195,20 +202,26 @@ impl Added {
                 .map(|(stem, _)| format!("{stem}.png"))
                 .filter(|png| *png != key && has(png));
             added.pictures.push(AddedPicture {
-                title: p.title.unwrap_or_else(|| p.name.clone()),
+                title: title_or(p.title, &p.name).map_err(fail)?,
                 name: p.name,
                 file: key,
                 big,
             });
         }
         for m in file.model {
-            check_name(&m.name).map_err(|e| fail(format!("the model {}: {e}", m.name)))?;
+            check_name(&m.name)
+                .map_err(|e| fail(format!("the model {}: {e}", super::clip(&m.name))))?;
             if added.models.iter().any(|q| q.name == m.name) {
                 return Err(fail(format!("the model {} is listed twice", m.name)));
             }
             let path = m.file.unwrap_or_else(|| format!("models/{}.ro3", m.name));
-            let key = super::overlay::key(path.as_bytes())
-                .ok_or_else(|| fail(format!("the model {}: {path} is no file name", m.name)))?;
+            let key = super::overlay::key(path.as_bytes()).ok_or_else(|| {
+                fail(format!(
+                    "the model {}: {} is no file name",
+                    m.name,
+                    super::clip(&path)
+                ))
+            })?;
             if !has(&key) {
                 return Err(fail(format!(
                     "the model {} names {path}, which is not a file of the mod",
@@ -231,7 +244,7 @@ impl Added {
                 }
                 pictures.push(id);
             }
-            if pictures.len() > usize::try_from(LOCAL_FLAG).unwrap_or(0) {
+            if pictures.len() > MOST_PER_MOD {
                 return Err(fail(format!(
                     "the model {} lists too many pictures",
                     m.name
@@ -281,7 +294,7 @@ impl Added {
             added.models.push(AddedModel {
                 props,
                 behaves_like: m.behaves_like,
-                title: m.title.unwrap_or_else(|| m.name.clone()),
+                title: title_or(m.title, &m.name).map_err(fail)?,
                 name: m.name,
                 file: key,
                 pictures,
@@ -312,12 +325,21 @@ fn comment_of(line: &str) -> &str {
     ""
 }
 
+/// The title a listing shows: the one the file gives (plain text, as a mod's name is) or the name.
+fn title_or(title: Option<String>, name: &str) -> Result<String, String> {
+    match title {
+        Some(title) => super::manifest::plain(&title, "title").map(|()| title),
+        None => Ok(name.to_owned()),
+    }
+}
+
 /// The text of a mod's `assets.toml` with the named properties of the model `name` set (the ones
 /// `wanted` names) and taken away (the ones it does not): only those lines of that model change, in
 /// place; a new key goes after the model's last line. Everything else, comments and order
 /// included, stays as written. Refused: a file that is not a list, a model it does not have.
 pub fn set_model_props(text: &str, name: &str, wanted: &Overrides) -> Result<String, String> {
     let fail = |why: String| format!("{FILE}: {why}");
+    super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
     let parsed: FileText =
         toml::from_str(text).map_err(|e| fail(super::toml_error::first_line(&e)))?;
     if !parsed.model.iter().any(|m| m.name == name) {

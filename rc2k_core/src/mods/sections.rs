@@ -103,6 +103,7 @@ impl SectionsDef {
     pub fn parse(stage: &str, text: &str) -> Result<SectionsDef, String> {
         let file = format!("stages/{stage}/{FILE}");
         let fail = |why: String| format!("{file}: {why}");
+        super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
         let raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let mut sections = Vec::with_capacity(raw.section.len());
@@ -117,6 +118,12 @@ impl SectionsDef {
                 }
                 name => name,
             };
+            if name
+                .as_deref()
+                .is_some_and(|n| n.chars().any(char::is_control))
+            {
+                return Err(which("`name` holds a control character"));
+            }
             if let Some(look) = &s.look
                 && !is_look_file(look)
             {

@@ -5,6 +5,8 @@
 //! of an archive, which the program keeps to read its files out of it.
 
 use rc2k_core::mods::assess::{Accepted, Found, assess, is_clutter};
+use rc2k_core::mods::fingerprint::Area;
+use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
 use rc2k_core::mods::zip;
 use rc2k_core::stage_edit::merge::stage_of_key;
@@ -56,8 +58,12 @@ impl Archive {
         let mut entries = HashMap::new();
         for entry in zip::directory(&directory, &end)? {
             let Some(k) = key(entry.name.as_bytes()) else {
-                // Not a name the game could ask for: `assess` says so when it lists the files.
-                continue;
+                // Litter is left out; any other name the game could not ask for refuses the
+                // archive, as it refuses a folder holding such a file.
+                if entry.name.split('/').any(is_clutter) {
+                    continue;
+                }
+                return Err(rc2k_core::mods::overlay::BadPath::Character(entry.name).to_string());
             };
             if entries.insert(k, entry.clone()).is_some() {
                 return Err(format!(
@@ -149,7 +155,8 @@ impl Source {
     }
 
     fn manifest(&self) -> Result<String, String> {
-        let bytes = self.read(MANIFEST, None)?;
+        // One byte past the most: enough for the parser to refuse a longer manifest by its size.
+        let bytes = self.read(MANIFEST, Some(rc2k_core::mods::MOST_MANIFEST_BYTES + 1))?;
         String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_owned())
     }
 }
@@ -187,6 +194,10 @@ fn files_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) -> 
             // The manifest is the folder's own file, not one of the mod's.
             if relative != MANIFEST {
                 out.push(relative);
+                // Stop listing a folder that holds far more than a mod may.
+                if out.len() > LOCAL_FILES_MOST {
+                    return Err(format!("it holds more than {LOCAL_FILES_MOST} files"));
+                }
             }
         } else {
             return Err(format!(
@@ -201,6 +212,9 @@ fn files_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) -> 
 /// The mod `name` in `source` assessed; `base_len` is the length of the text the game's paths
 /// begin with.
 fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String> {
+    // The count and size come from the directory or the metadata, before any file is read:
+    // `assess` holds the play data of the mod in memory.
+    check_size(source)?;
     let files = source.files()?;
     let manifest = source.manifest();
     let found = Found {
@@ -243,7 +257,8 @@ fn edit_lists(
         .filter_map(|path| Some((key(path.as_bytes())?, path)))
         .filter(|(key, _)| stage_of_key(key).is_some())
         .map(|(key, path)| {
-            let text = source.read(path, None).and_then(|bytes| {
+            let most = rc2k_core::mods::MOST_EDIT_TEXT_BYTES + 1;
+            let text = source.read(path, Some(most)).and_then(|bytes| {
                 String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_owned())
             });
             (key, text)
@@ -285,11 +300,56 @@ fn measure_source(source: &Source) -> Result<(u64, usize), String> {
     Ok((bytes, files.len()))
 }
 
+/// The most files a mod in `mods` may hold: a sanity bound far above any real pack (the hires
+/// pack has under a thousand), so that a listing cannot run away.
+const LOCAL_FILES_MOST: usize = 65_536;
+/// The most bytes of play data (the files `assess` holds in memory to fingerprint) a mod may
+/// have. Pictures, sounds and films are never held: only their heads are read, so a mod's
+/// total size is not limited.
+const PLAY_BYTES_MOST: u64 = 256 << 20;
+
+/// Why a mod of these files (path, size) holds too much to be read, if it does.
+fn size_problem(files: &[(String, u64)]) -> Option<String> {
+    if files.len() > LOCAL_FILES_MOST {
+        return Some(format!("it holds more than {LOCAL_FILES_MOST} files"));
+    }
+    let play: u64 = files
+        .iter()
+        .filter(|(path, _)| key(path.as_bytes()).is_some_and(|k| Area::of(&k).changes_play()))
+        .map(|(_, len)| len)
+        .sum();
+    (play > PLAY_BYTES_MOST).then(|| {
+        format!(
+            "its files that decide play hold more than {} MB",
+            PLAY_BYTES_MOST >> 20
+        )
+    })
+}
+
+/// Refuses a mod whose play data or file count is more than can be read, from the directory or
+/// the metadata, before any read.
+fn check_size(source: &Source) -> Result<(), String> {
+    let mut files = source.files()?;
+    files.push(MANIFEST.to_owned());
+    let mut sized = Vec::with_capacity(files.len());
+    for path in files {
+        let len = match source {
+            Source::Folder(dir) => std::fs::metadata(dir.join(&path))
+                .map_err(|e| format!("{path}: {e}"))?
+                .len(),
+            Source::Archive(archive) => key(path.as_bytes())
+                .and_then(|k| archive.entries.get(&k))
+                .map_or(0, |e| e.len),
+        };
+        sized.push((path, len));
+    }
+    size_problem(&sized).map_or(Ok(()), Err)
+}
+
 /// The mod a player picked, a `.zip` or (`folder`) a folder at `path` anywhere on the machine,
 /// checked as a mod of the `mods` folder would be, under the id its manifest gives: the reason
 /// when it is not one. Nothing is copied.
 pub fn assess_picked(path: &Path, folder: bool, base_len: usize) -> Result<Accepted, String> {
-    use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
     let source = if folder {
         if !path.is_dir() {
             return Err(format!("{} is not a folder", path.display()));
@@ -308,6 +368,7 @@ pub fn assess_picked(path: &Path, folder: bool, base_len: usize) -> Result<Accep
     let id = rc2k_core::mods::manifest::Manifest::parse(&manifest)
         .map_err(|e| format!("mod.toml is not right: {e}"))?
         .id;
+    // A mod added from the page is also what a host could send: the network's limits.
     let (bytes, files) = measure_source(&source)?;
     if files > FILES_MOST {
         return Err(format!("it holds more than {FILES_MOST} files"));
@@ -589,6 +650,82 @@ mod tests {
         );
         assert!(assess_picked(&root.join("any"), false, 0).is_err());
         assert!(assess_picked(&root.join("deep.zip"), true, 0).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn what_is_held_in_memory_is_bounded_and_the_total_size_is_not() {
+        let sized = |names: &[(&str, u64)]| -> Vec<(String, u64)> {
+            names.iter().map(|&(n, l)| (n.to_owned(), l)).collect()
+        };
+        // Many big pictures: a texture pack of any size.
+        assert_eq!(size_problem(&sized(&[("files/a/tx1.png", 3 << 30)])), None);
+        assert!(size_problem(&sized(&[("srclvls/x.dat", PLAY_BYTES_MOST + 1)])).is_some());
+        let many: Vec<(String, u64)> = (0..=LOCAL_FILES_MOST)
+            .map(|n| (format!("f{n}"), 0))
+            .collect();
+        assert!(size_problem(&many).unwrap().contains("files"));
+    }
+
+    /// A mod shaped like the hires pack (more than 32 MB of big pictures, many files) is read as a
+    /// folder and as an archive.
+    #[test]
+    fn a_mod_of_many_big_pictures_is_accepted_as_folder_and_as_zip() {
+        let root = scratch("hires");
+        let mut picture = pcx_head();
+        picture.resize(7 << 20, 0);
+        write(&root.join("f/mod.toml"), manifest("f").as_bytes());
+        let mut files = vec![("mod.toml".to_owned(), manifest("z").into_bytes())];
+        for n in 0..6 {
+            write(&root.join(format!("f/files/a/tx{n}.pcx")), &picture);
+            files.push((format!("files/a/tx{n}.pcx"), picture.clone()));
+        }
+        let borrowed: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
+        write(&root.join("z.zip"), &zip_of(&borrowed));
+        let found = scan(&root, 0).unwrap();
+        for f in &found {
+            assert!(
+                f.result.is_ok(),
+                "{}: {:?}",
+                f.name,
+                f.result.as_ref().err()
+            );
+        }
+        assert_eq!(found.len(), 2);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_archive_with_a_name_the_game_cannot_ask_for_is_refused() {
+        let root = scratch("badname");
+        write(
+            &root.join("c.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("c").as_bytes()),
+                ("files/caf\u{e9}.pcx", &pcx_head()),
+            ]),
+        );
+        write(
+            &root.join("l.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("l").as_bytes()),
+                ("files/a/tx1.pcx", &pcx_head()),
+                ("__MACOSX/._x.pcx", b"x"),
+                (".DS_Store", b"x"),
+            ]),
+        );
+        let found = scan(&root, 0).unwrap();
+        let by = |n: &str| found.iter().find(|f| f.name == n).unwrap();
+        let why = by("c").result.as_ref().unwrap_err();
+        assert!(why.contains("caf"), "{why}");
+        assert!(
+            by("l").result.is_ok(),
+            "{:?}",
+            by("l").result.as_ref().err()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

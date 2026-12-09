@@ -263,6 +263,12 @@ impl References {
             if raw.path.len() > MOST_PATH {
                 return Err(EditError::new("the reference pictures: a path is too long"));
             }
+            // A mod's file may not point the editor out of the mod's folder by `..`.
+            if raw.path.split(['/', '\\']).any(|part| part == "..") {
+                return Err(EditError::new(
+                    "the reference pictures: a path may not hold `..`",
+                ));
+            }
             let numbers = [
                 raw.centre[0],
                 raw.centre[1],
@@ -421,6 +427,8 @@ mod tests {
             format!("{ok}{ok}"),
             one("side = \"top\"\npath = \"a\"\ncentre = [0, 0]\nwidth = 1.0\nbogus = 1\n"),
             "not toml [".to_owned(),
+            one("side = \"top\"\npath = \"../../secret.png\"\ncentre = [0, 0]\nwidth = 1.0\n"),
+            one("side = \"top\"\npath = \"a\\\\..\\\\b.png\"\ncentre = [0, 0]\nwidth = 1.0\n"),
         ] {
             assert!(References::parse(&bad).is_err(), "{bad}");
         }

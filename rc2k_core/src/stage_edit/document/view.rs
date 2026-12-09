@@ -49,7 +49,9 @@ pub fn value_text(ty: &FieldType, value: &Value) -> String {
         (_, Value::Text(t)) => t.clone(),
         (_, Value::Choice(n)) => format!("option {n}"),
         (_, Value::Face(f)) => format!("face {f}"),
-        (_, Value::Corner { face, corner }) => format!("face {face}, corner {}", corner + 1),
+        (_, Value::Corner { face, corner }) => {
+            format!("face {face}, corner {}", u16::from(*corner) + 1)
+        }
         (_, Value::Place(p)) => place_text(*p),
     }
 }
