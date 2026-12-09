@@ -2158,14 +2158,22 @@ fn wall_from_faces(editor: &mut Editor) {
         .unwrap_or(0)
         + 1;
     let (wall, took) = new_wall(editor);
+    // The corners are the picked faces' own: the line runs straight between them (corners, not a
+    // curve) and stays off the ground's edges, which would lead it round other corners.
+    let wall = Wall {
+        snap: false,
+        ..wall
+    };
     let mut line = Line::new(id, Spec::Wall(wall));
     line.points = run
         .iter()
         .map(|c| {
-            LinePoint::new(
+            let mut point = LinePoint::new(
                 (c[0] * 1000.0).round() as i32,
                 (c[1] * 1000.0).round() as i32,
-            )
+            );
+            point.smooth = false;
+            point
         })
         .collect();
     if line.points.len() > MOST_POINTS {
@@ -2183,7 +2191,7 @@ fn wall_from_faces(editor: &mut Editor) {
     set_lines(editor, lines);
     editor.refusal = None;
     editor.message = format!(
-        "wall line {id} made through {count} corner(s) of {} face(s); {}",
+        "wall line {id} made through {count} corner(s) of {} face(s), straight between them (Snap is off); {}",
         faces.len(),
         took.unwrap_or("choose its picture, then Apply")
     );

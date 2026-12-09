@@ -1168,6 +1168,51 @@ impl Ground {
         faces
     }
 
+    /// How far along the stretch from `a` to `b` (metres on the plan; 0 at `a`, 1 at `b`, in order)
+    /// it crosses an edge of a ground triangle: the places the ground can bend under it.
+    fn crossings(&self, a: [f64; 2], b: [f64; 2]) -> Vec<f64> {
+        let length = distance(a, b);
+        let steps = ((length / (CELL / 4.0)).ceil() as usize).max(1);
+        let mut cells: Vec<(i32, i32)> = (0..=steps)
+            .map(|k| {
+                let t = k as f64 / steps as f64;
+                (
+                    cell_of(a[0] + (b[0] - a[0]) * t),
+                    cell_of(a[1] + (b[1] - a[1]) * t),
+                )
+            })
+            .collect();
+        cells.dedup();
+        let mut triangles: Vec<u32> = cells
+            .iter()
+            .filter_map(|c| self.grid.get(c))
+            .flatten()
+            .copied()
+            .collect();
+        triangles.sort_unstable();
+        triangles.dedup();
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let mut found = Vec::new();
+        for t in triangles {
+            let t = &self.tris[t as usize];
+            for (p, q) in [(t.a, t.b), (t.b, t.c), (t.c, t.a)] {
+                let (ex, ez) = (q[0] - p[0], q[2] - p[2]);
+                let cross = dx * ez - dz * ex;
+                if cross.abs() < 1.0e-12 {
+                    continue;
+                }
+                let (fx, fz) = (p[0] - a[0], p[2] - a[1]);
+                let along = (fx * ez - fz * ex) / cross;
+                let on_edge = (fx * dz - fz * dx) / cross;
+                if (0.0..=1.0).contains(&on_edge) && along > 0.0 && along < 1.0 {
+                    found.push(along);
+                }
+            }
+        }
+        found.sort_by(f64::total_cmp);
+        found
+    }
+
     /// The highest ground at the place (metres): its height and the face.
     pub fn at(&self, x: f64, z: f64) -> Option<(f64, u32)> {
         let mut best: Option<(f64, u32)> = None;
@@ -1181,10 +1226,18 @@ impl Ground {
             let l2 = ((t.c[2] - t.a[2]) * (x - t.c[0]) + (t.a[0] - t.c[0]) * (z - t.c[2])) / d;
             let l3 = 1.0 - l1 - l2;
             // A place rounded to a millimetre may lie a hair outside the triangle it is a corner of (a
-            // corner on the ground's boundary): the share of the triangle's size that a millimetre is
-            // of a ten-metre face counts as inside.
-            const EDGE: f64 = -1e-4;
-            if l1 < EDGE || l2 < EDGE || l3 < EDGE {
+            // corner on the ground's boundary), or a wall's foot along a ground edge a few of them:
+            // within `EDGE` metres of an edge counts as inside (the distance to an edge is the
+            // coordinate times the triangle's height over it).
+            const EDGE: f64 = 0.003;
+            let size = d.abs();
+            let length =
+                |p: [f64; 3], q: [f64; 3]| ((p[0] - q[0]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
+            let inside = |l: f64, p: [f64; 3], q: [f64; 3]| {
+                let edge = length(p, q);
+                edge == 0.0 || l * size / edge >= -EDGE
+            };
+            if !(inside(l1, t.b, t.c) && inside(l2, t.c, t.a) && inside(l3, t.a, t.b)) {
                 continue;
             }
             let y = l1 * t.a[1] + l2 * t.b[1] + l3 * t.c[1];
@@ -1226,6 +1279,65 @@ fn point_height(line: &Line, ground: &Ground, p: &LinePoint) -> Result<f64, Edit
                 ))
             }),
     }
+}
+
+/// How far, in metres, a foot may lie off the ground between two of its samples before another
+/// sample is put where the ground bends.
+const FOOT_TOLERANCE: f64 = 0.02;
+
+/// The samples of `path` with more between them where the ground bends under a stretch, so that
+/// a foot made straight from sample to sample stays on the ground (within `FOOT_TOLERANCE`) and not
+/// across a dip or a ridge.
+pub fn follow_ground(ground: &Ground, path: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(path.len());
+    for (k, pair) in path.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        if k == 0 {
+            out.push(a);
+        }
+        let place = |t: f64| mix(a, b, 1.0 - t, t);
+        // The stretch's ends and the crossings of the ground's edges, with the ground's height there.
+        let mut knots: Vec<(f64, f64)> = Vec::new();
+        for t in std::iter::once(0.0)
+            .chain(ground.crossings(a, b))
+            .chain(std::iter::once(1.0))
+        {
+            let at = place(t);
+            if let Some((height, _)) = ground.at(at[0], at[1]) {
+                knots.push((t, height));
+            }
+        }
+        // Those the straight foot misses by more than the tolerance are kept (the greatest miss first).
+        let mut keep = vec![false; knots.len()];
+        let mut spans = vec![(0, knots.len().saturating_sub(1))];
+        while let Some((from, to)) = spans.pop() {
+            let ((t0, h0), (t1, h1)) = (knots[from], knots[to]);
+            let miss = |k: usize| {
+                let (t, h) = knots[k];
+                let along = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
+                (h - (h0 + (h1 - h0) * along)).abs()
+            };
+            if let Some(worst) = (from + 1..to).max_by(|&i, &j| miss(i).total_cmp(&miss(j)))
+                && miss(worst) > FOOT_TOLERANCE
+            {
+                keep[worst] = true;
+                spans.push((from, worst));
+                spans.push((worst, to));
+            }
+        }
+        out.extend(
+            knots
+                .iter()
+                .zip(&keep)
+                .filter(|(_, kept)| **kept)
+                .map(|(knot, _)| place(knot.0)),
+        );
+        out.push(b);
+    }
+    if out.is_empty() {
+        out.extend_from_slice(path);
+    }
+    out
 }
 
 /// The height a line has at sample `i` of `path`: the ground's, unless the points around it fix a
@@ -1346,6 +1458,19 @@ fn build_wall_run(
     }
     for p in &line.points {
         point_height(line, ground, p)?;
+    }
+    // A foot that stands on the ground (no point gives a height) follows its bends between posts.
+    let path = if line.points.iter().any(|p| p.height.is_some()) {
+        path
+    } else {
+        follow_ground(ground, &path)
+    };
+    if path.len() > MOST_SAMPLES {
+        return Err(EditError::new(format!(
+            "{} makes {} posts with the ground's bends, it may make 2 to {MOST_SAMPLES}",
+            line.label(),
+            path.len()
+        )));
     }
     let heights = sample_heights(line, ground, &path)?;
     let first = image.points.len() as u32;
@@ -1940,6 +2065,97 @@ mod tests {
             x > 14.5 && x < 23.5
         });
         assert!(!across);
+    }
+
+    /// A ground of two quads 10 m long each, from x 0 to 20 and z -5 to 5, a ridge `ridge` metres
+    /// high along x 10 (the ends at height 0).
+    fn ridge_ground(ridge: f64) -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; super::super::image::HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        let at = |x: f64, y: f64, z: f64| -> Point {
+            [
+                (x * f64::from(UNIT)) as i32,
+                (y * f64::from(UNIT)) as i32,
+                (z * f64::from(UNIT)) as i32,
+            ]
+        };
+        for (x, y) in [(0.0, 0.0), (10.0, ridge), (20.0, 0.0)] {
+            image.points.extend([at(x, y, -5.0), at(x, y, 5.0)]);
+        }
+        for i in 0..2u32 {
+            let mut quad = [0u8; FACE];
+            quad[1] = 3;
+            for (k, p) in [2 * i, 2 * i + 2, 2 * i + 1, 2 * i + 3]
+                .into_iter()
+                .enumerate()
+            {
+                super::super::image::set_dword(&mut quad, 4 + 4 * k, p);
+            }
+            image.faces.push(quad);
+        }
+        image
+    }
+
+    #[test]
+    fn a_place_a_few_millimetres_off_the_grounds_edge_is_still_on_it() {
+        let image = ridge_ground(0.0);
+        let ground = Ground::new(&image, |_| true);
+        // Along the ground's outer edge (z 5) and past it.
+        assert!(ground.at(5.0, 5.002).is_some());
+        assert!(ground.at(5.0, 5.02).is_none());
+        assert!(ground.at(5.0, 4.998).is_some());
+    }
+
+    #[test]
+    fn a_foot_follows_the_ground_where_it_bends_between_its_posts() {
+        let image = ridge_ground(5.0);
+        let ground = Ground::new(&image, |_| true);
+        let path = [[1.0, 0.0], [19.0, 0.0]];
+        let followed = follow_ground(&ground, &path);
+        assert_eq!(followed.len(), 3, "{followed:?}");
+        assert!((followed[1][0] - 10.0).abs() < 1.0e-6);
+        // A flat stretch needs no more posts than it has.
+        let flat = ridge_ground(0.0);
+        let level = Ground::new(&flat, |_| true);
+        assert_eq!(follow_ground(&level, &path), path.to_vec());
+    }
+
+    #[test]
+    fn a_wall_built_over_a_ridge_stands_on_its_top() {
+        let image = ridge_ground(5.0);
+        let ground = Ground::new(&image, |_| true);
+        let none = std::collections::HashSet::new();
+        let mut l = line(&[(1000, 0), (19_000, 0)]);
+        for p in &mut l.points {
+            p.smooth = false;
+        }
+        let Spec::Wall(f) = l.spec else {
+            unreachable!()
+        };
+        let f = Wall {
+            snap: false,
+            solid: false,
+            spacing: 40_000,
+            ..f
+        };
+        let made = build_wall(&l, &f, &ground, &image, &all, &none).unwrap();
+        let top = made.points.iter().map(|p| p[1]).max().unwrap();
+        let foot = made.points.iter().map(|p| p[1]).min().unwrap();
+        let unit = f64::from(UNIT);
+        // The posts at x 1 and 19 stand on the slope, half a metre up.
+        assert!((f64::from(foot) / unit - 0.5).abs() < 0.1);
+        // The wall's highest point is the ridge's 5 m plus the wall's height.
+        assert!((f64::from(top) / unit - (5.0 + f64::from(f.height) / 1000.0)).abs() < 0.1);
+        let ridge_foot = made
+            .points
+            .iter()
+            .filter(|p| (f64::from(p[0]) / unit - 10.0).abs() < 0.01)
+            .map(|p| p[1])
+            .min();
+        assert_eq!(ridge_foot.map(|h| (f64::from(h) / unit).round()), Some(5.0));
     }
 
     #[test]

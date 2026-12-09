@@ -419,7 +419,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   When the faces are a wall's (upright faces), the line follows the wall's foot, its points exactly on the foot's corners in order along the wall
   (stacked layers count once; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
   look at once** (height, picture, layers, as a thin wall, as "Take the layers from the picked wall" does) and the status line says so; starting a
-  wall line by a click does the same while a wall's faces are picked. A wall line with no picture says in its panel which buttons give it one.
+  wall line by a click does the same while a wall's faces are picked. The line's points are corners (it runs straight between them, not as a curve) and **Snap to the ground's corners is off**, so it keeps to the picked corners and does not wander along the ground's edges to other corners; switch Snap on to have it follow the ground's edges instead. A wall line with no picture says in its panel which buttons give it one.
 - **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the panel's "Along the road":
   "Tie along" the road you choose). The tie is the road, the side of it (right or left as the road is driven), the stretch of road (from and
   to, in metres along it) and the distance from the road's edge (from the outer edge of its sidewalk where it has one). A tied line's points
@@ -442,7 +442,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   each point you click or drag goes to the nearest corner of the ground within the reach, and between two points the fence follows the
   ground's edges (the shortest way along them, the ones in the direction of the line costing least), so a fence along the side of a road needs
   only two rough clicks near its corners and divides nothing: the line and its points show in blue before Apply, and the drawn fence
-  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
+  is the same path. A point with no corner in reach stays where it is, and the fence cuts the ground there (Apply says so). **The foot follows the ground**: a wall's foot stands on the ground at every post and, between posts, also where the ground bends under it (a ridge or a dip of the ground's faces more than 2 cm off the straight foot gets a post of its own), so it does not float or sink between its posts; a place within 3 mm of a ground face's edge counts as on it. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
   meets a face with the other bit across an edge the line is not on): the line is cut instead. **Elsewhere the line cuts the ground faces it
   crosses** (each taken apart into its two triangles, the ones the line crosses cut into pieces along it: the pieces on one side of the
   line carry one wall bit, those on the other side the other; a straight stretch is one cut, a curve is followed to within 3 cm) and the
