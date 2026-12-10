@@ -1,8 +1,8 @@
-//! A rally of a mod being made in the stage editor: its six slots, the stages they hold, the file
+//! A rally of a mod being made in the stage editor: its one to six slots, the stages they hold, the file
 //! the rally is saved as, and the check that the file is one the game's own rally reader
 //! (`mods::rally::Rally::parse`) accepts, so the editor never writes a rally the game refuses.
 //!
-//! Only a rally of six stages of its own is edited here (the plain form); a rally that names a
+//! Only a rally of one to six stages of its own is edited here (the plain form); a rally that names a
 //! course program or is made of drives is the mod author's and the editor leaves it alone.
 
 use crate::mods::id::{ContentId, ModId};
@@ -301,12 +301,18 @@ mod tests {
     }
 
     #[test]
-    fn fewer_than_six_stages_are_refused_with_the_readers_words() {
+    fn a_shorter_rally_is_taken_and_an_empty_one_is_refused_with_the_readers_words() {
         let mut d = six();
         d.remove(5);
+        let text = d.file(&mod_id(), &[]).unwrap();
+        let rally = Rally::parse(&mod_id(), "test", &text).unwrap();
+        assert_eq!(Draft::from_rally(&rally).unwrap(), d);
+        for slot in (0..5).rev() {
+            d.remove(slot);
+        }
         let why = d.file(&mod_id(), &[]).unwrap_err();
         assert!(
-            why.contains("a rally has 6 stages; this one has 5"),
+            why.contains("a rally has 1 to 6 stages; this one has 0"),
             "{why}"
         );
     }
