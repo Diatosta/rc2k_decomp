@@ -361,7 +361,7 @@ pub const TABLE: [Info; COUNT] = [
         "Grab with the mouse",
         Edit,
         Some(Chord::plain("G")),
-        "moves the selection with the mouse (X, Y, Z lock an axis; a click keeps it)",
+        "moves the selection with the mouse (X, Y, Z lock an axis, again its plane; type a distance; a click keeps it); in the Lines tool, the chosen points (Y raises or lowers a road there)",
     ),
     edit(
         Cmd::MergeCorners,

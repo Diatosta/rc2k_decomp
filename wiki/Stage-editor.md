@@ -546,7 +546,7 @@ whole-stage view.
 | Show hidden | Alt+H | shows the hidden faces again |
 | Select nothing | Alt+A | lets go of everything picked |
 | Pick faces or corners | Tab | switches between picking faces and corners |
-| Grab with the mouse | G | moves the selection with the mouse (X, Y, Z lock an axis; a click keeps it) |
+| Grab with the mouse | G | moves the selection with the mouse (X, Y, Z lock an axis, again its plane; type a distance; a click keeps it); in the Lines tool, the chosen points (Y raises or lowers a road there) |
 | Merge corners | Ctrl+J | merges the picked corners (a menu: at first, last, middle) |
 | Merge in pairs | Ctrl+Shift+J | merges two rows of picked corners in pairs (a menu) |
 | Collapse the faces |  | collapses the shorter edges of a strip of picked faces |
@@ -769,9 +769,10 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
 - **Laying a line.** Click the ground: the first click starts a line (a wall; choose "poles" under "The next click starts:" first for a row of objects),
   each next click adds a point at its end. A click on the line's curve puts a point into it, there. Drag a point to move it
   (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
-  **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
+  **G** grabs the chosen points (see below), **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
   **curve** (the line curves through it: a centripetal Catmull-Rom curve, worked out the same on every machine), and its height follows the ground
   unless a **fixed height** is typed for it (between two fixed heights the line slopes). The yellow line is the one being edited; its points are numbered; the other lines are light blue with a dark edge, so they show over a pale reference picture too.
+- **Grabbing points with G.** With one point or several chosen (clicked or box-chosen), **G** grabs them as it grabs faces in the Move tool: they follow the mouse over the ground (the level plane through the first point), and a click or **Enter** keeps the move as one step of undo, **Escape** or a right click gives it back. **X**, **Y** and **Z** lock the move to that world axis (**Y** is up, so the height); the same key again, or **Shift** and the key, locks it to the plane without that axis (**Shift+Y** is the ground plane), and a third press lets the lock go. The axis is drawn through the point in red (x), green (y) or blue (z) while it is locked. With an axis locked, a **typed number** is the exact distance along it in metres (digits, a minus first, a point; **Backspace** takes the last back): "G Y 2 Enter" lifts the points 2 m. **Ctrl** (or the Snap switch) rounds the move to the step. The status bar names the move ("G: Y +1.25 m"). A move up or down sets each point's **fixed height** (the shown height plus the move; for a road, within the heights a road may have), so Y is the way to raise or lower a road at a point; a move along the ground keeps the height rule the drag has. A tied line's points are the road's and are not grabbed. With the road's **Preview before Apply** on, the preview follows the grab.
 - **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.

@@ -50,6 +50,7 @@ mod layout;
 #[cfg(debug_ui)]
 mod legacy_import;
 #[cfg(debug_ui)]
+mod line_grab;
 mod lines;
 #[cfg(debug_ui)]
 mod lines_tie_ui;

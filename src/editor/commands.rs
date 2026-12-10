@@ -100,6 +100,11 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
         Cmd::Redo => (!editor.can_redo()).then(|| "nothing to redo".to_owned()),
         Cmd::TakeAway | Cmd::Hide if faces.is_empty() => no_face(),
         Cmd::SelectNone => (!editor.has_selection()).then(|| "nothing is picked".to_owned()),
+        Cmd::Grab if editor.tool == Tool::Line => editor
+            .lines
+            .selected
+            .is_empty()
+            .then(|| "choose a point of a line first".to_owned()),
         Cmd::Grab => editor
             .moving_points()
             .is_empty()
