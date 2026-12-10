@@ -362,6 +362,16 @@ pub fn set_corner(line: &mut Line, selected: &BTreeSet<usize>, on: bool, mm: i32
     });
 }
 
+/// The chosen points of the main road are splits (`on`) or not: a timed place of the stage there,
+/// besides the ones its spacing makes. The ends of a line are the start and the finish and take
+/// none.
+pub fn set_split(line: &mut Line, selected: &BTreeSet<usize>, on: bool) {
+    let last = line.points.len().saturating_sub(1);
+    let ends: BTreeSet<usize> = [0, last].into();
+    let inner: BTreeSet<usize> = selected.difference(&ends).copied().collect();
+    each_chosen(line, &inner, |p| p.split = on);
+}
+
 /// A road width typed in metres as the half width in millimetres the road can have (the least and
 /// the most of `road_line::HALF_WIDTHS`).
 pub fn typed_half_width(width_metres: f64) -> i32 {

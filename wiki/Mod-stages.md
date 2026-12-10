@@ -548,6 +548,7 @@ Keys of a point (`[[line.points]]`):
 | `radius` | The radius of a bend made through the point (not on the ends). |
 | `corner` | A road's square junction corner, with the kerb's radius (not with `radius`, not on the ends). |
 | `gap` | The line is cut before this point. |
+| `split` | The main road: this point is a split (a timed place), besides the ones `split_every` makes. Not on the ends. A document without it has none. |
 | `section` | A road: the section that starts here (below). |
 | `ford` | A road: a ford centred on the point (`bottom`, `depth`, `bank`, `water`). |
 

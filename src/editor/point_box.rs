@@ -19,7 +19,7 @@ const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 /// How far from the point the box stands, in font heights, and its width (the display edge keeps it).
 const OFFSET: f32 = 1.4;
 const WIDTH: f32 = 22.0;
-const HEIGHT: f32 = 9.5 + 4.0 * SLIDER_LINE;
+const HEIGHT: f32 = 10.5 + 4.0 * SLIDER_LINE;
 /// The room a slider under a field takes, in font heights, and its width.
 const SLIDER_LINE: f32 = 1.7;
 const SLIDER_WIDTH: f32 = 18.0;
@@ -97,6 +97,8 @@ struct Values {
     fixed: bool,
     radius: Option<f64>,
     kerb: Option<f64>,
+    /// Whether the point is a split, for a point of the main road between its ends.
+    split: Option<bool>,
     width: f64,
     way: f64,
     least_radius: f64,
@@ -115,6 +117,7 @@ fn values_of(line: &Line, road: Road, k: usize) -> Option<Values> {
         radius: (p.corner.is_none() && !ends)
             .then(|| p.radius.map_or(0.0, |r| f64::from(r) / 1000.0)),
         kerb: p.corner.map(|c| f64::from(c) / 1000.0),
+        split: (road.main && !ends).then_some(p.split),
         width: facts.cross.half * 2.0,
         way: facts.way,
         least_radius: road_line::least_radius(&road),
@@ -241,6 +244,11 @@ fn fields(ui: &Ui, editor: &mut Editor) {
             if let Some(metres) = slider(ui, &mut drag, "boxw", values.width, line_tool::slider_widths(), |m| m) {
                 edits.push(Edit::Width(metres));
             }
+            if let Some(mut on) = values.split
+                && ui.checkbox("Split here##boxsplit", &mut on)
+            {
+                edits.push(Edit::Split(on));
+            }
             {
                 let _wrap = ui.push_text_wrap_pos(size * (WIDTH - 2.0));
                 ui.text_disabled(format!(
@@ -293,6 +301,7 @@ enum Edit {
     Radius(i32),
     Kerb(i32),
     Width(f64),
+    Split(bool),
 }
 
 /// A slider under a field over `range` (metres): dragging shows the value on it, and letting go
@@ -350,6 +359,7 @@ fn apply(editor: &mut Editor, k: usize, edit: Edit) {
         Edit::Radius(mm) => line_tool::set_radius(line, &only, mm),
         Edit::Kerb(mm) => line_tool::set_corner(line, &only, true, mm),
         Edit::Width(metres) => line_tool::set_road_width(line, road, k, metres),
+        Edit::Split(on) => line_tool::set_split(line, &only, on),
     });
 }
 
