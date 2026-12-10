@@ -32,6 +32,7 @@ use super::road_line::{
     Band, Centre, Laid, LaidFace, Prep, Profile, V2, dist, fixed_point, side_of, sub,
 };
 use super::road_looks::{self, PictureTurn};
+use super::road_over::{self, Fades};
 use super::road_work::RoadWork;
 use crate::math::portable;
 use std::collections::{HashMap, HashSet};
@@ -313,6 +314,8 @@ pub(super) struct Patch {
     pub verge_look: Look,
     /// How the verge's picture is turned against the road.
     pub verge_turn: PictureTurn,
+    /// How the pictures over the road and the verge fade (the patch takes the middle opacity).
+    pub fades: Fades,
     /// The roads the patch is at: the verges of both are cut by it.
     pub roads: [usize; 2],
 }
@@ -341,6 +344,7 @@ impl Patch {
                 corners: [first, first + 1, first + 2, first + 2],
                 look: self.look,
                 band: Band::Road,
+                opacity: over_opacity(self.look, self.fades.road),
             });
         }
         for q in &self.verge {
@@ -367,6 +371,7 @@ impl Patch {
                     ..self.verge_look
                 },
                 band: Band::Verge,
+                opacity: over_opacity(self.verge_look, self.fades.verge),
             });
         }
         Laid {
@@ -922,6 +927,7 @@ pub(super) fn plan(
             look: arm.sections.at(way, way).road,
             verge_look: arm.sections.at(way, way).verge,
             verge_turn: arm.sections.at(way, way).turns.verge,
+            fades: arm.sections.at(way, way).fades,
             roads: [m.host, m.arm],
         });
     }
@@ -2091,6 +2097,48 @@ fn rank(band: Band) -> Option<u8> {
 type P2 = [f64; 2];
 
 /// A face's corners in metres.
+/// The opacity of the picture over a face of `look` that a junction lays on its own, from the fade
+/// of its strip (the middle of it): none where the look has no picture over.
+fn over_opacity(look: Look, fade: road_over::Fade) -> [u8; 4] {
+    if look.second_texture == 0 {
+        [0; 4]
+    } else {
+        [fade.middle(); 4]
+    }
+}
+
+/// The faces cut from a source face (or split at a point on their edge) have the opacity at their
+/// corners that the source's would have been at the same places.
+fn fade_pieces(
+    faces: &mut [(LaidFace, (usize, usize))],
+    laid: &[Laid],
+    offsets: &[u32],
+    points: &[Point],
+) {
+    let place = |c: u32| {
+        let m = metres(points[c as usize]);
+        [m[0], m[2]]
+    };
+    for (face, (road, source)) in faces.iter_mut() {
+        let Some(from) = laid[*road].faces.get(*source) else {
+            continue;
+        };
+        let corners = from.corners.map(|c| c + offsets[*road]);
+        if face.look.second_texture == 0 || face.corners == corners {
+            continue;
+        }
+        if from.opacity.iter().all(|&o| o == from.opacity[0]) {
+            face.opacity = from.opacity;
+            continue;
+        }
+        let shape = corners.map(place);
+        let triangle = corners[2] == corners[3];
+        face.opacity = face
+            .corners
+            .map(|c| road_over::interpolated(shape, from.opacity, triangle, place(c)));
+    }
+}
+
 fn metres(p: Point) -> [f64; 3] {
     let u = f64::from(UNIT);
     [
@@ -2353,6 +2401,7 @@ pub(super) fn resolve(
         corners: [u32; 4],
         look: Look,
         band: Band,
+        opacity: [u8; 4],
     }
     let entries: Vec<Entry> = laid
         .iter()
@@ -2365,6 +2414,7 @@ pub(super) fn resolve(
                 corners: f.corners.map(|c| c + off),
                 look: f.look,
                 band: f.band,
+                opacity: f.opacity,
             })
         })
         .collect();
@@ -2395,6 +2445,7 @@ pub(super) fn resolve(
             corners: e.corners,
             look: e.look,
             band: e.band,
+            opacity: e.opacity,
         };
         let source = (e.road, e.face);
         let Some(my_rank) = rank(e.band) else {
@@ -2457,6 +2508,7 @@ pub(super) fn resolve(
                             corners,
                             look,
                             band: e.band,
+                            opacity: e.opacity,
                         },
                         source,
                     ));
@@ -2464,7 +2516,8 @@ pub(super) fn resolve(
             }
         }
     }
-    let out = repair(out, &mut places, first_made, &hot);
+    let mut out = repair(out, &mut places, first_made, &hot);
+    fade_pieces(&mut out, laid, &offsets, &places.points);
     let (faces, sources) = out.into_iter().unzip();
     Ok(Resolved {
         points: places.points,
@@ -2597,6 +2650,7 @@ fn repair(
                         corners,
                         look,
                         band: face.band,
+                        opacity: face.opacity,
                     },
                     source,
                 ));
@@ -3058,6 +3112,7 @@ mod tests {
             sidewalks: Sidewalks {
                 sides: Sides::Both,
                 kerb: 150,
+                kerb_angle: crate::stage_edit::road_over::DEFAULT_KERB_ANGLE,
                 width: 2000,
                 look: look(0x60),
                 kerb_look: None,
@@ -3065,6 +3120,7 @@ mod tests {
             ground_right: crate::stage_edit::road_sections::DEFAULT_GROUND,
             ground_left: crate::stage_edit::road_sections::DEFAULT_GROUND,
             turns: Default::default(),
+            fades: Default::default(),
         });
         l
     }

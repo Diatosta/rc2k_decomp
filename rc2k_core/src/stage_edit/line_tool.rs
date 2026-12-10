@@ -15,6 +15,7 @@ use super::look::Look;
 use super::new_stage;
 use super::road_line::{self, Road};
 use super::road_looks::{PictureTurn, Strip};
+use super::road_over;
 use super::road_sections::{RoadSection, Sides};
 use super::session::{Applied, Session};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -522,25 +523,38 @@ pub fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
         .unwrap_or_else(|| RoadSection::of_road(&road))
 }
 
+/// The pictures a new sidewalk starts with: the kerb's face, the sidewalk's top and the picture
+/// laid over the top (all textures of the stage).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidewalkPictures {
+    pub kerb: u16,
+    pub top: u16,
+    pub over: Option<u16>,
+}
+
 /// `section` given sidewalks on `sides`. The first time a sidewalk is asked for (`first`) its
-/// picture runs along the road, and it takes `pictures` (the kerb's face, the sidewalk's top) when
-/// the stage has them.
+/// picture runs along the road, and it takes `pictures` when the stage has them: with the picture
+/// over the top, it fades in as Port Soderick's sidewalks' does.
 pub fn set_sidewalks(
     section: &mut RoadSection,
     sides: Sides,
     first: bool,
-    pictures: Option<(u16, u16)>,
+    pictures: Option<SidewalkPictures>,
 ) {
     section.sidewalks.sides = sides;
     if first {
         section.sidewalks.look.kind = ALONG_THE_ROAD;
-        if let Some((kerb, top)) = pictures {
-            section.sidewalks.look.texture = top;
+        if let Some(pictures) = pictures {
+            section.sidewalks.look.texture = pictures.top;
             section.sidewalks.kerb_look = Some(Look {
                 kind: ALONG_THE_ROAD,
-                texture: kerb,
+                texture: pictures.kerb,
                 ..Look::default()
             });
+            if let Some(over) = pictures.over {
+                section.sidewalks.look.second_texture = over;
+                section.fades.sidewalk = road_over::SIDEWALK_FADE;
+            }
         }
     }
 }
@@ -1148,8 +1162,21 @@ mod tests {
         let mut section = own;
         assert!(!first_sidewalk(&section, Sides::None));
         assert!(first_sidewalk(&section, Sides::Both));
-        set_sidewalks(&mut section, Sides::Both, true, Some((7, 8)));
+        set_sidewalks(
+            &mut section,
+            Sides::Both,
+            true,
+            Some(SidewalkPictures {
+                kerb: 7,
+                top: 8,
+                over: Some(9),
+            }),
+        );
         assert_eq!(section.sidewalks.sides, Sides::Both);
+        // The picture over the top comes with Port Soderick's fade, and the kerb with its angle.
+        assert_eq!(section.sidewalks.look.second_texture, 9);
+        assert_eq!(section.fades.sidewalk, road_over::SIDEWALK_FADE);
+        assert_eq!(section.sidewalks.kerb_angle, road_over::DEFAULT_KERB_ANGLE);
         assert_eq!(
             (section.sidewalks.look.kind, section.sidewalks.look.texture),
             (4, 8)

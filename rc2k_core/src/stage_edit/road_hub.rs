@@ -48,6 +48,7 @@ use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
 use super::road_looks::PictureTurn;
+use super::road_over::Fades;
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -525,6 +526,9 @@ pub(super) struct Looks {
     /// How the pictures of the verge and the ground are turned against the road.
     pub verge_turn: PictureTurn,
     pub ground_turn: PictureTurn,
+    /// How the pictures over the strips fade (a junction's faces take the opacity in the middle of
+    /// the fade).
+    pub fades: Fades,
 }
 
 /// One line of a cross-section: its distance from the road's middle, its height, and the band that
@@ -636,6 +640,8 @@ struct Builder {
     points: Vec<Point>,
     index: HashMap<Point, u32>,
     faces: Vec<LaidFace>,
+    /// The opacity of the picture over the faces laid next (those whose look has one).
+    over: u8,
 }
 
 impl Builder {
@@ -755,6 +761,11 @@ impl Builder {
             corners,
             look,
             band,
+            opacity: if look.second_texture == 0 {
+                [0; 4]
+            } else {
+                [self.over; 4]
+            },
         });
         Ok(())
     }
@@ -1089,6 +1100,7 @@ impl Hub {
             points: Vec::new(),
             index: HashMap::new(),
             faces: Vec::new(),
+            over: 0,
         };
         let looks: Vec<Looks> = (0..self.legs.len())
             .map(|leg| self.far_station(cuts, leg).map(|st| st.looks))
@@ -1240,6 +1252,12 @@ impl Hub {
                     };
                     let side = if leg == i { si } else { sj };
                     let want = turned_directions(&chains[0], &ring, side == 0, band, turn);
+                    let fade = if band == Band::Verge {
+                        looks[leg].fades.verge
+                    } else {
+                        looks[leg].fades.ground
+                    };
+                    b.over = fade.middle();
                     b.face(&ring, look, band, want)?;
                 }
             }
@@ -1302,6 +1320,7 @@ impl Hub {
             };
             road.extend(cut_up(&core, Some(hub)));
         }
+        b.over = looks.first().map_or(0, |l| l.fades.road.middle());
         for ring in into_quads(road) {
             b.face(&ring, road_look, Band::Road, None)?;
         }
