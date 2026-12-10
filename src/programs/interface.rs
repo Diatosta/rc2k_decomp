@@ -656,7 +656,7 @@ impl InterfaceHost {
                     late = Some(format!("{e}"));
                 }
                 let lines = live.instance.host().take_log();
-                if is_fatal(&e) {
+                if is_fatal(&e) && !gives_up_on_one_call(&e) {
                     let id = self.programs[n].spec.mod_id.clone();
                     if let State::Running(live) = &mut self.programs[n].state {
                         write_log(&id, &mut live.log_lines, &lines);
@@ -875,6 +875,14 @@ fn outcome_of(e: &ProgramError) -> Outcome {
 /// out of instructions or any misbehaviour still is.
 pub(super) fn skips_late_call(event: EditorEvent, e: &ProgramError) -> bool {
     event == EditorEvent::Overlay && matches!(e, ProgramError::TookTooLong(_))
+}
+
+/// Whether a failed call of an editor event is the program refusing that one call (it ended with
+/// a status and a reason, as an older program does for an event kind it does not know): it is
+/// counted against its handler like a refused answer, and the program is not stopped for it.
+/// Traps, memory and host faults still stop it.
+fn gives_up_on_one_call(e: &ProgramError) -> bool {
+    matches!(e, ProgramError::Failed { .. })
 }
 
 /// Whether a failed call is the program's fault for good (a trap, memory that ran out, a host

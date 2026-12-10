@@ -170,7 +170,9 @@ The editor's events are numbered 32 to 41 and are of the presentation class. The
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `LightTo`, `LightStep`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
 - A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
-  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time.
+  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (as an older
+  program does for an editor event newer than it, "an input that is not an editor event"): the call is
+  refused and the program stays on; only a trap, memory that runs out or a host fault stops it.
 
 ### Ops
 

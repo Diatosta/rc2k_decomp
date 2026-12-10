@@ -58,8 +58,8 @@ pub fn target_label(title: &str, mode_label: &str) -> String {
 }
 
 /// The room, in pixels, of a name of the list's column `column` (0 or 1): up to the arrow of the
-/// second column, or to the page's right margin; a first column whose neighbour holds no name
-/// has the whole width.
+/// second column, or to the page's right margin; a first column name with no name beside it (in the same row of the
+/// second column) has the whole width, on every page alike.
 pub fn column_room(column: usize, neighbour_used: bool) -> i32 {
     use crate::screens::slot_lists::REPLAYS;
     // The arrow of a highlighted name sits this far left of it.

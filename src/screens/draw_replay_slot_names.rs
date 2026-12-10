@@ -41,8 +41,9 @@ fn fit_list_names(o: crate::owners::Owners<'static>, canvas: &mut dyn Canvas) {
     let mut table = names.read();
     let per_column = REPLAYS.rows as usize;
     let first = o.menus.tables.pages.read().replay_page as usize * per_column * 2;
-    let used = |slot: usize| table.get(slot * NAME_LEN).is_some_and(|&b| b != 0);
-    let second_used = (0..per_column).any(|row| used(first + per_column + row));
+    let used: Vec<bool> = (first..first + per_column * 2)
+        .map(|slot| table.get(slot * NAME_LEN).is_some_and(|&b| b != 0))
+        .collect();
     let mut changed = false;
     for slot in first..first + per_column * 2 {
         let at = slot * NAME_LEN;
@@ -52,7 +53,11 @@ fn fit_list_names(o: crate::owners::Owners<'static>, canvas: &mut dyn Canvas) {
         let len = cell.iter().position(|&b| b == 0).unwrap_or(NAME_LEN);
         let name = String::from_utf8_lossy(&cell[..len]).into_owned();
         let column = (slot - first) / per_column;
-        let room = rc2k_core::stage_edit::list::column_room(column, second_used);
+        // The room a name has depends on its own row: a first-column name has the page's width
+        // unless a name stands beside it, whatever the rest of the page holds.
+        let row = (slot - first) % per_column;
+        let beside = used[per_column + row];
+        let room = rc2k_core::stage_edit::list::column_room(column, beside);
         let fitted = rc2k_core::options::advanced::fit_label(&name, room, |text| {
             crate::text::measure_text::text_width(
                 crate::gfx::typefaces::fonts::LIST,
