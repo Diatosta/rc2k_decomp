@@ -271,11 +271,20 @@ pub const LEVELS: usize = 7;
 pub(crate) const LEVELS_LEN: usize = LEVELS * PER_LIST * ENTRY_LEN;
 
 /// The levels' best scores.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelScores {
     pub levels: [List; LEVELS],
     /// The scores of the mods' arcade levels (`menu::arcade::MOST_MOD_LEVELS`): in no file's bytes.
     pub made: [List; crate::menu::arcade::MOST_MOD_LEVELS],
+}
+
+impl Default for LevelScores {
+    fn default() -> Self {
+        LevelScores {
+            levels: Default::default(),
+            made: [List::default(); crate::menu::arcade::MOST_MOD_LEVELS],
+        }
+    }
 }
 
 impl LevelScores {
@@ -631,9 +640,13 @@ mod tests {
         let mut t = LevelScores::default();
         t.level_mut(6).unwrap()[0].key = 77;
         t.level_mut(5).unwrap()[0].key = 55;
-        // The game's last level is 5: the file's seventh list is no level; past the mods' six
+        // The game's last level is 5: the file's seventh list is no level; past the mods' levels
         // there is no list.
-        assert!(t.level_mut(12).is_none());
+        assert!(
+            t.level_mut(6 + crate::menu::arcade::MOST_MOD_LEVELS)
+                .is_none()
+        );
+        assert!(t.level_mut(12).is_some());
         assert_eq!(t.arcade_list(6).unwrap()[0].key, 77);
         let bytes = t.write();
         assert_eq!(LevelScores::read(&bytes).made[0][0].key, 0);

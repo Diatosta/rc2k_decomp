@@ -47,7 +47,7 @@ A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is r
 
 ### `[arcade]`: the rivals of the arcade level
 
-The arcade level of a rally (the mods' levels 7 to 12 of the arcade menu) races the stages against computer drivers whose
+The arcade level of a rally (one of the mods' levels, items 7 on of the arcade menu) races the stages against computer drivers whose
 number and strength the game's own levels set by table. A rally of a mod has the game's level of the rally its first stage is in
 unless its file sets them:
 
@@ -92,7 +92,7 @@ Refusals, quoted:
 | --- | --- |
 | `course` | a number of one of the game's 36 stages (below) |
 | `stage` | a stage of a mod: `"name"` or `"othermod:name"` |
-| `direction` | `"forward"` (when left out) or `"reverse"` |
+| `direction` | `"forward"` (when left out) or `"reverse"`: the way the stage goes in the first stage set and the simulation; the second stage set and the arcade drive it the other way |
 | `reversed` | `true` for a stage driven backwards, `false` (when left out) for forwards; the same as `direction = "reverse"` / `"forward"`, and the way a stage of a drive is said (below) |
 
 A stage has `course` or `stage`, not both and not neither; a direction that is none of the two is refused, and so is a
@@ -249,8 +249,12 @@ The 256 is the room for the rallies' names: a mod whose rallies do not fit after
 
 - The stage choice of the single rally and of the time trial lists the mods' rallies after the game's six. The
   championship does not list them.
-- The arcade's level choice has an object for each of the first six levels the rallies make, after the game's six; a
-  rally of six drives makes a level for each drive. `--level 7` to `12` starts them from the command line.
+- The arcade's level choice has an object for each level the rallies make, after the game's six, six to a page (up to
+  96 levels); a rally of six drives makes a level for each drive. Up and Down on one of them, or Page Up and Page Down,
+  turn the page. `--level 7` on starts them from the command line, counting through the pages.
+- The second stage set and the arcade drive a rally's stages the other way round from its file, as they do the game's:
+  a stage listed forward goes backwards there and a `reverse` one goes forwards. The records of a stage are apart by
+  stage set already (the four tables of times), so the two ways keep their own.
 - A network game offers the rallies of the session's mods only.
 
 Records, the arcade's scores, replays and the maps are on [Mods in play](Mods-in-play).

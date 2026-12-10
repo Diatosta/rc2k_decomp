@@ -240,9 +240,14 @@ pub enum ItemFn {
     PlayerCarSpecs(u8),
     /// The arcade level 1 .. 5 chosen.
     ArcadeLevel(u8),
-    /// The arcade level of the mods' rally 1 .. 6 chosen (the menu's items 7 to 12). The items past
-    /// the rallies there are are left out of the menu (`menu::web_limits`).
+    /// The arcade level of the mods that item 1 .. 6 of the level choice's page stands for (the
+    /// menu's items 7 to 12). The items past the levels there are are left out of the menu
+    /// (`menu::web_limits`).
     ModArcade(u8),
+    /// The level choice's page of the mods' levels, the one before or after.
+    ModLevelPage {
+        up: bool,
+    },
     /// An event started for the seats (one player, split screen, two to four in turn).
     StartEvent(EventStart, Seats),
 }
@@ -641,6 +646,8 @@ impl ItemFn {
         ItemFn::ModArcade(4),
         ItemFn::ModArcade(5),
         ItemFn::ModArcade(6),
+        ItemFn::ModLevelPage { up: false },
+        ItemFn::ModLevelPage { up: true },
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::One),
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::Split),
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::Two),
@@ -1979,10 +1986,10 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x8)],
+                links: [Link::Ask, Link::Ask, Link::To(0x6), Link::To(0x8)],
                 on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::ModLevelPage { up: false },
+                    ItemFn::ModLevelPage { up: true },
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],
@@ -2003,10 +2010,10 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0x7), Link::To(0x9)],
+                links: [Link::Ask, Link::Ask, Link::To(0x7), Link::To(0x9)],
                 on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::ModLevelPage { up: false },
+                    ItemFn::ModLevelPage { up: true },
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],
@@ -2027,10 +2034,10 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0x8), Link::To(0xa)],
+                links: [Link::Ask, Link::Ask, Link::To(0x8), Link::To(0xa)],
                 on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::ModLevelPage { up: false },
+                    ItemFn::ModLevelPage { up: true },
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],
@@ -2051,10 +2058,10 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0x9), Link::To(0xb)],
+                links: [Link::Ask, Link::Ask, Link::To(0x9), Link::To(0xb)],
                 on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::ModLevelPage { up: false },
+                    ItemFn::ModLevelPage { up: true },
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],
@@ -2075,10 +2082,10 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0xa), Link::To(0xc)],
+                links: [Link::Ask, Link::Ask, Link::To(0xa), Link::To(0xc)],
                 on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::ModLevelPage { up: false },
+                    ItemFn::ModLevelPage { up: true },
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],
@@ -2099,10 +2106,10 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0xb), Link::To(0xd)],
+                links: [Link::Ask, Link::Ask, Link::To(0xb), Link::To(0xd)],
                 on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::ModLevelPage { up: false },
+                    ItemFn::ModLevelPage { up: true },
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],

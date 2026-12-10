@@ -2,11 +2,11 @@
 //! number); it is not drawn, the moves along its links pass it by, and the carousel has no entry
 //! for it:
 //! - without network play (the web build) the main menu's network item;
-//! - the arcade's level choice has six items for the mods' rallies, and those past the rallies
-//!   there are.
+//! - the arcade's level choice has six items for the mods' levels, a page at a time, and those past
+//!   the levels of the page shown.
 
 use crate::platform::caps;
-use rc2k_core::menu::arcade::{FIRST_MOD_LEVEL, MOST_MOD_LEVELS};
+use rc2k_core::menu::arcade::{FIRST_MOD_LEVEL, LEVELS_PER_PAGE};
 use rc2k_core::menu::tables::MenuItem;
 use rc2k_core::menu::tables_data::ItemFn;
 
@@ -17,7 +17,9 @@ const NETWORK_ITEM: u32 = 3;
 pub fn hidden(item: &MenuItem) -> bool {
     match item.action {
         ItemFn::NetworkRallyLoop => !caps::NETWORK,
-        ItemFn::ModArcade(n) => usize::from(n) > crate::mods::arcade_level_count(),
+        ItemFn::ModArcade(n) => {
+            crate::menu::arcade_levels::mod_level_hidden(FIRST_MOD_LEVEL + u32::from(n))
+        }
         _ => false,
     }
 }
@@ -34,13 +36,12 @@ pub(super) fn carousel_entry(item: u32) -> u32 {
 }
 
 /// The arcade level choice's carousel entry of an item: its number less one, and less another for
-/// each of the mods' levels before it that has no rally.
+/// each of the mods' items before it that has no level on the page.
 pub(super) fn arcade_entry(item: u32) -> u32 {
-    let rallies = crate::mods::arcade_level_count() as u32;
-    // The mods' items are 7 to 12, their rally's number their place from 1 in them.
+    // The mods' items are 7 to 12, one for each of the page's levels.
     let first = FIRST_MOD_LEVEL + 1;
-    let hidden_before = (first..item.min(first + MOST_MOD_LEVELS as u32))
-        .filter(|id| id - FIRST_MOD_LEVEL > rallies)
+    let hidden_before = (first..item.min(first + LEVELS_PER_PAGE as u32))
+        .filter(|&id| crate::menu::arcade_levels::mod_level_hidden(id))
         .count() as u32;
     item.wrapping_sub(1 + hidden_before)
 }

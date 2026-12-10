@@ -1448,26 +1448,20 @@ pub struct ModRally {
 
 impl ModRally {
     /// The stages the program that builds the rally's course `drive` is given: each stage of the
-    /// course with its way (`backwards_all` for a drive of a rally of drives, whose stage set
-    /// decides the way; a rally with a course program goes the ways its stages say).
+    /// course with its way (`backwards_all`: the stage set turns every stage from the way the rally
+    /// lists it, as the game's second set and the arcade drive its stages).
     pub fn stage_inputs(
         &self,
         drive: usize,
         backwards_all: bool,
     ) -> Vec<rc2k_core::programs::output::StageInput> {
-        let follows_set = self.rally.follows_set();
         self.course_stages
             .get(drive)
             .into_iter()
             .flatten()
             .map(|stage| rc2k_core::programs::output::StageInput {
                 place: rc2k_core::mods::rally::COURSES[stage.track as usize],
-                backwards: if follows_set {
-                    // The stage set turns every stage of the drive from the way it is listed.
-                    backwards_all != (stage.direction == Direction::Reverse)
-                } else {
-                    stage.direction == Direction::Reverse
-                },
+                backwards: backwards_all != (stage.direction == Direction::Reverse),
                 mod_stage: stage.mod_stage.as_ref().map(|found| found.def.id.clone()),
             })
             .collect()
@@ -1680,6 +1674,23 @@ pub fn arcade_level_count() -> usize {
     rc2k_core::menu::arcade::mod_levels(rallies().iter().map(|r| r.rally.drives.len())).len()
 }
 
+/// The page of the arcade's level choice shown (from 0): its six mod items stand for the levels of
+/// the page, and their names (`level_name`) are theirs.
+static ARCADE_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The page of the arcade's level choice, kept to the pages the mods in force make.
+pub fn arcade_page() -> usize {
+    rc2k_core::menu::arcade::clamp_page(
+        ARCADE_PAGE.load(std::sync::atomic::Ordering::Relaxed),
+        arcade_level_count(),
+    )
+}
+
+/// The level choice shows page `page`.
+pub fn set_arcade_page(page: usize) {
+    ARCADE_PAGE.store(page, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The first text id of a rally's name: the rally's place in `rallies()` after it.
 pub fn rally_name_id(place: usize) -> u32 {
     rc2k_core::strings::own::MOD_FIRST + place as u32
@@ -1699,21 +1710,28 @@ pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
     (offset < FIRST_LEVEL_NAME).then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
 }
 
-/// The name of the arcade level `n` (from 0) of the mods: its rally's, and for a drive of a rally of
-/// drives the rally's name and the drive's number in the arcade's order ("Connected 1"). Nothing
-/// for a level there is not.
-fn level_name(n: usize) -> Vec<u8> {
+/// The name of the arcade level choice's mod item `slot` (from 0, items 7 to 12) on the page shown:
+/// its level's, which is its rally's, and for a drive of a rally of drives the rally's name and the
+/// drive's number in the arcade's order ("Connected 1"). With more than one page the name ends with
+/// the page's place ("Connected 1 (2/3)"). Nothing for an item with no level.
+fn level_name(slot: usize) -> Vec<u8> {
     use rc2k_core::menu::arcade::ModLevel;
     let rallies = rallies();
     let levels = rc2k_core::menu::arcade::mod_levels(rallies.iter().map(|r| r.rally.drives.len()));
     let name = |k: usize| rallies[k].rally.name.clone();
-    match levels.get(n) {
-        Some(ModLevel::Rally(k)) => name(*k).into_bytes(),
-        Some(ModLevel::Drive { rally, number, .. }) => {
-            format!("{} {number}", name(*rally)).into_bytes()
-        }
-        None => Vec::new(),
+    let page = arcade_page();
+    let Some(level) = rc2k_core::menu::arcade::level_of_slot(page, slot, levels.len()) else {
+        return Vec::new();
+    };
+    let mut text = match levels[level] {
+        ModLevel::Rally(k) => name(k),
+        ModLevel::Drive { rally, number, .. } => format!("{} {number}", name(rally)),
+    };
+    let pages = rc2k_core::menu::arcade::level_pages(levels.len());
+    if pages > 1 {
+        text.push_str(&format!(" ({}/{pages})", page + 1));
     }
+    text.into_bytes()
 }
 
 /// The text of a mod's text id (a rally's or a new car's name, as the game's text is:

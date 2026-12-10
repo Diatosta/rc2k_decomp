@@ -199,6 +199,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::ArcadeLevel(level) => arcade_levels::arcade_level(o, u32::from(level)),
         ItemFn::ModArcade(n) => arcade_levels::mod_arcade(o, u32::from(n)),
+        ItemFn::ModLevelPage { up } => {
+            arcade_levels::turn_page(o, up);
+            Ok(())
+        }
         ItemFn::StartEvent(event, seats) => start_events::start_event_item(o, event, seats),
         ItemFn::FlipCodriver => flip_codriver::flip_codriver(menus, data).map(|_| ()),
         ItemFn::BeginPlayerName => begin_player_name::begin_player_name(menus, data).map(|_| ()),
