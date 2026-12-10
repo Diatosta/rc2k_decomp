@@ -46,17 +46,52 @@ pub trait Source {
     fn progress(&mut self, done: u32, total: u32) -> Result<(), String>;
 }
 
+/// The first number a stage of a mod has in a route's documents: its place in the course (from 1)
+/// after this. The game's own stages are numbered 1 to 99, so no number is two stages'.
+pub const MOD_STAGE_NUMBER_FROM: u32 = 100;
+
+/// What an extended course file (the mods' format with room for more textures) starts with.
+const EXTENDED_COURSE_MAGIC: &[u8] = b"RC2X";
+
+/// The most stages a course is built from.
+pub const MOST_STAGES: usize = 64;
+
+/// Where a stage's files are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StageSource {
+    /// A stage of the game, by its course number.
+    Game(u32),
+    /// A stage of a mod: the folder (`stages/<name>/`) and the game's stage it is driven as.
+    Mod { name: String, base: u32 },
+}
+
 /// The stages asked for and the way they are driven.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
-    /// The game's course numbers, in the order driven.
+    /// The stages' numbers, in the order driven: a stage of the game its course number, a stage
+    /// of a mod `MOD_STAGE_NUMBER_FROM` and its place (the numbers the documents' joins name).
     pub places: Vec<u32>,
+    /// Where each stage's files are.
+    pub sources: Vec<StageSource>,
     pub direction: Direction,
+    /// The document of the drive's hand work the race reads (the input's `IN_DOCUMENT`).
+    pub document: Option<String>,
 }
 
 impl Request {
+    /// A request for stages of the game alone, with no document named.
+    pub fn game(places: Vec<u32>, direction: Direction) -> Request {
+        Request {
+            sources: places.iter().map(|&p| StageSource::Game(p)).collect(),
+            places,
+            direction,
+            document: None,
+        }
+    }
+
     /// The request an input block makes. Refused: a block that is not one, another revision, fewer
-    /// than two stages, a place that is no course number, or stages that do not all go one way.
+    /// than two stages or more than `MOST_STAGES`, a place that is no course number, a stage of the
+    /// game twice, or stages that do not all go one way.
     pub fn parse(input: &[u8]) -> Result<Request, String> {
         let block = Block::parse(input).map_err(|e| format!("the input is not a block: {e}"))?;
         let revision = block
@@ -71,6 +106,7 @@ impl Request {
             ));
         }
         let mut places = Vec::new();
+        let mut sources = Vec::new();
         let mut backwards = Vec::new();
         for data in block.all(tag::IN_STAGE) {
             let mut f = Fields::new(data);
@@ -85,11 +121,41 @@ impl Request {
             if way > 1 {
                 return Err(format!("stage {place}: a direction of {way}"));
             }
-            places.push(place);
+            let name = match f.u8() {
+                None => None,
+                Some(len) => {
+                    let bytes = f
+                        .bytes(usize::from(len))
+                        .ok_or("the name of a stage of the input is cut short")?;
+                    Some(
+                        String::from_utf8(bytes.to_vec())
+                            .map_err(|_| "the name of a stage of the input is not text")?,
+                    )
+                }
+            };
+            match name {
+                None => {
+                    if places.contains(&place) {
+                        return Err(format!("stage {place} is in the input twice"));
+                    }
+                    places.push(place);
+                    sources.push(StageSource::Game(place));
+                }
+                Some(name) => {
+                    places.push(MOD_STAGE_NUMBER_FROM + places.len() as u32 + 1);
+                    sources.push(StageSource::Mod { name, base: place });
+                }
+            }
             backwards.push(way == 1);
         }
         if places.len() < 2 {
-            return Err("a rally of fewer than two stages".into());
+            return Err("a course of fewer than two stages".into());
+        }
+        if places.len() > MOST_STAGES {
+            return Err(format!(
+                "a course of {} stages, more than the {MOST_STAGES} this builder joins",
+                places.len()
+            ));
         }
         if backwards.iter().any(|&b| b != backwards[0]) {
             return Err("the stages do not all go the same way".into());
@@ -99,7 +165,19 @@ impl Request {
         } else {
             Direction::Forward
         };
-        Ok(Request { places, direction })
+        let document = block
+            .optional(tag::IN_DOCUMENT)
+            .map_err(|e| format!("the input's document: {e}"))?
+            .map(|name| {
+                String::from_utf8(name.to_vec()).map_err(|_| "the input's document is not text")
+            })
+            .transpose()?;
+        Ok(Request {
+            places,
+            sources,
+            direction,
+            document,
+        })
     }
 }
 
@@ -121,14 +199,38 @@ fn may(source: &mut dyn Source, key: &str) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// The stage's files: its course, its preferences (the stage's own file, then the source folder's
-/// laid over it) and its map when the player has one.
-fn stage_files(source: &mut dyn Source, number: u32) -> Result<StageFiles, String> {
-    let course = must(source, &format!("srclvls/level{number:02}/cdat00c"))?;
+/// laid over it; a stage of a mod has the base stage's, then its own over them) and its map when
+/// the player has one.
+fn stage_files(
+    source: &mut dyn Source,
+    number: u32,
+    from: &StageSource,
+) -> Result<StageFiles, String> {
+    let (base, course, own) = match from {
+        StageSource::Game(base) => (
+            *base,
+            must(source, &format!("srclvls/level{base:02}/cdat00c"))?,
+            None,
+        ),
+        StageSource::Mod { name, base } => {
+            let course = must(source, &format!("stages/{name}/cdat00c"))?;
+            if course.starts_with(EXTENDED_COURSE_MAGIC) {
+                return Err(format!(
+                    "the stage `{name}` is a course in the extended format, which this builder does not join (only courses in the game's own format)"
+                ));
+            }
+            (*base, course, Some(name))
+        }
+    };
     let mut prefs = vec![0u8; PREFS_SIZE];
-    for (key, required) in [
-        (format!("files/levels/level{number:02}/localdat"), true),
-        (format!("srclvls/level{number:02}/localdat"), false),
-    ] {
+    let mut keys = vec![
+        (format!("files/levels/level{base:02}/localdat"), true),
+        (format!("srclvls/level{base:02}/localdat"), false),
+    ];
+    if let Some(name) = own {
+        keys.push((format!("stages/{name}/localdat"), false));
+    }
+    for (key, required) in keys {
         let file = if required {
             Some(must(source, &key)?)
         } else {
@@ -139,8 +241,15 @@ fn stage_files(source: &mut dyn Source, number: u32) -> Result<StageFiles, Strin
             prefs[..n].copy_from_slice(&file[..n]);
         }
     }
-    game::with_headlights_fixed(number, &mut prefs);
-    let map = may(source, &format!("files/maps/map{number:02}.sq"))?.unwrap_or_default();
+    game::with_headlights_fixed(base, &mut prefs);
+    let own_map = match own {
+        Some(name) => may(source, &format!("stages/{name}/map.sq"))?,
+        None => None,
+    };
+    let map = match own_map {
+        Some(map) => map,
+        None => may(source, &format!("files/maps/map{base:02}.sq"))?.unwrap_or_default(),
+    };
     Ok(StageFiles {
         number,
         course,
@@ -180,10 +289,11 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
     let files = request
         .places
         .iter()
+        .zip(&request.sources)
         .enumerate()
-        .map(|(n, &place)| {
+        .map(|(n, (&number, from))| {
             source.progress(n as u32, total)?;
-            stage_files(source, place)
+            stage_files(source, number, from)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut joins = String::from_utf8(must(source, JOINS_FILE)?)
@@ -198,8 +308,17 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
     let model_reaches = reaches(source, &files)?;
     let kinds = kind_records(source)?;
     source.progress(total - 1, total)?;
-    crate::build_rally(&files, request.direction, &joins, &model_reaches, &kinds)
-        .map_err(|BuildError(why)| why)
+    let mut built = crate::build_rally(&files, request.direction, &joins, &model_reaches, &kinds)
+        .map_err(|BuildError(why)| why)?;
+    // The game times a stage of a mod as the stage it is driven as: its car times, rally and
+    // difficulty are the base stage's.
+    for place in &mut built.report.timed {
+        let driven = request.places.iter().position(|&n| n == place.stage);
+        if let Some(StageSource::Mod { base, .. }) = driven.map(|at| &request.sources[at]) {
+            place.stage = *base;
+        }
+    }
+    Ok(built)
 }
 
 /// The timed places as the result's start, splits and finish: the first place is the start, the
@@ -225,9 +344,19 @@ fn word(v: usize) -> Result<u32, String> {
 
 /// Where each face of the course came from: the stage's own file (its number there) or the builder
 /// (its number in the course).
-fn origins_of(origins: &[Option<Origin>]) -> Result<built::Origins, String> {
+///
+/// The stages are listed in the order driven, whether a face of theirs is left or not: an editor
+/// reads the course's order from them.
+fn origins_of(origins: &[Option<Origin>], driven: &[u32]) -> Result<built::Origins, String> {
     let mut sources = vec!["made by the builder".to_owned()];
     let mut stages: Vec<u32> = Vec::new();
+    for &number in driven {
+        if sources.len() >= built::MOST_ORIGIN_SOURCES {
+            return Err("the course has more sources of faces than the game lists".into());
+        }
+        stages.push(number);
+        sources.push(format!("stage {number}"));
+    }
     let mut faces = Vec::with_capacity(origins.len());
     for (n, origin) in origins.iter().enumerate() {
         faces.push(match origin.filter(|o| o.stage != MADE_STAGE) {
@@ -327,7 +456,15 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
             .collect(),
         // The builder fades textures with second pictures, not with sheets of its own.
         sheets: Vec::new(),
-        origins: Some(origins_of(&built.course.origins)?),
+        origins: Some(origins_of(
+            &built.course.origins,
+            &built
+                .report
+                .stages
+                .iter()
+                .map(|s| s.number)
+                .collect::<Vec<_>>(),
+        )?),
         info_records: Vec::new(),
         texture_records: built
             .texture_records
@@ -437,7 +574,12 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
         None => {
             let request = Request::parse(input)?;
             let backward = request.direction == Direction::Backward;
-            let target = doc_entries::target_of(&request.places, request.direction).ok();
+            // A build told no document (a replay made before the rally files named them) reads the
+            // one the old joins file's rally of its stages had.
+            let target = request
+                .document
+                .clone()
+                .or_else(|| doc_entries::legacy_target_of(&request.places, request.direction));
             let entries = match &target {
                 Some(target) => read_document(source, target)?,
                 None => Vec::new(),
@@ -445,13 +587,15 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             if plan_asked(input)? {
                 return plan_of(target.as_deref(), &entries);
             }
-            let before =
-                doc_entries::joins_text(&entries, backward, |k| !doc_entries::is_after_build(k));
+            let before = doc_entries::joins_text(&entries, &request.places, backward, |k| {
+                !doc_entries::is_after_build(k)
+            });
             let first = output(&build(source, &request, &before)?)?;
             let numbers: Vec<u32> = (0..entries.len() as u32).collect();
             let after = doc_entries::joins_text_numbered(
                 &entries,
                 &numbers,
+                &request.places,
                 backward,
                 doc_entries::is_after_build,
             );
@@ -461,9 +605,8 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             second_numbered(source, &first, &request, &after, Finish::Pack)
         }
         Some(editor) => {
-            let (places, direction) = doc_entries::stages_of(editor.target)?;
-            let request = Request { places, direction };
-            let backward = direction == Direction::Backward;
+            let request = Request::parse(input)?;
+            let backward = request.direction == Direction::Backward;
             let phase = u8::from(editor.base.is_some());
             let mut entries = Vec::new();
             let mut numbers = Vec::new();
@@ -473,12 +616,18 @@ pub fn run(source: &mut dyn Source, input: &[u8]) -> Result<Vec<u8>, String> {
             }
             match editor.base {
                 None => {
-                    let before = doc_entries::joins_text(&entries, backward, |_| true);
+                    let before =
+                        doc_entries::joins_text(&entries, &request.places, backward, |_| true);
                     output(&build(source, &request, &before)?)
                 }
                 Some(base) => {
-                    let after =
-                        doc_entries::joins_text_numbered(&entries, &numbers, backward, |_| true);
+                    let after = doc_entries::joins_text_numbered(
+                        &entries,
+                        &numbers,
+                        &request.places,
+                        backward,
+                        |_| true,
+                    );
                     if after.text.is_empty() {
                         return Ok(base.to_vec());
                     }
@@ -898,7 +1047,7 @@ pub fn second_numbered(
     let (file, cells) = match finish {
         Finish::Pack => {
             let packed = image.pack();
-            origins = origins_of(&packed.origins)?;
+            origins = origins_of(&packed.origins, &request.places)?;
             let cells = packed.records.len() / RECORD;
             (packed.file(), cells)
         }
@@ -1055,6 +1204,44 @@ mod tests {
             block.record(tag::IN_STAGE, &data).unwrap();
         }
         block.finish()
+    }
+
+    /// Stages of any countries, a stage of a mod in the middle and a document: the numbers of the
+    /// documents' joins are the courses' and, for a mod's stage, 100 and its place.
+    #[test]
+    fn a_request_may_mix_stages_of_the_game_and_of_mods_and_names_its_document() {
+        let mut block = BlockWriter::new();
+        block.record_u32(tag::IN_REVISION, REVISION);
+        for (place, name) in [(41, None), (63, None), (21, Some("flat")), (22, None)] {
+            let mut data = (place as u32).to_le_bytes().to_vec();
+            data.push(0);
+            if let Some(name) = name {
+                data.push(name.len() as u8);
+                data.extend_from_slice(name.as_bytes());
+            }
+            block.record(tag::IN_STAGE, &data).unwrap();
+        }
+        block.record(tag::IN_DOCUMENT, b"tours__three_fwd").unwrap();
+        let request = Request::parse(&block.finish()).unwrap();
+        assert_eq!(request.places, [41, 63, 103, 22]);
+        assert_eq!(
+            request.sources[2],
+            StageSource::Mod {
+                name: "flat".into(),
+                base: 21
+            }
+        );
+        assert_eq!(request.document.as_deref(), Some("tours__three_fwd"));
+        assert_eq!(request.direction, Direction::Forward);
+        // A stage of the game twice, one stage, and more than 64 are refused.
+        assert!(Request::parse(&input(&[(41, 0), (41, 0)], REVISION)).is_err());
+        assert!(Request::parse(&input(&[(41, 0)], REVISION)).is_err());
+        let many: Vec<(u32, u8)> = (0..=MOST_STAGES as u32).map(|n| (1 + n % 99, 0)).collect();
+        assert!(
+            Request::parse(&input(&many, REVISION))
+                .unwrap_err()
+                .contains("more than the 64")
+        );
     }
 
     #[test]

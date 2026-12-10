@@ -11,6 +11,7 @@
 pub mod added;
 pub mod assess;
 pub mod depends;
+pub mod drive_documents;
 pub mod drive_figures;
 pub mod fingerprint;
 #[cfg(test)]

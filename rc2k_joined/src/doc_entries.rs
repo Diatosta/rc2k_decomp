@@ -1707,9 +1707,14 @@ fn value_of(field: &Field, v: &toml::Value) -> Result<Value, String> {
 
 /// The joins' entries as a joins file's tables: the entries of the joins (by first stage `a`, the
 /// second stage `a + 1`) that `keep` says yes to, one `[[join]]` for each join.
-pub fn joins_text(entries: &[DocEntry], backward: bool, keep: impl Fn(u16) -> bool) -> String {
+pub fn joins_text(
+    entries: &[DocEntry],
+    places: &[u32],
+    backward: bool,
+    keep: impl Fn(u16) -> bool,
+) -> String {
     let numbers: Vec<u32> = (0..entries.len() as u32).collect();
-    joins_text_numbered(entries, &numbers, backward, keep).text
+    joins_text_numbered(entries, &numbers, places, backward, keep).text
 }
 
 /// A joins file's tables made from a document's entries, and which entry each table is.
@@ -1732,10 +1737,23 @@ impl NumberedText {
     }
 }
 
+/// The second stage of the join that starts at stage `join` in a course of the stages `places`
+/// (the stage after it); a stage that is last, or not in the course, takes the next number, which
+/// no join of the course has.
+fn join_end(places: &[u32], join: u32) -> u32 {
+    places
+        .iter()
+        .position(|&p| p == join)
+        .and_then(|at| places.get(at + 1))
+        .copied()
+        .unwrap_or(join + 1)
+}
+
 /// `joins_text`, the entries numbered (`numbers[n]` is entry `n`'s number).
 pub fn joins_text_numbered(
     entries: &[DocEntry],
     numbers: &[u32],
+    places: &[u32],
     backward: bool,
     keep: impl Fn(u16) -> bool,
 ) -> NumberedText {
@@ -1753,7 +1771,7 @@ pub fn joins_text_numbered(
             }
             None => {
                 joins.push(JoinEntries {
-                    stages: [e.join, e.join + 1],
+                    stages: [e.join, join_end(places, e.join)],
                     backward,
                     entries: vec![e.entry.clone()],
                 });
@@ -1769,8 +1787,11 @@ pub fn joins_text_numbered(
     NumberedText { text, lines }
 }
 
-/// The rallies' keys by the decade of their stages' numbers.
-const RALLIES: [(u32, &str); 6] = [
+/// The rallies of the old joins file (`var/rc2k_joins.toml`, before the editor was a mode), by the
+/// decade of their stages' numbers. The old file's format is fixed: these six are the only
+/// rallies it ever held, so they are the targets `legacy_import` reads. A rally of the rally
+/// files is not found here; its targets come from the files (`rc2k_core::mods::drive_documents`).
+const LEGACY_RALLIES: [(u32, &str); 6] = [
     (2, "manx"),
     (3, "scotland"),
     (4, "wales"),
@@ -1779,28 +1800,11 @@ const RALLIES: [(u32, &str); 6] = [
     (7, "jimclark"),
 ];
 
-/// The target of a rally of the game's own stages, driven one way: `wales_fwd`, `manx_back`.
-pub fn target_of(places: &[u32], direction: Direction) -> Result<String, String> {
-    let first = *places.first().ok_or("a rally with no stage")?;
-    let (rally, name) = RALLIES
-        .iter()
-        .find(|(r, _)| *r == first / 10)
-        .ok_or_else(|| format!("stage {first} is not the first of one of the game's rallies"))?;
-    let expected: Vec<u32> = (1..=6).map(|n| rally * 10 + n).collect();
-    if places != expected {
-        return Err(format!("the stages {places:?} are not the {name} rally's"));
-    }
-    Ok(format!(
-        "{name}_{}",
-        match direction {
-            Direction::Forward => "fwd",
-            Direction::Backward => "back",
-        }
-    ))
-}
+/// The stages of a rally of the old joins file, as the file numbers them.
+const LEGACY_STAGES: usize = 6;
 
-/// The stages and the way of a target.
-pub fn stages_of(target: &str) -> Result<(Vec<u32>, Direction), String> {
+/// The stages and the way of a target of the old joins file (`wales_fwd`).
+pub fn legacy_stages_of(target: &str) -> Result<(Vec<u32>, Direction), String> {
     let (name, way) = target
         .rsplit_once('_')
         .ok_or_else(|| format!("`{target}` is not a rally and a way"))?;
@@ -1809,29 +1813,46 @@ pub fn stages_of(target: &str) -> Result<(Vec<u32>, Direction), String> {
         "back" => Direction::Backward,
         _ => return Err(format!("`{target}` does not end in _fwd or _back")),
     };
-    let (rally, _) = RALLIES
+    let (rally, _) = LEGACY_RALLIES
         .iter()
         .find(|(_, n)| *n == name)
-        .ok_or_else(|| format!("`{name}` is not one of the game's rallies"))?;
-    Ok(((1..=6).map(|n| rally * 10 + n).collect(), direction))
+        .ok_or_else(|| format!("`{name}` is not a rally of the old joins file"))?;
+    Ok((
+        (1..=LEGACY_STAGES as u32).map(|n| rally * 10 + n).collect(),
+        direction,
+    ))
 }
 
-/// Every target there is, in order.
-pub fn targets() -> Vec<String> {
-    let mut out = Vec::new();
-    for (rally, _) in RALLIES {
-        for direction in [Direction::Forward, Direction::Backward] {
-            let places: Vec<u32> = (1..=6).map(|n| rally * 10 + n).collect();
-            out.extend(target_of(&places, direction));
-        }
-    }
-    out
+/// The target a build of the game's own stages that is told no document reads: the one of the old
+/// joins file whose rally the stages are, driven one way (`wales_fwd`). A replay made before the
+/// rally files named the documents has no document, and builds with this one.
+pub fn legacy_target_of(places: &[u32], direction: Direction) -> Option<String> {
+    let first = *places.first()?;
+    let (rally, name) = LEGACY_RALLIES.iter().find(|(r, _)| *r == first / 10)?;
+    let expected: Vec<u32> = (1..=LEGACY_STAGES as u32).map(|n| rally * 10 + n).collect();
+    (places == expected).then(|| {
+        format!(
+            "{name}_{}",
+            match direction {
+                Direction::Forward => "fwd",
+                Direction::Backward => "back",
+            }
+        )
+    })
+}
+
+/// The targets of the old joins file, in its order.
+pub fn legacy_targets() -> Vec<String> {
+    LEGACY_RALLIES
+        .iter()
+        .flat_map(|(_, name)| [format!("{name}_fwd"), format!("{name}_back")])
+        .collect()
 }
 
 /// The entries a joins file's editor block holds for one target, as the document's. Entries of
 /// joins that are none of the target's rally are left out.
 pub fn from_joins(joins: &[JoinEntries], target: &str) -> Result<Vec<DocEntry>, String> {
-    let (places, direction) = stages_of(target)?;
+    let (places, direction) = legacy_stages_of(target)?;
     let mut out = Vec::new();
     for j in joins {
         if j.backward != (direction == Direction::Backward) {
@@ -2258,26 +2279,50 @@ mod tests {
     }
 
     #[test]
-    fn a_targets_stages_and_way_are_found_both_ways() {
-        let targets = targets();
+    fn the_old_files_targets_are_twelve_and_name_their_stages_and_way() {
+        let targets = legacy_targets();
         assert_eq!(targets.len(), 12);
+        assert_eq!(targets[0], "manx_fwd");
+        assert_eq!(targets[11], "jimclark_back");
         for t in &targets {
-            let (places, direction) = stages_of(t).unwrap();
-            assert_eq!(&target_of(&places, direction).unwrap(), t);
+            let (places, direction) = legacy_stages_of(t).unwrap();
+            assert_eq!(places.len(), 6);
+            assert_eq!(t.ends_with("_back"), direction == Direction::Backward);
         }
-        assert_eq!(stages_of("wales_back").unwrap().0, [41, 42, 43, 44, 45, 46]);
-        assert!(stages_of("narnia_fwd").is_err());
-        assert!(target_of(&[41, 42], Direction::Forward).is_err());
+        assert_eq!(
+            legacy_stages_of("wales_back").unwrap().0,
+            [41, 42, 43, 44, 45, 46]
+        );
+        assert!(legacy_stages_of("narnia_fwd").is_err());
+        for t in &targets {
+            let (places, direction) = legacy_stages_of(t).unwrap();
+            assert_eq!(legacy_target_of(&places, direction).as_ref(), Some(t));
+        }
+        assert_eq!(legacy_target_of(&[41, 42], Direction::Forward), None);
+        assert_eq!(legacy_target_of(&[41, 63, 22], Direction::Forward), None);
     }
+
+    /// A join ends at the stage after its first in the course, whatever the numbers are.
+    #[test]
+    fn a_join_ends_at_the_next_stage_of_the_course() {
+        let places = [41, 63, 22, 101];
+        assert_eq!(join_end(&places, 41), 63);
+        assert_eq!(join_end(&places, 22), 101);
+        assert_eq!(join_end(&places, 101), 102);
+        assert_eq!(join_end(&places, 7), 8);
+    }
+
+    /// The stages of the rally the tests' entries are of.
+    const PLACES: [u32; 6] = [41, 42, 43, 44, 45, 46];
 
     #[test]
     fn the_joins_text_splits_the_phases() {
         let entries = all();
-        let after = joins_text(&entries, false, is_after_build);
+        let after = joins_text(&entries, &PLACES, false, is_after_build);
         assert!(after.contains("[[join.hide]]") && !after.contains("[[join.run]]"));
-        let before = joins_text(&entries, false, |k| !is_after_build(k));
+        let before = joins_text(&entries, &PLACES, false, |k| !is_after_build(k));
         assert!(before.contains("[[join.run]]") && !before.contains("[[join.hide]]"));
-        assert!(joins_text(&entries, true, |_| true).contains("direction = \"backward\""));
+        assert!(joins_text(&entries, &PLACES, true, |_| true).contains("direction = \"backward\""));
     }
 
     #[test]
@@ -2285,7 +2330,7 @@ mod tests {
         let entries = all();
         // The numbers are not the order: the entries are numbered as a document would.
         let numbers: Vec<u32> = (0..entries.len() as u32).map(|n| 100 + 7 * n).collect();
-        let numbered = joins_text_numbered(&entries, &numbers, false, is_after_build);
+        let numbered = joins_text_numbered(&entries, &numbers, &PLACES, false, is_after_build);
         assert!(!numbered.lines.is_empty());
         let lines: Vec<&str> = numbered.text.lines().collect();
         for &(start, number) in &numbered.lines {
@@ -2300,7 +2345,10 @@ mod tests {
             assert_eq!(numbered.entry_at(start + 1), Some(number));
         }
         assert_eq!(numbered.entry_at(1), None);
-        assert_eq!(numbered.text, joins_text(&entries, false, is_after_build));
+        assert_eq!(
+            numbered.text,
+            joins_text(&entries, &PLACES, false, is_after_build)
+        );
     }
 
     #[test]

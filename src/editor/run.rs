@@ -269,6 +269,17 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
     if spec.course_handler == 0 {
         return refuse("the mode has no course of its own to open");
     }
+    // The drive the target is a document of: the rally files in force decide, and the course is
+    // its stages as a race on it would ask for them.
+    let Some(found) = crate::mods::drive_documents(&request.mod_id)
+        .into_iter()
+        .find(|d| d.document.target == request.target)
+    else {
+        return refuse("no drive of a rally in force has that document (is its mod on?)");
+    };
+    let drive_stages = found
+        .rally
+        .stage_inputs(found.document.drive, found.document.backward);
     let present = present_courses(o);
     let Some(stage) = rc2k_core::mods::rally::COURSES
         .iter()
@@ -288,10 +299,8 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         drive: 0,
         mod_id: request.mod_id.clone(),
         args: Vec::new(),
-        stages: vec![rc2k_core::programs::output::StageInput {
-            place: stage,
-            backwards: false,
-        }],
+        stages: drive_stages,
+        document: None,
         expect: None,
         rules: rc2k_core::mods::rally::ResolvedRules {
             damage: rc2k_core::mods::rally::Damage::AsStage,

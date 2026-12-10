@@ -37,8 +37,8 @@ fn main() {
         record: a[0].clone(),
         programs: a[1].clone(),
     };
-    let (places, direction) = doc_entries::stages_of(&a[2]).unwrap();
-    let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+    let (places, direction) = doc_entries::legacy_stages_of(&a[2]).unwrap();
+    let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
     let image = CourseImage::parse(&built.course.file()).unwrap();
     for n in 0..image.faces.len() {
         if !is_geometry(&image.faces[n]) {

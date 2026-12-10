@@ -288,12 +288,31 @@ kept build; the connected goldens run with no other mod on and are unchanged
 
 `tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`mods/connected`),
 the join editor of the old debug window made a mode of the stage editor. It is opened from the mod's page on the mods
-list (one entry for
-each rally and way: "Joins: Wales, forwards"), builds the rally's course with the mod's own builder
+list (one entry for each way of each drive the mod's builder builds, whichever mod's rally it is: "Joins: Connected:
+Wales, forwards"), builds the drive's course with the mod's own builder
 (`tools/programs/connected_builder`,
-10 to 25 s the first time) and opens the stage editor on it. A document is a rally driven one way,
-`programs/joins/<rally>_<fwd|back>.toml`
-(`wales_fwd`, `manx_back`, ...), of the sixteen kinds of entries a rally's joins have:
+10 to 25 s the first time) and opens the stage editor on it.
+
+**What the builder joins.** Any list of 2 to 64 stages of the game and of mods, in the order the rally file lists them
+([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds); a mod's own connected rally is a worked
+example there). A stage of the game is numbered by its course number in the documents' joins and reports, a stage of a
+mod by 100 and its place in the course (`stage 103`); a join is named by its first stage and runs to the stage after it
+in the course. The builder lists the stages first among the course's sources, in the order driven, which is how the
+editor knows the order. With no document of hand work yet the builder lays its automatic joins, and the editor opens
+on that course and saves the document when the player does.
+
+**The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
+mod's files, and the player's own under `var/mods/connected/`. The name is `document` of the drive's `[course]` in the
+rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,
+`ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
+`document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`). The game gives the list of
+documents to the mod's page (the builder and the editor read no rally file), so there is one list, the rally files in
+force; the old joins file's import (`legacy_import` in `mod.toml`) is of the six old rallies only and its list of twelve
+names is a test's match for the rally file's. A replay of the connected rally made before the files named the documents
+has no document in its record and is built with the one of the old rally its stages make (`legacy_target_of`), as it
+was.
+
+A document is a rally driven one way, of the sixteen kinds of entries a rally's joins have:
 
 | Kind | Phase | What it does |
 | --- | --- | --- |

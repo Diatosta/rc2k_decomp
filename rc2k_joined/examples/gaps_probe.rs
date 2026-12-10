@@ -45,13 +45,13 @@ fn main() {
     };
     let only = a.get(2).filter(|t| !t.is_empty());
     let mut total = 0;
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.is_some_and(|t| *t != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
         // A target whose stage files the record directory lacks is left out.
-        let built = match program::build(&mut files, &Request { places, direction }, "") {
+        let built = match program::build(&mut files, &Request::game(places, direction), "") {
             Ok(built) => built,
             Err(reason) => {
                 println!("{target}: left out ({reason})");

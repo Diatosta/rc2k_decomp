@@ -72,16 +72,13 @@ fn survey_twins() {
     let base = format!("{}/", install.trim_end_matches('/'));
     let before = crate::files::state::directory_text(0, "test").unwrap();
     crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.as_ref().is_some_and(|o| *o != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
         let backward = direction == Direction::Backward;
-        let request = Request {
-            places: places.clone(),
-            direction,
-        };
+        let request = Request::game(places.clone(), direction);
         let mut docs = HashMap::new();
         let mut text = String::new();
         if with_document
@@ -89,7 +86,9 @@ fn survey_twins() {
         {
             let entries =
                 doc_entries::parse_document(std::str::from_utf8(&bytes).unwrap()).unwrap();
-            text = doc_entries::joins_text(&entries, backward, |k| !doc_entries::is_after_build(k));
+            text = doc_entries::joins_text(&entries, &places, backward, |k| {
+                !doc_entries::is_after_build(k)
+            });
             docs.insert(target.clone(), bytes);
         }
         let mut native = Mod {
@@ -159,10 +158,7 @@ fn survey_twins() {
             // The finished course, the document's entries applied: no twin beyond the stage's own.
             let stages: Vec<StageInput> = places
                 .iter()
-                .map(|&place| StageInput {
-                    place,
-                    backwards: backward,
-                })
+                .map(|&place| StageInput::game(place, backward))
                 .collect();
             let input = course_builder_input(program::REVISION, &stages, &[]).unwrap();
             let out = program::run(&mut native, &input).unwrap();

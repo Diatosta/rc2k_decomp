@@ -21,6 +21,9 @@ pub const MAX_REGISTRATIONS: usize = 256;
 pub const MAX_ENTRIES_PER_CALL: usize = 64;
 /// The most entries a place holds from one mod.
 pub const MAX_ENTRIES_PER_PLACE: usize = 512;
+/// The most documents of drives a menu call is given (a rally of drives has two for each of its
+/// six drives).
+pub const MAX_DRIVE_DOCUMENTS: usize = 512;
 
 /// The most widgets a page has.
 pub const MAX_PAGE_WIDGETS: usize = 64;
@@ -185,8 +188,9 @@ pub const MAX_EDITOR_QUERY_GAPS: usize = 4096;
 pub const MAX_EDITOR_GAP_RADIUS_MM: i64 = 200_000;
 /// The most entries one `EditorDocument` answer has (a document is read in chunks).
 pub const MAX_EDITOR_QUERY_ENTRIES: usize = 512;
-/// The most sources (labels of where faces come from) the course names.
-pub const MAX_EDITOR_SOURCES: usize = 64;
+/// The most sources (labels of where faces come from) the course names: the builder's own, a course
+/// of the most stages a rally file gives (64), and the faces an editor entry adds.
+pub const MAX_EDITOR_SOURCES: usize = 66;
 
 // ---- The editor's world overlays (`editor::overlay3`). ----
 

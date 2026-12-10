@@ -290,10 +290,9 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
             continue;
         };
         let mut length = 0u32;
-        for stage in drive.stages {
-            let rc2k_core::mods::rally::Place::Game { track, .. } = stage.place else {
-                continue;
-            };
+        let _ = drive;
+        for stage in table.rally.course_stages.get(n).into_iter().flatten() {
+            let track = stage.track;
             let set =
                 track as usize / STAGES + usize::from(stage.direction == Direction::Forward) * 6;
             let row = RecordTable::Event(set).row(stages, 1 + track % STAGES as u32)?;

@@ -33,8 +33,8 @@ fn main() {
         programs: a[1].clone(),
     };
     let target = a.get(2).map_or("wales_fwd", String::as_str);
-    let (places, direction) = doc_entries::stages_of(target).unwrap();
-    let request = Request { places, direction };
+    let (places, direction) = doc_entries::legacy_stages_of(target).unwrap();
+    let request = Request::game(places, direction);
     let begun = std::time::Instant::now();
     let built = program::build(&mut files, &request, "").unwrap();
     println!("build {:?}", begun.elapsed());

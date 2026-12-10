@@ -943,6 +943,7 @@ fn a_menu_program_is_told_the_place_and_answers_entries_and_a_pick_with_a_verb()
     let input = EntriesIn {
         place: Place::ModsPages,
         base: Vec::new(),
+        drive_documents: Vec::new(),
         state: MenuState {
             page: 0,
             entry: String::new(),

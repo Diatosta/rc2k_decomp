@@ -27,7 +27,7 @@ pub enum Choice {
     Mode(usize),
 }
 
-/// A target a mod's editor mode can be opened on: a document the mod keeps for it.
+/// A target a mod's editor mode can be opened on: the document of a drive of a rally in force.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModeTarget {
     pub mod_id: String,
@@ -37,30 +37,25 @@ pub struct ModeTarget {
     pub label: String,
 }
 
-/// The targets of the mods' modes that build a course of their own, found as the files of their
-/// documents in the mods that are folders (a mod in an archive has its targets in its own menus).
+/// The targets of the mods' modes that build a course of their own: the documents of the drives
+/// of the rallies in force whose course the mode's mod builds (`mods::drive_documents`), whether
+/// the player has saved anything in them yet or not.
 pub fn mode_targets(o: Owners<'static>) -> Vec<ModeTarget> {
-    let Ok(root) = super::save::mods_root() else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
     for (mod_id, spec) in crate::programs::session::editor_modes(o) {
-        let Some(template) = spec.documents.first().map(|d| d.template.as_str()) else {
-            continue;
-        };
         if spec.course_handler == 0 {
             continue;
         }
-        let mut path = root.join(&mod_id);
-        let Some((folder, file)) = template.rsplit_once('/') else {
-            continue;
-        };
-        path.extend(folder.split('/'));
-        for target in targets_in(&path, file) {
+        for drive in crate::mods::drive_documents(&mod_id) {
+            let target = drive.document.target;
             // A name the document path takes for a target.
-            if rc2k_core::programs::editor::registration::document_path(template, &target).is_ok() {
+            let fits = spec.documents.first().is_none_or(|d| {
+                rc2k_core::programs::editor::registration::document_path(&d.template, &target)
+                    .is_ok()
+            });
+            if fits {
                 found.push(ModeTarget {
-                    label: format!("{target} - {}", spec.label),
+                    label: format!("{} - {}", drive.document.title, spec.label),
                     mod_id: mod_id.clone(),
                     mode: spec.id.clone(),
                     target,
@@ -69,27 +64,6 @@ pub fn mode_targets(o: Owners<'static>) -> Vec<ModeTarget> {
         }
     }
     found
-}
-
-/// The targets named by the files of `folder` that fit `file`, a file name with `{target}` in it.
-fn targets_in(folder: &std::path::Path, file: &str) -> Vec<String> {
-    let Some((before, after)) = file.split_once("{target}") else {
-        return Vec::new();
-    };
-    let Ok(read) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = read
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter_map(|name| {
-            name.strip_prefix(before)?
-                .strip_suffix(after)
-                .filter(|t| !t.is_empty())
-                .map(str::to_owned)
-        })
-        .collect();
-    names.sort();
-    names
 }
 
 /// What the list shows for the stage the player took last: its page.

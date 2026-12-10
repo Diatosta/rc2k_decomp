@@ -1918,10 +1918,8 @@ mod tests {
             api: 1,
             host_revision: HOST_REVISION,
             args: vec![("seed".into(), 7)],
-            stages: vec![crate::programs::output::StageInput {
-                place: 41,
-                backwards: false,
-            }],
+            stages: vec![crate::programs::output::StageInput::game(41, false)],
+            document: Some("wales_fwd".into()),
             course: Digest::of(b"course"),
             rules: crate::mods::rally::ResolvedRules {
                 damage: crate::mods::rally::Damage::AsStage,

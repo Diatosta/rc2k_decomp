@@ -3,11 +3,14 @@
 # simulation's order, the game's own; the arcade lists them the other way round, as it does the game's rallies.
 name = "Connected"
 
+# `document` names the file the join editor keeps a drive's hand work in (its way is added: `wales_fwd`,
+# `wales_back`); a drive of a rally of another mod that has none gets a name made of its mod, rally and place.
 [[drive]]
 name = "Wales"
 
 [drive.course]
 program = "connected:course_builder"
+document = "wales"
 
 [drive.course.rules]
 damage = "@damage"
@@ -35,6 +38,7 @@ name = "Kielder"
 
 [drive.course]
 program = "connected:course_builder"
+document = "kielder"
 
 [drive.course.rules]
 damage = "@damage"
@@ -62,6 +66,7 @@ name = "Scotland"
 
 [drive.course]
 program = "connected:course_builder"
+document = "scotland"
 
 [drive.course.rules]
 damage = "@damage"
@@ -89,6 +94,7 @@ name = "Jim Clark"
 
 [drive.course]
 program = "connected:course_builder"
+document = "jimclark"
 
 [drive.course.rules]
 damage = "@damage"
@@ -116,6 +122,7 @@ name = "Ireland"
 
 [drive.course]
 program = "connected:course_builder"
+document = "ireland"
 
 [drive.course.rules]
 damage = "@damage"
@@ -143,6 +150,7 @@ name = "Isle of Man"
 
 [drive.course]
 program = "connected:course_builder"
+document = "manx"
 
 [drive.course.rules]
 damage = "@damage"

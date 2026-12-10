@@ -19,15 +19,15 @@ use merge::{CornerAt, merge_places};
 use ranges::{runs, runs_near};
 use rc2k_joined::doc_entries::{self, DocEntry, MODE};
 use rc2k_joined::editor_mode;
+use rc2k_joined::join_doc;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
     FacesSwitchesText, FacesTextureText, LayText, LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt,
     MergeText, OBJECT_KIND, SculptText,
 };
-use rc2k_joined::sculpt_edit::{self, SculptMove};
 use rc2k_joined::joins::ObjectText;
-use rc2k_joined::{Direction, join_doc};
+use rc2k_joined::sculpt_edit::{self, SculptMove};
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{
@@ -184,37 +184,18 @@ fn init() -> Result<InitOut, Failure> {
     })
 }
 
-/// A target as words for a menu: `wales_fwd` is "Wales, forwards".
-fn title_of(target: &str) -> String {
-    let (name, way) = target.rsplit_once('_').unwrap_or((target, ""));
-    let name = match name {
-        "jimclark" => "Jim Clark".to_owned(),
-        other => {
-            let mut c = other.chars();
-            c.next()
-                .map(|f| f.to_uppercase().chain(c).collect())
-                .unwrap_or_default()
-        }
-    };
-    format!(
-        "{name}, {}",
-        if way == "back" {
-            "backwards"
-        } else {
-            "forwards"
-        }
-    )
-}
-
-/// The mod's page lists the rallies' joins.
+/// The mod's page lists the documents of the drives whose course the mod builds (the game gives
+/// them: the rally files decide, not this program).
 fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
-    EntriesIn::parse(input).ok_or_else(|| Failure("the entries' input does not read".into()))?;
+    let input = EntriesIn::parse(input)
+        .ok_or_else(|| Failure("the entries' input does not read".into()))?;
     EntriesOut {
-        add: doc_entries::targets()
+        add: input
+            .drive_documents
             .into_iter()
-            .map(|target| MenuEntry {
-                label: format!("Joins: {}", title_of(&target)),
-                key: target,
+            .map(|document| MenuEntry {
+                label: format!("Joins: {}", document.title),
+                key: document.target,
                 order: Order::Last,
                 enabled: true,
                 visibility: Visibility::Shown,
@@ -226,20 +207,17 @@ fn entries(input: &[u8]) -> Result<Vec<u8>, Failure> {
     .map_err(|e| Failure(format!("the entries do not fit a block: {e:?}")))
 }
 
+/// A pick of the mod's page: only the documents the page lists are in it, and the game says which
+/// of them is a drive it can open.
 fn pick(input: &[u8]) -> Result<Vec<u8>, Failure> {
     let pick =
         PickIn::parse(input).ok_or_else(|| Failure("the pick's input does not read".into()))?;
-    let action = if doc_entries::stages_of(&pick.pick.key).is_ok() {
-        Action::OpenEditor {
-            mode: MODE.into(),
-            target: pick.pick.key,
-        }
-    } else {
-        Action::Nothing
-    };
-    action
-        .block()
-        .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
+    Action::OpenEditor {
+        mode: MODE.into(),
+        target: pick.pick.key,
+    }
+    .block()
+    .map_err(|e| Failure(format!("the action does not fit a block: {e:?}")))
 }
 
 // ---- what the game says about the course -----------------------------------------------------
@@ -457,11 +435,23 @@ fn name_of(f: &FaceRecord, sources: &[String], points: &Points) -> Result<FaceRe
     Ok(name_at(f, sources, &corners))
 }
 
+/// The stages of the course in the order driven: the builder lists them first among the sources
+/// (`stage 41`), whether a face of theirs is left or not.
+fn course_places(sources: &[String]) -> Vec<u32> {
+    sources
+        .iter()
+        .skip(1)
+        .map_while(|s| s.strip_prefix("stage ")?.parse::<u32>().ok())
+        .collect()
+}
+
 /// The join an entry about faces named `names` is filed under: the first stage of the pair of stages
 /// of the first stage face named (the rally's first join when none is one).
 fn join_of(names: &[&FaceRef]) -> Result<u32, String> {
-    let target = TARGET.with(|t| t.borrow().clone());
-    let (places, _) = doc_entries::stages_of(&target)?;
+    let places = course_places(&info()?.sources);
+    if places.is_empty() {
+        return Err("the course names no stage of its own".into());
+    }
     let stage = names.iter().find_map(|n| n.stage);
     Ok(match stage {
         Some(s) if places.last() == Some(&s) && places.len() >= 2 => places[places.len() - 2],
@@ -561,10 +551,10 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
                     // The editor's own texture list sets the face's own picture; a picture over
                     // it is set apart.
                     first_only: true,
-order: None,
-second_order: None,
-record: None,
-})
+                    order: None,
+                    second_order: None,
+                    record: None,
+                })
             },
             format!("faces given the texture of kind {kind}"),
         ),
@@ -670,7 +660,10 @@ fn placed(
             )?);
         }
     }
-    let label = format!("{} face(s) with their picture laid another way", faces.len());
+    let label = format!(
+        "{} face(s) with their picture laid another way",
+        faces.len()
+    );
     Ok(vec![
         Op::Group {
             label: label.clone(),
@@ -1519,8 +1512,8 @@ fn panel() -> Result<Page, String> {
         title: "Joins".into(),
         widgets: vec![
             Widget::Fact {
-                label: "Rally".into(),
-                value: title_of(&target),
+                label: "Document".into(),
+                value: target,
             },
             Widget::Fact {
                 label: "Entries".into(),
@@ -1905,21 +1898,13 @@ fn import(call: &DocParseIn) -> Result<Vec<u8>, String> {
 
 fn opened(open: &OpenIn) -> Vec<Op> {
     TARGET.with(|t| *t.borrow_mut() = open.target.clone());
-    match doc_entries::stages_of(&open.target) {
-        Ok((_, direction)) => vec![status(
-            format!(
-                "{}: Ctrl+J merges places, Del deletes faces, Ctrl+T gives a picture ({})",
-                title_of(&open.target),
-                if direction == Direction::Backward {
-                    "backwards"
-                } else {
-                    "forwards"
-                }
-            ),
-            false,
-        )],
-        Err(why) => vec![status(why, true)],
-    }
+    vec![status(
+        format!(
+            "{}: Ctrl+J merges places, Del deletes faces, Ctrl+T gives a picture",
+            open.target
+        ),
+        false,
+    )]
 }
 
 fn answer(input: &[u8]) -> Result<Vec<u8>, String> {

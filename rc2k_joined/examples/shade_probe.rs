@@ -68,8 +68,8 @@ fn main() {
         programs: a[1].clone(),
     };
     let target = a.get(2).map_or("wales_fwd", String::as_str);
-    let (places, direction) = doc_entries::stages_of(target).unwrap();
-    let request = Request { places, direction };
+    let (places, direction) = doc_entries::legacy_stages_of(target).unwrap();
+    let request = Request::game(places, direction);
     let backward = direction == rc2k_joined::Direction::Backward;
     // With DOC (a joins document of the editor's mode), the course is the two phases', and the
     // entries the second phase leaves out are listed.
@@ -77,7 +77,7 @@ fn main() {
         rc2k_joined::doc_entries::parse_document(&std::fs::read_to_string(path).unwrap()).unwrap()
     });
     let first_text = doc.as_ref().map_or_else(String::new, |d| {
-        rc2k_joined::doc_entries::joins_text(d, backward, |k| {
+        rc2k_joined::doc_entries::joins_text(d, &request.places, backward, |k| {
             !rc2k_joined::doc_entries::is_after_build(k)
         })
     });
@@ -92,6 +92,7 @@ fn main() {
             let text = rc2k_joined::doc_entries::joins_text_numbered(
                 &list,
                 &kept,
+                &request.places,
                 backward,
                 rc2k_joined::doc_entries::is_after_build,
             );

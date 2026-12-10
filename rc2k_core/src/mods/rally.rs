@@ -65,6 +65,10 @@ pub const STAGES: usize = 6;
 /// The stages the menus show of a rally that names a course program: the course is one drive
 /// (the rally's `[[stage]]`s are what the program builds it from), a single stage of its level.
 pub const COURSE_STAGES: usize = 1;
+/// The fewest and the most stages a course a program builds is made of (a one-drive rally's
+/// `[[stage]]`s, a drive's): the builder's inputs and the places of a route have room for this many.
+pub const LEAST_COURSE_STAGES: usize = 2;
+pub const MOST_COURSE_STAGES: usize = 64;
 /// The longest name (what the stage choice's title has room for), in characters.
 pub const MOST_NAME_LEN: usize = 28;
 /// The longest description of a rally of one drive, in characters (what the stage page has room
@@ -275,6 +279,10 @@ pub struct CourseProgram {
     pub args: Vec<(String, i64)>,
     /// The rules of play on the course.
     pub rules: CourseRules,
+    /// The name the program keeps this course's hand work under (a base name; the way is added by
+    /// `super::drive_documents`), when the file gives one. None: a name made of the mod, the rally
+    /// and the drive.
+    pub document: Option<String>,
 }
 
 /// One stage of a rally of drives: a course a program builds from six of the game's stages, which go
@@ -287,9 +295,9 @@ pub struct Drive {
     /// What the stage page says of the drive (none: a line naming its stages).
     pub description: Option<String>,
     pub course: CourseProgram,
-    /// The six stages the course is built from, in the order driven (all forward here: the set
-    /// decides the way).
-    pub stages: [Stage; STAGES],
+    /// The stages the course is built from, in the order driven (all forward here: the set
+    /// decides the way): `LEAST_COURSE_STAGES` to `MOST_COURSE_STAGES`.
+    pub stages: Vec<Stage>,
 }
 
 /// A rally, checked.
@@ -298,9 +306,11 @@ pub struct Rally {
     /// The file's name without its ending: the rally's name inside its mod.
     pub id: String,
     pub name: String,
-    /// The six stages the menus list: the rally's own, or for a rally of drives the first stage of
-    /// each drive (the stage whose record, map and pictures the menus show for it).
-    pub stages: [Stage; STAGES],
+    /// The stages the rally lists: its own six, for a rally with a course program the stages that
+    /// course is built from (`LEAST_COURSE_STAGES` to `MOST_COURSE_STAGES`), or for a rally of
+    /// drives the first stage of each drive (the stage whose record, map and pictures the menus
+    /// show for it).
+    pub stages: Vec<Stage>,
     /// The program that builds the rally's course from its stages, when the rally names one: the
     /// rally is then one drive (see `menu_stages`).
     pub course: Option<CourseProgram>,
@@ -317,7 +327,7 @@ pub struct Rally {
 pub struct DriveView<'a> {
     pub course: &'a CourseProgram,
     /// The stages the course is built from.
-    pub stages: &'a [Stage; STAGES],
+    pub stages: &'a [Stage],
     pub name: Option<&'a str>,
     pub description: Option<&'a str>,
     /// Whether the drive goes the way the stage set says (a rally of drives), not the way its
@@ -337,6 +347,7 @@ struct RawStage {
 #[serde(deny_unknown_fields)]
 struct RawCourse {
     program: String,
+    document: Option<String>,
     #[serde(default)]
     args: BTreeMap<String, toml::Value>,
     #[serde(default)]
@@ -463,11 +474,21 @@ fn course_program(raw: &RawCourse) -> Result<CourseProgram, String> {
         })
         .collect::<Result<_, String>>()?;
     let rules = course_rules(&raw.rules)?;
+    let document = raw
+        .document
+        .as_deref()
+        .map(|name| {
+            super::drive_documents::check_base(name)
+                .map_err(|why| format!("`document` {name:?}: {why}"))?;
+            Ok::<_, String>(name.to_owned())
+        })
+        .transpose()?;
     Ok(CourseProgram {
         mod_id,
         kind,
         args,
         rules,
+        document,
     })
 }
 
@@ -478,7 +499,16 @@ pub fn id_of_key(key: &str) -> Option<&str> {
         .filter(|id| !id.contains('/'))
 }
 
-/// The six stages `raw` lists: each a stage of the game (`course`) or of a mod (`stage`), and its
+/// How many stages a list of `[[stage]]`s must have.
+#[derive(Clone, Copy)]
+enum Count {
+    /// A rally's own: exactly `STAGES`.
+    Rally,
+    /// The stages a program builds a course from: `LEAST_COURSE_STAGES` to `MOST_COURSE_STAGES`.
+    Course,
+}
+
+/// The stages `raw` lists: each a stage of the game (`course`) or of a mod (`stage`), and its
 /// way (`direction`, forward when left out; a stage of a drive has none, the stage set decides).
 /// Refused, in words that begin with `scope`.
 fn read_stages(
@@ -486,14 +516,24 @@ fn read_stages(
     raw: &[RawStage],
     scope: &str,
     set_decides: bool,
-) -> Result<[Stage; STAGES], String> {
-    if raw.len() != STAGES {
-        return Err(format!(
-            "{scope}a rally has {STAGES} stages; this one has {}",
-            raw.len()
-        ));
+    count: Count,
+) -> Result<Vec<Stage>, String> {
+    match count {
+        Count::Rally if raw.len() != STAGES => {
+            return Err(format!(
+                "{scope}a rally has {STAGES} stages; this one has {}",
+                raw.len()
+            ));
+        }
+        Count::Course if !(LEAST_COURSE_STAGES..=MOST_COURSE_STAGES).contains(&raw.len()) => {
+            return Err(format!(
+                "{scope}a course is built from {LEAST_COURSE_STAGES} to {MOST_COURSE_STAGES} stages; this one has {}",
+                raw.len()
+            ));
+        }
+        _ => {}
     }
-    let mut stages = Vec::with_capacity(STAGES);
+    let mut stages = Vec::with_capacity(raw.len());
     for (n, s) in raw.iter().enumerate() {
         let fail = |why: String| format!("{scope}stage {}: {why}", n + 1);
         let place = match (s.course, &s.stage) {
@@ -535,7 +575,25 @@ fn read_stages(
         };
         stages.push(Stage { place, direction });
     }
-    Ok(stages.try_into().expect("six stages"))
+    Ok(stages)
+}
+
+/// Refused: a stage of the game twice in a course (the road joins the stages by their numbers).
+fn check_distinct(stages: &[Stage], scope: &str) -> Result<(), String> {
+    for (n, stage) in stages.iter().enumerate() {
+        if let Place::Game { course, .. } = stage.place
+            && let Some(first) = stages[..n]
+                .iter()
+                .position(|s| matches!(s.place, Place::Game { course: c, .. } if c == course))
+        {
+            return Err(format!(
+                "{scope}stage {}: course {course} is stage {} already (a course has each stage of the game once)",
+                n + 1,
+                first + 1
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A name the menus show, checked: what `what` is called in the reason.
@@ -599,24 +657,24 @@ impl Rally {
         if !raw.drive.is_empty() {
             return Self::parse_drives(mod_id, id, name, &raw).map_err(&fail);
         }
-        let stages = read_stages(mod_id, &raw.stage, "", false).map_err(&fail)?;
+        let count = if raw.course.is_some() {
+            Count::Course
+        } else {
+            Count::Rally
+        };
+        let stages = read_stages(mod_id, &raw.stage, "", false, count).map_err(&fail)?;
         let course = raw
             .course
             .as_ref()
             .map(|course| course_program(course).map_err(&fail))
             .transpose()?;
-        if course.is_some()
-            && let Some(n) = stages.iter().position(|s| matches!(s.place, Place::Mod(_)))
-        {
-            return Err(fail(format!(
-                "stage {}: a rally with a course program joins stages of the game's own",
-                n + 1
-            )));
-        }
-        if course.is_some() && stages.iter().any(|s| s.direction != stages[0].direction) {
-            return Err(fail(
-                "a rally with a course program has its stages all go one way".into(),
-            ));
+        if course.is_some() {
+            check_distinct(&stages, "").map_err(&fail)?;
+            if stages.iter().any(|s| s.direction != stages[0].direction) {
+                return Err(fail(
+                    "a rally with a course program has its stages all go one way".into(),
+                ));
+            }
         }
         let description = match raw.description.as_deref() {
             Some(_) if course.is_none() => {
@@ -655,13 +713,8 @@ impl Rally {
         let mut drives = Vec::with_capacity(STAGES);
         for (n, d) in raw.drive.iter().enumerate() {
             let scope = format!("drive {}: ", n + 1);
-            let stages = read_stages(mod_id, &d.stage, &scope, true)?;
-            if let Some(k) = stages.iter().position(|s| matches!(s.place, Place::Mod(_))) {
-                return Err(format!(
-                    "{scope}stage {}: a drive joins stages of the game's own",
-                    k + 1
-                ));
-            }
+            let stages = read_stages(mod_id, &d.stage, &scope, true, Count::Course)?;
+            check_distinct(&stages, &scope)?;
             let drive_name = match d.name.as_deref().map(str::trim) {
                 None => None,
                 Some(text) => Some(checked_name(text, &format!("{scope}`name`"))?),
@@ -677,23 +730,40 @@ impl Rally {
             id: id.to_owned(),
             name,
             // The menus list each drive as its first stage of the game.
-            stages: std::array::from_fn(|n| drives[n].stages[0].clone()),
+            stages: drives.iter().map(|d| d.stages[0].clone()).collect(),
             course: None,
             description: None,
             drives,
         })
     }
 
-    /// The first stage of the rally that is a stage of a mod not among `held`: its place in the
-    /// rally (from 1) and its content id.
-    pub fn first_missing_stage(&self, held: &[ContentId]) -> Option<(usize, &ContentId)> {
-        self.stages
+    /// Every list of stages the rally has, each with the words that place it (`""` for the
+    /// rally's own, `"drive 2: "` for a drive's): the stages that are ever driven.
+    pub fn stage_lists(&self) -> Vec<(String, &[Stage])> {
+        if self.drives.is_empty() {
+            return vec![(String::new(), &self.stages)];
+        }
+        self.drives
             .iter()
             .enumerate()
-            .find_map(|(n, stage)| match &stage.place {
-                Place::Mod(named) if !held.contains(named) => Some((n + 1, named)),
-                _ => None,
-            })
+            .map(|(n, d)| (format!("drive {}: ", n + 1), d.stages.as_slice()))
+            .collect()
+    }
+
+    /// The first stage of the rally (its own, or a drive's) that is a stage of a mod not among
+    /// `held`: where it is, in words (`stage 3`, `drive 2: stage 4`), and its content id.
+    pub fn first_missing_stage(&self, held: &[ContentId]) -> Option<(String, &ContentId)> {
+        self.stage_lists().into_iter().find_map(|(scope, stages)| {
+            stages
+                .iter()
+                .enumerate()
+                .find_map(|(n, stage)| match &stage.place {
+                    Place::Mod(named) if !held.contains(named) => {
+                        Some((format!("{scope}stage {}", n + 1), named))
+                    }
+                    _ => None,
+                })
+        })
     }
 
     /// How many stages the menus show of the rally: six, or one drive for a rally whose course a
@@ -843,9 +913,12 @@ mod tests {
         );
         assert_eq!(r.stages[1].direction, Direction::Reverse);
         let held = [ContentId::new(modid(), "flat").unwrap()];
-        assert_eq!(r.first_missing_stage(&held[..0]).unwrap().0, 1);
+        assert_eq!(r.first_missing_stage(&held[..0]).unwrap().0, "stage 1");
         let hills: ContentId = "other:hills".parse().unwrap();
-        assert_eq!(r.first_missing_stage(&held), Some((2, &hills)));
+        assert_eq!(
+            r.first_missing_stage(&held),
+            Some(("stage 2".to_owned(), &hills))
+        );
         assert_eq!(
             r.first_missing_stage(&[held[0].clone(), hills.clone()]),
             None
@@ -1057,19 +1130,86 @@ mod tests {
         }
     }
 
+    /// The text of a rally with a course program and the stages `lines` (each the lines of a
+    /// `[[stage]]`).
+    fn stages_rally(stages: &[&str]) -> String {
+        let mut text =
+            String::from("name = \"Mix\"\n[course]\nprogram = \"joined:course_builder\"\n");
+        for lines in stages {
+            text.push_str(&format!("[[stage]]\n{lines}\n"));
+        }
+        text
+    }
+
     #[test]
-    fn a_program_rally_joins_the_games_own_stages() {
-        let (name, rest) = GOOD.split_once('\n').unwrap();
-        let text = format!(
-            "{name}\n[course]\nprogram = \"joined:course_builder\"\n{}",
-            rest.replace("direction = \"reverse\"\n", "").replacen(
-                "course = 41",
-                "stage = \"flat\"",
-                1
+    fn a_program_rally_joins_any_stages_of_the_game_and_of_mods() {
+        let text = stages_rally(&[
+            "course = 41",
+            "course = 63",
+            "stage = \"flat\"",
+            "course = 22",
+        ]);
+        let r = Rally::parse(&modid(), "mix", &text).unwrap();
+        assert_eq!(r.stages.len(), 4);
+        assert!(matches!(r.stages[2].place, Place::Mod(_)));
+        assert_eq!(r.menu_stages(), COURSE_STAGES);
+        assert_eq!(r.drive(0).unwrap().stages.len(), 4);
+        // Another mod's stage, and a stage of the mod the rally is in, are looked for by the mods.
+        let held = [ContentId::new(modid(), "flat").unwrap()];
+        assert_eq!(r.first_missing_stage(&held), None);
+        assert_eq!(r.first_missing_stage(&[]).unwrap().0, "stage 3");
+    }
+
+    #[test]
+    fn a_course_has_two_to_sixty_four_stages_and_each_stage_of_the_game_once() {
+        let many = |n: usize| -> Vec<String> {
+            (0..n)
+                .map(|k| format!("course = {}", COURSES[k % 36]))
+                .collect()
+        };
+        let text = |stages: &[String]| {
+            stages_rally(&stages.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        let mods =
+            |n: usize| -> Vec<String> { (0..n).map(|k| format!("stage = \"s{k}\"")).collect() };
+        let e = Rally::parse(&modid(), "mix", &text(&many(1))).unwrap_err();
+        assert!(e.contains("2 to 64 stages; this one has 1"), "{e}");
+        assert!(Rally::parse(&modid(), "mix", &text(&many(2))).is_ok());
+        assert!(Rally::parse(&modid(), "mix", &text(&mods(64))).is_ok());
+        let e = Rally::parse(&modid(), "mix", &text(&mods(65))).unwrap_err();
+        assert!(e.contains("this one has 65"), "{e}");
+        let e = Rally::parse(&modid(), "mix", &text(&many(37))).unwrap_err();
+        assert!(e.contains("stage 37: course 41 is stage 1 already"), "{e}");
+        // A stage of a mod twice is two stages of the course.
+        let twice = stages_rally(&["stage = \"flat\"", "stage = \"flat\""]);
+        assert!(Rally::parse(&modid(), "mix", &twice).is_ok());
+    }
+
+    #[test]
+    fn a_rally_of_drives_may_have_drives_of_any_size_and_stages_of_mods() {
+        let mut text = drives_text();
+        text = text.replacen("course = 21\n", "stage = \"flat\"\n", 1);
+        let r = Rally::parse(&modid(), "all", &text).unwrap();
+        assert!(matches!(r.drives[0].stages[0].place, Place::Mod(_)));
+        assert_eq!(r.first_missing_stage(&[]).unwrap().0, "drive 1: stage 1");
+        let lists = r.stage_lists();
+        assert_eq!(lists.len(), 6);
+        assert_eq!(lists[2].0, "drive 3: ");
+    }
+
+    #[test]
+    fn a_document_is_a_plain_short_name() {
+        let with = |name: &str| {
+            format!(
+                "name = \"Mix\"\n[course]\nprogram = \"joined:course_builder\"\ndocument = \"{name}\"\n[[stage]]\ncourse = 41\n[[stage]]\ncourse = 42\n"
             )
-        );
-        let e = Rally::parse(&modid(), "grand", &text).unwrap_err();
-        assert!(e.contains("stage 1") && e.contains("game's own"), "{e}");
+        };
+        let r = Rally::parse(&modid(), "mix", &with("my-doc_1")).unwrap();
+        assert_eq!(r.course.unwrap().document.as_deref(), Some("my-doc_1"));
+        for bad in ["", "Doc", "a b", &"a".repeat(44)] {
+            let e = Rally::parse(&modid(), "mix", &with(bad)).unwrap_err();
+            assert!(e.contains("`document`"), "{bad}: {e}");
+        }
     }
 
     fn drives_text() -> String {
@@ -1132,8 +1272,12 @@ mod tests {
                 "drive 1: stage 1: course 20",
             ),
             (
-                good.replacen("[[drive.stage]]\ncourse = 21\n", "", 1),
-                "drive 1: a rally has 6 stages",
+                good.replacen(
+                    "[[drive.stage]]\ncourse = 22\n[[drive.stage]]\ncourse = 23\n[[drive.stage]]\ncourse = 24\n[[drive.stage]]\ncourse = 25\n[[drive.stage]]\ncourse = 26\n",
+                    "",
+                    1,
+                ),
+                "drive 1: a course is built from 2 to 64 stages; this one has 1",
             ),
             (
                 good.replacen(
@@ -1149,8 +1293,8 @@ mod tests {
                 "drive 1: `description` is empty",
             ),
             (
-                good.replacen("course = 21\n", "stage = \"flat\"\n", 1),
-                "joins stages of the game's own",
+                good.replacen("course = 22\n", "course = 21\n", 1),
+                "drive 1: stage 2: course 21 is stage 1 already",
             ),
             (
                 format!("{good}[[drive]]\n[drive.course]\nprogram = \"joined:course_builder\"\n"),
