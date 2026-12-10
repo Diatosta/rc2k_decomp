@@ -1206,29 +1206,74 @@ fn cross_section(
     }
 }
 
-/// The first-timed checkpoints: the start line, the splits and the finish line.
+/// The first-timed checkpoints: the start line, the splits and the finish line. The splits are the
+/// ones `split_every` metres apart along the road (filling the road) and the ones the player placed
+/// (`placed`: their ways along the road, in metres), which are always kept: a spaced split closer
+/// than `LEAST_SPLIT` to a placed one (or to a spaced one before it) is left out.
+///
+/// Refused, with the metres to move: a placed split nearer than `LEAST_SPLIT` to the start, the
+/// finish or another placed split; and more timed places than a stage has.
 fn timed_places(
     span: usize,
     length: f64,
     step: f64,
     split_every: f64,
+    placed: &[f64],
 ) -> Result<Vec<usize>, EditError> {
+    let least = f64::from(LEAST_SPLIT) / MM;
     let start = RUN_UP;
     let finish = RUN_UP + span;
+    let mut ways: Vec<f64> = placed.to_vec();
+    ways.sort_by(f64::total_cmp);
+    let mut before = 0.0;
+    for (n, &way) in ways.iter().enumerate() {
+        let near = |other: f64, what: &str| -> Result<(), EditError> {
+            if (way - other).abs() < least {
+                Err(EditError::new(format!(
+                    "the split {way:.0} m along the road is {:.0} m from {what}, splits are at least {least:.0} m apart: move it {:.0} m further away",
+                    (way - other).abs(),
+                    least - (way - other).abs()
+                )))
+            } else {
+                Ok(())
+            }
+        };
+        near(0.0, "the start")?;
+        near(length, "the finish")?;
+        if n > 0 {
+            near(before, "the split before it")?;
+        }
+        before = way;
+    }
+    let place_of = |way: f64| (start + (way / step).round() as usize).clamp(start + 1, finish - 1);
     let mut places = vec![start];
     let mut m = 1.0;
+    let mut spaced = Vec::new();
     while m * split_every < length - 2.0 * step {
-        let k = start + (m * split_every / step).round() as usize;
+        let way = m * split_every;
+        // The spacing fills: a place near a placed split is left out.
+        if ways.iter().all(|&w| (w - way).abs() >= least) {
+            spaced.push(place_of(way));
+        }
+        m += 1.0;
+    }
+    let mut all: Vec<usize> = spaced
+        .into_iter()
+        .chain(ways.iter().map(|&w| place_of(w)))
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    for k in all {
         if k > *places.last().unwrap_or(&start) && k + 1 < finish {
             places.push(k);
         }
-        m += 1.0;
     }
     places.push(finish);
     if places.len() > MOST_TIMED {
         return Err(EditError::new(format!(
-            "the splits {:.0} m apart make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart",
+            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or take placed splits away",
             split_every,
+            ways.len(),
             places.len(),
             length,
             length / (MOST_TIMED as f64 - 1.0)
@@ -1276,6 +1321,8 @@ pub(super) struct Prep {
     /// The fords the road has (the profile's dips are theirs).
     pub fords: Vec<FordPlan>,
     pub length: f64,
+    /// The way along the road, in metres, of each point the player made a split (`LinePoint::split`).
+    pub placed_splits: Vec<f64>,
     /// The radius of the kerbs at the mouth where the road starts and where it ends, in metres: the
     /// `corner` of its first and last points where it meets another road (none for no rounding).
     pub mouth: [Option<f64>; 2],
@@ -1486,6 +1533,11 @@ impl Prep {
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
         let sections = Along::new(road, &section_ways(&points, &centre));
         let length = centre.total;
+        let placed_splits = point_ways(&points, &centre)
+            .into_iter()
+            .zip(&points)
+            .filter_map(|(way, p)| p.split.then_some(way))
+            .collect();
         Ok(Self {
             label,
             road: *road,
@@ -1494,6 +1546,7 @@ impl Prep {
             sections,
             fords,
             length,
+            placed_splits,
             mouth: [line.points.first(), line.points.last()].map(|p| {
                 p.and_then(|p| p.corner)
                     .filter(|&mm| mm > 0)
@@ -2621,7 +2674,13 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             })
             .unwrap_or(0)
     };
-    let timed = timed_places(span, length, step, f64::from(road.split_every) / MM)?;
+    let timed = timed_places(
+        span,
+        length,
+        step,
+        f64::from(road.split_every) / MM,
+        &preps[main].placed_splits,
+    )?;
     let chain_places: Vec<V2> = (0..count)
         .map(|k| centre.route_at(checkpoint_way(k)))
         .collect();
@@ -2850,6 +2909,77 @@ mod tests {
             .collect();
         let mirrored: Vec<usize> = timed.iter().rev().map(|&k| chain.len() - 1 - k).collect();
         assert_eq!(back_timed, mirrored);
+    }
+
+    #[test]
+    fn the_courses_timed_places_and_ways_are_read_back() {
+        let made = built(&s_bend());
+        let again = CourseImage::parse(&made.image.pack()).unwrap();
+        let at = super::super::check::timing(&again).expect("a route");
+        assert_eq!(at.len(), made.splits + 1);
+        assert!(at.windows(2).all(|w| w[0] < w[1]));
+        // The finish is about the road's length from the start.
+        let last = *at.last().unwrap();
+        assert!((200.0..2000.0).contains(&last), "{last}");
+    }
+
+    #[test]
+    fn a_placed_split_is_kept_and_the_spacing_fills_round_it() {
+        // 1000 m of road, a checkpoint each 7.7 m or so; the spacing is 240 m.
+        let (span, length) = (130usize, 1000.0);
+        let step = length / span as f64;
+        let spaced = timed_places(span, length, step, 240.0, &[]).unwrap();
+        assert_eq!(spaced.len(), 2 + 4);
+        // A split at 500 m is kept, and the spaced one at 480 m (20 m away) is left out.
+        let placed = timed_places(span, length, step, 240.0, &[500.0]).unwrap();
+        assert!(placed.contains(&(RUN_UP + (500.0 / step).round() as usize)));
+        assert_eq!(placed.len(), 2 + 4);
+        assert!(placed.windows(2).all(|w| w[0] < w[1]));
+        // Only placed splits: the spacing is larger than the road.
+        let only = timed_places(span, length, step, 5000.0, &[300.0, 700.0]).unwrap();
+        assert_eq!(only.len(), 4);
+    }
+
+    #[test]
+    fn placed_splits_too_close_are_refused_with_the_metres() {
+        let (span, length) = (130usize, 1000.0);
+        let step = length / span as f64;
+        let near_start = timed_places(span, length, step, 5000.0, &[60.0]).unwrap_err();
+        assert!(
+            near_start.to_string().contains("from the start"),
+            "{near_start}"
+        );
+        assert!(near_start.to_string().contains("move it 40 m further"));
+        let near_end = timed_places(span, length, step, 5000.0, &[950.0]).unwrap_err();
+        assert!(near_end.to_string().contains("from the finish"));
+        let two = timed_places(span, length, step, 5000.0, &[500.0, 560.0]).unwrap_err();
+        assert!(two.to_string().contains("the split before it"));
+        // Too many timed places.
+        let many: Vec<f64> = (1..=16).map(|k| k as f64 * 110.0).collect();
+        let err = timed_places(span, 2000.0, 2000.0 / span as f64, 5000.0, &many).unwrap_err();
+        assert!(err.to_string().contains("at most 16"));
+    }
+
+    #[test]
+    fn a_split_placed_on_a_point_is_a_timed_place_of_the_built_road() {
+        let mut l = s_bend();
+        let plain = built(&l);
+        l.points[6].split = true;
+        let made = built(&l);
+        let again = CourseImage::parse(&made.image.pack()).unwrap();
+        let timed = route(&again, CHAIN)
+            .iter()
+            .filter(|&&n| again.faces[n as usize][CHECK] == TIMED)
+            .count();
+        assert_eq!(timed, made.splits + 2);
+        assert!(made.splits >= plain.splits);
+        // A line file with no `split` reads as before, and one with it round-trips.
+        let text = toml::to_string(&l.points[6]).unwrap();
+        assert!(text.contains("split = true"), "{text}");
+        let back: LinePoint = toml::from_str(&text).unwrap();
+        assert!(back.split);
+        let old: LinePoint = toml::from_str("x = 1\nz = 2\n").unwrap();
+        assert!(!old.split);
     }
 
     #[test]

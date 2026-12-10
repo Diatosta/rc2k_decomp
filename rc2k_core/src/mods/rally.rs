@@ -313,6 +313,143 @@ pub struct Drive {
     pub stages: Vec<Stage>,
 }
 
+/// The most rivals an arcade level of a rally may have (the arcade's tables hold 89 cars).
+pub const MOST_ARCADE_RIVALS: u32 = 89;
+/// The shares of its pace a computer driver of the arcade may start with, in thousandths (the game's
+/// own levels run from 0.6 to 1.0).
+pub const ARCADE_PACE: std::ops::RangeInclusive<u32> = 500..=1000;
+
+/// What a rally of a mod sets of its arcade level's rivals (`[arcade]` of the rally's file); what it
+/// leaves out is the game's arcade level of the rally its first stage is in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArcadeRivals {
+    /// How many computer drivers the level has (1 to `MOST_ARCADE_RIVALS`).
+    pub rivals: Option<u32>,
+    /// The pace share, in thousandths, of the computer driver on the first start place and of
+    /// the one on the last (each `ARCADE_PACE`, the first not below the last): the others between.
+    /// The drivers' strength: 1000 is a driver who drives the stage as fast as the game lets one.
+    pub pace: Option<(u32, u32)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawArcade {
+    rivals: Option<u32>,
+    pace_first: Option<f64>,
+    pace_last: Option<f64>,
+}
+
+impl ArcadeRivals {
+    fn of(raw: Option<&RawArcade>) -> Result<ArcadeRivals, String> {
+        let Some(raw) = raw else {
+            return Ok(ArcadeRivals::default());
+        };
+        if let Some(n) = raw.rivals
+            && !(1..=MOST_ARCADE_RIVALS).contains(&n)
+        {
+            return Err(format!(
+                "`arcade.rivals` is {n}: a level has 1 to {MOST_ARCADE_RIVALS} rivals"
+            ));
+        }
+        let permille = |name: &str, v: f64| -> Result<u32, String> {
+            let m = (v * 1000.0).round();
+            if !m.is_finite() || !ARCADE_PACE.contains(&(m as u32)) || m < 0.0 {
+                return Err(format!(
+                    "`arcade.{name}` is {v}: a pace share is {} to {}",
+                    f64::from(*ARCADE_PACE.start()) / 1000.0,
+                    f64::from(*ARCADE_PACE.end()) / 1000.0
+                ));
+            }
+            Ok(m as u32)
+        };
+        let pace = match (raw.pace_first, raw.pace_last) {
+            (None, None) => None,
+            (Some(first), Some(last)) => {
+                let (first, last) = (permille("pace_first", first)?, permille("pace_last", last)?);
+                if last > first {
+                    return Err(format!(
+                        "`arcade.pace_last` ({}) is above `arcade.pace_first` ({}): the first on the grid is the strongest",
+                        f64::from(last) / 1000.0,
+                        f64::from(first) / 1000.0
+                    ));
+                }
+                Some((first, last))
+            }
+            _ => {
+                return Err(
+                    "`arcade.pace_first` and `arcade.pace_last` come together (the drivers between them follow)"
+                        .into(),
+                );
+            }
+        };
+        Ok(ArcadeRivals {
+            rivals: raw.rivals,
+            pace,
+        })
+    }
+
+    /// The three fields of the editor (rivals, pace of the first, pace of the last) as text: blank
+    /// for what is not set.
+    pub fn fields(&self) -> [String; 3] {
+        let share = |m: u32| format!("{}", f64::from(m) / 1000.0);
+        [
+            self.rivals.map_or_else(String::new, |n| n.to_string()),
+            self.pace.map_or_else(String::new, |(f, _)| share(f)),
+            self.pace.map_or_else(String::new, |(_, l)| share(l)),
+        ]
+    }
+
+    /// What the editor's three fields (see `fields`) set; the reason when they are not a level's.
+    pub fn from_fields(fields: &[String; 3]) -> Result<ArcadeRivals, String> {
+        let [rivals, first, last] = fields.each_ref().map(|t| t.trim());
+        let number = |name: &str, t: &str| -> Result<Option<f64>, String> {
+            if t.is_empty() {
+                return Ok(None);
+            }
+            t.parse::<f64>()
+                .map(Some)
+                .map_err(|_| format!("{name}: \"{t}\" is not a number"))
+        };
+        let rivals = match rivals {
+            "" => None,
+            t => Some(t.parse::<u32>().map_err(|_| {
+                format!("Rivals: \"{t}\" is not a whole number (1 to {MOST_ARCADE_RIVALS})")
+            })?),
+        };
+        let raw = RawArcade {
+            rivals,
+            pace_first: number("Pace of the first", first)?,
+            pace_last: number("Pace of the last", last)?,
+        };
+        ArcadeRivals::of(Some(&raw))
+    }
+
+    /// Whether nothing is set.
+    pub fn is_default(&self) -> bool {
+        *self == ArcadeRivals::default()
+    }
+
+    /// The `[arcade]` table as a rally's file holds it (empty when nothing is set).
+    pub fn text(&self) -> String {
+        if self.is_default() {
+            return String::new();
+        }
+        let share = |m: u32| format!("{}", f64::from(m) / 1000.0);
+        let mut text = String::from("\n[arcade]\n");
+        if let Some(n) = self.rivals {
+            text.push_str(&format!("rivals = {n}\n"));
+        }
+        if let Some((first, last)) = self.pace {
+            text.push_str(&format!(
+                "pace_first = {}\npace_last = {}\n",
+                share(first),
+                share(last)
+            ));
+        }
+        text
+    }
+}
+
 /// A rally, checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rally {
@@ -333,6 +470,8 @@ pub struct Rally {
     /// The six drives of a rally of drives: each of the rally's six stages is a course a program
     /// builds. Empty for any other rally.
     pub drives: Vec<Drive>,
+    /// What the rally sets of its arcade level's rivals.
+    pub arcade: ArcadeRivals,
 }
 
 /// What a stage of a rally is, when its course is one a program builds.
@@ -395,6 +534,7 @@ struct Raw {
     stage: Vec<RawStage>,
     #[serde(default)]
     drive: Vec<RawDrive>,
+    arcade: Option<RawArcade>,
 }
 
 /// The setting a rule's `@id` names; none for a rule that is not bound.
@@ -708,6 +848,7 @@ impl Rally {
             course,
             description,
             drives: Vec::new(),
+            arcade: ArcadeRivals::of(raw.arcade.as_ref()).map_err(&fail)?,
         })
     }
 
@@ -750,6 +891,7 @@ impl Rally {
             course: None,
             description: None,
             drives,
+            arcade: ArcadeRivals::of(raw.arcade.as_ref())?,
         })
     }
 
@@ -823,6 +965,56 @@ impl Rally {
     /// The rally's content id.
     pub fn content_id(&self, mod_id: &ModId) -> ContentId {
         ContentId::new(mod_id.clone(), &self.id).expect("checked when parsed")
+    }
+}
+
+#[cfg(test)]
+mod arcade_tests {
+    use super::*;
+
+    fn read(extra: &str) -> Result<Rally, String> {
+        let text = format!("name = \"R\"\n[[stage]]\ncourse = 41\n{extra}");
+        Rally::parse(&ModId::new("m").unwrap(), "r", &text)
+    }
+
+    #[test]
+    fn a_rally_sets_its_arcade_rivals_or_has_the_levels() {
+        assert!(read("").unwrap().arcade.is_default());
+        let set = read("[arcade]\nrivals = 60\npace_first = 0.9\npace_last = 0.7\n")
+            .unwrap()
+            .arcade;
+        assert_eq!(set.rivals, Some(60));
+        assert_eq!(set.pace, Some((900, 700)));
+        let back = format!("name = \"R\"\n[[stage]]\ncourse = 41\n{}", set.text());
+        assert_eq!(
+            Rally::parse(&ModId::new("m").unwrap(), "r", &back)
+                .unwrap()
+                .arcade,
+            set
+        );
+        assert_eq!(ArcadeRivals::from_fields(&set.fields()).unwrap(), set);
+        assert!(
+            ArcadeRivals::from_fields(&Default::default())
+                .unwrap()
+                .is_default()
+        );
+    }
+
+    #[test]
+    fn arcade_rivals_out_of_the_limits_are_refused_with_the_reason() {
+        let why = |t: &str| read(t).unwrap_err();
+        assert!(why("[arcade]\nrivals = 0").contains("1 to 89 rivals"));
+        assert!(why("[arcade]\nrivals = 90").contains("1 to 89 rivals"));
+        assert!(why("[arcade]\npace_first = 0.9").contains("come together"));
+        assert!(why("[arcade]\npace_first = 1.2\npace_last = 0.7").contains("0.5 to 1"));
+        assert!(why("[arcade]\npace_first = 0.6\npace_last = 0.8").contains("strongest"));
+        assert!(why("[arcade]\nspeed = 1").contains("unknown field"));
+        let fields = ["x".to_owned(), String::new(), String::new()];
+        assert!(
+            ArcadeRivals::from_fields(&fields)
+                .unwrap_err()
+                .contains("Rivals")
+        );
     }
 }
 

@@ -312,6 +312,47 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
         Some(0),
         false,
     )?;
+    // A stage of a mod that sets the rivals' times (`[times]`) has its ten best times made from the
+    // first ten rivals' rows: each time the row's finish, each checkpoint the row's time there.
+    for (n, block) in filled.blocks.iter_mut().enumerate().take(table.stage_count) {
+        let Some(made) = table.mod_stages[n].as_ref() else {
+            continue;
+        };
+        // The slack the made-up times are slower than the class time by is for a game stage's
+        // length: a stage of another length has the slack of the same pace over it.
+        if let Some(length) = made.def.details.length_m {
+            let base = stages
+                .trak_pak
+                .tracks
+                .get(made.def.base_track as usize)
+                .map_or(0, |e| {
+                    e.get(crate::records::stages_store::TrackField::Length)
+                });
+            let slack = rc2k_core::saves::defaults::SLACK;
+            let fitted = rc2k_core::mods::stage_times::fit(slack, base, length);
+            for entry in &mut block.entries {
+                let time = i64::from(entry.time) + i64::from(fitted) - i64::from(slack);
+                entry.time = time.clamp(0, i64::from(u32::MAX)) as u32;
+            }
+        }
+        let times = &made.def.details.times;
+        let Some(places) = times.places() else {
+            continue;
+        };
+        let rows = rc2k_core::mods::stage_times::rival_table(times, places)
+            .map_err(|_| {
+                BadInput("a stage's [times] that the stage's times table cannot be made from")
+            })?
+            .unwrap_or_default();
+        for (entry, row) in block.entries.iter_mut().zip(&rows) {
+            entry.time = *row.last().expect("a table row has a time");
+            let mut checkpoints = [0; rc2k_core::saves::defaults::CHECKPOINTS];
+            for (put, &time) in checkpoints.iter_mut().zip(row) {
+                *put = time;
+            }
+            entry.checkpoints = Some(checkpoints);
+        }
+    }
     for (n, block) in filled.blocks.iter_mut().enumerate() {
         block.first = (table.first_slot as usize + n) * PER_LIST;
     }

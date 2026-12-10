@@ -2085,6 +2085,9 @@ fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if let Spec::Road(settings) = line.spec {
         bend_radius_options(ui, editor, line, &settings, &chosen);
         junction_corner_options(ui, editor, line, &chosen);
+        if settings.main {
+            split_option(ui, editor, line, &chosen);
+        }
     }
     let none_fixed = chosen
         .iter()
@@ -2255,6 +2258,39 @@ fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
          starts or ends there; between the main road's own legs, the corner's). Two side roads \
          starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads \
          at the point needs at least 40 degrees.",
+    );
+}
+
+/// "Split here": the chosen points of the main road are timed places (splits) of the stage, besides
+/// the ones the road's spacing makes.
+fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
+    let inner = |k: &&usize| **k > 0 && **k + 1 < line.points.len();
+    let mut on = chosen
+        .iter()
+        .find(inner)
+        .is_some_and(|&k| line.points[k].split);
+    let none = chosen.iter().find(inner).is_none();
+    ui.new_line();
+    let toggled = super::greyed::unless(
+        ui,
+        none.then_some(
+            "the start and the finish are timed places already: choose a point between them",
+        ),
+        || ui.checkbox("Split here##pointsplit", &mut on),
+    );
+    if toggled {
+        edit(editor, |l, s| line_tool::set_split(l, s, on));
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    super::hint::note(
+        ui,
+        "A split is a timed place of the stage.",
+        format!(
+            "A split placed on a point is a timed place of the stage, kept besides the splits the road's spacing makes (\"Splits every\"). The spacing fills the road between them: a spaced split nearer than {:.0} m to a placed one is left out. A placed split nearer than {:.0} m to the start, the finish or another placed split is refused, with the metres to move it. A stage has at most {} timed places (the start, the splits and the finish).",
+            f64::from(road_line::LEAST_SPLIT) / 1000.0,
+            f64::from(road_line::LEAST_SPLIT) / 1000.0,
+            rc2k_core::stage_edit::new_stage::MOST_TIMED
+        ),
     );
 }
 

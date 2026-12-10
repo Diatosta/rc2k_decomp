@@ -570,7 +570,12 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     // (`arcade_best_place_by_stage`), back to back: an index past them reads on into the next.
     let pick = |table: Listed, n: u32| race.shared.tables().dword_from(table, n as usize);
     let by_rally = |table: Listed| pick(table, rally);
-    let cars: u32 = by_rally(Listed::ArcadeCarsByRally)?;
+    // A mod's rally may set its level's number of rivals and their pace.
+    let own = crate::race::arcade_rivals::get();
+    let cars: u32 = match own.rivals {
+        Some(n) => n,
+        None => by_rally(Listed::ArcadeCarsByRally)?,
+    };
     if cars == 0 || cars > MOST_ARCADE_CARS {
         return Err(BadInput("an arcade car count of 0 or past the tables").into());
     }
@@ -581,10 +586,15 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     let stage_in: u32 = race.shared.vars().race_stage;
     number(stage_in, false);
     race.shared.tables_mut().arcade_cars = cars;
-    race.shared.tables_mut().start_share_last =
-        f32::from_bits(by_rally(Listed::StartShareLastByRally)?);
-    race.shared.tables_mut().start_share_first =
-        f32::from_bits(by_rally(Listed::StartShareFirstByRally)?);
+    let (first, last) = match own.pace {
+        Some((first, last)) => (first as f32 / 1000.0, last as f32 / 1000.0),
+        None => (
+            f32::from_bits(by_rally(Listed::StartShareFirstByRally)?),
+            f32::from_bits(by_rally(Listed::StartShareLastByRally)?),
+        ),
+    };
+    race.shared.tables_mut().start_share_last = last;
+    race.shared.tables_mut().start_share_first = first;
     // Logic in `rc2k_core::race::cars::{arcade_start_is_last, arcade_number, arcade_type_draw,
     // arcade_swap_draw}`.
     use crate::scene::next_noise::next_noise;

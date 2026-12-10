@@ -98,6 +98,9 @@ pub struct StageDetails {
     pub temperature: Option<i32>,
     /// The time of day the stage starts at, as hours * 100 + minutes.
     pub start: Option<u32>,
+    /// The computer drivers' times the stage sets itself (`stage_times`); none set is the base's,
+    /// fitted to the stage's length.
+    pub times: super::stage_times::StageTimes,
 }
 
 /// The shortest and the longest length a stage may have, in metres.
@@ -165,10 +168,11 @@ struct Raw {
     surfaces: Option<[u32; 4]>,
     temperature: Option<i32>,
     start: Option<String>,
+    times: Option<super::stage_times::Raw>,
 }
 
 /// The details a manifest's `raw` sets, checked; the reason one is not right.
-fn details_of(raw: &Raw) -> Result<StageDetails, String> {
+fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
     let description = checked_description(raw.description.as_deref(), "")?;
     if let Some(length) = raw.length_m
         && !LENGTH_M.contains(&length)
@@ -208,6 +212,12 @@ fn details_of(raw: &Raw) -> Result<StageDetails, String> {
         surfaces: raw.surfaces,
         temperature: raw.temperature,
         start,
+        times: match raw.times.take() {
+            Some(times) => {
+                super::stage_times::StageTimes::of(times).map_err(|e| format!("`[times]`: {e}"))?
+            }
+            None => Default::default(),
+        },
     })
 }
 
@@ -287,7 +297,7 @@ impl StageDef {
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the stage's name: {e}")))?;
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
-        let raw: Raw =
+        let mut raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.name.trim().to_owned();
         if name.is_empty() {
@@ -309,7 +319,7 @@ impl StageDef {
                 raw.base
             ))
         })?;
-        let details = details_of(&raw).map_err(fail)?;
+        let details = details_of(&mut raw).map_err(fail)?;
         Ok(StageDef {
             id: id.to_owned(),
             name,
@@ -346,6 +356,7 @@ impl StageDef {
         if let Some(start) = details.start {
             text.push_str(&format!("start = \"{}\"\n", start_text(start)));
         }
+        text.push_str(&details.times.manifest_text());
         text
     }
 
@@ -415,6 +426,21 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_sets_its_times_and_they_are_written_back() {
+        let text = "name = \"x\"\nbase = 41\n\n[times]\nclass = [4727, 5100, 5300, 5500]\nfastest = [1500, 3100, 4727]\ngap = 20\n\n[[times.rival]]\nrival = 12\nat = [1700, 3500, 5200]\n";
+        let s = StageDef::parse(&modid(), "flat", text).unwrap();
+        assert_eq!(s.details.times.gap, Some(20));
+        let made = StageDef::manifest_with("x", 41, &s.details);
+        assert_eq!(StageDef::parse(&modid(), "flat", &made).unwrap(), s);
+        let bad = "name = \"x\"\nbase = 41\n[times]\nfastest = [900, 800]\n";
+        let why = StageDef::parse(&modid(), "flat", bad).unwrap_err();
+        assert!(
+            why.contains("stages/flat/stage.toml: `[times]`: `fastest`"),
+            "{why}"
+        );
+    }
+
+    #[test]
     fn a_stage_sets_its_own_details() {
         let details = StageDetails {
             description: Some("A flat test.\nTwo \"lines\".".to_owned()),
@@ -422,6 +448,7 @@ mod tests {
             surfaces: Some([90, 10, 0, 0]),
             temperature: Some(-3),
             start: Some(905),
+            times: Default::default(),
         };
         let made = StageDef::manifest_with("Flat Test", 41, &details);
         let s = StageDef::parse(&modid(), "flat", &made).unwrap();

@@ -43,6 +43,38 @@ A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is r
 | `[[stage]]` | 1 to 6, in the order driven (a stage may come again, even straight after itself); 2 to 64 for a rally with a `[course]` |
 | `[course]` | a program that builds the course from the stages (one drive) |
 | `[[drive]]` | exactly six, in the order the simulation drives them |
+| `[arcade]` | optional: the rivals of the rally's arcade level (below) |
+
+### `[arcade]`: the rivals of the arcade level
+
+The arcade level of a rally (the mods' levels 7 to 12 of the arcade menu) races the stages against computer drivers whose
+number and strength the game's own levels set by table. A rally of a mod has the game's level of the rally its first stage is in
+unless its file sets them:
+
+| Key | Rule |
+| --- | --- |
+| `rivals` | 1 to 89 computer drivers (the game's levels have 30 to 85) |
+| `pace_first`, `pace_last` | together, each 0.5 to 1.0, `pace_last` not above `pace_first`: the share of its pace the computer driver on the first and on the last place of the grid drives with (the drivers between follow in steps); the game's levels run from 0.6 to 1.0, a higher share is a stronger driver |
+
+Either `rivals` or the pair may be left out: what is left out is the game's level's. Refusals, quoted:
+`` `arcade.rivals` is 0: a level has 1 to 89 rivals ``, `` `arcade.pace_first` and `arcade.pace_last` come together (the drivers between them follow) ``,
+`` `arcade.pace_first` is 1.2: a pace share is 0.5 to 1 ``,
+`` `arcade.pace_last` (0.8) is above `arcade.pace_first` (0.6): the first on the grid is the strongest ``.
+The stage editor's Rallies window has the three fields (blank is the game's level's). The table holds for a rally of drives too.
+
+<!-- example: rally mod=my_rallies id=strong -->
+
+```toml
+name = "Strong Field"
+
+[[stage]]
+course = 41
+
+[arcade]
+rivals = 60
+pace_first = 0.95
+pace_last = 0.75
+```
 
 Refusals, quoted:
 

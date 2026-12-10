@@ -91,6 +91,10 @@ pub struct LinePoint {
     /// one (a line tied to a road is cut at the road's junctions and fords; `lines_tie`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gap: bool,
+    /// For the main road: this point is a split (a timed place of the stage), kept besides the ones
+    /// the road's spacing makes (`Road::split_every`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
 }
 
 impl LinePoint {
@@ -105,6 +109,7 @@ impl LinePoint {
             radius: None,
             corner: None,
             gap: false,
+            split: false,
         }
     }
 
@@ -534,6 +539,16 @@ impl Line {
                     h.int(i64::from(look.switches));
                     h.int(i64::from(look.second_kind));
                     h.int(i64::from(look.second_texture));
+                }
+                // A placed split (nothing is hashed for a road without one, as before).
+                for n in self
+                    .points
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(n, p)| p.split.then_some(n))
+                {
+                    h.int(7);
+                    h.int(n as i64);
                 }
             }
         }

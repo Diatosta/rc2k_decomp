@@ -16,6 +16,8 @@ use rc2k_core::mods::rally::MOST_DESCRIPTION_LEN;
 use rc2k_core::mods::stage::{
     LENGTH_M, SURFACES, StageDetails, TEMPERATURE, parse_start, start_text,
 };
+use rc2k_core::mods::stage_times::{self, StageTimes};
+use std::collections::BTreeMap;
 
 /// The colour of what differs from the base stage's.
 const EDITED: [f32; 4] = [1.0, 0.8, 0.35, 1.0];
@@ -28,6 +30,10 @@ pub struct Base {
     pub surfaces: [String; 4],
     pub temperature: String,
     pub start: String,
+    /// The base stage's four class times and its length (hundredths of a mile), which the stage's
+    /// times are fitted from.
+    pub class: [u32; 4],
+    pub hundredths: u32,
 }
 
 /// The window's state: what the player has typed.
@@ -40,6 +46,17 @@ pub struct State {
     pub surfaces: [String; 4],
     pub temperature: String,
     pub start: String,
+    /// The four class times as typed (blank: the base's, fitted to the length).
+    pub class: [String; 4],
+    /// The fastest rival's time at each timed place as typed (all blank: none set).
+    pub fastest: Vec<String>,
+    /// The step between two rivals as typed (blank: the default).
+    pub gap: String,
+    /// The rivals whose times are set by hand, by rival.
+    pub hand: BTreeMap<u32, Vec<u32>>,
+    /// Whether the table of all the rivals' times is shown, and the row being typed in it.
+    pub table: bool,
+    pub editing: Option<(u32, Vec<String>)>,
     /// The base stage's values the fields were filled from, and the stage they are those of.
     pub base: Option<(u32, Base)>,
 }
@@ -93,6 +110,29 @@ impl State {
                 .temperature
                 .map_or_else(String::new, |t| t.to_string()),
             start: details.start.map_or_else(String::new, start_text),
+            class: std::array::from_fn(|k| {
+                details
+                    .times
+                    .class
+                    .map_or_else(String::new, |c| c[k].to_string())
+            }),
+            fastest: details
+                .times
+                .fastest
+                .as_ref()
+                .map_or_else(Vec::new, |f| f.iter().map(u32::to_string).collect()),
+            gap: details
+                .times
+                .gap
+                .map_or_else(String::new, |g| g.to_string()),
+            hand: details
+                .times
+                .rivals
+                .iter()
+                .map(|r| (r.rival, r.at.clone()))
+                .collect(),
+            table: false,
+            editing: None,
             base: None,
         }
     }
@@ -122,6 +162,62 @@ impl State {
             Some((_, b)) if field.trim() == base(b) => "",
             _ => field,
         }
+    }
+
+    /// The computer drivers' times typed; the reason when they are not a stage's.
+    fn times(&self) -> Result<StageTimes, String> {
+        let whole = |what: String, text: &str| -> Result<u32, String> {
+            text.trim()
+                .parse::<u32>()
+                .map_err(|_| format!("{what}: \"{}\" is not a whole number", text.trim()))
+        };
+        let typed = self.class.iter().filter(|t| !t.trim().is_empty()).count();
+        let class = match typed {
+            0 => None,
+            4 => {
+                let mut times = [0u32; 4];
+                for (k, text) in self.class.iter().enumerate() {
+                    times[k] = whole(format!("Class {}", k + 1), text)?;
+                }
+                Some(times)
+            }
+            n => {
+                return Err(format!(
+                    "{n} of the four class times are typed: type all four, or none to have the base's fitted to the length"
+                ));
+            }
+        };
+        let typed = self.fastest.iter().filter(|t| !t.trim().is_empty()).count();
+        let fastest = if typed == 0 {
+            None
+        } else if typed == self.fastest.len() {
+            let mut times = Vec::new();
+            for (k, text) in self.fastest.iter().enumerate() {
+                times.push(whole(format!("Fastest, place {}", k + 1), text)?);
+            }
+            Some(times)
+        } else {
+            return Err("The fastest times: type one for each timed place, or none".into());
+        };
+        let gap = match self.gap.trim() {
+            "" => None,
+            text => Some(whole("Gap".to_owned(), text)?),
+        };
+        let rivals = self
+            .hand
+            .iter()
+            .map(|(&rival, at)| stage_times::RivalTimes {
+                rival,
+                at: at.clone(),
+            })
+            .collect();
+        StageTimes {
+            class,
+            fastest,
+            gap,
+            rivals,
+        }
+        .checked()
     }
 
     /// The details typed; the reason when they are not a stage's.
@@ -185,6 +281,7 @@ impl State {
             surfaces,
             temperature,
             start,
+            times: self.times()?,
         })
     }
 }
@@ -214,6 +311,8 @@ fn base_of(o: &crate::owners::Owners<'static>, course: u32) -> Option<Base> {
         surfaces: TrackField::SURFACES.map(|f| entry.get(f).to_string()),
         temperature: (entry.get(TrackField::Temperature) as i32).to_string(),
         start: start_text(record.hhmm()),
+        class: record.class_times(),
+        hundredths: entry.get(TrackField::Length),
     })
 }
 
@@ -317,6 +416,8 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         );
     }
     ui.separator();
+    times_section(ui, editor);
+    ui.separator();
     ui.text_disabled(
         "Sky, light, fog and weather along the stage: the Sections window. The map picture is the \
          base stage's.",
@@ -336,6 +437,224 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// The seconds a time of hundredths is, as the section writes it beside the number.
+fn seconds(hundredths: u32) -> String {
+    format!("{}.{:02} s", hundredths / 100, hundredths % 100)
+}
+
+/// A whole number field of `text` (a time in hundredths of a second), with `hint` in it while blank.
+fn time_field(ui: &Ui, label: &str, text: &mut String, hint: &str, width: f32) {
+    ui.set_next_item_width(ui.current_font_size() * width);
+    ui.input_text(label, text).hint(hint).build();
+    text.truncate(8);
+}
+
+/// The computer drivers' times: the class times, the fastest rival's time at each timed place with
+/// the step between rivals (the quick mode), and the table of all the rivals' times at each place
+/// with the rows set by hand marked (the full mode). Blank is what the base stage's pace over the
+/// stage's length makes (`rc2k_core::mods::stage_times`).
+fn times_section(ui: &Ui, editor: &mut Editor) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text("Computer drivers' times (hundredths of a second)");
+    let Some((_, base)) = editor.details.base.clone() else {
+        return;
+    };
+    let ways = rc2k_core::stage_edit::check::timing(&editor.image).unwrap_or_default();
+    let route = ways.last().copied();
+    let length_text = editor.details.length.trim().to_owned();
+    let length_m = length_text.parse::<u32>().ok();
+    let fitted = stage_times::class_times(
+        &StageTimes::default(),
+        base.class,
+        base.hundredths,
+        length_m,
+    );
+    match route {
+        Some(m) => {
+            ui.text_disabled(format!(
+                "The route is {m:.0} m with {} timed places (the splits and the finish). The times are fitted from the length above ({}).",
+                ways.len(),
+                length_m.map_or_else(|| "none".to_owned(), |l| format!("{l} m"))
+            ));
+            if ui.small_button("Use the route's length##details_route_length") {
+                editor.details.length = format!("{}", m.round().max(100.0));
+            }
+        }
+        None => ui.text_disabled("The course has no route yet."),
+    }
+    ui.text("Class times");
+    for k in 0..4 {
+        let _id = ui.push_id(k as i32);
+        if k > 0 {
+            ui.same_line();
+        }
+        time_field(
+            ui,
+            "##details_class",
+            &mut editor.details.class[k],
+            &fitted[k].to_string(),
+            5.0,
+        );
+    }
+    ui.text_disabled(format!(
+        "Fitted: {}. Blank is the fitted time; type all four to set them.",
+        fitted.map(seconds).join(", ")
+    ));
+    ui.separator();
+    ui.text("Quick mode: the fastest rival at each timed place");
+    if editor.details.fastest.len() != ways.len() && !ways.is_empty() {
+        let typed = editor.details.fastest.iter().any(|t| !t.trim().is_empty());
+        if !typed {
+            editor.details.fastest = vec![String::new(); ways.len()];
+        }
+    }
+    let class0 = editor.details.class[0]
+        .trim()
+        .parse::<u32>()
+        .unwrap_or(fitted[0]);
+    let hints = stage_times::default_fastest(class0, &ways);
+    for k in 0..editor.details.fastest.len() {
+        let _id = ui.push_id(1000 + k as i32);
+        if k > 0 && k % 5 != 0 {
+            ui.same_line();
+        }
+        let hint = hints.get(k).map_or_else(String::new, u32::to_string);
+        time_field(
+            ui,
+            "##details_fastest",
+            &mut editor.details.fastest[k],
+            &hint,
+            5.0,
+        );
+    }
+    let finish = editor
+        .details
+        .fastest
+        .last()
+        .and_then(|t| t.trim().parse::<u32>().ok())
+        .or_else(|| hints.last().copied())
+        .unwrap_or(class0);
+    time_field(
+        ui,
+        "Gap between rivals##details_gap",
+        &mut editor.details.gap,
+        &stage_times::default_gap(finish).to_string(),
+        6.0,
+    );
+    if ui.button("Fill the fastest times from the class time##details_fill") && !ways.is_empty() {
+        editor.details.fastest = hints.iter().map(u32::to_string).collect();
+    }
+    ui.same_line();
+    if ui.button("Clear the fastest times##details_clear") {
+        editor.details.fastest = vec![String::new(); ways.len()];
+        editor.details.gap.clear();
+        editor.details.hand.clear();
+        editor.details.editing = None;
+    }
+    ui.text_disabled(
+        "With the fastest times set, every rival has them at each timed place plus the gap for each place down the field (the game's own rivals have a twelfth of the finish time). The place's times must rise along the stage.",
+    );
+    ui.separator();
+    if ui.checkbox(
+        "Full mode: every rival at every place##details_table",
+        &mut editor.details.table,
+    ) && !editor.details.table
+    {
+        editor.details.editing = None;
+    }
+    if editor.details.table {
+        table(ui, editor, ways.len());
+    }
+    if let Some(m) = route
+        && !editor.details.fastest.is_empty()
+        && editor.details.fastest.len() != ways.len()
+    {
+        ui.text_colored(
+            [1.0, 0.5, 0.4, 1.0],
+            format!(
+                "The times are for {} places, the course has {} ({m:.0} m).",
+                editor.details.fastest.len(),
+                ways.len()
+            ),
+        );
+    }
+}
+
+/// The rivals by timed place: the quick mode's times, a row typed in by hand marked and given a
+/// reset.
+fn table(ui: &Ui, editor: &mut Editor, places: usize) {
+    let quick = StageTimes {
+        fastest: editor
+            .details
+            .fastest
+            .iter()
+            .map(|t| t.trim().parse::<u32>().ok())
+            .collect::<Option<Vec<u32>>>()
+            .filter(|f| f.len() == places && places > 0),
+        gap: editor.details.gap.trim().parse().ok(),
+        ..StageTimes::default()
+    };
+    let Ok(Some(rows)) = stage_times::rival_table(&quick, places) else {
+        ui.text_disabled(
+            "Set the fastest times first (all of them, rising): the table is made from them.",
+        );
+        return;
+    };
+    let line = ui.text_line_height_with_spacing();
+    ui.child_window("##details_times_table")
+        .size([0.0, line * 12.0])
+        .border(true)
+        .build(ui, || {
+            for (r, quick_row) in rows.iter().enumerate() {
+                let rival = r as u32;
+                let _id = ui.push_id(2000 + r as i32);
+                let by_hand = editor.details.hand.contains_key(&rival);
+                let colour = by_hand.then(|| ui.push_style_color(StyleColor::Text, EDITED));
+                ui.text(format!("{:>2}", r + 1));
+                drop(colour);
+                ui.same_line();
+                if let Some((n, texts)) = editor.details.editing.as_mut()
+                    && *n == rival
+                {
+                    for (k, text) in texts.iter_mut().enumerate() {
+                        let _cell = ui.push_id(k as i32);
+                        time_field(ui, "##cell", text, "", 5.0);
+                        ui.same_line();
+                    }
+                    let parsed: Option<Vec<u32>> =
+                        texts.iter().map(|t| t.trim().parse().ok()).collect();
+                    if ui.small_button("Set") {
+                        if let Some(values) = parsed {
+                            editor.details.hand.insert(rival, values);
+                            editor.details.editing = None;
+                        }
+                    } else {
+                        ui.same_line();
+                        if ui.small_button("Cancel") {
+                            editor.details.editing = None;
+                        }
+                    }
+                    continue;
+                }
+                let shown = editor.details.hand.get(&rival).unwrap_or(quick_row);
+                let text: Vec<String> = shown.iter().map(u32::to_string).collect();
+                ui.text(text.join("  "));
+                ui.same_line();
+                if ui.small_button("Edit") {
+                    editor.details.editing =
+                        Some((rival, shown.iter().map(u32::to_string).collect()));
+                }
+                if by_hand {
+                    ui.same_line();
+                    if ui.small_button("Back to the quick mode") {
+                        editor.details.hand.remove(&rival);
+                    }
+                }
+            }
+        });
+    ui.text_disabled("A row in colour is set by hand: the quick mode keeps it when the fastest times or the gap change.");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,7 +666,49 @@ mod tests {
             surfaces: ["70", "30", "0", "0"].map(str::to_owned),
             temperature: "12".to_owned(),
             start: "9:30".to_owned(),
+            ..Base::default()
         }
+    }
+
+    #[test]
+    fn typed_times_become_the_stages_times_or_are_refused_with_the_reason() {
+        let own = StageDetails {
+            times: StageTimes {
+                class: Some([4727, 5100, 5300, 5500]),
+                fastest: Some(vec![1500, 3100, 4727]),
+                gap: Some(20),
+                rivals: vec![stage_times::RivalTimes {
+                    rival: 12,
+                    at: vec![1700, 3500, 5200],
+                }],
+            },
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&own);
+        assert_eq!(state.details().unwrap(), own);
+        // Three class times of four typed.
+        state.class[3].clear();
+        assert!(state.details().unwrap_err().contains("3 of the four"));
+        state.class[3] = "5500".to_owned();
+        // A time out of its order along the stage.
+        state.fastest[1] = "1400".to_owned();
+        assert!(
+            state
+                .details()
+                .unwrap_err()
+                .contains("rise along the stage")
+        );
+        state.fastest[1] = "3100".to_owned();
+        // A row of another length.
+        state.hand.insert(3, vec![1000, 2000]);
+        assert!(state.details().unwrap_err().contains("every row"));
+        state.hand.remove(&3);
+        // No fastest times: no gap, no times at all.
+        state.fastest = vec![String::new(); 3];
+        assert!(state.details().unwrap_err().contains("after `fastest`"));
+        state.gap.clear();
+        state.hand.clear();
+        assert_eq!(state.details().unwrap().times.fastest, None);
     }
 
     #[test]

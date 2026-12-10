@@ -1,6 +1,7 @@
 //! The race: the stage's loading (`race::load_stage`) and the race's run.
 
 pub(crate) mod active_cars;
+pub(crate) mod arcade_rivals;
 pub(crate) mod arcade_shift;
 #[cfg(test)]
 pub(crate) mod asm_test;

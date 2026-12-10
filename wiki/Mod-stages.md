@@ -97,6 +97,51 @@ temperature = 12
 start = "16:20"
 ```
 
+### The computer drivers' times (`[times]`)
+
+A stage is driven as its base stage, and the computer drivers' times are the base stage's **fitted to the stage's
+length**: each of the base's four class times (the pace of each class of driver) is multiplied by `length_m` over the
+base's length. They make the stage's ten made-up best times (the lists of the single rally and the time trial: the first class time
+plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` has the base's times as
+they are. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows are the stage's ten best
+times (the finish time of a row and, in a time trial, the car's time against it at each timed place). **All times are in
+hundredths of a second** (a car's stage time: a 1657 m stage takes about 5400), each 100 to 8640000, and a row of times rises from
+one timed place to the next.
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `class` | four times | The class times, in place of the base's fitted. |
+| `fastest` | 1 to 15 times | The fastest rival's time at each timed place of the stage, the splits in order and the finish last. The other 89 rivals follow it. |
+| `gap` | 0 to 60000 | The step between two rivals next to each other, after `fastest` (not without it). Blank: a twelfth of the finish time, the proportion of the game's own rivals (12000 and a step of 1000). |
+| `[[times.rival]]` | `rival` (0 to 89) and `at` (one time for each timed place) | One rival's own times, laid over the ones `fastest` and `gap` make. A rival is set once. |
+
+With `fastest`, the rivals' rows are the table's: its first ten rows make the stage's ten best times (a row's last time is the
+best time's, the others its time at each timed place), instead of the made-up ones. The number of times must be the number of timed places
+the course has (its splits and its finish). A row of rival times without `fastest` is refused. The stage editor's "Stage details" window shows and edits all of these.
+
+<!-- example: stage mod=my_stages id=timed -->
+
+```toml
+name = "Timed Test"
+base = 41
+length_m = 1657
+
+[times]
+class = [4727, 5100, 5300, 5500]
+fastest = [1500, 3100, 4727]
+gap = 20
+
+[[times.rival]]
+rival = 12
+at = [1700, 3500, 5200]
+```
+
+- A time out of range: `` `[times]`: `class`, class 1 is 1: a time is 100 to 8640000 (hundredths of a second) ``
+- Times that do not rise: `` `[times]`: `fastest`: time 2 (400) is not after time 1 (500): the times rise along the stage ``
+- A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
+- `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
+- A rival past the 90, or set twice, or a row of another length than the others.
+
 The words of the refusals:
 
 - The folder's name is not an id (also: `an id cannot be empty`, `a content name is at most 48 characters`):
@@ -548,6 +593,7 @@ Keys of a point (`[[line.points]]`):
 | `radius` | The radius of a bend made through the point (not on the ends). |
 | `corner` | A road's square junction corner, with the kerb's radius (not with `radius`, not on the ends). |
 | `gap` | The line is cut before this point. |
+| `split` | The main road: this point is a split (a timed place), besides the ones `split_every` makes. Not on the ends. A document without it has none. |
 | `section` | A road: the section that starts here (below). |
 | `ford` | A road: a ford centred on the point (`bottom`, `depth`, `bank`, `water`). |
 

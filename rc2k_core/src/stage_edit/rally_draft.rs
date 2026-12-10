@@ -21,6 +21,8 @@ pub struct Draft {
     pub id: String,
     pub name: String,
     pub slots: Vec<Stage>,
+    /// What the rally sets of its arcade level's rivals.
+    pub arcade: crate::mods::rally::ArcadeRivals,
 }
 
 impl Draft {
@@ -30,6 +32,7 @@ impl Draft {
             id: id.to_owned(),
             name: name.to_owned(),
             slots: Vec::new(),
+            arcade: Default::default(),
         }
     }
 
@@ -43,6 +46,7 @@ impl Draft {
         }
         let mut draft = Draft::new(&rally.id, &rally.name);
         draft.slots = rally.stages.iter().take(STAGES).cloned().collect();
+        draft.arcade = rally.arcade;
         Ok(draft)
     }
 
@@ -137,6 +141,7 @@ impl Draft {
                 text.push_str("direction = \"reverse\"\n");
             }
         }
+        text.push_str(&self.arcade.text());
         text
     }
 
