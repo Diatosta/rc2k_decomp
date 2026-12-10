@@ -91,6 +91,8 @@ impl Key {
 
 /// The function keys the game's own windows use.
 const RESERVED_FUNCTION_KEYS: [u8; 5] = [1, 9, 10, 11, 12];
+/// The function keys the editor's workspaces take (`rc2k_core::stage_edit::workspaces::KEYS`).
+const WORKSPACE_FUNCTION_KEYS: [u8; 4] = [5, 6, 7, 8];
 /// The letters the editor's own keys are (select, move, camera, grab and its axes, hide, the
 /// gaps, the overlaps and the overlays shown, ...), with no modifier but Shift.
 pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOI";
@@ -103,6 +105,9 @@ pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFT";
 /// Who keeps the key, if the editor does: a mod's tool or command may not take it.
 pub fn reserved_by(key: &Key) -> Option<&'static str> {
     match key.code {
+        KeyCode::Function(n) if WORKSPACE_FUNCTION_KEYS.contains(&n) => {
+            Some("the editor's workspaces")
+        }
         KeyCode::Function(n) => RESERVED_FUNCTION_KEYS
             .contains(&n)
             .then_some("the game's windows"),
@@ -175,6 +180,13 @@ mod tests {
         assert!(reserved_by(&Key::plain(b'P')).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Char(b'G'), CTRL)).is_none());
         assert!(reserved_by(&Key::with(KeyCode::Function(4), 0)).is_none());
+        // F5 to F8 put workspaces on.
+        for n in 5..=8 {
+            assert_eq!(
+                reserved_by(&Key::with(KeyCode::Function(n), 0)),
+                Some("the editor's workspaces")
+            );
+        }
         assert_eq!(
             Key::with(KeyCode::Char(b'J'), CTRL | SHIFT).name(),
             "Ctrl+Shift+J"

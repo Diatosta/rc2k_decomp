@@ -1,0 +1,218 @@
+//! How large the stage editors' windows and text are, and whether they are packed tighter: the
+//! editor's own interface settings, kept in a file of their own (`var/rc2k_editor_ui.toml`) beside
+//! the other files of the editor.
+//!
+//! ```toml
+//! format = 1
+//! scale = 1.5
+//! follow_height = true
+//! compact = false
+//! ```
+//!
+//! `scale` multiplies the size the text would have anyway. With `follow_height` that size is
+//! the window's height over a reference height (so a taller window has larger text, as the game's
+//! own menus do); without it the size is the fixed one the windows were laid out for.
+
+use super::EditError;
+use serde::{Deserialize, Serialize};
+
+/// The file's format.
+pub const FORMAT: u32 = 1;
+/// The scale's range and the step of the keys; the slider moves in `SNAP`s.
+pub const LEAST_SCALE: f32 = 0.5;
+pub const MOST_SCALE: f32 = 4.0;
+pub const KEY_STEP: f32 = 0.1;
+pub const SNAP: f32 = 0.05;
+/// The window height at which the text has the size the windows were laid out for, and the least
+/// the following size goes down to.
+pub const REFERENCE_HEIGHT: f32 = 720.0;
+pub const LEAST_FOLLOWED: f32 = 0.7;
+/// The most bytes the file may take.
+pub const MOST_BYTES: usize = 4096;
+
+/// The share of the usual spacing the windows keep in compact mode.
+pub const COMPACT_SPACING: f32 = 0.6;
+pub const COMPACT_PADDING: f32 = 0.7;
+
+/// The interface settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UiSettings {
+    /// The multiplier on the text's size.
+    pub scale: f32,
+    /// The size the multiplier is taken of is the window's height over `REFERENCE_HEIGHT`.
+    pub follow_height: bool,
+    /// Tighter spacing, and the grey help notes shown as a mark that explains itself when hovered.
+    pub compact: bool,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            follow_height: true,
+            compact: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileText {
+    format: u32,
+    #[serde(default = "one")]
+    scale: f32,
+    #[serde(default = "yes")]
+    follow_height: bool,
+    #[serde(default)]
+    compact: bool,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl UiSettings {
+    /// The font scale for a window of height `height` pixels.
+    pub fn font_scale(&self, height: f32) -> f32 {
+        let base = if self.follow_height {
+            (height / REFERENCE_HEIGHT).max(LEAST_FOLLOWED)
+        } else {
+            1.0
+        };
+        base * self.scale
+    }
+
+    /// The scale made one that is allowed: inside the range, at a multiple of `SNAP`.
+    pub fn snapped(scale: f32) -> f32 {
+        if !scale.is_finite() {
+            return 1.0;
+        }
+        // Counted in whole snaps, so the result is the nearest float to the figure it names.
+        let snaps = (scale / SNAP).round();
+        (snaps / (1.0 / SNAP)).clamp(LEAST_SCALE, MOST_SCALE)
+    }
+
+    /// The settings with the scale moved by `steps` key steps (each `KEY_STEP`).
+    pub fn stepped(self, steps: i32) -> Self {
+        Self {
+            scale: Self::snapped(self.scale + KEY_STEP * steps as f32),
+            ..self
+        }
+    }
+
+    /// The settings a file's text holds, or why it is not read.
+    pub fn parse(text: &str) -> Result<Self, EditError> {
+        if text.len() > MOST_BYTES {
+            return Err(EditError::new("the interface settings file is too large"));
+        }
+        let file: FileText = toml::from_str(text).map_err(|e| {
+            EditError::new(format!(
+                "the interface settings file: {}",
+                crate::mods::toml_error::located(&e, text)
+            ))
+        })?;
+        if file.format != FORMAT {
+            return Err(EditError::new(format!(
+                "the interface settings file is of format {}, this program reads format {FORMAT}",
+                file.format
+            )));
+        }
+        if !(LEAST_SCALE..=MOST_SCALE).contains(&file.scale) {
+            return Err(EditError::new(format!(
+                "the interface settings file's scale {} is outside {LEAST_SCALE} to {MOST_SCALE}",
+                file.scale
+            )));
+        }
+        Ok(Self {
+            scale: file.scale,
+            follow_height: file.follow_height,
+            compact: file.compact,
+        })
+    }
+
+    /// The file's text.
+    pub fn to_text(&self) -> Result<String, EditError> {
+        let file = FileText {
+            format: FORMAT,
+            scale: self.scale,
+            follow_height: self.follow_height,
+            compact: self.compact,
+        };
+        let body = toml::to_string(&file).map_err(|e| {
+            EditError::new(format!("the interface settings cannot be written: {e}"))
+        })?;
+        Ok(format!(
+            "# How large the stage editor's windows and text are (scale 0.5 to 4).\n{body}"
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_font_scale_follows_the_height_or_stands() {
+        let following = UiSettings::default();
+        assert_eq!(following.font_scale(1440.0), 2.0);
+        assert_eq!(following.font_scale(720.0), 1.0);
+        // A short window does not shrink the text below the least.
+        assert_eq!(following.font_scale(300.0), LEAST_FOLLOWED);
+        let fixed = UiSettings {
+            follow_height: false,
+            scale: 1.5,
+            ..following
+        };
+        assert_eq!(fixed.font_scale(1440.0), 1.5);
+        assert_eq!(fixed.font_scale(100.0), 1.5);
+        let both = UiSettings {
+            scale: 1.5,
+            ..following
+        };
+        assert_eq!(both.font_scale(1440.0), 3.0);
+    }
+
+    #[test]
+    fn steps_and_snaps_stay_in_the_range() {
+        let s = UiSettings::default();
+        assert_eq!(s.stepped(3).scale, 1.3);
+        assert_eq!(s.stepped(-5).scale, 0.5);
+        assert_eq!(s.stepped(-50).scale, LEAST_SCALE);
+        assert_eq!(s.stepped(500).scale, MOST_SCALE);
+        assert_eq!(UiSettings::snapped(1.037), 1.05);
+        assert_eq!(UiSettings::snapped(f32::NAN), 1.0);
+        assert_eq!(UiSettings::snapped(99.0), MOST_SCALE);
+    }
+
+    #[test]
+    fn the_file_round_trips_and_bad_ones_say_why() {
+        let s = UiSettings {
+            scale: 1.5,
+            follow_height: false,
+            compact: true,
+        };
+        assert_eq!(UiSettings::parse(&s.to_text().unwrap()).unwrap(), s);
+        // Only the format is required.
+        assert_eq!(
+            UiSettings::parse("format = 1").unwrap(),
+            UiSettings::default()
+        );
+        for (text, word) in [
+            ("scale = 1.0", "format"),
+            ("format = 2", "format 2"),
+            ("format = 1\nscale = 9.0", "outside"),
+            ("format = 1\nscale = 0.1", "outside"),
+            ("format = 1\nscale = nan", "outside"),
+            ("format = 1\nzoom = 3", "zoom"),
+            ("format = 1\ncompact = \"yes\"", "boolean"),
+        ] {
+            let why = UiSettings::parse(text).unwrap_err().0;
+            assert!(why.contains(word), "{text}: {why}");
+        }
+        assert!(UiSettings::parse(&"#".repeat(MOST_BYTES + 1)).is_err());
+    }
+}

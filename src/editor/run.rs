@@ -92,6 +92,9 @@ pub(super) mod key {
     pub const N: usize = 0x31;
     pub const T: usize = 0x14;
     pub const F1: usize = 0x3B;
+    pub const ZERO: usize = 0x0B;
+    pub const MINUS: usize = 0x0C;
+    pub const EQUALS: usize = 0x0D;
     pub const ONE: usize = 0x02;
     pub const TWO: usize = 0x03;
     pub const THREE: usize = 0x04;
@@ -2003,6 +2006,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     };
     let pressed = |k: usize| devices.keys_pressed.byte(k) & 1 != 0;
     let control = down(key::CONTROL);
+    if control && editor.objects.turning.is_none() {
+        super::interface::take_keys(&pressed);
+    }
     let eaten = std::mem::take(&mut editor.escape_eaten);
     if pressed(key::ESCAPE) && !eaten {
         if editor.boxing.take().is_some() {
@@ -2079,6 +2085,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         return;
     }
     take_view_keys(editor, &pressed, control);
+    if !control {
+        super::workspace_ui::take_keys(editor, &pressed);
+    }
     // The keys that end a turn are not also the editor's own that frame.
     let was_turning = editor.objects.turning.is_some();
     if was_turning {

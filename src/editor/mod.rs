@@ -34,6 +34,8 @@ mod host_edits;
 #[cfg(debug_ui)]
 mod hover;
 #[cfg(debug_ui)]
+mod interface;
+#[cfg(debug_ui)]
 mod item_panel;
 #[cfg(debug_ui)]
 mod kind_props;
@@ -116,11 +118,34 @@ mod views;
 mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
+#[cfg(debug_ui)]
+mod workspace_ui;
 
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
 pub use run::{ProgramRequest, ask, serve};
+/// The ImGui font scale for a window of height `height` while the editor is open: the editor's own
+/// interface settings decide it. `None`: the editor is not open, the debug UI's own size stands.
+#[cfg_attr(
+    not(debug_ui),
+    allow(
+        dead_code,
+        reason = "only the debug UI's own frame asks, and a build without it has none"
+    )
+)]
+pub fn font_scale(height: f32) -> Option<f32> {
+    #[cfg(debug_ui)]
+    {
+        state::active().then(|| interface::font_scale(height))
+    }
+    #[cfg(not(debug_ui))]
+    {
+        let _ = height;
+        None
+    }
+}
+
 /// Whether the editor is open (never, in a build without it).
 pub fn active() -> bool {
     #[cfg(debug_ui)]
