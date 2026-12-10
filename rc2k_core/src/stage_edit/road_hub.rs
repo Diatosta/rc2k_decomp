@@ -44,9 +44,10 @@
 use super::EditError;
 use super::image::Point;
 use super::look::Look;
+use super::placement;
 use super::road_junction::LEAST_ANGLE;
 use super::road_line::{Band, Laid, LaidFace, V2, fixed_point};
-use super::road_looks::{PictureAngle, PictureTurn};
+use super::road_looks::PictureTurn;
 use crate::math::portable;
 use std::collections::HashMap;
 
@@ -652,7 +653,7 @@ impl Builder {
         ring: &[Vert],
         look: Look,
         band: Band,
-        angle: Option<PictureAngle>,
+        want: Option<(V2, V2)>,
     ) -> Result<(), EditError> {
         let mut ids: Vec<u32> = Vec::with_capacity(4);
         let mut kept: Vec<Vert> = Vec::with_capacity(4);
@@ -711,8 +712,8 @@ impl Builder {
                     })
                     .map_or(0, |k| (k + 1) % 4);
                 let v = |m: usize| kept[(reflex + m) % 4];
-                self.face(&[v(0), v(1), v(2)], look, band, angle)?;
-                return self.face(&[v(0), v(2), v(3)], look, band, angle);
+                self.face(&[v(0), v(1), v(2)], look, band, want)?;
+                return self.face(&[v(0), v(2), v(3)], look, band, want);
             }
         }
         // The outline runs clockwise seen from above (x to the right, z up) for a face that faces up.
@@ -739,11 +740,21 @@ impl Builder {
             // The outline of a quad runs through its corners 0, 1, 3, 2.
             [ids[0], ids[1], ids[3], ids[2]]
         };
+        // A strip's picture is laid by the face's corners: its order lays the picture's right and
+        // down along the directions `want` says, as nearly as the eight orders allow.
+        let look = match want.and_then(|(u, v)| {
+            placement::order_for_directions(corners.map(|c| self.points[c as usize]), u, v)
+        }) {
+            Some(order) => Look {
+                kind: placement::kind_with_order(look.kind, order),
+                ..look
+            },
+            None => look,
+        };
         self.faces.push(LaidFace {
             corners,
             look,
             band,
-            angle,
         });
         Ok(())
     }
@@ -1073,10 +1084,7 @@ impl Hub {
     }
 
     /// The hub laid, from the cuts the legs' strips were laid with.
-    ///
-    /// `above` are the textures laid from the world and oriented (`Road::from_above`): a face with
-    /// one has its picture turned to lie along the road's edge it borders, as its leg's turn says.
-    pub fn build(&self, cuts: &[LegStations], above: &[u16]) -> Result<Laid, EditError> {
+    pub fn build(&self, cuts: &[LegStations]) -> Result<Laid, EditError> {
         let mut b = Builder {
             points: Vec::new(),
             index: HashMap::new(),
@@ -1230,13 +1238,9 @@ impl Hub {
                     } else {
                         (looks[leg].ground, looks[leg].ground_turn)
                     };
-                    let angle = if above.contains(&look.texture) {
-                        let side = if leg == i { si } else { sj };
-                        turned_angle(&chains[0], &ring, side == 0, band, turn)
-                    } else {
-                        None
-                    };
-                    b.face(&ring, look, band, angle)?;
+                    let side = if leg == i { si } else { sj };
+                    let want = turned_directions(&chains[0], &ring, side == 0, band, turn);
+                    b.face(&ring, look, band, want)?;
                 }
             }
             // The road's edge between the two near mouths, and where in it each leg's part ends: at
@@ -1313,19 +1317,19 @@ impl Hub {
     }
 }
 
-/// The turn of a picture laid from the world on a strip's face `ring` beside the road's edge
+/// Where the picture of a strip's face lies: its right and down on the ground `ring` beside the road's edge
 /// `edge` (the polyline of the road's border on this side): the picture's right runs along the edge
 /// and its down towards the road, as a road's own strip lays its verge (the ground's down runs away
 /// from the road on the strip's negative side, as the strip lays that), then turned by `turn`. The
 /// face's side of the road (`positive`: the strip's positive offsets) gives the picture the
 /// handedness the strip has. `None` for a face on its edge or an edge with no length.
-fn turned_angle(
+fn turned_directions(
     edge: &[Vert],
     ring: &[Vert],
     positive: bool,
     band: Band,
     turn: PictureTurn,
-) -> Option<PictureAngle> {
+) -> Option<(V2, V2)> {
     let c = {
         let n = ring.len() as f64;
         [
@@ -1368,7 +1372,7 @@ fn turned_angle(
         towards
     };
     let (u, v) = turn.directions(along, down);
-    Some(PictureAngle::of(u, v))
+    Some((u, v))
 }
 
 /// A loop of vertices with no place twice in a row (nor at its two ends).

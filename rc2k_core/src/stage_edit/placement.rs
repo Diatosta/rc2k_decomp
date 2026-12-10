@@ -413,26 +413,6 @@ pub fn with_mirrored(mut record: Record, axis: MirrorAxis, on: bool, on_page: Pl
     record
 }
 
-/// Where a record keeps the cosine and sine of the turn of a picture laid from the world (two i16,
-/// `race::faces::ROTATION_ONE` for 1, the cosine first); 0 in the game's records.
-pub const ROTATION_AT: usize = 0x3C;
-
-/// The record with its picture, laid from the world, turned so that its right runs along the
-/// direction `(cos, sin)` of the world's x and z (`flipped`: its down the other way): the
-/// `race::faces::ROTATED` bit and the numbers.
-pub fn with_rotation(mut record: Record, cos: i16, sin: i16, flipped: bool) -> Record {
-    use crate::race::faces::{FLIPPED, ROTATED};
-    record[MIRROR_AT] |= ROTATED as u8;
-    if flipped {
-        record[MIRROR_AT] |= FLIPPED as u8;
-    } else {
-        record[MIRROR_AT] &= !(FLIPPED as u8);
-    }
-    record[ROTATION_AT..ROTATION_AT + 2].copy_from_slice(&cos.to_le_bytes());
-    record[ROTATION_AT + 2..ROTATION_AT + 4].copy_from_slice(&sin.to_le_bytes());
-    record
-}
-
 /// The length of one repeat of `place` along `axis` (the place's most is its last unit, so one more
 /// than its span), in 1/256 pixels.
 pub fn period(place: Place, axis: usize) -> i64 {

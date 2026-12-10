@@ -23,7 +23,12 @@ use super::look::{AddedFace, Look, WALL_A, WALL_B};
 use super::over::WAY_BITS;
 use std::collections::HashMap;
 
-pub(super) use crate::race::faces::PICTURE_CORNER;
+/// The picture corner (0 .. 3) that face corner `k` takes its place in the picture from, for each of
+/// the eight orders (the type byte's low three bits): the game's table of the corner offsets in a
+/// texture's record, divided by four.
+pub(super) const PICTURE_CORNER: [u8; 32] = [
+    0, 1, 2, 3, 1, 0, 3, 2, 2, 3, 0, 1, 3, 2, 1, 0, 2, 0, 3, 1, 3, 1, 2, 0, 0, 2, 1, 3, 1, 3, 0, 2,
+];
 
 /// Where picture corner `c` is in the picture: (0, 0), (1, 0), (0, 1), (1, 1).
 pub(super) fn picture_place(c: u8) -> [f64; 2] {

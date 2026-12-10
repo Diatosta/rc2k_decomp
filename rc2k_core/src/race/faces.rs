@@ -208,9 +208,6 @@ pub struct TextureInfo {
     /// The record's dword at byte `0x38`: which axes the picture repeats mirrored on
     /// (`MIRROR_ACROSS`, `MIRROR_UP_DOWN`).
     pub mirror: u32,
-    /// The record's dword at byte `0x3C`: the cosine and sine (`ROTATION_ONE` is 1) a picture laid
-    /// from the world is turned by when the record asks for it (`ROTATED`); not used otherwise.
-    pub rotation: u32,
 }
 
 /// The bit of a record's dword at byte `0x38` that asks for the mirrored repeat along the
@@ -219,27 +216,6 @@ pub const MIRROR_ACROSS: u32 = 1;
 
 /// The bit that asks for the mirrored repeat along the picture's v (up and down).
 pub const MIRROR_UP_DOWN: u32 = 2;
-
-/// The bit that asks for a picture laid from the world to be turned: its right runs along the
-/// direction whose cosine and sine the record's dword at `0x3C` holds (two i16, the cosine first,
-/// `ROTATION_ONE` for 1), so a picture can lie along a road of any direction. With no turn the
-/// picture's right is the world's x (and its down the world's z); a record that turns has the
-/// picture's down at a right angle to its right, or the other way (`FLIPPED`). The game's own
-/// records never have these bits.
-pub const ROTATED: u32 = 4;
-
-/// The bit that flips the down of a turned picture (see `ROTATED`).
-pub const FLIPPED: u32 = 8;
-
-/// The value of 1 in a record's cosine and sine.
-pub const ROTATION_ONE: i64 = 1 << 14;
-
-/// The picture corner (0 .. 3) that face corner `k` takes its place in the picture from, for each
-/// of the eight orders (the type byte's low three bits): the game's table of the corner offsets in
-/// a texture's record, divided by four.
-pub const PICTURE_CORNER: [u8; 32] = [
-    0, 1, 2, 3, 1, 0, 3, 2, 2, 3, 0, 1, 3, 2, 1, 0, 2, 0, 3, 1, 3, 1, 2, 0, 0, 2, 1, 3, 1, 3, 0, 2,
-];
 
 /// What `texture_coordinates` works out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,24 +290,10 @@ pub fn texture_coordinates(
     }
     if info.mapping > 0 {
         let shift = (info.mapping as u32 & 3) + 2;
-        let turn = (info.mirror & ROTATED != 0).then(|| {
-            let half = |n: u32| i64::from((info.rotation >> (16 * n)) as u16 as i16);
-            (half(0), half(1), info.mirror & FLIPPED != 0)
-        });
         for k in 0..4 {
             let (x, z) = corner_xz(k);
-            if let Some((cos, sin, flipped)) = turn {
-                // The corner's place turned, in whole numbers (the coordinates then wrap as they do
-                // unturned: modulo 2^32 of the same real number).
-                let (x, z) = (i64::from(x as i32), i64::from(z as i32));
-                let along = (x * cos + z * sin) << shift >> 14;
-                let across = (z * cos - x * sin) << shift >> 14;
-                uv[2 * k] = along as u32;
-                uv[2 * k + 1] = (if flipped { -across } else { across }) as u32;
-            } else {
-                uv[2 * k] = x << shift;
-                uv[2 * k + 1] = z << shift;
-            }
+            uv[2 * k] = x << shift;
+            uv[2 * k + 1] = z << shift;
         }
         let (du, dv) = (uv[0] & 0xFF00_0000, uv[1] & 0xFF00_0000);
         for k in 0..4 {
@@ -753,7 +715,6 @@ mod tests {
                 mapping: 0,
                 place: [0; 2],
                 mirror: 0,
-                rotation: 0,
             },
             pairs,
             |_| unreachable!(),
@@ -769,7 +730,6 @@ mod tests {
                 mapping: -1,
                 place: [0; 2],
                 mirror: 0,
-                rotation: 0,
             },
             pairs,
             |_| unreachable!(),
@@ -781,7 +741,6 @@ mod tests {
                 mapping: 5,
                 place: [0; 2],
                 mirror: 0,
-                rotation: 0,
             },
             pairs,
             |k| (0x0100_0000 * k as u32 + 0x0080_0001, 0x10 + k as u32),
@@ -793,46 +752,6 @@ mod tests {
     }
 
     #[test]
-    fn a_turned_world_picture_runs_along_its_direction() {
-        let info = |mirror, rotation| TextureInfo {
-            size: 0x100,
-            mapping: 1,
-            place: [0; 2],
-            mirror,
-            rotation,
-        };
-        // Corners one metre apart (65536 a metre) on the world's x and z; shift 3.
-        let at = |k: usize| {
-            (
-                [0u32, 0x1_0000, 0, 0x1_0000][k],
-                [0u32, 0, 0x1_0000, 0x1_0000][k],
-            )
-        };
-        let uv = |mirror, rotation| texture_coordinates(info(mirror, rotation), [(0, 0); 4], at).uv;
-        let plain = uv(0, 0);
-        let one = ROTATION_ONE as i32;
-        let rotation = |cos: i32, sin: i32| (cos as u16 as u32) | (sin as u16 as u32) << 16;
-        // Without the bit the rotation is not used; a turn by 0 is the plain picture.
-        assert_eq!(uv(0, rotation(0, one)), plain);
-        assert_eq!(uv(ROTATED, rotation(one, 0)), plain);
-        // A quarter turn: the picture's right runs along z, its down against x.
-        let quarter = uv(ROTATED, rotation(0, one));
-        assert_eq!((quarter[0], quarter[1]), (plain[0], plain[1]));
-        assert_eq!((quarter[2], quarter[3]), (0, 0u32.wrapping_sub(0x8_0000)));
-        assert_eq!((quarter[4], quarter[5]), (0x8_0000, 0));
-        // Flipped: the down is the other way.
-        let flipped = uv(ROTATED | FLIPPED, rotation(0, one));
-        assert_eq!(flipped[3], 0x8_0000);
-        // Half a turn along a diagonal: 45 degrees gives the right 0.7071 of x plus of z.
-        let diagonal = ((ROTATION_ONE as f64) * std::f64::consts::FRAC_1_SQRT_2).round() as i32;
-        let turned = uv(ROTATED, rotation(diagonal, diagonal));
-        assert_eq!(
-            turned[2],
-            ((0x8_0000_i64 * i64::from(diagonal)) >> 14) as u32
-        );
-    }
-
-    #[test]
     fn a_picture_with_a_place_of_its_own_wraps_in_it() {
         // u from 0x4000 to 0x7FFF, v from 0x2000 to 0x3FFF (8.8 pixels): the record's two dwords hold least u, least v, then most u, most v.
         let place = [0x4000 | 0x2000 << 16, 0x7FFF | 0x3FFF << 16];
@@ -841,7 +760,6 @@ mod tests {
             mapping,
             place,
             mirror: 0,
-            rotation: 0,
         };
         let c = texture_coordinates(info(0x100, 0), [(0, 0); 4], |_| unreachable!());
         assert_eq!(
@@ -866,7 +784,6 @@ mod tests {
             mapping: 0,
             place: [0; 2],
             mirror: 0,
-            rotation: 0,
         };
         assert_eq!(
             texture_coordinates(plain, [(0, 0); 4], |_| unreachable!()).window,
@@ -876,7 +793,6 @@ mod tests {
         let bits = |mirror| {
             let info = TextureInfo {
                 mirror,
-                rotation: 0,
                 ..info(0x100, 0)
             };
             texture_coordinates(info, [(0, 0); 4], |_| unreachable!())

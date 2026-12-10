@@ -7,6 +7,7 @@
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Key, Ui, WindowFlags};
 use rc2k_core::stage_edit::EditError;
+use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::lines::Line;
 use rc2k_core::stage_edit::road_line::{self, Built, Road};
 use rc2k_core::stage_edit::road_work::{RoadWork, was_cancelled};
@@ -27,7 +28,7 @@ pub(super) enum Purpose {
 pub(super) struct Output {
     pub built: Built,
     /// The course of the roads as they were (Apply's zero), when there were such roads.
-    pub before: Option<Built>,
+    pub before: Option<CourseImage>,
 }
 
 struct Running {
@@ -122,7 +123,7 @@ impl RoadJobs {
                         let refs: Vec<(&Line, Road)> = was.iter().map(|(l, r)| (l, *r)).collect();
                         // The roads as they were may no longer be buildable: no zero then.
                         match road_line::build_stage_with(&refs, &works[1]) {
-                            Ok(b) => Some(b),
+                            Ok(b) => Some(b.image),
                             Err(why) if was_cancelled(&why) => return Err(why),
                             Err(_) => None,
                         }

@@ -40,7 +40,7 @@ use super::placement;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_hub;
 use super::road_junction::{self, Plan};
-use super::road_looks::{self, PictureAngle, PictureTurns};
+use super::road_looks::{self, PictureTurns};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -150,11 +150,6 @@ pub struct Road {
     /// road, laid with no route, which joins the roads it meets (`road_junction`).
     #[serde(default = "is_main_by_default", skip_serializing_if = "is_main")]
     pub main: bool,
-    /// For a stage with several roads: the looks the ground and the verge are laid with instead of
-    /// `ground` and `verge` (the same pictures laid from the world's x and z), so that the pieces
-    /// a junction cuts them into tile with the faces beside them without a squeezed picture.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_above: Option<(Look, Look)>,
     /// How the pictures of the verge, the sidewalks and the ground are turned against the road
     /// (until a section says otherwise).
     #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
@@ -179,7 +174,6 @@ impl Default for Road {
             verge_width: 4000,
             split_every: 240_000,
             main: true,
-            from_above: None,
             turns: PictureTurns::default(),
         }
     }
@@ -249,9 +243,6 @@ pub struct Built {
     /// The checkpoints between the start line and the finish line, and the splits.
     pub span: usize,
     pub splits: usize,
-    /// The faces whose picture is laid from the world and turned to lie along their road, and how:
-    /// their texture is the base one until `Textures::lay_pictures` gives each the turned texture.
-    pub pictures: Vec<(usize, PictureAngle)>,
 }
 
 /// The least radius of a bend of road `road`, in metres: the road's half width and `CORNER_EDGE`.
@@ -1299,9 +1290,6 @@ pub(super) struct LaidFace {
     pub corners: [u32; 4],
     pub look: Look,
     pub band: Band,
-    /// For a face of a junction with its picture laid from the world: how the picture is turned to
-    /// lie along its road (the face's texture is then the base one: `Built::pictures`).
-    pub angle: Option<PictureAngle>,
 }
 
 /// A road laid as points and faces, before the stage is put together.
@@ -2060,13 +2048,8 @@ pub(super) fn lay(
     let mut first_point = Vec::with_capacity(n);
     let mut layouts: Vec<Layout> = Vec::with_capacity(n);
     // The strips beside the road keep the road's own pictures, laid by the faces' corners like the
-    // road's; a junction's hub (and what it cuts) takes the pictures laid from above.
+    // road's; a junction's hub takes the same pictures, turned along each face's own road.
     let ground_look = road.ground;
-    let ground_above = road.from_above.map_or(road.ground, |a| a.0);
-    let verge_above = |look: Look| match road.from_above {
-        Some((_, above)) if look == road.verge => above,
-        _ => look,
-    };
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
     for i in 0..n {
         work.along(i, n)?;
@@ -2084,8 +2067,8 @@ pub(super) fn lay(
             );
             let looks = road_hub::Looks {
                 road: cross[i].road,
-                verge: verge_above(cross[i].verge),
-                ground: ground_above,
+                verge: cross[i].verge,
+                ground: ground_look,
                 verge_turn: cross[i].turns.verge,
                 ground_turn: cross[i].turns.ground,
             };
@@ -2244,7 +2227,6 @@ pub(super) fn lay(
                 corners,
                 look,
                 band: what,
-                angle: None,
             });
         }
     }
@@ -2530,7 +2512,6 @@ fn lay_water(
                 ],
                 look,
                 band: Band::Water,
-                angle: None,
             });
         }
     }
@@ -2609,16 +2590,10 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     // The rounded corners at the junctions' mouths and the junctions' hubs are laid as roads of their
     // own after the others.
     let roads = laid.len();
-    // The pictures a junction lays from above (and turns along the road).
-    let above: Vec<u16> = preps
-        .iter()
-        .filter_map(|prep| prep.road.from_above)
-        .flat_map(|(ground, verge)| [ground.texture, verge.texture])
-        .collect();
     let hubs = junctions
         .hubs
         .iter()
-        .map(|h| h.laid(&laid, &above))
+        .map(|h| h.laid(&laid))
         .collect::<Result<Vec<_>, _>>()?;
     laid.extend(junctions.patches.iter().map(road_junction::Patch::laid));
     laid.extend(hubs);
@@ -2633,19 +2608,7 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
             hosts[roads + k][road] = true;
         }
     }
-    // The looks the strips beside the roads have, and the ones a junction lays them from above with.
-    let mut worlds: Vec<(u16, u16)> = Vec::new();
-    for prep in &preps {
-        let road = &prep.road;
-        if let Some((ground, verge)) = road.from_above {
-            for (own, above) in [(road.ground, ground), (road.verge, verge)] {
-                if own.texture != above.texture && !worlds.iter().any(|w| w.0 == own.texture) {
-                    worlds.push((own.texture, above.texture));
-                }
-            }
-        }
-    }
-    let resolved = road_junction::resolve(&laid, &hosts, roads, &worlds, &above)?;
+    let resolved = road_junction::resolve(&laid, &hosts, roads)?;
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -2660,15 +2623,11 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
     };
     image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
     let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
-    let mut pictures: Vec<(usize, PictureAngle)> = Vec::new();
     for face in &resolved.faces {
         image
             .faces
             .push(AddedFace::new(plain(face.look), face.corners, None).to_bytes());
         bands.push(face.band);
-        if let Some(angle) = face.angle {
-            pictures.push((bands.len() - 1, angle));
-        }
     }
     // The water of every ford, over the roads put together.
     for road_laid in &laid {
@@ -2845,7 +2804,6 @@ pub fn build_stage_with(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Buil
         length,
         span,
         splits: timed.len() - 2,
-        pictures,
     })
 }
 
@@ -5157,12 +5115,6 @@ mod tests {
         use super::road_looks::PictureTurn;
         let world = |mut roads: Vec<(Line, Road)>, turn: PictureTurn| {
             for (_, road) in &mut roads {
-                let look = |texture| Look {
-                    kind: 4,
-                    texture,
-                    ..Look::default()
-                };
-                road.from_above = Some((look(0x91), look(0x92)));
                 road.turns.verge = turn;
                 road.turns.ground = turn;
             }
@@ -5200,14 +5152,6 @@ mod tests {
     fn a_junction_in_a_stretch_of_a_section_follows_its_picture_turn() {
         use super::road_looks::PictureTurn;
         let mut roads = crossroads(&[270.0], 3000);
-        for (_, road) in &mut roads {
-            let look = |texture| Look {
-                kind: 4,
-                texture,
-                ..Look::default()
-            };
-            road.from_above = Some((look(0x91), look(0x92)));
-        }
         let along = stage_of(&roads).unwrap();
         // The main road's first section sets the verge across: the stretch has the junction.
         let mut section = RoadSection::of_road(&roads[0].1);
