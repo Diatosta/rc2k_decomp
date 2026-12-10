@@ -243,6 +243,8 @@ pub fn single_rally_race(
     kind: u32,
 ) -> Result<(), Refused> {
     let result = guarded(o, start, kind, &mut |call| step(o, call));
+    // What the race was made of by a program is not the next race's.
+    crate::programs::race_setup::race_over();
     // The stage of a mod was for this race: the stage choice selects it again for the next.
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
@@ -301,6 +303,39 @@ pub fn player_settings_in(
     );
     take_keys(&current, &current_side.controls.keys);
     Ok(())
+}
+
+/// The race is over: the programs that registered for its end are told how each of the first
+/// `players` cars ended (`programs::race_events`). A championship's race is one stage of the
+/// rally; any other is the whole event.
+fn tell_programs(o: crate::owners::Owners<'static>, kind: u32, players: usize) {
+    use rc2k_core::programs::race_events::CarEnd;
+    use rc2k_core::race::snapshot::gauge_value;
+    let race = o.race;
+    let cars: Vec<CarEnd> = {
+        let data = race.shared.state.data();
+        let blocks = race.car_blocks();
+        (0..players)
+            .map(|k| {
+                let result = data.result(k);
+                let block = &blocks.cars[k];
+                let gauges = crate::physics::reset_car_grades::gauge_bits(block);
+                CarEnd {
+                    outcome: result.result,
+                    broken: block.damage_failed,
+                    time: result.time,
+                    splits: block.split_times[..(block.splits_passed as usize).min(16)].to_vec(),
+                    gauges: std::array::from_fn(|n| gauge_value(gauges[n])),
+                }
+            })
+            .collect()
+    };
+    let ended = if kind == rc2k_core::menu::flow::RaceKind::Championship.word() {
+        crate::programs::race_events::Ended::Stage
+    } else {
+        crate::programs::race_events::Ended::Race
+    };
+    crate::programs::race_events::race_ended(o, ended, &cars);
 }
 
 /// The whole race; `step(call)` does the call `call`.
@@ -373,6 +408,30 @@ fn single_rally(
         data.settings
             .set_visual_options(&menus.options.snapshot().visual());
     }
+    // The race a program asked for, if this is it: the field's table from this stage, and what
+    // the cars start with, below.
+    let started = crate::programs::race_setup::race_starting(|field| {
+        let classes = crate::menu::event_flow::stage_record(menus, system)
+            .and_then(|record| {
+                Ok(record
+                    .record(&system.records().stage_tables())?
+                    .class_times())
+            })
+            .map_err(|e| e.0.to_owned())?;
+        Ok(crate::programs::race_setup::rival_rows(field, classes))
+    })
+    .map_err(|why| {
+        crate::program_log::log(&format!(
+            "race::single_rally: the field cannot be made: {why}"
+        ));
+        BadInput("a program's opponents asked for a stage whose times the game does not have")
+    })?;
+    let start_gauges = |k: usize, data: &mut RaceData| {
+        let car = started.as_ref().and_then(|s| s.setup.cars.get(k));
+        if let Some(car) = car.filter(|c| !c.start.is_empty()) {
+            crate::race::settings_copy::set_start_gauges(data.car_mut(k), &car.start);
+        }
+    };
     let first = player(&data.slots, 1)?.get();
     first_side.controls.take_settings(&first);
     take_keys(&first, &first_side.controls.keys);
@@ -395,6 +454,7 @@ fn single_rally(
             }
             take_player(&first, &mut data, &first_side, true);
             take_block(&first, &mut data, &first_side);
+            start_gauges(first_side.k, &mut data);
             data.car_mut(first_side.k).view = first.second_view;
         }
         event.write().current_player = 0;
@@ -409,6 +469,7 @@ fn single_rally(
                 }
                 take_player(&p, &mut data, &extra, true);
                 take_block(&p, &mut data, &extra);
+                start_gauges(k, &mut data);
                 data.car_mut(k).view = p.second_view;
             }
             take_keys(&p, &extra.controls.keys);
@@ -435,6 +496,7 @@ fn single_rally(
         }
         take_player(&rec, &mut data, &current_side, true);
         take_block(&rec, &mut data, &current_side);
+        start_gauges(current_side.k, &mut data);
         if data.settings.race_mode >= 2 {
             data.settings.cars[0].view = rec.second_view;
         }
@@ -463,6 +525,7 @@ fn single_rally(
     }
     step(Call::SetUpRaceSoundObjects)?;
     step(Call::SetUpRaceSounds)?;
+    crate::programs::race_events::race_started(o);
     step(Call::RaceFromMenu)?;
     step(Call::StopMusic)?;
     step(Call::SetMenuScreenMode)?;
@@ -483,6 +546,7 @@ fn single_rally(
     }
     player(&data.slots, event.read().current_player)?
         .update(|p| give_side(p, &state.data(), &current_side));
+    tell_programs(o, kind, if one_car { split_players as usize } else { 1 });
 
     if arcade.read().scene_let_go != 1 {
         step(Call::SetUpEngine)?;

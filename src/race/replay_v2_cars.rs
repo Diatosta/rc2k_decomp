@@ -96,6 +96,7 @@ pub(super) fn cars_of_race(
         program: crate::race::program_course::record(),
         rivals,
         league: Some(league),
+        play: crate::programs::race_setup::play_record(),
     }
 }
 

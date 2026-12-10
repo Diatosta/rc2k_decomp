@@ -1,0 +1,302 @@
+//! The race a program started and what it asks of its cars (`rc2k_core::programs::race_setup`):
+//! the description waits here from the pick until the race that is made of it starts, then it
+//! is the race's own: the boosts the physics reads for each car, the field the race ranks against,
+//! the token the events carry. A replay brings its boosts with it (`replay_opened`), so a replay
+//! plays as the race did whether or not any program is there.
+//!
+//! The start states are applied by `race::single_rally` as the player's record is taken into the
+//! race; the boosts here, as the car's figures are loaded each step (`boost_car`).
+
+use crate::physics::tables_store::PhysicsTables;
+use rc2k_core::programs::race_setup::{Boosts, Field, PlayRecord, RaceSetup, rival_times};
+use rc2k_core::race::replay_v2::Rival;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// A race asked for by a program, waiting for the menus to start it.
+struct Pending {
+    setup: RaceSetup,
+}
+
+/// What the race that runs now is made of.
+struct Active {
+    token: u64,
+    boosts: Vec<Boosts>,
+    /// The rivals the race ranks against, when a program gave the field.
+    rivals: Option<Vec<Rival>>,
+}
+
+/// The description that waits, the race that runs and whether the last race was not the game's
+/// own race of its rally.
+#[derive(Default)]
+struct State {
+    pending: Option<Pending>,
+    active: Option<Active>,
+    /// Its times are not for the game's best times.
+    apart: bool,
+}
+
+static STATE: Mutex<State> = Mutex::new(State {
+    pending: None,
+    active: None,
+    apart: false,
+});
+/// Whether any car of the race that runs has a boost (read every physics step, so it is the
+/// only thing a plain race looks at).
+static BOOSTED: AtomicBool = AtomicBool::new(false);
+
+fn state() -> std::sync::MutexGuard<'static, State> {
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What a race that starts takes of the program's description (once: later races of the same
+/// menu flow are the player's own).
+pub(crate) struct Started {
+    pub setup: RaceSetup,
+}
+
+impl State {
+    fn race_starting(
+        &mut self,
+        rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
+    ) -> Result<Option<Started>, String> {
+        let Some(Pending { setup }) = self.pending.take() else {
+            self.active = None;
+            self.apart = false;
+            return Ok(None);
+        };
+        let rivals = setup.field.as_ref().map(rivals).transpose()?;
+        self.apart = !setup.is_plain();
+        self.active = Some(Active {
+            token: setup.token,
+            boosts: setup.cars.iter().map(|c| c.boosts).collect(),
+            rivals,
+        });
+        Ok(Some(Started { setup }))
+    }
+
+    fn replay_opened(&mut self, record: Option<&PlayRecord>) {
+        self.active = match record {
+            Some(record) if record.changes_play() => Some(Active {
+                token: 0,
+                boosts: record.boosts.clone(),
+                rivals: None,
+            }),
+            _ => None,
+        };
+    }
+
+    fn play_record(&self) -> Option<PlayRecord> {
+        let record = PlayRecord {
+            boosts: self.active.as_ref()?.boosts.clone(),
+        };
+        record.changes_play().then_some(record)
+    }
+
+    fn any_boost(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.boosts.iter().any(|b| !b.is_neutral()))
+    }
+}
+
+/// A program's race waits for the menus' own flow to start it.
+pub(crate) fn wait_for_start(setup: RaceSetup) {
+    state().pending = Some(Pending { setup });
+}
+
+/// The menus' flow the race was asked for ended: a race that was not made does not wait for the
+/// next one the player makes.
+pub(crate) fn stop_waiting() {
+    state().pending = None;
+}
+
+/// A race starts: the description that waits is taken, or none is and the race is the game's.
+/// Sets what the race's steps read; `rivals` makes the field's table from the stage
+/// (`rival_rows`).
+pub(crate) fn race_starting(
+    rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
+) -> Result<Option<Started>, String> {
+    let mut state = state();
+    let started = state.race_starting(rivals);
+    BOOSTED.store(state.any_boost(), Ordering::Relaxed);
+    started
+}
+
+/// The token of the race that runs (0 for a race the player started in the menus).
+pub(crate) fn token() -> u64 {
+    state().active.as_ref().map_or(0, |a| a.token)
+}
+
+/// The race is over (or a replay is closed): the next one is made of nothing but what it is
+/// given.
+pub(crate) fn race_over() {
+    state().active = None;
+    BOOSTED.store(false, Ordering::Relaxed);
+}
+
+/// Whether the last race's times are not for the game's best times.
+pub(crate) fn records_apart() -> bool {
+    state().apart
+}
+
+/// A replay opens: its boosts, if it has any, are the race's.
+pub(crate) fn replay_opened(record: Option<&PlayRecord>) {
+    let mut state = state();
+    state.replay_opened(record);
+    BOOSTED.store(state.any_boost(), Ordering::Relaxed);
+}
+
+/// What the race that runs keeps of what changes its play, for its replay's file.
+pub(crate) fn play_record() -> Option<PlayRecord> {
+    state().play_record()
+}
+
+/// The rivals the race ranks against, if a program set the field.
+pub(crate) fn rivals() -> Option<Vec<Rival>> {
+    state().active.as_ref()?.rivals.clone()
+}
+
+/// The table of rivals for `field` on a stage whose classes' times are `classes`: the field's
+/// rivals first, then the table's other rows as absent ones (their car and name the default's).
+pub(crate) fn rival_rows(field: &Field, classes: [u32; 4]) -> Vec<Rival> {
+    use rc2k_core::physics::splits::default_rival;
+    use rc2k_core::programs::race_setup::{ABSENT_RIVAL_TIME, RIVAL_ROWS};
+    use rc2k_core::saves::name_id::NameId;
+    let times = rival_times(field, classes);
+    (0..RIVAL_ROWS as u32)
+        .map(|c| {
+            let (_, car, name) = default_rival(c);
+            let n = c as usize;
+            Rival {
+                name: NameId::String(name).to_file(),
+                car: field.cars.get(n).copied().unwrap_or(car),
+                time: times.get(n).copied().unwrap_or(ABSENT_RIVAL_TIME),
+            }
+        })
+        .collect()
+}
+
+/// The boosts of car `slot` put into the physics tables, after its spec was loaded this step. A
+/// race with no boost never gets past the first line.
+pub(crate) fn boost_car(slot: usize, tables: &mut PhysicsTables) {
+    if !BOOSTED.load(Ordering::Relaxed) {
+        return;
+    }
+    let boost = state()
+        .active
+        .as_ref()
+        .and_then(|a| a.boosts.get(slot).copied());
+    let Some(boost) = boost else { return };
+    if boost.is_neutral() {
+        return;
+    }
+    for bits in &mut tables.spec_torque {
+        *bits = Boosts::scale(f32::from_bits(*bits), boost.power).to_bits();
+    }
+    for grip in [&mut tables.grip_scale, &mut tables.side_grip_scale] {
+        *grip = Boosts::scale(*grip, boost.grip);
+    }
+    for force in &mut tables.spec_drive {
+        *force = Boosts::scale(*force, boost.brakes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_core::programs::race_setup::CarSetup;
+
+    fn setup(boost: Boosts, token: u64) -> RaceSetup {
+        RaceSetup {
+            token,
+            cars: vec![CarSetup {
+                boosts: boost,
+                start: Vec::new(),
+            }],
+            field: None,
+        }
+    }
+
+    fn waiting(state: &mut State, boost: Boosts, token: u64) {
+        state.pending = Some(Pending {
+            setup: setup(boost, token),
+        });
+    }
+
+    fn token_of(state: &State) -> u64 {
+        state.active.as_ref().map_or(0, |a| a.token)
+    }
+
+    #[test]
+    fn a_waiting_race_is_taken_once_and_a_plain_race_leaves_the_records_alone() {
+        let mut state = State::default();
+        assert!(state.race_starting(|_| Ok(Vec::new())).unwrap().is_none());
+        waiting(&mut state, Boosts::NEUTRAL, 9);
+        let started = state.race_starting(|_| Ok(Vec::new())).unwrap().unwrap();
+        assert_eq!(started.setup.token, 9);
+        assert_eq!(token_of(&state), 9);
+        assert!(!state.apart);
+        // The next race of the same flow is the player's.
+        assert!(state.race_starting(|_| Ok(Vec::new())).unwrap().is_none());
+        assert_eq!(token_of(&state), 0);
+    }
+
+    #[test]
+    fn a_boosted_race_is_kept_apart_and_in_its_replay_s_record() {
+        let boosted = Boosts {
+            power: 1100,
+            ..Boosts::NEUTRAL
+        };
+        let mut state = State::default();
+        waiting(&mut state, boosted, 3);
+        state.race_starting(|_| Ok(Vec::new())).unwrap();
+        assert!(state.apart && state.any_boost());
+        assert_eq!(state.play_record().unwrap().boosts, [boosted]);
+        // A race after it that waits for nothing is the game's.
+        state.race_starting(|_| Ok(Vec::new())).unwrap();
+        assert!(!state.apart && !state.any_boost());
+        assert!(state.play_record().is_none());
+        // A replay's boosts are the race's, and a replay without any clears them.
+        state.replay_opened(Some(&PlayRecord {
+            boosts: vec![boosted],
+        }));
+        assert_eq!(state.play_record().unwrap().boosts, [boosted]);
+        state.replay_opened(None);
+        assert!(state.play_record().is_none());
+    }
+
+    #[test]
+    fn a_field_the_stage_cannot_make_refuses_the_start_and_keeps_nothing() {
+        let mut state = State::default();
+        let mut one = setup(Boosts::NEUTRAL, 1);
+        one.field = Some(Field {
+            cars: vec![1],
+            skill: 5,
+        });
+        state.pending = Some(Pending { setup: one });
+        let why = state
+            .race_starting(|_| Err("no times".into()))
+            .err()
+            .unwrap();
+        assert_eq!(why, "no times");
+        assert!(state.active.is_none() && state.pending.is_none());
+    }
+
+    #[test]
+    fn the_table_of_rivals_has_the_field_first_and_absent_rows_after() {
+        let rows = rival_rows(
+            &Field {
+                cars: vec![4, 5],
+                skill: 100,
+            },
+            [5000, 5200, 5400, 5600],
+        );
+        assert_eq!(rows.len(), 90);
+        assert_eq!((rows[0].car, rows[0].time), (4, 5000));
+        assert_eq!((rows[1].car, rows[1].time), (5, 5416));
+        assert!(rows[2..].iter().all(|r| r.time == 8_640_000));
+    }
+}
