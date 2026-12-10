@@ -13,6 +13,8 @@ pub(super) enum Resume {
     Save,
     /// The new-stage form's Create button.
     Create,
+    /// The Rallies window's Save or Delete (what waited is in `Editor::rallies`).
+    Rally,
 }
 
 /// The question on screen: the mod it is about and what is resumed.
@@ -116,13 +118,18 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
                     super::panel::save_now(editor);
                 }
                 Resume::Create => editor.form.create = true,
+                Resume::Rally => super::rallies_ui::run_pending(editor),
             }
         }
         Answer::Another => {
+            editor.rallies.pending = None;
             editor.message =
                 "type another name in the Mod field (a mod that is not there is made)".to_owned();
         }
-        Answer::Cancel => editor.message = "not saved".to_owned(),
+        Answer::Cancel => {
+            editor.rallies.pending = None;
+            editor.message = "not saved".to_owned();
+        }
     }
 }
 

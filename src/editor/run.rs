@@ -892,6 +892,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         sections,
         kind_props: super::kind_props::State::default(),
         outliner: super::outliner::State::default(),
+        rallies: super::rallies_ui::State::default(),
         inset: super::inset::State::from_settings(super::interface::settings()),
         tour: super::tour::State::opened(super::interface::settings().tour_seen),
     };

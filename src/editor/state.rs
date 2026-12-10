@@ -583,6 +583,8 @@ pub struct Editor {
     pub kind_props: super::kind_props::State,
     /// The outliner window (F4).
     pub outliner: super::outliner::State,
+    /// The Rallies window: the rallies of the mod the edits are saved into.
+    pub rallies: super::rallies_ui::State,
     /// The second view (F3).
     pub inset: super::inset::State,
     /// The first-run tour's notes and where the controls they point at were drawn.
@@ -616,6 +618,7 @@ pub struct Panels {
     pub sections_at: super::float::Float,
     pub details_at: super::float::Float,
     pub outliner_at: super::float::Float,
+    pub rallies_at: super::float::Float,
 }
 
 impl Default for Panels {
@@ -636,6 +639,7 @@ impl Default for Panels {
             sections_at: Default::default(),
             details_at: Default::default(),
             outliner_at: Default::default(),
+            rallies_at: Default::default(),
         }
     }
 }
