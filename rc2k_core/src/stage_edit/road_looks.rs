@@ -115,30 +115,34 @@ impl Textures<'_> {
     }
 
     /// `look` with its picture laid from the world's x and z at about the scale it has on a face of
-    /// a road's ground (16 by 8 metres); a texture laid so already is as it is.
+    /// a road's ground (16 by 8 metres); a texture laid so already keeps its scale. Either way the
+    /// picture repeats inside its own place on its texture page, never over the whole page.
     pub fn above_look(&mut self, look: Look) -> Look {
         let texture = look.texture;
         let Some(record) = self.record(texture).copied() else {
             return look;
         };
-        if placement::pixels_per_metre(&record).is_some() {
+        let place = placement::own_place(&record).unwrap_or_else(|| placement::place_of(&record));
+        let mapped = if placement::pixels_per_metre(&record).is_some() {
+            record
+        } else {
+            let at = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
+            let (long, wide) = GROUND_FACE;
+            let corners = [at(0, 0), at(long, 0), at(0, wide), at(long, wide)];
+            let Some(here) = placement::pixels_here(look.kind & 7, corners, &record) else {
+                return look;
+            };
+            placement::with_mapping(record, placement::mapping_near(here).0)
+        };
+        let laid = placement::laid_from_above(mapped, mapped[MAPPING_AT], place);
+        if laid == record {
             return look;
         }
-        let at = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
-        let (long, wide) = GROUND_FACE;
-        let corners = [at(0, 0), at(long, 0), at(0, wide), at(long, wide)];
-        let Some(here) = placement::pixels_here(look.kind & 7, corners, &record) else {
-            return look;
-        };
-        let record = Box::new(placement::with_mapping(
-            record,
-            placement::mapping_near(here).0,
-        ));
         let Some(kind) = self.kind(usize::from(texture)) else {
             return look;
         };
         Look {
-            texture: self.own(kind, record),
+            texture: self.own(kind, Box::new(laid)),
             ..look
         }
     }
@@ -300,6 +304,52 @@ mod tests {
         let above = t.laid_from_above(road);
         assert_eq!(above.from_above, Some((road.ground, road.verge)));
         assert_eq!(extras.len(), 1);
+    }
+
+    #[test]
+    fn a_ground_laid_from_above_repeats_in_its_picture_place_not_over_the_page() {
+        // A picture that is a part of its page (a window of 64 by 32 pixels in 8.8), laid by
+        // corners (0) and one already laid from the world (2).
+        let part = placement::with_corners(
+            record(0),
+            [
+                [0x2000, 0x1000],
+                [0x6000, 0x1000],
+                [0x2000, 0x3000],
+                [0x6000, 0x3000],
+            ],
+        );
+        let mut mapped = part;
+        mapped[MAPPING_AT] = 2;
+        let place = placement::place_of(&part);
+        let records = [(0x44u16, part), (0x57, mapped)];
+        let base = base();
+        let mut extras = Vec::new();
+        let mut t = Textures {
+            records: &records,
+            base: &base,
+            extras: &mut extras,
+            listed: &[],
+        };
+        for texture in [0x44, 0x57] {
+            let above = t.above_look(look(texture));
+            let own = t
+                .record(above.texture)
+                .copied()
+                .or_else(|| {
+                    t.extras
+                        .get(usize::from(above.texture) - BYTE_TEXTURES)
+                        .and_then(|e| e.record.as_deref().copied())
+                })
+                .expect("the texture is the stage's own");
+            assert!(world_mapped(&[(0, own)], 0), "texture {texture:#x}");
+            assert_eq!(
+                placement::own_place(&own),
+                Some(place),
+                "texture {texture:#x}"
+            );
+        }
+        assert_eq!(extras.len(), 2);
     }
 
     #[test]
