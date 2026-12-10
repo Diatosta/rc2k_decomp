@@ -113,9 +113,11 @@ fn open_name(editor: &Editor) -> String {
     match &editor.target {
         Target::Stage(stage) => format!(
             "{} (mod {}, look of stage {})",
-            stage.display, editor.mod_id, editor.stage
+            stage.display,
+            editor.mod_id,
+            super::words::stage(editor.stage)
         ),
-        Target::Edits | Target::Program => format!("Stage {}", editor.stage),
+        Target::Edits | Target::Program => format!("Stage {}", super::words::stage(editor.stage)),
     }
 }
 

@@ -158,7 +158,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
         }
         return Ok(format!(
             "no edits left of stage {}: its list in mods/{id} is gone",
-            list.stage
+            super::words::stage(list.stage)
         ));
     }
     let parent = file.parent().ok_or("the edit list has no folder")?;
@@ -169,7 +169,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
         "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
-        list.stage,
+        super::words::stage(list.stage),
         list.removed.len(),
         list.moved.len(),
         list.added_faces.len(),
@@ -242,6 +242,7 @@ pub fn save_stage(
         lines.map_or(0, |l| l.base.len() + l.list.len()),
         map.map_or(0, <[u8]>::len)
     ));
+    let base = super::words::stage(base);
     Ok(format!(
         "saved the stage {id}:{name} (made from stage {base}) in mods/{id}{}{}{}",
         if lines.is_some() {

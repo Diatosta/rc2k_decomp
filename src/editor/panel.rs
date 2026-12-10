@@ -2340,7 +2340,10 @@ fn unsaved_words(editor: &Editor) -> String {
     } else {
         format!(" (into the mod {})", editor.mod_id.trim())
     };
-    format!("Stage {}: {what} not saved{into}.", editor.stage)
+    format!(
+        "Stage {}: {what} not saved{into}.",
+        super::words::stage(editor.stage)
+    )
 }
 
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save

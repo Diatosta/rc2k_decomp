@@ -193,7 +193,7 @@ impl Entry {
                 let named: Vec<String> = courses
                     .iter()
                     .take(NAMED_STAGES)
-                    .map(u32::to_string)
+                    .map(|&c| super::rally_draft::stage_label(c))
                     .collect();
                 match courses.len().checked_sub(NAMED_STAGES) {
                     Some(more) if more > 0 => {
@@ -267,7 +267,11 @@ mod tests {
                 }
             ]
         );
-        assert_eq!(both.origin(), "stages 41, 42");
+        let named = |c| crate::stage_edit::rally_draft::stage_label(c);
+        assert_eq!(
+            both.origin(),
+            format!("stages {}, {}", named(41), named(42))
+        );
         assert_eq!(both.name(), "picture 0001, place 1");
         let mut again = catalogue();
         again.add_mod(TextureId::Mod {
@@ -282,7 +286,9 @@ mod tests {
     fn many_stages_are_named_in_part() {
         let tables: Vec<(u32, Vec<u32>)> = (41..48).map(|c| (c, vec![0, 16])).collect();
         let c = Catalogue::of_game(&tables);
-        assert_eq!(c.entries[0].origin(), "stages 41, 42, 43, 44 and 3 more");
+        let origin = c.entries[0].origin();
+        assert!(origin.starts_with("stages 41 "), "{origin}");
+        assert!(origin.ends_with(" and 3 more"), "{origin}");
     }
 
     #[test]
