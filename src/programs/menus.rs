@@ -65,6 +65,13 @@ fn ask_entries(
         place,
         base: base.to_vec(),
         state: state_of(""),
+        drive_documents: crate::mods::drive_documents(mod_id)
+            .into_iter()
+            .map(|d| rc2k_program::menu::DriveDocument {
+                target: d.document.target,
+                title: d.document.title,
+            })
+            .collect(),
     }
     .block()
     .ok()?;

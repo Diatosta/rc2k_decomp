@@ -49,9 +49,9 @@ course = 46
 
 - `program` names the mod that holds the builder. That mod must be in force when the race starts, so a
   rally that uses another mod's builder lists that mod in its own `depends`.
-- The six stages are the game's own, all driven the same way.
+- The 2 to 64 stages are stages of the game (each once) or of mods, all driven the same way.
 - The menus show the rally as **one drive**: one stage in the stage choice, one race in the arcade.
-- A rally may instead have six `[[drive]]`s, each a course a builder makes from six stages.
+- A rally may instead have six `[[drive]]`s, each a course a builder makes from 2 to 64 stages.
 
 The mod of the builder declares the module:
 
@@ -88,9 +88,10 @@ The input block (tags of `rc2k_program::tags::course_builder`):
 | Record | Tag | Times | Holds |
 | --- | --- | --- | --- |
 | `IN_REVISION` | `0x0101` | once | `u32`: the build revision the game asks for. |
-| `IN_STAGE` | `0x0102` | once for each stage, in order | `u32` the stage's number (the game's course number), `u8` the way (0 forwards, 1 backwards). |
+| `IN_STAGE` | `0x0102` | once for each stage, in order (2 to 64) | `u32` the stage's number (the game's course number; for a stage of a mod, the game's stage it is driven as), `u8` the way (0 forwards, 1 backwards), and for a stage of a mod `u8` the length of its folder's name and the name: the builder reads its files as `stages/<name>/cdat00c`, `localdat` and `map.sq`. |
 | `IN_SETTING` | `0x0103` | once for each argument | `u8` the name's length, the name, `u8` the kind (0 switch, 1 number, 2 choice), `i64` the value. |
 | `IN_TARGET`, `IN_HANDLER`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
+| `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). The editor's records of a build opened on a target carry the target as before; the stages are in `IN_STAGE` there too. |
 
 The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a name of `a-z`, `0-9` and
 `_` up to 64 characters, with a whole number or a switch.

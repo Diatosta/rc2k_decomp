@@ -73,10 +73,7 @@ fn the_program_gives_the_bytes_the_native_build_gives() {
         }
         for backwards in [false, true] {
             let stages: Vec<StageInput> = (1..=6)
-                .map(|n| StageInput {
-                    place: rally * 10 + n,
-                    backwards,
-                })
+                .map(|n| StageInput::game(rally * 10 + n, backwards))
                 .collect();
             let input = course_builder_input(program::REVISION, &stages, &[]).unwrap();
             let begun = Instant::now();

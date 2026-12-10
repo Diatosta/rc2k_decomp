@@ -43,8 +43,8 @@ fn main() {
     let list: Option<Vec<f64>> = a
         .get(3)
         .map(|s| s.split(',').filter_map(|w| w.parse().ok()).collect());
-    let (places, direction) = doc_entries::stages_of(target).unwrap();
-    let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+    let (places, direction) = doc_entries::legacy_stages_of(target).unwrap();
+    let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
     let image = CourseImage::parse(&built.course.file()).unwrap();
     let n = image.faces.len();
     // Level vertices by 4 m cell: (face, corner, place).

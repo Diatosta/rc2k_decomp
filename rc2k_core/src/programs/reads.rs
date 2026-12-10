@@ -31,12 +31,14 @@ fn is_level_file(key: &str) -> bool {
     }
 }
 
-/// A mod's stage's files (`stages/<name>/cdat00c`, `stages/<name>/localdat`).
+/// A mod's stage's files (`stages/<name>/cdat00c`, `stages/<name>/localdat`, `stages/<name>/map.sq`).
 fn is_mod_stage_file(key: &str) -> bool {
     key.strip_prefix("stages/")
         .and_then(|rest| rest.split_once('/'))
         .is_some_and(|(name, file)| {
-            !name.is_empty() && !name.contains('/') && ["cdat00c", "localdat"].contains(&file)
+            !name.is_empty()
+                && !name.contains('/')
+                && ["cdat00c", "localdat", "map.sq"].contains(&file)
         })
 }
 
@@ -91,6 +93,7 @@ mod tests {
             "files/b/textinfo",
             "stages/flat/cdat00c",
             "stages/flat/localdat",
+            "stages/flat/map.sq",
             "programs/data.bin",
             "programs/joins.toml",
         ] {

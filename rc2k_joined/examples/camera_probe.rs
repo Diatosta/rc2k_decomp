@@ -42,8 +42,8 @@ fn main() {
         programs: a[1].clone(),
     };
     let every: usize = a.get(3).and_then(|v| v.parse().ok()).unwrap_or(50);
-    let (places, direction) = doc_entries::stages_of(&a[2]).unwrap();
-    let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+    let (places, direction) = doc_entries::legacy_stages_of(&a[2]).unwrap();
+    let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
     for line in built.report.lines().iter().filter(|l| l.contains("camera")) {
         println!("{line}");
     }

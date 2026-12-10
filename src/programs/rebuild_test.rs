@@ -65,10 +65,7 @@ fn the_second_phase_keeps_the_first_phases_numbers_and_is_measured() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(41);
-    let stages = [StageInput {
-        place: stage,
-        backwards: false,
-    }];
+    let stages = [StageInput::game(stage, false)];
     let editor = |base: Option<&[u8]>, entries: &[EntryInput]| {
         course_builder_input_for(
             1,

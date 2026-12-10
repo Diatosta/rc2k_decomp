@@ -354,23 +354,15 @@ impl StageTables {
             return Ok(None);
         };
         let backwards_all = drive.follows_set && self.direction_of(record, group) == 1;
-        let stages = drive
-            .stages
-            .iter()
-            .map(|stage| {
-                let rc2k_core::mods::rally::Place::Game { course, .. } = stage.place else {
-                    return None;
-                };
-                Some(rc2k_core::programs::output::StageInput {
-                    place: course,
-                    backwards: backwards_all
-                        || (!drive.follows_set && stage.direction == Direction::Reverse),
-                })
-            })
-            .collect::<Option<Vec<_>>>();
-        let Some(stages) = stages else {
-            return Ok(None);
-        };
+        let stages = mod_rally.rally.stage_inputs(n, backwards_all);
+        let document = rally
+            .document_base(&mod_rally.rally.id.mod_id, n)
+            .map(|base| {
+                rc2k_core::mods::drive_documents::target(
+                    &base,
+                    stages.first().is_some_and(|s| s.backwards),
+                )
+            });
         // The rules read the settings of the mod the rally is in.
         let values = crate::mods::resolved_settings(mod_rally.rally.id.mod_id.as_str())
             .ok_or_else(|| {
@@ -396,6 +388,7 @@ impl StageTables {
             mod_id: drive.course.mod_id.as_str().to_owned(),
             args: drive.course.args.clone(),
             stages,
+            document,
             expect: None,
             rules,
             editor: None,
@@ -478,13 +471,15 @@ mod tests {
         let rally = Rally {
             id: "t".into(),
             name: "T".into(),
-            stages: std::array::from_fn(|n| Stage {
-                place: rc2k_core::mods::rally::Place::Game {
-                    course: COURSES[n],
-                    track: n as u32,
-                },
-                direction: directions[n],
-            }),
+            stages: (0..STAGES)
+                .map(|n| Stage {
+                    place: rc2k_core::mods::rally::Place::Game {
+                        course: COURSES[n],
+                        track: n as u32,
+                    },
+                    direction: directions[n],
+                })
+                .collect(),
             course: None,
             description: None,
             drives: Vec::new(),
@@ -501,6 +496,7 @@ mod tests {
                     direction: directions[n],
                     mod_stage: None,
                 }),
+                course_stages: Vec::new(),
                 rally,
             },
         )
@@ -535,6 +531,27 @@ mod tests {
                     direction: Direction::Forward,
                     mod_stage: None,
                 }),
+                course_stages: rally
+                    .drives
+                    .iter()
+                    .map(|d| {
+                        d.stages
+                            .iter()
+                            .map(|s| match s.place {
+                                rc2k_core::mods::rally::Place::Game { track, .. } => {
+                                    crate::mods::RallyStage {
+                                        track,
+                                        direction: Direction::Forward,
+                                        mod_stage: None,
+                                    }
+                                }
+                                rc2k_core::mods::rally::Place::Mod(_) => {
+                                    unreachable!("the game's stages")
+                                }
+                            })
+                            .collect()
+                    })
+                    .collect(),
                 rally,
             },
         )

@@ -73,7 +73,10 @@ mod tests {
     fn twelve_places_of_one_corner_each_make_one_group_of_twelve() {
         let places: Vec<Vec<CornerAt>> = (0..12).map(|i| vec![(i + 1, i % 4)]).collect();
         let groups = merge_places(&places);
-        assert_eq!(groups, vec![places.into_iter().flatten().collect::<Vec<_>>()]);
+        assert_eq!(
+            groups,
+            vec![places.into_iter().flatten().collect::<Vec<_>>()]
+        );
     }
 
     #[test]

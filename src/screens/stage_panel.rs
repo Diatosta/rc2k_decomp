@@ -250,10 +250,8 @@ fn drive_page(
     let durations = o.menus.lists.read().durations;
     let mut figures = Vec::new();
     let mut names = Vec::new();
-    for stage in view.stages {
-        let rc2k_core::mods::rally::Place::Game { track, .. } = stage.place else {
-            return Err(BadInput("a drive of a stage that is not the game's").into());
-        };
+    for stage in table.rally.course_stages.get(place).into_iter().flatten() {
+        let track = stage.track;
         let entry = stages
             .trak_pak
             .tracks

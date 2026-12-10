@@ -326,7 +326,7 @@ fn choose<'a>(
                     (
                         f.id.clone(),
                         format!(
-                            "rallies/{}.toml: stage {place}: the stage {named} is not in a mod in force",
+                            "rallies/{}.toml: {place}: the stage {named} is not in a mod in force",
                             rally.id
                         ),
                     )
@@ -1415,8 +1415,35 @@ pub struct ModRally {
     /// under.
     pub fingerprint: Fingerprint,
     pub rally: rc2k_core::mods::rally::Rally,
-    /// Each stage as it is driven.
+    /// Each stage as it is driven (the six the menus list).
     pub stages: [RallyStage; STAGES],
+    /// For a rally whose courses a program builds: each course's stages as they are driven, a
+    /// rally of drives' drives in order, a rally with a course program's one course. Empty for any
+    /// other rally.
+    pub course_stages: Vec<Vec<RallyStage>>,
+}
+
+impl ModRally {
+    /// The stages the program that builds the rally's course `drive` is given: each stage of the
+    /// course with its way (`backwards_all` for a drive of a rally of drives, whose stage set
+    /// decides the way; a rally with a course program goes the ways its stages say).
+    pub fn stage_inputs(
+        &self,
+        drive: usize,
+        backwards_all: bool,
+    ) -> Vec<rc2k_core::programs::output::StageInput> {
+        let follows_set = self.rally.follows_set();
+        self.course_stages
+            .get(drive)
+            .into_iter()
+            .flatten()
+            .map(|stage| rc2k_core::programs::output::StageInput {
+                place: rc2k_core::mods::rally::COURSES[stage.track as usize],
+                backwards: backwards_all || (!follows_set && stage.direction == Direction::Reverse),
+                mod_stage: stage.mod_stage.as_ref().map(|found| found.def.id.clone()),
+            })
+            .collect()
+    }
 }
 
 /// The rallies of the mods in force in the menus, in the mods' order and each mod's rallies by name: the
@@ -1427,6 +1454,37 @@ pub fn rallies() -> Vec<ModRally> {
         return Vec::new();
     };
     rallies_of(&s.folders, &s.menus, &s.menu_values)
+}
+
+/// A document of a drive of a rally in force.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DriveDocumentOf {
+    /// The rally the drive is of.
+    pub rally: ModRally,
+    pub document: rc2k_core::mods::drive_documents::DriveDocument,
+}
+
+/// The documents of the drives of the rallies in force in the menus whose course the course
+/// builder of mod `program_mod` builds, in the rallies' order. The one source of what a mode of the
+/// mod can be opened on.
+pub fn drive_documents(program_mod: &str) -> Vec<DriveDocumentOf> {
+    let Ok(program_mod) = rc2k_core::mods::id::ModId::new(program_mod) else {
+        return Vec::new();
+    };
+    rallies()
+        .into_iter()
+        .flat_map(|rally| {
+            rally
+                .rally
+                .drive_documents(&rally.id.mod_id, &program_mod)
+                .into_iter()
+                .map(|document| DriveDocumentOf {
+                    rally: rally.clone(),
+                    document,
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// Whether the mod changes how the game's own stages and cars play (`play_set`).
@@ -1475,15 +1533,8 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             let (stages, set) = (&stages, &set);
-            accepted.rallies.iter().map(move |rally| ModRally {
-                id: rally.content_id(&accepted.manifest.id),
-                fingerprint: set.rally_fingerprint(
-                    &accepted.manifest.id,
-                    race_fingerprint_in(accepted, values),
-                ),
-                rally: rally.clone(),
-                stages: std::array::from_fn(|n| {
-                    let stage = &rally.stages[n];
+            accepted.rallies.iter().map(move |rally| {
+                let resolve = |stage: &rc2k_core::mods::rally::Stage| {
                     let (track, mod_stage) = match &stage.place {
                         Place::Game { track, .. } => (*track, None),
                         Place::Mod(named) => {
@@ -1499,7 +1550,28 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
                         direction: stage.direction,
                         mod_stage,
                     }
-                }),
+                };
+                // The menus' six stages: a rally with a course program of fewer stages repeats
+                // its last (only its first is shown).
+                let last = rally.stages.len() - 1;
+                ModRally {
+                    id: rally.content_id(&accepted.manifest.id),
+                    fingerprint: set.rally_fingerprint(
+                        &accepted.manifest.id,
+                        race_fingerprint_in(accepted, values),
+                    ),
+                    rally: rally.clone(),
+                    stages: std::array::from_fn(|n| resolve(&rally.stages[n.min(last)])),
+                    course_stages: if rally.drives.is_empty() && rally.course.is_none() {
+                        Vec::new()
+                    } else {
+                        rally
+                            .stage_lists()
+                            .into_iter()
+                            .map(|(_, list)| list.iter().map(&resolve).collect())
+                            .collect()
+                    },
+                }
             })
         })
         .collect()

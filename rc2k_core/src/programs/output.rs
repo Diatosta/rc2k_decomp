@@ -43,11 +43,38 @@ const MOST_OBJECT_SLOTS: u32 = 256;
 const MOST_OBJECT_KIND: u32 = 9999;
 
 /// A stage of the rally the program is asked to build.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageInput {
-    /// The game's course number, or the mod stage's number.
+    /// The game's course number; for a stage of a mod, the game's stage it is driven as.
     pub place: u32,
     pub backwards: bool,
+    /// The folder name of the stage, for a stage of a mod (`stages/<name>/`).
+    pub mod_stage: Option<String>,
+}
+
+impl StageInput {
+    /// A stage of the game.
+    pub fn game(place: u32, backwards: bool) -> Self {
+        Self {
+            place,
+            backwards,
+            mod_stage: None,
+        }
+    }
+
+    /// The record `IN_STAGE` holds for it (also what a replay's record keeps).
+    pub fn write(&self, into: &mut Vec<u8>) -> Result<(), Refusal> {
+        into.extend_from_slice(&self.place.to_le_bytes());
+        into.push(u8::from(self.backwards));
+        if let Some(name) = &self.mod_stage {
+            let len = u8::try_from(name.len()).map_err(|_| {
+                Refusal::new(format!("has a stage named {name:?}, which is too long"))
+            })?;
+            into.push(len);
+            into.extend_from_slice(name.as_bytes());
+        }
+        Ok(())
+    }
 }
 
 /// A setting's value as the program is given it (only those it declared).
@@ -106,7 +133,19 @@ pub fn course_builder_input_for(
     settings: &[SettingInput],
     editor: Option<&EditorInput<'_>>,
 ) -> Result<Vec<u8>, Refusal> {
-    input_block(revision, stages, settings, editor, false)
+    input_block(revision, stages, settings, None, editor, false)
+}
+
+/// `course_builder_input_for` for a race on a drive that keeps its hand work in the document
+/// `document` (`tags::course_builder::IN_DOCUMENT`).
+pub fn course_builder_input_documented(
+    revision: u32,
+    stages: &[StageInput],
+    settings: &[SettingInput],
+    document: Option<&str>,
+    editor: Option<&EditorInput<'_>>,
+) -> Result<Vec<u8>, Refusal> {
+    input_block(revision, stages, settings, document, editor, false)
 }
 
 /// A race's input block that asks the program for the plan of its build instead of the course (the
@@ -115,23 +154,31 @@ pub fn course_builder_plan_input(
     revision: u32,
     stages: &[StageInput],
     settings: &[SettingInput],
+    document: Option<&str>,
 ) -> Result<Vec<u8>, Refusal> {
-    input_block(revision, stages, settings, None, true)
+    input_block(revision, stages, settings, document, None, true)
 }
 
 fn input_block(
     revision: u32,
     stages: &[StageInput],
     settings: &[SettingInput],
+    document: Option<&str>,
     editor: Option<&EditorInput<'_>>,
     plan: bool,
 ) -> Result<Vec<u8>, Refusal> {
     let mut block = BlockWriter::new();
     block.record_u32(tag::IN_REVISION, revision);
     for stage in stages {
-        let mut data = stage.place.to_le_bytes().to_vec();
-        data.push(u8::from(stage.backwards));
+        let mut data = Vec::new();
+        stage.write(&mut data)?;
         block.record(tag::IN_STAGE, &data).map_err(too_long)?;
+    }
+    if let Some(document) = document {
+        super::editor::registration::check_target(document)?;
+        block
+            .record(tag::IN_DOCUMENT, document.as_bytes())
+            .map_err(too_long)?;
     }
     for setting in settings {
         if setting.name.len() > MAX_SETTING_NAME || !setting.name.is_ascii() {
@@ -869,10 +916,7 @@ mod tests {
     #[test]
     fn the_editors_records_are_written_and_read_back_by_the_programs_side() {
         use rc2k_program::editor::build_in::{EditorBuildIn, EntryIn};
-        let stages = [StageInput {
-            place: 41,
-            backwards: false,
-        }];
+        let stages = [StageInput::game(41, false)];
         let entries = [EntryInput {
             phase: 1,
             kind: 3,
@@ -975,16 +1019,7 @@ mod tests {
 
     #[test]
     fn the_input_block_holds_the_stages_and_settings() {
-        let stages = [
-            StageInput {
-                place: 41,
-                backwards: false,
-            },
-            StageInput {
-                place: 7,
-                backwards: true,
-            },
-        ];
+        let stages = [StageInput::game(41, false), StageInput::game(7, true)];
         let settings = [SettingInput {
             name: "tyres".into(),
             kind: tag::SETTING_CHOICE,
@@ -1018,13 +1053,7 @@ mod tests {
         assert!(course_builder_input(1, &[], &[setting("é", 0)]).is_err());
         assert!(course_builder_input(1, &[], &[setting("a", 3)]).is_err());
         assert!(course_builder_input(1, &[], &[setting(&"n".repeat(255), 1)]).is_ok());
-        let many = vec![
-            StageInput {
-                place: 1,
-                backwards: false
-            };
-            MAX_INPUT_BYTES / 11 + 1
-        ];
+        let many = vec![StageInput::game(1, false); MAX_INPUT_BYTES / 11 + 1];
         assert!(
             course_builder_input(1, &many, &[])
                 .unwrap_err()
@@ -1277,10 +1306,7 @@ mod tests {
         std::fs::write(format!("{dir}/result"), block(&good())).unwrap();
         let input = course_builder_input(
             1,
-            &[StageInput {
-                place: 41,
-                backwards: false,
-            }],
+            &[StageInput::game(41, false)],
             &[SettingInput {
                 name: "tyres".into(),
                 kind: 2,

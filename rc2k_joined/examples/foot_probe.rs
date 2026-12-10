@@ -42,8 +42,8 @@ fn main() {
         programs: a[1].clone(),
     };
     let target = a.get(2).map_or("wales_fwd", String::as_str);
-    let (places, direction) = doc_entries::stages_of(target).unwrap();
-    let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+    let (places, direction) = doc_entries::legacy_stages_of(target).unwrap();
+    let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
     let image = CourseImage::parse(&built.course.file()).unwrap();
     let made = |n: usize| {
         built

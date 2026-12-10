@@ -44,12 +44,12 @@ fn main() {
         programs: a[1].clone(),
     };
     let only = a.get(2).filter(|t| !t.is_empty());
-    for target in doc_entries::targets() {
+    for target in doc_entries::legacy_targets() {
         if only.is_some_and(|t| *t != target) {
             continue;
         }
-        let (places, direction) = doc_entries::stages_of(&target).unwrap();
-        let built = program::build(&mut files, &Request { places, direction }, "").unwrap();
+        let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+        let built = program::build(&mut files, &Request::game(places, direction), "").unwrap();
         let image = CourseImage::parse(&built.course.file()).unwrap();
         let all: Vec<usize> = (0..image.faces.len()).collect();
         let gaps = inspect::gaps(&image, (0.0, 0.0), 1.0e9, &all);
