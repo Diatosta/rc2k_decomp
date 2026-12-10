@@ -824,9 +824,12 @@ mod tests {
         let flipped = uv(ROTATED | FLIPPED, rotation(0, one));
         assert_eq!(flipped[3], 0x8_0000);
         // Half a turn along a diagonal: 45 degrees gives the right 0.7071 of x plus of z.
-        let diagonal = ((ROTATION_ONE as f64) * 0.707_106_781).round() as i32;
+        let diagonal = ((ROTATION_ONE as f64) * std::f64::consts::FRAC_1_SQRT_2).round() as i32;
         let turned = uv(ROTATED, rotation(diagonal, diagonal));
-        assert_eq!(turned[2], (0x8_0000_i64 * i64::from(diagonal) >> 14) as u32);
+        assert_eq!(
+            turned[2],
+            ((0x8_0000_i64 * i64::from(diagonal)) >> 14) as u32
+        );
     }
 
     #[test]

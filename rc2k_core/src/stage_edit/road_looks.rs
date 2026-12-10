@@ -514,18 +514,14 @@ mod tests {
     fn a_pictures_turn_is_told_in_whole_degrees_and_keeps_its_handedness() {
         for degrees in [0.0f64, 17.0, 90.0, 133.0, 271.0, 359.0] {
             let a = degrees.to_radians();
-            let (right, down) = ([a.cos(), a.sin()], [-a.sin(), a.cos()]);
+            let (cos, sin) = (portable::cos(a), portable::sin(a));
+            let (right, down) = ([cos, sin], [-sin, cos]);
             let angle = PictureAngle::of(right, down);
             assert!(!angle.flipped);
             let got = angle.right();
-            assert!(
-                (got[0] * right[0] + got[1] * right[1])
-                    .clamp(-1.0, 1.0)
-                    .acos()
-                    .to_degrees()
-                    < 0.6
-            );
-            let mirrored = PictureAngle::of(right, [down[0] * -1.0, down[1] * -1.0]);
+            // Within 0.6 degrees: the cosine of that is 0.99995.
+            assert!(got[0] * right[0] + got[1] * right[1] > 0.999_94);
+            let mirrored = PictureAngle::of(right, [-down[0], -down[1]]);
             assert!(mirrored.flipped);
             assert_eq!(mirrored.degrees, angle.degrees);
         }
