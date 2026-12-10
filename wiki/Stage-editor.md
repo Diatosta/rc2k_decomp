@@ -253,11 +253,12 @@ a stage of the mod as `its folder name: its name` (`line-stage: Line Stage`) and
 - **Reorder.** Drag a slot onto another to swap them, or use the slot's **up** and **down** buttons.
 - **Direction.** Each slot has a **forward / reverse** button: the stage is driven that way in the simulation (a stage of a rally of six
   stages has its own direction, as `direction` in the [rally file](Mod-rallies-and-cars)).
+- **Arcade level.** Three fields under the name set the rivals of the rally's arcade level: **Rivals** (1 to 89), and the **pace of the first** and **of the last** computer driver on the grid (0.5 to 1.0, the last not above the first; the pair is set together). Blank is the game's level of the rally of the first stage, as before; a value outside its limit is shown in red with the reason, and the rally cannot be saved until it is put right. They are the `[arcade]` table of the [rally file](Mod-rallies-and-cars#arcade-the-rivals-of-the-arcade-level).
 - **Remove** takes a stage out (the ones after it move up). **Delete the rally** asks first.
 - **Save the rally** writes `rallies/<id>.toml` in the mod (made, with its manifest, when it is not there; a mod the editor did not make
   is asked about first, as the stage's Save does), whole or not at all. Before it, the text is read by the game's own rally reader, so
   the editor never writes a rally the game refuses (it has no count rule of its own: how few stages a rally may have is the game's reader's); the reader's reason is shown in red and the button greys out: a count the reader refuses
-  (for example `a rally has 6 stages; this one has 5`), a name the menus cannot draw, a stage of the mod that is not saved in it yet, a stage of another mod that is not on.
+  (for example `a rally has 1 to 6 stages; this one has 0`), a name the menus cannot draw, a stage of the mod that is not saved in it yet, a stage of another mod that is not on.
   The game sees the file when the editor is closed.
 
 A rally built by a course program or made of drives (the connected rally, say) is the mod author's: it is listed but not changed here.

@@ -516,6 +516,7 @@ mod tests {
             course: None,
             description: None,
             drives: Vec::new(),
+            arcade: Default::default(),
         };
         let mod_id = ModId::new("m").unwrap();
         build(

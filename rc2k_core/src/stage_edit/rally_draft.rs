@@ -21,6 +21,8 @@ pub struct Draft {
     pub id: String,
     pub name: String,
     pub slots: Vec<Stage>,
+    /// What the rally sets of its arcade level's rivals.
+    pub arcade: crate::mods::rally::ArcadeRivals,
 }
 
 impl Draft {
@@ -30,6 +32,7 @@ impl Draft {
             id: id.to_owned(),
             name: name.to_owned(),
             slots: Vec::new(),
+            arcade: Default::default(),
         }
     }
 
@@ -43,6 +46,7 @@ impl Draft {
         }
         let mut draft = Draft::new(&rally.id, &rally.name);
         draft.slots = rally.stages.iter().take(STAGES).cloned().collect();
+        draft.arcade = rally.arcade;
         Ok(draft)
     }
 
@@ -137,6 +141,7 @@ impl Draft {
                 text.push_str("direction = \"reverse\"\n");
             }
         }
+        text.push_str(&self.arcade.text());
         text
     }
 
@@ -303,12 +308,11 @@ mod tests {
     #[test]
     fn fewer_than_six_stages_are_refused_with_the_readers_words() {
         let mut d = six();
-        d.remove(5);
+        for _ in 0..6 {
+            d.remove(0);
+        }
         let why = d.file(&mod_id(), &[]).unwrap_err();
-        assert!(
-            why.contains("a rally has 6 stages; this one has 5"),
-            "{why}"
-        );
+        assert!(why.contains("1 to 6 stages"), "{why}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::foreign_mod::{Resume, held_back};
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::{DragDropTargetFlags, StyleColor, Ui};
 use rc2k_core::mods::id::{ContentId, ModId};
+use rc2k_core::mods::rally::ArcadeRivals;
 use rc2k_core::mods::rally::{Direction, ENDING, Place, Rally, STAGES};
 use rc2k_core::stage_edit::rally_draft::{
     Draft, filter, game_stages, label, new_rally_problem, suggest_id,
@@ -48,6 +49,8 @@ struct Open {
     existed: bool,
     /// What was last saved or read: the rally is changed when the draft differs.
     saved: Draft,
+    /// The rivals' fields as typed (rivals, pace of the first, pace of the last).
+    arcade_text: [String; 3],
 }
 
 /// What a question put to the player is about, resumed when it is answered yes.
@@ -255,6 +258,7 @@ fn list(ui: &Ui, editor: &mut Editor) {
         editor.rallies.filter.clear();
         editor.rallies.draft = Some(Open {
             saved: draft.clone(),
+            arcade_text: draft.arcade.fields(),
             draft,
             existed: true,
         });
@@ -294,6 +298,7 @@ fn list(ui: &Ui, editor: &mut Editor) {
             saved: Draft::new("", ""),
             draft,
             existed: false,
+            arcade_text: Default::default(),
         });
         editor.rallies.new_name.clear();
         editor.rallies.new_id.clear();
@@ -330,6 +335,34 @@ fn rally(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     ui.input_text("##open_name", &mut open.draft.name)
         .hint("name")
         .build();
+    // The arcade level's rivals: blank is the game's level of the rally of the first stage.
+    ui.text_disabled("Arcade level (blank: the game's level of the first stage's rally)");
+    let size = ui.current_font_size();
+    for (k, (label, hint)) in [
+        ("Rivals##arcade_rivals", "1 to 89"),
+        ("Pace of the first##arcade_first", "0.5 to 1"),
+        ("Pace of the last##arcade_last", "0.5 to 1"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ui.set_next_item_width(size * 6.0);
+        ui.input_text(label, &mut open.arcade_text[k])
+            .hint(hint)
+            .build();
+        open.arcade_text[k].truncate(8);
+    }
+    let arcade_problem = match ArcadeRivals::from_fields(&open.arcade_text) {
+        Ok(now) => {
+            open.draft.arcade = now;
+            None
+        }
+        Err(why) => Some(why),
+    };
+    if let Some(why) = &arcade_problem {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(PROBLEM, why);
+    }
     ui.separator();
     let mut act = None;
     // The stages, and one row more, to add a stage at the end, while there is room.
@@ -474,7 +507,10 @@ fn rally(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     }
     ui.separator();
     let held = stages.held();
-    let checked = open.draft.file(&mod_id, &held);
+    let checked = match arcade_problem {
+        Some(why) => Err(why),
+        None => open.draft.file(&mod_id, &held),
+    };
     if let Err(why) = &checked {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_colored(PROBLEM, format!("not savable: {why}"));
