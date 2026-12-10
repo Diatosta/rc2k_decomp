@@ -261,7 +261,7 @@ a rally. A rally has exactly six stages. All the messages begin `rallies/<id>.to
 | `the rally's name: <id message>` | The file's name is not a valid content name. |
 | `<TOML message>` | Not valid TOML, a key missing (`name`) or unknown. |
 | `` `name` is empty ``, `` `name` is longer than 28 characters ``, `` `name` holds a character the game's menus cannot draw (plain ASCII only) `` | The `name` rules, as for a stage. |
-| `a rally has 6 stages; this one has <n>` | Count the `[[stage]]` tables: six. |
+| `a rally has 1 to 6 stages; this one has <n>` | Count the `[[stage]]` tables: one to six. |
 | `` stage <n>: it has either `course` (a stage of the game) or `stage` (a stage of a mod), not both and not neither `` | One of the two on each stage. |
 | `stage <n>: course <c> is not one of the game's 36 stages` | The number is not a stage of the game. |
 | `` stage <n>: the stage `<name>`: <id message> `` | The name of a mod's stage is not a valid content name. |

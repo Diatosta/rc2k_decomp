@@ -16,7 +16,7 @@ belong to the mod's fingerprint (see [Mod folder](Mod-folder)); where they show 
 - A mod's rallies are listed in the order of their file names. The mods' own order puts the rallies of one mod
   after those of the mods before it.
 - A file the game cannot run refuses the whole mod. The reason names the file, e.g.
-  `rallies/tour.toml: a rally has 6 stages; this one has 5` (see [Mod refusals](Mod-refusals)).
+  `rallies/tour.toml: a rally has 1 to 6 stages; this one has 7` (see [Mod refusals](Mod-refusals)).
 - A key the reader does not know is refused: the reason is the first line of the TOML reader's message, e.g.
   ``rallies/tour.toml: unknown field `speed`, expected one of ...``. A key that is needed and missing is refused the
   same way (``missing field `name` ``).
@@ -27,7 +27,7 @@ A rally has one of three forms. They exclude each other.
 
 | Form | Keys | Menus show |
 | --- | --- | --- |
-| Six stages | `name`, six `[[stage]]` | six stages, as a game rally |
+| One to six stages | `name`, one to six `[[stage]]` | as many stages as the file lists (six, as a game rally; one, a single stage) |
 | One drive | `name`, optional `description`, `[course]`, 2 to 64 `[[stage]]` | one stage: the course a program builds |
 | Six drives | `name`, six `[[drive]]`, each with 2 to 64 `[[drive.stage]]` | six stages, each a course a program builds |
 
@@ -40,7 +40,7 @@ A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is r
 | --- | --- |
 | `name` | needed; 1 to 28 characters after trimming; plain ASCII, no control characters |
 | `description` | only with `[course]`; 1 to 400 characters after trimming; no control character but a new line |
-| `[[stage]]` | exactly six, in the order driven; 2 to 64 for a rally with a `[course]` |
+| `[[stage]]` | 1 to 6, in the order driven (a stage may come again, even straight after itself); 2 to 64 for a rally with a `[course]` |
 | `[course]` | a program that builds the course from the stages (one drive) |
 | `[[drive]]` | exactly six, in the order the simulation drives them |
 
@@ -51,7 +51,7 @@ Refusals, quoted:
 - `` `description` is for a rally with a course program (the others show their stages' own) ``
 - `` `description` is empty ``, `` `description` is longer than 400 characters ``,
   `` `description` holds a control character ``
-- `a rally has 6 stages; this one has N`
+- `a rally has 1 to 6 stages; this one has N` (none, or more than six)
 - `a course is built from 2 to 64 stages; this one has N` (a `[course]` rally, or `drive 3: ` before it for a drive)
 
 ### Keys of a `[[stage]]`
@@ -251,6 +251,37 @@ course = 52
 
 [[stage]]
 course = 23
+```
+
+**A rally of one stage, and one of three.** A rally need not have six stages: it has as many as its file lists, 1 to 6.
+The menus count them ("stage 1/1", "stage 2/3"), the rally ends after its last stage, and its results, positions and
+records are over the stages it has. In the arcade its last stage is raced like the sixth of a level of the game's: the
+player can climb the whole field to the first place in it. Mod `my_rallies`, files `rallies/single.toml` and
+`rallies/three.toml`.
+
+<!-- example: rally mod=my_rallies id=single -->
+
+```toml
+name = "Single Stage"
+
+[[stage]]
+course = 41
+```
+
+<!-- example: rally mod=my_rallies id=three -->
+
+```toml
+name = "Three Stages"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 66
+direction = "reverse"
+
+[[stage]]
+course = 31
 ```
 
 **A stage of the mod, a stage of another mod and four of the game.** Mod `mixed_tour`, file `rallies/mixed.toml`. The

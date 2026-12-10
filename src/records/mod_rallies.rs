@@ -302,6 +302,20 @@ impl StageTables {
         }
     }
 
+    /// Whether arcade level `level` is a mod's whose course a program builds (a drive of a rally of
+    /// drives, or the one drive of a rally with a course program).
+    pub fn is_course_level(&self, level: u32) -> bool {
+        match self.level_table(level) {
+            Ok(RecordTable::ModDrive(..)) => true,
+            Ok(table) => table.mod_rally().is_some_and(|k| {
+                self.mod_rallies()
+                    .get(k)
+                    .is_some_and(|t| t.rally.rally.course.is_some())
+            }),
+            Err(_) => false,
+        }
+    }
+
     /// The best-times slot of the game's own stage whose map and pictures best-times slot
     /// `slot` shows: a mod rally's stage shows its original stage's; a slot of the game's is
     /// its own.
@@ -430,11 +444,9 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         // A rally of one drive is shown as its first stage's row, the rest are not rows.
         if n < stage_count {
             rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
-            // A stage of a rally of drives is numbered by its place in the rally, not by its first
-            // stage's place in the game's.
-            if rally.rally.follows_set() {
-                rows[1 + n][NUMBER_WORD] = n as u32 + 1;
-            }
+            // A stage is numbered by its place in the mod's rally (the heading's "2/3"), not by
+            // its original stage's place in the game's rally.
+            rows[1 + n][NUMBER_WORD] = n as u32 + 1;
         }
     }
     let mut table = ModRallyTable {

@@ -3,7 +3,7 @@
 //! ```toml
 //! name = "Grand Tour"          # what the stage choice shows
 //!
-//! [[stage]]                    # exactly six, in the order they are driven
+//! [[stage]]                    # one to six, in the order they are driven
 //! course = 41                  # the stage's number in the game's files (level41)
 //! direction = "forward"        # or "reverse"; forward when left out (`reversed = true` says the same)
 //!
@@ -61,8 +61,11 @@ use rc2k_program::kind::Kind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-/// The stages of a rally.
+/// The stages of a rally of the game's, and the most a rally of a mod has (the menus, the tables
+/// of times and the arcade have room for six).
 pub const STAGES: usize = 6;
+/// The fewest stages a rally of a mod's own stages has (`stage_count_problem`).
+pub const LEAST_STAGES: usize = 1;
 /// The stages the menus show of a rally that names a course program: the course is one drive
 /// (the rally's `[[stage]]`s are what the program builds it from), a single stage of its level.
 pub const COURSE_STAGES: usize = 1;
@@ -70,6 +73,14 @@ pub const COURSE_STAGES: usize = 1;
 /// `[[stage]]`s, a drive's): the builder's inputs and the places of a route have room for this many.
 pub const LEAST_COURSE_STAGES: usize = 2;
 pub const MOST_COURSE_STAGES: usize = 64;
+/// Why `count` is not the number of stages a rally of a mod's own stages (no course program, no
+/// drives) may have, in words; none when it is `LEAST_STAGES` to `STAGES`. The one rule of how long
+/// such a rally is: the reader, the stage editor's rally window and the menus all follow it.
+pub fn stage_count_problem(count: usize) -> Option<String> {
+    (!(LEAST_STAGES..=STAGES).contains(&count))
+        .then(|| format!("a rally has {LEAST_STAGES} to {STAGES} stages; this one has {count}"))
+}
+
 /// The longest name (what the stage choice's title has room for), in characters.
 pub const MOST_NAME_LEN: usize = 28;
 /// The longest description of a rally of one drive, in characters (what the stage page has room
@@ -308,7 +319,7 @@ pub struct Rally {
     /// The file's name without its ending: the rally's name inside its mod.
     pub id: String,
     pub name: String,
-    /// The stages the rally lists: its own six, for a rally with a course program the stages that
+    /// The stages the rally lists: its own (one to six), for a rally with a course program the stages that
     /// course is built from (`LEAST_COURSE_STAGES` to `MOST_COURSE_STAGES`), or for a rally of
     /// drives the first stage of each drive (the stage whose record, map and pictures the menus
     /// show for it).
@@ -505,7 +516,7 @@ pub fn id_of_key(key: &str) -> Option<&str> {
 /// How many stages a list of `[[stage]]`s must have.
 #[derive(Clone, Copy)]
 enum Count {
-    /// A rally's own: exactly `STAGES`.
+    /// A rally's own: `LEAST_STAGES` to `STAGES`.
     Rally,
     /// The stages a program builds a course from: `LEAST_COURSE_STAGES` to `MOST_COURSE_STAGES`.
     Course,
@@ -522,10 +533,10 @@ fn read_stages(
     count: Count,
 ) -> Result<Vec<Stage>, String> {
     match count {
-        Count::Rally if raw.len() != STAGES => {
+        Count::Rally if stage_count_problem(raw.len()).is_some() => {
             return Err(format!(
-                "{scope}a rally has {STAGES} stages; this one has {}",
-                raw.len()
+                "{scope}{}",
+                stage_count_problem(raw.len()).unwrap_or_default()
             ));
         }
         Count::Course if !(LEAST_COURSE_STAGES..=MOST_COURSE_STAGES).contains(&raw.len()) => {
@@ -771,13 +782,13 @@ impl Rally {
         })
     }
 
-    /// How many stages the menus show of the rally: six, or one drive for a rally whose course a
-    /// program builds (a rally of drives shows its six).
+    /// How many stages the menus show of the rally: its own (one to six), or one drive for a rally
+    /// whose course a program builds (a rally of drives shows its six).
     pub fn menu_stages(&self) -> usize {
         if self.course.is_some() {
             COURSE_STAGES
         } else {
-            STAGES
+            self.stages.len()
         }
     }
 
@@ -889,10 +900,10 @@ mod tests {
             (with("Grand Tour", &"x".repeat(MOST_NAME_LEN + 1)), "longer"),
             (with("Grand Tour", "Gr\u{e4}nd"), "ASCII"),
             (with("name", "label"), "label"),
-            (GOOD.replacen("[[stage]]\ncourse = 21\n", "", 1), "has 5"),
             (format!("{GOOD}[[stage]]\ncourse = 21\n"), "has 7"),
             (with("course = 41", "course = 41\nspeed = 3"), "speed"),
             ("name = \"x\"".to_owned(), "has 0"),
+            ("name = \"x\"".to_owned(), "a rally has 1 to 6 stages"),
         ];
         for (text, want) in cases {
             let e = Rally::parse(&modid(), "grand", &text).unwrap_err();
@@ -900,6 +911,40 @@ mod tests {
         }
         let e = Rally::parse(&modid(), "Grand", GOOD).unwrap_err();
         assert!(e.contains("rally's name"), "{e}");
+    }
+
+    #[test]
+    fn a_rally_of_its_own_stages_has_one_to_six_and_the_menus_show_that_many() {
+        let rally = |count: usize| {
+            let mut text = String::from("name = \"Short\"\n");
+            for k in 0..count {
+                text.push_str(&format!(
+                    "[[stage]]\ncourse = {}\n",
+                    COURSES[k % COURSES.len()]
+                ));
+            }
+            text
+        };
+        for count in 1..=STAGES {
+            let r = Rally::parse(&modid(), "short", &rally(count)).unwrap();
+            assert_eq!((r.stages.len(), r.menu_stages()), (count, count));
+            assert_eq!(stage_count_problem(count), None);
+        }
+        for count in [0, STAGES + 1, 40] {
+            let why = stage_count_problem(count).unwrap();
+            assert_eq!(
+                why,
+                format!("a rally has 1 to 6 stages; this one has {count}")
+            );
+            let e = Rally::parse(&modid(), "short", &rally(count)).unwrap_err();
+            assert!(e.contains(&why), "{e}");
+        }
+        // A stage may come again in a rally of its own stages, even straight after itself.
+        let twice = "name = \"Short\"\n[[stage]]\ncourse = 41\n[[stage]]\ncourse = 41\n";
+        assert_eq!(
+            Rally::parse(&modid(), "short", twice).unwrap().stages.len(),
+            2
+        );
     }
 
     #[test]

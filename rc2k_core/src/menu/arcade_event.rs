@@ -110,6 +110,14 @@ pub const CHEAT: u32 = 1 << 0x12;
 pub(crate) const LAST_LEVEL: u32 = 5;
 pub const STAGES: i32 = 6;
 
+/// How far past a stage's number the race's arcade tables (the best place the player can reach)
+/// are read for a level of `stages` stages: none for a level of six, which is the game's own; a
+/// shorter level's stages count back from the last of six, so that its last stage can climb the
+/// whole field to the first place as the sixth of a level does.
+pub fn table_shift(stages: u32) -> u32 {
+    (STAGES as u32).saturating_sub(stages)
+}
+
 enum At {
     Level,
     Stage,
@@ -274,6 +282,16 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_level_of_fewer_stages_reads_its_tables_back_from_the_last_of_six() {
+        // A level of six is the game's own: each stage is read as itself.
+        assert_eq!(super::table_shift(6), 0);
+        // The last stage of a shorter level is read as the sixth.
+        for stages in 1..=6 {
+            assert_eq!(stages + super::table_shift(stages), 6);
+        }
+    }
+
     use super::*;
     use std::collections::HashMap;
 
