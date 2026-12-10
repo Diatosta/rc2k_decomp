@@ -116,20 +116,43 @@ impl StageTimes {
     /// The times a manifest's `[times]` table sets, checked; the reason when they are not a
     /// stage's.
     pub fn of(raw: Raw) -> Result<StageTimes, String> {
-        if let Some(class) = raw.class {
+        let mut rivals: Vec<RivalTimes> = Vec::new();
+        for r in raw.rival {
+            if rivals.iter().any(|o| o.rival == r.rival) {
+                return Err(format!("rival {} has its times set twice", r.rival));
+            }
+            rivals.push(RivalTimes {
+                rival: r.rival,
+                at: r.at,
+            });
+        }
+        let times = StageTimes {
+            class: raw.class,
+            fastest: raw.fastest,
+            gap: raw.gap,
+            rivals,
+        };
+        times.checked()
+    }
+
+    /// The times in their order and checked: the reason when they are not a stage's (a time out of
+    /// range, times that do not rise along the stage, a rival past the 90, rows of different
+    /// lengths, a `gap` without `fastest`).
+    pub fn checked(mut self) -> Result<StageTimes, String> {
+        if let Some(class) = self.class {
             for (c, &t) in class.iter().enumerate() {
                 if let Some(why) = time_problem(&format!("`class`, class {}", c + 1), t) {
                     return Err(why);
                 }
             }
         }
-        if let Some(fastest) = &raw.fastest
+        if let Some(fastest) = &self.fastest
             && let Some(why) = rising_problem("`fastest`", fastest)
         {
             return Err(why);
         }
-        if let Some(gap) = raw.gap {
-            if raw.fastest.is_none() {
+        if let Some(gap) = self.gap {
+            if self.fastest.is_none() {
                 return Err("`gap` is the step after `fastest`, which is not there".into());
             }
             if !GAP.contains(&gap) {
@@ -140,8 +163,7 @@ impl StageTimes {
                 ));
             }
         }
-        let mut rivals: Vec<RivalTimes> = Vec::new();
-        for r in raw.rival {
+        for r in &self.rivals {
             if r.rival as usize >= RIVALS {
                 return Err(format!(
                     "`rival` {} is past the {RIVALS} rivals (0 to {})",
@@ -149,25 +171,16 @@ impl StageTimes {
                     RIVALS - 1
                 ));
             }
-            if rivals.iter().any(|o| o.rival == r.rival) {
-                return Err(format!("rival {} has its times set twice", r.rival));
-            }
             if let Some(why) = rising_problem(&format!("rival {}'s `at`", r.rival), &r.at) {
                 return Err(why);
             }
-            rivals.push(RivalTimes {
-                rival: r.rival,
-                at: r.at,
-            });
         }
-        rivals.sort_by_key(|r| r.rival);
-        let places = raw
-            .fastest
-            .as_ref()
-            .map(Vec::len)
-            .or_else(|| rivals.first().map(|r| r.at.len()));
-        if let Some(n) = places
-            && let Some(r) = rivals.iter().find(|r| r.at.len() != n)
+        self.rivals.sort_by_key(|r| r.rival);
+        if let Some(pair) = self.rivals.windows(2).find(|p| p[0].rival == p[1].rival) {
+            return Err(format!("rival {} has its times set twice", pair[0].rival));
+        }
+        if let Some(n) = self.places()
+            && let Some(r) = self.rivals.iter().find(|r| r.at.len() != n)
         {
             return Err(format!(
                 "rival {}'s `at` has {} times, the others {n}: every row has one time for each timed place",
@@ -175,12 +188,7 @@ impl StageTimes {
                 r.at.len()
             ));
         }
-        Ok(StageTimes {
-            class: raw.class,
-            fastest: raw.fastest,
-            gap: raw.gap,
-            rivals,
-        })
+        Ok(self)
     }
 
     /// Whether nothing is set.
@@ -251,6 +259,26 @@ pub fn class_times(
         Some(m) => base.map(|t| fit(t, base_hundredths, m)),
         None => base,
     })
+}
+
+/// The fastest rival's time at each timed place of a stage whose fastest finish is `finish`: the
+/// share of the finish time that the place's way along the route (`ways`, in metres, the finish
+/// last) is of the route. Rising, so long as the ways do and `finish` is at least `ways.len()` x
+/// 2 hundredths; the last is `finish`.
+pub fn default_fastest(finish: u32, ways: &[f64]) -> Vec<u32> {
+    let total = ways.last().copied().unwrap_or(0.0);
+    if total <= 0.0 {
+        return vec![finish; ways.len().min(1)];
+    }
+    let mut out: Vec<u32> = ways
+        .iter()
+        .map(|&w| (f64::from(finish) * w / total).round() as u32)
+        .collect();
+    // Never two the same (a place a hundredth after the one before at the least).
+    for k in 1..out.len() {
+        out[k] = out[k].max(out[k - 1] + 1);
+    }
+    out
 }
 
 /// The step between two rivals when none is set: the game's own proportion of its rivals' step
@@ -365,6 +393,18 @@ mod tests {
             why("fastest = [500, 900]\n[[rival]]\nrival = 1\nat = [500]").contains("every row")
         );
         assert!(why("speed = 3").contains("unknown field"));
+    }
+
+    #[test]
+    fn the_fastest_times_follow_the_ways_and_end_at_the_finish() {
+        let at = default_fastest(4727, &[500.0, 1000.0, 1657.0]);
+        assert_eq!(at.len(), 3);
+        assert_eq!(*at.last().unwrap(), 4727);
+        assert!(at.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(at[0], 1426);
+        // Places a hair apart still rise.
+        let close = default_fastest(1000, &[0.0, 0.0, 100.0]);
+        assert!(close.windows(2).all(|w| w[0] < w[1]));
     }
 
     #[test]

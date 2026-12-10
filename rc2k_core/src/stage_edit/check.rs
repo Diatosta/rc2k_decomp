@@ -129,6 +129,38 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
     None
 }
 
+/// What the course's route says of its timing: the timed places after the start (the splits and
+/// the finish, in the order driven) with their way along the route in metres, and the route's
+/// length from the start line to the finish. None for a course with no forward route.
+pub fn timing(image: &CourseImage) -> Option<Vec<f64>> {
+    let chain = route(image, CHAIN);
+    let place = |n: u32| -> Option<[f64; 2]> {
+        let at = dword(&image.faces[n as usize], 4) as usize;
+        let p = image.points.get(at)?;
+        let unit = f64::from(super::image::UNIT);
+        Some([f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+    };
+    let mut way = 0.0;
+    let mut before: Option<[f64; 2]> = None;
+    let mut started = false;
+    let mut at = Vec::new();
+    for &n in &chain {
+        let here = place(n)?;
+        if let Some(b) = before.filter(|_| started) {
+            way += (here[0] - b[0]).hypot(here[1] - b[1]);
+        }
+        before = Some(here);
+        if image.faces[n as usize][CHECK] == TIMED {
+            if started {
+                at.push(way);
+            } else {
+                started = true;
+            }
+        }
+    }
+    (started && !at.is_empty()).then_some(at)
+}
+
 /// Whether the game's pace notes can be made for the course (its route's checkpoints and the faces
 /// they stand on): the walk the game makes when a stage loads, over the course as the editor made it.
 #[cfg(test)]

@@ -2912,6 +2912,18 @@ mod tests {
     }
 
     #[test]
+    fn the_courses_timed_places_and_ways_are_read_back() {
+        let made = built(&s_bend());
+        let again = CourseImage::parse(&made.image.pack()).unwrap();
+        let at = super::super::check::timing(&again).expect("a route");
+        assert_eq!(at.len(), made.splits + 1);
+        assert!(at.windows(2).all(|w| w[0] < w[1]));
+        // The finish is about the road's length from the start.
+        let last = *at.last().unwrap();
+        assert!((200.0..2000.0).contains(&last), "{last}");
+    }
+
+    #[test]
     fn a_placed_split_is_kept_and_the_spacing_fills_round_it() {
         // 1000 m of road, a checkpoint each 7.7 m or so; the spacing is 240 m.
         let (span, length) = (130usize, 1000.0);
