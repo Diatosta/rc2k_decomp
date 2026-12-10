@@ -38,6 +38,8 @@ mod host_edits;
 #[cfg(debug_ui)]
 mod hover;
 #[cfg(debug_ui)]
+mod inset;
+#[cfg(debug_ui)]
 mod interface;
 #[cfg(debug_ui)]
 mod item_panel;
@@ -123,6 +125,8 @@ mod thumbs;
 #[cfg(debug_ui)]
 mod tool_ui;
 #[cfg(debug_ui)]
+mod tour;
+#[cfg(debug_ui)]
 mod views;
 #[cfg(debug_ui)]
 mod wall_presets;
@@ -167,11 +171,34 @@ pub fn active() -> bool {
         false
     }
 }
+/// The second view the scene draws this frame beside the main one, if the editor shows it.
+pub fn inset_pass() -> Option<rc2k_core::stage_edit::inset::Pass> {
+    #[cfg(debug_ui)]
+    {
+        inset::pass()
+    }
+    #[cfg(not(debug_ui))]
+    {
+        None
+    }
+}
+
+/// The camera of the second view's pass put on the view's car.
+pub fn aim_inset(
+    car: &mut crate::physics::car_store::ViewCar,
+    pass: &rc2k_core::stage_edit::inset::Pass,
+) {
+    #[cfg(debug_ui)]
+    inset::aim(car, pass);
+    #[cfg(not(debug_ui))]
+    let _ = (car, pass);
+}
+
 /// The reference pictures set behind the faces laid in the scene being drawn, right after its sky
 /// (the faces are drawn over them).
 pub fn draw_pictures_behind(ctx: &crate::race::view_scratch::DrawCtx<'_>) {
     #[cfg(debug_ui)]
-    if state::active() && main_view(ctx.view, ctx.race) {
+    if state::active() && main_view(ctx.view) {
         let matrix = ctx.view.matrices.borrow().view_matrix;
         reference_scene::draw(ctx.part, ctx.view, matrix, reference_scene::After::Sky);
     }
@@ -200,13 +227,11 @@ pub fn draw_pictures_among(
     let _ = (part, scene, race);
 }
 
-/// Whether `view` is the first player's own view (not a mirror, not another player's).
+/// Whether `view` is the first player's own view (not a mirror, the second view's pass among them,
+/// and not another player's).
 #[cfg(debug_ui)]
-fn main_view(
-    view: &crate::race::view_scratch::ViewScratch,
-    race: &crate::race::owner::Race,
-) -> bool {
-    view.drawn_view(race) == 0 && !view.polygon.scalars.borrow().view_mirrored
+fn main_view(view: &crate::race::view_scratch::ViewScratch) -> bool {
+    view.number() == 0
 }
 /// Thumbnails of the texture browser made for the frame about to be begun.
 #[cfg(debug_ui)]

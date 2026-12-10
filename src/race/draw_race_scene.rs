@@ -208,6 +208,26 @@ fn view_mirror(
     Ok(())
 }
 
+/// The editor's second view, drawn on `run`'s view (the mirror's slot) and part from the camera of
+/// `pass`: a picture only, handing nothing on but that the front end's window is to be set again.
+fn view_inset(
+    o: Owners<'_>,
+    run: crate::scene::workers::PartRun<'_>,
+    reads: crate::scene::workers::DrawReads<'_>,
+    pass: &rc2k_core::stage_edit::inset::Pass,
+) -> Result<(), Refused> {
+    let crate::scene::workers::PartRun {
+        part, view: slot, ..
+    } = run;
+    crate::race::frame::load_view_car(&reads.work.borrow(), reads.car_blocks, reads.view, 0, slot)?;
+    let drawn = crate::race::draw_inset_view::draw_inset_view(
+        o.race, o.scene, o.input, slot, part, reads, pass,
+    )?;
+    slot.hand_off.keep_mirror_drawn(drawn);
+    slot.hand_off.keep_output(Default::default());
+    Ok(())
+}
+
 /// What view `car`'s scene (or with `mirror` its mirror) hands on, applied on the game's thread
 /// once it is drawn, in the views' order: its value into its block.
 fn view_drawn(
@@ -291,6 +311,20 @@ fn draw_view(
         view_rest(o, gfx, effects, cheats, car, blit)
     };
     let mirror = || view_mirror(o, car, run(o.scene.scratch.mirror(car)), reads());
+    // The editor's second view takes the first view's mirror slot, drawn after the view.
+    if car == 0
+        && let Some(pass) = crate::editor::inset_pass()
+    {
+        view()?;
+        // The pictures that go among the faces are laid over the main view before the second one
+        // is drawn: over its rectangle they would be seen against the second view's depths.
+        let part = o.scene.scratch.game_scratch();
+        crate::race::frame_flush::flush_batch(o.scene, part, false);
+        crate::race::frame_flush::flush_batch(o.scene, part, true);
+        crate::editor::draw_pictures_among(part, o.scene, o.race);
+        view_inset(o, run(o.scene.scratch.mirror(0)), reads(), &pass)?;
+        return view_drawn(o.race, o.scene, o.system, 0, true);
+    }
     if !has_mirror || !mirrored(o.race, flags) {
         if crate::scene::workers::car_part_wanted() {
             // The view as a part of its own, for its car to be drawn aside (`race::car_part`).
@@ -742,7 +776,10 @@ fn finish_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Re
     crate::race::frame_views::load_first_car(&race.shared)?;
     flush_batch(o.scene, part, false);
     flush_batch(o.scene, part, true);
-    crate::editor::draw_pictures_among(part, o.scene, race);
+    // (With the editor's second view they were laid before it was drawn.)
+    if crate::editor::inset_pass().is_none() {
+        crate::editor::draw_pictures_among(part, o.scene, race);
+    }
     crate::race::frame_draw::share_sound_spots(race, o.sound)?;
     crate::race::frame_draw::wake_part_sounds(race, o.sound)?;
     for state in [0x11, 0x12] {

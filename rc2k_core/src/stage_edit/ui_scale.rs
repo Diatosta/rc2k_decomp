@@ -7,13 +7,22 @@
 //! scale = 1.5
 //! follow_height = true
 //! compact = false
+//! tour_seen = false
+//! inset = false
+//! inset_corner = "top-right"
+//! inset_share = 0.3
 //! ```
 //!
 //! `scale` multiplies the size the text would have anyway. With `follow_height` that size is
 //! the window's height over a reference height (so a taller window has larger text, as the game's
 //! own menus do); without it the size is the fixed one the windows were laid out for.
+//!
+//! `tour_seen` is set when the player has been through the first-run tour or asked not to see it
+//! (`tour`). `inset` says whether the second view is shown, and `inset_corner` and `inset_share` (of
+//! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`).
 
 use super::EditError;
+use super::inset::{Corner, Dock, FIRST_SHARE, LEAST_SHARE, MOST_SHARE};
 use serde::{Deserialize, Serialize};
 
 /// The file's format.
@@ -43,6 +52,11 @@ pub struct UiSettings {
     pub follow_height: bool,
     /// Tighter spacing, and the grey help notes shown as a mark that explains itself when hovered.
     pub compact: bool,
+    /// The first-run tour was seen (or asked not to be shown again).
+    pub tour_seen: bool,
+    /// The second view is shown, and its corner and size.
+    pub inset: bool,
+    pub dock: Dock,
 }
 
 impl Default for UiSettings {
@@ -51,6 +65,9 @@ impl Default for UiSettings {
             scale: 1.0,
             follow_height: true,
             compact: false,
+            tour_seen: false,
+            inset: false,
+            dock: Dock::default(),
         }
     }
 }
@@ -65,6 +82,22 @@ struct FileText {
     follow_height: bool,
     #[serde(default)]
     compact: bool,
+    #[serde(default)]
+    tour_seen: bool,
+    #[serde(default)]
+    inset: bool,
+    #[serde(default = "first_corner")]
+    inset_corner: String,
+    #[serde(default = "first_share")]
+    inset_share: f32,
+}
+
+fn first_corner() -> String {
+    Corner::default().name().to_owned()
+}
+
+fn first_share() -> f32 {
+    FIRST_SHARE
 }
 
 fn one() -> f32 {
@@ -127,10 +160,28 @@ impl UiSettings {
                 file.scale
             )));
         }
+        if !(LEAST_SHARE..=MOST_SHARE).contains(&file.inset_share) {
+            return Err(EditError::new(format!(
+                "the interface settings file's inset_share {} is outside {LEAST_SHARE} to {MOST_SHARE}",
+                file.inset_share
+            )));
+        }
+        let corner = Corner::from_name(&file.inset_corner).ok_or_else(|| {
+            EditError::new(format!(
+                "the interface settings file's inset_corner \"{}\" is not top-left, top-right, bottom-left or bottom-right",
+                file.inset_corner
+            ))
+        })?;
         Ok(Self {
             scale: file.scale,
             follow_height: file.follow_height,
             compact: file.compact,
+            tour_seen: file.tour_seen,
+            inset: file.inset,
+            dock: Dock {
+                corner,
+                share: file.inset_share,
+            },
         })
     }
 
@@ -141,6 +192,10 @@ impl UiSettings {
             scale: self.scale,
             follow_height: self.follow_height,
             compact: self.compact,
+            tour_seen: self.tour_seen,
+            inset: self.inset,
+            inset_corner: self.dock.corner.name().to_owned(),
+            inset_share: self.dock.share,
         };
         let body = toml::to_string(&file).map_err(|e| {
             EditError::new(format!("the interface settings cannot be written: {e}"))
@@ -194,6 +249,12 @@ mod tests {
             scale: 1.5,
             follow_height: false,
             compact: true,
+            tour_seen: true,
+            inset: true,
+            dock: Dock {
+                corner: Corner::BottomLeft,
+                share: 0.45,
+            },
         };
         assert_eq!(UiSettings::parse(&s.to_text().unwrap()).unwrap(), s);
         // Only the format is required.
@@ -209,6 +270,9 @@ mod tests {
             ("format = 1\nscale = nan", "outside"),
             ("format = 1\nzoom = 3", "zoom"),
             ("format = 1\ncompact = \"yes\"", "boolean"),
+            ("format = 1\ninset_share = 0.9", "inset_share"),
+            ("format = 1\ninset_corner = \"middle\"", "inset_corner"),
+            ("format = 1\ntour_seen = 1", "boolean"),
         ] {
             let why = UiSettings::parse(text).unwrap_err().0;
             assert!(why.contains(word), "{text}: {why}");

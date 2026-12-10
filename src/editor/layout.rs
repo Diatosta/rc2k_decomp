@@ -97,6 +97,11 @@ impl Frame {
         }
     }
 
+    /// The font size, the unit the notes' sizes are given in.
+    pub(super) fn em(&self) -> f32 {
+        self.em
+    }
+
     /// The tall panels' height: from under the mode's line to the status bar.
     fn panel_height(&self) -> f32 {
         (self.height - self.top - self.bar - self.gap).max(self.bar)
@@ -120,6 +125,28 @@ impl Frame {
         (
             [left, self.height - self.bar - self.gap - high],
             [wide, high],
+        )
+    }
+
+    /// The part of the display the scene shows through: between the shelf and the Item panel
+    /// (whichever are shown), from under the mode's line to above the status bar.
+    pub(super) fn free_area(&self, shelf: bool, item: bool) -> rc2k_core::stage_edit::inset::Rect {
+        let left = if shelf {
+            self.gap * 2.0 + self.shelf_width()
+        } else {
+            self.gap
+        };
+        let right = if item {
+            self.width - self.item_width() - self.gap * 2.0
+        } else {
+            self.width - self.gap
+        };
+        let bottom = self.height - self.bar - self.gap;
+        rc2k_core::stage_edit::inset::Rect::new(
+            left,
+            self.top,
+            (right - left).max(1.0),
+            (bottom - self.top).max(1.0),
         )
     }
 
@@ -186,6 +213,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::paint::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
+        super::inset::marks(ui, &screen, editor);
         super::status::draw_rings(ui, &screen, editor);
     }
     super::details_ui::refresh_base(o, editor);
@@ -245,9 +273,11 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.overview_map.open {
         super::overview_map::window(ui, editor, &frame);
     }
+    super::inset::window(ui, editor, &frame);
     if editor.panels.help {
         help::window(ui, editor, &frame);
     }
+    super::tour::window(ui, editor, &frame);
     super::stage_ui::window(ui, editor, &frame);
     super::status::window(ui, editor, &frame);
 }
@@ -344,6 +374,7 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
     }) {
         save_now(editor);
     }
+    editor.tour.anchors.save = Some(super::tour::corners_of_item(ui));
     if save_off.is_none() && ui.is_item_hovered() {
         super::hint::tip(ui, format!("{what} ({})", Cmd::Save.key_name()));
     }
@@ -655,6 +686,11 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         .bg_alpha(BACKGROUND)
         .build(|| {
             editor.panels.item_at.track(ui);
+            editor.tour.anchors.item = Some((ui.window_pos(), {
+                let [x, y] = ui.window_pos();
+                let [w, h] = ui.window_size();
+                [x + w, y + h]
+            }));
             item_panel::draw(ui, editor);
         });
     editor.panels.item_at.collapsed = drawn.is_none();

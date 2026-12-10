@@ -26,6 +26,7 @@ use rc2k_core::mods::setting_values::Saved;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
 use rc2k_core::stage_edit::edits::EditList;
+use rc2k_core::stage_edit::ui_scale::UiSettings;
 use rc2k_core::stage_edit::wall_preset::PresetFile;
 use rc2k_core::stage_edit::workspaces::Workspaces;
 
@@ -56,6 +57,10 @@ const KINDS: &[(&str, &str)] = &[
     (
         "workspaces",
         "the stage editor's own workspaces, `var/rc2k_editor_workspaces.toml`",
+    ),
+    (
+        "editor_ui",
+        "the stage editor's own interface settings, `var/rc2k_editor_ui.toml`",
     ),
     (
         "toml",
@@ -177,6 +182,7 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "records" => RecordsFile::parse(text).map(drop),
         "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
         "workspaces" => Workspaces::parse(text).map(drop).map_err(|e| e.to_string()),
+        "editor_ui" => UiSettings::parse(text).map(drop).map_err(|e| e.to_string()),
         "toml" => text
             .parse::<toml::Table>()
             .map(drop)

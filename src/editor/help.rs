@@ -334,6 +334,11 @@ const TOPICS: [Topic; 21] = [
                     "perspective or orthographic (the shelf's Orthographic button)",
                 ),
                 ("Keypad 9", "the opposite side of the view"),
+                (
+                    "F3",
+                    "the second view: a small picture in a corner, perspective while the main view is orthographic and the other way round, looking at the chosen road point or the selection; drag it to turn it, the wheel moves it nearer, its header moves it to a corner, its free corner resizes it",
+                ),
+                ("Shift+F3", "swaps the second view with the main one"),
                 ("Wheel", "zooms about the cursor (orthographic)"),
                 ("Middle button", "drags the picture (orthographic)"),
                 (
@@ -653,6 +658,16 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
                 {
                     pick = Some(TOPICS.len() + n);
                 }
+            }
+            ui.separator();
+            if ui.button("Show the tour again") {
+                editor.tour.restart();
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "Three short notes: fly the camera, pick a face, save. They stop coming by themselves once you have been through them or asked not to see them again.",
+                );
             }
         });
     ui.same_line();
