@@ -5,12 +5,14 @@
 
 use super::panel::{
     Screen, blender_keys, close_question, merge_menu, mouse, overlay, picking_marks, redo,
-    save_now, toggle_removed, undo,
+    save_now, undo,
 };
 use super::state::{self, Editor, Target, Tool};
 use super::{help, item_panel};
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{Condition, ItemHoveredFlags, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{
+    Condition, ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui, WindowFlags,
+};
 use rc2k_core::stage_edit::camera_view;
 use rc2k_core::stage_edit::weld::MergeKind;
 use rc2k_program::editor::mode::HostEdits;
@@ -29,6 +31,8 @@ const BACKGROUND: f32 = 0.92;
 /// The colour of a refusal, of an ordinary line of the status bar and of the tool's keys.
 const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
+/// The colour of a lit button (the tool that is up, a window that is open).
+const LIT: [f32; 4] = [0.25, 0.45, 0.75, 1.0];
 /// The colour of a mark that edits are unsaved.
 const UNSAVED: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 
@@ -234,7 +238,8 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     super::status::window(ui, editor, &frame);
 }
 
-/// The tool shelf: the tools, the edits and views, the mod to save into.
+/// The tool shelf: a short bar that never scrolls (the tools, then Save, Undo, Redo, Help and Close) and
+/// under it collapsible groups of the rest.
 fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let when = if refit {
         Condition::Always
@@ -251,292 +256,379 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let drawn = ui
         .window("Tools##edit_shelf")
         .opened(&mut open)
-        .flags(editor.panels.shelf_at.flags())
+        .flags(
+            editor.panels.shelf_at.flags()
+                | WindowFlags::NO_SCROLLBAR
+                | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        )
         .size(size, grown)
         .position(at, put)
         .bg_alpha(BACKGROUND)
         .build(|| {
             editor.panels.shelf_at.track(ui);
-            let wide = ui.content_region_avail()[0];
-            for (tool, name, key) in [
-                (Tool::Move, "Move", "1"),
-                (Tool::Face, "New face", "2"),
-                (Tool::Object, "New object", "3"),
-                (Tool::Line, "Lines", "4"),
-                (Tool::Sculpt, "Sculpt", "5"),
-            ] {
-                let off = (tool == Tool::Sculpt
-                    && editor.program.is_some()
-                    && !editor.mode_takes(HostEdits::MOVE_CORNERS))
-                .then_some(
-                    "a course a mod's program builds is changed by the mode's own entries, not by moving its points",
-                );
-                let chosen = super::greyed::unless(ui, off, || {
-                    ui.selectable_config(format!("{name}  ({key})"))
-                        .selected(editor.tool == tool)
-                        .build()
-                });
-                if chosen {
-                    editor.tool = tool;
-                }
-            }
-            super::mod_ui::shelf(ui, editor, wide);
+            tool_bar(ui, editor);
             ui.separator();
-            ui.text("Edit");
-            let picked = editor.picked_face();
-            {
-                let _off = ui.begin_disabled_with_cond(picked.is_none());
-                let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
-                let away = !deletes && picked.is_some_and(|f| editor.session.is_removed(f));
-                if ui.button_with_size(
-                    if deletes {
-                        "Delete (Del)"
-                    } else if away {
-                        "Put back (Del)"
-                    } else {
-                        "Take away (Del)"
-                    },
-                    [wide, 0.0],
-                ) {
-                    toggle_removed(editor);
-                }
-                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                    super::hint::tip(ui, super::item_panel::take_away_tip(deletes));
-                }
-                if ui.button_with_size("Hide (H)", [wide, 0.0]) {
-                    editor.asks.hide = Some(true);
-                }
-            }
-            if ui.button_with_size("Show hidden (Alt+H)", [wide, 0.0]) {
-                editor.asks.hide = Some(false);
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 2);
-                if ui.button_with_size("Merge corners (Ctrl+J)", [wide, 0.0]) {
-                    editor.asks.merge = Some(MergeKind::Corners);
-                }
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 4);
-                if ui.button_with_size("Merge in pairs (Ctrl+Shift+J)", [wide, 0.0]) {
-                    editor.asks.merge = Some(MergeKind::Pairs);
-                }
-                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                    super::panel::show_pairs(editor, MergeKind::Pairs);
-                    super::hint::tip(ui,
-                        "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
-                    );
-                }
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(editor.selected.is_empty());
-                if ui.button_with_size("Collapse the faces", [wide, 0.0]) {
-                    editor.asks.merge = Some(MergeKind::Collapse);
-                }
-                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                    super::panel::show_pairs(editor, MergeKind::Collapse);
-                    super::hint::tip(ui,
-                        "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
-                    );
-                }
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(editor.selected.len() < 2);
-                if ui.button_with_size("Copy picture (Ctrl+T)", [wide, 0.0]) {
-                    super::panel::copy_picture(editor);
-                }
-                if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                    super::hint::tip(ui,
-                        "The face clicked last gives its own picture to the other selected faces.",
-                    );
-                }
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(!editor.can_undo());
-                if ui.button_with_size("Undo (Ctrl+Z)", [wide, 0.0]) {
-                    undo(editor);
-                }
-            }
-            {
-                let _off = ui.begin_disabled_with_cond(!editor.can_redo());
-                if ui.button_with_size("Redo (Ctrl+Y)", [wide, 0.0]) {
-                    redo(editor);
-                }
-            }
-            ui.text_disabled("G grabs with the mouse");
-            ui.separator();
-            ui.text("View");
-            ui.checkbox("Faces taken away", &mut editor.show_ghosts);
-            super::panel::taken_away_list(ui, editor);
-            if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
-                editor.nearby_stale = true;
-            }
-            if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
-                editor.nearby = None;
-            }
-            super::overlaps::section(ui, editor, wide);
-            super::mod_overlays::shelf_box(ui, editor);
-            ui.separator();
-            if ui.button_with_size("Behind the car (C)", [wide, 0.0]) {
-                editor.behind_car = true;
-            }
-            if ui.button_with_size(
-                if editor.placing {
-                    "Leave place mode (P)"
-                } else {
-                    "Place the car (P)"
-                },
-                [wide, 0.0],
-            ) {
-                super::place_car::toggle(editor);
-            }
-            if ui.button_with_size(
-                if editor.map.is_some() {
-                    "Back to the camera (M)"
-                } else {
-                    "The whole stage (M)"
-                },
-                [wide, 0.0],
-            ) {
-                editor.toggle_map();
-            }
-            if ui.button_with_size(
-                if editor.overview_map.open {
-                    "Close the map window (Shift+M)"
-                } else {
-                    "Map window (Shift+M)"
-                },
-                [wide, 0.0],
-            ) {
-                editor.overview_map.toggle();
-            }
-            view_buttons(ui, editor);
-            super::reference_images::section(ui, editor);
-            {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled(format!(
-                    "Flying {} units/s (keypad + and -)",
-                    state::SPEEDS[editor.speed]
-                ));
-                let view = camera_view::text(
-                    editor.camera.place,
-                    editor.camera.yaw.to_degrees(),
-                    editor.camera.pitch.to_degrees(),
-                );
-                ui.text_disabled(format!("View (x y z yaw pitch): {view}"));
-                if ui.button_with_size("Copy view", [wide, 0.0]) {
-                    let copied = crate::platform::ffi::sdl_clipboard::set_text(&view);
-                    editor.message = if copied {
-                        format!("view copied: {view}")
-                    } else {
-                        "the view could not be copied".to_owned()
-                    };
-                }
-                ui.set_next_item_width(wide);
-                ui.input_text("##goto", &mut editor.goto_view)
-                    .hint("paste x y z yaw pitch")
-                    .build();
-                if ui.button_with_size("Go to view", [wide, 0.0]) {
-                    let text = if editor.goto_view.trim().is_empty() {
-                        crate::platform::ffi::sdl_clipboard::text().unwrap_or_default()
-                    } else {
-                        editor.goto_view.clone()
-                    };
-                    match camera_view::parse(&text) {
-                        Some((place, yaw, pitch)) => {
-                            editor.views.leave();
-                            editor.camera.place = place;
-                            editor.camera.yaw = yaw.to_radians();
-                            editor.camera.pitch = pitch.to_radians();
-                            editor.map = None;
-                            editor.message = "the camera is at that view".to_owned();
-                        }
-                        None => {
-                            editor.refuse("not a view: five numbers expected (x y z yaw pitch)");
-                        }
-                    }
-                }
-            }
-            if matches!(editor.target, Target::Program) {
-                // The page and the looks of a course a mod's program builds come from the stages it
-                // joins: there is no stage of its own to hold them.
-                ui.separator();
-                ui.text("Extras");
-                for (label, why) in [
-                    (
-                        "Sections (look along the stage)",
-                        "this course is built by a mod's program: its sky, light and weather along the route are those of the stages it joins, one section to a stage",
-                    ),
-                    (
-                        "Stage details",
-                        "this course is built by a mod's program: its page (length, surfaces, description) is worked out from the stages it joins",
-                    ),
-                ] {
-                    super::greyed::unless(ui, Some(why), || {
-                        ui.button_with_size(label, [wide, 0.0])
-                    });
-                }
-            } else {
-                ui.separator();
-                ui.text("Extras");
-                if ui.button_with_size(
-                    if editor.sections.open {
-                        "Close the sections"
-                    } else {
-                        "Sections (look along the stage)"
-                    },
-                    [wide, 0.0],
-                ) {
-                    editor.sections.open = !editor.sections.open;
-                }
-                if ui.button_with_size(
-                    if editor.details.open {
-                        "Close the stage details"
-                    } else {
-                        "Stage details"
-                    },
-                    [wide, 0.0],
-                ) {
-                    editor.details.open = !editor.details.open;
-                }
-            }
-            ui.separator();
-            ui.text("Mod");
-            ui.set_next_item_width(wide);
-            ui.input_text("##mod", &mut editor.mod_id).build();
-            if super::stage_ui::form_applies(editor)
-                && ui.button_with_size("New stage...", [wide, 0.0])
-            {
-                editor.form.show = !editor.form.show;
-            }
-            let what = match editor.target {
-                Target::Edits => "Save",
-                Target::Stage(_) => "Save stage",
-                Target::Program => "Save the document",
-            };
-            let save_off = super::panel::save_unavailable(editor);
-            let save_label = if editor.unsaved() {
-                format!("{what} (Ctrl+S) *")
-            } else {
-                format!("{what} (Ctrl+S)")
-            };
-            if super::greyed::unless(ui, save_off, || {
-                ui.button_with_size(save_label, [wide, 0.0])
-            }) {
-                save_now(editor);
-            }
-            if ui.button_with_size("Close (Esc)", [wide, 0.0]) {
-                editor.request_close();
-            }
-            if ui.button_with_size("Help (F1)", [wide, 0.0]) {
-                editor.panels.help = !editor.panels.help;
-                if editor.panels.help {
-                    editor.panels.help_topic = super::help::topic_of_tool(editor);
-                }
-            }
+            ui.child_window("shelf body")
+                .size([0.0, 0.0])
+                .build(ui, || shelf_groups(ui, editor));
         });
     editor.panels.shelf_at.collapsed = drawn.is_none();
     editor.panels.shelf = open;
+}
+
+/// A button of a row of `count` sharing `full` (the room the row has), `on` lit, on the same line
+/// as the one before (`n` > 0).
+fn bar_button(ui: &Ui, full: f32, n: usize, count: usize, label: &str, on: bool) -> bool {
+    if n > 0 {
+        ui.same_line();
+    }
+    let spacing = ui.clone_style().item_spacing()[0];
+    let width = (full - spacing * (count as f32 - 1.0)) / count as f32;
+    let _lit = on.then(|| ui.push_style_color(StyleColor::Button, LIT));
+    ui.button_with_size(label, [width, 0.0])
+}
+
+/// The bar: the tools in two rows, then Save, Undo and Redo, then Help and Close.
+fn tool_bar(ui: &Ui, editor: &mut Editor) {
+    let full = ui.content_region_avail()[0];
+    let tools = [
+        (Tool::Move, "Move", "1"),
+        (Tool::Face, "Face", "2"),
+        (Tool::Object, "Object", "3"),
+        (Tool::Line, "Lines", "4"),
+        (Tool::Sculpt, "Sculpt", "5"),
+    ];
+    for (row, per_row) in [(0..3, 3), (3..5, 3)] {
+        for (n, (tool, name, key)) in tools[row].iter().enumerate() {
+            let off = (*tool == Tool::Sculpt
+                && editor.program.is_some()
+                && !editor.mode_takes(HostEdits::MOVE_CORNERS))
+            .then_some(
+                "a course a mod's program builds is changed by the mode's own entries, not by moving its points",
+            );
+            let chosen = super::greyed::unless(ui, off, || {
+                bar_button(ui, full, n, per_row, name, editor.tool == *tool)
+            });
+            if off.is_none() && ui.is_item_hovered() {
+                super::hint::tip(ui, format!("{name} tool (key {key})"));
+            }
+            if chosen {
+                editor.tool = *tool;
+            }
+        }
+    }
+    let what = match editor.target {
+        Target::Edits => "Save",
+        Target::Stage(_) => "Save stage",
+        Target::Program => "Save the document",
+    };
+    let save_off = super::panel::save_unavailable(editor);
+    let unsaved = editor.unsaved();
+    let save_label = if unsaved { "Save *" } else { "Save" };
+    if super::greyed::unless(ui, save_off, || {
+        bar_button(ui, full, 0, 3, save_label, unsaved)
+    }) {
+        save_now(editor);
+    }
+    if save_off.is_none() && ui.is_item_hovered() {
+        super::hint::tip(ui, format!("{what} (Ctrl+S)"));
+    }
+    let can_undo = editor.can_undo();
+    {
+        let _off = ui.begin_disabled_with_cond(!can_undo);
+        if bar_button(ui, full, 1, 3, "Undo", false) {
+            undo(editor);
+        }
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, "Undo (Ctrl+Z)");
+    }
+    let can_redo = editor.can_redo();
+    {
+        let _off = ui.begin_disabled_with_cond(!can_redo);
+        if bar_button(ui, full, 2, 3, "Redo", false) {
+            redo(editor);
+        }
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, "Redo (Ctrl+Y)");
+    }
+    if bar_button(ui, full, 0, 2, "Help", editor.panels.help) {
+        editor.panels.help = !editor.panels.help;
+        if editor.panels.help {
+            editor.panels.help_topic = super::help::topic_of_tool(editor);
+        }
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Help (F1)");
+    }
+    if bar_button(ui, full, 1, 2, "Close", false) {
+        editor.request_close();
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Closes the editor (Esc)");
+    }
+}
+
+/// A full-width button of a group, with its key in the label when both fit, else in the tooltip with
+/// `tip`. Returns whether it was pressed and whether it is hovered (also while greyed out).
+fn group_button(ui: &Ui, label: &str, key: &str, tip: Option<&str>, on: bool) -> (bool, bool) {
+    let wide = ui.content_region_avail()[0];
+    let with_key = format!("{label} ({key})");
+    let fits = !key.is_empty() && ui.calc_text_size(&with_key)[0] + ui.frame_height() <= wide;
+    let _lit = on.then(|| ui.push_style_color(StyleColor::Button, LIT));
+    let pressed = ui.button_with_size(if fits { &with_key } else { label }, [wide, 0.0]);
+    let hovered = ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED);
+    if hovered {
+        let key_note = (!fits && !key.is_empty()).then(|| format!("Key: {key}"));
+        let words: Vec<&str> = tip.into_iter().chain(key_note.as_deref()).collect();
+        if !words.is_empty() {
+            super::hint::tip(ui, words.join("  "));
+        }
+    }
+    (pressed, hovered)
+}
+
+/// The groups under the bar, each folded or open as the player left it.
+fn shelf_groups(ui: &Ui, editor: &mut Editor) {
+    let open = TreeNodeFlags::DEFAULT_OPEN;
+    if super::mod_ui::shelf_has_modes(editor) && ui.collapsing_header("Mod modes", open) {
+        let wide = ui.content_region_avail()[0];
+        super::mod_ui::shelf(ui, editor, wide);
+    }
+    if ui.collapsing_header("Edit", open) {
+        edit_group(ui, editor);
+    }
+    if ui.collapsing_header("View", open) {
+        view_group(ui, editor);
+    }
+    if ui.collapsing_header("Camera", open) {
+        camera_group(ui, editor);
+    }
+    if ui.collapsing_header("Reference pictures", TreeNodeFlags::empty()) {
+        super::reference_images::section(ui, editor);
+    }
+    if ui.collapsing_header("Stage and mod", open) {
+        stage_group(ui, editor);
+    }
+}
+
+/// Show hidden, the merges and the picture copy (taking away and hiding are the Item panel's).
+fn edit_group(ui: &Ui, editor: &mut Editor) {
+    if group_button(ui, "Show hidden", "Alt+H", None, false).0 {
+        editor.asks.hide = Some(false);
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 2);
+        if group_button(ui, "Merge corners", "Ctrl+J", None, false).0 {
+            editor.asks.merge = Some(MergeKind::Corners);
+        }
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(editor.merge_picks.len() < 4);
+        let (pressed, hovered) = group_button(
+            ui,
+            "Merge in pairs",
+            "Ctrl+Shift+J",
+            Some(
+                "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
+            ),
+            false,
+        );
+        if hovered {
+            super::panel::show_pairs(editor, MergeKind::Pairs);
+        }
+        if pressed {
+            editor.asks.merge = Some(MergeKind::Pairs);
+        }
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(editor.selected.is_empty());
+        let (pressed, hovered) = group_button(
+            ui,
+            "Collapse the faces",
+            "",
+            Some(
+                "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
+            ),
+            false,
+        );
+        if hovered {
+            super::panel::show_pairs(editor, MergeKind::Collapse);
+        }
+        if pressed {
+            editor.asks.merge = Some(MergeKind::Collapse);
+        }
+    }
+    {
+        let _off = ui.begin_disabled_with_cond(editor.selected.len() < 2);
+        if group_button(
+            ui,
+            "Copy picture",
+            "Ctrl+T",
+            Some("The face clicked last gives its own picture to the other selected faces."),
+            false,
+        )
+        .0
+        {
+            super::panel::copy_picture(editor);
+        }
+    }
+    ui.text_disabled("G grabs with the mouse");
+}
+
+/// What is drawn: the faces taken away, the wireframe, gaps, overlaps and a mod's overlays.
+fn view_group(ui: &Ui, editor: &mut Editor) {
+    let wide = ui.content_region_avail()[0];
+    ui.checkbox("Faces taken away", &mut editor.show_ghosts);
+    super::panel::taken_away_list(ui, editor);
+    if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
+        editor.nearby_stale = true;
+    }
+    if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
+        editor.nearby = None;
+    }
+    super::overlaps::section(ui, editor, wide);
+    super::mod_overlays::shelf_box(ui, editor);
+}
+
+/// The camera: where it is, the views along an axis, its speed and the view as text.
+fn camera_group(ui: &Ui, editor: &mut Editor) {
+    let wide = ui.content_region_avail()[0];
+    if group_button(ui, "Behind the car", "C", None, false).0 {
+        editor.behind_car = true;
+    }
+    if group_button(
+        ui,
+        if editor.placing {
+            "Leave place mode"
+        } else {
+            "Place the car"
+        },
+        "P",
+        None,
+        editor.placing,
+    )
+    .0
+    {
+        super::place_car::toggle(editor);
+    }
+    if group_button(
+        ui,
+        if editor.map.is_some() {
+            "Back to the camera"
+        } else {
+            "The whole stage"
+        },
+        "M",
+        None,
+        editor.map.is_some(),
+    )
+    .0
+    {
+        editor.toggle_map();
+    }
+    if group_button(ui, "Map window", "Shift+M", None, editor.overview_map.open).0 {
+        editor.overview_map.toggle();
+    }
+    view_buttons(ui, editor);
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(format!(
+        "Flying {} units/s (keypad + and -)",
+        state::SPEEDS[editor.speed]
+    ));
+    let view = camera_view::text(
+        editor.camera.place,
+        editor.camera.yaw.to_degrees(),
+        editor.camera.pitch.to_degrees(),
+    );
+    ui.text_disabled(format!("View (x y z yaw pitch): {view}"));
+    if ui.button_with_size("Copy view", [wide, 0.0]) {
+        let copied = crate::platform::ffi::sdl_clipboard::set_text(&view);
+        editor.message = if copied {
+            format!("view copied: {view}")
+        } else {
+            "the view could not be copied".to_owned()
+        };
+    }
+    ui.set_next_item_width(wide);
+    ui.input_text("##goto", &mut editor.goto_view)
+        .hint("paste x y z yaw pitch")
+        .build();
+    if ui.button_with_size("Go to view", [wide, 0.0]) {
+        let text = if editor.goto_view.trim().is_empty() {
+            crate::platform::ffi::sdl_clipboard::text().unwrap_or_default()
+        } else {
+            editor.goto_view.clone()
+        };
+        match camera_view::parse(&text) {
+            Some((place, yaw, pitch)) => {
+                editor.views.leave();
+                editor.camera.place = place;
+                editor.camera.yaw = yaw.to_radians();
+                editor.camera.pitch = pitch.to_radians();
+                editor.map = None;
+                editor.message = "the camera is at that view".to_owned();
+            }
+            None => {
+                editor.refuse("not a view: five numbers expected (x y z yaw pitch)");
+            }
+        }
+    }
+}
+
+/// The stage's own windows (sections, details, the textures) and the mod it is saved into.
+fn stage_group(ui: &Ui, editor: &mut Editor) {
+    if matches!(editor.target, Target::Program) {
+        // The page and the looks of a course a mod's program builds come from the stages it
+        // joins: there is no stage of its own to hold them.
+        for (label, why) in [
+            (
+                "Sections",
+                "this course is built by a mod's program: its sky, light and weather along the route are those of the stages it joins, one section to a stage",
+            ),
+            (
+                "Stage details",
+                "this course is built by a mod's program: its page (length, surfaces, description) is worked out from the stages it joins",
+            ),
+        ] {
+            super::greyed::unless(ui, Some(why), || group_button(ui, label, "", None, false));
+        }
+    } else {
+        if group_button(
+            ui,
+            "Sections",
+            "",
+            Some("The stage's look along its route"),
+            editor.sections.open,
+        )
+        .0
+        {
+            editor.sections.open = !editor.sections.open;
+        }
+        if group_button(ui, "Stage details", "", None, editor.details.open).0 {
+            editor.details.open = !editor.details.open;
+        }
+    }
+    if group_button(
+        ui,
+        "Textures",
+        "K",
+        Some("The texture browser's window"),
+        editor.panels.browser,
+    )
+    .0
+    {
+        editor.panels.browser = !editor.panels.browser;
+    }
+    ui.text("Mod");
+    ui.set_next_item_width(ui.content_region_avail()[0]);
+    ui.input_text("##mod", &mut editor.mod_id).build();
+    if super::stage_ui::form_applies(editor)
+        && ui.button_with_size("New stage...", [ui.content_region_avail()[0], 0.0])
+    {
+        editor.form.show = !editor.form.show;
+    }
 }
 
 /// The Item panel (N).
@@ -640,7 +732,6 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
 /// with no keypad.
 fn view_buttons(ui: &Ui, editor: &mut Editor) {
     use rc2k_core::stage_edit::ortho::Side;
-    ui.text(format!("View: {}", editor.views.name(&editor.camera)));
     for row in [
         [Side::Front, Side::Right, Side::Top],
         [Side::Back, Side::Left, Side::Bottom],
@@ -655,16 +746,15 @@ fn view_buttons(ui: &Ui, editor: &mut Editor) {
             }
         }
     }
-    let wide = ui.content_region_avail()[0];
     let label = if editor.views.is_ortho() {
-        "Perspective (keypad 5)"
+        "Perspective"
     } else {
-        "Orthographic (keypad 5)"
+        "Orthographic"
     };
-    if ui.button_with_size(label, [wide, 0.0]) {
+    if group_button(ui, label, "keypad 5", None, false).0 {
         editor.views.toggle(&mut editor.camera);
     }
-    if ui.button_with_size("Opposite side (keypad 9)", [wide, 0.0]) {
+    if group_button(ui, "Opposite side", "keypad 9", None, false).0 {
         editor.views.flip(&mut editor.camera);
     }
 }

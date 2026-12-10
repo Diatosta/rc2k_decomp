@@ -591,7 +591,7 @@ impl Line {
             Spec::Wall(f) => {
                 if f.texture == 0 {
                     return Some(format!(
-                        "{}: it has no picture (take the layers from a picked wall, or use a chosen texture)",
+                        "{}: it has no picture (take the layers from a picked wall, or pick a texture for it)",
                         self.label()
                     ));
                 }

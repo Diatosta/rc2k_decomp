@@ -1037,13 +1037,13 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
     refresh_sections(o, screen, editor);
 }
 
+/// Whether the shelf has a mod mode to offer.
+pub(super) fn shelf_has_modes(editor: &Editor) -> bool {
+    !editor.modes.available.is_empty()
+}
+
 /// The shelf's part: the modes to open, and for the open one its tools and commands.
 pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
-    if editor.modes.available.is_empty() {
-        return;
-    }
-    ui.separator();
-    ui.text("Mod modes");
     let open_id = editor.modes.open.as_ref().map(|m| m.spec.id.clone());
     let mut asks = Vec::new();
     for n in 0..editor.modes.available.len() {

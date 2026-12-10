@@ -65,9 +65,13 @@ The editor lays its windows out as Blender does, inside the game's window (800 b
 
 ### The shelf, the status bar and the rest
 
-- **The tool shelf on the left** (T shows and hides it): the tools, each with its key (1 Move, 2 New face,
-  3 New object, 4 Lines, 5 Sculpt), the edits (take away, hide, merge, undo, redo), the views (faces taken away, wireframe, gaps, overlaps, camera
-  behind the car, the whole stage), and the mod to save into with Save, Close and Help.
+- **The tool shelf on the left** (T shows and hides it) is a short bar that never scrolls and groups that fold. The bar: the tools as
+  buttons (Move, Face, Object, Lines, Sculpt, keys 1 to 5 in their tooltips; the one that is up is lit), then **Save** (marked "*" while there are unsaved edits), **Undo** and **Redo**, then **Help** and **Close**.
+  Under it the groups, each opened and folded with its header: **Mod modes** (the modes the mods offer, and the open one's tools and commands, when there are any), **Edit** (Show hidden, the merges, Copy picture;
+  taking faces away and hiding them are in the Item panel's action row), **View** (the faces taken away and their list, wireframe, gaps, overlaps, a mode's overlays),
+  **Camera** (behind the car, place the car, the whole stage, the map window, the views along an axis, the camera's speed and place, copy and go to a view),
+  **Reference pictures** and **Stage and mod** (Sections, Stage details, the Textures window, the mod's name and New stage). A button whose label and key do not fit the shelf's width
+  shows the key in its tooltip instead, so no label is cut.
 - **Undo and redo** (Ctrl+Z, Ctrl+Y, the shelf's buttons, the Sections window's buttons) keep one timeline: the stage's
   edits, the Sections window's changes, an object kind's properties, an open mod mode's document and the road line's Apply
   are taken back one step at a time in the reverse of the order they were made, and done again in that order, whatever
@@ -169,7 +173,7 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
-The shelf's "View" section has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic (keypad 5), Opposite side (keypad 9)) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+The shelf's "Camera" group has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite side, with the keypad key in their tooltip) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
 
 ## Reference pictures
 
@@ -332,7 +336,7 @@ The same words and keys as the join editor's.
 | Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); drawn under the editor's windows, and not while the stage is loading again; also a checkbox in the panel |
 | V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show (an edge is covered by a flat face next to it, even one that leaves it steeply or is narrow, and by one lying over or under it within 1.5 m, which hides it from above; a slit, a hole and a face further away than that are marked); drawn under the windows too; also a checkbox in the panel |
 | B | Shows or hides the overlaps in magenta: faces lying on top of each other (the upper one filled, both outlined), which flicker in the game where they come close to each other (see Overlaps below); drawn under the windows too; also a checkbox in the panel, with the count of pairs over the whole stage, "Prev" and "Next" (also the comma and period keys, while the overlaps are shown) that put the camera at a pair and mark it in white, and "Pick overlapping faces" |
-| O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's "Mod overlays" box lists them, each with a box of its own) |
+| O | Shows or hides the overlays the open mod mode draws in the view (only while a mode that offers some is open; the tool shelf's View group lists them, each with a box of its own) |
 | Alt+click (again at the same place) | Picks the next face under the cursor |
 | N, T, F1 | Show or hide the Item panel, the tool shelf, the help window |
 | Ctrl+Y, Ctrl+Shift+Z | Redo |

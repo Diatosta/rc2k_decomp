@@ -451,9 +451,7 @@ fn figure(ui: &Ui, label: &str, value: &mut f64, speed: f32, wide: f32) {
 /// side first and open.
 pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     use crate::platform::ffi::imgui::ui::{Condition, TreeNodeFlags};
-    ui.separator();
     let own = editor.views.side(&editor.camera);
-    ui.text("Reference pictures");
     if !editor.refs.synced {
         editor.refs.synced = true;
         for side in Side::ALL {

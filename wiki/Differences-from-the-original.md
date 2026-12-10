@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **Stage editor: the tool shelf is a short bar with Save, Undo and Redo always in sight, and folding groups**: the tools, Save, Undo, Redo, Help and Close never scroll away; the rest is in groups (Mod modes, Edit, View, Camera, Reference pictures, Stage and mod), taking away and hiding are only in the Item panel, and labels that do not fit show their key on hover: [Stage editor](Stage-editor#the-shelf-the-status-bar-and-the-rest).
 - **Stage editor: the Item panel has a pinned header and action row**: what is open and what is selected, and the tool's buttons (Take away and Hide; Make the face; Apply and Take the line away) stay at the top while the sections under them scroll in a fixed order, so Apply is never scrolled out of reach: [Stage editor](Stage-editor#the-item-panel).
 - **Stage editor: the texture browser is a window docked under the view, and a line's pictures are picked with "Pick..."**: one wide strip of thumbnails (K shows and hides it) instead of a list at the bottom of the Item panel, so there is one scroll; the Lines tool's "Use the chosen texture" buttons are "Pick..." buttons that arm the browser for the next click (Escape gives up): [Stage editor](Stage-editor#the-texture-browser).
 - **Stage editor: faces taken away are not picked by a click**: the faint outlines of the faces taken away no longer block picking the face behind them; they are picked from the "Taken away" list of the Tools panel (see [Stage editor](Stage-editor)).

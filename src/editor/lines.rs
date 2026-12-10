@@ -1349,18 +1349,21 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         // A kind that cannot be started is not the one the next click starts.
         editor.lines.road = false;
     }
+    // The kinds a click can start break onto lines where the panel is narrow.
+    let mut flow = super::flow::Flow::of_window(ui);
+    flow.next_label(ui, "The next click starts:");
     ui.text("The next click starts:");
-    ui.same_line();
+    flow.next_label(ui, "walls");
     if ui.radio_button_bool("walls", !editor.lines.poles && !editor.lines.road) {
         editor.lines.poles = false;
         editor.lines.road = false;
     }
-    ui.same_line();
+    flow.next_label(ui, "poles");
     if ui.radio_button_bool("poles", editor.lines.poles && !editor.lines.road) {
         editor.lines.poles = true;
         editor.lines.road = false;
     }
-    ui.same_line();
+    flow.next_label(ui, "the road");
     let chose = super::greyed::unless(ui, road_off, || {
         ui.radio_button_bool("the road", editor.lines.road)
     });
@@ -1512,10 +1515,7 @@ fn wall_options(ui: &Ui, editor: &mut Editor, line: &Line, fence: Wall) {
              \"Pick...\" button under Customise and click a texture in the Textures window.",
         );
     }
-    if ui.collapsing_header(
-        "Customise the wall (make, pictures, height, columns)",
-        TreeNodeFlags::empty(),
-    ) {
+    if ui.collapsing_header("Customise the wall", TreeNodeFlags::empty()) {
         wall_customised(ui, editor, line, fence);
     }
 }
