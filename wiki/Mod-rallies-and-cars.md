@@ -109,7 +109,10 @@ way. A stage of the game may be in the course once:
 - `stage 3: course 41 is stage 1 already (a course has each stage of the game once)`
 
 A stage of a mod is built as its own files (`stages/<name>/cdat00c`, its `localdat` over the base stage's, its `map.sq`)
-and is driven as its base stage. The mod with the stage must be in `depends`.
+and is driven as its base stage (its times, rally and difficulty are the base stage's, so a course should not also hold
+the game stage the mod stage is based on). The mod with the stage must be in `depends`. The connected builder joins
+courses in the game's own format only: a stage whose `cdat00c` is in the extended format is refused with
+``the stage `flat` is a course in the extended format, which this builder does not join``.
 
 **The drive's document.** A course builder that lets the player shape a drive by hand (the connected rally's join
 editor, [The connected rally, internals](Connected-rally-internals#the-connected-rallys-join-editor)) keeps one

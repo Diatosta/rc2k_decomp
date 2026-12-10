@@ -50,6 +50,9 @@ pub trait Source {
 /// after this. The game's own stages are numbered 1 to 99, so no number is two stages'.
 pub const MOD_STAGE_NUMBER_FROM: u32 = 100;
 
+/// What an extended course file (the mods' format with room for more textures) starts with.
+const EXTENDED_COURSE_MAGIC: &[u8] = b"RC2X";
+
 /// The most stages a course is built from.
 pub const MOST_STAGES: usize = 64;
 
@@ -209,11 +212,15 @@ fn stage_files(
             must(source, &format!("srclvls/level{base:02}/cdat00c"))?,
             None,
         ),
-        StageSource::Mod { name, base } => (
-            *base,
-            must(source, &format!("stages/{name}/cdat00c"))?,
-            Some(name),
-        ),
+        StageSource::Mod { name, base } => {
+            let course = must(source, &format!("stages/{name}/cdat00c"))?;
+            if course.starts_with(EXTENDED_COURSE_MAGIC) {
+                return Err(format!(
+                    "the stage `{name}` is a course in the extended format, which this builder does not join (only courses in the game's own format)"
+                ));
+            }
+            (*base, course, Some(name))
+        }
     };
     let mut prefs = vec![0u8; PREFS_SIZE];
     let mut keys = vec![
@@ -301,8 +308,17 @@ pub fn build(source: &mut dyn Source, request: &Request, entries: &str) -> Resul
     let model_reaches = reaches(source, &files)?;
     let kinds = kind_records(source)?;
     source.progress(total - 1, total)?;
-    crate::build_rally(&files, request.direction, &joins, &model_reaches, &kinds)
-        .map_err(|BuildError(why)| why)
+    let mut built = crate::build_rally(&files, request.direction, &joins, &model_reaches, &kinds)
+        .map_err(|BuildError(why)| why)?;
+    // The game times a stage of a mod as the stage it is driven as: its car times, rally and
+    // difficulty are the base stage's.
+    for place in &mut built.report.timed {
+        let driven = request.places.iter().position(|&n| n == place.stage);
+        if let Some(StageSource::Mod { base, .. }) = driven.map(|at| &request.sources[at]) {
+            place.stage = *base;
+        }
+    }
+    Ok(built)
 }
 
 /// The timed places as the result's start, splits and finish: the first place is the start, the
